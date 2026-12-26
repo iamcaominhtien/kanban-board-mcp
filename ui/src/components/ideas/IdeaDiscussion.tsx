@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { useCopy } from './PageClash';
+import { keepWords } from './brackets';
+import { keyed } from './keyed';
 import { extractError } from '../../api/extractError';
 import { useAddComment, useDeleteComment, useEditComment, useIdeaActivity, useIdeaComments } from '../../api/ideas';
 import type { Idea, IdeaActivityEntry, IdeaStage, ReadinessState } from '../../types/idea';
@@ -18,8 +20,12 @@ import { useDraft } from './useDraft';
 import { plainText } from './logText';
 import { personFor } from '../comments/commentUtils';
 
-const who = (a?: string | null) =>
-  !a ? 'Someone' : a === 'user' ? 'You' : a === 'agent' ? 'AI agent' : a === 'system' ? 'The board' : a;
+const AUTHORS = new Map([
+  ['user', 'You'],
+  ['agent', 'AI agent'],
+  ['system', 'The board'],
+]);
+const who = (a?: string | null) => (a ? (AUTHORS.get(a) ?? a) : 'Someone');
 
 /** Comments on the idea page; each can be used as evidence for an assumption. */
 export function IdeaComments({
@@ -184,12 +190,15 @@ function dayLabel(iso: string): string {
     .toUpperCase();
 }
 
+/** A text an activity entry kept, or nothing. */
+const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
+
 /** The changed lines of a page edit; an entry from before they were kept has only the start of each text. */
 function changedLines(entry: IdeaActivityEntry): ['-' | '+', string][] {
   const kept = entry.meta?.lines;
   if (Array.isArray(kept)) return kept as ['-' | '+', string][];
-  const before = String(entry.meta?.from ?? '').split('\n');
-  const after = String(entry.meta?.to ?? '').split('\n');
+  const before = textOf(entry.meta?.from).split('\n');
+  const after = textOf(entry.meta?.to).split('\n');
   let start = 0;
   while (start < before.length && before[start] === after[start]) start++;
   let end = 0;
@@ -214,7 +223,7 @@ function Diff({ entry }: { entry: IdeaActivityEntry }) {
   const lines = changedLines(entry);
   const counts = Array.isArray(entry.meta?.lines)
     ? { added: lines.filter(([s]) => s === '+').length, removed: lines.filter(([s]) => s === '-').length }
-    : lineDiffCounts(String(entry.meta?.from ?? ''), String(entry.meta?.to ?? ''));
+    : lineDiffCounts(textOf(entry.meta?.from), textOf(entry.meta?.to));
   return (
     <>
       <span className="is-diff-count is-diff-count-add">+{counts.added}</span>
@@ -225,14 +234,14 @@ function Diff({ entry }: { entry: IdeaActivityEntry }) {
         </button>
       )}
       {open && (
-        <div className="is-diff" role="list" aria-label="Changed lines">
-          {lines.map(([sign, line], i) => (
-            <div key={i} role="listitem" className={sign === '-' ? 'is-diff-del' : 'is-diff-add'}>
+        <ul className="is-diff" aria-label="Changed lines">
+          {keyed(lines, ([sign, line]) => sign + line).map(([key, [sign, line]]) => (
+            <li key={key} className={sign === '-' ? 'is-diff-del' : 'is-diff-add'}>
               <span className="is-sr">{sign === '-' ? 'Removed: ' : 'Added: '}</span>
               {line}
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </>
   );
@@ -287,21 +296,17 @@ function ValueChip({ value }: { value: string }) {
   return <span className="is-value-chip">{value}</span>;
 }
 
-/**
- * Splits an activity label into the subject and the before → after values it names, and marks text the server cut
- * ("… real cost at t" becomes "… real cost at t…").
- */
-export function activityParts(entry: IdeaActivityEntry): {
+/** What an activity row says, in the pieces it is drawn from. */
+interface ActivityParts {
   subject: string;
   from?: string;
   to?: string;
   /** The test ticket the row is about. */
   ticket?: string;
-} {
-  let label = entry.label;
-  // the server keeps the first 60 characters of a quote or of an entry's text
-  label = label.replace(/“([^”]{60})”/g, '“$1…”').replace(/^(Log entry \([a-z]+\): )(.{60})$/s, '$1$2…');
-  const word = ACTIVITY_KINDS[kindOf(entry)]?.word;
+}
+
+/** The entries told by what they kept alone: the answer after shipping, the readiness, the project. */
+function keptParts(entry: IdeaActivityEntry): ActivityParts | null {
   const meta = entry.meta ?? {};
   if (kindOf(entry) === 'outcome')
     return { subject: 'after shipping', to: OUTCOME_WORDS[String(meta.outcome)] ?? String(meta.outcome) };
@@ -313,17 +318,61 @@ export function activityParts(entry: IdeaActivityEntry): {
   // project names have spaces in them, so they are never cut out of the label
   if (entry.kind === 'project' && typeof meta.from === 'string' && typeof meta.to === 'string')
     return { subject: '', from: meta.from, to: meta.to };
-  // newer assumption entries name their assumption (IP-8, IW-4): “They pay” Untested → Testing, added “They pay”
+  return null;
+}
+
+/** Newer assumption entries name their assumption (IP-8, IW-4): “They pay” Untested → Testing, added “They pay”. */
+function namedParts(entry: IdeaActivityEntry): ActivityParts | null {
+  const meta = entry.meta ?? {};
   const text = typeof meta.assumptionText === 'string' ? meta.assumptionText.trim() : '';
   const named = entry.kind === 'assumption' && text ? /^Assumption (marked as \w+|.+)$/.exec(entry.label) : null;
-  if (named) {
-    const quoted = `“${text.length > 60 ? `${text.slice(0, 60)}…` : text}”`;
-    if (typeof meta.impactFrom === 'string' && typeof meta.impactTo === 'string')
-      return { subject: `impact of ${quoted}`, from: meta.impactFrom, to: meta.impactTo };
-    if (named[1].startsWith('marked as') && typeof meta.to === 'string' && meta.to)
-      return { subject: quoted, from: typeof meta.from === 'string' ? meta.from || undefined : undefined, to: meta.to };
-    return { subject: `${named[1]} ${quoted}` };
-  }
+  if (!named) return null;
+  const cut = text.length > 60 ? `${text.slice(0, 60)}…` : text;
+  const quoted = `“${cut}”`;
+  if (typeof meta.impactFrom === 'string' && typeof meta.impactTo === 'string')
+    return { subject: `impact of ${quoted}`, from: meta.impactFrom, to: meta.impactTo };
+  if (named[1].startsWith('marked as') && typeof meta.to === 'string' && meta.to)
+    return { subject: quoted, from: typeof meta.from === 'string' ? meta.from || undefined : undefined, to: meta.to };
+  return { subject: `${named[1]} ${quoted}` };
+}
+
+const kindName = (k: string) => `${k[0].toUpperCase()}${k.slice(1)}`;
+
+/** The row of a research log entry, from its label. */
+function logParts(label: string): ActivityParts | null {
+  const deleted = /^Log entry deleted \((\w+)\)$/.exec(label);
+  if (deleted) return { subject: `entry deleted · ${kindName(deleted[1])}` };
+  const added = /^Log entry \((\w+)\):(.*)$/s.exec(label);
+  if (!added) return null;
+  // the excerpt may be cut inside "**so**": a marker left without its pair goes too
+  const words = plainText(keepWords(added[2].trimStart(), { open: '[', lead: '!', tail: /(?!\()/y }));
+  return { subject: `${kindName(added[1])} · ${words.replace(/(^|\s)[*_`~]+(?=\w)/g, '$1')}` };
+}
+
+/** The entries whose label is read: a test ticket, a mark, a log entry, a saved file. */
+function labelParts(entry: IdeaActivityEntry, label: string): ActivityParts | null {
+  const test = /^Test ticket (\S+) created for /.exec(label);
+  if (test) return { subject: 'Linked', ticket: test[1] };
+  const marked = /^Assumption marked as (\w+)$/.exec(label);
+  if (marked) return { subject: 'marked as', to: marked[1] };
+  const log = entry.kind === 'log' ? logParts(label) : null;
+  if (log) return log;
+  const path = entry.meta?.path;
+  return entry.kind === 'workspace' && typeof path === 'string' ? { subject: `Saved ${path}` } : null;
+}
+
+/**
+ * Splits an activity label into the subject and the before → after values it names, and marks text the server cut
+ * ("… real cost at t" becomes "… real cost at t…").
+ */
+export function activityParts(entry: IdeaActivityEntry): ActivityParts {
+  let label = entry.label;
+  // the server keeps the first 60 characters of a quote or of an entry's text
+  label = label.replace(/“([^”]{60})”/g, '“$1…”').replace(/^(Log entry \([a-z]+\): )(.{60})$/s, '$1$2…');
+  const word = ACTIVITY_KINDS[kindOf(entry)]?.word;
+  const meta = entry.meta ?? {};
+  const kept = keptParts(entry) ?? namedParts(entry);
+  if (kept) return kept;
   if (entry.kind !== 'page' && typeof meta.from === 'string' && typeof meta.to === 'string' && meta.to) {
     // what the board did by itself says why ("ALP-3 is Done: shipped"); the stages beside it already say what
     if (entry.author === 'system' && label.includes(': '))
@@ -334,22 +383,8 @@ export function activityParts(entry: IdeaActivityEntry): {
       .trim();
     return { subject, from: meta.from || undefined, to: meta.to };
   }
-  const test = /^Test ticket (\S+) created for /.exec(label);
-  if (test) return { subject: 'Linked', ticket: test[1] };
-  const marked = /^Assumption marked as (\w+)$/.exec(label);
-  if (marked) return { subject: 'marked as', to: marked[1] };
-  const kindName = (k: string) => `${k[0].toUpperCase()}${k.slice(1)}`;
-  if (entry.kind === 'log') {
-    const deleted = /^Log entry deleted \((\w+)\)$/.exec(label);
-    if (deleted) return { subject: `entry deleted · ${kindName(deleted[1])}` };
-    const added = /^Log entry \((\w+)\):\s*(.*)$/s.exec(label);
-    // the excerpt may be cut inside "**so**": a marker left without its pair goes too
-    if (added)
-      return {
-        subject: `${kindName(added[1])} · ${plainText(added[2].replace(/!?\[([^\]]*)\](?!\()/g, '$1')).replace(/(^|\s)[*_`~]+(?=\w)/g, '$1')}`,
-      };
-  }
-  if (entry.kind === 'workspace' && typeof meta.path === 'string') return { subject: `Saved ${meta.path}` };
+  const read = labelParts(entry, label);
+  if (read) return read;
   if (word && label.toLowerCase().startsWith(word.toLowerCase()))
     label = label.slice(word.length).replace(/^[:\s]+/, '');
   // evidence quotes what was written, which is markdown: the row shows its words

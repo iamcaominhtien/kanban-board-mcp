@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useReducer, useSyncExternalStore } from 'react';
 import { client } from '../../api/client';
 
 /** How long the server takes a merge back (`MERGE_UNDO_MINUTES`). */
@@ -78,13 +78,13 @@ function subscribe(tell: () => void) {
 /** This person's merges in this browser that can still be undone, newest first. */
 export function useRecentMerges(): Merge[] {
   const all = useSyncExternalStore(subscribe, () => merges);
-  const [, tick] = useState(0);
+  const [, tick] = useReducer((n: number) => n + 1, 0);
   const left = (m: Merge) => m.when + MERGE_UNDO_MS - Date.now();
   const open = all.filter((m) => left(m) > 0 && m.by === actor());
   const next = open.length ? Math.min(...open.map(left)) : 0;
   useEffect(() => {
     if (!next) return;
-    const timer = setTimeout(() => tick((n) => n + 1), next + 50);
+    const timer = setTimeout(tick, next + 50);
     return () => clearTimeout(timer);
   }, [next]);
   return open;

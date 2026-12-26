@@ -44,12 +44,26 @@ import {
 const money = (n: number) => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`);
 const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** "This project used its $5.00 daily cap": how both messages about a reached cap begin. */
+function capReached(status: IdeaAiStatus) {
+  const who = status.limited ? 'Ideas outside one project used their' : 'This project used its';
+  return `${who} $${status.cap.toFixed(2)} daily cap`;
+}
+
 /** What an answer said, without the fields about who gave it: an earlier turn as a follow-up carries it. */
 function saidBy(result: ShapeResult): string {
   const { kind: _kind, ai: _ai, member: _member, memberId: _id, cost: _cost, model: _model, ...said } = result;
   const text = 'answer' in said && typeof said.answer === 'string' ? said.answer : JSON.stringify(said);
   return text.slice(0, 4000);
 }
+
+/** The last questions and answers a follow-up is read with: none that may rest on a source since switched off. */
+const asEarlier = (before: ShapeTurn[], reads: ShapeTurn['reads']) =>
+  before
+    .filter((t) => t.result && (reads?.docs || t.reads?.docs === false))
+    .filter((t) => reads?.repo || t.reads?.repo === false)
+    .slice(-6)
+    .map((t) => ({ question: t.question ?? t.title, answer: saidBy(t.result!) }));
 
 /** Whether a turn is still waiting for its answer. */
 const working = (t: ShapeTurn) => !t.result && !t.error && !t.stopped;
@@ -121,7 +135,7 @@ export function AiUnavailable({ status, onOpenSettings }: { status: IdeaAiStatus
         <b>{title}</b>
         <div>
           {status.state === 'cap'
-            ? `${status.limited ? 'Ideas outside one project used their' : 'This project used its'} $${status.cap.toFixed(2)} daily cap, which starts again at midnight UTC${localMidnightUtc()}. Suggestions already made are still there.`
+            ? `${capReached(status)}, which starts again at midnight UTC${localMidnightUtc()}. Suggestions already made are still there.`
             : status.message}
         </div>
       </div>
@@ -323,15 +337,8 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
     // a follow-up is read with what was said before it: each request is a conversation of its own for the AI. An answer
     // that may rest on something switched off since is not sent again.
     const at = all.findIndex((t) => t.id === id);
-    const earlier =
-      kind === 'ask'
-        ? (at < 0 ? all : all.slice(0, at))
-            .filter((t) => t.result && (reads?.docs || t.reads?.docs === false))
-            .filter((t) => reads?.repo || t.reads?.repo === false)
-            .slice(-6)
-            .map((t) => ({ question: t.question ?? t.title, answer: saidBy(t.result!) }))
-        : undefined;
-    await send(qc, idea.id, turn, earlier);
+    const before = at < 0 ? all : all.slice(0, at);
+    await send(qc, idea.id, turn, kind === 'ask' ? asEarlier(before, reads) : undefined);
   }
 
   async function stop(requestId: string) {
@@ -418,57 +425,31 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
       );
     });
 
-  /** The buttons under one drafted test. */
-  const testActions = (turn: ShapeTurn) => (assumptionId: string, assumption: string, test: string) => {
-    const made =
-      (turn.added?.includes(`t${assumptionId}`) ?? false) ||
-      !!idea.assumptions.find((a) => a.id === assumptionId)?.testTicketId;
-    const posted = turn.added?.includes(`c${assumptionId}`) ?? false;
-    const saving = (part: string) => turn.pending?.includes(part) ?? false;
-    return (
-      <>
-        <button
-          type="button"
-          className="is-btn is-btn-sm"
-          disabled={made || saving(`t${assumptionId}`) || !idea.projectId || !test.trim()}
-          title={idea.projectId ? undefined : 'Choose a project first'}
-          onClick={() =>
-            void apply(turn.id, `t${assumptionId}`, 'Could not create the test', async () => {
-              const res = await createTest.mutateAsync({
-                id: idea.id,
-                assumptionId,
-                title: test.trim().slice(0, 200),
-                test: test.trim(),
-              });
-              toast.success(`Created ${res.ticket.id}`, undefined, 5000, {
-                label: 'Open ticket',
-                onClick: () => onOpenTicket(res.ticket.id),
-              });
-            })
-          }
-        >
-          <IdeaIcon name="flask" size={12} /> {made ? 'Created' : 'Create test ticket'}
-        </button>
-        <button
-          type="button"
-          className="is-btn is-btn-sm"
-          disabled={posted || saving(`c${assumptionId}`) || !test.trim()}
-          onClick={() =>
-            void apply(turn.id, `c${assumptionId}`, 'Could not post', async () => {
-              await addComment.mutateAsync({
-                id: idea.id,
-                body: linkOutsidePictures(`Cheapest test for “${assumption}”: ${test.trim()}`),
-                ai: true,
-              });
-              toast.success('Posted to comments');
-            })
-          }
-        >
-          <IdeaIcon name="comment" size={12} /> {posted ? 'Posted' : 'Post to comments'}
-        </button>
-      </>
-    );
-  };
+  /** Create the ticket that tries one drafted test, linked to its assumption. */
+  const createTicketFor = (turn: ShapeTurn) => (assumptionId: string, test: string) =>
+    void apply(turn.id, `t${assumptionId}`, 'Could not create the test', async () => {
+      const res = await createTest.mutateAsync({
+        id: idea.id,
+        assumptionId,
+        title: test.trim().slice(0, 200),
+        test: test.trim(),
+      });
+      toast.success(`Created ${res.ticket.id}`, undefined, 5000, {
+        label: 'Open ticket',
+        onClick: () => onOpenTicket(res.ticket.id),
+      });
+    });
+
+  /** Post one drafted test to the idea's comments. */
+  const postTestFor = (turn: ShapeTurn) => (assumptionId: string, assumption: string, test: string) =>
+    void apply(turn.id, `c${assumptionId}`, 'Could not post', async () => {
+      await addComment.mutateAsync({
+        id: idea.id,
+        body: linkOutsidePictures(`Cheapest test for “${assumption}”: ${test.trim()}`),
+        ai: true,
+      });
+      toast.success('Posted to comments');
+    });
 
   function renderResult(turn: ShapeTurn) {
     const r = turn.result!;
@@ -485,7 +466,8 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
     if (r.kind === 'assumptions') {
       return <AssumptionsDraft {...draft} busy={busy === turn.id} onAdd={(i) => void addAssumptions(turn, i)} />;
     }
-    if (r.kind === 'tests') return <TestsDraft {...draft} actions={testActions(turn)} />;
+    if (r.kind === 'tests')
+      return <TestsDraft {...draft} onCreateTest={createTicketFor(turn)} onPostTest={postTestFor(turn)} />;
     if (r.kind === 'effort') {
       return <EffortDraft {...draft} busy={busy === turn.id} onAdd={() => void addEffort(turn)} />;
     }
@@ -653,7 +635,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
       {status && !open && <AiUnavailable status={status} onOpenSettings={onOpenSettings} />}
       <div className="is-ai-body" ref={body}>
         {status?.limited && open && (
-          <div className="is-limited" role="status" data-testid="shape-no-project">
+          <output className="is-block is-limited" data-testid="shape-no-project">
             <IdeaIcon name="folder" size={15} />
             <div>
               <b>This idea is not in a project</b>
@@ -667,7 +649,7 @@ export function ShapePanel({ idea, onClose, onOpenIdea, onOpenTicket, onOpenSett
                 </button>
               )}
             </div>
-          </div>
+          </output>
         )}
         {turns.length === 0 && open && (
           <div className="is-empty-chat" data-testid="shape-empty">
@@ -819,7 +801,8 @@ function Working({
     return () => clearInterval(t);
   }, []);
   const progress = useShapeProgress(turn.requestId).data;
-  const done = [`Read the idea${comments ? ` and ${counted(comments, 'comment')}` : ''}`, ...(progress?.steps ?? [])];
+  const read = comments ? `Read the idea and ${counted(comments, 'comment')}` : 'Read the idea';
+  const done = [read, ...(progress?.steps ?? [])];
   const seconds = Math.max(0, Math.round((now - (turn.startedAt ?? now)) / 1000));
   return (
     <div className="is-progress" aria-live="polite">
@@ -854,6 +837,14 @@ function Working({
   );
 }
 
+/** What the rail card says: what the chat does, or why it cannot be opened. */
+function railText(status: IdeaAiStatus) {
+  if (status.state === 'on')
+    return `Chat with ${status.runner ?? status.member ?? 'the Idea AI'} about this idea. It drafts the problem, assumptions and tests; you add what you want.`;
+  if (status.state === 'cap') return `${capReached(status)}. Suggestions already made are still there.`;
+  return status.message;
+}
+
 /** The card of the idea page's right rail that opens the chat. Hidden while AI help is off. */
 export function AiRailCard({ idea, onOpen }: { idea: Idea; onOpen: () => void }) {
   const status = useIdeaAiStatus(idea.projectId).data;
@@ -864,13 +855,7 @@ export function AiRailCard({ idea, onOpen }: { idea: Idea; onOpen: () => void })
         <LineIcon name="sparkle" size={15} strokeWidth={2} />
         Shape with AI
       </div>
-      <p className="is-rail-ai-text">
-        {status.state === 'on'
-          ? `Chat with ${status.runner ?? status.member ?? 'the Idea AI'} about this idea. It drafts the problem, assumptions and tests; you add what you want.`
-          : status.state === 'cap'
-            ? `${status.limited ? 'Ideas outside one project used their' : 'This project used its'} $${status.cap.toFixed(2)} daily cap. Suggestions already made are still there.`
-            : status.message}
-      </p>
+      <p className="is-rail-ai-text">{railText(status)}</p>
       <button
         type="button"
         className="is-btn is-btn-sm is-btn-ai is-rail-go"

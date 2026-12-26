@@ -679,6 +679,7 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
 .is-body-list {
   container: is-list / inline-size;
   padding-bottom: 0;
+  overflow-x: auto;
 }
 .is-body-matrix {
   display: flex;
@@ -726,12 +727,10 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
 }
 .is-switch-item > svg:last-child:not(:first-child) {
   color: #2e6f40;
-}
-.is-switch-item .is-grow {
-  flex: 1;
 }
 .is-dot {
   width: 8px;
@@ -1695,15 +1694,13 @@ button.is-tcard:focus-visible {
   gap: 8px;
   padding: 10px 22px;
   border-bottom: 1px solid #eef3ef;
-}
-.is-body > .is-scard {
-  margin-bottom: 12px;
-}
-.is-triage-notes {
   /* many undo strips scroll among themselves, so that the list under them stays in sight */
   max-height: 26vh;
   overflow-y: auto;
   flex-shrink: 0;
+}
+.is-body > .is-scard {
+  margin-bottom: 12px;
 }
 .is-triage-notes:empty {
   display: none;
@@ -1750,6 +1747,7 @@ button.is-tcard:focus-visible {
 }
 .is-inbox-row {
   border-top: 1px solid #eef3ef;
+  position: relative;
 }
 .is-inbox-row[aria-current='true'] {
   background: #f1f8f3;
@@ -1840,9 +1838,6 @@ button.is-tcard:focus-visible {
   color: #3a4a3e;
 }
 /* the verb sits at the end of the title's line, as on the board */
-.is-inbox-row {
-  position: relative;
-}
 .is-row-advice > .is-advice-chip {
   position: absolute;
   top: 11px;
@@ -2755,15 +2750,6 @@ button.is-tcard:focus-visible {
   flex: 1;
   min-height: 0;
 }
-.is-page-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 22px;
-  border-bottom: 1px solid var(--color-border);
-  background: #fff;
-  flex-wrap: wrap;
-}
 .is-page-main {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
@@ -2786,12 +2772,6 @@ button.is-tcard:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-.is-rail-card {
-  padding: 12px 14px;
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  background: #fff;
 }
 .is-rail-big {
   font-size: 26px;
@@ -2932,8 +2912,11 @@ button.is-tcard:focus-visible {
   height: 20px;
   border-radius: 6px;
   background: #fef6e7;
-  color: #b8860b;
   vertical-align: middle;
+}
+/* the amber is the bulb icon's: the chip holds no text of its own (its hover card sets its colours) */
+.is-bulb > svg {
+  color: #b8860b;
 }
 .is-hovercard {
   position: fixed;
@@ -3007,8 +2990,8 @@ button.is-tcard:focus-visible {
 .is-rail-card {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 12px 14px;
+  gap: 10px;
+  padding: 14px;
   border: 1px solid #e3e8e5;
   border-radius: 10px;
   background: #fff;
@@ -3029,7 +3012,7 @@ button.is-tcard:focus-visible {
 }
 .is-rail-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
@@ -3450,6 +3433,7 @@ button.is-tcard:focus-visible {
   display: flex;
   flex: 1;
   min-height: 0;
+  position: relative;
 }
 .is-main-row > .is-body,
 .is-main-row > .is-triage-root {
@@ -3466,9 +3450,6 @@ button.is-tcard:focus-visible {
   box-shadow: none;
 }
 /* "Ask about ideas" lies over the page under the header, as its board draws it: the list keeps its width */
-.is-main-row {
-  position: relative;
-}
 .is-ai-panel.is-ai-panel-docked.is-ask-panel {
   position: absolute;
   z-index: 40;
@@ -3601,22 +3582,8 @@ button.is-tcard:focus-visible {
   border: none;
   background: transparent;
 }
-.is-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  flex-shrink: 0;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: none;
-  color: #5b6b60;
-  cursor: pointer;
-}
 .is-icon-btn:hover {
-  background: #eaf0ec;
+  background: #e6f2ea;
   color: #1e2a22;
 }
 .is-icon-btn[aria-pressed='true'] {
@@ -3717,6 +3684,7 @@ button.is-tcard:focus-visible {
   flex-direction: column;
   gap: 8px;
   margin-bottom: 12px;
+  overflow-wrap: anywhere;
 }
 .is-promoted {
   display: flex;
@@ -3743,10 +3711,17 @@ button.is-tcard:focus-visible {
 /* ── idea page header, tools and tabs (idea-page A, idea-research-log-workspace-activity A) ── */
 
 .is-page-head {
-  flex-wrap: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px 10px;
   padding: 12px 22px;
+  border-bottom: 1px solid #e3e8e5;
   background: #fbfcfb;
-  border-bottom-color: #e3e8e5;
+  /* the header wraps when its place is narrow (a small window, the sidebar, a panel beside it): no button is cut off,
+     and the title gives way first, down to a few words */
+  flex-wrap: wrap;
+  /* a wrapped button sits on the right, so the More menu, which opens leftwards, stays on screen */
+  justify-content: flex-end;
 }
 .is-page-head > * {
   flex-shrink: 0;
@@ -3766,8 +3741,8 @@ button.is-tcard:focus-visible {
   white-space: nowrap;
 }
 .is-page-head > .is-page-head-title {
-  flex-shrink: 1;
-  min-width: 0;
+  flex: 100 1 140px;
+  min-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3871,18 +3846,6 @@ button.is-tcard:focus-visible {
   width: auto;
   padding: 20px 18px;
   gap: 14px;
-}
-.is-rail-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  border-color: #e3e8e5;
-}
-.is-rail-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 .is-rail-bar .is-bar {
   width: 200px;
@@ -4075,9 +4038,6 @@ button.is-tcard:focus-visible {
 }
 
 /* a test ticket was closed: what did it show? (idea-page D) */
-.is-banners {
-  overflow-wrap: anywhere;
-}
 .is-test-result {
   display: flex;
   flex-direction: column;
@@ -4125,6 +4085,9 @@ button.is-tcard:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .is-ev-item {
   display: flex;
@@ -4370,6 +4333,7 @@ button.is-tcard:focus-visible {
 .is-log-body {
   margin-top: 6px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 .is-entry-chips {
   display: flex;
@@ -4484,6 +4448,18 @@ a.is-entry-chip:hover {
 }
 .is-clash-version pre {
   position: relative;
+  margin: 6px 0 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid #e3e8e5;
+  border-radius: 8px;
+  background: #fff;
+  color: #1e2a22;
+  font-family: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .is-clash-version pre > span,
 .is-clash-version pre > mark {
@@ -4496,20 +4472,6 @@ a.is-entry-chip:hover {
 .is-clash-version {
   flex: 1 1 280px;
   min-width: 0;
-  overflow-wrap: anywhere;
-}
-.is-clash-version pre {
-  margin: 6px 0 0;
-  max-height: 260px;
-  overflow: auto;
-  padding: 10px;
-  border: 1px solid #e3e8e5;
-  border-radius: 8px;
-  background: #fff;
-  color: #1e2a22;
-  font-family: inherit;
-  font-size: 13px;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .is-draft-offer {
@@ -4723,9 +4685,6 @@ a.is-entry-chip:hover {
   background: none;
   color: #5b6b60;
   cursor: pointer;
-}
-.is-icon-btn:hover {
-  background: #e6f2ea;
 }
 .is-atable-box {
   border: 1px solid #e3e8e5;
@@ -4998,9 +4957,6 @@ a.is-entry-chip:hover {
   flex-basis: 100%;
   font-size: 12px;
   color: #a5321e;
-}
-.is-nowrap {
-  white-space: nowrap;
 }
 .is-a-refused {
   display: flex;
@@ -5330,9 +5286,6 @@ a.is-entry-chip:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.is-log-body {
-  overflow-wrap: anywhere;
-}
 .is-pinned-strip > span {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -5405,7 +5358,8 @@ a.is-entry-chip:hover {
   background: #fdece7;
   color: #a8341f;
 }
-div.is-diff {
+ul.is-diff {
+  list-style: none;
   flex-basis: 100%;
   padding: 0;
   border: 1px solid #e3e8e5;
@@ -5417,20 +5371,27 @@ div.is-diff {
   overflow-wrap: anywhere;
   max-height: 320px;
 }
-div.is-diff > div {
+ul.is-diff > li {
   padding: 7px 16px;
 }
-div.is-diff > .is-diff-del {
+ul.is-diff > .is-diff-del {
   background: #fdece7;
   color: #a8341f;
   text-decoration: line-through;
 }
-div.is-diff > .is-diff-add {
+ul.is-diff > .is-diff-add {
   background: #e6f2ea;
   color: #1f5a31;
 }
 pre.is-diff {
   flex-basis: 100%;
+}
+/* Safari stops reading a list without markers as a list; content of its own on each item keeps it one.
+   Out of the flow, so it takes no room and no gap */
+.is-ev-list > li::before,
+ul.is-diff > li::before {
+  content: '\200B';
+  position: absolute;
 }
 .is-overlay {
   position: fixed;
@@ -5534,9 +5495,6 @@ pre.is-diff {
 }
 
 /* gh-406: a narrow list keeps its titles readable and scrolls sideways; long words wrap */
-.is-body-list {
-  overflow-x: auto;
-}
 /* the list's own table only: the assumptions table of an idea has this class too */
 .is-body-list .is-table {
   min-width: 800px;
@@ -5619,18 +5577,6 @@ pre.is-diff {
   .is-page-row > .is-page-main.is-with-ai {
     flex: 1;
   }
-}
-/* the header wraps when its place is narrow (a small window, the sidebar, a panel beside it): no button is cut off,
-   and the title gives way first, down to a few words */
-.is-page-head {
-  flex-wrap: wrap;
-  row-gap: 8px;
-  /* a wrapped button sits on the right, so the More menu, which opens leftwards, stays on screen */
-  justify-content: flex-end;
-}
-.is-page-head > .is-page-head-title {
-  flex: 100 1 140px;
-  min-width: 140px;
 }
 .is-shape .is-ai-head {
   gap: 10px;
@@ -6016,4 +5962,21 @@ html[data-theme='bw'] .is-draft-card {
   .is-head-sep {
     display: none;
   }
+}
+
+/* a <fieldset> used for its group role, or an <output> for its status role: laid out like the <div> it stands for.
+   :where() has no weight of its own, so every class of the element still wins */
+:where(fieldset.is-group) {
+  min-width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+:where(output.is-block) {
+  display: block;
+}
+
+/* a box that only catches what bubbles out of its child: the child is laid out as if the box were not there */
+.is-contents {
+  display: contents;
 }

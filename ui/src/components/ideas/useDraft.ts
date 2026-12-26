@@ -11,7 +11,9 @@ function set(key: string, text: string | undefined) {
 }
 function subscribe(tell: () => void) {
   listeners.add(tell);
-  return () => void listeners.delete(tell);
+  return () => {
+    listeners.delete(tell);
+  };
 }
 
 /** Whether something is being written at `key`. */

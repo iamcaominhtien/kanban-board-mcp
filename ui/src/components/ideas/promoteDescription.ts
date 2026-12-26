@@ -4,13 +4,15 @@
  * prose.
  */
 
+import { bracketed } from './brackets';
+
 const GENERATED =
   /^(?:### (?:Already confirmed|Attachments from the idea|Notes and comments from the idea)$|_From idea `)/m;
 const ATTACHMENTS = '### Attachments from the idea';
-/** A picture, drawing or link in Markdown; the group is its address, which may hold a pair of brackets. */
-const PLACED = /!?\[[^\]\n]*\]\(((?:[^()\s]|\([^()\s]*\))+)(?:[ \t]+"[^"\n]*")?\)/g;
-/** A link to a page of the Docs. */
-const WIKI = /\[\[[^\]\n]+\]\]/g;
+/** After the title of a picture, drawing or link in Markdown: the group is its address, which may hold brackets. */
+const PLACED_ADDRESS = /\(((?:[^()\s]|\([^()\s]*\))+)(?:[ \t]+"[^"\n]*")?\)/y;
+/** The second `]` of a link to a page of the Docs. */
+const WIKI_END = /\]/y;
 /** An address written as it is, outside a Markdown link. */
 const BARE = /(?<![(<[\w/=])https?:\/\/[^\s<>\]]*[^\s<>\]).,;:!?]/g;
 
@@ -97,9 +99,14 @@ export function splitDescription(text: string): DescriptionParts {
 /** What a text refers to, by what tells two apart: each with the line that carries it. */
 function references(text: string, prefixes: string[]): Map<string, string> {
   const found = new Map<string, string>();
-  for (const [line, address] of text.matchAll(PLACED)) found.set(address, line);
-  const keys = prefixes.length ? new RegExp(`\\b(?:${prefixes.join('|')})-\\d+\\b`, 'g') : null;
-  for (const pattern of [WIKI, BARE, ...(keys ? [keys] : [])]) {
+  for (const m of bracketed(text, { open: '[', lead: '!', tail: PLACED_ADDRESS, oneLine: true }))
+    found.set(m.tail[1], text.slice(m.start, m.end));
+  const wikis = bracketed(text, { open: '[[', tail: WIKI_END, oneLine: true })
+    .filter((m) => m.words)
+    .map((m) => text.slice(m.start, m.end));
+  for (const word of wikis) if (!found.has(word)) found.set(word, word);
+  const keys = prefixes.length ? new RegExp(String.raw`\b(?:${prefixes.join('|')})-\d+\b`, 'g') : null;
+  for (const pattern of [BARE, ...(keys ? [keys] : [])]) {
     for (const [word] of text.matchAll(pattern)) if (!found.has(word)) found.set(word, word);
   }
   return found;

@@ -74,9 +74,9 @@ export function TicketPicker({
       })}
       {all.length > SHOWN && <span className="is-muted">{all.length - SHOWN} more: type to narrow the list.</span>}
       {all.length === 0 && !tickets.isLoading && (words || projectId) && (
-        <span className="is-muted" role="status">
+        <output className="is-muted">
           {words ? `No ticket matches “${q.trim()}”.` : 'This project has no tickets yet.'}
-        </span>
+        </output>
       )}
     </div>
   );

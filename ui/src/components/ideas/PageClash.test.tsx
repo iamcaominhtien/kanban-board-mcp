@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { PageClashDialog } from './PageClash';
+import { PageClashDialog, PageDraftOffer } from './PageClash';
 import { AUTOSAVE_MS } from './usePageSave';
 
 vi.mock('../Toast', () => ({ useToast: () => ({ success: () => {}, error: () => {} }) }));
@@ -64,5 +64,54 @@ describe('PageClashDialog', () => {
     expect(button('Take theirs')).toBeNull();
     expect(button('Show the page as it is now')).not.toBeNull();
     expect(button('Copy my text')).not.toBeNull();
+  });
+});
+
+describe('PageDraftOffer', () => {
+  const offered = (text: string) => {
+    render(
+      <PageDraftOffer draft={{ text, base: '' }} pageChanged readOnly={false} onUse={() => {}} onDiscard={() => {}} />,
+    );
+    return screen.getByLabelText('Unsaved text').textContent;
+  };
+  const OWN = [
+    'pullQuote',
+    'columns',
+    'titled',
+    'column',
+    '/columns',
+    'block',
+    '/block',
+    'align=',
+    'line-height=',
+    'before=',
+    'after=',
+    'indent=',
+    'dropcap=',
+    'style=',
+    'file=',
+    'numbers=',
+    'lines=',
+    'width=',
+    'px=',
+    'gap=',
+    'ratio=',
+    'color=',
+    'icon=',
+    'kind=',
+  ];
+
+  it('leaves out every comment line the editor writes itself', () => {
+    for (const name of OWN) {
+      expect(offered(`before\n<!-- ${name}x -->\nafter`), name).toBe('before\nafter');
+      cleanup();
+    }
+    // several in a row, one with words after it on the line
+    expect(offered('<!-- align=left -->\n<!-- block -->\n<!-- color=red -->tail\n<!-- /block -->')).toBe('tail');
+  });
+
+  it('keeps a comment the writer typed, and one that does not start the line', () => {
+    const text = '<!-- note to self -->\nword <!-- block -->\n<!-- align -->\n<!-- block\n-->';
+    expect(offered(text)).toBe(text);
   });
 });

@@ -40,6 +40,7 @@ import { pageEvidence } from './pageEvidence';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { useProjectRights } from './ideaRights';
 import { DigestCard } from './DigestCard';
+import { hasMarks, isFormatted } from './triageText';
 import { AdviceBar, AdviceCard, AdviceCount, AdviceSwitch, RowAdvice, useAcceptAdvice } from './IdeaAiExtras';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 
@@ -273,7 +274,7 @@ export function Triage({
   // a merge of this visit is in `merges` already, unless the server no longer has it
   const offered = last && last.kind !== 'merge' ? [last, ...merges] : merges;
   const undoStrips = offered.length > 0 && (
-    <div className="is-undo-strips" role="status" data-testid="undo-strips">
+    <output className="is-block is-undo-strips" data-testid="undo-strips">
       {offered.map((d) => (
         <div key={`${d.ideas[0].id}-${d.when}`} className="is-undo-strip">
           <IdeaIcon name={DID_ICONS[d.did]} size={14} />
@@ -284,7 +285,7 @@ export function Triage({
           {d === last && <Kbd>Z</Kbd>}
         </div>
       ))}
-    </div>
+    </output>
   );
 
   if (list.isLoading)
@@ -519,9 +520,7 @@ export function Triage({
               <div className="is-dup" data-testid="duplicate">
                 <div className="is-dup-title">
                   <IdeaIcon name="merge" size={14} />
-                  {!dup
-                    ? 'A Doc already says something like this'
-                    : `${dup.stage === 'archived' ? 'Looks like an archived idea' : 'Possible duplicate'} · ${Math.round(dup.score * 100)}% similar`}
+                  {dupTitle(dup)}
                 </div>
                 {dup && (
                   <div className="is-dup-match">
@@ -701,6 +700,13 @@ function BackChip() {
   );
 }
 
+/** The heading of the box that says the idea may be here already. */
+function dupTitle(dup: SimilarItem | null | undefined) {
+  if (!dup) return 'A Doc already says something like this';
+  const kind = dup.stage === 'archived' ? 'Looks like an archived idea' : 'Possible duplicate';
+  return `${kind} · ${Math.round(dup.score * 100)}% similar`;
+}
+
 /** "Claude Code, KAN-231": the source as short as a row has room for; the focus pane has the whole of it. */
 function rowSource(idea: IdeaRow): string | null {
   if (idea.source === 'comment' && idea.sourceRef.label) return `from ${idea.sourceRef.label}`;
@@ -712,7 +718,8 @@ function rowSource(idea: IdeaRow): string | null {
 function parkedLine(parked: IdeaActivityEntry, note: string | null): string {
   const mine = !parked.author || parked.author === 'user';
   const line = `${mine ? 'You' : parked.author} parked this on ${shortDate(parked.at)}.`;
-  return note ? `${line} ${mine ? 'Your' : 'Their'} note then: “${note}”.` : line;
+  const whose = mine ? 'Your' : 'Their';
+  return note ? `${line} ${whose} note then: “${note}”.` : line;
 }
 
 const openDoc = (doc: SimilarItem) => openIdeaSource({ source: 'doc', sourceRef: { id: doc.id, label: doc.title } });
@@ -759,36 +766,14 @@ function textBesideQuote(text: string, quote: string | undefined): string {
 }
 
 // a "$" that leads into a word closes no formula: "$HOME/$USER" are two names
-const FORMATTED_LINE = /^(?:&nbsp;|> \[!\w+\].*|\$\$.*)\s*$|\$[^\s$](?:[^$\n]*[^\s$])?\$(?![\p{L}\d_])/mu;
 const TWO_NAMES = /(?<![\\$])\$([^\s$](?:[^$\n]*[^\s$])?)\$(?=[\p{L}_])/gu;
-const TAG = /<(u|sup|sub|b|i|s|mark|span)(?: data-[^<>]*)?>/g;
-
-/** Whether a comment stands on lines of its own, one or several: it starts a line and its end closes one. */
-function hasCommentLines(text: string): boolean {
-  let open = false;
-  for (const line of text.split('\n')) {
-    if (!open && !/^<!--(?:\s|$)/.test(line)) continue;
-    open = !line.includes('-->');
-    const end = line.trimEnd();
-    // the closing sign ends the line, on its own or after a space
-    if (!open && end.endsWith('-->') && (end.length === 3 || end[end.length - 4].trim() === '')) return true;
-  }
-  return false;
-}
-
-/** Whether the text has what a formatted page keeps: comment lines, tags, a callout's kind, a formula (kept.ts). */
-function isFormatted(text: string): boolean {
-  if (FORMATTED_LINE.test(text) || hasCommentLines(text)) return true;
-  const names = new Map<string, number>();
-  for (const m of text.matchAll(TAG)) if (!names.has(m[1])) names.set(m[1], m.index);
-  return [...names].some(([name, at]) => text.lastIndexOf(`</${name}>`) > at);
-}
 
 /** An embed can run scripts, and triage shows ideas nobody chose to open: a line of text stands in its place. */
 function withoutEmbeds(node: JSONContent): JSONContent {
   if (node.type === 'htmlEmbed') {
     const title: unknown = node.attrs?.title;
-    const text = `HTML embed${title && typeof title === 'string' ? `: ${title}` : ''} (open the page to see it)`;
+    const named = title && typeof title === 'string' ? `: ${title}` : '';
+    const text = `HTML embed${named} (open the page to see it)`;
     return { type: 'paragraph', content: [{ type: 'text', text }] };
   }
   // a comment is shown on the page only, where it can be edited
@@ -802,16 +787,13 @@ function withoutEmbeds(node: JSONContent): JSONContent {
   return { ...node, content };
 }
 
-/** A line or a span of markdown that a plain paragraph would show as typed. */
-const MARKS = /(?:^(?:#{1,6} |[-*+] |\d+\. |> |```|\|.*\|$))|(?:\*\*[^*\n]+\*\*)|(?:`[^`\n]+`)/m;
-
 /**
  * What the idea says. A formatted page is drawn as its own page draws it; a text with pictures or links shows them, and
  * a canvas is a still picture. A long text fades out at the end of its box, over a way to the whole of it.
  */
 function FocusBody({ text, projectId, onOpen }: { text: string; projectId: string; onOpen: () => void }) {
   const page = useMemo(
-    () => (isFormatted(text) ? withoutEmbeds(keptToDoc(text.replace(TWO_NAMES, '\\$$$1\\$$'))) : null),
+    () => (isFormatted(text) ? withoutEmbeds(keptToDoc(text.replace(TWO_NAMES, String.raw`\$$$1\$$`))) : null),
     [text],
   );
   const box = useRef<HTMLDivElement>(null);
@@ -836,7 +818,7 @@ function FocusBody({ text, projectId, onOpen }: { text: string; projectId: strin
     };
   }, [text]);
   // headings, lists, bold or code would read as their marks in a plain paragraph
-  const rich = page || pageEvidence(text).length > 0 || MARKS.test(text);
+  const rich = page || pageEvidence(text).length > 0 || hasMarks(text);
   return (
     <div className="is-focus-text">
       <div

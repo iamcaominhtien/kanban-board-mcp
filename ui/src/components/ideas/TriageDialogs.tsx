@@ -14,6 +14,7 @@ import { useProjects } from '../../api/projects';
 import type { ArchiveReason, Idea, IdeaStage } from '../../types/idea';
 import { ARCHIVE_REASON_LABELS, STAGE_LABELS } from '../../types/idea';
 import { FooterNote, ModalShell, Spacer } from '../docs/docsShared';
+import { focusOnMount } from './focusOnMount';
 import { dateIn, shortDate } from './ideaShared';
 import { useProjectRights } from './ideaRights';
 import type { Undoable } from './ideaUndo';
@@ -55,7 +56,8 @@ function useRefusal(title: string) {
     const { code, message } = ideaRuleError(e);
     const gone = code === 'moved_since';
     setOver(gone);
-    setError(gone ? `${message.replace(/^It\b/, `“${title}”`)}. Nothing was changed.` : message);
+    const named = message.replace(/^It\b/, `“${title}”`);
+    setError(gone ? `${named}. Nothing was changed.` : message);
   };
   return { error, over, setError, refuse };
 }
@@ -107,21 +109,26 @@ function DecisionDialog({
     setLeaving(false);
     body.current?.querySelector<HTMLElement>('input.is-input:not([type="date"]), textarea')?.focus();
   };
+  // Esc or a click outside is easily a slip: a typed note is not thrown away without asking. Cancel says it outright
+  const dismiss = () => {
+    if (leaving) stay();
+    else if (typed?.trim()) setLeaving(true);
+    else onClose();
+  };
   return (
     <ModalShell
       width={360}
       ariaLabel={title}
       title={title}
       subtitle={subtitle}
-      // Esc or a click outside is easily a slip: a typed note is not thrown away without asking. Cancel says it outright
-      onClose={() => (leaving ? stay() : typed?.trim() ? setLeaving(true) : onClose())}
+      onClose={dismiss}
       plain
       trapFocus
       footer={
         leaving ? (
           <div className="is-qa-leave is-leave-stack" role="alert">
             <span>Close without deciding? What you wrote is not kept.</span>
-            <button type="button" className="is-btn" autoFocus onClick={stay}>
+            <button type="button" className="is-btn" ref={focusOnMount} onClick={stay}>
               Keep writing
             </button>
             <button type="button" className="is-btn" onClick={onClose}>
@@ -141,7 +148,7 @@ function DecisionDialog({
               // the Enter that opened the dialog, still held down, must not decide too
               onKeyDown={(e) => e.repeat && e.preventDefault()}
               disabled={disabled}
-              autoFocus={!ownFocus}
+              ref={ownFocus ? undefined : focusOnMount}
             >
               {icon && <IdeaIcon name={icon} size={13} strokeWidth={2} />}
               {action}
@@ -153,6 +160,8 @@ function DecisionDialog({
       <div
         ref={body}
         className="is-root is-dlg-body is-decide"
+        // the keys of the fields inside bubble to here; the box itself is nothing to operate
+        role="none"
         onKeyDown={(e) => {
           const t = e.target as HTMLElement;
           // a pill already picked has nothing left to do with Enter
@@ -197,7 +206,7 @@ export function ProjectSelect({
   const select = (
     <select
       className="is-select"
-      autoFocus={autoFocus}
+      ref={autoFocus ? focusOnMount : undefined}
       value={value ?? ''}
       onChange={(e) => onChange(e.target.value || null)}
       aria-label={label}
@@ -266,18 +275,17 @@ export function IdeaProjectDialog({
   }
 
   const title = first ? 'Choose a project' : 'Move this idea';
+  const moves = 'Its page, assumptions, evidence and history move with it.';
+  let subtitle = unsaved
+    ? `${moves} The Shape with AI drafts do not: add the ones you edited first, or they are lost.`
+    : moves;
+  if (first) subtitle = 'This idea does not belong to a project yet.';
   return (
     <ModalShell
       width={400}
       ariaLabel={title}
       title={title}
-      subtitle={
-        first
-          ? 'This idea does not belong to a project yet.'
-          : unsaved
-            ? 'Its page, assumptions, evidence and history move with it. The Shape with AI drafts do not: add the ones you edited first, or they are lost.'
-            : 'Its page, assumptions, evidence and history move with it.'
-      }
+      subtitle={subtitle}
       onClose={onClose}
       trapFocus
       footer={
@@ -485,7 +493,7 @@ function KeepTags({ tags, onChange }: { tags: string[]; onChange: (tags: string[
         <input
           className="is-tagin"
           aria-label="Add a tag"
-          autoFocus
+          ref={focusOnMount}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={add}
@@ -735,6 +743,16 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
     }
   }
 
+  /** An arrow on a reason picks the one beside it and takes the focus there. */
+  function pickByArrow(e: React.KeyboardEvent<HTMLButtonElement>) {
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const next = (REASONS.indexOf(reason) + by + REASONS.length) % REASONS.length;
+    setReason(REASONS[next]);
+    (e.currentTarget.parentElement?.children[next] as HTMLElement).focus();
+  }
+
   return (
     <DecisionDialog
       title="Archive this idea"
@@ -750,19 +768,7 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
     >
       <div className="is-field">
         <span className="is-dlg-label">Why?</span>
-        <div
-          className="is-radio-row"
-          role="radiogroup"
-          aria-label="Reason"
-          onKeyDown={(e) => {
-            const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-            if (!by) return;
-            e.preventDefault();
-            const next = (REASONS.indexOf(reason) + by + REASONS.length) % REASONS.length;
-            setReason(REASONS[next]);
-            (e.currentTarget.children[next] as HTMLElement).focus();
-          }}
-        >
+        <div className="is-radio-row" role="radiogroup" aria-label="Reason">
           {REASONS.map((r) => (
             <button
               key={r}
@@ -772,6 +778,7 @@ export function ArchiveDialog({ idea, onClose, onDone }: DialogProps) {
               tabIndex={reason === r ? 0 : -1}
               className="is-choice"
               onClick={() => setReason(r)}
+              onKeyDown={pickByArrow}
             >
               {ARCHIVE_REASON_LABELS[r]}
             </button>
@@ -801,6 +808,12 @@ export interface MergeSuggestion {
   id: string;
   title: string;
   stage?: IdeaStage | null;
+}
+
+/** What the Merge dialog says when it has no idea to offer. */
+function nothingFound(searching: boolean, fetching: boolean) {
+  if (!searching) return 'No similar idea found. Search by title.';
+  return fetching ? 'Searching…' : 'No idea found.';
 }
 
 /** Merge into another idea: its text and source are added there and you count as a +1. */
@@ -903,13 +916,7 @@ export function MergeDialog({ idea, suggested, onClose, onDone }: DialogProps & 
         />
       </div>
       {candidates.length === 0 ? (
-        <span className="is-muted" role="status">
-          {searching
-            ? search.isFetching
-              ? 'Searching…'
-              : 'No idea found.'
-            : 'No similar idea found. Search by title.'}
-        </span>
+        <output className="is-muted">{nothingFound(searching, search.isFetching)}</output>
       ) : (
         <div ref={listRef} className="is-merge-list" role="radiogroup" aria-label="Idea to merge into">
           {candidates.map((c) => (

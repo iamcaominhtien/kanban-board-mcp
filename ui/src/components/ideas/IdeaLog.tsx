@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { extractError } from '../../api/extractError';
 import {
   ideaRuleError,
@@ -52,7 +52,7 @@ function KindChip({ kind }: { kind: LogKind }) {
 /** The kind buttons of the composer and of an entry being edited. */
 function KindChoices({ kind, onChange }: { kind: LogKind; onChange: (kind: LogKind) => void }) {
   return (
-    <div className="is-composer-kinds" role="group" aria-label="Kind of entry">
+    <fieldset className="is-group is-composer-kinds" aria-label="Kind of entry">
       {LOG_KINDS.map((k) => {
         const st = LOG_STYLE[k];
         return (
@@ -69,7 +69,7 @@ function KindChoices({ kind, onChange }: { kind: LogKind; onChange: (kind: LogKi
           </button>
         );
       })}
-    </div>
+    </fieldset>
   );
 }
 
@@ -165,7 +165,6 @@ window.addEventListener('beforeunload', (event) => {
   // the desktop app asks its own question when the unload is held (desktop/main.js)
   if (!unsavedWords()) return;
   event.preventDefault();
-  event.returnValue = '';
 });
 
 const NO_META = JSON.stringify({ kind: 'note', assumptionId: '', attachments: [] });
@@ -364,6 +363,7 @@ function DeleteEntryDialog({
   return (
     <div
       className="is-overlay"
+      role="none"
       onMouseDown={(e) => {
         if (e.target !== e.currentTarget) return;
         e.preventDefault(); // or the press would take the focus back from the button it returns to
@@ -686,6 +686,28 @@ function Entry({
   );
 }
 
+/** The composer, or in its place why nothing can be written in this log. */
+function WriteArea({ closed, readOnly, children }: { closed: boolean; readOnly: boolean; children: ReactNode }) {
+  if (closed)
+    return (
+      <div className="is-tool-state">
+        <StateCard icon="archive" title="This idea is closed">
+          The log, workspace and activity stay readable. Adding entries and files is turned off; reopening the idea
+          turns them back on.
+        </StateCard>
+      </div>
+    );
+  if (readOnly)
+    return (
+      <div className="is-tool-state">
+        <StateCard icon="lock" title="You can read, not write">
+          {VIEWER_WRITE_NOTE}
+        </StateCard>
+      </div>
+    );
+  return children;
+}
+
 /** The research log: what was found, tried and decided, as a timeline. */
 export function IdeaLog({
   idea,
@@ -716,14 +738,11 @@ export function IdeaLog({
   const entries = newestFirst ? filtered : [...filtered].sort((x, y) => x.createdAt.localeCompare(y.createdAt));
   const pinned = all.find((e) => e.pinned);
   const canWrite = !readOnly && !closed;
-  const role = (author: string | null) =>
-    !author
-      ? null
-      : author === idea.owner
-        ? 'Owner'
-        : members?.some((m) => m.name === author && m.role === 'admin')
-          ? 'Admin'
-          : null;
+  const role = (author: string | null) => {
+    if (!author) return null;
+    if (author === idea.owner) return 'Owner';
+    return members?.some((m) => m.name === author && m.role === 'admin') ? 'Admin' : null;
+  };
   // An empty log shows what it is for and "Log entry", as its board draws it; the box opens from there. A kept draft
   // opens it too, and once shown it stays, so nothing typed goes away with the last entry.
   const [asked, setAsked] = useState<string | null>(null);
@@ -808,22 +827,9 @@ export function IdeaLog({
         </div>
       )}
 
-      {closed ? (
-        <div className="is-tool-state">
-          <StateCard icon="archive" title="This idea is closed">
-            The log, workspace and activity stay readable. Adding entries and files is turned off; reopening the idea
-            turns them back on.
-          </StateCard>
-        </div>
-      ) : readOnly ? (
-        <div className="is-tool-state">
-          <StateCard icon="lock" title="You can read, not write">
-            {VIEWER_WRITE_NOTE}
-          </StateCard>
-        </div>
-      ) : (
-        composing && <Composer key={idea.id} idea={idea} projectId={projectId} />
-      )}
+      <WriteArea closed={closed} readOnly={readOnly}>
+        {composing && <Composer key={idea.id} idea={idea} projectId={projectId} />}
+      </WriteArea>
 
       {list.isLoading && <Skeleton label="Loading the log" />}
       {list.isError && (

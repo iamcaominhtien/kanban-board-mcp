@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { focusOnMount } from './focusOnMount';
 import { ideaRuleError, useSetIdeaProject } from '../../api/ideas';
 import type { IdeaBucketCounts, IdeaRow, IdeaScope, IdeaStage } from '../../types/idea';
 import { ARCHIVE_REASON_LABELS, STAGE_LABELS } from '../../types/idea';
@@ -173,6 +174,7 @@ function AssignProject({ onAssign, onCancel }: { onAssign: (id: string | null) =
   return (
     <span
       className="is-assign"
+      role="none"
       onPointerDown={() => (looking.current = false)}
       onKeyDown={(e) => {
         if (e.key === 'Escape') onCancel();
@@ -191,6 +193,14 @@ function AssignProject({ onAssign, onCancel }: { onAssign: (id: string | null) =
       )}
     </span>
   );
+}
+
+/** The ideas a list does not show, and the ways to them. */
+interface Elsewhere {
+  waiting: number;
+  onTriage?: () => void;
+  archived: number;
+  onShowArchived?: () => void;
 }
 
 interface ListProps {
@@ -212,6 +222,41 @@ interface ListProps {
   onClear: () => void;
   /** Filters are on: say "no match" instead of "no ideas yet". */
   filtered: boolean;
+}
+
+/** Where the ideas are when the list has none: in Triage, archived, or still to be written. */
+function WhereTheyAre({ waiting, onTriage, archived, onShowArchived }: Elsewhere) {
+  if (waiting > 0)
+    return (
+      <div>
+        {waiting === 1 ? '1 idea is' : `${waiting} ideas are`} waiting in Triage.{' '}
+        <button type="button" className="is-link" onClick={onTriage}>
+          Open Triage
+        </button>
+      </div>
+    );
+  if (archived > 0)
+    return (
+      <div>
+        {archived === 1 ? '1 idea is' : `${archived} ideas are`} archived.{' '}
+        <button type="button" className="is-link" onClick={onShowArchived}>
+          Show archived
+        </button>
+      </div>
+    );
+  return <div>Press C to write one down. It goes to the Inbox first.</div>;
+}
+
+/** The list with no idea in it, with no search or filter on. */
+function NoIdeasYet({ action, ...elsewhere }: Elsewhere & { action: ReactNode }) {
+  return (
+    <div className="is-empty">
+      {/* an h3 for its style (.is-empty h3), announced as the level under the page's h1 */}
+      <h3 aria-level={2}>No ideas here yet</h3>
+      <WhereTheyAre {...elsewhere} />
+      <div style={{ marginTop: 14 }}>{action}</div>
+    </div>
+  );
 }
 
 /** The ranked list: where an idea is, how much of it was tested, who wants it and whether it became a ticket. */
@@ -299,28 +344,13 @@ export function IdeaList({
   if (ideas.length === 0) {
     if (filtered) return <NoMatch onClear={onClear} />;
     return (
-      <div className="is-empty">
-        {/* an h3 for its style (.is-empty h3), announced as the level under the page's h1 */}
-        <h3 aria-level={2}>No ideas here yet</h3>
-        {waiting > 0 ? (
-          <div>
-            {waiting === 1 ? '1 idea is' : `${waiting} ideas are`} waiting in Triage.{' '}
-            <button type="button" className="is-link" onClick={onTriage}>
-              Open Triage
-            </button>
-          </div>
-        ) : archived > 0 ? (
-          <div>
-            {archived === 1 ? '1 idea is' : `${archived} ideas are`} archived.{' '}
-            <button type="button" className="is-link" onClick={onShowArchived}>
-              Show archived
-            </button>
-          </div>
-        ) : (
-          <div>Press C to write one down. It goes to the Inbox first.</div>
-        )}
-        <div style={{ marginTop: 14 }}>{emptyAction}</div>
-      </div>
+      <NoIdeasYet
+        waiting={waiting}
+        onTriage={onTriage}
+        archived={archived}
+        onShowArchived={onShowArchived}
+        action={emptyAction}
+      />
     );
   }
 
@@ -377,7 +407,7 @@ export function IdeaList({
                         <button
                           type="button"
                           className="is-btn is-btn-sm"
-                          autoFocus={cancelled.current === idea.id}
+                          ref={cancelled.current === idea.id ? focusOnMount : undefined}
                           // once: a row that comes back after a search must not take the keyboard
                           onFocus={() => (cancelled.current = null)}
                           onClick={(e) => {
@@ -441,6 +471,29 @@ export function ReadinessLegend() {
   );
 }
 
+/** Where a search does find ideas that the list leaves out, or what to try when it finds none. */
+function FoundElsewhere({ waiting, onTriage, archived, onShowArchived }: Elsewhere) {
+  if (archived > 0)
+    return (
+      <div>
+        {archived === 1 ? '1 archived idea matches' : `${archived} archived ideas match`}.{' '}
+        <button type="button" className="is-link" onClick={onShowArchived}>
+          Show archived
+        </button>
+      </div>
+    );
+  if (waiting > 0)
+    return (
+      <div>
+        {waiting === 1 ? '1 idea in Triage matches' : `${waiting} ideas in Triage match`}.{' '}
+        <button type="button" className="is-link" onClick={onTriage}>
+          Open Triage
+        </button>
+      </div>
+    );
+  return <div>Try another filter or search.</div>;
+}
+
 /** A search or a filter that nothing matches, with the way back to every idea. */
 export function NoMatch({
   onClear,
@@ -460,23 +513,7 @@ export function NoMatch({
   return (
     <div className="is-empty">
       <h3 aria-level={2}>No idea matches</h3>
-      {archived > 0 ? (
-        <div>
-          {archived === 1 ? '1 archived idea matches' : `${archived} archived ideas match`}.{' '}
-          <button type="button" className="is-link" onClick={onShowArchived}>
-            Show archived
-          </button>
-        </div>
-      ) : waiting > 0 ? (
-        <div>
-          {waiting === 1 ? '1 idea in Triage matches' : `${waiting} ideas in Triage match`}.{' '}
-          <button type="button" className="is-link" onClick={onTriage}>
-            Open Triage
-          </button>
-        </div>
-      ) : (
-        <div>Try another filter or search.</div>
-      )}
+      <FoundElsewhere waiting={waiting} onTriage={onTriage} archived={archived} onShowArchived={onShowArchived} />
       <div style={{ marginTop: 14 }}>
         <button type="button" className="is-btn" onClick={onClear}>
           Clear search and filters

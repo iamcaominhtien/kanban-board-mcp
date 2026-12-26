@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type { ShapeEdit, ShapeResult, ShapeTurn } from '../../api/ideaAi';
-import type { AssumptionImpact } from '../../types/idea';
-import type { Idea } from '../../types/idea';
+import type { AssumptionImpact, Idea } from '../../types/idea';
 import { LineIcon } from '../ui/LineIcon';
+import { IdeaIcon } from './ideaIcons';
 import { beliefText, IMPACT_NAMES } from './evidence';
 
 /** The sizes an effort guess may have. */
@@ -155,6 +155,8 @@ export function AssumptionsDraft({
   onEditing,
 }: DraftProps & { busy: boolean; onAdd: (indexes: number[]) => void }) {
   const list = draftAssumptions(turn);
+  // no row is added, removed or moved in a draft: a row's place is what it is known by
+  const rows = list.map((a, position) => ({ ...a, id: `drafted-${position}` }));
   const open = list.map((_, i) => i).filter((i) => !isAdded(turn, i, idea));
   const change = (i: number, patch: Partial<{ text: string; impact: AssumptionImpact }>) =>
     onEdit((e) => ({
@@ -172,11 +174,11 @@ export function AssumptionsDraft({
   return (
     <>
       <div>{list.length ? intro : 'No assumption to suggest.'}</div>
-      {list.map((a, i) => {
+      {rows.map((a, i) => {
         const added = !open.includes(i);
         const cheapest = result.assumptions?.[i]?.cheapestTest;
         return (
-          <div key={i} className="is-draft-card" data-testid="draft-assumption">
+          <div key={a.id} className="is-draft-card" data-testid="draft-assumption">
             <div className="is-grow">
               {turn.editing && !added ? (
                 <>
@@ -246,15 +248,60 @@ export function AssumptionsDraft({
   );
 }
 
-/** The cheapest test drafted for each assumption; `actions` are the buttons of one test, given its text. */
+/** What the two buttons under a drafted test do, given its words. */
+interface TestActions {
+  onCreateTest: (assumptionId: string, test: string) => void;
+  onPostTest: (assumptionId: string, assumption: string, test: string) => void;
+}
+
+/** The two buttons under one drafted test: create its ticket, or post it to the comments. */
+function TestButtons({
+  turn,
+  idea,
+  assumptionId,
+  assumption,
+  test,
+  onCreateTest,
+  onPostTest,
+}: TestActions & { turn: ShapeTurn; idea: Idea; assumptionId: string; assumption: string; test: string }) {
+  const made =
+    (turn.added?.includes(`t${assumptionId}`) ?? false) ||
+    !!idea.assumptions.find((a) => a.id === assumptionId)?.testTicketId;
+  const posted = turn.added?.includes(`c${assumptionId}`) ?? false;
+  const saving = (part: string) => turn.pending?.includes(part) ?? false;
+  return (
+    <>
+      <button
+        type="button"
+        className="is-btn is-btn-sm"
+        disabled={made || saving(`t${assumptionId}`) || !idea.projectId || !test.trim()}
+        title={idea.projectId ? undefined : 'Choose a project first'}
+        onClick={() => onCreateTest(assumptionId, test)}
+      >
+        <IdeaIcon name="flask" size={12} /> {made ? 'Created' : 'Create test ticket'}
+      </button>
+      <button
+        type="button"
+        className="is-btn is-btn-sm"
+        disabled={posted || saving(`c${assumptionId}`) || !test.trim()}
+        onClick={() => onPostTest(assumptionId, assumption, test)}
+      >
+        <IdeaIcon name="comment" size={12} /> {posted ? 'Posted' : 'Post to comments'}
+      </button>
+    </>
+  );
+}
+
+/** The cheapest test drafted for each assumption, with the buttons of each. */
 export function TestsDraft({
   turn,
   result,
   idea,
-  actions,
+  onCreateTest,
+  onPostTest,
   onEdit,
   onEditing,
-}: DraftProps & { actions: (assumptionId: string, assumption: string, test: string) => ReactNode }) {
+}: DraftProps & TestActions) {
   // a test for an assumption the idea does not have (any more) has nothing to be linked to; one test each
   const tests = (result.tests ?? []).filter(
     (t, i, all) =>
@@ -279,7 +326,17 @@ export function TestsDraft({
             ) : (
               <div>{text}</div>
             )}
-            <div className="is-shape-actions">{actions(t.assumptionId, assumption, text)}</div>
+            <div className="is-shape-actions">
+              <TestButtons
+                turn={turn}
+                idea={idea}
+                assumptionId={t.assumptionId}
+                assumption={assumption}
+                test={text}
+                onCreateTest={onCreateTest}
+                onPostTest={onPostTest}
+              />
+            </div>
           </div>
         );
       })}

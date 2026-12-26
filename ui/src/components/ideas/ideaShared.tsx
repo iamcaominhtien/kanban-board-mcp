@@ -17,7 +17,8 @@ export function archivedBy(idea: Pick<Idea, 'activityTrail'>): string | null {
     .find((e) => e.kind === 'stage' && e.meta?.to === 'archived' && !e.meta.undo);
   if (!entry?.author) return null;
   if (entry.author.toLowerCase() === currentActor().toLowerCase()) return 'you';
-  return entry.author === 'user' ? 'someone else' : entry.author === 'agent' ? 'an AI agent' : entry.author;
+  if (entry.author === 'user') return 'someone else';
+  return entry.author === 'agent' ? 'an AI agent' : entry.author;
 }
 
 /** Pill with the stage's icon and name, coloured by stage. */
@@ -47,15 +48,10 @@ export function AiChip({ title }: { title?: string }) {
 export function ReadinessBar({ idea }: { idea: Pick<Idea, 'readiness'> }) {
   const { total, validated, disproved } = idea.readiness;
   const pct = (n: number) => `${total ? (n / total) * 100 : 0}%`;
+  const against = disproved ? `, ${disproved} disproved` : '';
+  const counts = total ? `${validated} of ${total} assumptions validated${against}` : 'No assumptions written yet';
   return (
-    <span
-      className="is-readiness"
-      title={
-        total
-          ? `${validated} of ${total} assumptions validated${disproved ? `, ${disproved} disproved` : ''}`
-          : 'No assumptions written yet'
-      }
-    >
+    <span className="is-readiness" title={counts}>
       <span className="is-bar" aria-hidden="true">
         <i className="is-seg-validated" style={{ width: pct(validated) }} />
         <i className="is-seg-disproved" style={{ width: pct(disproved) }} />
@@ -150,10 +146,11 @@ export function sourceLine(idea: Pick<Idea, 'source' | 'sourceRef' | 'createdBy'
 /** "Exploring · 2 of 4 assumptions tested · 4 people want it": what a similar idea has gathered so far. */
 export function demandLine(match: SimilarItem): string {
   const { stage, assumptionsTotal: total, assumptionsTested: tested, votes } = match;
+  const wanting = votes === 1 ? '1 person wants it' : `${votes} people want it`;
   return [
     stage && STAGE_LABELS[stage],
     total ? `${tested ?? 0} of ${total} assumptions tested` : '',
-    votes ? (votes === 1 ? '1 person wants it' : `${votes} people want it`) : '',
+    votes ? wanting : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -162,7 +159,9 @@ export function demandLine(match: SimilarItem): string {
 /** "Archived: Not now. “wait for v5”": why a similar idea was put away. */
 export function archivedLine(match: SimilarItem): string {
   const reason = match.archiveReason ? ARCHIVE_REASON_LABELS[match.archiveReason] : null;
-  return `Archived${reason ? `: ${reason}` : ''}.${match.archiveNote ? ` “${match.archiveNote}”` : ''}`;
+  const why = reason ? `: ${reason}` : '';
+  const note = match.archiveNote ? ` “${match.archiveNote}”` : '';
+  return `Archived${why}.${note}`;
 }
 
 /** Why an idea counts as ready, for the side rail: with no high-impact assumption, all of them had to be validated. */
@@ -179,7 +178,9 @@ function openParts(open: Pick<IdeaAssumption, 'state'>[]): string {
   const testing = open.filter((a) => a.state === 'testing').length;
   const untested = open.length - testing;
   if (testing === 0 || untested === 0) {
-    const who = open.length === 1 ? 'it is' : open.length === 2 ? 'both are' : 'all are';
+    let who = 'all are';
+    if (open.length === 1) who = 'it is';
+    else if (open.length === 2) who = 'both are';
     return `${who} ${testing ? 'being tested' : 'untested'}`;
   }
   const some = (n: number, what: string) => `${SMALL[n] ?? n} ${n === 1 ? 'is' : 'are'} ${what}`;
@@ -269,7 +270,8 @@ export function inboxAge(iso: string): string {
 /** `inboxAge` in a sentence: "12 min ago", "yesterday". */
 export function inboxAgo(iso: string): string {
   const age = inboxAge(iso);
-  return /^\d/.test(age) ? `${age} ago` : age === 'Now' ? 'just now' : age.toLowerCase();
+  if (/^\d/.test(age)) return `${age} ago`;
+  return age === 'Now' ? 'just now' : age.toLowerCase();
 }
 
 /**
@@ -367,11 +369,11 @@ export function storyTime(iso: string): string {
 /** Bars where a list is about to be, so that a list still loading never reads as an empty one. */
 export function Skeleton({ label }: { label: string }) {
   return (
-    <div className="is-skeleton" role="status" aria-label={label}>
+    <output className="is-block is-skeleton" aria-label={label}>
       <span />
       <span />
       <span />
-    </div>
+    </output>
   );
 }
 
@@ -417,6 +419,8 @@ export function StateCard({
 
 /** A ticket's status in words: "To do", "In progress". */
 export function statusLabel(status: string): string {
-  const t = status === 'todo' ? 'to do' : status === 'wont_do' ? "won't do" : status.replace(/[_-]/g, ' ');
+  let t = status.replace(/[_-]/g, ' ');
+  if (status === 'todo') t = 'to do';
+  else if (status === 'wont_do') t = "won't do";
   return t ? t[0].toUpperCase() + t.slice(1) : t;
 }

@@ -39,7 +39,7 @@ describe('usePageSave', () => {
 
     expect(send).toHaveBeenCalledWith({ id: 'IDEA-1', body: 'mine', baseRev: 0, setAside: undefined });
     expect(page.result.current.status).toBe('saved');
-    expect(localStorage.length).toBe(0);
+    expect(localStorage).toHaveLength(0);
   });
 
   it('sends one save at a time, so a slow answer is never a clash with itself', async () => {
@@ -260,7 +260,7 @@ describe('two windows and unfinished saves', () => {
     expect(page.result.current.offer?.text).toBe('older');
     act(() => page.result.current.discardOffer());
     expect(page.result.current.offer).toBeNull();
-    expect(localStorage.length).toBe(0);
+    expect(localStorage).toHaveLength(0);
   });
 
   it('puts what this window added under its own typing instead of asking', async () => {

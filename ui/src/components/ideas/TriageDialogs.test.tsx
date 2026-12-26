@@ -177,3 +177,21 @@ describe('a typed note in Park or Archive (gh-390, K16)', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('the reasons of Archive', () => {
+  it('moves the pick and the keyboard with the arrows, round both ends', () => {
+    const idea = { id: 'IDEA-1', title: 'Dark mode', stage: 'inbox', projectId: 'p1' } as unknown as Idea;
+    dialog(<ArchiveDialog idea={idea} onClose={() => {}} onDone={() => {}} />);
+    const radio = (name: string) => screen.getByRole('radio', { name });
+    const press = (name: string, key: string) => fireEvent.keyDown(radio(name), { key });
+    radio('Already exists').focus();
+    press('Already exists', 'ArrowRight');
+    expect(document.activeElement).toBe(radio('Too big'));
+    expect(radio('Too big').getAttribute('aria-checked')).toBe('true');
+    press('Too big', 'ArrowUp');
+    press('Already exists', 'ArrowLeft');
+    expect(document.activeElement).toBe(radio('Other'));
+    press('Other', 'ArrowDown');
+    expect(document.activeElement).toBe(radio('Already exists'));
+  });
+});
