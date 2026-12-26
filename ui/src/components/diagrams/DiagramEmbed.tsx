@@ -150,7 +150,7 @@ export function DiagramEmbed({
     <figure
       onClick={(e) => e.stopPropagation()}
       ref={root}
-      className={cls}
+      className={menu ? `${cls} ${styles.embedMenu}` : cls}
       id={`diagram-${d.id}`}
       data-testid="diagram-embed"
       data-diagram={d.id}

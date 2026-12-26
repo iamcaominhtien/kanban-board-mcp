@@ -250,6 +250,47 @@ export default {
       if (!res.ok()) throw new Error(`${method} ${path}: ${res.status()}`);
       return res.json();
     };
+    const must = (cond, msg) => { if (!cond) throw new Error(msg); };
+    const api = async (path, opts) => (await p.request.fetch(`${s.server.base}${path}`, opts)).json();
+
+    await s.step('a failed create keeps the typed ticket; a tick that cannot be saved is unticked (gh-390)', async () => {
+      const broken = (route) =>
+        ['POST', 'PATCH'].includes(route.request().method()) ? route.fulfill({ status: 500, body: '{}' }) : route.continue();
+      await p.route(/\/tickets(\/|\?|$)/, broken);
+      await p.getByRole('button', { name: 'New Ticket' }).click();
+      const title = p.getByPlaceholder('Ticket title…');
+      await title.fill('Kept when the server fails');
+      await p.getByRole('button', { name: 'Create Ticket' }).click();
+      await p.getByRole('alert').first().waitFor();
+      await p.getByRole('button', { name: 'Create Ticket', disabled: false }).waitFor();
+      must((await title.inputValue()) === 'Kept when the server fails', 'the form keeps the title');
+      await p.unroute(/\/tickets(\/|\?|$)/, broken);
+      await p.getByRole('button', { name: 'Create Ticket' }).click();
+      await title.waitFor({ state: 'detached' });
+
+      const [project] = await api('/projects');
+      const made = await api(`/projects/${project.id}/tickets`, {
+        method: 'POST',
+        data: { title: 'Tick me', type: 'task', description: '- [ ] one\n- [ ] two' },
+      });
+      const d = await openTicket(s, made.id);
+      const boxes = d.getByRole('checkbox', { name: 'Task done' });
+      await p.route(/\/tickets\//, broken);
+      await boxes.first().click();
+      await p.getByRole('alert').first().waitFor();
+      await d.getByRole('checkbox', { name: 'Task done', checked: true }).waitFor({ state: 'detached' });
+      await p.unroute(/\/tickets\//, broken);
+      // the box shows ticked before the answer: the save is waited for, not the box
+      await Promise.all([
+        p.waitForResponse((r) => r.request().method() === 'PATCH' && r.ok()),
+        boxes.nth(1).click(),
+      ]);
+      await d.getByRole('checkbox', { name: 'Task done', checked: true }).waitFor();
+      await closeTicket(s);
+      const stored = await api(`/tickets/${made.id}`);
+      must(stored.description === '- [ ] one\n- [x] two', `only the saved tick is stored: ${stored.description}`);
+    });
+
     await s.step('highlight a sentence in the description: "Make idea" quotes it, and its source leads back there', async () => {
       const text = 'Guests cannot see why a board is locked.';
       await call('PATCH', '/tickets/ALP-2', { description: `First paragraph.\n\n${text}\n\n${'More to read.\n\n'.repeat(30)}` });

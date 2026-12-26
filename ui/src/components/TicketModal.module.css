@@ -1341,6 +1341,11 @@
   opacity: 0.92;
 }
 
+.btnSubmit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .doneGuards {
   display: flex;
   flex-direction: column;

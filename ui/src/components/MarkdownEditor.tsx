@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
+import { toggleTask } from '../utils/taskBoxes';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { markdownToHtml, htmlToMarkdown, diagramBlockElement, isSafeUrl } from '../utils/markdownWysiwyg';
 import type { EditorSurface } from '../api/editorAi';
@@ -41,45 +39,9 @@ function isForItsOwnTarget(target: Element, view: Element): boolean {
   return !!own && own !== view && view.contains(own);
 }
 
-/** The line of a task: what stands before its box's mark, the mark, and the rest. */
-/** A line that opens or closes fenced code, also on an item's own line. */
-
-interface ParsedNode {
-  type: string;
-  checked?: boolean | null;
-  position?: { start: { offset?: number } };
-  children?: ParsedNode[];
-}
-
-/** Where each task of `markdown` starts, in the order the read view draws their boxes; null when that is not known. */
-function taskStarts(markdown: string): number[] | null {
-  const starts: number[] = [];
-  let moved = false;
-  const walk = (node: ParsedNode, inNote: boolean) => {
-    if (node.type === 'listItem' && typeof node.checked === 'boolean') {
-      // a footnote's text is drawn at the end of the page, so the boxes are no longer in the order of the text
-      moved ||= inNote;
-      starts.push(node.position?.start.offset ?? -1);
-    }
-    node.children?.forEach((child) => walk(child, inNote || node.type === 'footnoteDefinition'));
-  };
-  // the parser the read view uses: react-markdown is a plain function, run here for its tree alone
-  ReactMarkdown({ children: markdown, remarkPlugins: [remarkGfm, remarkMath, () => (tree) => walk(tree, false)] });
-  return moved ? null : starts;
-}
-
-/**
- * `markdown` with the box of its task number `at` (0 the first) ticked or unticked. Unchanged unless the text holds
- * exactly `drawn` tasks: otherwise which one the pressed box stands for is not known.
- */
-function toggleTask(markdown: string, at: number, drawn: number): string {
-  const starts = taskStarts(markdown);
-  const from = starts?.[at] ?? -1;
-  if (starts?.length !== drawn || from < 0) return markdown;
-  const mark = /\[([ \t\r\nxX])\]/.exec(markdown.slice(from));
-  if (!mark) return markdown;
-  const inside = from + mark.index + 1;
-  return `${markdown.slice(0, inside)}${/[xX]/.test(mark[1]) ? ' ' : 'x'}${markdown.slice(inside + 1)}`;
+/** `markdown`, or nothing when it holds only quote marks and space: an empty quote draws nothing. */
+function words(markdown: string): string {
+  return markdown.replace(/^[\s>]*$/gm, '').trim() ? markdown : '';
 }
 
 /** Normalise a URL (without double-encoding) so it is safe to assign to href/src. */
@@ -112,6 +74,8 @@ interface Props {
   readOnly?: boolean;
   /** Task boxes of the rendered view can be ticked: the change is reported like typing. */
   tickTasks?: boolean;
+  /** Saves a tick by itself, in place of `onChange` and `onBlur`: the box, and the text before and after. */
+  onTickTask?: (next: string, before: string, box: number) => void;
   startInEditMode?: boolean;
   /** With startInEditMode: false leaves the focus where it is when the editor first shows (a form's first field). */
   focusOnMount?: boolean;
@@ -175,6 +139,7 @@ export function MarkdownEditor({
   onUploadComplete,
   readOnly = false,
   tickTasks = false,
+  onTickTask,
   startInEditMode = false,
   focusOnMount = true,
   disableClickOutside = false,
@@ -268,8 +233,10 @@ export function MarkdownEditor({
       // while the person types, a value coming back from an earlier save is older than what is on screen
       if (document.activeElement === wysiwygRef.current) return;
       const currentMd = htmlToMarkdown(wysiwygRef.current);
-      if (value !== currentMd) {
-        wysiwygRef.current.innerHTML = markdownToHtml(value);
+      // a quote with nothing in it is no text: typed words would be saved as a quote nobody asked for
+      const shown = words(value);
+      if (shown !== currentMd) {
+        wysiwygRef.current.innerHTML = markdownToHtml(shown);
       }
     }
   }, [value, isEditing]);
@@ -1041,8 +1008,11 @@ export function MarkdownEditor({
               const next = toggleTask(value, at, boxes.length);
               if (next === value) return;
               latestValueRef.current = next;
-              onChange(next);
-              onBlur?.(next);
+              if (onTickTask) onTickTask(next, value, at);
+              else {
+                onChange(next);
+                onBlur?.(next);
+              }
               return;
             }
           }
@@ -1067,7 +1037,7 @@ export function MarkdownEditor({
         }}
       >
         {/* a quote with nothing in it draws nothing: it is as empty as no text */}
-        {value.replace(/^[\s>]*$/gm, '').trim() ? (
+        {words(value) ? (
           <MarkdownRenderer tickable={tickTasks && !readOnly}>{value}</MarkdownRenderer>
         ) : (
           <span className={styles.placeholder}>{placeholderText}</span>

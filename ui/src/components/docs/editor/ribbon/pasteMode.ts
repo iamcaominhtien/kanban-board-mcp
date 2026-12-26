@@ -7,6 +7,7 @@
  */
 
 import { FONTS, FONT_LABEL, type PageFont } from '../../pageSettings';
+import { withoutOrigin } from '../blocks/imageUpload';
 import { rgbToHex } from './palette';
 
 /** How a paste is taken. */
@@ -193,6 +194,9 @@ export function cleanPastedHtml(html: string, mode: Exclude<PasteMode, 'plain'>)
   const comments: Node[] = [];
   while (walker.nextNode()) comments.push(walker.currentNode);
   comments.forEach((c) => c.parentNode?.removeChild(c));
+
+  // a picture of this board's own is stored by its path: the server may answer on another port next time
+  doc.querySelectorAll('[src]').forEach((el) => el.setAttribute('src', withoutOrigin(el.getAttribute('src') ?? '')));
 
   doc.querySelectorAll('a[href]').forEach((a) => {
     try {

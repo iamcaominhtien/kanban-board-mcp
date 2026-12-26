@@ -5,7 +5,7 @@
 
 import type { JSONContent } from '@tiptap/core';
 import type { JoinedBlock } from '../../../richdoc/merge';
-import { displayName, initialsOf } from '../docsShared';
+import { authorName, initialsOf, isOwnAuthor } from '../docsShared';
 import { blockKind, blockLabel, changeChips } from './blockInfo';
 import { StateDialog } from './StateDialog';
 import './states.css';
@@ -74,7 +74,7 @@ export function MergedDialog({
   onClose,
   sheet,
 }: Props) {
-  const who = author === 'user' ? 'another window' : displayName(author);
+  const who = isOwnAuthor(author) ? 'another window' : authorName(author);
   return (
     <StateDialog
       width={520}

@@ -837,12 +837,8 @@ export default function App() {
     >,
   ) {
     if (!currentProjectId) return;
-    try {
-      await createTicketMutation.mutateAsync(data);
-      closeModal();
-    } catch (err) {
-      setGlobalError(`Create ticket failed: ${extractError(err)}`);
-    }
+    // the form stays up with what was typed when this fails, and closes itself when it works
+    await createTicketMutation.mutateAsync(data);
   }
 
   async function handleDeleteTicket(id: string) {

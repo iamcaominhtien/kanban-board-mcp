@@ -64,9 +64,13 @@ export async function createTicket(
     parentId?: string | null;
   },
 ): Promise<Ticket> {
-  const res = await client.post<Ticket>(`/projects/${projectId}/tickets`, data);
+  // a server that never answers must not leave the form waiting for ever
+  const res = await client.post<Ticket>(`/projects/${projectId}/tickets`, data, { timeout: CREATE_TIMEOUT_MS });
   return res.data;
 }
+
+/** After this long with no answer, creating a ticket is given up (and may or may not have been done). */
+const CREATE_TIMEOUT_MS = 120_000;
 
 /** Fetch one ticket. */
 export async function getTicket(ticketId: string): Promise<Ticket> {

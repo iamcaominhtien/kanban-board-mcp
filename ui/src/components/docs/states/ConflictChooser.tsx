@@ -10,7 +10,7 @@ import { TEXT_BLOCK_TYPES, type BlockChoice, type BlockConflict, type JoinedBloc
 import { wordDiff } from '../../ai/editor/diff';
 import type { RichDoc } from '../../../types/docs';
 import { blockText } from '../suggestions/describe';
-import { displayName, initialsOf, useEscape } from '../docsShared';
+import { authorName, initialsOf, isOwnAuthor, sentence, useEscape } from '../docsShared';
 import { blockKind, blockLabel, changeChips, type ChangeChip } from './blockInfo';
 import { StIcon } from './stIcons';
 import { StateDialog } from './StateDialog';
@@ -197,9 +197,9 @@ export function ConflictChooser({
   const [choices, setChoices] = useState<Record<string, BlockChoice>>({});
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [phoneSide, setPhoneSide] = useState<BlockChoice>('mine');
-  const who = displayName(theirs.author);
+  const who = authorName(theirs.author);
   // the one person of this board: the other side is "their" version, not "You’s"
-  const self = theirs.author === 'user';
+  const self = isOwnAuthor(theirs.author);
   const c = conflicts[at];
   const choice = choices[c.id] ?? 'mine';
   const last = at === conflicts.length - 1;
@@ -236,7 +236,7 @@ export function ConflictChooser({
   );
   const theirCard = (
     <SideCard
-      who={self ? 'Their version' : `${who}’s version`}
+      who={self ? 'Their version' : `${sentence(who)}’s version`}
       initials={initialsOf(theirs.author)}
       when={theirWhen}
       base={c.base}
@@ -419,7 +419,7 @@ export function KeepMineConfirm({
   onClose: () => void;
   sheet?: boolean;
 }) {
-  const name = displayName(who);
+  const theirs = isOwnAuthor(who) ? 'Their' : `${sentence(authorName(who))}’s`;
   return (
     <StateDialog
       width={500}
@@ -446,7 +446,7 @@ export function KeepMineConfirm({
       }
     >
       <p className="dst-p">
-        {who === 'user' ? 'Their' : `${name}’s`} changes to{' '}
+        {theirs} changes to{' '}
         <b>
           {count} block{count === 1 ? '' : 's'}
         </b>{' '}

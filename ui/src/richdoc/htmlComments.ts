@@ -296,13 +296,48 @@ export function holdComments(doc: JSONContent): { doc: JSONContent; restore: (md
     return { ...node, content: content.map((child) => walk(child, cell)) };
   };
   const held = walk(doc, false);
-  const restore = (md: string) =>
-    md.replace(HIDDEN, (all, n: string, at: number) => {
-      const comment = found[Number(n)];
-      if (comment === undefined) return all;
-      // the later lines of a comment stay inside the quote or the item where it starts
-      const prefix = PREFIX.exec(md.slice(md.lastIndexOf('\n', at - 1) + 1, at))![0].replace(/[^> \t]/g, ' ');
-      return comment.replace(/\n/g, `\n${prefix}`);
-    });
-  return { doc: held, restore };
+  return { doc: held, restore: (md: string) => putBack(md, found) };
+}
+
+/** Puts each comment back where its placeholder was written. */
+function putBack(md: string, found: string[], starts: (line: string) => string = (l) => PREFIX.exec(l)![0]): string {
+  return md.replace(HIDDEN, (all, n: string, at: number) => {
+    const comment = found[Number(n)];
+    if (comment === undefined) return all;
+    // the later lines of a comment stay inside the quote or the item where it starts
+    const prefix = starts(md.slice(md.lastIndexOf('\n', at - 1) + 1, at)).replace(/[^> \t]/g, ' ');
+    return comment.replace(/\n/g, `\n${prefix}`);
+  });
+}
+
+/** The quote marks and list marker a line starts with; the quote marks alone for a line without a marker. */
+const itemStart = (line: string) => {
+  const [, quotes, marker] = /^((?:[ \t]*>[ \t]?)*)([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+)?/.exec(line)!;
+  return quotes + (marker ?? '');
+};
+
+/**
+ * For a page whose comments are already nodes of their own (the writer of an idea's page): sets aside the comments of
+ * several lines in the first paragraph of a list item, the one place where the writer leaves their later lines at the
+ * margin. A bulleted task is left as it is: its reader takes indented lines for a new paragraph.
+ * @param doc - A TipTap JSON document with its comments as `keptRaw` nodes; it is not changed.
+ * @returns The page with placeholders, and what puts the comments back into the written Markdown.
+ */
+export function holdRawComments(doc: JSONContent): { doc: JSONContent; restore: (md: string) => string } {
+  const found: string[] = [];
+  const hold = (node: JSONContent): JSONContent => {
+    const raw = node.type === 'keptRaw' ? String(node.attrs?.md) : '';
+    const later = raw.split('\n').slice(1);
+    // a later line that reads as a block of its own (`# x`, `<!--`) stays where it is: indented, it reads anew
+    if (!raw.startsWith('<!--') || !later.length || later.some((line) => STARTS_BLOCK.test(line))) return node;
+    return { ...node, attrs: { ...node.attrs, md: hidden(found.push(raw) - 1) } };
+  };
+  const walk = (node: JSONContent): JSONContent => {
+    if (!node.content) return node;
+    const [first, ...rest] = node.content;
+    if (node.type !== 'listItem' || first?.type !== 'paragraph' || !first.content)
+      return { ...node, content: node.content.map(walk) };
+    return { ...node, content: [{ ...first, content: first.content.map(hold) }, ...rest.map(walk)] };
+  };
+  return { doc: walk(doc), restore: (md: string) => putBack(md, found, itemStart) };
 }

@@ -1,3 +1,4 @@
+import { chosenActor } from '../../api/actorHeader';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from './Icon';
@@ -29,6 +30,21 @@ export function initialsOf(name: string): string {
 /** Return the display name for an author. */
 export function displayName(name: string): string {
   return name === 'agent' ? 'AI agent' : name === 'user' ? 'You' : name;
+}
+
+/** Whether a version's author is who this window writes as, so it came from another window of theirs. */
+export function isOwnAuthor(author?: string | null): boolean {
+  return author === (chosenActor() ?? 'user');
+}
+
+/** The author of someone else's version: the board's own user is not "You" to a member the app acts as. */
+export function authorName(author: string): string {
+  return author === 'user' && chosenActor() ? 'the board owner' : displayName(author);
+}
+
+/** `words` with a capital first letter, to open a sentence. */
+export function sentence(words: string): string {
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /**

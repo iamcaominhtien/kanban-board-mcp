@@ -227,10 +227,10 @@ const LEADING_COMMENTS = /^[ \t]*(?:<!--(?:>|->|[\s\S]*?-->)[ \t]*)+/;
 const BLOCK_PARENTS = new Set(['root', 'blockquote', 'listItem']);
 
 /** Reads the words after the comments that start a line as Markdown, as the editor shows them. */
-function showWordsAfterComments(node: PlacedNode, parse: (part: string) => PlacedNode): void {
+function showWordsAfterComments(node: PlacedNode, source: string, parse: (part: string) => PlacedNode): void {
   if (!node.children) return;
   node.children = node.children.flatMap((child) => {
-    showWordsAfterComments(child, parse);
+    showWordsAfterComments(child, source, parse);
     const value = child.type === 'html' && BLOCK_PARENTS.has(node.type) ? (child.value ?? '') : '';
     const comments = LEADING_COMMENTS.exec(value)?.[0];
     const words = comments ? value.slice(comments.length).trim() : '';
@@ -239,16 +239,31 @@ function showWordsAfterComments(node: PlacedNode, parse: (part: string) => Place
     const read = parse(words).children ?? [];
     // the words were read on their own, from line 1: what changed is marked by the line they have on the page
     const above = value.slice(0, value.indexOf(words, comments!.length)).split('\n').length - 1;
-    for (const part of read) moveDown(part, (child.position?.start.line ?? 1) - 1 + above);
+    // and by where they stand in the text: past the ends of the comments before them
+    let at = child.position?.start.offset ?? 0;
+    for (const _end of comments!.matchAll(/-->/g)) at = source.indexOf('-->', at) + 3;
+    at = source.indexOf(words.split('\n')[0], at);
+    for (const part of read) moveDown(part, (child.position?.start.line ?? 1) - 1 + above, at);
     return read;
   });
 }
 
-function moveDown(node: PlacedNode, lines: number): void {
+function moveDown(node: PlacedNode, lines: number, chars: number): void {
   const { start, end } = node.position ?? {};
   if (start?.line != null) start.line += lines;
   if (end?.line != null) end.line += lines;
-  node.children?.forEach((child) => moveDown(child, lines));
+  if (start?.offset != null) start.offset += chars;
+  if (end?.offset != null) end.offset += chars;
+  node.children?.forEach((child) => moveDown(child, lines, chars));
+}
+
+/** Takes the stand-ins out of the offsets too: every node then points into the text as it was typed. */
+function placeInSource(node: PlacedNode, standIns: number[]): void {
+  for (const point of [node.position?.start, node.position?.end]) {
+    const offset = point?.offset;
+    if (point && offset != null) point.offset = offset - standIns.filter((at) => at < offset).length;
+  }
+  node.children?.forEach((child) => placeInSource(child, standIns));
 }
 
 /** Sets each `\=` apart as its own literal text, so a highlight is never made of a sign that was escaped. */
@@ -319,12 +334,18 @@ export function remarkOpenCommentStaysWords(this: unknown) {
       tree = parse(text, file);
     }
     keepEscapedEquals(tree, text);
-    showWordsAfterComments(tree, (part) => {
+    showWordsAfterComments(tree, text, (part) => {
       const read = parse(part, file);
       keepEscapedEquals(read, part);
       return read;
     });
-    if (text !== source) dropStandIn(tree);
+    if (text !== source) {
+      dropStandIn(tree);
+      // where the stand-ins were put, in the units offsets are counted in
+      const standIns: number[] = [];
+      for (let at = text.indexOf(STAND_IN); at >= 0; at = text.indexOf(STAND_IN, at + 1)) standIns.push(at);
+      placeInSource(tree, standIns);
+    }
     return tree;
   };
 }

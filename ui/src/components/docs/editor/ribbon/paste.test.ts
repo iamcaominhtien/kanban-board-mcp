@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { Editor, type JSONContent } from '@tiptap/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resolveOrigin } from '../../../../api/resolveOrigin';
 import { buildExtensions } from '../extensions';
 import { checkContrast, cssColor, hexOf, normalizeHex, recentColors, rememberColor } from './palette';
 import {
@@ -101,6 +102,17 @@ describe('paste modes', () => {
     expect(html).toContain('data-font-size="16"');
     // Times New Roman is not one of the page fonts: dropped
     expect(html).not.toContain('Times');
+  });
+
+  it('names a picture of this board’s own without the host, and leaves other addresses and words alone', () => {
+    const own = resolveOrigin();
+    const { html } = cleanPastedHtml(
+      `<img src='${own}/uploads/a.png'><img src="https://site.test/uploads/b.png"><pre>src="${own}/uploads/c.png"</pre>`,
+      'match',
+    );
+    expect(html).toContain('src="/uploads/a.png"');
+    expect(html).toContain('src="https://site.test/uploads/b.png"');
+    expect(html).toContain(`<pre>src="${own}/uploads/c.png"</pre>`);
   });
 
   it('turns styled bold and italic (Google Docs) into tags, and cleans the web', () => {

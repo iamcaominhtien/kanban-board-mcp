@@ -89,6 +89,10 @@ const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
  */
 export const uploadedSrc = (url: string) => (url.startsWith('/uploads/') ? `${resolveOrigin()}${url}` : url);
 
+/** An address of this board's own uploads named without the host; any other address is returned as it is. */
+export const withoutOrigin = (url: string) =>
+  url.startsWith(`${resolveOrigin()}/uploads/`) ? url.slice(resolveOrigin().length) : url;
+
 /** Pasted HTML with the addresses of this board's own uploads named without the host. */
 export const withoutOwnOrigin = (html: string) => html.split(`src="${resolveOrigin()}/uploads/`).join('src="/uploads/');
 
