@@ -265,6 +265,21 @@
   margin-left: auto;
 }
 
+/* A narrow window: the view buttons take a row of their own, so Close stays on the screen */
+@media (max-width: 720px) {
+  .header {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 12px 16px;
+  }
+
+  .headerViews {
+    order: 1;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+  }
+}
+
 .fullscreenBtn {
   width: 28px;
   height: 28px;
