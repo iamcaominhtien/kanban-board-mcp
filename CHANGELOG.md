@@ -77,6 +77,15 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - Leaving the page while typing a Park or Archive note asks first.
 - **Reload** on a publish conflict no longer deletes a draft saved since in another window, and the conflict screens no longer call that other window "You".
 - With no tickets on the board, the Docs editor stays open when the server goes away. A deleted idea says that it is gone.
+- A diagram's menu in the Docs read view is shown whole, and its **Copy link** can be pressed.
+- Page cards and search snippets show words without the stored backslashes (`==`, not `\=\=`), and no leftover of a picture whose name has brackets.
+- After joining another window's publish, the bar no longer counts "0 blocks changed"; acting as a member, you see "the board owner", not "another window".
+- **New ticket** gives up after two minutes on a silent server and keeps what you typed; a failed create no longer closes the form.
+- A task box whose tick could not be saved is unticked again, and boxes of a text with a task after a comment tick in the reading view.
+- An error left by a gateway (502) goes away after the next successful save in Docs.
+- A picture pasted as HTML from this board is stored without the server's own address.
+- On an idea page, the later lines of a comment in a list item or a quote keep their indent.
+- Typing into a description that holds only an empty quote no longer saves a quote.
 
 ## [5.11.0] - 2026-12-24
 

@@ -71,7 +71,8 @@ function joinedText(who: string | null, count: number, publish: boolean): string
   const away = publish ? '' : ' while you were away';
   const again = publish ? ' Publish again when you are ready.' : '';
   if (count === 0) return `No block of the page text needed joining${away}. Your changes are kept.${again}`;
-  const what = who === null ? `${blocks(count)} changed in another window` : `${sentence(who)} changed ${blocks(count)}`;
+  const what =
+    who === null ? `${blocks(count)} changed in another window` : `${sentence(who)} changed ${blocks(count)}`;
   return publish
     ? `${what}. They are joined with your changes; publish again when you are ready.`
     : `${what}${away}. They are joined with your changes.`;
