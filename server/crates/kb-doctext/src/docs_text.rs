@@ -460,9 +460,8 @@ pub fn with_escapes_read(text: &str, flatten: impl FnOnce(&str) -> String) -> St
             spans.next();
         }
         let in_code = spans.peek().is_some_and(|&(start, _)| start <= i);
-        // an escaped `\[` opens none
-        let opens = i == 0 || chars[i - 1] != '\\';
-        if !in_code && opens && chars[i..].starts_with(&['[', '[']) {
+        // an escaped `\[` never gets here: it is taken as a pair below
+        if !in_code && chars[i..].starts_with(&['[', '[']) {
             let close = chars[i + 2..].windows(2).position(|pair| pair == [']', ']']);
             if let Some(end) = close.map(|at| i + at + 4) {
                 held.extend(&chars[i..end]);
@@ -993,6 +992,8 @@ mod tests {
         let read = |text: &str| with_escapes_read(text, strip_inline);
         assert_eq!(read(r"| [[Page\|nice label]] \= x |"), "| nice label = x |");
         assert_eq!(read(r"see \[[Two]] \*"), "see [[Two]] *");
+        // an escaped backslash before a reference leaves it a reference
+        assert_eq!(read(r"\\[[Page\|label]]"), r"\label");
     }
 
     use super::*;

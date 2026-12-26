@@ -7,7 +7,7 @@
  * What stays as written (a code span; a `[[…]]` reference, whose `\|` in a table cell parts page from label), or a
  * backslash escape (CommonMark 2.4: a backslash before ASCII punctuation).
  */
-const CODE_OR_ESCAPE = /(`+)(?:(?!\1)[\s\S])+?\1|((?<!\\)\[\[(?:(?!\]\])[^\n])*\]\])|\\([!-/:-@[-`{-~])/g;
+const CODE_OR_ESCAPE = /(`+)(?:(?!\1)[\s\S])+?\1|(\[\[(?:(?!\]\])[^\n])*\]\])|\\([!-/:-@[-`{-~])/g;
 
 /** Where an escaped character waits while the Markdown is flattened, so it is not read as a mark there. */
 const HELD = 0xe000;

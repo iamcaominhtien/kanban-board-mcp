@@ -94,6 +94,8 @@ describe('the words of a page card', () => {
   it('leaves a page reference as written, so a table cell keeps its label', () => {
     const cell = '| [[Page\\|nhãn đẹp]] \\= x |';
     expect(withEscapesRead(cell, (t) => t)).toBe('| [[Page\\|nhãn đẹp]] = x |');
+    // an escaped backslash before a reference leaves it a reference
+    expect(withEscapesRead('\\\\[[P\\|l]]', (t) => t)).toBe('\\[[P\\|l]]');
     // this card names the page: without the cell's backslash
     expect(firstLines(cell)).toBe('Page = x');
     // any other backslash in a page's name is part of the name
