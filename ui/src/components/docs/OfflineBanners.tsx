@@ -66,11 +66,20 @@ const blocks = (n: number) => `${n} block${n === 1 ? '' : 's'}`;
  * @param who - The other person; null when it was another window of this person.
  * @param count - Blocks they changed: none when they changed the title, or wrote what is already here.
  * @param publish - The join came from pressing Publish.
+ * @param version - The version that was joined.
  */
-function joinedText(who: string | null, count: number, publish: boolean): string {
+function joinedText(who: string | null, count: number, publish: boolean, version?: number): string {
   const away = publish ? '' : ' while you were away';
-  const again = publish ? ' Publish again when you are ready.' : '';
-  if (count === 0) return `No block of the page text needed joining${away}. Your changes are kept.${again}`;
+  if (count === 0) {
+    const kept = 'No block of the page text needed joining. Your changes are kept.';
+    // after Publish the title says who; on coming back online only this line can
+    if (publish) return `${kept} Publish again when you are ready.`;
+    const news =
+      who === null
+        ? `v${version ?? ''} was published in another window`
+        : `${sentence(who)} published v${version ?? ''}`;
+    return `${news}${away}. ${kept}`;
+  }
   const what =
     who === null ? `${blocks(count)} changed in another window` : `${sentence(who)} changed ${blocks(count)}`;
   return publish
@@ -142,7 +151,7 @@ export function BackOnlineBanner({
               ? `v${version ?? ''} was published in another window`
               : `${sentence(who)} published v${version ?? ''} meanwhile`
         }
-        text={joinedText(self ? null : who, count, !!publish)}
+        text={joinedText(self ? null : who, count, !!publish, version)}
         actions={
           // with no block of theirs changed there is nothing to look through
           onReview &&

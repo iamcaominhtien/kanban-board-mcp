@@ -125,6 +125,16 @@ describe('the bar after joining another window', () => {
     expect(screen.queryByRole('button', { name: /Review/ })).toBeNull();
   });
 
+  it('still says who published when no block of theirs changed', () => {
+    cleanup();
+    render(<BackOnlineBanner state="joined" who="the board owner" version={3} onDismiss={() => {}} />);
+    expect(document.body.textContent).toContain('The board owner published v3 while you were away.');
+    cleanup();
+    render(<BackOnlineBanner state="joined" who="You" version={3} onDismiss={() => {}} />);
+    expect(document.body.textContent).toContain('v3 was published in another window while you were away.');
+    expect(document.body.textContent).not.toContain('0 blocks');
+  });
+
   it('names the board owner to a member, and you to the owner', () => {
     localStorage.setItem('kanbanActor', 'Lan');
     expect(authorName('user')).toBe('the board owner');
