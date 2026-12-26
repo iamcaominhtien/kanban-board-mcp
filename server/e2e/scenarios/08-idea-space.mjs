@@ -250,5 +250,60 @@ export default {
       await p.evaluate(() => localStorage.removeItem('kanbanActor'));
       await p.reload();
     });
+    await s.step('a member cannot take an idea: no Owner field, and no move that hands them what others wrote', async () => {
+      const api = async (method, path, data, actor) => {
+        const headers = actor ? { 'X-Actor': actor } : {};
+        const res = await p.request.fetch(new URL(path, p.url()).href, { method, data, headers });
+        if (!res.ok()) throw new Error(`${method} ${path}: ${res.status()}`);
+        return res.json();
+      };
+      const project = (await api('GET', '/projects')).find((x) => x.name === 'Alpha');
+      const side = await api('POST', '/projects', { name: 'Side', prefix: 'SID', color: '#123456' });
+      await api('POST', `/projects/${project.id}/members`, { name: 'Ada Admin', role: 'admin' });
+      await api('POST', `/projects/${project.id}/members`, { name: 'Max Member', role: 'member' });
+      await api('POST', `/projects/${side.id}/members`, { name: 'Max Member', role: 'admin' });
+      const idea = await api('POST', '/api/idea-tickets', { title: 'Who owns this', project_id: project.id });
+      await api('POST', `/api/idea-tickets/${idea.id}/stage`, { to: 'exploring' });
+      await api('POST', `/api/idea-tickets/${idea.id}/comments`, { body: 'Ada wrote this' }, 'Ada Admin');
+      const openAs = async (actor) => {
+        await p.evaluate((name) => {
+          localStorage.setItem('kanbanActor', name);
+          // a reload would open the last page again, and race with the way back to the list
+          sessionStorage.removeItem('ideas:open');
+        }, actor);
+        await p.reload();
+        await toIdeaList(p);
+        await p.getByRole('tab', { name: 'List' }).click();
+        await p.getByRole('button', { name: 'Exploring' }).click();
+        await p.getByText('Who owns this').first().click();
+        await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
+      };
+      const owner = p.getByRole('button', { name: /^Owner:/ });
+      const why = p.getByText('Only a project admin or the Owner can change this.');
+
+      await openAs('Max Member');
+      await why.waitFor();
+      if (await owner.isEnabled()) throw new Error('a member is offered the Owner field');
+      await p.getByTestId('project-pill').click();
+      await p.getByRole('option', { name: /Side/ }).click();
+      const dialog = p.getByRole('dialog', { name: 'Move this idea' });
+      await dialog.getByRole('button', { name: 'Move idea' }).click();
+      await dialog.getByText(/would let you change comments or log entries/).waitFor();
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      if ((await api('GET', `/api/idea-tickets/${idea.id}`)).project_id !== project.id) throw new Error('the idea was moved');
+
+      await openAs('Ada Admin');
+      await owner.click();
+      await p.getByRole('textbox', { name: 'Owner' }).fill('Max Member');
+      await p.keyboard.press('Enter');
+      await p.getByRole('button', { name: 'Owner: Max Member. Change' }).waitFor();
+      if ((await api('GET', `/api/idea-tickets/${idea.id}`)).owner !== 'Max Member') throw new Error('the Owner was not saved');
+      // the Owner may hand the idea on
+      await openAs('Max Member');
+      if (!(await owner.isEnabled())) throw new Error('the Owner is not offered the Owner field');
+      if (await why.count()) throw new Error('the Owner is told they cannot change it');
+      await p.evaluate(() => localStorage.removeItem('kanbanActor'));
+      await p.reload();
+    }, { expectConsole: true }); // the refused move
   },
 };

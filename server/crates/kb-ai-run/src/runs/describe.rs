@@ -7,11 +7,15 @@ use kb_db::entities::ai_run;
 use kb_db::sea_orm::{DbErr, EntityTrait};
 use serde_json::{Map, Value, json};
 
-use super::RT;
+use super::{ENDED, RT};
 
 /// Can a message reach the CLI of this run right now? This process knows when it runs the CLI itself; with the
 /// runner process the row says it.
 pub fn is_live(run: &ai_run::Model) -> bool {
+    // an ended run takes no message, though its process may not be forgotten yet
+    if ENDED.contains(&run.state.as_str()) {
+        return false;
+    }
     if let Some(proc) = RT.proc(&run.id) {
         return proc.live && proc.input_open();
     }

@@ -364,3 +364,276 @@ async fn a_move_into_a_project_one_can_only_view_needs_a_yes() {
     assert_eq!(moved.status, 200, "{}", moved.text());
     assert_eq!(moved.json()["project_id"], json!(other));
 }
+
+async fn owner_of(c: &Client, idea: &str) -> Value {
+    c.get(&format!("{API}/{idea}")).await.json()["owner"].clone()
+}
+
+async fn set_owner(c: &Client, idea: &str, owner: Value) -> Resp {
+    c.patch(&format!("{API}/{idea}/page"), json!({"owner": owner})).await
+}
+
+#[tokio::test]
+async fn only_an_admin_or_the_owner_changes_the_owner() {
+    guard!("only_an_admin_or_the_owner_changes_the_owner");
+    let s = Server::start().await;
+    let c = s.client();
+    let project = team(&s, &c).await;
+    let idea = id(&create_idea(&c, &project, json!({"title": "Offline"})).await);
+    let (mia, max, ada) = (who(&c, "Mia"), who(&c, "Max"), who(&c, "Ada"));
+
+    // nobody owns it: a member cannot claim it, nor can the AI agent; a viewer is refused as before
+    for name in ["Mia", "Max", "agent", "Bot"] {
+        let refused = set_owner(&who(&c, name), &idea, json!(name)).await;
+        assert_eq!((refused.status, code(&refused)), (403, json!("owner_only")), "{name}: {}", refused.text());
+    }
+    let viewer = set_owner(&who(&c, "Vera"), &idea, json!("Vera")).await;
+    assert_eq!((viewer.status, code(&viewer)), (403, json!("read_only")), "{}", viewer.text());
+    // a refused claim saves nothing that came with it
+    let with_text = mia.patch(&format!("{API}/{idea}/page"), json!({"owner": "Mia", "body": "mine now"})).await;
+    assert_eq!((with_text.status, code(&with_text)), (403, json!("owner_only")), "{}", with_text.text());
+    let shown = c.get(&format!("{API}/{idea}")).await.json();
+    assert_eq!((shown["owner"].clone(), shown["body"].clone()), (Value::Null, json!("")), "{shown}");
+
+    // an admin names the owner, who may then hand it on
+    assert_eq!(set_owner(&ada, &idea, json!("Max")).await.status, 200);
+    let taken = set_owner(&mia, &idea, json!("Mia")).await;
+    let cleared = set_owner(&mia, &idea, Value::Null).await;
+    assert_eq!((taken.status, cleared.status), (403, 403), "{}", taken.text());
+    // saving the owner the idea has already is not a change
+    assert_eq!(set_owner(&mia, &idea, json!("Max")).await.status, 200);
+    assert_eq!(owner_of(&c, &idea).await, "Max");
+    // names are compared without case
+    let handed = set_owner(&who(&c, "max"), &idea, json!("Mia")).await;
+    assert_eq!(handed.status, 200, "{}", handed.text());
+    let after = set_owner(&max, &idea, json!("Max")).await;
+    assert_eq!((after.status, code(&after)), (403, json!("owner_only")), "{}", after.text());
+    assert_eq!(owner_of(&c, &idea).await, "Mia");
+    assert_eq!(set_owner(&c, &idea, Value::Null).await.status, 200);
+}
+
+#[tokio::test]
+async fn an_idea_says_who_may_not_change_its_owner() {
+    guard!("an_idea_says_who_may_not_change_its_owner");
+    let s = Server::start().await;
+    let c = s.client();
+    let project = team(&s, &c).await;
+    let idea = id(&create_idea(&c, &project, json!({"title": "Offline"})).await);
+    let other = id(&create_idea(&c, &project, json!({"title": "Sync"})).await);
+    set_owner(&c, &other, json!("Mia")).await;
+
+    async fn locked(c: &Client, project: &str, idea: &str) -> (Value, Value) {
+        let one = c.get(&format!("{API}/{idea}")).await.json()["owner_locked"].clone();
+        let all = c.get(&format!("{API}/space?project_id={project}")).await.json();
+        let row = all.as_array().expect("ideas").iter().find(|i| i["id"] == idea).expect("listed").clone();
+        (one, row["owner_locked"].clone())
+    }
+
+    let yes = (json!(true), json!(true));
+    // left out for someone who may
+    let no = (Value::Null, Value::Null);
+    assert_eq!(locked(&who(&c, "Mia"), &project, &idea).await, yes);
+    // a viewer is told by `can_edit`: every control is off
+    assert_eq!(locked(&who(&c, "Vera"), &project, &idea).await, no);
+    assert_eq!(locked(&who(&c, "Mia"), &project, &other).await, no);
+    assert_eq!(locked(&who(&c, "Max"), &project, &other).await, yes);
+    assert_eq!(locked(&who(&c, "Ada"), &project, &idea).await, no);
+    assert_eq!(locked(&c, &project, &idea).await, no);
+}
+
+#[tokio::test]
+async fn any_member_still_names_the_owner_without_an_admin_or_a_project() {
+    guard!("any_member_still_names_the_owner_without_an_admin_or_a_project");
+    let s = Server::start().await;
+    let c = s.client();
+    let project = id(&create_project(&c).await);
+    add_member(&c, &project, "Mia", "member").await;
+    // an AI admin is not an admin who is a person
+    add_member(&c, &project, "Bot", "admin").await;
+    exec(&s, "UPDATE member SET kind = 'ai' WHERE name = ?", &[json!("Bot")]).await;
+    let inside = id(&create_idea(&c, &project, json!({"title": "No admin"})).await);
+    let loose = id(&c.post(API, json!({"title": "No project"})).await.json());
+
+    let mia = who(&c, "Mia");
+    let claimed = set_owner(&mia, &inside, json!("Mia")).await;
+    let loose_claim = set_owner(&who(&c, "Zed"), &loose, json!("Zed")).await;
+
+    assert_eq!((claimed.status, loose_claim.status), (200, 200), "{} {}", claimed.text(), loose_claim.text());
+    assert_eq!(claimed.json()["owner_locked"], Value::Null);
+}
+
+/// Where Mia can take an idea to, seen from a project where she is a member under the admin Ada.
+struct Places {
+    /// Where the ideas start.
+    here: String,
+    /// Mia is its admin.
+    mine: String,
+    /// Mia is a member and somebody else is admin.
+    plain: String,
+    /// Mia is a member and nobody is admin.
+    no_admin: String,
+    /// Nobody is on its member list.
+    open: String,
+    /// Nobody is admin and Mia is not on the list, so she could add herself as one.
+    strangers: String,
+    /// Nobody is admin and Mia may only view.
+    viewed: String,
+}
+
+async fn places(s: &Server, c: &Client) -> Places {
+    let here = team(s, c).await;
+    let mine = id(&create_project(c).await);
+    add_member(c, &mine, "Mia", "admin").await;
+    let plain = id(&create_project(c).await);
+    add_member(c, &plain, "Mia", "member").await;
+    add_member(c, &plain, "Nga", "admin").await;
+    let no_admin = id(&create_project(c).await);
+    add_member(c, &no_admin, "Mia", "member").await;
+    let open = id(&create_project(c).await);
+    exec(s, "DELETE FROM member WHERE project_id = ?", &[json!(open)]).await;
+    let strangers = id(&create_project(c).await);
+    let viewed = id(&create_project(c).await);
+    add_member(c, &viewed, "Mia", "viewer").await;
+    Places { here, mine, plain, no_admin, open, strangers, viewed }
+}
+
+/// The three ways to choose an idea's project: the project picker, Keep with a project, Keep with "No project".
+async fn moves_of(c: &Client, idea: &str, to: Option<&str>) -> Vec<Resp> {
+    let picker = c.put(&format!("{API}/{idea}/project"), json!({"project_id": to, "accept_view_only": true})).await;
+    let keep = match to {
+        Some(to) => json!({"project_id": to, "accept_view_only": true}),
+        None => json!({"clear_project": true}),
+    };
+    vec![picker, stage(c, idea, "exploring", keep).await]
+}
+
+#[tokio::test]
+async fn a_move_gives_no_right_over_what_others_wrote() {
+    guard!("a_move_gives_no_right_over_what_others_wrote");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = places(&s, &c).await;
+    let (mia, max) = (who(&c, "Mia"), who(&c, "Max"));
+    let commented = id(&create_idea(&c, &p.here, json!({"title": "Commented"})).await);
+    max.post(&format!("{API}/{commented}/comments"), json!({"body": "max's"})).await;
+    let logged = id(&create_idea(&c, &p.here, json!({"title": "Logged"})).await);
+    max.post(&format!("{API}/{logged}/log"), json!({"body": "max's note"})).await;
+
+    // she would be admin there, or could make herself one or the Owner there
+    for idea in [&commented, &logged] {
+        for to in [Some(&p.mine), Some(&p.no_admin), Some(&p.open), Some(&p.strangers), Some(&p.viewed), None] {
+            for refused in moves_of(&mia, idea, to.map(String::as_str)).await {
+                assert_eq!((refused.status, code(&refused)), (403, json!("would_take_over")), "{to:?} {idea}");
+            }
+        }
+        let kept = c.get(&format!("{API}/{idea}")).await.json();
+        assert_eq!((kept["project_id"].clone(), kept["stage"].clone()), (json!(p.here), json!("inbox")), "{kept}");
+    }
+    // where she gets nothing, she may
+    for moved in moves_of(&mia, &commented, Some(&p.plain)).await {
+        assert_eq!(moved.status, 200, "{}", moved.text());
+    }
+    assert_eq!(c.get(&format!("{API}/{commented}")).await.json()["project_id"], json!(p.plain));
+    // somebody who has the right over the words already may take them anywhere: an admin, then the idea's Owner
+    let by_admin = who(&c, "Ada").put(&format!("{API}/{logged}/project"), json!({"project_id": p.open})).await;
+    assert_eq!(by_admin.status, 200, "{}", by_admin.text());
+    assert_eq!(c.put(&format!("{API}/{logged}/project"), json!({"project_id": p.here})).await.status, 200);
+    set_owner(&c, &logged, json!("Mia")).await;
+    let by_owner = mia.put(&format!("{API}/{logged}/project"), json!({"project_id": p.mine})).await;
+    assert_eq!(by_owner.status, 200, "{}", by_owner.text());
+}
+
+#[tokio::test]
+async fn a_move_is_free_while_only_the_mover_has_written() {
+    guard!("a_move_is_free_while_only_the_mover_has_written");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = places(&s, &c).await;
+    let mia = who(&c, "Mia");
+    let idea = id(&create_idea(&c, &p.here, json!({"title": "Mine"})).await);
+    who(&c, "mia").post(&format!("{API}/{idea}/comments"), json!({"body": "mine"})).await;
+    mia.post(&format!("{API}/{idea}/log"), json!({"body": "my note"})).await;
+
+    for to in [Some(p.mine.as_str()), None] {
+        let moved = mia.put(&format!("{API}/{idea}/project"), json!({"project_id": to})).await;
+        assert_eq!(moved.status, 200, "{to:?}: {}", moved.text());
+    }
+    // a project that does not exist is answered as before
+    let missing = mia.put(&format!("{API}/{idea}/project"), json!({"project_id": "nope"})).await;
+    assert_eq!(missing.status, 404, "{}", missing.text());
+}
+
+#[tokio::test]
+async fn a_move_is_free_for_someone_who_could_already_name_the_owner() {
+    guard!("a_move_is_free_for_someone_who_could_already_name_the_owner");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = places(&s, &c).await;
+    let (mia, max) = (who(&c, "Mia"), who(&c, "Max"));
+    let loose = |title: &'static str| {
+        let (c, max) = (c.clone(), max.clone());
+        async move {
+            let idea = id(&c.post(API, json!({"title": title})).await.json());
+            max.post(&format!("{API}/{idea}/comments"), json!({"body": "max's"})).await;
+            idea
+        }
+    };
+
+    // an idea with no project lets anyone name its Owner: giving it a project adds nothing
+    let sorted = loose("Sorted by an admin").await;
+    let by_admin = who(&c, "Ada").put(&format!("{API}/{sorted}/project"), json!({"project_id": p.here})).await;
+    assert_eq!(by_admin.status, 200, "{}", by_admin.text());
+    let built = loose("Promoted").await;
+    let body = json!({"project_id": p.mine, "title": "built", "acknowledge_not_ready": true});
+    let promoted = mia.post(&format!("{API}/{built}/promote"), body).await;
+    assert_eq!(promoted.status, 201, "{}", promoted.text());
+    // so does a project with no admin
+    let free = id(&create_idea(&c, &p.no_admin, json!({"title": "No admin here"})).await);
+    max.post(&format!("{API}/{free}/comments"), json!({"body": "max's"})).await;
+    let moved = mia.put(&format!("{API}/{free}/project"), json!({"project_id": p.mine})).await;
+    assert_eq!(moved.status, 200, "{}", moved.text());
+}
+
+#[tokio::test]
+async fn undoing_a_move_gives_no_right_over_what_others_wrote() {
+    guard!("undoing_a_move_gives_no_right_over_what_others_wrote");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = places(&s, &c).await;
+    let mia = who(&c, "Mia");
+
+    // the undo of a move is a move back
+    let idea = id(&create_idea(&c, &p.mine, json!({"title": "Moved away"})).await);
+    who(&c, "Max").post(&format!("{API}/{idea}/comments"), json!({"body": "max's"})).await;
+    let away = stage(&c, &idea, "exploring", json!({"project_id": p.plain})).await;
+    assert_eq!(away.status, 200, "{}", away.text());
+    let undo = format!("{API}/{idea}/undo");
+    let refused = mia.post_empty(&undo).await;
+    assert_eq!((refused.status, code(&refused)), (403, json!("would_take_over")), "{}", refused.text());
+    assert_eq!(c.get(&format!("{API}/{idea}")).await.json()["project_id"], json!(p.plain));
+    let back = c.post_empty(&undo).await;
+    assert_eq!((back.status, back.json()["project_id"].clone()), (200, json!(p.mine)), "{}", back.text());
+}
+
+#[tokio::test]
+async fn undo_does_not_put_an_idea_back_into_a_deleted_project() {
+    guard!("undo_does_not_put_an_idea_back_into_a_deleted_project");
+    let s = Server::start().await;
+    let c = s.client();
+    let p = places(&s, &c).await;
+    let mia = who(&c, "Mia");
+    let idea = id(&create_idea(&c, &p.plain, json!({"title": "Outlives its project"})).await);
+    let base = format!("{API}/{idea}");
+    let comment = id(&who(&c, "Max").post(&format!("{base}/comments"), json!({"body": "max's"})).await.json());
+    let away = stage(&c, &idea, "exploring", json!({"project_id": p.here})).await;
+    assert_eq!(away.status, 200, "{}", away.text());
+    assert_eq!(c.delete(&format!("/projects/{}", p.plain)).await.status, 204);
+
+    let undone = mia.post_empty(&format!("{base}/undo")).await;
+
+    assert_eq!(undone.status, 200, "{}", undone.text());
+    let shown = undone.json();
+    assert_eq!((shown["stage"].clone(), shown["project_id"].clone()), (json!("inbox"), json!(p.here)));
+    let taken = mia.delete(&format!("{base}/comments/{comment}")).await;
+    assert_eq!((taken.status, code(&taken)), (403, json!("not_yours")), "{}", taken.text());
+}

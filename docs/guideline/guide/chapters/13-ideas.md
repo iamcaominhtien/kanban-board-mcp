@@ -39,6 +39,8 @@ An idea is a page you write in the Docs editor. It also holds:
 - A **research log**: note, research, interview, experiment, finding and decision entries.
 - A **workspace folder** (`IDEA-n`) and an **activity trail**.
 
+A comment or a log entry can be changed by its author, the idea’s **Owner** or a project admin. So only a project admin or the current Owner can change the Owner, and a move to another project is refused when it would let the person moving the idea change what others wrote. A project with no admin, and an idea with no project, let anyone set the Owner.
+
 ## Promote to a ticket
 
 **Promote** shows a preview of the ticket. Evidence is carried over and the idea’s folder can be moved, copied or left. The ticket gets a small lightbulb, a “Started as an idea” block, and a **From an idea** filter. When the ticket is Done, the idea moves to Shipped.

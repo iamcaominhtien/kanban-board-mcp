@@ -831,12 +831,16 @@ async function check9() {
     await drag(page, { x: target.x + 90, y: target.y + 60 }, { x: target.x, y: target.y }, 30);
   }
   const times = await page.evaluate(() => window.ed.times);
+  // Each operation is timed several times and its median taken: one sample also measures a cold engine or a pause
+  // for memory, and failed at random on a slow runner
   const each = await page.evaluate(() => {
     const d = window.frameDoc();
     const el = Array.from(d.body.querySelectorAll('div[data-kb-id]')).find(
       (e) => e.parentElement.localName === 'div' && 'kbId' in e.parentElement.dataset,
     );
-    return window.ed.timeOperations(el);
+    const rounds = Array.from({ length: 5 }, () => window.ed.timeOperations(el));
+    const median = (name) => rounds.map((r) => r[name]).sort((a, b) => a - b)[2];
+    return Object.fromEntries(Object.keys(rounds[0]).map((name) => [name, median(name)]));
   });
   await page.close();
   const move = times.drag.length ? p95(times.drag) : Number.NaN;
@@ -852,7 +856,7 @@ async function check9() {
       shifted &&
       Object.keys(each).length === 5 &&
       !slow.length,
-    `${name} (${elements} elements, ${os.cpus().length} x ${os.cpus()[0].model.trim()}): moved=${shifted}, drag work p95 ${move.toFixed(1)} ms over ${times.drag.length} moves, slowest of ${times.commit.length} drag commits ${commit.toFixed(0)} ms; one of each: ${Object.entries(
+    `${name} (${elements} elements, ${os.cpus().length} x ${os.cpus()[0].model.trim()}): moved=${shifted}, drag work p95 ${move.toFixed(1)} ms over ${times.drag.length} moves, slowest of ${times.commit.length} drag commits ${commit.toFixed(0)} ms; median of 5 of each: ${Object.entries(
       each,
     )
       .map(([name, ms]) => `${name} ${ms.toFixed(0)} ms`)
