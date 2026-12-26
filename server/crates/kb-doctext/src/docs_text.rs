@@ -439,8 +439,17 @@ pub fn slugify(text: &str) -> String {
     out.trim_matches('-').to_string()
 }
 
-/// Where an escaped character waits while a line is flattened, so it is not read as a mark there (private use area).
-const HELD: u32 = 0xE000;
+/// The first place in the private use area that holds nothing of the text: where an escaped character waits while a
+/// line is flattened, so it is not read as a mark there. A character the person typed is never taken for one.
+fn held_at(text: &str) -> u32 {
+    let used: std::collections::HashSet<u32> =
+        text.chars().map(u32::from).filter(|c| (0xE000..=0xF8FF).contains(c)).map(|c| c >> 8).collect();
+    let mut page = 0xE0;
+    while used.contains(&page) {
+        page += 1;
+    }
+    page << 8
+}
 
 /// Flattens a line with its backslash escapes read: `\=` comes out as `=`, `\*` as a star that is not emphasis.
 ///
@@ -451,6 +460,7 @@ pub fn with_escapes_read(text: &str, flatten: impl FnOnce(&str) -> String) -> St
     if !text.contains('\\') {
         return flatten(text);
     }
+    let base = held_at(text);
     let mut held = String::with_capacity(text.len());
     let chars: Vec<char> = text.chars().collect();
     let mut spans = inline_code_spans(&chars).into_iter().peekable();
@@ -462,7 +472,9 @@ pub fn with_escapes_read(text: &str, flatten: impl FnOnce(&str) -> String) -> St
         let in_code = spans.peek().is_some_and(|&(start, _)| start <= i);
         // an escaped `\[` never gets here: it is taken as a pair below
         if !in_code && chars[i..].starts_with(&['[', '[']) {
-            let close = chars[i + 2..].windows(2).position(|pair| pair == [']', ']']);
+            // a reference holds no `[`: stopping at one keeps a long run of them from being searched over and over
+            let stop = chars[i + 2..].iter().position(|&c| c == '[' || c == '\n').map_or(chars.len(), |at| i + 2 + at);
+            let close = chars[i + 2..stop].windows(2).position(|pair| pair == [']', ']']);
             if let Some(end) = close.map(|at| i + at + 4) {
                 held.extend(&chars[i..end]);
                 i = end;
@@ -471,7 +483,7 @@ pub fn with_escapes_read(text: &str, flatten: impl FnOnce(&str) -> String) -> St
         }
         match chars.get(i + 1) {
             Some(&next) if !in_code && chars[i] == '\\' && next.is_ascii_punctuation() => {
-                held.extend(char::from_u32(HELD + u32::from(next)));
+                held.extend(char::from_u32(base + u32::from(next)));
                 i += 2;
             }
             _ => {
@@ -482,11 +494,65 @@ pub fn with_escapes_read(text: &str, flatten: impl FnOnce(&str) -> String) -> St
     }
     flatten(&held)
         .chars()
-        .map(|c| match u32::from(c).checked_sub(HELD).and_then(char::from_u32) {
+        .map(|c| match u32::from(c).checked_sub(base).and_then(char::from_u32) {
             Some(escaped) if escaped.is_ascii_punctuation() => escaped,
             _ => c,
         })
         .collect()
+}
+
+/// Where the text in brackets that opens at `open` closes, one pair inside it allowed (as a picture's name or address
+/// may hold), within `limit` characters.
+fn closes_at(chars: &[char], open: usize, (from, to): (char, char), limit: usize) -> Option<usize> {
+    let mut inner = false;
+    for (at, &c) in chars.iter().enumerate().skip(open + 1).take(limit) {
+        if c == '\n' || (c == from && inner) {
+            return None;
+        }
+        if c == from {
+            inner = true;
+        } else if c == to && inner {
+            inner = false;
+        } else if c == to {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// `![name [with brackets]](address)` as `!name [with brackets]`, outside code spans: what `strip_inline` makes of any
+/// other picture.
+///
+/// For words a snippet shows: `strip_inline` alone leaves such a picture as the Markdown it was written in.
+pub fn picture_names(text: &str) -> String {
+    if !text.contains("![") {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut spans = inline_code_spans(&chars).into_iter().peekable();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        while spans.peek().is_some_and(|&(_, end)| end <= i) {
+            spans.next();
+        }
+        let in_code = spans.peek().is_some_and(|&(start, _)| start <= i);
+        if !in_code && chars[i..].starts_with(&['!', '[']) {
+            let name = closes_at(&chars, i + 1, ('[', ']'), 300);
+            let address = name
+                .filter(|&end| chars.get(end + 1) == Some(&'('))
+                .and_then(|end| closes_at(&chars, end + 1, ('(', ')'), 2000).map(|close| (end, close)));
+            if let Some((end, close)) = address.filter(|&(end, _)| chars[i + 2..end].contains(&'[')) {
+                out.push('!');
+                out.extend(&chars[i + 2..end]);
+                i = close + 1;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
 }
 
 /// `_strip_inline`: a line as plain text: `[[page|label]]` and `[text](url)` become their label, emphasis marks go.
@@ -739,7 +805,7 @@ fn stripped_or_none(chars: &[char], range: Option<(usize, usize)>) -> Option<Str
 pub fn parse_references(markdown: &str) -> Vec<Reference> {
     let mut refs = Vec::new();
     for (line, section, raw) in prose_lines(markdown).iter() {
-        let shown = with_escapes_read(raw, |held| strip_block_prefix(&strip_inline(held), false));
+        let shown = with_escapes_read(raw, |held| strip_block_prefix(&strip_inline(&picture_names(held)), false));
         let snippet = crate::pystr::head(&shown, 160).to_string();
         let chars: Vec<char> = line.chars().collect();
         let found = find_refs(&chars, 1);

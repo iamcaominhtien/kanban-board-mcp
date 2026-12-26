@@ -144,3 +144,19 @@ describe('the bar after joining another window', () => {
     expect(isOwnAuthor('user')).toBe(true);
   });
 });
+
+describe('a long run of open brackets in stored words', () => {
+  it('is read at once, a real reference still held whole', () => {
+    const md = `[[Page\\|label]] \\* ${'['.repeat(80_000)} end`;
+    const at = performance.now();
+    const out = withEscapesRead(md, (held) => held);
+    expect(performance.now() - at).toBeLessThan(2000);
+    expect(out.startsWith('[[Page\\|label]] * [[[')).toBe(true);
+  });
+});
+
+describe('a private use character typed before a backslash escape', () => {
+  it('stays as typed', () => {
+    expect(withEscapesRead('kept \ue02a and \\* here', (held) => held)).toBe('kept \ue02a and * here');
+  });
+});
