@@ -350,3 +350,37 @@ describe('a pasted picture keeps its site', () => {
     expect(save('http://localhost:3999/uploads/a.png')).toBe('x ![a](http://localhost:3999/uploads/a.png) y');
   });
 });
+
+describe('what is read in one pass', () => {
+  it.each([
+    '[[Kế hoạch]] và [[中文#节|看这里]]',
+    '[[a [b#c|d|e#f]]',
+    '[[#x [[a]] [[|y]] [[a#]] [[a|]] [[a#b|]] [[a]',
+    '- \n  - a\n- \n  - * * *\n- x - y',
+    '- [ ] &nbsp;\n  ```js\n  code\n  ```\n- b\n  ```\n  Việt 中文\n  ```',
+    '![a](/uploads/a.png "A title") [b](http://a.co/x_y). http://a.co/z**!',
+    '```js\n~~~\n```',
+  ])('keeps %j', (md) => {
+    expect(saved(md)).toBe(md);
+  });
+
+  it('takes only a whole reference as one', () => {
+    const chips = (md: string) =>
+      [...markdownToHtml(md).matchAll(/data-ref="([^"]*)"/g)].map(([, inner]) => inner).join(' / ');
+    expect(chips('[[#x]] [[a#]] [[a|]] [[a#|b]] [[]] [[a]')).toBe('');
+    expect(chips('[[[x]] [[#[[y]] [[a#b|c|d]]')).toBe('[x / y / a#b|c|d');
+  });
+
+  it.each([
+    ['open references', '[['.repeat(60_000)],
+    ['open headings', `${'[[a#'.repeat(30_000)}|]]`],
+    ['spaces after a bullet', `- ${' '.repeat(100_000)}\r`],
+    ['spaces before no title', `![a](/u.png${' '.repeat(100_000)}x)`],
+    ['dots inside an address', `http://a.co/${'.'.repeat(100_000)}a`],
+    ['spaces after a fence in an item', `- \`\`\`${' '.repeat(100_000)}!`],
+  ])('does not stall on a long run of %s', (_name, md) => {
+    const start = performance.now();
+    markdownToHtml(md);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+});
