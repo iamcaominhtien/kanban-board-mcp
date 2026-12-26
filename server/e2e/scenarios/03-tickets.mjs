@@ -135,6 +135,21 @@ export default {
       await dlg().getByRole('button', { name: /Dark mode/ }).click();
       await dlg().getByText('Dark mode').first().waitFor();
     });
+    await s.step('a narrow window keeps Close on screen and wraps a long line', async () => {
+      const size = p.viewportSize();
+      await p.setViewportSize({ width: 480, height: 720 });
+      await dlg().getByRole('button', { name: 'Add a comment…' }).click();
+      await p.getByPlaceholder('Add a comment…').fill(`link ${'x'.repeat(300)}`);
+      await p.keyboard.press('Control+Enter');
+      // the rendered block is measured, not the paragraph: the paragraph grows with its own long word
+      const block = dlg().getByTestId('comment').filter({ hasText: 'x'.repeat(300) }).locator('[class*="markdown"]');
+      await block.waitFor();
+      const spill = await block.evaluate((e) => e.scrollWidth - e.clientWidth);
+      if (spill > 0) throw new Error(`the long line runs ${spill}px out of its comment`);
+      const box = await dlg().getByRole('button', { name: 'Close', exact: true }).boundingBox();
+      if (!box || box.x + box.width > 480) throw new Error(`Close ends at ${box && box.x + box.width}px of 480`);
+      await p.setViewportSize(size);
+    });
     await s.step('close the ticket and see the card', async () => {
       await closeTicket(s);
       await card(p, 'ALP-1').waitFor();
