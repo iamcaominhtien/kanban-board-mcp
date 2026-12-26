@@ -6017,3 +6017,15 @@ html[data-theme='bw'] .is-draft-card {
     display: none;
   }
 }
+
+/* a <fieldset> used for its group role, or an <output> for its status role: laid out like the <div> it stands for.
+   :where() has no weight of its own, so every class of the element still wins */
+:where(fieldset.is-group) {
+  min-width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+:where(output.is-block) {
+  display: block;
+}
