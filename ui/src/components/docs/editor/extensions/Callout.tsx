@@ -164,6 +164,6 @@ export const Callout = Node.create({
     // the word it was written with, while the callout is still of the kind that word stands for
     const written = typeof node.attrs?.marker === 'string' && CALLOUT_ALIASES[node.attrs.marker] === kind;
     const marker = written ? node.attrs?.marker : (CALLOUT_STYLE[kind]?.marker ?? 'INFO');
-    return [`> [!${marker}]${title ? ` ${title}` : ''}`, ...lines].join('\n');
+    return [[`> [!${marker}]`, title].filter(Boolean).join(' '), ...lines].join('\n');
   },
 });

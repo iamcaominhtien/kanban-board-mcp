@@ -899,53 +899,27 @@ impl Lexer {
             };
             total_raw.push_str(line);
             total_raw.push('\n');
-            let mut content: Vec<&str> = Vec::new();
             i += 1;
             let mut text = main.to_string();
             if opens_comment(main) {
                 // as far into the line as the task's words start: that much of a later line's indentation is the item's
                 let set_in = crate::chars::js_len(line) - crate::chars::js_len(main);
-                let mut taken: Vec<&str> = Vec::new();
-                while let Some(next) = lines.get(i + taken.len()) {
-                    if trim(next).is_empty() || starts_block(next) {
-                        break;
-                    }
-                    taken.push(next);
-                    if next.contains("-->") {
-                        for later in &taken {
-                            total_raw.push_str(later);
-                            total_raw.push('\n');
-                            let spaces = later.len() - later.trim_start_matches(' ').len();
-                            text.push('\n');
-                            text.push_str(&later[spaces.min(set_in)..]);
-                        }
-                        i += taken.len();
-                        break;
-                    }
-                }
-            }
-            while let Some(next) = lines.get(i) {
-                if trim(next).is_empty() {
-                    let Some(k) = lines.next_non_blank(i + 1) else { break };
-                    let nn = lines.get(k).unwrap_or("");
-                    if crate::chars::leading_space_count(nn) > indent {
-                        content.push(next);
-                        total_raw.push_str(next);
-                        total_raw.push('\n');
-                        i += 1;
-                        continue;
-                    }
-                    break;
-                }
-                if crate::chars::leading_space_count(next) > indent {
-                    content.push(next);
-                    total_raw.push_str(next);
+                let tail = comment_tail(&mut lines, i);
+                for later in &tail {
+                    total_raw.push_str(later);
                     total_raw.push('\n');
-                    i += 1;
-                } else {
-                    break;
+                    let spaces = later.len() - later.trim_start_matches(' ').len();
+                    text.push('\n');
+                    text.push_str(&later[spaces.min(set_in)..]);
                 }
+                i += tail.len();
             }
+            let content = indented_lines(&mut lines, i, indent);
+            for next in &content {
+                total_raw.push_str(next);
+                total_raw.push('\n');
+            }
+            i += content.len();
             let mut nested = Vec::new();
             if !content.is_empty() {
                 let dedented = content.iter().map(|l| js_slice_from(l, indent + 2)).collect::<Vec<_>>().join("\n");
@@ -2433,7 +2407,41 @@ fn drawing(src: &str) -> Option<Block> {
     None
 }
 
-/// `^(\s*)([-+*])\s+\[([ xX])\]\s+(.*)$` on one line: (indent, checked, text).
+/// The later lines of a comment left open on a task's first line, from line `from` to the one that closes it. Empty
+/// when the paragraph ends before any line closes it.
+fn comment_tail<'a>(lines: &mut LazyLines<'a>, from: usize) -> Vec<&'a str> {
+    let mut taken = Vec::new();
+    while let Some(next) = lines.get(from + taken.len()) {
+        if trim(next).is_empty() || starts_block(next) {
+            break;
+        }
+        taken.push(next);
+        if next.contains("-->") {
+            return taken;
+        }
+    }
+    Vec::new()
+}
+
+/// The lines from line `from` that are indented more than `indent` spaces, and the blank ones between such lines.
+fn indented_lines<'a>(lines: &mut LazyLines<'a>, from: usize, indent: usize) -> Vec<&'a str> {
+    let deeper = |line: &str| crate::chars::leading_space_count(line) > indent;
+    let mut taken = Vec::new();
+    while let Some(next) = lines.get(from + taken.len()) {
+        let belongs = if trim(next).is_empty() {
+            let after = lines.next_non_blank(from + taken.len() + 1);
+            after.is_some_and(|k| deeper(lines.get(k).unwrap_or("")))
+        } else {
+            deeper(next)
+        };
+        if !belongs {
+            break;
+        }
+        taken.push(next);
+    }
+    taken
+}
+
 /// Whether a comment is opened on `text` and not closed on it, outside a code span.
 fn opens_comment(text: &str) -> bool {
     let Some(at) = text.rfind("<!--") else { return false };
@@ -2458,6 +2466,7 @@ fn starts_block(line: &str) -> bool {
         || (marks.len() >= 2 && marks.iter().all(|c| matches!(c, '-' | '*' | '_' | ':' | '|')))
 }
 
+/// `^(\s*)([-+*])\s+\[([ xX])\]\s+(.*)$` on one line: (indent, checked, text).
 fn task_item_line(line: &str) -> Option<(usize, bool, &str)> {
     let ind = crate::chars::leading_space_count(line);
     let r: &str = {

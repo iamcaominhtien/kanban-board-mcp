@@ -783,40 +783,37 @@ pub enum TestTicket<'a> {
     Set(Option<&'a str>),
 }
 
-/// Change an assumption's text, impact, test ticket or status in one save; omitted values stay as they are.
+/// What [`update_assumption`] is asked to change; what is left out stays as it is.
+#[derive(Debug, Clone, Copy)]
+pub struct AssumptionChange<'a> {
+    /// New text, at most 500 characters.
+    pub text: Option<&'a str>,
+    /// New impact: low, medium or high.
+    pub impact: Option<&'a str>,
+    /// The ticket that tests the assumption.
+    pub test_ticket_id: TestTicket<'a>,
+    /// New status, saved with the rest so that the readiness is judged once, on the result.
+    pub status: Option<&'a str>,
+}
+
+/// The row with the new text, impact, test ticket and status, each checked in that order.
 ///
-/// `status`: a new status, saved with the rest so that the readiness is judged once, on the result. `text`: new text
-/// (max 500 characters). `impact`: new impact: low, medium or high. `test_ticket_id`: a ticket that
-/// tests the assumption; the ticket learns which assumption it tests, and an Untested one becomes Testing, as when the
-/// ticket is created for it. Fails with `ValueError` if a value is invalid, or the assumption or test ticket does not
-/// exist.
-pub async fn update_assumption(
+/// # Errors
+/// `ValueError` for a text or impact that is not valid, or a test ticket that does not exist.
+async fn changed_assumption(
     session: &Session,
-    ticket_id: &str,
-    assumption_id: &str,
-    text: Option<&str>,
-    impact: Option<&str>,
-    test_ticket_id: TestTicket<'_>,
-    status: Option<&str>,
-    author: Option<&str>,
-) -> Result<Idea, Error> {
-    if let Some(status) = status {
-        let valid = valid_assumption_statuses();
-        if !valid.contains(&status) {
-            return value_error(format!("Invalid status '{status}'. Must be one of: {}", valid.join(", ")));
-        }
-    }
-    let idea = get_idea_ticket_or_raise(session, ticket_id).await?;
-    let found = find_assumption(&idea, assumption_id)?;
-    let mut assumption = found.row.clone();
-    if let Some(text) = text {
+    stored: &idea_assumption::Model,
+    change: &AssumptionChange<'_>,
+) -> Result<idea_assumption::Model, Error> {
+    let mut assumption = stored.clone();
+    if let Some(text) = change.text {
         let text = pytext::strip(text);
         if text.is_empty() || text.chars().count() > 500 {
             return value_error("text must be 1 to 500 characters");
         }
         assumption.text = text.to_string();
     }
-    if let Some(impact) = impact {
+    if let Some(impact) = change.impact {
         if !ASSUMPTION_IMPACTS.contains(&impact) {
             return value_error(format!(
                 "Invalid impact '{impact}'. Must be one of: {}",
@@ -825,7 +822,7 @@ pub async fn update_assumption(
         }
         assumption.impact = impact.to_string();
     }
-    if let TestTicket::Set(test_ticket_id) = test_ticket_id {
+    if let TestTicket::Set(test_ticket_id) = change.test_ticket_id {
         if let Some(id) = test_ticket_id {
             if ticket::Entity::find_by_id(id).one(session).await?.is_none() {
                 return value_error(format!("Ticket '{id}' not found"));
@@ -833,9 +830,34 @@ pub async fn update_assumption(
         }
         assumption.test_ticket_id = test_ticket_id.map(str::to_string);
     }
-    if let Some(status) = status {
+    if let Some(status) = change.status {
         assumption.status = legacy_assumption_status(status).to_string();
     }
+    Ok(assumption)
+}
+
+/// Change an assumption's text, impact, test ticket or status in one save; omitted values stay as they are.
+///
+/// A ticket set as the test learns which assumption it tests, and an Untested one becomes Testing, as when the
+/// ticket is created for it. Fails with `ValueError` if a value is invalid, or the assumption or test ticket does not
+/// exist.
+pub async fn update_assumption(
+    session: &Session,
+    ticket_id: &str,
+    assumption_id: &str,
+    change: AssumptionChange<'_>,
+    author: Option<&str>,
+) -> Result<Idea, Error> {
+    let status = change.status;
+    if let Some(status) = status {
+        let valid = valid_assumption_statuses();
+        if !valid.contains(&status) {
+            return value_error(format!("Invalid status '{status}'. Must be one of: {}", valid.join(", ")));
+        }
+    }
+    let idea = get_idea_ticket_or_raise(session, ticket_id).await?;
+    let found = find_assumption(&idea, assumption_id)?;
+    let mut assumption = changed_assumption(session, &found.row, &change).await?;
     if assumption == found.row {
         return Ok(idea);
     }

@@ -5,7 +5,7 @@ const SKETCH = '[data-sketch-layer]';
 /** How long the caret may take to come back. After that the kept keys are dropped. */
 const WAIT_MS = 1000;
 /** Keys that would change or leave the text if they reached it before the kept letters. */
-const SWALLOWED = ['Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+const SWALLOWED = new Set(['Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
 
 /** Types one run of letters, or one line break (`'\n'`), into the field that has the caret. */
 function typeInto(field: HTMLElement, part: string) {
@@ -36,7 +36,7 @@ export function holdTyping() {
     if (e.key === 'Backspace') typed = typed.slice(0, -1);
     else if (e.key === 'Enter' && !shortcut) typed += '\n';
     else if (e.key.length === 1 && !shortcut) typed += e.key;
-    else if (!SWALLOWED.includes(e.key)) return;
+    else if (!SWALLOWED.has(e.key)) return;
     e.preventDefault();
     e.stopPropagation();
   };
@@ -53,7 +53,11 @@ export function holdTyping() {
       const look = () => {
         const at = document.activeElement;
         const back = at instanceof HTMLElement && at.matches(FIELD) && !at.closest(SKETCH) ? at : null;
-        if (!back) return Date.now() < until ? void window.requestAnimationFrame(look) : stop();
+        if (!back) {
+          if (Date.now() < until) window.requestAnimationFrame(look);
+          else stop();
+          return;
+        }
         if (!typed) return stop();
         // one part a frame: the editor reads the letters before the line break that follows them
         const part = typed.startsWith('\n') ? '\n' : typed.split('\n')[0];

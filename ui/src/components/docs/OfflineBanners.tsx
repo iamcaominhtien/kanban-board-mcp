@@ -157,19 +157,18 @@ export function BackOnlineBanner({
       />
     );
   }
-  if (state === 'joined')
+  if (state === 'joined') {
+    let title = 'Back online';
+    if (publish)
+      title = self
+        ? `v${version ?? ''} was published in another window`
+        : `${sentence(who)} published v${version ?? ''} meanwhile`;
     return (
       <StateBar
         tone="blue"
         icon="merge"
         testId="online-banner"
-        title={
-          !publish
-            ? 'Back online'
-            : self
-              ? `v${version ?? ''} was published in another window`
-              : `${sentence(who)} published v${version ?? ''} meanwhile`
-        }
+        title={title}
         text={joinedText(self ? null : who, count, !!publish, version)}
         actions={
           // with no block of theirs changed there is nothing to look through
@@ -183,6 +182,8 @@ export function BackOnlineBanner({
         onClose={onDismiss}
       />
     );
+  }
+  const where = self ? 'here and in another window' : `and by ${who}`;
   return (
     <StateBar
       tone="amber"
@@ -190,7 +191,7 @@ export function BackOnlineBanner({
       role="alert"
       testId="online-banner"
       title="Back online"
-      text={`${blocks(count)} ${count === 1 ? 'was' : 'were'} changed by you ${self ? 'here and in another window' : `and by ${who}`}. Publish waits until you choose.`}
+      text={`${blocks(count)} ${count === 1 ? 'was' : 'were'} changed by you ${where}. Publish waits until you choose.`}
       actions={
         onChoose && (
           <button

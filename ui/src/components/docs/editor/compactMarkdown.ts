@@ -37,6 +37,19 @@ function compactRow(cs: string[], delim: boolean): string {
   return `| ${parts.join(' | ')} |`;
 }
 
+/** A line outside fences that is not blank: how it is stored, and what it leaves in `head` (see `compactMarkdown`). */
+function rowOrWords(line: string, before: number): { text: string; head: number } {
+  // the indent stays: it is what keeps a table inside its list item
+  if (!ROW.test(line) || /^\s{4,}/.test(line)) {
+    // a table may open on the line of a list marker: its head is counted, and the line left as it is
+    const opened = ITEM_ROW.exec(line)?.[1];
+    return { text: line, head: opened && ROW.test(opened) ? cells(opened).length : 0 };
+  }
+  const cs = cells(line);
+  const delim = before === cs.length && cs.every((c) => DELIM_CELL.test(c));
+  return { text: /^\s*/.exec(line)![0] + compactRow(cs, delim), head: delim || before < 0 ? -1 : cs.length };
+}
+
 /**
  * @param md - Markdown from the editor (after `cleanEditorMarkdown`).
  * @returns The same document with compact tables and single blank lines.
@@ -73,18 +86,9 @@ export function compactMarkdown(md: string): string {
       continue;
     }
     blank = false;
-    // the indent stays: it is what keeps a table inside its list item
-    if (!ROW.test(line) || /^\s{4,}/.test(line)) {
-      // a table may open on the line of a list marker: its head is counted, and the line left as it is
-      const opened = ITEM_ROW.exec(line)?.[1];
-      if (opened && ROW.test(opened)) head = cells(opened).length;
-      out.push(line);
-      continue;
-    }
-    const cs = cells(line);
-    const delim = before === cs.length && cs.every((c) => DELIM_CELL.test(c));
-    head = delim || before < 0 ? -1 : cs.length;
-    out.push(/^\s*/.exec(line)![0] + compactRow(cs, delim));
+    const row = rowOrWords(line, before);
+    head = row.head;
+    out.push(row.text);
   }
   return out.join('\n');
 }

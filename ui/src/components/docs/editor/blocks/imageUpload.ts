@@ -12,7 +12,6 @@ import { client } from '../../../../api/client';
 import { resolveOrigin } from '../../../../api/resolveOrigin';
 import { blockKitOf } from './bus';
 import type { Placement } from './commands';
-import { uploadSrc } from '../../../../utils/uploadAddress';
 
 /** Where one upload is; `waiting`: offline, sent by itself when the connection returns (Docs states C 14). */
 export type UploadStatus = 'uploading' | 'failed' | 'tooLarge' | 'waiting';
@@ -88,7 +87,7 @@ const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
  * The address an upload (`/uploads/…`) is loaded from. For showing only: the page stores what the server gave, or the
  * picture breaks when the server answers on another port.
  */
-export const uploadedSrc = uploadSrc;
+export { uploadSrc as uploadedSrc } from '../../../../utils/uploadAddress';
 
 /** An address of this board's own uploads named without the host; any other address is returned as it is. */
 export const withoutOrigin = (url: string) =>

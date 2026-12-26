@@ -138,6 +138,21 @@ type SyncState =
   | { kind: 'joined'; rec: Reconciled; doc: RichDoc; reason: 'online' | 'publish' }
   | { kind: 'same'; rec: Reconciled };
 
+/** What the "Back online" bar says of a sync: who published, how many blocks, and which version. */
+function bannerFacts(sync: SyncState) {
+  const nameOf = (author: string) => (isOwnAuthor(author) ? 'You' : authorName(author));
+  if (sync.kind === 'newer') {
+    return { who: nameOf(sync.author ?? ''), count: 0, publish: false, version: sync.version };
+  }
+  if (sync.kind !== 'joined' && sync.kind !== 'same') {
+    return { who: undefined, count: 0, publish: false, version: undefined };
+  }
+  const { merge, theirs } = sync.rec;
+  const count = sync.kind === 'joined' ? merge.joined.filter((j) => j.by !== 'mine').length : merge.conflicts.length;
+  const publish = sync.kind === 'joined' && sync.reason === 'publish';
+  return { who: nameOf(theirs.author), count, publish, version: theirs.version };
+}
+
 /** A proxy in front of the server answered that it could not reach it (502, 503, 504). */
 function isGatewayError(err: unknown): boolean {
   const status = (err as { response?: { status?: number } }).response?.status ?? 0;
@@ -391,6 +406,59 @@ export function DocsEditScreen({
     [keepLocal, setOnline],
   );
 
+  /** The server took `sent`: what is left to send, and what the screen says about it. */
+  const saveSettled = useCallback(
+    (sent: RichDoc, saved: unknown) => {
+      // what the server cleaned out of HTML embeds is said on each embed ("Saved. N things were removed…")
+      reportSavedEmbeds(sent, (saved as DocsPage | undefined)?.draft?.content);
+      savedDoc.current = sent;
+      savedTitle.current = latest.current.title;
+      setSessionEnded(null);
+      if (errorOfReach.current) {
+        errorOfReach.current = false;
+        setError(null);
+      }
+      // a change typed while this save was on its way is still to be sent
+      dirty.current = latest.current.content !== sent;
+      unreached.current = false;
+      draftAt.current = (saved as DocsPage | undefined)?.draft?.updatedAt ?? draftAt.current;
+      if (!dirty.current) clearLocalDraft(page.id);
+      else keepLocal();
+      setSavedAt(new Date());
+      setSaveState(dirty.current ? 'dirty' : 'saved');
+      setFailures(0);
+      setTooLarge(null);
+      setBytes(pageBytes(sent));
+      setOnline(true);
+    },
+    [page.id, keepLocal, setOnline],
+  );
+
+  /** A save that failed: the draft stays in this browser, and the screen says why. */
+  const saveFailed = useCallback(
+    (err: unknown) => {
+      // the server was out of reach, or a sign-in ran out: others may have saved by the time this window can
+      if (isNoConnection(err) || isSessionEnded(err) || isGatewayError(err)) {
+        lapsed.current = true;
+        unreached.current = true;
+      }
+      keepLocal();
+      setSaveState('error');
+      setFailures((n) => n + 1);
+      const d = docsErrorDetail(err);
+      if (isSessionEnded(err)) {
+        // signed out: the draft waits in this browser; the dialog says so once (F 38)
+        setSessionEnded((cur) => cur ?? 'open');
+      } else if (d?.code === 'too_large') {
+        const size = pageBytes(latest.current.content);
+        setTooLarge(size);
+        setBytes(size);
+        setDialog((cur) => cur ?? 'too-large');
+      } else if (isNoConnection(err)) setOnline(false);
+    },
+    [keepLocal, setOnline],
+  );
+
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     editor.current?.flushContent();
@@ -420,51 +488,14 @@ export function DocsEditScreen({
       });
       saving.current = Promise.allSettled([saving.current, request]);
       const saved = await request;
-      // what the server cleaned out of HTML embeds is said on each embed ("Saved. N things were removed…")
-      reportSavedEmbeds(sent, (saved as DocsPage | undefined)?.draft?.content);
-      savedDoc.current = sent;
-      savedTitle.current = latest.current.title;
-      setSessionEnded(null);
-      if (errorOfReach.current) {
-        errorOfReach.current = false;
-        setError(null);
-      }
-      // a change typed while this save was on its way is still to be sent
-      dirty.current = latest.current.content !== sent;
-      unreached.current = false;
-      draftAt.current = (saved as DocsPage | undefined)?.draft?.updatedAt ?? draftAt.current;
-      if (!dirty.current) clearLocalDraft(page.id);
-      else keepLocal();
-      setSavedAt(new Date());
-      setSaveState(dirty.current ? 'dirty' : 'saved');
-      setFailures(0);
-      setTooLarge(null);
-      setBytes(pageBytes(sent));
-      setOnline(true);
+      saveSettled(sent, saved);
       return true;
     } catch (err) {
-      // the server was out of reach, or a sign-in ran out: others may have saved by the time this window can
-      if (isNoConnection(err) || isSessionEnded(err) || isGatewayError(err)) {
-        lapsed.current = true;
-        unreached.current = true;
-      }
-      keepLocal();
-      setSaveState('error');
-      setFailures((n) => n + 1);
-      const d = docsErrorDetail(err);
-      if (isSessionEnded(err)) {
-        // signed out: the draft waits in this browser; the dialog says so once (F 38)
-        setSessionEnded((cur) => cur ?? 'open');
-      } else if (d?.code === 'too_large') {
-        const size = pageBytes(latest.current.content);
-        setTooLarge(size);
-        setBytes(size);
-        setDialog((cur) => cur ?? 'too-large');
-      } else if (isNoConnection(err)) setOnline(false);
+      saveFailed(err);
       return false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page.id, keepLocal, savedElsewhere, hold]);
+  }, [page.id, keepLocal, savedElsewhere, hold, saveSettled, saveFailed]);
 
   // "Retry now" of the offline banner: the banner goes only when the server answers. With an edit to save, the save
   // is the check; with nothing to save, flush() sends nothing, so the server's health is asked instead.
@@ -643,6 +674,36 @@ export function DocsEditScreen({
   );
 
   /**
+   * Back online with nothing to send, but someone may have published meanwhile: say so and show it, never "no one
+   * changed it". False when something was typed while the page was asked for, which is then joined like any other words
+   * of this window.
+   */
+  const showPublished = useCallback(async () => {
+    const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`).catch(() => null))?.data;
+    // what was typed while it was asked for reaches the page late: taken before anything can replace it
+    editor.current?.flushContent();
+    if (!live) return true;
+    if (dirty.current) return false;
+    if (live.version <= latest.current.baseVersion) {
+      setSync((cur) => (cur && cur.kind !== 'synced' ? cur : { kind: 'synced' }));
+      return true;
+    }
+    if (live.draft) {
+      const meta = { latestVersion: live.version, latestAuthor: live.updatedBy, latestAt: live.updatedAt };
+      await joinNewer(meta, 'online');
+      return true;
+    }
+    settle(editableDoc(live));
+    setTitle(live.title);
+    latest.current = { ...latest.current, title: live.title, baseVersion: live.version };
+    savedTitle.current = live.title;
+    savedDoc.current = latest.current.content;
+    setBaseVersion(live.version);
+    setSync({ kind: 'newer', version: live.version, author: live.updatedBy });
+    return true;
+  }, [page.id, joinNewer, settle]);
+
+  /**
    * Back online with changes queued: read the page, merge with what others published meanwhile, then save. `quiet`
    * sends without the "Back online" bar: a copy kept by a window that was never offline.
    */
@@ -656,30 +717,7 @@ export function DocsEditScreen({
         hold(passed);
         return;
       }
-      if (!dirty.current) {
-        // nothing to send, but someone may have published meanwhile: say so and show it, never "no one changed it"
-        const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`).catch(() => null))?.data;
-        // what was typed while it was asked for reaches the page late: taken before anything can replace it
-        editor.current?.flushContent();
-        if (!live) return;
-        // typed meanwhile: joined like any other words of this window, below
-        if (!dirty.current) {
-          if (live.version > latest.current.baseVersion) {
-            const meta = { latestVersion: live.version, latestAuthor: live.updatedBy, latestAt: live.updatedAt };
-            if (live.draft) return void (await joinNewer(meta, 'online'));
-            settle(editableDoc(live));
-            setTitle(live.title);
-            latest.current = { ...latest.current, title: live.title, baseVersion: live.version };
-            savedTitle.current = live.title;
-            savedDoc.current = latest.current.content;
-            setBaseVersion(live.version);
-            setSync({ kind: 'newer', version: live.version, author: live.updatedBy });
-            return;
-          }
-          setSync((cur) => (cur && cur.kind !== 'synced' ? cur : { kind: 'synced' }));
-          return;
-        }
-      }
+      if (!dirty.current && (await showPublished())) return;
       if (!quiet) setSync({ kind: 'merging' });
       try {
         const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`)).data;
@@ -697,7 +735,7 @@ export function DocsEditScreen({
         setSaveState('error');
       }
     },
-    [page.id, joinNewer, flush, savedElsewhere, hold, settle],
+    [page.id, joinNewer, flush, savedElsewhere, hold, showPublished],
   );
 
   // reconnect (and opening a page whose changes were kept in this browser): send what is queued
@@ -1394,32 +1432,7 @@ export function DocsEditScreen({
           {online && sync && (
             <BackOnlineBanner
               state={sync.kind}
-              who={
-                sync.kind === 'joined' || sync.kind === 'same'
-                  ? isOwnAuthor(sync.rec.theirs.author)
-                    ? 'You'
-                    : authorName(sync.rec.theirs.author)
-                  : sync.kind === 'newer'
-                    ? isOwnAuthor(sync.author ?? '')
-                      ? 'You'
-                      : authorName(sync.author ?? '')
-                    : undefined
-              }
-              count={
-                sync.kind === 'joined'
-                  ? sync.rec.merge.joined.filter((j) => j.by !== 'mine').length
-                  : sync.kind === 'same'
-                    ? sync.rec.merge.conflicts.length
-                    : 0
-              }
-              publish={sync.kind === 'joined' && sync.reason === 'publish'}
-              version={
-                sync.kind === 'newer'
-                  ? sync.version
-                  : sync.kind === 'joined' || sync.kind === 'same'
-                    ? sync.rec.theirs.version
-                    : undefined
-              }
+              {...bannerFacts(sync)}
               onReview={() => setDialog('merged')}
               onChoose={() => setDialog('choose')}
               onDismiss={dismissSync}

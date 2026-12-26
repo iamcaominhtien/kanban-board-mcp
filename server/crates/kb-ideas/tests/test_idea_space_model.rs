@@ -23,8 +23,9 @@ use kb_db::{Session, database};
 use kb_ideas::Error;
 use kb_ideas::idea_promote::{Promote, promote};
 use kb_ideas::idea_tickets::{
-    NewIdea, TestTicket, add_assumption, create_idea_ticket, delete_assumption, delete_idea_ticket, get_idea_ticket,
-    list_idea_tickets, update_assumption, update_assumption_status, update_idea_status, wake_parked_ideas,
+    AssumptionChange, NewIdea, TestTicket, add_assumption, create_idea_ticket, delete_assumption, delete_idea_ticket,
+    get_idea_ticket, list_idea_tickets, update_assumption, update_assumption_status, update_idea_status,
+    wake_parked_ideas,
 };
 use kb_ideas::model::Idea;
 use serde_json::Value;
@@ -221,10 +222,12 @@ fn test_assumption_records_carry_impact_status_and_test_ticket() {
             &session,
             &idea.id,
             &a.id,
-            Some("They pay monthly"),
-            Some("low"),
-            TestTicket::Set(Some(&ticket_id)),
-            None,
+            AssumptionChange {
+                text: Some("They pay monthly"),
+                impact: Some("low"),
+                test_ticket_id: TestTicket::Set(Some(&ticket_id)),
+                status: None,
+            },
             Some("user"),
         )
         .await
@@ -238,10 +241,12 @@ fn test_assumption_records_carry_impact_status_and_test_ticket() {
             &session,
             &idea.id,
             &a.id,
-            None,
-            None,
-            TestTicket::Set(Some("PP-404")),
-            None,
+            AssumptionChange {
+                text: None,
+                impact: None,
+                test_ticket_id: TestTicket::Set(Some("PP-404")),
+                status: None,
+            },
             Some("user"),
         )
         .await;
@@ -249,9 +254,15 @@ fn test_assumption_records_carry_impact_status_and_test_ticket() {
         let failure = add_assumption(&session, &idea.id, "x", "huge", Some("user"), false).await;
         assert!(message(failure).contains("impact"));
 
-        let idea = update_assumption(&session, &idea.id, &a.id, None, None, TestTicket::Set(None), None, Some("user"))
-            .await
-            .expect("edited");
+        let idea = update_assumption(
+            &session,
+            &idea.id,
+            &a.id,
+            AssumptionChange { text: None, impact: None, test_ticket_id: TestTicket::Set(None), status: None },
+            Some("user"),
+        )
+        .await
+        .expect("edited");
         assert_eq!(idea.assumption_records[0].row.test_ticket_id, None);
     });
 }

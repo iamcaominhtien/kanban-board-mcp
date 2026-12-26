@@ -373,7 +373,7 @@ export function useShapeTurns(ideaId: string): ShapeTurn[] {
   return (
     useQuery({
       queryKey: keptKey(ideaId),
-      queryFn: async () => [] as ShapeTurn[],
+      queryFn: () => [] as ShapeTurn[],
       enabled: false,
       staleTime: Infinity,
       gcTime: Infinity,

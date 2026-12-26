@@ -1353,64 +1353,61 @@ fn js_slice(s: &str, a: usize, b_neg: isize) -> String {
     c[a..end].iter().collect()
 }
 
+/// The first index from `from` whose character `skip` refuses.
+fn past(c: &[char], from: usize, skip: impl Fn(char) -> bool) -> usize {
+    let mut k = from;
+    while k < c.len() && skip(c[k]) {
+        k += 1;
+    }
+    k
+}
+
 /// marked's inline `tag` rule: its length.
 fn inline_tag(c: &[char], p: usize, last_close: usize) -> Option<usize> {
     if c[p] != '<' {
         return None;
     }
     let rest = &c[p..];
-    let starts = |pre: &str| {
-        let v: Vec<char> = pre.chars().collect();
-        rest.len() >= v.len() && rest[..v.len()] == v[..]
-    };
-    // comment: <!--(?:-?>|[\s\S]*?-->)
-    if starts("<!--") {
-        if starts("<!-->") {
-            return Some(5);
-        }
-        if starts("<!--->") {
-            return Some(6);
-        }
-        if p + 4 > last_close {
-            return None;
-        }
-        let mut k = 4;
-        while k + 2 < rest.len() {
-            if rest[k] == '-' && rest[k + 1] == '-' && rest[k + 2] == '>' {
-                return Some(k + 3);
-            }
-            k += 1;
-        }
-        return None;
-    }
-    // closing tag: </[a-zA-Z][\w:-]*\s*>
-    if rest.get(1) == Some(&'/') {
-        if !rest.get(2).is_some_and(|x| x.is_ascii_alphabetic()) {
-            return None;
-        }
-        let mut k = 3;
-        while k < rest.len() && (is_word(rest[k]) || rest[k] == ':' || rest[k] == '-') {
-            k += 1;
-        }
-        while k < rest.len() && is_space(rest[k]) {
-            k += 1;
-        }
-        return (rest.get(k) == Some(&'>')).then_some(k + 1);
+    if rest.starts_with(&['<', '!', '-', '-']) {
+        return comment_tag(rest, p, last_close);
     }
     // `<?`, `<!X` and `<![CDATA[` are words, as in the block rule
-    // open tag: <[a-zA-Z][\w-]*(?:attribute)*?\s*/?>
-    if !rest.get(1).is_some_and(|x| x.is_ascii_alphabetic()) {
+    if rest.get(1) == Some(&'/') { closing_tag(rest) } else { open_tag(rest) }
+}
+
+/// `<!--(?:-?>|[\s\S]*?-->)`, for `rest` that starts with `<!--` at `p` of the text.
+fn comment_tag(rest: &[char], p: usize, last_close: usize) -> Option<usize> {
+    if rest.get(4) == Some(&'>') {
+        return Some(5);
+    }
+    if rest.get(4) == Some(&'-') && rest.get(5) == Some(&'>') {
+        return Some(6);
+    }
+    if p + 4 > last_close {
         return None;
     }
-    let mut j = 2;
-    while j < rest.len() && (is_word(rest[j]) || rest[j] == '-') {
-        j += 1;
+    let body = rest.get(4..)?;
+    body.windows(3).position(|w| w == ['-', '-', '>']).map(|at| at + 7)
+}
+
+/// `</[a-zA-Z][\w:-]*\s*>`.
+fn closing_tag(rest: &[char]) -> Option<usize> {
+    if !rest.get(2).is_some_and(char::is_ascii_alphabetic) {
+        return None;
     }
+    let name_end = past(rest, 3, |x| is_word(x) || x == ':' || x == '-');
+    let k = past(rest, name_end, is_space);
+    (rest.get(k) == Some(&'>')).then_some(k + 1)
+}
+
+/// `<[a-zA-Z][\w-]*(?:attribute)*?\s*/?>`.
+fn open_tag(rest: &[char]) -> Option<usize> {
+    if !rest.get(1).is_some_and(char::is_ascii_alphabetic) {
+        return None;
+    }
+    let mut j = past(rest, 2, |x| is_word(x) || x == '-');
     loop {
-        let mut k = j;
-        while k < rest.len() && is_space(rest[k]) {
-            k += 1;
-        }
+        let k = past(rest, j, is_space);
         if rest.get(k) == Some(&'/') && rest.get(k + 1) == Some(&'>') {
             return Some(k + 2);
         }
@@ -1420,40 +1417,26 @@ fn inline_tag(c: &[char], p: usize, last_close: usize) -> Option<usize> {
         if k == j || !rest.get(k).is_some_and(|x| x.is_ascii_alphabetic() || *x == ':' || *x == '_') {
             return None;
         }
-        k += 1;
-        while k < rest.len() && (is_word(rest[k]) || matches!(rest[k], '.' | ':' | '-')) {
-            k += 1;
+        j = attribute_end(rest, k);
+    }
+}
+
+/// Where the attribute whose name starts at `at` ends: after its value, or after the name when it has none that can be
+/// read.
+fn attribute_end(rest: &[char], at: usize) -> usize {
+    let name_end = past(rest, at + 1, |x| is_word(x) || matches!(x, '.' | ':' | '-'));
+    let equals = past(rest, name_end, is_space);
+    if rest.get(equals) != Some(&'=') {
+        return name_end;
+    }
+    let v = past(rest, equals + 1, is_space);
+    match rest.get(v) {
+        Some(quote @ ('"' | '\'')) => rest[v + 1..].iter().position(|x| x == quote).map_or(name_end, |e| v + 1 + e + 1),
+        Some(_) => {
+            let end = past(rest, v, |x| !is_space(x) && !matches!(x, '"' | '\'' | '=' | '<' | '>' | '`'));
+            if end > v { end } else { name_end }
         }
-        let mut v = k;
-        while v < rest.len() && is_space(rest[v]) {
-            v += 1;
-        }
-        if rest.get(v) == Some(&'=') {
-            v += 1;
-            while v < rest.len() && is_space(rest[v]) {
-                v += 1;
-            }
-            match rest.get(v) {
-                Some(q @ ('"' | '\'')) => {
-                    let q = *q;
-                    if let Some(e) = rest[v + 1..].iter().position(|x| *x == q) {
-                        k = v + 1 + e + 1;
-                    }
-                }
-                Some(_) => {
-                    let st = v;
-                    while v < rest.len() && !is_space(rest[v]) && !matches!(rest[v], '"' | '\'' | '=' | '<' | '>' | '`')
-                    {
-                        v += 1;
-                    }
-                    if v > st {
-                        k = v;
-                    }
-                }
-                None => {}
-            }
-        }
-        j = k;
+        None => name_end,
     }
 }
 

@@ -13,7 +13,7 @@ export const CalloutMarker = Extension.create({
         attributes: {
           marker: {
             default: null,
-            parseHTML: (el: HTMLElement) => el.getAttribute('data-marker'),
+            parseHTML: (el: HTMLElement) => el.dataset.marker ?? null,
             renderHTML: (attrs: Record<string, unknown>) => (attrs.marker ? { 'data-marker': attrs.marker } : {}),
           },
         },

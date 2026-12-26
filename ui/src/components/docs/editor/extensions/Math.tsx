@@ -111,8 +111,6 @@ function MathView({ node, selected, updateAttributes }: NodeViewProps) {
 
 const attrs = () => ({ latex: { default: '' } });
 
-const DISPLAY = /^\$\$[ \t]*\n?([\s\S]+?)\n?[ \t]*\$\$[ \t]*(?:\n|$)/;
-
 /** Whether `c` is white space within a line, as the Rust reader counts it (not every Unicode space). */
 const inLine = (c: string | undefined) => c === ' ' || c === '\t';
 
@@ -124,6 +122,28 @@ function lastClosing(src: string): number {
     if (k === src.length || src[k] === '\n') return at;
   }
   return -1;
+}
+
+/**
+ * The display formula `src` starts with: `$$`, the formula, and a `$$` that ends its line. `raw` is all it takes.
+ * Nothing but a blank or a line break between the two marks is an empty formula.
+ */
+function readDisplay(src: string): { raw: string; latex: string } | undefined {
+  if (!src.startsWith('$$')) return undefined;
+  let from = 2;
+  while (inLine(src[from])) from++;
+  if (src[from] === '\n') from++;
+  let empty: { raw: string; latex: string } | undefined;
+  for (let at = src.indexOf('$$', from); at >= 0; at = src.indexOf('$$', at + 1)) {
+    let end = at + 2;
+    while (inLine(src[end])) end++;
+    if (end < src.length && src[end] !== '\n') continue;
+    const found = { raw: src.slice(0, end + 1), latex: src.slice(from, at).trim() };
+    if (at > from) return found;
+    // it closes an empty formula, unless a later `$$` closes one with this `$$` in it
+    if (from > 2) empty = found;
+  }
+  return empty;
 }
 
 /**
@@ -140,7 +160,7 @@ function mathStart(src: string): number {
     // `src` begins one character into its line, so a blank start of it counts as the start of a line
     let before = i - 1;
     while (inLine(src[before])) before--;
-    // `DISPLAY` matches here exactly when a closing `$$` stands at least one character further on
+    // `readDisplay` finds a formula here exactly when a closing `$$` stands at least one character further on
     if ((before < 0 || src[before] === '\n') && (close ??= lastClosing(src)) >= i + 3) return i;
   }
   return -1;
@@ -233,9 +253,8 @@ export const MathBlock = Node.create({
     level: 'block',
     start: mathStart,
     tokenize(src) {
-      const m = DISPLAY.exec(src);
-      if (!m) return undefined;
-      return { type: 'mathBlock', raw: m[0], latex: m[1].trim() };
+      const found = readDisplay(src);
+      return found && { type: 'mathBlock', ...found };
     },
   },
 

@@ -1347,20 +1347,7 @@ impl Writer {
         if node.get("content").and_then(Value::as_array).is_none() {
             return String::new();
         }
-        let parent_ty = parent.map(ty).unwrap_or("");
-        let (prefix, align) = if ty(node) == "taskItem" {
-            let checked = attr(node, "checked").as_bool().unwrap_or(false);
-            (if checked { "- [x] ".to_string() } else { "- [ ] ".to_string() }, false)
-        } else if parent_ty == "orderedList" {
-            let p = parent.unwrap_or(&Value::Null);
-            let start = attr(p, "start");
-            let start = if truthy(start) { start.as_f64().unwrap_or(1.0) } else { 1.0 };
-            let ltype = attr(p, "type");
-            let pos = start - 1.0 + index as f64 + 1.0;
-            (list_marker(ltype.as_str(), pos), true)
-        } else {
-            ("- ".to_string(), false)
-        };
+        let (prefix, align) = item_prefix(node, parent, index);
         // a task of a numbered list: its box stands after the number, and what is under it lines up with the number
         let task_box = match attr(node, "checked").as_bool() {
             Some(true) if ty(node) == "listItem" => "[x] ",
@@ -1458,16 +1445,9 @@ impl Writer {
         }
         let pad = |s: &str, w: usize| format!("{s}{}", " ".repeat(w.saturating_sub(js_len(s))));
         let has_header = rows[0].iter().any(|c| c.header);
-        let mut aligns: Vec<Option<String>> = vec![None; cols];
-        for r in &rows {
-            for (i, a) in aligns.iter_mut().enumerate() {
-                if a.is_none() {
-                    if let Some(c) = r.get(i) {
-                        a.clone_from(&c.align);
-                    }
-                }
-            }
-        }
+        // a column takes the alignment of its first cell that has one
+        let aligns: Vec<Option<&str>> =
+            (0..cols).map(|i| rows.iter().find_map(|r| r.get(i)?.align.as_deref())).collect();
         let mut out = String::from("\n");
         let header: Vec<String> = (0..cols)
             .map(|i| pad(if has_header { rows[0].get(i).map_or("", |c| c.text.as_str()) } else { "" }, widths[i]))
@@ -1478,7 +1458,7 @@ impl Writer {
             .enumerate()
             .map(|(i, w)| {
                 let d = "-".repeat((*w).max(3));
-                match aligns[i].as_deref() {
+                match aligns[i] {
                     Some("left") => format!(":{d}"),
                     Some("right") => format!("{d}:"),
                     Some("center") => format!(":{d}:"),
@@ -1495,6 +1475,21 @@ impl Writer {
         }
         out
     }
+}
+
+/// The marker a list item starts with, and whether what is under it lines up with the marker's width (a number).
+fn item_prefix(node: &Value, parent: Option<&Value>, index: usize) -> (String, bool) {
+    if ty(node) == "taskItem" {
+        let checked = attr(node, "checked").as_bool().unwrap_or(false);
+        return (if checked { "- [x] ".to_string() } else { "- [ ] ".to_string() }, false);
+    }
+    let Some(list) = parent.filter(|p| ty(p) == "orderedList") else {
+        return ("- ".to_string(), false);
+    };
+    let start = attr(list, "start");
+    let start = if truthy(start) { start.as_f64().unwrap_or(1.0) } else { 1.0 };
+    let pos = start - 1.0 + index as f64 + 1.0;
+    (list_marker(attr(list, "type").as_str(), pos), true)
 }
 
 /// `raw.replace(/[ \t]*\r?\n[ \t]*/g, '<br>')`.

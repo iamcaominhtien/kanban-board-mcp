@@ -76,10 +76,17 @@ interface Failed {
   why?: string;
 }
 
+/** `text` without the full stops and white space it ends with. */
+function withoutStops(text: string): string {
+  let end = text.length;
+  while (end > 0 && /[.\s]/.test(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
+
 /** The line under a comment that was not sent: the server's own words when it answered, else that it did not. */
 function whyNotSent(why?: string): string {
   return why
-    ? `Not saved: ${why.replace(/[.\s]*$/, '')}. Your text is kept; nothing was lost.`
+    ? `Not saved: ${withoutStops(why)}. Your text is kept; nothing was lost.`
     : "Couldn't reach the server. Your text is kept; nothing was lost.";
 }
 
@@ -408,8 +415,9 @@ export function CommentsSection({
       // the box keeps the mention as it is shown (@PM), a draft from elsewhere as it is stored
       const box = readJson<string>(draftKey(ticketId), '');
       // the whole name: "@PM2" in the draft is not a mention of PM
-      const name = ai.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      if (box.includes(mention.trim()) || new RegExp(`@${name}(?![\\p{L}\\p{N}_])`, 'u').test(box)) setComposing(true);
+      const name = ai.name.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+      if (box.includes(mention.trim()) || new RegExp(String.raw`@${name}(?![\p{L}\p{N}_])`, 'u').test(box))
+        setComposing(true);
       else takeIntoBox(mention);
       requestAnimationFrame(() => rootRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
     };

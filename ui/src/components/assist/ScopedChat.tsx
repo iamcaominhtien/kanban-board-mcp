@@ -29,11 +29,24 @@ export interface ScopedChatProps {
   /** Called after an answer was posted as a comment (the thread refreshes itself). */
   onPosted?: (ticketId: string, commentId: string) => void;
   /** Actions under each finished answer, instead of "Post as comment" (the idea chat). */
-  answerActions?: AnswerPanel['actions'];
+  answerActions?: NonNullable<AnswerPanel['actions']>;
   /** Shown as the heading; defaults to the answering AI member's name. */
   title?: string;
   /** Something to show above the chat (a team's question waiting for an answer on this ticket). */
   banner?: ReactNode;
+}
+
+/** What an empty chat says it reads and may do. */
+function welcomeHint(team: boolean, member: string, scope: ChatScope, title?: string): string {
+  if (team)
+    return `Write to ${member}, the team on this ticket. Working, it reads your message at its next step, answers here and carries on; idle, your message is its next task.`;
+  const reads = scope.kind === 'ticket' ? scope.id : (title ?? 'this');
+  // the AI of an idea only reads
+  const may =
+    scope.kind === 'idea'
+      ? 'I only answer: I cannot change anything.'
+      : 'I do what can be undone at once and ask you about the rest.';
+  return `I read ${reads} and what is listed above. ${may}`;
 }
 
 /** A command typed after "/" in the box of a ticket chat that talks to a team. */
@@ -630,14 +643,7 @@ export function ScopedChat({
             {state && !messages.length && canAsk && (
               <div className="sc-welcome" data-testid="chat-welcome">
                 <div className="ai-hint" style={{ fontSize: 13 }} data-testid="chat-hint">
-                  {team
-                    ? `Write to ${memberName}, the team on this ticket. Working, it reads your message at its next step, answers here and carries on; idle, your message is its next task.`
-                    : `I read ${scope.kind === 'ticket' ? scope.id : (info?.title ?? 'this')} and what is listed above. ${
-                        // the AI of an idea only reads
-                        scope.kind === 'idea'
-                          ? 'I only answer: I cannot change anything.'
-                          : 'I do what can be undone at once and ask you about the rest.'
-                      }`}
+                  {welcomeHint(!!team, memberName, scope, info?.title)}
                 </div>
                 {!team && points.length > 0 && <div className="as-label">Try asking</div>}
                 {(team ? [] : points).map((p) => (

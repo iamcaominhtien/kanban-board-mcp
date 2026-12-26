@@ -1245,9 +1245,9 @@ export function EditorAiSelectionBar({ ai, adapter }: { ai: EditorAi; adapter: E
         ))}
         {canMakeIdea && <MakeIdeaAction onDone={() => setRect(null)} />}
         {ai.blockedReason && (
-          <span id={whyId} className="ea-bar-why" role="status">
+          <output id={whyId} className="ea-bar-why">
             {ai.blockedReason}
-          </span>
+          </output>
         )}
       </div>
     </Floating>

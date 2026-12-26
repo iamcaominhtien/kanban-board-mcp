@@ -168,6 +168,11 @@ function CrumbSep() {
   );
 }
 
+/** The selection toolbar's way to start an idea from the words. */
+function makeIdeaAction(close: () => void) {
+  return <MakeIdeaAction onDone={close} />;
+}
+
 /**
  * Read view of a page: header, content, "On this page" and "Referenced by".
  * @param props.page - Page to show.
@@ -1712,7 +1717,7 @@ export function DocsPageView({
           hideComment={!canComment}
           lead={hl.selectionLead}
           card={hl.selectionCard}
-          makeIdea={older ? undefined : (close) => <MakeIdeaAction onDone={close} />}
+          makeIdea={older ? undefined : makeIdeaAction}
           extra={
             aiOn || askable
               ? (pick, close) => (

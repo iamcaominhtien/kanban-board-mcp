@@ -66,3 +66,29 @@ describe('WorkspaceSection: move to another ticket (issue #269)', () => {
     expect(screen.queryByTestId('workspace-move-open')).toBeNull();
   });
 });
+
+describe('WorkspaceSection: new folder name', () => {
+  it.each([
+    ['notes', 'notes'],
+    [' /a/ ', 'a'],
+    ['a//', 'a'],
+    ['//a//b//', 'a//b'],
+    ['///x', 'x'],
+  ])('sends %j as %j', async (typed, sent) => {
+    http.post.mockResolvedValue({ data: {} });
+    renderIt();
+    fireEvent.click(await screen.findByRole('button', { name: 'New folder' }));
+    fireEvent.change(screen.getByLabelText('New folder name'), { target: { value: typed } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(http.post).toHaveBeenCalledWith('/tickets/KAN-1/workspace/folders', { path: sent }));
+  });
+
+  it.each(['/', '///'])('sends nothing for %j', async (typed) => {
+    renderIt();
+    fireEvent.click(await screen.findByRole('button', { name: 'New folder' }));
+    fireEvent.change(screen.getByLabelText('New folder name'), { target: { value: typed } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(http.post).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('New folder name')).toBeTruthy();
+  });
+});

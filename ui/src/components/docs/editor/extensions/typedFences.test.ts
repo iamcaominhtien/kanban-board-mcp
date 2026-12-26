@@ -48,29 +48,27 @@ describe('a typed closing fence', () => {
     ]);
   });
 
-  it('leaves the lines that close nothing in the code', () => {
+  it.each([
+    [
+      'leaves the lines that close nothing in the code',
+      '``` ~~~\n```js\n    ```\ntext\n```\nafter',
+      '~~~\n```js\n    ```\ntext',
+    ],
+    [
+      'keeps the closing fence of an example in a block of Markdown',
+      '```markdown ```js\nx\n```\n```\nafter',
+      '```js\nx\n```',
+    ],
+    [
+      'keeps a three-backtick example inside a block opened with four',
+      '```` ```js\nx\n```\n````\nafter',
+      '```js\nx\n```',
+    ],
+  ])('%s', (_name, typed, code) => {
     start();
-    type('``` ~~~\n```js\n    ```\ntext\n```\nafter');
+    type(typed);
     expect(blocks()).toEqual([
-      ['codeBlock', '~~~\n```js\n    ```\ntext'],
-      ['paragraph', 'after'],
-    ]);
-  });
-
-  it('keeps the closing fence of an example in a block of Markdown', () => {
-    start();
-    type('```markdown ```js\nx\n```\n```\nafter');
-    expect(blocks()).toEqual([
-      ['codeBlock', '```js\nx\n```'],
-      ['paragraph', 'after'],
-    ]);
-  });
-
-  it('keeps a three-backtick example inside a block opened with four', () => {
-    start();
-    type('```` ```js\nx\n```\n````\nafter');
-    expect(blocks()).toEqual([
-      ['codeBlock', '```js\nx\n```'],
+      ['codeBlock', code],
       ['paragraph', 'after'],
     ]);
   });

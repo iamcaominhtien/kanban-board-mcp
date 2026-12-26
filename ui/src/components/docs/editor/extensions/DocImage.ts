@@ -37,7 +37,8 @@ export const DocImage = Image.extend({
   renderMarkdown(node) {
     const a = node.attrs ?? {};
     const alt = `${a.alt ?? ''}${a.width ? `|${a.width}` : ''}`;
-    const picture = `![${alt}](${a.src ?? ''}${a.title ? ` ${quotedTitle(String(a.title))}` : ''})`;
+    const title = a.title ? ` ${quotedTitle(String(a.title))}` : '';
+    const picture = `![${alt}](${a.src ?? ''}${title})`;
     return a.href ? `[${picture}](${pictureLinkAddress(String(a.href))})` : picture;
   },
 }).configure({ inline: false, allowBase64: false });

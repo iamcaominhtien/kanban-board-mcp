@@ -76,7 +76,7 @@ export const TypedFences = Extension.create({
         // in a block of Markdown a bare fence may belong to the code: there, only the shown fences decide
         const markdown = /^(md|markdown)$/i.test(String(block.attrs.language ?? ''));
         const opener = typed ?? (markdown ? '```' : assumed(text.slice(0, Math.max(0, start - 1))));
-        if (closer[0] !== opener[0] || closer.length < opener.length) return false;
+        if (!closer.startsWith(opener[0]) || closer.length < opener.length) return false;
         // it may close a fence that the code itself shows
         if (markdown && closesShownFence(text.slice(0, start), closer)) return false;
         // the fence and the line break before it are not code
