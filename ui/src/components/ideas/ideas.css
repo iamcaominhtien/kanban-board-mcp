@@ -6030,3 +6030,8 @@ html[data-theme='bw'] .is-draft-card {
 :where(output.is-block) {
   display: block;
 }
+
+/* a box that only catches what bubbles out of its child: the child is laid out as if the box were not there */
+.is-contents {
+  display: contents;
+}
