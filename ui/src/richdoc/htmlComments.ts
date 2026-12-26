@@ -4,6 +4,7 @@
  * behind a placeholder, so it comes back as it was. The Rust reader and writer (`kb-richdoc`) keep the same rules.
  */
 
+import { Tokenizer } from 'marked';
 import type { JSONContent } from '@tiptap/core';
 
 /** A whole comment. */
@@ -33,6 +34,21 @@ export const openCommentStaysWords = {
         ? undefined
         : (false as const),
     tag: (src: string) => (/^<(?:\?|!(?!--))/.test(src) ? undefined : (false as const)),
+  },
+};
+
+/**
+ * `marked` reads every row under a header before it finds that the header and the rule do not make a table, at every
+ * paragraph: 80 KB of broken table lines took 25 s. Those two lines alone decide, so they are asked first.
+ */
+export const tableHeadFirst = {
+  tokenizer: {
+    table(this: Tokenizer, src: string) {
+      const end = src.indexOf('\n');
+      const next = end < 0 ? -1 : src.indexOf('\n', end + 1);
+      // `false` leaves it to the usual rule
+      return next < 0 || Tokenizer.prototype.table.call(this, src.slice(0, next + 1)) ? (false as const) : undefined;
+    },
   },
 };
 

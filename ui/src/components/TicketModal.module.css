@@ -2032,3 +2032,29 @@
 .sidebarValuePlain {
   font-weight: 400;
 }
+
+/*
+ * A phone-width window: one column, so the comments have the whole dialog; the fields follow below them. Desktop windows
+ * are at least 720 px and keep the two columns.
+ */
+@media (max-width: 719px) {
+  .overlay {
+    padding: 8px;
+  }
+
+  .detailBody {
+    flex-direction: column;
+    gap: 24px;
+    padding: 16px 12px 0;
+  }
+
+  /* the body scrolls as one: neither column shrinks to share the height */
+  .mainCol {
+    flex: none;
+  }
+
+  .sidebarCol,
+  .sidebarColIdea {
+    width: 100%;
+  }
+}

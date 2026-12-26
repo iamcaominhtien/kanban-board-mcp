@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { client } from './client';
+import { SEND_NOW } from './sendNow';
 import { extractError } from './extractError';
 import type {
   ArchiveReason,
@@ -336,6 +337,7 @@ const SAVE_TIMEOUT_MS = 120_000;
 export function useCreateIdea() {
   return useIdeaMutation(
     async (data: NewIdea) => (await client.post<Idea>(BASE, data, { timeout: SAVE_TIMEOUT_MS })).data,
+    SEND_NOW.networkMode,
   );
 }
 
@@ -362,6 +364,7 @@ export interface StageMove {
 export function useMoveIdea() {
   return useIdeaMutation(
     async ({ id, ...body }: StageMove) => (await client.post<Idea>(`${BASE}/${id}/stage`, body)).data,
+    SEND_NOW.networkMode,
   );
 }
 
@@ -392,6 +395,7 @@ export function useParkMany() {
   return useIdeaMutation(
     async (v: { ids: string[]; from?: IdeaStage; parkUntil: string; parkNote?: string }) =>
       (await client.post<Idea[]>(`${BASE}/park-many`, v)).data,
+    SEND_NOW.networkMode,
   );
 }
 
@@ -400,6 +404,7 @@ export function useMergeIdea() {
   return useIdeaMutation(
     async ({ id, ...body }: { id: string; intoId: string; from?: IdeaStage }) =>
       (await client.post<Idea>(`${BASE}/${id}/merge`, body)).data,
+    SEND_NOW.networkMode,
   );
 }
 
@@ -458,6 +463,7 @@ export function useSetIdeaProject() {
           ...(v.acceptViewOnly && { acceptViewOnly: true }),
         })
       ).data,
+    SEND_NOW.networkMode,
   );
 }
 
@@ -697,5 +703,6 @@ export function usePromoteIdea() {
           timeout: SAVE_TIMEOUT_MS,
         })
       ).data,
+    SEND_NOW.networkMode,
   );
 }

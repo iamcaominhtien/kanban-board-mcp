@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client } from './client';
 import { resolveOrigin } from './resolveOrigin';
+import { SEND_NOW } from './sendNow';
 import type {
   BranchGraphData,
   DebugAttachment,
@@ -761,6 +762,7 @@ export function useTicket(ticketId: string) {
 export function useCreateTicket(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    ...SEND_NOW,
     mutationFn: (data: Parameters<typeof createTicket>[1]) => createTicket(projectId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ticketKeys.all(projectId) });

@@ -1,7 +1,7 @@
 import { InputRule, type AnyExtension, type JSONContent } from '@tiptap/core';
 import { Markdown, MarkdownManager } from '@tiptap/markdown';
 import { marked } from 'marked';
-import { openCommentStaysWords } from '../../../../richdoc/htmlComments';
+import { openCommentStaysWords, tableHeadFirst } from '../../../../richdoc/htmlComments';
 import { escapeHighlighted, keepTypedSigns } from '../../../../richdoc/plain';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
@@ -124,7 +124,21 @@ writer.encodeTextForMarkdown = function (this: unknown, text, node, parent) {
 };
 
 // the editors read Markdown with the shared `marked`, so this holds for a page read and for text pasted
-marked.use(openCommentStaysWords);
+marked.use(openCommentStaysWords, tableHeadFirst);
+
+// TipTap's tokenizer splits all that follows into lines before it looks at the first one, at every paragraph: 80 KB
+// of broken table lines took seconds for this alone. It reads a list only from a first line with a box, so that is asked
+const tasks = TaskList.config.markdownTokenizer!;
+const BOX = /[-+*]\s+\[[ xX]\]/y;
+const QuickTaskList = TaskList.extend({
+  markdownTokenizer: {
+    ...tasks,
+    tokenize(src, tokens, lexer) {
+      BOX.lastIndex = Math.max(src.search(/\S/), 0);
+      return BOX.test(src) ? tasks.tokenize.call(this, src, tokens, lexer) : undefined;
+    },
+  },
+});
 
 /** Assemble the Tiptap extensions for the Docs editor. */
 export function buildExtensions(opts: ExtensionOptions): AnyExtension[] {
@@ -155,7 +169,7 @@ export function buildExtensions(opts: ExtensionOptions): AnyExtension[] {
     Superscript,
     Subscript,
     TextStyle,
-    TaskList,
+    QuickTaskList,
     TaskItem.configure({ nested: true }),
     numbersByMarked(),
     NumberedItem,

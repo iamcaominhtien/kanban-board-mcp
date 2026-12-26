@@ -5,7 +5,7 @@
  */
 
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { Table, TableView } from '@tiptap/extension-table';
+import { Table, TableView, preprocessTablePipes } from '@tiptap/extension-table';
 import { Lexer } from 'marked';
 import { heldTail } from '../htmlComments';
 import { embedLine, hasMergedCells, mergedCellsTitle } from '../plain';
@@ -95,10 +95,13 @@ const lexedApart = { blockTokens: lexBlocks } as unknown as Parameters<typeof us
 const tokenize: typeof usualTokenize = function (this: ThisParameterType<typeof usualTokenize>, src, tokens, helper) {
   // TipTap's answers only for a delimiter row with a code span somewhere before the next blank line. Asked at every
   // paragraph it split all that follows into lines each time, so a long run of broken rows took minutes
-  const [, rule] = firstLines(src);
+  const [head, rule] = firstLines(src);
   const tick = src.indexOf('`');
   const blank = src.indexOf('\n\n');
   if (!rule?.includes('|') || tick < 0 || (blank >= 0 && tick > blank)) return undefined;
+  // the header and the delimiter row alone say whether a table starts here. Asked with all that follows, a run of
+  // broken rows with code spans was read again at every paragraph: 20 KB took 14 s
+  if (lexBlocks(preprocessTablePipes(`${head}\n${rule}`))[0]?.type !== 'table') return undefined;
   return usualTokenize.call(this, src, [], lexedApart) ? usualTokenize.call(this, src, tokens, helper) : undefined;
 };
 

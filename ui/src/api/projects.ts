@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { client } from './client';
+import { SEND_NOW } from './sendNow';
 import type { DocsEditPolicy, Project } from '../types/ticket';
 
 /** A first-load request that takes longer than this is abandoned and the error state is shown. */
@@ -95,6 +96,7 @@ export function useProject(id: string) {
 export function useCreateProject() {
   const queryClient = useQueryClient();
   return useMutation({
+    ...SEND_NOW,
     mutationFn: createProject,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: projectKeys.all });

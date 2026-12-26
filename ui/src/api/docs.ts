@@ -1,6 +1,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import camelcaseKeys from 'camelcase-keys';
 import { client } from './client';
+import { SEND_NOW } from './sendNow';
 import type {
   DocsBacklinks,
   DocsDeletedEntry,
@@ -277,9 +278,14 @@ export function useResolveTickets(groups: { projectId: string; keys: string[] }[
   });
 }
 
-function useDocsMutation<TVars, TData = unknown>(fn: (vars: TVars) => Promise<TData>, projectId: string) {
+function useDocsMutation<TVars, TData = unknown>(
+  fn: (vars: TVars) => Promise<TData>,
+  projectId: string,
+  options?: typeof SEND_NOW,
+) {
   const qc = useQueryClient();
   return useMutation({
+    ...options,
     mutationFn: fn,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['docs'] });
@@ -294,6 +300,7 @@ export function useCreatePage(projectId: string) {
     async (v: { title: string; parentId?: string | null; template?: string; markdown?: string }) =>
       (await client.post<DocsPage>(`/projects/${projectId}/docs/pages`, v)).data,
     projectId,
+    SEND_NOW,
   );
 }
 
