@@ -55,6 +55,19 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - In Docs and on idea pages, a `$` or `==` you type after a backslash (`\$x$`, `\==h==`) stays as typed instead of turning into a formula or a highlight when the page is read back.
 - An HTML comment in a line that looks like a table heading but is not one is no longer lost.
 - The changed lines in an idea's Activity are set in the app's font, as designed.
+- **Ask about ideas** no longer sticks on "Reading the ideas…": "Stop waiting" gives the question up, and it gives up by itself after five and a half minutes. A test ticket made from an answer still shows after the panel is closed and opened again.
+- **Quick add** and **Promote** say so after two minutes when the server does not answer, instead of staying busy.
+- **Docs drafts**: a failed Discard no longer stops autosave; a page just published or discarded no longer offers "Continue editing" (two saves sent at once could leave a second draft); the Publish dialog stays until the server answers; a window that lost the server does not write over a draft saved meanwhile; "Back online. Draft synced" shows only after being offline.
+- Task boxes can be ticked in a ticket's description without opening the editor, and a task with no words above its code takes what you type on its line.
+- A reload comes back to the idea that was open.
+- A picture pasted or added to a Docs page is stored without the server's own address; a picture whose file name holds brackets is no longer lost; an uploaded file's extension keeps only letters and digits.
+- "Edit" on a comment that was not sent keeps the AI team you were sending it to.
+- On narrow screens: the idea page's header stays on one row, and a narrow ticket card with the idea bulb shows the type by its icon instead of "Fea…".
+- An empty idea page says how to start writing; a description holding only an empty quote looks like no description; buttons on diagrams, sketches and canvases use the app's font.
+- A picture link with a mangled address is no longer clickable on a published page.
+- Leaving the page while typing a Park or Archive note asks first.
+- **Reload** on a publish conflict no longer deletes a draft saved since in another window, and the conflict screens no longer call that other window "You".
+- With no tickets on the board, the Docs editor stays open when the server goes away. A deleted idea says that it is gone.
 
 ## [5.11.0] - 2026-12-24
 

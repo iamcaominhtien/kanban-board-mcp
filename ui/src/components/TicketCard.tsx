@@ -508,7 +508,7 @@ export function TicketCard({
 
       <div className={styles.cardContent}>
         {/* Header: Type icon + label, Reopened badge, Pending chip, ID */}
-        <div className={styles.cardHeader}>
+        <div className={`${styles.cardHeader} ${ticket.fromIdeaId && !isReopened ? styles.headerWithIdea : ''}`}>
           <div className={styles.typeContainer}>
             <TicketTypeIcon type={ticket.type} size={15} />
             <span className={styles.typeLabel}>{typeLabel}</span>

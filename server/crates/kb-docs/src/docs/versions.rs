@@ -187,11 +187,22 @@ pub async fn mark_seen(session: &Session, page_id: &str, version: i64) -> Result
     Ok(out)
 }
 
+/// Deletes every draft the author holds of the page: a second one, made by two saves at once, would stay behind and
+/// offer "Continue editing" on a page just published or discarded.
+async fn delete_drafts(session: &Session, page_id: &str, author: &str) -> Result<()> {
+    docs_draft::Entity::delete_many()
+        .filter(docs_draft::Column::PageId.eq(page_id))
+        .filter(docs_draft::Column::Author.eq(author))
+        .exec(session)
+        .await?;
+    Ok(())
+}
+
 /// Delete the caller's draft of a page.
 pub async fn discard_draft(session: &Session, page_id: &str) -> Result<Map<String, Value>> {
     let page = get_page(session, page_id, false, true).await?;
     if let Some(draft) = draft_for(session, &page.id, &activity::current_actor()).await? {
-        draft.delete(session).await?;
+        delete_drafts(session, &page.id, &draft.author).await?;
         session.commit().await?;
         // highlights that were becoming page text in that draft are plain shared highlights again
         crate::docs_highlights::cancel_becoming(session, &page.id).await?;
@@ -283,7 +294,7 @@ pub async fn commit_version(
     );
     version.insert(session).await?;
     if let Some(draft) = draft {
-        draft.delete(session).await?;
+        delete_drafts(session, &page.id, &draft.author).await?;
     }
     update_aliases(session, page, previous.as_ref().map(|p| p.markdown.as_str()).unwrap_or(""), markdown).await?;
     reindex_links_of(session, page, markdown, body.content.as_ref()).await?;

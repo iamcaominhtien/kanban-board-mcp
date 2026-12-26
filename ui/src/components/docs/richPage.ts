@@ -85,6 +85,8 @@ export interface LocalDraft {
   baseVersion?: number;
   /** When the server saved the draft it was typed on (the server's own time); null when there was no draft. */
   draftAt?: string | null;
+  /** The server could not be reached while it was typed: sending it is said ("Back online. Draft synced"). */
+  offline?: boolean;
 }
 
 /**
@@ -104,13 +106,21 @@ export function readLocalDraft(pageId: string): LocalDraft | null {
       at?: unknown;
       baseVersion?: unknown;
       draftAt?: unknown;
+      offline?: unknown;
     };
     const title = typeof v.title === 'string' ? v.title : '';
     const at = typeof v.at === 'string' ? v.at : '';
     const baseVersion = typeof v.baseVersion === 'number' ? v.baseVersion : undefined;
     const draftAt = typeof v.draftAt === 'string' || v.draftAt === null ? v.draftAt : undefined;
     if (v.content && typeof v.content === 'object')
-      return { content: v.content as RichDoc, title, at, baseVersion, draftAt };
+      return {
+        content: v.content as RichDoc,
+        title,
+        at,
+        baseVersion,
+        draftAt,
+        offline: v.offline === true || undefined,
+      };
     if (typeof v.markdown === 'string') return { content: markdownToDoc(v.markdown), title, at };
     return null;
   } catch {
@@ -132,6 +142,7 @@ export function writeLocalDraft(pageId: string, draft: Omit<LocalDraft, 'at'>): 
         title: draft.title,
         baseVersion: draft.baseVersion,
         draftAt: draft.draftAt,
+        offline: draft.offline || undefined,
         at: new Date().toISOString(),
       }),
     );

@@ -1,4 +1,16 @@
-import { answerKept, hearAnswers, keepAsk, keptAsk, leaveAsk } from './askMemory';
+import {
+  answerKept,
+  askDone,
+  askSignal,
+  hearAnswers,
+  keepAsk,
+  keepMade,
+  MAKING,
+  TIMED_OUT,
+  keptAsk,
+  leaveAsk,
+  stopAsk,
+} from './askMemory';
 import { useEffect, useRef, useState, useLayoutEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -51,7 +63,10 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const adviceShown = (status?: IdeaAiStatus) => !!status?.settings.triageAdvice && status.state !== 'off';
 
 /** The failures whose own words tell the person what to do; anything else is just "did not answer". */
-const SAID = ['cap', 'off', 'paused', 'limit', 'unavailable', 'old_cli', 'not_member', 'moved'];
+const SAID = ['cap', 'off', 'paused', 'limit', 'unavailable', 'old_cli', 'not_member', 'moved', 'stopped_waiting'];
+
+/** Said of a question the person, or the time limit, gave up on. */
+const STOPPED = 'Stopped waiting for the answer.';
 
 /**
  * "Idea AI did not answer. Nothing was changed." with Try again. What the model or the CLI printed is never shown.
@@ -780,12 +795,16 @@ export function AskPanel({
   // the answer to a question asked before the panel was opened again; a layout effect, so none slips in between
   useLayoutEffect(
     () =>
-      hearAnswers<AskTurn>(memory, (turn) => {
-        setTurns((t) => t.map((x) => (x.id === turn.id ? turn : x)));
-        if (waiting(turn)) return;
-        asking.current = false;
-        setBusy(false);
-      }),
+      hearAnswers<AskTurn>(
+        memory,
+        (turn) => {
+          setTurns((t) => t.map((x) => (x.id === turn.id ? turn : x)));
+          if (waiting(turn)) return;
+          asking.current = false;
+          setBusy(false);
+        },
+        (assumptionId, ticket) => setMade((m) => ({ ...m, [assumptionId]: ticket })),
+      ),
     [memory],
   );
   // Esc still closes the panel after a click beside it has taken the focus out
@@ -808,11 +827,14 @@ export function AskPanel({
     };
     if (again === undefined) setTurns((t) => [...t, { id, q: text }]);
     else put({ id, q: text });
+    const signal = askSignal(id);
     try {
-      put({ id, q: text, a: await ask.mutateAsync({ question: text, projectId, scope }) });
+      put({ id, q: text, a: await ask.mutateAsync({ question: text, projectId, scope, signal }) });
     } catch (e) {
-      put({ id, q: text, error: ideaRuleError(e) });
+      const why = signal.reason === TIMED_OUT ? `No answer came in time. ${STOPPED}` : STOPPED;
+      put({ id, q: text, error: signal.aborted ? { message: why, code: 'stopped_waiting' } : ideaRuleError(e) });
     } finally {
+      askDone(id);
       asking.current = false;
       setBusy(false);
     }
@@ -919,15 +941,16 @@ export function AskPanel({
                           key={`t-${act.ideaId}-${act.assumptionId}`}
                           type="button"
                           className="is-btn is-btn-sm"
-                          title={ticket ? `Open ${ticket}` : act.assumptionText}
+                          title={ticket && ticket !== MAKING ? `Open ${ticket}` : act.assumptionText}
+                          disabled={ticket === MAKING}
                           onClick={() => {
                             if (!ticket) return setCreating(act);
                             leaveAsk();
                             onOpenTicket(ticket);
                           }}
                         >
-                          <IdeaIcon name={ticket ? 'check' : 'flask'} size={13} />
-                          {ticket ? `Created ${ticket}` : 'Create test ticket'}
+                          <IdeaIcon name={ticket && ticket !== MAKING ? 'check' : 'flask'} size={13} />
+                          {ticket === MAKING ? 'Creating…' : ticket ? `Created ${ticket}` : 'Create test ticket'}
                         </button>
                       );
                     })}
@@ -948,7 +971,12 @@ export function AskPanel({
                 onOpenSettings={onOpenSettings}
               />
             ) : (
-              <div className="is-muted">Reading the ideas…</div>
+              <div className="is-muted is-ask-waiting">
+                Reading the ideas…
+                <button type="button" className="is-link" onClick={() => stopAsk(t.id)}>
+                  Stop waiting
+                </button>
+              </div>
             )}
           </div>
         ))}
@@ -994,7 +1022,11 @@ export function AskPanel({
         <CreateTestTicketDialog
           action={creating}
           onClose={() => setCreating(null)}
-          onCreated={(ticket) => setMade((m) => ({ ...m, [creating.assumptionId ?? '']: ticket }))}
+          // kept with the conversation as well: the panel may be closed by the time the ticket exists
+          onMade={(ticket) => {
+            setMade((m) => ({ ...m, [creating.assumptionId ?? '']: ticket }));
+            keepMade(memory, creating.assumptionId ?? '', ticket);
+          }}
         />
       )}
     </aside>
@@ -1008,20 +1040,28 @@ export function AskPanel({
 export function CreateTestTicketDialog({
   action,
   onClose,
-  onCreated,
+  onMade,
 }: {
   action: AskAction;
   onClose: () => void;
-  onCreated?: (ticketId: string) => void;
+  /** Told {@link MAKING} when Create is pressed, then the ticket, or '' when none was made. */
+  onMade?: (ticketId: string) => void;
 }) {
   const toast = useToast();
   const create = useCreateTestTicket();
   const [title, setTitle] = useState(action.title ?? `Test: ${action.assumptionText ?? ''}`);
   const [error, setError] = useState<string | null>(null);
+  // the dialog can be closed, with or without its panel, while the ticket is being made
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
 
   async function submit() {
     if (!action.assumptionId || !title.trim()) return;
     setError(null);
+    onMade?.(MAKING);
     try {
       const res = await create.mutateAsync({
         id: action.ideaId,
@@ -1032,10 +1072,12 @@ export function CreateTestTicketDialog({
         `Created ${res.ticket.id}`,
         'It tests this assumption. When it is Done you are asked what it showed.',
       );
-      onCreated?.(res.ticket.id);
-      onClose();
+      onMade?.(res.ticket.id);
+      if (here.current) onClose();
     } catch (e) {
-      setError(ideaRuleError(e).message);
+      onMade?.('');
+      if (here.current) setError(ideaRuleError(e).message);
+      else toast.error("Couldn't create the test ticket", ideaRuleError(e).message);
     }
   }
 

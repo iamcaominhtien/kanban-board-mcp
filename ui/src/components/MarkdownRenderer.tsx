@@ -92,6 +92,8 @@ interface MarkdownRendererProps {
    * model cannot send what it read in the address of a picture.
    */
   untrusted?: boolean;
+  /** Task boxes can be pressed: the caller hears the click and changes the text. Otherwise they are disabled. */
+  tickable?: boolean;
 }
 
 function MarkdownImage({ src, alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
@@ -159,7 +161,7 @@ function MarkdownImage({ src, alt, ...props }: React.ImgHTMLAttributes<HTMLImage
  * @param props.inline - Render a single line inline: paragraphs are unwrapped.
  * @param props.untrusted - A model wrote the text: draw no picture or video from another host.
  */
-function MarkdownRendererImpl({ children, docs: docsProp, plain, inline, untrusted }: MarkdownRendererProps) {
+function MarkdownRendererImpl({ children, docs: docsProp, plain, inline, untrusted, tickable }: MarkdownRendererProps) {
   const Wrapper = (inline ? 'span' : 'div') as 'div';
   const refs = useDocsRefs();
   const toast = useToast();
@@ -279,6 +281,12 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline, untrust
                   {inner}
                 </li>
               ),
+              input: ({ node: _n, ...props }) =>
+                tickable && props.type === 'checkbox' ? (
+                  <input {...props} disabled={false} readOnly aria-label="Task done" style={{ cursor: 'pointer' }} />
+                ) : (
+                  <input {...props} />
+                ),
             }),
         table: ({ node: _n, children: inner, ...props }) => (
           <div className={styles.tableWrap}>

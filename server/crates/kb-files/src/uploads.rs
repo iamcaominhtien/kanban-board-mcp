@@ -316,7 +316,10 @@ pub fn sanitize_filename(filename: &str) -> (String, String) {
     }
     let trimmed = cleaned.trim_matches(['.', '_', '-']);
     let stem = if trimmed.is_empty() { "image".to_string() } else { trimmed.to_string() };
-    (stem, pathlib::suffix_of_name(original_name).to_lowercase())
+    // the extension goes into the stored name and its address too: letters and digits only
+    let suffix: String = pathlib::suffix_of_name(original_name).nfkd().filter(char::is_ascii_alphanumeric).collect();
+    let extension = if suffix.is_empty() { suffix } else { format!(".{}", suffix.to_ascii_lowercase()) };
+    (stem, extension)
 }
 
 /// A unique stored filename built from the original name.
@@ -421,6 +424,10 @@ mod tests {
             name.starts_with("my-photo-") && name.ends_with(".jpg") && name.len() == "my-photo-".len() + 12 + 4,
             "{name}"
         );
+        assert_eq!(sanitize_filename("a.p<n>g"), ("a".into(), ".png".into()));
+        assert_eq!(sanitize_filename("a.j son\""), ("a".into(), ".json".into()));
+        assert_eq!(sanitize_filename("a.<>"), ("a".into(), "".into()));
+        assert_eq!(sanitize_filename("a.ảnh"), ("a".into(), ".anh".into()));
         assert_eq!(build_markdown_alt_text("a[b].png"), "a-b");
     }
 }

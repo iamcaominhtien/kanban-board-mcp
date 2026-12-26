@@ -7,6 +7,7 @@ type Listener = (data: string) => void;
 const listeners = new Set<Listener>();
 let es: EventSource | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
+const dropped = new Set<() => void>();
 
 function connect() {
   retry = undefined;
@@ -23,8 +24,15 @@ function connect() {
   es.onerror = () => {
     es?.close();
     es = null;
+    dropped.forEach((l) => l());
     retry = setTimeout(connect, 3000);
   };
+}
+
+/** Calls `listener` each time the connection to the server drops, while a subscription to the stream is open. */
+export function onSSEDrop(listener: () => void): () => void {
+  dropped.add(listener);
+  return () => void dropped.delete(listener);
 }
 
 /** Subscribes to the raw `data:` strings of the SSE stream. Returns the unsubscribe function. */

@@ -9,6 +9,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import type { DocsSearchMatch, DocsSearchPage } from '../../../types/docsFx';
 import { Avatar, Snip, highlight, timeAgo } from '../searchShared';
 import { TableRowSnip, matchAnchor } from './MatchMarker';
+import { uploadedSrc } from '../editor/blocks/imageUpload';
 
 /** The kinds whose matches get a card of their own. */
 const CARD_KINDS = new Set(['image', 'video', 'table', 'code', 'file', 'diagram', 'sketch', 'canvas']);
@@ -155,7 +156,7 @@ export function BlockResultCard({
           style={{ width: 120, height: 76, borderRadius: 7, overflow: 'hidden', flex: 'none', background: '#F6FAF7' }}
         >
           <img
-            src={(kind === 'video' ? c.poster : c.src) || ''}
+            src={uploadedSrc((kind === 'video' ? c.poster : c.src) || '')}
             alt=""
             style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
           />

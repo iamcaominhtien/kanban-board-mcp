@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ideaRuleError,
@@ -95,6 +95,13 @@ function DecisionDialog({
   children: ReactNode;
 }) {
   const [leaving, setLeaving] = useState(false);
+  // a reload, or Back out of the app, asks as well while a note is typed
+  useEffect(() => {
+    if (!typed?.trim()) return undefined;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [typed]);
   const body = useRef<HTMLDivElement>(null);
   const stay = () => {
     setLeaving(false);

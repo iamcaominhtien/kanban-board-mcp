@@ -330,6 +330,16 @@ describe('Quick add', () => {
     expect(http.delete).not.toHaveBeenCalled();
   });
 
+  it('says once that a request that timed out may have been done', async () => {
+    show();
+    start('Slow one');
+    http.post.mockRejectedValueOnce(new Error('timeout of 120000ms exceeded'));
+    fireEvent.click(await within(dialog()).findByRole('button', { name: 'Add to Inbox' }));
+    const said = (await within(dialog()).findByRole('alert')).textContent ?? '';
+    expect(said.match(/may or may not/g)).toHaveLength(1);
+    expect(said).toContain('Look in the Inbox');
+  });
+
   it.each(['Add to Inbox', 'Add to it instead'])(
     'keeps the drawing on "%s" without an answer, also with ×',
     async (name) => {

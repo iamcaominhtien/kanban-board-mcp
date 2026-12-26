@@ -253,6 +253,19 @@
   }
 }
 
+/* The idea's bulb takes room beside the ID: where the type word does not fit whole, it wraps out of sight, so the
+   card shows the type by its icon, never as "Fea…" */
+.headerWithIdea .typeContainer {
+  flex-wrap: wrap;
+  row-gap: 12px;
+  height: 18px;
+  overflow: hidden;
+}
+
+.headerWithIdea .typeContainer > .typeLabel {
+  flex-shrink: 0;
+}
+
 .typeLabel {
   /* the type word stays readable next to a Reopened or Pending chip (board RO-1); the chips collapse first.
      In a card too narrow for icon, word and ID (an indented sub-ticket) it shortens with an ellipsis, so it

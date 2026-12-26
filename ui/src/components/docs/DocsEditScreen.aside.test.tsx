@@ -115,3 +115,93 @@ describe('a copy the saved draft passed, inside the editor (gh-390, K5)', () => 
     expect(offer().textContent).toContain('words I typed offline');
   });
 });
+
+describe('opening the editor on a copy kept on this device', () => {
+  it.each([
+    [false, 0],
+    [true, 1],
+  ])('typed offline: %s, says it is being sent %i time(s)', async (offline, said) => {
+    // the first read of the page answers (was it saved elsewhere?), the one the merge makes does not yet
+    let reads = 0;
+    vi.spyOn(client, 'get').mockImplementation((url: string) =>
+      url === '/docs/pages/p1' && ++reads === 1 ? Promise.resolve({ data: PAGE }) : new Promise<never>(() => undefined),
+    );
+    const content = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'kept words' }] }],
+    };
+    writeLocalDraft('p1', { content, title: PAGE.title, baseVersion: 2, draftAt: null, offline });
+    show('desktop');
+    if (said) await waitFor(() => expect(screen.queryAllByText(/Merging…/)).toHaveLength(said));
+    else await waitFor(() => expect(reads).toBe(1));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.queryAllByText(/Merging…/)).toHaveLength(said);
+  });
+});
+
+describe('Reload of a publish conflict while another window saved the draft (gh-428)', () => {
+  it('drops only this window’s text, though the connection never lapsed', async () => {
+    const theirs: DocsPage = {
+      ...PAGE,
+      hasUnpublishedChanges: true,
+      draft: {
+        title: PAGE.title,
+        content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'newer words' }] }] },
+        author: 'user',
+        updatedAt: '2026-11-13T10:00:00Z',
+      } as DocsPage['draft'],
+    };
+    vi.spyOn(client, 'get').mockImplementation((url: string) =>
+      url === '/docs/pages/p1' ? Promise.resolve({ data: theirs }) : new Promise<never>(() => undefined),
+    );
+    const remove = vi.spyOn(client, 'delete').mockResolvedValue({ data: {} });
+    vi.spyOn(client, 'post').mockImplementation((url: string) =>
+      url.endsWith('/publish')
+        ? Promise.reject({ response: { status: 409, data: { detail: { code: 'conflict', latestVersion: 3 } } } })
+        : // the check for comments that would be orphaned cannot be made: the dialog opens without it
+          Promise.reject(new Error('not here')),
+    );
+    show('desktop');
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    fireEvent.click(await screen.findByTestId('confirm-publish'));
+    fireEvent.click(await screen.findByTestId('reload-theirs'));
+    expect(await screen.findByText(/The draft saved elsewhere was kept\./)).toBeTruthy();
+    expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('the publish dialog while the publish is on its way (gh-428)', () => {
+  it('offers no Cancel or close that would do nothing', async () => {
+    vi.spyOn(client, 'post').mockImplementation((url: string) =>
+      url.endsWith('/publish') ? new Promise<never>(() => undefined) : Promise.reject(new Error('not here')),
+    );
+    show('desktop');
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    fireEvent.click(await screen.findByTestId('confirm-publish'));
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true),
+    );
+    expect((screen.getByRole('button', { name: 'Close' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('a publish the server refused (gh-428)', () => {
+  it('still says so after the next autosave got through', async () => {
+    vi.spyOn(client, 'post').mockImplementation((url: string) =>
+      url.endsWith('/publish')
+        ? Promise.reject({ response: { status: 500, data: { detail: 'The page could not be published.' } } })
+        : Promise.reject(new Error('not here')),
+    );
+    const saved = vi.spyOn(client, 'put').mockResolvedValue({ data: PAGE });
+    show('desktop');
+    fireEvent.change(screen.getByDisplayValue(PAGE.title), { target: { value: 'A new title' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    fireEvent.click(await screen.findByTestId('confirm-publish'));
+    expect(await screen.findByText('The page could not be published.')).toBeTruthy();
+    const before = saved.mock.calls.length;
+    fireEvent.change(screen.getByDisplayValue('A new title'), { target: { value: 'A newer title' } });
+    await waitFor(() => expect(saved.mock.calls.length).toBeGreaterThan(before), { timeout: 8000 });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.getByText('The page could not be published.')).toBeTruthy();
+  }, 15000);
+});

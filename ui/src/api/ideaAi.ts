@@ -429,8 +429,15 @@ export function usePrepareTicket() {
 export function useAskIdeas() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { question: string; projectId?: string; scope: IdeaScope }) =>
-      (await client.post<AskResult>(`${BASE}/ask`, v)).data,
+    mutationFn: async ({
+      signal,
+      ...v
+    }: {
+      question: string;
+      projectId?: string;
+      scope: IdeaScope;
+      signal?: AbortSignal;
+    }) => (await client.post<AskResult>(`${BASE}/ask`, v, { signal })).data,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['ideas', 'ai', 'status'] }),
   });
 }

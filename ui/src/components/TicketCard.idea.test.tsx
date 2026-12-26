@@ -48,3 +48,17 @@ describe('the card of a ticket from an idea', () => {
     expect(screen.queryByText('1/2')).toBeNull();
   });
 });
+
+describe('the type word beside the idea bulb', () => {
+  it('is let wrap out of sight only on a card that shows the bulb and no Reopened badge', () => {
+    const word = () => screen.getByText('Feature').parentElement!.parentElement!.className;
+    card(ticket({ fromIdeaId: 'IDEA-1' }));
+    expect(word()).toContain('headerWithIdea');
+    cleanup();
+    card(ticket({ fromIdeaId: 'IDEA-1', reopenCount: 1 }));
+    expect(word()).not.toContain('headerWithIdea');
+    cleanup();
+    card(ticket({}));
+    expect(word()).not.toContain('headerWithIdea');
+  });
+});

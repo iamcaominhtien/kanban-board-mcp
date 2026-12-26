@@ -218,6 +218,8 @@ export function CommentsSection({
   const [composing, setComposing] = useState(false);
   // the text of an unsent comment, or a mention from a hover card, put below what the open box holds
   const [added, setAdded] = useState<{ n: number; text: string }>();
+  // the team an unsent comment was being sent to, offered again when its words are taken back into the box
+  const [editAsk, setEditAsk] = useState<string>();
   // how often words were put into the open box: a send that ends after that must not close it
   const putIn = useRef(0);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -331,6 +333,7 @@ export function CommentsSection({
     setComposing(true);
   }
   async function send(text: string, opts?: SendOpts, retryId?: string) {
+    if (!retryId) setEditAsk(undefined);
     if (!online) {
       saveQueue([...queue, { id: `q-${Date.now()}`, text, author, at: new Date().toISOString() }]);
       closeComposer();
@@ -400,7 +403,7 @@ export function CommentsSection({
     return () => window.removeEventListener(ASK_AI_EVENT, onAsk);
   }, [ticketId, aiMembers, composing]);
   const composerAi = {
-    defaultAskId: aiAssignee,
+    defaultAskId: editAsk ?? aiAssignee,
   };
 
   // ---- delete with 10 s undo ---------------------------------------------
@@ -1011,6 +1014,7 @@ export function CommentsSection({
                         className="st-btn st-btn-sm"
                         onClick={() => {
                           dropFailed(f.id);
+                          setEditAsk(f.opts?.askMemberId);
                           takeIntoBox(f.text);
                         }}
                       >

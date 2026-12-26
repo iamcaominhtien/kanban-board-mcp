@@ -11,6 +11,7 @@ import {
 import { docsErrorDetail, useDiscardDraft, useMarkDocsSeen, usePublishPage, useSaveDraft } from '../../api/docs';
 import { extractError } from '../../api/extractError';
 import { resolveOrigin } from '../../api/resolveOrigin';
+import { onSSEDrop, subscribeSSE } from '../../hooks/sseEvents';
 import type { DocsPage, DocsTreeNode, RichDoc } from '../../types/docs';
 import { StreamPill } from '../workspace/StreamPill';
 import { reportSavedEmbeds } from './embeds/cleanedHtml';
@@ -113,6 +114,8 @@ interface Props {
 
 type SaveState = 'saved' | 'saving' | 'error' | 'dirty';
 const AUTOSAVE_MS = 3000;
+/** How long Publish waits for a draft save that is on its way. */
+const PUBLISH_WAITS_MS = 10_000;
 /** A failed save is tried again after this long; after three tries the bar says "Not saved" (Docs states, C 13). */
 const RETRY_MS = 3000;
 const RETRY_SLOW_MS = 10000;
@@ -207,6 +210,9 @@ export function DocsEditScreen({
   const [saveState, setSaveState] = useState<SaveState>(localDraft ? 'dirty' : 'saved');
   const [savedAt, setSavedAt] = useState<Date | null>(page.draft ? new Date(page.draft.updatedAt) : null);
   const [publishOpen, setPublishOpen] = useState(false);
+  // from the press of Publish to its answer: nothing else is sent, the dialog stays and a second press does nothing
+  const publishing = useRef(false);
+  const [sending, setSending] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [orphans, setOrphans] = useState<{ id: string; quote: string }[] | null>(null);
   const [compose, setCompose] = useState<Pick | null>(null);
@@ -253,6 +259,8 @@ export function DocsEditScreen({
     setCompose(p);
   }
   const [error, setError] = useState<string | null>(null);
+  // the message says the server was out of reach: the next save that gets through makes it untrue
+  const errorOfReach = useRef(false);
   // the page as readers will see it (Preview): the text at the moment Preview was turned on
   const [preview, setPreview] = useState<RichDoc | null>(null);
   const [more, setMore] = useState(false);
@@ -294,9 +302,12 @@ export function DocsEditScreen({
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const discarding = useRef(false);
 
+  // text typed, or left unsent, while the server was out of reach: sending it later is worth saying
+  const unreached = useRef(Boolean(localDraft?.offline));
   const keepLocal = useCallback(() => {
     const { content, title, baseVersion } = latest.current;
-    writeLocalDraft(page.id, { content, title, baseVersion, draftAt: draftAt.current });
+    unreached.current ||= !navigator.onLine;
+    writeLocalDraft(page.id, { content, title, baseVersion, draftAt: draftAt.current, offline: unreached.current });
   }, [page.id]);
 
   // a copy typed here that the saved draft passed is kept aside: offered here too, not only on the reading view
@@ -319,6 +330,18 @@ export function DocsEditScreen({
     };
     window.addEventListener('offline', down);
     return () => window.removeEventListener('offline', down);
+  }, []);
+
+  // a server that went away (a restart) is a lapse too, also for a window that had nothing to send meanwhile
+  useEffect(() => {
+    const stopHearing = onSSEDrop(() => {
+      lapsed.current = true;
+    });
+    const stopListening = subscribeSSE(() => undefined);
+    return () => {
+      stopHearing();
+      stopListening();
+    };
   }, []);
 
   /**
@@ -364,7 +387,7 @@ export function DocsEditScreen({
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     editor.current?.flushContent();
-    if (!dirty.current || discarding.current) return true;
+    if (!dirty.current || discarding.current || publishing.current) return true;
     if (held.current) {
       keepLocal();
       return false;
@@ -375,7 +398,7 @@ export function DocsEditScreen({
       // a discard waits for this too, and nothing is sent after one
       saving.current = Promise.allSettled([saving.current, check]);
       const live = await check;
-      if (discarding.current) return true;
+      if (discarding.current || publishing.current) return true;
       if (live || held.current) {
         if (live) hold(live);
         return false;
@@ -395,8 +418,13 @@ export function DocsEditScreen({
       savedDoc.current = sent;
       savedTitle.current = latest.current.title;
       setSessionEnded(null);
+      if (errorOfReach.current) {
+        errorOfReach.current = false;
+        setError(null);
+      }
       // a change typed while this save was on its way is still to be sent
       dirty.current = latest.current.content !== sent;
+      unreached.current = false;
       draftAt.current = (saved as DocsPage | undefined)?.draft?.updatedAt ?? draftAt.current;
       if (!dirty.current) clearLocalDraft(page.id);
       else keepLocal();
@@ -410,7 +438,10 @@ export function DocsEditScreen({
     } catch (err) {
       // the server was out of reach, or a sign-in ran out: others may have saved by the time this window can
       const status = (err as { response?: { status?: number } }).response?.status ?? 0;
-      if (isNoConnection(err) || isSessionEnded(err) || (status >= 502 && status <= 504)) lapsed.current = true;
+      if (isNoConnection(err) || isSessionEnded(err) || (status >= 502 && status <= 504)) {
+        lapsed.current = true;
+        unreached.current = true;
+      }
       keepLocal();
       setSaveState('error');
       setFailures((n) => n + 1);
@@ -605,37 +636,43 @@ export function DocsEditScreen({
     [page.id, applyDoc],
   );
 
-  /** Back online with changes queued: read the page, merge with what others published meanwhile, then save. */
-  const syncBack = useCallback(async () => {
-    editor.current?.flushContent();
-    if (held.current) return;
-    // asked before anything else: with nothing typed here, this window still shows the older draft
-    const passed = await savedElsewhere().catch(() => null);
-    if (passed) {
-      hold(passed);
-      return;
-    }
-    if (!dirty.current) {
-      setSync((cur) => (cur && cur.kind !== 'synced' ? cur : { kind: 'synced' }));
-      return;
-    }
-    setSync({ kind: 'merging' });
-    try {
-      const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`)).data;
-      if (live.version > latest.current.baseVersion) {
-        await joinNewer(
-          { latestVersion: live.version, latestAuthor: live.updatedBy, latestAt: live.updatedAt },
-          'online',
-        );
+  /**
+   * Back online with changes queued: read the page, merge with what others published meanwhile, then save. `quiet`
+   * sends without the "Back online" bar: a copy kept by a window that was never offline.
+   */
+  const syncBack = useCallback(
+    async (quiet = false) => {
+      editor.current?.flushContent();
+      if (held.current) return;
+      // asked before anything else: with nothing typed here, this window still shows the older draft
+      const passed = await savedElsewhere().catch(() => null);
+      if (passed) {
+        hold(passed);
         return;
       }
-      setSync(null);
-      if (await flush()) setSync({ kind: 'synced' });
-    } catch {
-      setSync(null);
-      setSaveState('error');
-    }
-  }, [page.id, joinNewer, flush, savedElsewhere, hold]);
+      if (!dirty.current) {
+        setSync((cur) => (cur && cur.kind !== 'synced' ? cur : { kind: 'synced' }));
+        return;
+      }
+      if (!quiet) setSync({ kind: 'merging' });
+      try {
+        const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`)).data;
+        if (live.version > latest.current.baseVersion) {
+          await joinNewer(
+            { latestVersion: live.version, latestAuthor: live.updatedBy, latestAt: live.updatedAt },
+            'online',
+          );
+          return;
+        }
+        setSync(null);
+        if ((await flush()) && !quiet) setSync({ kind: 'synced' });
+      } catch {
+        setSync(null);
+        setSaveState('error');
+      }
+    },
+    [page.id, joinNewer, flush, savedElsewhere, hold],
+  );
 
   // reconnect (and opening a page whose changes were kept in this browser): send what is queued
   const syncRef = useRef(syncBack);
@@ -647,17 +684,22 @@ export function DocsEditScreen({
     void syncRef.current();
   }, [justBack, clearJustBack]);
   useEffect(() => {
-    if (localDraft && navigator.onLine) void syncRef.current();
+    if (localDraft && navigator.onLine) void syncRef.current(!localDraft.offline);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function doPublish(note: string, notify: boolean, base = baseVersion, override?: RichDoc) {
     setError(null);
+    errorOfReach.current = false;
     if (!title.trim()) {
       setError('Give the page a title before publishing.');
       return;
     }
+    if (publishing.current) return;
     const doc = override ?? editor.current?.flushContent() ?? latest.current.content;
+    publishing.current = true;
+    setSending(true);
+    let published = false;
     try {
       // publishing would take the place of a draft saved elsewhere too
       const passed = held.current ?? (await savedElsewhere());
@@ -666,6 +708,10 @@ export function DocsEditScreen({
         hold(passed);
         return;
       }
+      // a draft save that arrived after the publish would leave a draft behind: none is started (see flush), and the one
+      // on its way is waited for, though not for ever
+      if (timer.current) clearTimeout(timer.current);
+      await Promise.race([saving.current, new Promise((done) => setTimeout(done, PUBLISH_WAITS_MS))]);
       const updated = await publish.mutateAsync({
         pageId: page.id,
         baseVersion: base,
@@ -674,6 +720,8 @@ export function DocsEditScreen({
         title: title.trim(),
         notify,
       });
+      published = true;
+      if (timer.current) clearTimeout(timer.current);
       dirty.current = false;
       clearLocalDraft(page.id);
       setPublishOpen(false);
@@ -694,8 +742,14 @@ export function DocsEditScreen({
         setSessionEnded('open');
       } else {
         setError(d?.message ?? extractError(err));
+        errorOfReach.current = isNoConnection(err);
         if (isNoConnection(err)) setOnline(false);
       }
+    } finally {
+      publishing.current = false;
+      setSending(false);
+      // not published: what is not saved yet goes on being saved
+      if (!published && dirty.current && !held.current) timer.current = setTimeout(() => void flush(), AUTOSAVE_MS);
     }
   }
 
@@ -735,9 +789,11 @@ export function DocsEditScreen({
     if (timer.current) clearTimeout(timer.current);
     try {
       await saving.current;
-      // a draft saved elsewhere is not this window's to delete: only what was typed here goes. Not with the publish
-      // conflict on screen: its Reload asks for the newer version in place of the draft.
-      const passed = held.current ?? (conflict ? null : await savedElsewhere());
+      // a draft saved elsewhere is not this window's to delete: only what was typed here goes, also from the publish
+      // conflict's Reload. Reload asks the server whether or not the connection lapsed: it has no dialog of its own, and
+      // another window that stayed online may have saved since
+      if (conflict) lapsed.current = true;
+      const passed = held.current ?? (await savedElsewhere());
       if (passed) {
         dirty.current = false;
         clearLocalDraft(page.id);
@@ -751,11 +807,20 @@ export function DocsEditScreen({
       dirty.current = false;
       clearLocalDraft(page.id);
       setDiscardOpen(false);
+      // Reload has no dialog of its own: it says what it did
+      if (conflict) toast.success('Your text was discarded', 'The published version is shown.');
       onExit();
     } catch (err) {
       discarding.current = false;
       setError(extractError(err));
+      errorOfReach.current = isNoConnection(err);
       setDiscardOpen(false);
+      // nothing was discarded: what was typed goes on being saved
+      if (isNoConnection(err)) lapsed.current = true;
+      if (dirty.current) {
+        keepLocal();
+        setSaveState('error');
+      }
     }
   }
 
@@ -1212,7 +1277,7 @@ export function DocsEditScreen({
               latestAuthor={conflict.latestAuthor ?? conflict.rec?.theirs.author}
               latestAt={conflict.latestAt ?? conflict.rec?.theirs.at}
               ownLines={ownLines}
-              busy={publish.isPending}
+              busy={sending}
               needChoice={conflict.rec?.merge.conflicts.length}
               onChoose={conflict.rec ? () => setDialog('choose') : undefined}
               onKeepMine={() => (conflict.rec ? setDialog('keep-mine') : keepMineNow())}
@@ -1631,9 +1696,9 @@ export function DocsEditScreen({
           fromVersion={baseVersion}
           baseMarkdown={baseMarkdown}
           draftMarkdown={editor.current?.flush() ?? markdown}
-          publishing={publish.isPending}
+          publishing={sending}
           error={error}
-          onClose={() => setPublishOpen(false)}
+          onClose={() => !publishing.current && setPublishOpen(false)}
           onReview={() => {
             setPublishOpen(false);
             toast.info('Review changes', 'Open Page history to compare your draft with the published version.');

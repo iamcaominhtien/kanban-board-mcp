@@ -1,10 +1,4 @@
-import { ensureProject } from '../lib/ui.mjs';
-
-/** Shows the Idea Space: its sidebar button closes it when it is already open. */
-async function openIdeaSpace(p) {
-  if (!(await p.getByTestId('idea-space').isVisible())) await p.getByTestId('sidebar-idea-space').click();
-  await p.getByTestId('idea-space').waitFor();
-}
+import { ensureProject, toIdeaList } from '../lib/ui.mjs';
 
 export default {
   name: 'Idea Space: capture, triage, stages, assumption, promote',
@@ -59,7 +53,7 @@ export default {
       await p.request.patch(new URL('/api/idea-tickets/IDEA-1/page', p.url()).href, { data: { body } });
       await p.getByTestId('triage-back').click();
       await p.reload();
-      if (!(await p.getByTestId('idea-switcher').isVisible())) await p.getByRole('button', { name: 'Idea Space' }).click();
+      await toIdeaList(p);
       await p.getByRole('button', { name: /^Inbox/ }).click();
       await p.getByText('Merged “Keyboard shortcuts cheat sheet” into “Offline mode for the board”').waitFor();
       await p.getByRole('button', { name: 'Undo merge' }).click();
@@ -177,7 +171,7 @@ export default {
     await s.step('drop the ticket: promoting the idea again asks first', async () => {
       const dropped = await p.request.patch(new URL('/tickets/ALP-1', p.url()).href, { data: { status: 'wont_do', wont_do_reason: 'later' } });
       if (!dropped.ok()) throw new Error(`ALP-1 set to Won't do: ${dropped.status()}`);
-      await openIdeaSpace(p);
+      await toIdeaList(p);
       await p.getByTestId('idea-space').getByText('Offline mode for the board').first().click();
       await p.getByRole('button', { name: 'Promote' }).click();
       const d = p.getByRole('dialog').last();
@@ -220,7 +214,7 @@ export default {
       await api('POST', `/api/idea-tickets/${seen.id}/assumption-records`, { text: 'somebody wants it' });
       await p.evaluate(() => localStorage.setItem('kanbanActor', 'Vic Viewer'));
       await p.reload();
-      await openIdeaSpace(p);
+      await toIdeaList(p);
       await p.getByRole('button', { name: /^Inbox/ }).click();
       await p.getByTestId('view-only').getByText('Only owners and members can move ideas.').waitFor();
       for (const name of ['keep', 'park', 'merge', 'archive']) {
@@ -240,7 +234,7 @@ export default {
       await p.getByText('You can read, not write').waitFor();
       // the Matrix offers no status change, and quick add no drawing the server would refuse
       await p.reload();
-      await openIdeaSpace(p);
+      await toIdeaList(p);
       await p.getByRole('tab', { name: 'Matrix' }).click();
       await p.getByRole('button', { name: /^somebody wants it/ }).click();
       await p.getByRole('button', { name: 'Open the idea' }).waitFor();

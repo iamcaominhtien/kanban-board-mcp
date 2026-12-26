@@ -61,7 +61,7 @@ import { TableControls } from './TableControls';
 import { BlockKit } from './blocks/BlockKit';
 import { BlockLayer } from './blocks/BlockLayer';
 import { askBlockUi, blockKitOf } from './blocks/bus';
-import { dropPlacement, startImageUpload } from './blocks/imageUpload';
+import { dropPlacement, startImageUpload, withoutOwnOrigin } from './blocks/imageUpload';
 import { startDocUpload } from './blocks/docUpload';
 import { startSiteUpload } from './blocks/siteUpload';
 import { isSiteFile } from '../embeds/embedApi';
@@ -443,7 +443,10 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
         const res = await uploadDescriptionImage(file);
         const src = res.url.startsWith('/uploads/') ? `${resolveOrigin()}${res.url}` : res.url;
         // an idea page (Markdown) lists a picture by this name
-        const node = { type: 'image', attrs: { src, alt: rich ? file.name.replace(/\.[^.]+$/, '') : file.name } };
+        const node = {
+          type: 'image',
+          attrs: { src, alt: rich ? file.name.replace(/\.[^.]+$/, '') : file.name.replace(/[[\]\\\n]+/g, ' ') },
+        };
         const chain = ed.chain().focus();
         (at != null ? chain.insertContentAt(at, node) : chain.insertContent(node)).run();
       } catch {
@@ -719,6 +722,9 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
         'aria-label': 'Page content',
         spellcheck: 'true',
       },
+      // the browser names a pasted picture of this board with the address it has here: stored without it, or the
+      // picture breaks when the server answers on another port
+      transformPastedHTML: (html) => withoutOwnOrigin(html),
       handleTextInput: (view, _from, _to, text) => {
         const tr = bareRef.current ? pastBlock(view.state) : null;
         if (tr) view.dispatch(tr.insertText(text));

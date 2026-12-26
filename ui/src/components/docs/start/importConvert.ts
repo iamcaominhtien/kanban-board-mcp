@@ -9,7 +9,6 @@
 import { generateJSON, type JSONContent } from '@tiptap/core';
 import { client } from '../../../api/client';
 import { uploadDocsFile } from '../embeds/embedApi';
-import { uploadedSrc } from '../editor/blocks/imageUpload';
 import { buildExtensions } from '../editor/extensions';
 import { canonicalDoc, ensureBlockIds, markdownToDoc, randomBlockId, stripBlockIds } from '../../../richdoc';
 import type { DocsPage } from '../../../types/docs';
@@ -154,7 +153,7 @@ export type PictureUpload = (file: File) => Promise<string>;
 
 /** Uploads to the project's Docs uploads (kind `image`). */
 export function projectPictureUpload(projectId: string): PictureUpload {
-  return async (file) => uploadedSrc((await uploadDocsFile(projectId, file, 'image')).src);
+  return async (file) => (await uploadDocsFile(projectId, file, 'image')).src;
 }
 
 function dataUriFile(uri: string, i: number): File | null {
