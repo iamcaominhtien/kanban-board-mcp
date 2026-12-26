@@ -71,7 +71,8 @@ const blocks = (n: number) => `${n} block${n === 1 ? '' : 's'}`;
 function joinedText(who: string | null, count: number, publish: boolean, version?: number): string {
   const away = publish ? '' : ' while you were away';
   if (count === 0) {
-    const kept = 'No block of the page text needed joining. Your changes are kept.';
+    // no word about the edit being kept: the join takes the newer block order, so a move made here is not
+    const kept = 'No block of the page text needed joining.';
     // after Publish the title says who; on coming back online only this line can
     if (publish) return `${kept} Publish again when you are ready.`;
     const news =
