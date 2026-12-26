@@ -149,6 +149,18 @@ describe('an unsent ticket comment', () => {
     expect(screen.queryByTestId('comment-failed')).toBeNull();
   });
 
+  it('says what the server answered, not that it could not be reached', async () => {
+    const onAdd = vi.fn(() => Promise.reject({ response: { data: { detail: 'boom' } } }));
+    section(onAdd);
+    fireEvent.click(screen.getByTestId('comment-collapsed'));
+    fireEvent.change(screen.getByTestId('comment-textarea'), { target: { value: 'keep this' } });
+    await act(async () => void fireEvent.click(screen.getByTestId('comment-send')));
+    const card = screen.getByTestId('comment-failed');
+    expect(card.textContent).toContain('Not saved: boom. Your text is kept');
+    expect(card.textContent).not.toContain("Couldn't reach the server");
+    expect(card.textContent).toContain('keep this');
+  });
+
   it('keeps the other of two identical unsent comments when one arrives (gh-390, K5)', async () => {
     const onAdd = vi.fn(() => Promise.reject(new Error('down')));
     const view = (comments: { id: string; author: string; text: string; at: string }[]) => (
