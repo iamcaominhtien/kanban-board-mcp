@@ -276,6 +276,44 @@ async fn test_create_tickets_with_replace_text_answers_what_the_dialog_reads() {
 }
 
 #[tokio::test]
+async fn test_ticket_keys_go_into_the_rich_draft_without_losing_what_markdown_cannot_hold() {
+    let Some((f, _pid, page)) = space("test_ticket_keys_keep_the_rich_draft", json!({})).await else {
+        return;
+    };
+    let c = &f.c;
+    let cell = |kind: &str, words: &str, span: i32| {
+        json!({"type": kind, "attrs": {"colspan": span, "rowspan": 1},
+               "content": [{"type": "paragraph", "content": [{"type": "text", "text": words}]}]})
+    };
+    let table = json!({"type": "table", "content": [
+        {"type": "tableRow", "content": [cell("tableHeader", "Merged header BUDGET", 2)]},
+        {"type": "tableRow", "content": [cell("tableCell", "a1", 1), cell("tableCell", "b1", 1)]},
+    ]});
+    let task = json!({"type": "taskList", "content": [{"type": "taskItem", "attrs": {"checked": false}, "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": "Call the "},
+            {"type": "text", "text": "vendor", "marks": [{"type": "bold"}]}]}]}]});
+    let doc = json!({"type": "doc", "content": [table, task]});
+    c.put(&format!("/docs/pages/{page}/draft"), json!({"content": doc})).await.assert_status(200);
+    let before = c.get(&format!("/docs/pages/{page}")).await.json()["draft"]["content"].clone();
+
+    let body = json!({"drafts": [{"title": "Call the vendor", "text": "Call the vendor"}], "replace_text": true});
+    let made = c.post(&format!("/docs/pages/{page}/ai/tickets/create"), body).await;
+    made.assert_status(200);
+    let out = made.json();
+    let key = out["tickets"][0]["id"].as_str().expect("key").to_string();
+    assert_eq!(out["replaced"], json!(1));
+    let after = c.get(&format!("/docs/pages/{page}")).await.json()["draft"]["content"].clone();
+    assert_eq!(after["content"][0], before["content"][0], "the merged table is untouched");
+    let words = &after["content"][1]["content"][0]["content"][0]["content"];
+    assert_eq!(words[2], json!({"type": "text", "text": " "}), "{words}");
+    assert_eq!(words[3], json!({"type": "ticketRef", "attrs": {"key": key}}), "a chip, as a typed key is: {words}");
+
+    let undo = c.post("/docs/ai/tickets/undo", json!({"undo_token": out["undo_token"]})).await.json();
+    assert_eq!((&undo["deleted"], &undo["draft_restored"]), (&json!(1), &json!(true)));
+    assert_eq!(c.get(&format!("/docs/pages/{page}")).await.json()["draft"]["content"], before);
+}
+
+#[tokio::test]
 async fn test_since_viewed_answers_the_pages_the_digest_card_reads() {
     let Some((f, pid, api)) = space(
         "test_since_viewed_answers_the_pages",

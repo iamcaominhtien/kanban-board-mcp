@@ -287,6 +287,37 @@ export default {
       await p.getByText('Published · v2').waitFor();
       await p.getByText('The API uses REST v2.').waitFor();
     });
+    await s.step('Create tickets from inside the editor: the key shows in the text; Undo takes it out, nothing is left behind', async () => {
+      fake({ 'docs-tickets': { drafts: [{ title: 'Name the version', text: 'The API uses REST v2.', type: 'task' }], skipped: [] } });
+      await p.getByRole('button', { name: 'Edit', exact: true }).click();
+      const content = p.getByRole('textbox', { name: 'Page content' });
+      await content.getByText('The API uses REST v2.').waitFor();
+      if ((await api(`/docs/pages/${ids.API}`)).draft) throw new Error('the page should have no draft yet');
+      await p.getByTestId('docs-ask-ai').click();
+      await p.getByTestId('docs-only-tickets').click();
+      const d = p.getByRole('dialog', { name: 'Create tickets' });
+      await d.getByTestId('ticket-draft').waitFor({ timeout: 30000 });
+      const [res] = await Promise.all([
+        p.waitForResponse((r) => r.request().method() === 'POST' && /\/ai\/tickets\/create$/.test(r.url())),
+        d.getByTestId('create-tickets-submit').click(),
+      ]);
+      const out = await res.json();
+      const key = out.tickets[0].id;
+      const keyed = content.getByText(new RegExp(`REST v2\\.\\s*${key}`));
+      await keyed.waitFor();
+      const undo = p.getByRole('button', { name: 'Undo', exact: true }).last();
+      await undo.click();
+      await keyed.waitFor({ state: 'detached', timeout: 10000 });
+      await content.getByText('The API uses REST v2.').waitFor();
+      // longer than the autosave waits: the editor sends nothing back
+      await p.waitForTimeout(3600);
+      const after = await api(`/docs/pages/${ids.API}`);
+      if (after.draft) throw new Error('Undo left a draft: ' + after.draft.markdown);
+      await home(s);
+      await openDocs(s);
+      await item('API').click();
+      await p.getByTestId('page-title').getByText('API', { exact: true }).waitFor();
+    });
     await s.step('New page, Write with AI: "What will be sent" shows the chips and the tokens', async () => {
       await p.getByRole('button', { name: 'New page' }).first().click();
       const d = p.getByRole('dialog', { name: 'New page' });

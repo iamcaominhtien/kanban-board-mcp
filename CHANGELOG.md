@@ -22,7 +22,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 - **Pressing Create again after a lost or slow answer no longer makes a second ticket.** This covers New Ticket, a sub-ticket, a ticket from a canvas comment, a test ticket, tickets made from a Docs page and a copy of a Docs page. The create carries a request key: sent twice, it makes one thing and the second answer is the first one. If you changed what you typed in between, you are told which one was already made. In the API the field is `request_key`, optional.
 - **Two windows that are both online no longer overwrite each other's Docs draft.** A save or a publish made on top of an older draft is refused (409 `draft_changed`), and the editor asks whether to keep the saved draft or replace it with yours; neither text is lost. In the API the field is `base_draft_at` (the draft's `updated_at`, or null), optional: a caller that leaves it out is not checked.
 - **A title typed while a Docs draft was being saved is saved too.**
-- **Tickets made from a page while you edit it keep their keys in your draft**: the editor takes the changed lines in instead of saving over them.
+- **Tickets made from a page no longer flatten its draft.** Each key goes onto its line in the page itself, so merged cells, colours and everything else stay as they were, also after Undo. The editor shows the keys without saving over them.
 
 ## [5.12.0] - 2026-12-25
 

@@ -941,19 +941,21 @@ export function DocsEditScreen({
       })()
     : undefined;
 
-  /** The server wrote this draft itself (ticket keys put into its lines, or taken out again): the text is taken in. */
+  /**
+   * The server wrote the draft itself (ticket keys put into its lines, or taken out again): the editor shows it and
+   * sends nothing back. With the draft gone (Undo, when there was none before) it shows the published page.
+   */
   const takeServerDraft = () =>
     void inTurn(async () => {
       if (dirty.current || held.current) return;
-      const theirs = (await client.get<DocsPage>(`/docs/pages/${page.id}`)).data.draft;
-      const ed = editor.current?.getEditor();
+      const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`)).data;
       // typed meanwhile: the next save is refused and asks which draft stands
-      if (dirty.current || !theirs?.content || !ed || ed.isDestroyed) return;
-      draftAt.current = theirs.updatedAt;
-      userInput.current = true;
-      ed.commands.setContent(fitEditor(theirs.content), { emitUpdate: true });
-      const doc = editor.current?.flushContent();
-      if (doc) applyDoc(doc);
+      if (dirty.current) return;
+      const shown = editableDoc(live);
+      settle(shown);
+      savedDoc.current = shown;
+      draftAt.current = live.draft?.updatedAt ?? null;
+      setSavedAt(live.draft ? new Date(live.draft.updatedAt) : null);
     }).catch(() => undefined);
 
   const openPublish = () => {

@@ -127,7 +127,8 @@ async fn create_tickets(
             Claim::New => session.commit().await?,
             Claim::Same(made) if !made.is_null() => return Ok(Json(made)),
             Claim::Same(_) => {
-                let message = "These tickets are still being created. Look at the board before you make them again.";
+                let message = "These tickets are still being created. If this does not change, look at the board, then close \
+                               this dialog and open it again to make the rest.";
                 return Err(refused("request_in_progress", message));
             }
             Claim::Other(_) => {
