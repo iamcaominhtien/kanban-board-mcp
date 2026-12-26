@@ -128,7 +128,8 @@ function tableStart(src: string): number {
 }
 
 /** A row of dashes with a pipe or a colon: under a line it may be a table's, never a rule or a heading underline. */
-const RULE_ROW = /^ {0,3}(?=.*[|:])(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*(?::?-+:?[ \t]*)?)*$/;
+const RULE_CELL = String.raw`:?-+:?[ \t]*`;
+const RULE_ROW = new RegExp(String.raw`^ {0,3}(?=.*[|:])(?:\|[ \t]*)?${RULE_CELL}(?:\|[ \t]*(?:${RULE_CELL})?)*$`);
 /** A code span, an escaped character, or a pipe that would split a cell. */
 const PIPE = /(`+)[^`]*\1|\\.|\|/g;
 
@@ -149,7 +150,7 @@ export function keepPipeLines(md: string): string {
   const lines = md.split('\n');
   for (let i = 0; i + 1 < lines.length; i += 1) {
     if (lines[i].includes('|') && RULE_ROW.test(lines[i + 1]) && readsAsTable(lines[i], lines[i + 1])) {
-      lines[i] = lines[i].replace(PIPE, (m) => (m === '|' ? '\\|' : m));
+      lines[i] = lines[i].replace(PIPE, (m) => (m === '|' ? String.raw`\|` : m));
     }
   }
   return lines.join('\n');

@@ -7,7 +7,8 @@
 export function markdownAddress(href: string): string {
   let depth = 0;
   for (const c of href) {
-    depth += c === '(' ? 1 : c === ')' ? -1 : 0;
+    if (c === '(') depth += 1;
+    else if (c === ')') depth -= 1;
     if (depth < 0 || depth > 1) break;
   }
   return depth === 0 ? href : href.replace(/\(/g, '%28').replace(/\)/g, '%29');

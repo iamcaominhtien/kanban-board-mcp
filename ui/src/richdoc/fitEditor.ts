@@ -31,7 +31,7 @@ function split(node: JSONContent): JSONContent[] {
       .map((n, i) => {
         if (n.type !== 'text' || !ends.has(i)) return n;
         const text = i === 0 ? (n.text ?? '').replace(/^ +/, '') : (n.text ?? '');
-        return { ...n, text: i === run.length - 1 ? text.replace(/\s+$/, '') : text };
+        return { ...n, text: i === run.length - 1 ? text.trimEnd() : text };
       })
       .filter((n) => n.type !== 'text' || n.text);
     // the first piece stays the block it was (a comment or link points at its id); what follows is plain text

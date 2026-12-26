@@ -17,3 +17,24 @@ describe('the attachments of a ticket text', () => {
     ]);
   });
 });
+
+describe('links read in one pass', () => {
+  const names = (text: string) => textAttachments(text, 'x').map((a) => `${a.type} ${a.name}`);
+
+  it('starts a label at the first "[" that is no picture', () => {
+    expect(names('a [b [c](/uploads/1.pdf) ![d [e](diagram:dg_0123abcd)')).toEqual([
+      'image d [e.svg',
+      'image e.svg',
+      'file b [c',
+    ]);
+    expect(names('[](/x)[a](/uploads/f.pdf) [](diagram:dg_0123abcd)')).toEqual(['image diagram.svg', 'file a']);
+    expect(names('[Báo cáo\n中文](/uploads/r.pdf)')).toEqual(['file Báo cáo\n中文']);
+  });
+
+  it('does not stall on long runs of brackets', () => {
+    const start = performance.now();
+    textAttachments('['.repeat(100_000), 'x');
+    textAttachments('[a]('.repeat(30_000), 'x');
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+});

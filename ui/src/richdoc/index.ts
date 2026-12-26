@@ -16,6 +16,7 @@ import { listFences } from './listFences';
 import { fillEmptyQuotes } from './fitEditor';
 import { holdCodeTabs } from './codeTabs';
 import { hideComments, holdComments, openCommentStaysWords, tableHeadFirst } from './htmlComments';
+import { lazyLineAfterQuotedList } from './quotedList';
 import { setInFences } from '../components/docs/editor/extensions/CodeBlock';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
 import { ensureBlockIds, randomBlockId, stripBlockIds, type BlockIdGenerator } from './ids';
@@ -71,7 +72,7 @@ function formerConverter(): Editor {
   if (!former || former.isDestroyed) {
     // a `marked` of its own: the tokenizers of an editor stay on the instance it was given
     const own = Markdown.configure({
-      marked: new Marked(openCommentStaysWords, tableHeadFirst) as unknown as typeof marked,
+      marked: new Marked(openCommentStaysWords, tableHeadFirst, lazyLineAfterQuotedList) as unknown as typeof marked,
       markedOptions: { gfm: true, breaks: false },
     });
     const usual: Record<string, AnyExtension> = { markdown: own, orderedList: OrderedList };
