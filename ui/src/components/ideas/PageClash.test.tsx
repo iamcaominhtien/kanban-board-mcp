@@ -68,6 +68,27 @@ describe('PageClashDialog', () => {
 });
 
 describe('PageDraftOffer', () => {
+  const unsaved = () => {
+    render(
+      <PageDraftOffer
+        draft={{ text: 'words', base: '' }}
+        pageChanged
+        readOnly={false}
+        onUse={() => {}}
+        onDiscard={() => {}}
+      />,
+    );
+    return screen.getByLabelText('Unsaved text');
+  };
+
+  it('is a tab stop only while its text overflows the box, so the keyboard can scroll it', () => {
+    expect(unsaved().getAttribute('tabindex')).toBeNull();
+    cleanup();
+    const tall = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(500);
+    expect(unsaved().getAttribute('tabindex')).toBe('0');
+    tall.mockRestore();
+  });
+
   const offered = (text: string) => {
     render(
       <PageDraftOffer draft={{ text, base: '' }} pageChanged readOnly={false} onUse={() => {}} onDiscard={() => {}} />,
