@@ -194,27 +194,81 @@ interface MdNode {
   value?: string;
   depth?: number;
   children?: MdNode[];
-  data?: { hProperties?: Record<string, unknown>; hName?: string };
+  data?: { hProperties?: Record<string, unknown>; hName?: string; literal?: boolean };
 }
 
 interface PlacedNode {
   type: string;
   value?: string;
-  position?: { start: { offset?: number } };
+  data?: { literal?: boolean };
+  position?: { start: { offset?: number }; end?: { offset?: number } };
   children?: PlacedNode[];
 }
 
-/** Where the first comment with no `-->` starts that the parser took as a block; -1 when there is none. */
+/**
+ * Where the first opener starts that would take text out of sight: a comment with no `-->`, or `<?`, `<!X` and
+ * `<![CDATA[`, which the Docs converters keep as words; -1 when there is none.
+ */
 function openCommentAt(node: PlacedNode, source: string): number {
   const value = node.value?.trimStart() ?? '';
-  if (node.type === 'html' && value.startsWith('<!--') && value.indexOf('-->', 2) < 0) {
-    return source.indexOf('<!--', node.position?.start.offset ?? source.length);
-  }
+  const hides = value.startsWith('<!--') ? value.indexOf('-->', 2) < 0 : /^<(?:\?|![A-Za-z[])/.test(value);
+  if (node.type === 'html' && hides) return source.indexOf('<', node.position?.start.offset ?? source.length);
   for (const child of node.children ?? []) {
     const at = openCommentAt(child, source);
     if (at >= 0) return at;
   }
   return -1;
+}
+
+/** The closed comments a line starts with: the parser takes the whole line, words and all, as hidden HTML. */
+const LEADING_COMMENTS = /^[ \t]*(?:<!--(?:>|->|[\s\S]*?-->)[ \t]*)+/;
+
+/** Where a block of HTML may stand; anywhere else an `html` node is inside a line and hides only itself. */
+const BLOCK_PARENTS = new Set(['root', 'blockquote', 'listItem']);
+
+/** Reads the words after the comments that start a line as Markdown, as the editor shows them. */
+function showWordsAfterComments(node: PlacedNode, parse: (part: string) => PlacedNode): void {
+  if (!node.children) return;
+  node.children = node.children.flatMap((child) => {
+    showWordsAfterComments(child, parse);
+    const value = child.type === 'html' && BLOCK_PARENTS.has(node.type) ? (child.value ?? '') : '';
+    const comments = LEADING_COMMENTS.exec(value)?.[0];
+    const words = comments ? value.slice(comments.length).trim() : '';
+    // another tag after the comment stays HTML, as typed
+    return words && !words.startsWith('<') ? (parse(words).children ?? []) : [child];
+  });
+}
+
+/** Sets each `\=` apart as its own literal text, so a highlight is never made of a sign that was escaped. */
+function keepEscapedEquals(node: PlacedNode, source: string): void {
+  if (!node.children) return;
+  node.children = node.children.flatMap((child) => {
+    keepEscapedEquals(child, source);
+    const { start, end } = child.position ?? {};
+    if (child.type !== 'text' || start?.offset == null || end?.offset == null) return [child];
+    const raw = source.slice(start.offset, end.offset);
+    if (!raw.includes('\\=')) return [child];
+    // the n-th `=` of the source is the n-th `=` read, unless an entity wrote one. The writers put `\` before the first
+    // `=` of a typed pair, so the one right after an escaped one is words too
+    const found = [...raw.matchAll(/(\\*)=/g)];
+    const odd = found.map((m) => m[1].length % 2 === 1);
+    const escaped = odd.map((own, i) => own || (odd[i - 1] === true && found[i][1] === ''));
+    const parts = (child.value ?? '').split('=');
+    if (parts.length - 1 !== escaped.length) return [child];
+    const out: PlacedNode[] = [];
+    let text = parts[0];
+    escaped.forEach((literal, i) => {
+      if (!literal) {
+        text += `=${parts[i + 1]}`;
+        return;
+      }
+      if (text) out.push({ type: 'text', value: text });
+      out.push({ type: 'text', value: '=', data: { literal: true } });
+      text = parts[i + 1];
+    });
+    if (text) out.push({ type: 'text', value: text });
+    return out;
+  });
 }
 
 /** Put between `<!` and `--` so the parser reads words; never shown, `dropStandIn` takes it out again. */
@@ -230,8 +284,9 @@ function dropStandIn(node: object): void {
 }
 
 /**
- * Remark plugin for the read views: a comment left open (no `-->`) is words, not a block that runs to the end of the
- * text and takes all of it out of sight. The Docs converters keep the same rule (`richdoc/htmlComments.ts`).
+ * Remark plugin for the read views: what was typed stays in sight. A comment left open (no `-->`), `<?` and `<!X` are
+ * words, not a block that runs to the end of the text; the words after a comment that starts a line are shown; an
+ * escaped `=` makes no highlight. The Docs converters keep the same rules (`richdoc/htmlComments.ts`).
  */
 export function remarkOpenCommentStaysWords(this: unknown) {
   const processor = this as { parser: (source: string, file: unknown) => PlacedNode };
@@ -244,10 +299,17 @@ export function remarkOpenCommentStaysWords(this: unknown) {
       // few hundred of them). Before it, one left open in a quote or a list item ends with that block, so a hidden
       // comment further down stays hidden; a page with very many of those gets the rest as words.
       const rest = pass < 20 ? Math.max(at + 4, text.lastIndexOf('-->') + 1) : at + 4;
-      const words = (part: string) => part.split('<!--').join(`<!${STAND_IN}--`);
+      const words = (part: string) =>
+        part.replace(/<!--|<(?=\?|![A-Za-z[])/g, (m) => (m === '<' ? `<${STAND_IN}` : `<!${STAND_IN}--`));
       text = text.slice(0, at) + words(text.slice(at, at + 4)) + text.slice(at + 4, rest) + words(text.slice(rest));
       tree = parse(text, file);
     }
+    keepEscapedEquals(tree, text);
+    showWordsAfterComments(tree, (part) => {
+      const read = parse(part, file);
+      keepEscapedEquals(read, part);
+      return read;
+    });
     if (text !== source) dropStandIn(tree);
     return tree;
   };
@@ -285,19 +347,20 @@ export function markHighlights(tree: MdNode): void {
   const walk = (node: MdNode) => {
     if (LITERAL.has(node.type) || !node.children) return;
     node.children.forEach(walk);
-    if (!node.children.some((c) => c.type === 'text' && c.value?.includes('=='))) return;
+    if (!node.children.some((c) => c.type === 'text' && (c.data?.literal || c.value?.includes('==')))) return;
     const out: MdNode[] = [];
     let open = -1; // index in `out` of the opening marker, or -1
     const close = () => {
       const inner = out.splice(open);
       inner.shift();
-      const ok = inner.length > 0 && inner.every((n) => n.type !== 'text' || !n.value?.includes('='));
+      const ok =
+        inner.length > 0 && inner.every((n) => n.type !== 'text' || n.data?.literal || !n.value?.includes('='));
       if (ok) out.push({ type: 'mark', data: { hName: 'mark' }, children: inner } as MdNode);
       else out.push({ type: 'text', value: '==' }, ...inner, { type: 'text', value: '==' });
       open = -1;
     };
     for (const child of node.children) {
-      if (child.type !== 'text' || !child.value?.includes('==')) {
+      if (child.type !== 'text' || child.data?.literal || !child.value?.includes('==')) {
         out.push(child);
         continue;
       }
