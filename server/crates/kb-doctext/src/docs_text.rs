@@ -444,8 +444,9 @@ const HELD: u32 = 0xE000;
 
 /// Flattens a line with its backslash escapes read: `\=` comes out as `=`, `\*` as a star that is not emphasis.
 ///
-/// For words a card or a snippet shows, never for text that is stored or turned into a slug. `flatten` gets the text
-/// with each escaped character held aside; code spans keep their backslashes (CommonMark 2.4).
+/// For words a card or a snippet shows (a link's stored snippet among them), never for a page's own text or a slug.
+/// `flatten` gets the text with each escaped character held aside. Code spans keep their backslashes (CommonMark 2.4),
+/// and so does a `[[...]]` reference, whose `\|` in a table cell still parts the page from its label.
 pub fn with_escapes_read(text: &str, flatten: impl FnOnce(&str) -> String) -> String {
     if !text.contains('\\') {
         return flatten(text);
@@ -459,6 +460,16 @@ pub fn with_escapes_read(text: &str, flatten: impl FnOnce(&str) -> String) -> St
             spans.next();
         }
         let in_code = spans.peek().is_some_and(|&(start, _)| start <= i);
+        // an escaped `\[` opens none
+        let opens = i == 0 || chars[i - 1] != '\\';
+        if !in_code && opens && chars[i..].starts_with(&['[', '[']) {
+            let close = chars[i + 2..].windows(2).position(|pair| pair == [']', ']']);
+            if let Some(end) = close.map(|at| i + at + 4) {
+                held.extend(&chars[i..end]);
+                i = end;
+                continue;
+            }
+        }
         match chars.get(i + 1) {
             Some(&next) if !in_code && chars[i] == '\\' && next.is_ascii_punctuation() => {
                 held.extend(char::from_u32(HELD + u32::from(next)));
@@ -976,6 +987,14 @@ pub fn page_ref_contexts(markdown: &str, titles: Option<&HashSet<String>>) -> Ve
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_reference_keeps_its_backslashes_and_its_label() {
+        use super::{strip_inline, with_escapes_read};
+        let read = |text: &str| with_escapes_read(text, strip_inline);
+        assert_eq!(read(r"| [[Page\|nice label]] \= x |"), "| nice label = x |");
+        assert_eq!(read(r"see \[[Two]] \*"), "see [[Two]] *");
+    }
+
     use super::*;
 
     #[test]

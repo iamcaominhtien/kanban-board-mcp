@@ -3,8 +3,11 @@
  * picture is taken out whole even when its name holds brackets.
  */
 
-/** A code span (kept as it is) or a backslash escape (CommonMark 2.4: a backslash before ASCII punctuation). */
-const CODE_OR_ESCAPE = /(`+)(?:(?!\1)[\s\S])+?\1|\\([!-/:-@[-`{-~])/g;
+/**
+ * What stays as written (a code span; a `[[…]]` reference, whose `\|` in a table cell parts page from label), or a
+ * backslash escape (CommonMark 2.4: a backslash before ASCII punctuation).
+ */
+const CODE_OR_ESCAPE = /(`+)(?:(?!\1)[\s\S])+?\1|((?<!\\)\[\[(?:(?!\]\])[^\n])*\]\])|\\([!-/:-@[-`{-~])/g;
 
 /** Where an escaped character waits while the Markdown is flattened, so it is not read as a mark there. */
 const HELD = 0xe000;
@@ -22,8 +25,8 @@ export const PICTURE = /!\[(?:\\.|\[(?:\\.|[^\\[\]])*\]|[^\\[\]])*\]\((?:\\.|\([
  * @returns What `flatten` made, each escape as its character alone. Code spans keep their backslashes.
  */
 export function withEscapesRead(markdown: string, flatten: (held: string) => string): string {
-  const held = markdown.replace(CODE_OR_ESCAPE, (all, ticks: string | undefined, ch: string) =>
-    ticks ? all : String.fromCharCode(HELD + ch.charCodeAt(0)),
+  const held = markdown.replace(CODE_OR_ESCAPE, (all, _ticks, _kept, ch: string | undefined) =>
+    ch ? String.fromCharCode(HELD + ch.charCodeAt(0)) : all,
   );
   return flatten(held).replace(/[\ue021-\ue07e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - HELD));
 }

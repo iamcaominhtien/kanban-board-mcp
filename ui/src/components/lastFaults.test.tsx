@@ -91,6 +91,13 @@ describe('the words of a page card', () => {
     },
   );
 
+  it('leaves a page reference as written, so a table cell keeps its label', () => {
+    const cell = '| [[Page\\|nhãn đẹp]] \\= x |';
+    expect(withEscapesRead(cell, (t) => t)).toBe('| [[Page\\|nhãn đẹp]] = x |');
+    // this card names the page: without the cell's backslash
+    expect(firstLines(cell)).toBe('Page = x');
+  });
+
   it('shows no backslash of a stored highlight', () => {
     expect(firstLines('độ \\=\\=cao\\=\\= nhé')).toBe('độ ==cao== nhé');
   });

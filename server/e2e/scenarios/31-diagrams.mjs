@@ -379,21 +379,23 @@ export default {
         await hoverEmbed();
         const tb = dlg().getByRole('toolbar', { name: 'Diagram actions' }).first();
         const menu = () => dlg().getByRole('menu', { name: 'Download' });
-        await tb.getByRole('button', { name: 'Download' }).click();
+        // the menu reaches below the figure: after a pick from there the pointer is off it, and the bar is hidden
+        const press = async (name) => { await hoverEmbed(); await tb.getByRole('button', { name }).click(); };
+        await press('Download');
         const x = await download(() => menu().getByRole('menuitem', { name: /Editable file/ }).click());
         must(x.data.toString().includes('<mxfile'), 'embed drawio download');
-        await tb.getByRole('button', { name: 'Download' }).click();
+        await press('Download');
         const sv = await download(() => menu().getByRole('menuitem', { name: /Vector image/ }).click());
         must(sv.data.toString().includes('<svg'), 'embed svg download');
-        await tb.getByRole('button', { name: 'Download' }).click();
+        await press('Download');
         const g = await download(() => menu().getByRole('menuitem', { name: /Image, 2/ }).click());
         must(g.data[1] === 0x50, 'embed png download');
-        await tb.getByRole('button', { name: 'Download' }).click();
+        await press('Download');
         await menu().getByRole('menuitem', { name: 'Copy as image' }).click();
         await p.getByText('Copied as image').first().waitFor();
-        await tb.getByRole('button', { name: 'Copy link' }).click();
+        await press('Copy link');
         await p.getByText('Link copied').first().waitFor();
-        await tb.getByRole('button', { name: 'Download' }).click();
+        await press('Download');
         await menu().waitFor();
         await p.keyboard.press('Escape');
         await menu().waitFor({ state: 'detached' });
@@ -546,6 +548,21 @@ export default {
         await p.getByRole('heading', { name: 'Architecture', level: 1 }).waitFor();
         await p.getByTestId('diagram-embed').nth(1).waitFor({ timeout: 15000 });
         await p.getByTestId('diagram-embed').first().getByText('System context').waitFor();
+        await p.getByTestId('diagram-embed').first().hover();
+        // gh-390: in the read view the menu was cut off by the figure, and the block's comment button covered Copy link
+        const tb = p.getByTestId('diagram-embed').first().getByRole('toolbar', { name: 'Diagram actions' });
+        const onTop = (target) =>
+          target.evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          });
+        must(await onTop(tb.getByRole('button', { name: 'Copy link' })), 'Copy link is not covered');
+        await tb.getByRole('button', { name: 'Download' }).click();
+        const item = p.getByRole('menu', { name: 'Download' }).getByRole('menuitem', { name: 'Copy as image' });
+        await item.waitFor();
+        must(await onTop(item), 'Copy as image is not cut off');
+        await p.keyboard.press('Escape');
+        await item.waitFor({ state: 'detached' });
         await p.getByTestId('diagram-embed').first().hover();
         await p.getByTestId('diagram-embed').first().getByRole('button', { name: 'View full size' }).click();
         const v = p.getByRole('dialog', { name: 'System context, full size' });

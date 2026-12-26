@@ -10,7 +10,7 @@ import { TEXT_BLOCK_TYPES, type BlockChoice, type BlockConflict, type JoinedBloc
 import { wordDiff } from '../../ai/editor/diff';
 import type { RichDoc } from '../../../types/docs';
 import { blockText } from '../suggestions/describe';
-import { authorName, displayName, initialsOf, isOwnAuthor, sentence, useEscape } from '../docsShared';
+import { authorName, initialsOf, isOwnAuthor, sentence, useEscape } from '../docsShared';
 import { blockKind, blockLabel, changeChips, type ChangeChip } from './blockInfo';
 import { StIcon } from './stIcons';
 import { StateDialog } from './StateDialog';
@@ -419,7 +419,7 @@ export function KeepMineConfirm({
   onClose: () => void;
   sheet?: boolean;
 }) {
-  const name = displayName(who);
+  const theirs = isOwnAuthor(who) ? 'Their' : `${sentence(authorName(who))}’s`;
   return (
     <StateDialog
       width={500}
@@ -446,7 +446,7 @@ export function KeepMineConfirm({
       }
     >
       <p className="dst-p">
-        {who === 'user' ? 'Their' : `${name}’s`} changes to{' '}
+        {theirs} changes to{' '}
         <b>
           {count} block{count === 1 ? '' : 's'}
         </b>{' '}

@@ -991,6 +991,7 @@ function TicketModalInner({
             <div className={styles.newModalBody}>
               {saveError && (
                 <div
+                  role="alert"
                   style={{
                     color: '#C4432A',
                     fontSize: 13,
