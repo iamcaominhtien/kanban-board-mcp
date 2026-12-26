@@ -7,6 +7,7 @@ import { useToast } from '../Toast';
 import { ideaRuleError } from '../../api/ideas';
 import { AUTOSAVE_MS, type PageClash, type PageDraft } from './usePageSave';
 import { keyed } from './keyed';
+import { useScrollStop } from './useScrollStop';
 
 /** Copies `text`, and says whether it worked. */
 export function useCopy() {
@@ -25,11 +26,12 @@ function Version({ label, lines }: { label: string; lines: { text: string; diffe
     const first = box.current?.querySelector<HTMLElement>('mark');
     if (box.current && first) box.current.scrollTop = Math.max(0, first.offsetTop - 40);
   }, [lines]);
+  useScrollStop(box);
   const empty = lines.every((line) => !line.text);
   return (
     <div className="is-clash-version">
       <div className="is-label">{label}</div>
-      <pre ref={box} tabIndex={0} aria-label={label}>
+      <pre ref={box} aria-label={label}>
         {empty
           ? '(empty)'
           : keyed(lines, (line) => line.text).map(([key, line]) =>
@@ -204,6 +206,8 @@ export function PageDraftOffer({
 }) {
   const copy = useCopy();
   const [sure, setSure] = useState(false);
+  const box = useRef<HTMLPreElement>(null);
+  useScrollStop(box);
   const since = pageChanged ? ' The page has changed since, so using it asks which to keep.' : '';
   const hint = words?.hint ?? `Use it or discard it; you can write again once you choose.${since}`;
   return (
@@ -211,7 +215,7 @@ export function PageDraftOffer({
       <div className="is-clash-version" style={{ flex: 1 }}>
         <b>{words?.title ?? 'Text you wrote here was not saved.'}</b>{' '}
         {readOnly ? 'You cannot change this page now; copy it if you still need it.' : hint}
-        <pre tabIndex={0} aria-label="Unsaved text">
+        <pre ref={box} aria-label="Unsaved text">
           {shown(draft.text) || '(empty)'}
         </pre>
       </div>
