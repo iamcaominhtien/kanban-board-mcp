@@ -73,12 +73,15 @@ fn hold_comments(node: &mut Value, found: &mut Vec<String>, in_cell: bool, keep:
 fn join_split_comments(children: &mut Vec<Value>) {
     let code = |n: &Value| n["marks"].as_array().is_some_and(|m| m.iter().any(|m| m["type"] == "code"));
     let opens = |t: &str| t.rfind("<!--").is_some_and(|at| !t[at + 4..].contains("-->"));
+    // nothing is gathered past the last `-->`, so many lines that open a comment cost one pass each
+    let closes = |n: &Value| n["text"].as_str().is_some_and(|t| t.contains("-->"));
+    let Some(mut closing) = children.iter().rposition(closes) else { return };
     let mut i = 0;
     while i < children.len() {
         let first = &children[i];
         let mut joined = first["text"].as_str().filter(|_| !code(first)).unwrap_or_default().to_string();
         let mut end = i;
-        while opens(&joined) {
+        while end < closing && opens(&joined) {
             let (Some(br), Some(next)) = (children.get(end + 1), children.get(end + 2)) else { break };
             let text = next["text"].as_str().filter(|t| goes_on(t));
             let Some(text) = text.filter(|_| ty(br) == "hardBreak" && next["marks"] == first["marks"]) else { break };
@@ -89,6 +92,7 @@ fn join_split_comments(children: &mut Vec<Value>) {
         if end > i && !opens(&joined) {
             children[i]["text"] = Value::String(joined);
             children.drain(i + 1..=end);
+            closing -= end - i;
         }
         i += 1;
     }

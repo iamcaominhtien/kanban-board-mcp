@@ -941,8 +941,11 @@ export function htmlToMarkdown(root: HTMLElement): string {
     }
   }
 
-  /** Serialize a <ul>/<ol>, indenting nested lists under their parent item. */
-  function serializeList(list: HTMLElement, indent: string): string {
+  /**
+   * Serialize a <ul>/<ol>, indenting nested lists under their parent item. `underWords`: the list's first line
+   * follows a line of words, where a marker alone would turn those words into a heading.
+   */
+  function serializeList(list: HTMLElement, indent: string, underWords = false): string {
     const ordered = list.tagName.toLowerCase() === 'ol';
     const lines: string[] = [];
     let n = ordered ? Number(list.getAttribute('start') || 1) - 1 : 0;
@@ -974,13 +977,22 @@ export function htmlToMarkdown(root: HTMLElement): string {
       // with no words and no box the block opens on the item's own line
       // and a box needs words to be a box in the read view (GFM), so an invisible one stands for them
       const first = text || (!code.length ? '' : task ? '&nbsp;' : (code.shift() ?? ''));
-      lines.push(`${indent}${prefix}${first}`);
-      lines.push(...code.map((line) => (line ? inset + line : line)));
-      for (const child of Array.from(li.children)) {
-        if (/^(ul|ol)$/i.test(child.tagName)) {
-          const nested = serializeList(child as HTMLElement, indent + ' '.repeat(marker.length));
-          if (nested) lines.push(nested);
+      let children = Array.from(li.children).filter((c) => /^(ul|ol)$/i.test(c.tagName));
+      let line = `${indent}${prefix}${first}`;
+      // such an item with a bullet inside is written on one line, `- - a`
+      if (underWords && !lines.length && !first && !task && !code.length && children.length) {
+        const nested = serializeList(children[0] as HTMLElement, inset, true);
+        const joined = `${line}${nested.slice(inset.length)}`;
+        if (nested.startsWith(`${inset}- `) && !HR_RE.test(joined.split('\n')[0])) {
+          line = joined;
+          children = children.slice(1);
         }
+      }
+      lines.push(line);
+      lines.push(...code.map((row) => (row ? inset + row : row)));
+      for (const child of children) {
+        const nested = serializeList(child as HTMLElement, inset, !!first && !code.length);
+        if (nested) lines.push(nested);
       }
     }
     return lines.join('\n');

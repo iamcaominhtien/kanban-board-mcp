@@ -248,12 +248,14 @@ const opensComment = (text: string) => {
  */
 function joinSplitComments(content: JSONContent[]): JSONContent[] {
   const out: JSONContent[] = [];
+  // nothing is gathered past the last `-->`, so many lines that open a comment cost one pass each
+  const closing = content.reduce((last, node, at) => (node.text?.includes('-->') ? at : last), -1);
   for (let i = 0; i < content.length; i++) {
     const first = content[i];
     const marks = JSON.stringify(first.marks ?? []);
     let joined = first.marks?.some((m) => m.type === 'code') ? '' : (first.text ?? '');
     let end = i;
-    while (opensComment(joined)) {
+    while (end < closing && opensComment(joined)) {
       const [br, next] = [content[end + 1], content[end + 2]];
       if (br?.type !== 'hardBreak' || next?.text === undefined) break;
       if (JSON.stringify(next.marks ?? []) !== marks || !GOES_ON.test(next.text)) break;

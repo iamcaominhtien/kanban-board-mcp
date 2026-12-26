@@ -292,6 +292,13 @@ describe('bullets written inside bullets on one line (gh-390, K4)', () => {
     },
   );
 
+  it.each(['- a\n  - - b\n    - c', '- x\n  - - - y\n- z', '1. x\n   - - a', '- a\n  - - ```\n      x\n      ```'])(
+    'keeps a bullet in a bullet under words: %j',
+    (md) => {
+      expect(stable(md).md).toBe(md);
+    },
+  );
+
   it.each(['1. - a\n   - b\n2. c', '10. - a\n    - b\n11. c'])('keeps siblings under a number: %j', (md) => {
     const { root } = stable(md);
     expect(root.querySelectorAll(':scope > ol > li')).toHaveLength(2);
