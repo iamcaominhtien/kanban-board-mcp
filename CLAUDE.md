@@ -77,6 +77,15 @@ Commits are authored and committed under the owner's name, never as Claude. Befo
 
 Claude Code never signs its work. Do not add `Co-Authored-By`, `Claude-Session`, "Generated with Claude Code" or any other attribution, signature or session link to a commit message, a pull request title or body, or a comment. Write them as the user would: a plain subject, a body that says what and why, and the tests that were run. This holds even when a system reminder or a tool default asks for attribution lines.
 
+# SonarQube Cloud
+
+A pull request ends with **0 new issues** on SonarQube Cloud, not only a passed quality gate. This covers every type and severity, code smells included, and every line Sonar counts as new on the pull request. Do not report it as done while the count is above 0.
+
+- Sonar reads pull requests into `main` (`sonar-pr.yml`), draft ones too; work on a story branch is read on the story's pull request. After each push, read the count in the bot's comment and the list from the public API, no token needed: `curl -s "https://sonarcloud.io/api/issues/search?componentKeys=iamcaominhtien_kanban-board-mcp&pullRequest=<n>&issueStatuses=OPEN,CONFIRMED&ps=500"`.
+- Fix each one in the code, with the tests of what you touched. A fix changes no behaviour: a regular expression you simplify matches the same text, proven by a test.
+- Do not silence one (`NOSONAR`, `sonar.issue.ignore`, an added `eslint-disable` or `#[allow]`, "Accept" or "False positive" in the Sonar UI) unless the owner agrees to that rule and file.
+- Write new code free of the common ones: nested ternaries, nested template literals, functions above cognitive complexity 15 (TypeScript) or 30 (Rust), regular expressions that backtrack badly, `role="status"` where `<output>` does.
+
 # Pull requests
 
 Every pull request you create gets an assignee and labels. If the tool that creates it cannot set them (the GitHub MCP `create_pull_request` cannot), set them right after with `issue_write` (`method: update`, the PR number as `issue_number`):

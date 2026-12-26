@@ -2,6 +2,7 @@ import { diagramSvgUrl } from '../api/diagrams';
 import { canvasRefOf } from '../components/canvas/canvasRefs';
 import { diagramIdOf } from '../components/diagrams/diagramRefs';
 import { sketchIdOf } from '../components/sketch/sketchRefs';
+import { boardUploadPath } from './uploadAddress';
 
 /** A file or picture a text holds, as the ticket lists it under Attachments. */
 export interface TextAttachment {
@@ -42,7 +43,8 @@ export function textAttachments(text: string, origin: string): TextAttachment[] 
       allAttachments.push({
         type: 'image',
         name: diagramId ? `${alt || 'diagram'}.svg` : alt || 'image',
-        src,
+        // a full address of this board can carry a port it no longer answers on
+        src: boardUploadPath(src) ?? src,
         origin,
       });
     }
@@ -65,7 +67,7 @@ export function textAttachments(text: string, origin: string): TextAttachment[] 
       allAttachments.push({
         type: 'file',
         name: name || 'file',
-        src,
+        src: boardUploadPath(src) ?? src,
         origin,
       });
     }
