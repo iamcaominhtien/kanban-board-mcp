@@ -104,6 +104,7 @@ import { ResumeDialog } from './ResumeDialog';
 import styles from './TicketModal.module.css';
 import { LineIcon } from './ui/LineIcon';
 import { StoryPage } from './StoryPage';
+import { useUnsavedTitle } from './unsavedTitles';
 
 const ESTIMATE_NUMBERS = [1, 2, 3, 5, 8, 13] as const;
 
@@ -341,7 +342,7 @@ function TicketModalInner({
   const [title, setTitle] = useState(ticket?.title ?? '');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   // the words of a title that is not saved yet: they stay on screen while the save fails or waits for the network
-  const [unsavedTitle, setUnsavedTitle] = useState<{ ticketId: string; value: string; failed: boolean } | null>(null);
+  const [unsaved, holdTitle] = useUnsavedTitle(ticket?.id);
   const titleHeadingRef = useRef<HTMLHeadingElement>(null);
   const titleFocusBack = useRef(false);
   useEffect(() => {
@@ -659,21 +660,17 @@ function TicketModalInner({
   function saveTitle(value: string) {
     if (!ticket) return;
     const ticketId = ticket.id;
-    setUnsavedTitle({ ticketId, value, failed: false });
-    // only the latest words are followed: an older save that ends later must not clear or restore them
-    const only = (next: { ticketId: string; value: string; failed: boolean } | null) =>
-      setUnsavedTitle((now) => (now?.ticketId === ticketId && now.value === value ? next : now));
+    holdTitle(ticketId, { value, failed: false });
     // awaited, not callbacks of `mutate`: a save of another field sent meanwhile would silence those
     updateTitleMutation
       .mutateAsync({ ticketId, data: { title: value } })
-      .then(() => only(null))
+      // only the latest words are followed: an older save that ends later must not clear or restore them
+      .then(() => holdTitle(ticketId, null, value))
       .catch((err) => {
         toast.error("Couldn't save changes", extractError(err));
-        only({ ticketId, value, failed: true });
+        holdTitle(ticketId, { value, failed: true }, value);
       });
   }
-
-  const unsaved = unsavedTitle && unsavedTitle.ticketId === ticket?.id ? unsavedTitle : null;
 
   const titleOpenedRef = useRef('');
   function startTitleEdit() {
@@ -690,7 +687,7 @@ function TicketModalInner({
     if (!words || (words === titleOpenedRef.current && !unsaved?.failed)) return;
     // the saved title typed back is sent too while another is on its way, or that one would land on top of it
     if (words !== ticket?.title || waiting) saveTitle(words);
-    else setUnsavedTitle(null);
+    else if (ticket) holdTitle(ticket.id, null);
   }
 
   const [closeConfirmStatus, setCloseConfirmStatus] = useState<'done' | 'wont_do' | null>(null);
@@ -928,7 +925,13 @@ function TicketModalInner({
       }
       if (shownRef.current) handleClose();
     } catch (err) {
-      const why = extractError(err) || 'Failed to create ticket. Please try again.';
+      // with no answer at all the ticket may be there: "try again" alone would make a second one
+      const lost = !!err && typeof err === 'object' && 'request' in err && !('response' in err && err.response);
+      const why = lost
+        ? navigator.onLine
+          ? 'The server did not answer. The ticket may or may not have been created: check that the server is running, and look before trying again.'
+          : 'You are offline. The ticket was not created: try again once you are back.'
+        : extractError(err) || 'Failed to create ticket. Please try again.';
       if (shownRef.current) setSaveError(why);
       else toast.error(`Couldn't create “${title.trim()}”`, why);
     } finally {
@@ -2150,7 +2153,7 @@ function TicketModalInner({
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setUnsavedTitle(null);
+                                      holdTitle(ticket.id, null);
                                       setTitle(ticket.title);
                                     }}
                                   >

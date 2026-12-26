@@ -2,6 +2,7 @@
  * Which addresses are pictures and files of this board.
  */
 import { resolveOrigin } from '../api/resolveOrigin';
+import { sketchIdOf } from '../components/sketch/sketchRefs';
 
 // the name the server gives an upload ends in twelve hex digits (`build_upload_filename`)
 const GIVEN_NAME = /-[0-9a-f]{12}(\.[A-Za-z0-9]+)?$/;
@@ -29,4 +30,13 @@ export function boardUploadPath(address: string): string | null {
 export function uploadSrc(address: string): string {
   const path = boardUploadPath(address);
   return path ? `${resolveOrigin()}${path}` : address;
+}
+
+/**
+ * The address to show a picture from: as {@link uploadSrc}, and a `sketch:` picture (one that stands inside a link,
+ * so it is no sketch block) is the sketch's PNG.
+ */
+export function pictureSrc(address: string): string {
+  const sketch = sketchIdOf(address);
+  return sketch ? `${resolveOrigin()}/sketches/${sketch}/png` : uploadSrc(address);
 }

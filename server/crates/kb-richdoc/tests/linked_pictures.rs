@@ -174,3 +174,15 @@ fn a_comment_split_by_a_hard_break_stays_a_comment() {
     // a later line that would start a list leaves the text as it was written before
     assert!(doc_to_markdown(&doc("- two --> beta")).contains("&lt;!--"));
 }
+
+#[test]
+fn a_picture_standing_between_the_words_of_a_table_cell_is_written() {
+    let para = |t: &str| json!({"type": "paragraph", "content": [{"type": "text", "text": t}]});
+    let picture = json!({"type": "image", "attrs": {"src": "/uploads/a.png", "alt": "p"}});
+    let cell = |content: Value| json!({"type": "tableCell", "content": content});
+    let doc = json!({"type": "doc", "content": [{"type": "table", "content": [
+        {"type": "tableRow", "content": [cell(json!([para("before"), picture, para("after")]))]}
+    ]}]});
+    let md = doc_to_markdown(&doc);
+    assert!(md.contains("before<br>![p](/uploads/a.png)<br>after"), "{md}");
+}

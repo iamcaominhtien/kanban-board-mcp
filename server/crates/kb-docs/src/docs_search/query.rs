@@ -309,6 +309,11 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_entity_is_shown_as_typed() {
+        assert_eq!(plain_line("a &amp;lt; b &amp;#65; AT&amp;T `&amp;lt;`"), "a &lt; b &#65; AT&amp;T &amp;lt;");
+    }
+
+    #[test]
     fn a_long_run_of_open_brackets_is_read_at_once() {
         let line = format!("{} \\* end", "[".repeat(200_000));
         let at = std::time::Instant::now();

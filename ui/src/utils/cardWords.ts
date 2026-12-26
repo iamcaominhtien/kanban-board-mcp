@@ -5,9 +5,10 @@
 
 /**
  * What stays as written (a code span; a `[[…]]` reference, whose `\|` in a table cell parts page from label), or a
- * backslash escape (CommonMark 2.4: a backslash before ASCII punctuation).
+ * backslash escape (CommonMark 2.4: a backslash before ASCII punctuation), or the `&amp;` that keeps a typed `&lt;`
+ * from being read as `<`.
  */
-const CODE_OR_ESCAPE = /(`+)(?:(?!\1)[\s\S])+?\1|(\[\[(?:[^\n[\]]|\](?!\]))*\]\])|\\([!-/:-@[-`{-~])/g;
+const CODE_OR_ESCAPE = /(`+)(?:(?!\1)[\s\S])+?\1|(\[\[(?:[^\n[\]]|\](?!\]))*\]\])|\\([!-/:-@[-`{-~])|&amp;(?=(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|lt|gt|quot|amp);)/g;
 
 /**
  * The first place in the private use area that holds nothing of the text: where an escaped character waits while the
@@ -35,9 +36,10 @@ export const PICTURE = /!\[(?:\\.|\[(?:\\.|[^\\[\]])*\]|[^\\[\]])*\]\((?:\\.|\([
  */
 export function withEscapesRead(markdown: string, flatten: (held: string) => string): string {
   const base = heldAt(markdown);
-  const held = markdown.replace(CODE_OR_ESCAPE, (all, _ticks, _kept, ch: string | undefined) =>
-    ch ? String.fromCharCode(base + ch.charCodeAt(0)) : all,
-  );
+  const held = markdown.replace(CODE_OR_ESCAPE, (all, _ticks, _kept, ch: string | undefined) => {
+    if (all === '&amp;') return '&';
+    return ch ? String.fromCharCode(base + ch.charCodeAt(0)) : all;
+  });
   return flatten(held).replace(/[\ue000-\uf8ff]/g, (c) => {
     const at = c.charCodeAt(0) - base;
     return at >= 0x21 && at <= 0x7e ? String.fromCharCode(at) : c;

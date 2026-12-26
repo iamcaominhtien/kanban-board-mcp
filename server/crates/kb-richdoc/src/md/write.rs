@@ -1411,7 +1411,13 @@ impl Writer {
                         let cc = content(cell);
                         let raw = if cc.len() > 1 {
                             cc.iter()
-                                .map(|child| self.render_nodes(content(child), Some(node), "", level))
+                                .enumerate()
+                                .map(|(i, child)| match ty(child) {
+                                    // a picture standing as a block of its own has no children to write
+                                    "paragraph" => self.render_nodes(content(child), Some(node), "", level),
+                                    _ if child.get("content").is_none() => self.render(child, Some(node), i, level),
+                                    _ => self.render_nodes(content(child), Some(node), "", level),
+                                })
                                 .collect::<Vec<_>>()
                                 .join("\n")
                         } else {
@@ -1652,7 +1658,24 @@ fn unescape_part(line: &str, from: usize, to: usize, closing: Closing) -> String
         done = i + entity.len();
     }
     a.push_str(&part[done..]);
-    a.replace("&gt;", ">").replace("&amp;", "&")
+    unescape_amps(&a.replace("&gt;", ">"))
+}
+
+/// `&amp;` written `&`, but not before what a reader decodes ([`super::build::decode_entities`]): there a typed `&lt;`
+/// would become `<`.
+fn unescape_amps(s: &str) -> String {
+    let mut parts = s.split("&amp;");
+    let mut out = String::with_capacity(s.len());
+    out.push_str(parts.next().unwrap_or(""));
+    for part in parts {
+        let entity = part.split_once(';').is_some_and(|(name, _)| {
+            let whole = format!("&{name};");
+            super::build::decode_entities(&whole) != whole
+        });
+        out.push_str(if entity { "&amp;" } else { "&" });
+        out.push_str(part);
+    }
+    out
 }
 
 /// `cleanEditorMarkdown`: undo the editor's `&amp;`, `&lt;` and `&gt;` outside code, but for a `<` that could be read

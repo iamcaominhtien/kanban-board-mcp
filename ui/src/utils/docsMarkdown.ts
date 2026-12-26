@@ -541,6 +541,9 @@ export function remarkDocs(options?: RemarkDocsOptions) {
 /** A line so far holding only the markers of quotes, list items, tasks or headings: HTML can start a block there. */
 const ONLY_MARKERS = /^(?:[\s>]|(?:[-*+]|\d+[.)]|#{1,6}|\[[ xX]\])\s)*$/;
 
+// an `&amp;` that may be written `&`: not before what a reader decodes, which would change the typed `&lt;` to `<`
+const TYPED_AMP = /&amp;(?!(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|lt|gt|quot|amp);)/g;
+
 /**
  * Undo the HTML escaping the editor's Markdown serializer applies to text: `&` comes out as `&amp;` (and `<`, `>`
  * as `&lt;`, `&gt;`), which would end up in the stored page and change heading slugs. Code spans and fenced code
@@ -567,7 +570,7 @@ export function cleanEditorMarkdown(md: string): string {
         return later || lastGt > lt || ONLY_MARKERS.test(line.slice(0, lt)) ? entity : '<';
       })
       .replace(/&gt;/g, '>')
-      .replace(/&amp;/g, '&');
+      .replace(TYPED_AMP, '&');
   const out: string[] = [];
   let fenced = false;
   for (const [n, line] of lines.entries()) {

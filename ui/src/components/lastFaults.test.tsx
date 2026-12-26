@@ -161,6 +161,13 @@ describe('a private use character typed before a backslash escape', () => {
   });
 });
 
+describe('a typed entity in stored words', () => {
+  it('is shown as typed, and any other ampersand as stored', () => {
+    const shown = withEscapesRead('a &amp;lt; b AT&amp;T `&amp;lt;`', (held) => held);
+    expect(shown).toBe('a &lt; b AT&amp;T `&amp;lt;`');
+  });
+});
+
 describe('the first lines on a tree hover card', () => {
   it.each([
     ['see [[Release notes|the notes]] now', 'see the notes now'],

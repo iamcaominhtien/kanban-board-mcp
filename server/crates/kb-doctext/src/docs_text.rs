@@ -451,13 +451,28 @@ fn held_at(text: &str) -> u32 {
     page << 8
 }
 
+/// Whether `chars` starts with an `&amp;` written before what a Markdown reader decodes (`lt;`, `#65;`…).
+fn keeps_an_entity(chars: &[char]) -> bool {
+    let Some(rest) = chars.strip_prefix(&['&', 'a', 'm', 'p', ';']) else { return false };
+    let name: String = rest.iter().take(10).take_while(|&&c| c != ';').collect();
+    let number = |digits: &str, hex: bool, most: usize| {
+        (1..=most).contains(&digits.len())
+            && digits.chars().all(|c| if hex { c.is_ascii_hexdigit() } else { c.is_ascii_digit() })
+    };
+    rest.get(name.len()) == Some(&';')
+        && match name.strip_prefix('#') {
+            Some(n) => n.strip_prefix(['x', 'X']).map_or_else(|| number(n, false, 7), |h| number(h, true, 6)),
+            None => ["lt", "gt", "quot", "amp"].contains(&name.as_str()),
+        }
+}
+
 /// Flattens a line with its backslash escapes read: `\=` comes out as `=`, `\*` as a star that is not emphasis.
 ///
 /// For words a card or a snippet shows (a link's stored snippet among them), never for a page's own text or a slug.
 /// `flatten` gets the text with each escaped character held aside. Code spans keep their backslashes (CommonMark 2.4),
 /// and so does a `[[...]]` reference, whose `\|` in a table cell still parts the page from its label.
 pub fn with_escapes_read(text: &str, flatten: impl FnOnce(&str) -> String) -> String {
-    if !text.contains('\\') {
+    if !text.contains('\\') && !text.contains("&amp;") {
         return flatten(text);
     }
     let base = held_at(text);
@@ -480,6 +495,12 @@ pub fn with_escapes_read(text: &str, flatten: impl FnOnce(&str) -> String) -> St
                 i = end;
                 continue;
             }
+        }
+        // the `&amp;` that keeps a typed `&lt;` from being read as `<`: the words shown are `&lt;`
+        if !in_code && keeps_an_entity(&chars[i..]) {
+            held.push('&');
+            i += 5;
+            continue;
         }
         match chars.get(i + 1) {
             Some(&next) if !in_code && chars[i] == '\\' && next.is_ascii_punctuation() => {

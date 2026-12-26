@@ -22,6 +22,11 @@ export default {
       await p.getByPlaceholder('Ticket title…').fill('Offline ghost');
       await p.context().setOffline(true);
       await p.getByRole('button', { name: 'Create Ticket' }).click();
+      await p.getByText('You are offline. The ticket was not created').waitFor();
+      // the message must not push the buttons out of a short window
+      const frame = await p.getByRole('dialog', { name: 'New ticket' }).boundingBox();
+      const create = await p.getByRole('button', { name: 'Create Ticket' }).boundingBox();
+      if (create.y + create.height > frame.y + frame.height) throw new Error('Create Ticket is cut off');
       await s.settle(1000);
       await p.getByRole('button', { name: 'Cancel', exact: true }).click();
       await p.getByRole('button', { name: 'Create Ticket' }).waitFor({ state: 'detached' });
@@ -50,6 +55,10 @@ export default {
       const input = dlg().locator('input[class*="titleInputEdit"]');
       await input.fill('New words QA');
       await input.press('Enter');
+      await dlg().getByText('New title not saved: New words QA').waitFor();
+      // closing the dialog over it loses nothing: the words and the offer are there again
+      await closeTicket(s);
+      await openTicket(s, 'ALP-1');
       await dlg().getByText('New title not saved: New words QA').waitFor();
       await p.unroute('**/tickets/ALP-1*', fail);
       await dlg().getByRole('button', { name: 'Save again' }).click();

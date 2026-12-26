@@ -498,7 +498,7 @@ function RichImage({ node, attrs, inline: isInline }: { node: Node; attrs?: Bloc
     // border, corners and shadow as the editor draws them
     ...imageLook(a),
   };
-  const img = <DocsImage src={src} alt={str(a.alt)} style={style} />;
+  const img = <DocsImage src={src} alt={str(a.alt)} title={str(a.title)} style={style} />;
   if (isInline) return img;
   const href = str(a.href);
   const placement = str(a.placement) || 'block';
@@ -1039,10 +1039,11 @@ export function RichDocView({
       rendered.current?.();
       return;
     }
-    // after the browser has painted what is there: one piece per frame, with input handled in between
+    // after the browser has painted what is there: a step per frame, with input handled in between
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => setShown({ of: pieces, count: count + 1 }), 0);
+      // each step restyles the whole page, so the steps grow with it: a long page takes a dozen, not hundreds
+      timer = setTimeout(() => setShown({ of: pieces, count: count + Math.max(1, count >> 1) }), 0);
     });
     return () => {
       cancelAnimationFrame(frame);

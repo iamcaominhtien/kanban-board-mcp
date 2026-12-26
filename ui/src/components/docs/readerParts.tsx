@@ -5,10 +5,11 @@
  */
 
 import { createContext, isValidElement, useContext, useState, type CSSProperties, type ReactNode } from 'react';
-import { resolveOrigin } from '../../api/resolveOrigin';
 import type { useResolveRefs } from '../../api/docs';
 import { useProjectPrefixes } from '../../api/projects';
 import { isDetectedTicket, slugify } from '../../utils/docsMarkdown';
+import { boardUploadPath, pictureSrc } from '../../utils/uploadAddress';
+import { sketchIdOf } from '../sketch/sketchRefs';
 import { galleryAround, previewAttrs, usePreview } from '../preview/PreviewContext';
 import { highlight } from './docsHighlight';
 import type { useDocsPeek } from './DocsRefsContext';
@@ -238,9 +239,20 @@ export function Checkbox({ checked }: { checked: boolean }) {
  * does not jump far; when it fails it says so, keeps its alt text and offers Try again.
  * @param props.src - Its address (`/uploads/…` is served by the board).
  * @param props.alt - Its alt text.
+ * @param props.title - Its title, shown when the pointer rests on it.
  * @param props.style - Extra style (a rich page's width, border, radius…).
  */
-export function DocsImage({ src, alt, style }: { src: string; alt: string; style?: CSSProperties }) {
+export function DocsImage({
+  src,
+  alt,
+  title,
+  style,
+}: {
+  src: string;
+  alt: string;
+  title?: string;
+  style?: CSSProperties;
+}) {
   const preview = usePreview();
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading');
   const [tries, setTries] = useState(0);
@@ -249,7 +261,7 @@ export function DocsImage({ src, alt, style }: { src: string; alt: string; style
     const { items, index } = galleryAround(el);
     preview.open(items, index);
   }
-  const base = src.startsWith('/uploads/') ? `${resolveOrigin()}${src}` : src;
+  const base = pictureSrc(src);
   // a retry asks again past the browser's cache of the failure
   const url = tries ? `${base}${base.includes('?') ? '&' : '?'}retry=${tries}` : base;
   if (state === 'failed') {
@@ -282,7 +294,8 @@ export function DocsImage({ src, alt, style }: { src: string; alt: string; style
       alt={alt}
       loading="lazy"
       decoding="async"
-      {...previewAttrs(src, name)}
+      title={title || undefined}
+      {...previewAttrs(sketchIdOf(src) ? base : (boardUploadPath(src) ?? src), name)}
       tabIndex={0}
       role="button"
       aria-label={`Open ${name}`}

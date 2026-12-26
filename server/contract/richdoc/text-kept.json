@@ -49,5 +49,7 @@
   { "name": "a sign right after a highlight that ends in one", "in": "==a\\===\\=b\\=\\=", "out": "==a\\===\\=b\\=\\=" },
   { "name": "a highlight around code holding a backtick, with another backtick later", "in": "==key ``c`d`` end== and `z`", "out": "==key ``c`d`` end== and `z`" },
   { "name": "the same with the backtick in the middle of the code", "in": "==`` a`b ``== then `x`", "out": "==``a`b``== then `x`" },
-  { "name": "private-use characters in code stay", "in": "`a\ue0c0\ue0c1b` z", "out": "`a\ue0c0\ue0c1b` z" }
+  { "name": "private-use characters in code stay", "in": "`a\ue0c0\ue0c1b` z", "out": "`a\ue0c0\ue0c1b` z" },
+  {"name": "a typed entity stays typed", "in": "a &amp;lt; b &amp;gt; &amp;quot; &amp;amp; &amp;#65; &amp;#x41;", "out": "a &amp;lt; b &amp;gt; &amp;quot; &amp;amp; &amp;#65; &amp;#x41;"},
+  {"name": "an ampersand no reader decodes is written bare", "in": "AT&amp;T and &amp;copy; & co", "out": "AT&T and &copy; & co"}
 ]

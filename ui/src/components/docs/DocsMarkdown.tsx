@@ -384,7 +384,7 @@ export function DocsMarkdown({
         ) : (
           <p {...changedProps(node)}>{inner}</p>
         ),
-      img: ({ src, alt }) => {
+      img: ({ src, alt, title }) => {
         const diagramId = diagramIdOf(src);
         if (diagramId) return <DiagramEmbed id={diagramId} label={alt ?? ''} />;
         const sketchId = sketchIdOf(src);
@@ -395,7 +395,7 @@ export function DocsMarkdown({
             <CanvasEmbed id={canvasRef.id} label={alt ?? ''} boardId={canvasRef.boardId} pageId={canvasRef.pageId} />
           );
         if (!src || src.startsWith('uploading:')) return null;
-        return <DocsImage src={src} alt={alt ?? ''} />;
+        return <DocsImage src={src} alt={alt ?? ''} title={title} />;
       },
       a: ({ href, children: inner, ...props }) => {
         const diagramId = diagramIdOf(href);
@@ -469,10 +469,11 @@ export function DocsMarkdown({
       rendered.current?.();
       return;
     }
-    // after the browser has painted what is there: one piece per frame, with input handled in between
+    // after the browser has painted what is there: a step per frame, with input handled in between
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => setShown({ of: pieces, count: count + 1 }), 0);
+      // each step restyles the whole page, so the steps grow with it: a long page takes a dozen, not hundreds
+      timer = setTimeout(() => setShown({ of: pieces, count: count + Math.max(1, count >> 1) }), 0);
     });
     return () => {
       cancelAnimationFrame(frame);

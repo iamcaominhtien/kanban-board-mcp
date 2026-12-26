@@ -90,6 +90,13 @@
   max-width: 100%;
 }
 
+/* a short window: the fields scroll and the buttons under them stay whole, also with a message above the fields */
+.panelNew form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 /* ══════════════════════════════════════════════════════════════
    DETAIL MODAL HEADER
    ══════════════════════════════════════════════════════════════ */
@@ -1214,6 +1221,7 @@
   /* 20 px between fields (New Ticket 1) */
   gap: 20px;
   max-height: 640px;
+  min-height: 0;
   overflow-y: auto;
 }
 
