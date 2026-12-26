@@ -8,6 +8,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.12.1] - 2026-12-26
+
+### Fixed
+- **A project member can no longer get at other people's comments and research log entries through an idea's Owner.** Only a project admin or the current Owner can change the Owner (`owner_only` in the API). A move to another project, or out of one, is refused when it would let the person moving the idea change words they could not change before (`would_take_over`). A project with no admin who is a person, and an idea with no project, let anyone set the Owner as before.
+- Undoing a move no longer puts an idea back into a project that has been deleted since, which left the idea and its comments open to everyone.
+
 ## [5.12.0] - 2026-12-25
 
 Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your projects have members.

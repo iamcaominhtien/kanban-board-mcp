@@ -1,6 +1,6 @@
 import { PageClashDialog, PageDraftOffer } from './PageClash';
 import { usePageSave, type PageStatus } from './usePageSave';
-import { useCallback, useEffect, useRef, useState, type ReactNode, useLayoutEffect } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, useLayoutEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useScopeState } from '../../api/assist';
 import { useDocsTree } from '../../api/docs';
@@ -631,23 +631,8 @@ export function IdeaPage({
                     {idea.parkUntil ? <span className="is-muted">until {shortDate(idea.parkUntil)}</span> : null}
                   </dd>
                   <dt>Owner</dt>
-                  <dd>
-                    <ClickToEdit
-                      key={`${idea.id}-${idea.owner}`}
-                      value={idea.owner ?? ''}
-                      label="Owner"
-                      placeholder="Nobody yet"
-                      disabled={readOnly}
-                      display={
-                        idea.owner ? (
-                          <span className="is-row-who">
-                            <Avatar name={idea.owner} size={20} />
-                            {idea.owner}
-                          </span>
-                        ) : null
-                      }
-                      onSave={(v) => edit.mutate({ id: idea.id, owner: v || null })}
-                    />
+                  <dd className="is-dd-why">
+                    <OwnerField key={`${idea.id}-${idea.owner}`} idea={idea} readOnly={readOnly} />
                   </dd>
                   <dt>Effort guess</dt>
                   <dd>
@@ -801,12 +786,50 @@ function effortByAi(idea: Idea): boolean {
   return !![...idea.activityTrail].reverse().find((e) => e.label.startsWith('Effort guess:'))?.ai;
 }
 
-/** A value shown as text; a click (or Enter) turns it into a field, saved when it loses the focus. */
+/** Why the Owner field is off for someone who may otherwise change the idea. */
+const OWNER_LOCKED = 'Only a project admin or the Owner can change this.';
+
+/** The idea's Owner, off with a reason for someone who may not change it; a refusal of the server is said. */
+function OwnerField({ idea, readOnly }: { idea: Idea; readOnly: boolean }) {
+  const toast = useToast();
+  const edit = useEditIdeaPage();
+  // a viewer and a closed idea have their own notice: the reason is for this one field
+  const locked = !readOnly && !!idea.ownerLocked;
+  return (
+    <ClickToEdit
+      value={idea.owner ?? ''}
+      label="Owner"
+      placeholder="Nobody yet"
+      disabled={readOnly || locked}
+      why={locked ? OWNER_LOCKED : undefined}
+      display={
+        idea.owner ? (
+          <span className="is-row-who">
+            <Avatar name={idea.owner} size={20} />
+            {idea.owner}
+          </span>
+        ) : null
+      }
+      onSave={(v) =>
+        edit.mutate(
+          { id: idea.id, owner: v || null },
+          { onError: (e) => toast.error('Could not change the owner', ideaRuleError(e).message) },
+        )
+      }
+    />
+  );
+}
+
+/**
+ * A value shown as text; a click (or Enter) turns it into a field, saved when it loses the focus.
+ * @param why - Said under a disabled value, when nothing else on the page says why it is off.
+ */
 function ClickToEdit({
   value,
   label,
   placeholder,
   disabled,
+  why,
   display,
   onSave,
 }: {
@@ -814,10 +837,12 @@ function ClickToEdit({
   label: string;
   placeholder: string;
   disabled: boolean;
+  why?: string;
   display: ReactNode;
   onSave: (value: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const whyId = useId();
   if (editing && !disabled) {
     return (
       <input
@@ -838,16 +863,24 @@ function ClickToEdit({
     );
   }
   return (
-    <button
-      type="button"
-      className="is-click-edit"
-      aria-label={`${label}: ${value || placeholder}. Change`}
-      disabled={disabled}
-      onClick={() => setEditing(true)}
-      onFocus={() => setEditing(true)}
-    >
-      {display ?? <span className="is-muted">{placeholder}</span>}
-    </button>
+    <>
+      <button
+        type="button"
+        className="is-click-edit"
+        aria-label={`${label}: ${value || placeholder}. Change`}
+        aria-describedby={why ? whyId : undefined}
+        disabled={disabled}
+        onClick={() => setEditing(true)}
+        onFocus={() => setEditing(true)}
+      >
+        {display ?? <span className="is-muted">{placeholder}</span>}
+      </button>
+      {why && (
+        <span id={whyId} className="is-muted">
+          {why}
+        </span>
+      )}
+    </>
   );
 }
 
