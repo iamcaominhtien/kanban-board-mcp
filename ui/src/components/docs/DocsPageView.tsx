@@ -168,27 +168,9 @@ function CrumbSep() {
   );
 }
 
-/** The AI and "Ask the team" actions of the selection toolbar. */
-function selectionExtra({
-  aiOn,
-  askable,
-  pageId,
-  view,
-}: {
-  aiOn: boolean;
-  askable: boolean;
-  pageId: string;
-  view: ReturnType<typeof usePageAiView>;
-}) {
-  return (pick: Pick, close: () => void) => (
-    <>
-      {aiOn && <SelectionAi pick={pick} pageId={pageId} view={view} done={close} noAsk={askable} />}
-      <AskTeamButton
-        capture={() => ({ quote: pick.anchor.quote, blockId: topBlockIdOf(pick.range?.startContainer) })}
-        onOpened={close}
-      />
-    </>
-  );
+/** The selection toolbar's way to start an idea from the words. */
+function makeIdeaAction(close: () => void) {
+  return <MakeIdeaAction onDone={close} />;
 }
 
 /**
@@ -1735,8 +1717,23 @@ export function DocsPageView({
           hideComment={!canComment}
           lead={hl.selectionLead}
           card={hl.selectionCard}
-          makeIdea={older ? undefined : (close) => <MakeIdeaAction onDone={close} />}
-          extra={aiOn || askable ? selectionExtra({ aiOn, askable, pageId: page.id, view: aiView }) : undefined}
+          makeIdea={older ? undefined : makeIdeaAction}
+          extra={
+            aiOn || askable
+              ? (pick, close) => (
+                  <>
+                    {aiOn && <SelectionAi pick={pick} pageId={page.id} view={aiView} done={close} noAsk={askable} />}
+                    <AskTeamButton
+                      capture={() => ({
+                        quote: pick.anchor.quote,
+                        blockId: topBlockIdOf(pick.range?.startContainer),
+                      })}
+                      onOpened={close}
+                    />
+                  </>
+                )
+              : undefined
+          }
         />
         {aiOn && <ExplainCard view={aiView} />}
         {hl.overlays}

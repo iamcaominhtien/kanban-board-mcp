@@ -1,6 +1,16 @@
 import type { Element } from 'hast';
-import { Children, isValidElement, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
+import {
+  Children,
+  isValidElement,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
+import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
@@ -108,14 +118,17 @@ export interface DocsMarkdownProps {
 
 const REMARK_PLUGINS = [remarkOpenCommentStaysWords, remarkGfm, remarkMath, remarkDocs];
 
-/** The paragraph renderer of a page: a box around a diagram, else a paragraph with the mark `markOf` gives it. */
-function paragraphMarkedBy(markOf: (node: Element | undefined) => BlockMark): NonNullable<Components['p']> {
-  return ({ node, children }) =>
-    hasDiagram(node) || hasSketch(node) || hasCanvas(node) ? (
-      <div>{children}</div>
-    ) : (
-      <p {...markOf(node)}>{children}</p>
-    );
+/** A picture line of a page: a diagram, a sketch, a canvas or a picture file. */
+function PageImage({ src, alt, title }: ComponentProps<'img'> & ExtraProps) {
+  const diagramId = diagramIdOf(src);
+  if (diagramId) return <DiagramEmbed id={diagramId} label={alt ?? ''} />;
+  const sketchId = sketchIdOf(src);
+  if (sketchId) return <SketchEmbed id={sketchId} label={alt ?? ''} />;
+  const canvasRef = canvasRefOf(src);
+  if (canvasRef)
+    return <CanvasEmbed id={canvasRef.id} label={alt ?? ''} boardId={canvasRef.boardId} pageId={canvasRef.pageId} />;
+  if (!src || src.startsWith('uploading:')) return null;
+  return <DocsImage src={src} alt={alt ?? ''} title={title} />;
 }
 
 /** The heading-id counts at the end of each piece of a page, filled as the pieces are parsed in order. */
@@ -388,20 +401,13 @@ export function DocsMarkdown({
           </li>
         );
       },
-      p: paragraphMarkedBy(changedProps),
-      img: ({ src, alt, title }) => {
-        const diagramId = diagramIdOf(src);
-        if (diagramId) return <DiagramEmbed id={diagramId} label={alt ?? ''} />;
-        const sketchId = sketchIdOf(src);
-        if (sketchId) return <SketchEmbed id={sketchId} label={alt ?? ''} />;
-        const canvasRef = canvasRefOf(src);
-        if (canvasRef)
-          return (
-            <CanvasEmbed id={canvasRef.id} label={alt ?? ''} boardId={canvasRef.boardId} pageId={canvasRef.pageId} />
-          );
-        if (!src || src.startsWith('uploading:')) return null;
-        return <DocsImage src={src} alt={alt ?? ''} title={title} />;
-      },
+      p: ({ node, children: inner }) =>
+        hasDiagram(node) || hasSketch(node) || hasCanvas(node) ? (
+          <div>{inner}</div>
+        ) : (
+          <p {...changedProps(node)}>{inner}</p>
+        ),
+      img: PageImage,
       a: ({ href, children: inner, ...props }) => {
         const diagramId = diagramIdOf(href);
         if (diagramId) return <DiagramEmbed id={diagramId} label={textOf(inner)} />;

@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, type ComponentProps } from 'react';
 import { LineIcon, type LineIconName } from './ui/LineIcon';
 import ReactMarkdown, { defaultUrlTransform, type ExtraProps } from 'react-markdown';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
@@ -81,13 +81,31 @@ function isTicked(children: React.ReactNode): boolean {
   return typeof first === 'string' && first.startsWith('✓ ');
 }
 
+/** A list item, greyed when its box is ticked. */
+function TaskListItem({ node: _n, children, className, ...props }: ComponentProps<'li'> & ExtraProps) {
+  return (
+    <li
+      {...props}
+      className={[className, isTicked(children) && styles.tickedItem].filter(Boolean).join(' ') || undefined}
+    >
+      {children}
+    </li>
+  );
+}
+
+/** A task box that can be ticked: the field around the text handles the click. */
+function TickBox({ node: _n, ...props }: ComponentProps<'input'> & ExtraProps) {
+  if (props.type !== 'checkbox') return <input {...props} />;
+  return <input {...props} disabled={false} readOnly aria-label="Task done" style={{ cursor: 'pointer' }} />;
+}
+
 /** A paragraph of a line drawn inline: its words alone. */
 function InlineParagraph({ children }: { children?: React.ReactNode }) {
   return <>{children}</>;
 }
 
 /** A paragraph of a text: a box around a diagram, the small print of a report, a ticked line. */
-function BlockParagraph({ node, children: inner }: React.ComponentProps<'p'> & ExtraProps) {
+function BlockParagraph({ node, children: inner }: ComponentProps<'p'> & ExtraProps) {
   // a diagram or sketch is a block: it cannot live inside a <p>
   if (hasDiagram(node) || hasSketch(node) || hasCanvas(node)) return <div>{inner}</div>;
   // the usage line a team's closing report ends with ("Run #3 · 12,300 tokens · sonnet", the server wraps it
@@ -283,20 +301,8 @@ function MarkdownRendererImpl({ children, docs: docsProp, plain, inline, untrust
           ? { p: InlineParagraph }
           : {
               p: BlockParagraph,
-              li: ({ node: _n, children: inner, className, ...props }) => (
-                <li
-                  {...props}
-                  className={[className, isTicked(inner) && styles.tickedItem].filter(Boolean).join(' ') || undefined}
-                >
-                  {inner}
-                </li>
-              ),
-              input: ({ node: _n, ...props }) =>
-                tickable && props.type === 'checkbox' ? (
-                  <input {...props} disabled={false} readOnly aria-label="Task done" style={{ cursor: 'pointer' }} />
-                ) : (
-                  <input {...props} />
-                ),
+              li: TaskListItem,
+              ...(tickable && { input: TickBox }),
             }),
         table: ({ node: _n, children: inner, ...props }) => (
           <div className={styles.tableWrap}>
