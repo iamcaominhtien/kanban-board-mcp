@@ -1,6 +1,7 @@
 //! Page JSON to plain Markdown, as the editor stores it: the `renderMarkdown` handlers of its extensions and
 //! `@tiptap/markdown`'s serializer (mark boundaries, escaping), then `cleanEditorMarkdown` and `compactMarkdown`.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -804,6 +805,7 @@ fn mark_delims(t: &str, mark: &Value, mode: Mode, mark_text: &str) -> (String, S
         "link" => {
             let a = mark.get("attrs");
             let href = a.and_then(|x| x.get("href")).map(js_num).unwrap_or_default();
+            let href = markdown_destination(&href);
             let title = a.and_then(|x| x.get("title")).filter(|v| truthy(v)).map(js_num);
             match title {
                 Some(t) => ("[".into(), format!("]({href} {})", quoted_title(&t))),
@@ -1210,6 +1212,7 @@ impl Writer {
                 let width = attr(node, "width");
                 let w = if truthy(width) { format!("|{}", js_num(width)) } else { String::new() };
                 let src = js_num(attr(node, "src"));
+                let src = markdown_destination(&src);
                 let title = attr(node, "title");
                 let title = if truthy(title) { format!(" {}", quoted_title(&js_num(title))) } else { String::new() };
                 let picture = format!("![{alt}{w}]({src}{title})");
@@ -1405,7 +1408,7 @@ impl Writer {
                 content(row)
                     .iter()
                     .map(|cell| {
-                        let cc = content(cell);
+                        let cc = pictures_in_line(content(cell));
                         let raw = if cc.len() > 1 {
                             cc.iter()
                                 .enumerate()
@@ -1418,7 +1421,7 @@ impl Writer {
                                 .collect::<Vec<_>>()
                                 .join("\n")
                         } else {
-                            self.render_nodes(cc, Some(node), "", level)
+                            self.render_nodes(&cc, Some(node), "", level)
                         };
                         let single = br_lines(&raw);
                         let single = trim(&crate::chars::collapse_spaces(&single.replace('\u{1f}', " "))).to_string();
@@ -1475,6 +1478,36 @@ impl Writer {
         }
         out
     }
+}
+
+/// A cell's blocks with each picture back on the line of the text beside it. The editor has a picture as a block, so
+/// `a ![p](u) b` is three blocks in it, and a cell writes a `<br>` between blocks. A `<br>` that was typed is a hard
+/// break of the paragraph, and stays.
+fn pictures_in_line(blocks: &[Value]) -> Vec<Value> {
+    // another picture, or a paragraph that has something in it
+    let shares_line = |n: &Value| ty(n) == "image" || (ty(n) == "paragraph" && !content(n).is_empty());
+    let in_line = |n: &Value| if ty(n) == "image" { vec![n.clone()] } else { content(n).to_vec() };
+    let mut out: Vec<Value> = Vec::with_capacity(blocks.len());
+    let mut before: Option<&Value> = None;
+    for block in blocks {
+        let joins =
+            before.is_some_and(|b| (ty(b) == "image" || ty(block) == "image") && shares_line(b) && shares_line(block));
+        before = Some(block);
+        let Some(last) = out.pop_if(|_| joins) else {
+            out.push(block.clone());
+            continue;
+        };
+        let mut line = in_line(&last);
+        let next = in_line(block);
+        let broken =
+            line.last().is_some_and(|n| ty(n) == "hardBreak") || next.first().is_some_and(|n| ty(n) == "hardBreak");
+        if !broken {
+            line.push(serde_json::json!({"type": "text", "text": " "}));
+        }
+        line.extend(next);
+        out.push(serde_json::json!({"type": "paragraph", "content": line}));
+    }
+    out
 }
 
 /// The marker a list item starts with, and whether what is under it lines up with the marker's width (a number).
@@ -1589,6 +1622,19 @@ fn marks_to_close_at_end(active: &OMap, current: &OMap, next: Option<&Value>) ->
 fn is_fence_line(line: &str) -> bool {
     let t = line.trim_start_matches(is_space);
     t.starts_with("```") || t.starts_with("~~~")
+}
+
+/// `markdownDestination`: the address as it stands between the parentheses of `[text](…)` and `![alt](…)`.
+///
+/// One holding a space or a tab goes between angle brackets, or the text would be read as words. An address the
+/// brackets cannot hold either (`<`, `>`, a line break, a last backslash) stays as it is.
+fn markdown_destination(href: &str) -> Cow<'_, str> {
+    let t = trim(href);
+    if t.contains([' ', '\t']) && !t.contains(['<', '>', '\r', '\n']) && !t.ends_with('\\') {
+        Cow::Owned(format!("<{t}>"))
+    } else {
+        Cow::Borrowed(href)
+    }
 }
 
 /// `pictureLinkAddress`: a picture's link as `[![alt](picture)](address)` can hold it.

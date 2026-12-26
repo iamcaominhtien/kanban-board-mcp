@@ -15,6 +15,18 @@ export function markdownAddress(href: string): string {
 }
 
 /**
+ * The address as it stands between the parentheses of `[text](…)` and `![alt](…)`: between angle brackets when it
+ * holds a space or a tab, or the text would be read as words. An address the brackets cannot hold either (`<`, `>`,
+ * a line break, a last backslash) stays as it is. The server's writer does the same.
+ *
+ * @param href - The address of the link or the picture.
+ */
+export function markdownDestination(href: string): string {
+  const t = href.trim();
+  return /[ \t]/.test(t) && !/[<>\r\n]|\\$/.test(t) ? `<${t}>` : href;
+}
+
+/**
  * A picture's link as `[![alt](picture)](address)` can hold it: {@link markdownAddress}, and white space
  * percent-encoded, or the address would end at the first space.
  *

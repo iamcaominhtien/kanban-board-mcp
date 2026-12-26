@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { LineIcon } from '../ui/LineIcon';
+import { deleteHighlight, setHighlight } from '../../utils/highlightRegistry';
 
 /**
  * Reply to a passage of an answer: select it, press Reply, write a line under it. Several passages wait in a tray
@@ -73,11 +74,10 @@ const HIGHLIGHT = 'as-reply';
 
 /** Marks the passages waiting in the tray in the answers (CSS Custom Highlight API; nothing where it is missing). */
 function paint(ranges: Range[]) {
-  const reg = (globalThis.CSS as unknown as { highlights?: Map<string, unknown> } | undefined)?.highlights;
   const Ctor = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
-  if (!reg || !Ctor) return;
-  if (ranges.length) reg.set(HIGHLIGHT, new Ctor(...ranges));
-  else reg.delete(HIGHLIGHT);
+  if (!Ctor) return;
+  if (ranges.length) setHighlight(HIGHLIGHT, new Ctor(...ranges));
+  else deleteHighlight(HIGHLIGHT);
 }
 
 let seq = 0;

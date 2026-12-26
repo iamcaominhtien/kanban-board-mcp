@@ -11,8 +11,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 ## [5.12.1] - 2026-12-26
 
 ### Fixed
+
 - **A project member can no longer get at other people's comments and research log entries through an idea's Owner.** Only a project admin or the current Owner can change the Owner (`owner_only` in the API). A move to another project, or out of one, is refused when it would let the person moving the idea change words they could not change before (`would_take_over`). A project with no admin who is a person, and an idea with no project, let anyone set the Owner as before.
 - Undoing a move no longer puts an idea back into a project that has been deleted since, which left the idea and its comments open to everyone.
+- A table cell holding a picture and text no longer gains a line break when the page is published from the editor.
+- A long Docs page opens much faster: 80 KB of broken table lines opens in about 1.2 s; it took 4.6 s or more.
+- The server no longer takes minutes to save a page with many broken table lines that hold code.
+- A link or picture address holding a space, written `<…>`, stays a link or picture after a save.
+- A switch in a Docs editor panel, such as **Header row** in Table properties, works at the first click on a saved page.
 
 ## [5.12.0] - 2026-12-25
 

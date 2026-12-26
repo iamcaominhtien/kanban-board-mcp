@@ -647,8 +647,8 @@ impl<'a> Reader<'a> {
 }
 
 /// Whether a block read from Markdown is the page's block as it was: same type and attributes, and the same
-/// annotated Markdown. A picture in a list item moved between its words' line and a line of its own counts as the
-/// same: the editor shows both alike.
+/// annotated Markdown. A picture in a list item or a table cell moved between its words' line and a line of its own
+/// counts as the same: the editor shows both alike.
 fn unchanged(block: &Value, old: &Value) -> bool {
     if ty(block) != ty(old) || is_placeholder(old) {
         return false;
@@ -974,13 +974,15 @@ fn verify(chunk: &str, block: &Value, page: &Value) -> bool {
     }
     let want = canonical(block);
     let same = if all_ids_valid(&want) { got[0] == want } else { strip_ids(&got[0]) == strip_ids(&want) };
-    // the editor gives a picture inside an item's line a line of its own, and Markdown reads it back into the line
+    // the editor gives a picture inside an item's or a cell's line a line of its own, and Markdown reads it back into
+    // the line
     same || strip_ids(&lift_pictures(&got[0], 0)) == strip_ids(&lift_pictures(&want, 0))
 }
 
-/// `n` with the pictures of its list items' paragraphs as blocks of their own, as the editor holds them. Only the
-/// white space and the empty paragraph beside a picture go: any other difference between two readings is an edit.
-/// Only for comparing two readings of one block.
+/// `n` with the pictures of its list items' and table cells' paragraphs as blocks of their own, as the editor holds
+/// them. Only the white space beside a picture goes, and in an item the empty paragraph and the line break there (a
+/// cell writes its `<br>`, so there they stay): any other difference between two readings is an edit. Only for
+/// comparing two readings of one block.
 fn lift_pictures(n: &Value, depth: usize) -> Value {
     let mut out = n.clone();
     let Some(kids) = n.get("content").and_then(Value::as_array).filter(|_| depth <= crate::schema::MAX_DOC_DEPTH)
@@ -988,10 +990,11 @@ fn lift_pictures(n: &Value, depth: usize) -> Value {
         return out;
     };
     let in_item = matches!(ty(n), "listItem" | "taskItem");
+    let lifts = in_item || matches!(ty(n), "tableCell" | "tableHeader");
     let mut next = Vec::new();
     for kid in kids {
         let kid = lift_pictures(kid, depth + 1);
-        if !in_item || ty(&kid) != "paragraph" || !children(&kid).iter().any(|x| ty(x) == "image") {
+        if !lifts || ty(&kid) != "paragraph" || !children(&kid).iter().any(|x| ty(x) == "image") {
             next.push(kid);
             continue;
         }
@@ -999,14 +1002,14 @@ fn lift_pictures(n: &Value, depth: usize) -> Value {
         let mut after_picture = false;
         for node in children(&kid) {
             if ty(node) == "image" {
-                push_paragraph(&mut next, &kid, std::mem::take(&mut words), after_picture, true);
+                push_paragraph(&mut next, &kid, std::mem::take(&mut words), after_picture, true, in_item);
                 next.push(node.clone());
                 after_picture = true;
             } else {
                 words.push(node.clone());
             }
         }
-        push_paragraph(&mut next, &kid, words, after_picture, false);
+        push_paragraph(&mut next, &kid, words, after_picture, false, in_item);
     }
     if in_item {
         let picture = |i: usize| next.get(i).is_some_and(|b| ty(b) == "image");
@@ -1025,10 +1028,17 @@ fn lift_pictures(n: &Value, depth: usize) -> Value {
     out
 }
 
-/// Adds the paragraph holding `words`, the white space trimmed at each end that touches a picture; nothing when none
-/// are left.
-fn push_paragraph(blocks: &mut Vec<Value>, like: &Value, mut words: Vec<Value>, after: bool, before: bool) {
-    let blank = |n: &Value| ty(n) == "hardBreak" || n["text"].as_str().is_some_and(|t| t.trim().is_empty());
+/// Adds the paragraph holding `words`, the white space trimmed at each end that touches a picture (`after`: one stands
+/// before them, `before`: one follows), and with `breaks` the hard breaks there too; nothing when none are left.
+fn push_paragraph(
+    blocks: &mut Vec<Value>,
+    like: &Value,
+    mut words: Vec<Value>,
+    after: bool,
+    before: bool,
+    breaks: bool,
+) {
+    let blank = |n: &Value| (breaks && ty(n) == "hardBreak") || n["text"].as_str().is_some_and(|t| t.trim().is_empty());
     if before {
         while words.last().is_some_and(blank) {
             words.pop();
