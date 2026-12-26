@@ -449,6 +449,10 @@ pub struct IdeaTicketRead {
     pub ticket: Option<Value>,
     /// Whether the current actor may move and edit it (viewers can only add, vote and comment); API layer.
     pub can_edit: bool,
+    /// The current actor may edit the idea but not change its Owner; API layer. Left out otherwise (someone who may
+    /// not edit it has every control off already).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub owner_locked: bool,
     pub idea_color: String,
     pub idea_emoji: String,
     pub idea_energy: Option<String>,
@@ -511,6 +515,7 @@ impl IdeaTicketRead {
             readiness: idea_readiness(idea.assumptions()),
             ticket: None,
             can_edit: true,
+            owner_locked: false,
             idea_color: row.idea_color.clone(),
             idea_emoji: row.idea_emoji.clone(),
             idea_energy: row.idea_energy.clone(),

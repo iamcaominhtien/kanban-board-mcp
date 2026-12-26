@@ -130,6 +130,8 @@ export interface Idea {
   ticket: IdeaTicketLink | null;
   /** False for viewers: they can add ideas, vote and comment, not move or edit. */
   canEdit: boolean;
+  /** True for someone who may edit the idea but not change its Owner: only a project admin or the Owner may. */
+  ownerLocked?: boolean;
   createdAt: string;
   updatedAt: string;
 }

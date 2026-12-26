@@ -314,7 +314,8 @@ function useIdeaMutation<V, R>(
     },
     onError: (e) => {
       // somebody was faster: show what they did
-      if (ideaRuleError(e).code === 'moved_since') qc.invalidateQueries({ queryKey: ideaKeys.all });
+      const { code } = ideaRuleError(e);
+      if (code === 'moved_since' || code === 'owner_only') qc.invalidateQueries({ queryKey: ideaKeys.all });
     },
   });
 }
