@@ -9,7 +9,7 @@ use kb_board::schemas::ProjectCreate;
 use kb_board::tickets::{ReopenOptions, TicketUpdate, delete_ticket, get_ticket, reopen_ticket, update_ticket};
 use kb_db::database;
 use kb_ideas::idea_promote::{Promote, promote};
-use kb_ideas::idea_space::{create_test_ticket, get_or_raise};
+use kb_ideas::idea_space::{TestTicketRequest, create_test_ticket, get_or_raise};
 use kb_ideas::idea_tickets::{NewIdea, add_assumption, create_idea_ticket};
 use serde_json::Value;
 
@@ -112,9 +112,14 @@ async fn scenario() {
     let idea = add_assumption(&session, &idea.id, "They pay", "high", Some("user"), false).await.expect("assumption");
     let a_id = idea.assumption_records[0].row.id.clone();
     let long = format!("Ask three members. {} END", "x".repeat(300));
-    let (idea, test_ticket) = create_test_ticket(&session, &idea.id, &a_id, None, None, Some(&long), Some("user"))
-        .await
-        .expect("test ticket");
+    let (idea, test_ticket) = create_test_ticket(
+        &session,
+        &idea.id,
+        &a_id,
+        TestTicketRequest { test: Some(&long), author: Some("user"), ..Default::default() },
+    )
+    .await
+    .expect("test ticket");
     // the whole test is in the description, however long: the title alone would cut it
     assert!(test_ticket.description.ends_with(&format!("The test: {long}")), "{}", test_ticket.description);
     assert_eq!(idea.assumption_records[0].row.status, "testing");

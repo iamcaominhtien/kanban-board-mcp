@@ -885,17 +885,15 @@ async fn post_test_ticket(
 ) -> ApiResult<(StatusCode, Json<Map<String, Value>>)> {
     let session = kb_db::session();
     need_edit(&session, &idea_id).await?;
-    let (idea, ticket) = space::create_test_ticket(
-        &session,
-        &idea_id,
-        &assumption_id,
-        body.title.as_deref(),
-        body.assignee.as_deref(),
-        body.test.as_deref(),
-        Some(&actor()),
-    )
-    .await
-    .map_err(caught)?;
+    let author = actor();
+    let asked = space::TestTicketRequest {
+        title: body.title.as_deref(),
+        assignee: body.assignee.as_deref(),
+        test: body.test.as_deref(),
+        author: Some(&author),
+        request_key: body.request_key.as_deref(),
+    };
+    let (idea, ticket) = space::create_test_ticket(&session, &idea_id, &assumption_id, asked).await.map_err(caught)?;
     events::publish("invalidate", &[]).await;
     let mut out = Map::new();
     out.insert("idea".into(), to_value(&read(&session, &idea).await?)?);

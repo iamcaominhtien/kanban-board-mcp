@@ -17,7 +17,7 @@ use kb_db::sea_orm::sqlx::{
 };
 use kb_db::sea_orm::{ConnectionTrait, DbBackend, DbErr, QueryResult, Value as DbValue};
 use kb_db::targets::{self, ConnectionOptions, Target};
-use kb_db::{changes, sql};
+use kb_db::{changes, requests, sql};
 
 use super::errors::db_err;
 use super::values::Cell;
@@ -338,7 +338,7 @@ pub(crate) async fn table_names<R: Reader + ?Sized>(reader: &mut R) -> Result<Ve
 /// `database.schema_state` on any connection: what a database holds.
 pub(crate) async fn schema_state<R: Reader + ?Sized>(reader: &mut R) -> Result<SchemaState, DbErr> {
     let mut names = table_names(reader).await?;
-    names.retain(|n| n != changes::TABLE);
+    names.retain(|n| n != changes::TABLE && n != requests::TABLE);
     if names.is_empty() {
         return Ok(SchemaState { state: "empty", revision: None, tables: 0 });
     }
@@ -429,8 +429,7 @@ pub(crate) async fn column_facts<R: Reader + ?Sized>(
     column: &str,
 ) -> Result<(Option<bool>, Option<String>, Vec<String>), DbErr> {
     let mut found: Vec<(String, Vec<String>, bool)> = Vec::new();
-    let col: Option<(bool, Option<String>)>;
-    match reader.backend() {
+    let col: Option<(bool, Option<String>)> = match reader.backend() {
         DbBackend::Postgres => {
             let rows = reader
                 .rows(
@@ -460,12 +459,12 @@ pub(crate) async fn column_facts<R: Reader + ?Sized>(
                     vec![table.into(), column.into()],
                 )
                 .await?;
-            col = rows.into_iter().next().map(|row| {
+            rows.into_iter().next().map(|row| {
                 (
                     row.first().and_then(Cell::as_str) == Some("YES"),
                     row.get(1).filter(|d| !d.is_null()).map(Cell::py_str),
                 )
-            });
+            })
         }
         DbBackend::MySql => {
             let rows = reader
@@ -492,12 +491,12 @@ pub(crate) async fn column_facts<R: Reader + ?Sized>(
                     vec![table.into(), column.into()],
                 )
                 .await?;
-            col = rows.into_iter().next().map(|row| {
+            rows.into_iter().next().map(|row| {
                 (
                     row.first().and_then(Cell::as_str) == Some("YES"),
                     row.get(1).filter(|d| !d.is_null()).map(Cell::py_str),
                 )
-            });
+            })
         }
         _ => {
             let listed = reader.rows(&format!("PRAGMA index_list(\"{table}\")"), Vec::new()).await?;
@@ -514,11 +513,11 @@ pub(crate) async fn column_facts<R: Reader + ?Sized>(
             }
             found.sort_by(|a, b| a.0.cmp(&b.0));
             let rows = reader.rows(&format!("PRAGMA table_info(\"{table}\")"), Vec::new()).await?;
-            col = rows.into_iter().find(|row| row.get(1).and_then(Cell::as_str) == Some(column)).map(|row| {
+            rows.into_iter().find(|row| row.get(1).and_then(Cell::as_str) == Some(column)).map(|row| {
                 (row.get(3).and_then(Cell::as_i64) == Some(0), row.get(4).filter(|d| !d.is_null()).map(Cell::py_str))
-            });
+            })
         }
-    }
+    };
     let indexes = found
         .into_iter()
         .filter(|(_, parts, _)| parts.iter().any(|p| p == column))

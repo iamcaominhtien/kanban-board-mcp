@@ -64,6 +64,8 @@ export async function createTicket(
     startDate?: string | null;
     tags?: string[];
     parentId?: string | null;
+    /** Names this create (`requestKey.ts`): sent again with it, the server answers with the ticket it made. */
+    requestKey?: string;
   },
 ): Promise<Ticket> {
   // a server that never answers must not leave the form waiting for ever
@@ -784,7 +786,8 @@ export function useCreateTicket(projectId: string) {
   return useMutation({
     ...SEND_NOW,
     mutationFn: (data: Parameters<typeof createTicket>[1]) => createTicket(projectId, data),
-    onSuccess: () => {
+    // also after a failure: a create whose answer was lost, or one refused for its key, has a ticket to show
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ticketKeys.all(projectId) });
     },
   });

@@ -19,7 +19,9 @@ use crate::schemas::TicketRead;
 use crate::tickets::schemas::{
     AttachmentUploadResponse, DescriptionImageUploadResponse, StatusBody, TicketCreateBody, TicketUpdate,
 };
-use crate::tickets::{NewTicket, create_ticket, delete_ticket, get_ticket, lane_counts, list_tickets, update_ticket};
+use crate::tickets::{
+    CreatedOnce, NewTicket, create_ticket_once, delete_ticket, get_ticket, lane_counts, list_tickets, update_ticket,
+};
 
 /// The routes of this part.
 pub(super) fn routes() -> Routes {
@@ -255,9 +257,19 @@ async fn post_ticket(
         assignee: body.assignee.as_deref(),
         ..NewTicket::new(&body.title)
     };
-    let ticket = create_ticket(&session, &project_id, new).await.map_err(bad_request)?;
+    let created = create_ticket_once(&session, &project_id, new, body.request_key.as_deref()).await;
+    let ticket = match created.map_err(bad_request)? {
+        CreatedOnce::Made(ticket) | CreatedOnce::Again(ticket) => *ticket,
+        CreatedOnce::KeyUsed(ticket_id) => return Err(request_key_used(&ticket_id)),
+    };
     events::publish("invalidate", &[]).await;
     Ok((StatusCode::CREATED, read(ticket)?))
+}
+
+/// The 409 of a create whose `request_key` already made a ticket from other fields.
+fn request_key_used(ticket_id: &str) -> ApiError {
+    let message = format!("{ticket_id} was already created with this request key, from other fields.");
+    ApiError::code(409, json!({"code": "request_key_used", "message": message, "ticket_id": ticket_id}))
 }
 
 /// Get a ticket by id.

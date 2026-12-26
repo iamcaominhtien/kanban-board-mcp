@@ -7,6 +7,7 @@ pub mod database;
 pub mod entities;
 pub mod float;
 pub mod migrations;
+pub mod requests;
 pub mod save;
 pub mod schema;
 pub mod session;

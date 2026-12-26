@@ -282,6 +282,8 @@ describe('Ask about ideas: answer actions (IAI-3)', () => {
         {
           title: 'Test: price table',
           assignee: undefined,
+          // a second press after a lost answer is the same create
+          requestKey: expect.any(String),
         },
         { timeout: 120_000 },
       ),

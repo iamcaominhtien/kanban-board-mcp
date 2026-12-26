@@ -137,6 +137,10 @@ describe('DocsEditScreen', () => {
     let finishSave: (v: unknown) => void = () => undefined;
     const put = vi.spyOn(client, 'put').mockImplementation(() => new Promise((r) => (finishSave = r)));
     const del = vi.spyOn(client, 'delete').mockResolvedValue({ data: PAGE });
+    // Discard reads the page first: a draft saved by another window is not this one's to delete
+    vi.spyOn(client, 'get').mockImplementation((url: string) =>
+      url === '/docs/pages/p1' ? Promise.resolve({ data: PAGE }) : new Promise<never>(() => undefined),
+    );
     show('desktop');
     fireEvent.change(screen.getByLabelText('Page title'), { target: { value: 'The Silk Road' } });
     await waitFor(() => expect(put).toHaveBeenCalled(), { timeout: 5000 });

@@ -276,6 +276,34 @@ async fn lookups_by_path_slug_similar_search_resolve_and_the_bin() {
 }
 
 #[tokio::test]
+async fn a_page_copy_sent_twice_with_one_request_key_is_one_copy() {
+    let Some((_s, c, pid)) = world("a_page_copy_sent_twice_with_one_request_key_is_one_copy").await else { return };
+    let a = mk(&c, &pid, "Alpha", json!({"markdown": "words"})).await;
+    let url = format!("/docs/pages/{}/duplicate", id(&a));
+    let sent = json!({"title": "Twin", "request_key": "k1"});
+
+    let (first, second) = tokio::join!(c.post(&url, sent.clone()), c.post(&url, sent.clone()));
+    let again = c.post(&url, sent.clone()).await;
+    for r in [&first, &second, &again] {
+        assert_eq!(r.status, 201, "{}", r.text());
+        assert_eq!(r.json()["id"], first.json()["id"]);
+    }
+    let other = c.post(&url, json!({"title": "Twin two", "request_key": "k1"})).await;
+    assert_eq!(other.status, 409, "{}", other.text());
+    assert_eq!(other.detail()["code"], "request_key_used", "{}", other.text());
+    let tree = c.get(&format!("/projects/{pid}/docs/tree")).await.text();
+    assert_eq!(tree.matches("\"Twin\"").count(), 1, "{tree}");
+    assert!(!tree.contains("Twin two"), "{tree}");
+
+    // a copy that was deleted is made again
+    let gone = format!("/docs/pages/{}", id(&first.json()));
+    assert!(c.delete(&gone).await.status < 300);
+    let anew = c.post(&url, sent).await;
+    assert_eq!(anew.status, 201, "{}", anew.text());
+    assert_ne!(anew.json()["id"], first.json()["id"]);
+}
+
+#[tokio::test]
 async fn pages_rename_move_duplicate_delete_restore_purge() {
     let Some((_s, c, pid)) = world("pages_rename_move_duplicate_delete_restore_purge").await else { return };
     let mut rec = Rec::new("pages_rename_move_duplicate_delete_restore_purge");
@@ -889,4 +917,52 @@ async fn import_routes_every_branch() {
     rec.check("dry run: docs disabled", &post(&[("a.md", "a")], &[("dry_run", "true")]).await);
     rec.check("resolve: docs disabled", &c.post(&resolve, json!({"page_ids": []})).await);
     rec.finish();
+}
+
+#[tokio::test]
+async fn a_draft_saved_on_top_of_an_older_draft_is_refused() {
+    let Some((_s, c, pid)) = world("a_draft_saved_on_top_of_an_older_draft_is_refused").await else { return };
+    let page = mk(&c, &pid, "Shared", json!({"markdown": "start"})).await;
+    let url = format!("/docs/pages/{}/draft", id(&page));
+    let publish_url = format!("/docs/pages/{}/publish", id(&page));
+    let read = |r: &Value| r["draft"]["updated_at"].as_str().unwrap().to_string();
+    let save = |text: &str, base: &Value| json!({"markdown": text, "base_draft_at": base});
+
+    // a new page holds a draft: both windows open it, and A saves first
+    let t0 = json!(read(&page));
+    let first = c.put(&url, save("window A", &t0)).await;
+    assert_eq!(first.status, 200, "{}", first.text());
+    let t1 = json!(read(&first.json()));
+
+    // another window that knows of no draft, and one that holds an older one, write over nothing
+    let second = c.put(&url, save("window A again", &t1)).await;
+    assert_eq!(second.status, 200, "{}", second.text());
+    let t2 = json!(read(&second.json()));
+    for stale in [&Value::Null, &t0, &t1] {
+        let refused = c.put(&url, save("window B", stale)).await;
+        assert_eq!(refused.status, 409, "{}", refused.text());
+        assert_eq!(refused.detail()["code"], "draft_changed", "{}", refused.text());
+        assert_eq!(refused.detail()["draft_updated_at"], t2, "{}", refused.text());
+    }
+    // publishing deletes the draft, so it is refused too
+    let refused = c.post(&publish_url, json!({"base_version": 0, "markdown": "window B", "base_draft_at": t1})).await;
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    assert_eq!(refused.detail()["code"], "draft_changed", "{}", refused.text());
+    assert_eq!(c.get(&format!("/docs/pages/{}", id(&page))).await.json()["draft"]["markdown"], "window A again");
+
+    // two saves of one draft sent at once: one is taken
+    let (x, y) = tokio::join!(c.put(&url, save("x", &t2)), c.put(&url, save("y", &t2)));
+    let mut statuses = [x.status, y.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 409], "{} / {}", x.text(), y.text());
+
+    // a caller that does not say which draft it holds is not checked
+    let old = c.put(&url, json!({"markdown": "an older client"})).await;
+    assert_eq!(old.status, 200, "{}", old.text());
+    let t3 = json!(read(&old.json()));
+    let published = c.post(&publish_url, json!({"base_version": 0, "base_draft_at": t3})).await;
+    assert_eq!(published.status, 200, "{}", published.text());
+    // a draft that is gone refuses nothing: there are no words to write over
+    let after = c.put(&url, save("after publish", &t3)).await;
+    assert_eq!(after.status, 200, "{}", after.text());
 }

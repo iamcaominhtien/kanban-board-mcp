@@ -323,5 +323,28 @@ export default {
       await dlg().getByRole('button', { name: 'Delete ticket' }).click();
       await card(p, 'ALP-4').waitFor({ state: 'detached' });
     }, { expectConsole: true }); // the open ticket is fetched once more after it is gone (404)
+    await s.step('New Ticket pressed again after a lost answer makes one ticket', async () => {
+      // the server takes the first create; its answer never reaches the page
+      let lost = false;
+      const creates = /\/projects\/[^/]+\/tickets$/;
+      const drop = async (route) => {
+        if (lost || route.request().method() !== 'POST') return route.continue();
+        lost = true;
+        await route.fetch();
+        return route.abort('connectionfailed');
+      };
+      await p.route(creates, drop);
+      await p.getByRole('button', { name: 'New Ticket' }).click();
+      await p.getByPlaceholder('Ticket title…').fill('Answer lost');
+      await p.getByRole('button', { name: 'Create Ticket' }).click();
+      await p.getByText('The server did not answer.').waitFor();
+      await p.getByRole('button', { name: 'Create Ticket' }).click();
+      await p.getByRole('button', { name: 'Create Ticket' }).waitFor({ state: 'detached' });
+      await p.unroute(creates, drop);
+      const get = async (path) => (await p.request.get(`${s.server.base}${path}`)).json();
+      const project = (await get('/projects')).find((x) => x.name === 'Alpha');
+      const made = (await get(`/projects/${project.id}/tickets`)).filter((t) => t.title === 'Answer lost');
+      if (made.length !== 1) throw new Error(`${made.length} tickets were made`);
+    }, { expectConsole: true });
   },
 };

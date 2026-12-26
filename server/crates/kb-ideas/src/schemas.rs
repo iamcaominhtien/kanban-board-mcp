@@ -765,6 +765,9 @@ pub struct TestTicketBody {
     /// How to test it, in full: written into the ticket's description, so that a long test is not cut off with the title.
     #[serde(default, deserialize_with = "opt_max_chars::<_, 4000>")]
     pub test: Option<String>,
+    /// Names this create: sent again with the same key and words, it answers with the ticket the first call made.
+    #[serde(default, deserialize_with = "opt_max_chars::<_, 128>")]
+    pub request_key: Option<String>,
 }
 
 /// What the test showed (`ResolveBody`).

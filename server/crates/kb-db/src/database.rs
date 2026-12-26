@@ -18,7 +18,7 @@ use kb_base::{config as app_config, events, pyjson, time};
 
 use crate::session::Session;
 use crate::targets::{self, Target, TargetError};
-use crate::{changes, schema};
+use crate::{changes, requests, schema};
 
 /// The database cannot be used as it is: it was made by a newer app, or it holds something that is not a board.
 /// `code` is "newer", "foreign", "older" or "locked".
@@ -234,6 +234,7 @@ pub async fn init_db() -> Result<(), DatabaseError> {
             crate::migrations::upgrade(&txn).await?;
         }
     }
+    requests::create(&txn).await?;
     txn.commit().await?;
     Ok(())
 }
