@@ -522,3 +522,37 @@ describe('a very long page drawn in steps', () => {
     frames.mockRestore();
   }, 20000);
 });
+
+describe('a cropped picture', () => {
+  const load = (img: HTMLImageElement) => {
+    Object.defineProperty(img, 'naturalWidth', { value: 200 });
+    Object.defineProperty(img, 'naturalHeight', { value: 120 });
+    fireEvent.load(img);
+  };
+  const picture = (attrs: Record<string, unknown>): RichDoc => ({
+    type: 'doc',
+    content: [{ type: 'image', attrs: { src: '/uploads/a.png', alt: 'a', ...attrs } }],
+  });
+
+  it('shows the readers the cropped part, at the size of that part', () => {
+    const { container } = show(picture({ crop: { x: 0.2, y: 0, w: 0.6, h: 1 } }));
+    const img = container.querySelector('img')!;
+    load(img);
+    const cut = container.querySelector<HTMLElement>('.dk-img-cut')!;
+    expect(cut.style.width).toBe('120px');
+    expect(cut.style.overflow).toBe('hidden');
+    expect(img.style.width).toBe(`${100 / 0.6}%`);
+    expect(img.style.left).toBe(`${(-0.2 / 0.6) * 100}%`);
+  });
+
+  it('fills the width the picture was given', () => {
+    const { container } = show(picture({ crop: { x: 0, y: 0, w: 0.5, h: 0.5 }, widthPct: 50 }));
+    load(container.querySelector('img')!);
+    expect(container.querySelector<HTMLElement>('.dk-img-cut')!.style.width).toBe('100%');
+  });
+
+  it('leaves a picture without a crop as it was', () => {
+    const { container } = show(picture({}));
+    expect(container.querySelector('.dk-img-cut')).toBeNull();
+  });
+});

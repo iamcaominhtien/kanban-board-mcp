@@ -53,5 +53,8 @@
   {"name": "a typed entity stays typed", "in": "a &amp;lt; b &amp;gt; &amp;quot; &amp;amp; &amp;#65; &amp;#x41;", "out": "a &amp;lt; b &amp;gt; &amp;quot; &amp;amp; &amp;#65; &amp;#x41;"},
   {"name": "an ampersand no reader decodes is written bare", "in": "AT&amp;T and &amp;copy; & co", "out": "AT&T and &copy; & co"},
   {"name": "a bare ampersand before a kept entity stays bare", "in": "R&amp;D for &lt;team>, Q&amp;A", "out": "R&D for &lt;team>, Q&A"},
-  {"name": "the same in a heading", "in": "## R&amp;D &lt;team>", "out": "## R&D &lt;team>"}
+  {"name": "the same in a heading", "in": "## R&amp;D &lt;team>", "out": "## R&D &lt;team>"},
+  {"name": "a link title ending in a backslash keeps its link", "in": "[t](http://a.example \"C:\\\\dir\\\\\")", "out": "[t](http://a.example \"C:\\dir\\\\\")"},
+  {"name": "the same on a picture", "in": "![p](http://a.example/p.png \"C:\\\\dir\\\\\")", "out": "![p](http://a.example/p.png \"C:\\dir\\\\\")"},
+  {"name": "a backslash before punctuation stays in a link title", "in": "[t](http://a.example \"a\\\\*b*\")", "out": "[t](http://a.example \"a\\\\*b*\")"}
 ]

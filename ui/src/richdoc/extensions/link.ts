@@ -35,8 +35,10 @@ function linked(node: JSONContent, attrs: { href: string; title: string | null }
  * backslash when it holds both. The server's writer does the same.
  */
 export function quotedTitle(title: string): string {
-  if (!title.includes('"')) return `"${title}"`;
-  return title.includes("'") ? `"${title.replace(/"/g, '\\"')}"` : `'${title}'`;
+  // a backslash before punctuation, or at the end, would be read as an escape: write it twice
+  const t = title.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\');
+  if (!t.includes('"')) return `"${t}"`;
+  return t.includes("'") ? `"${t.replace(/"/g, '\\"')}"` : `'${t}'`;
 }
 
 /**

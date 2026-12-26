@@ -38,6 +38,8 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - A ticket key inside an AI answer is written as text and still opens the ticket.
 
 ### Fixed
+- The shade round the crop frame no longer greys the rest of the Crop dialog, and a cropped picture with no width set no longer disappears from the page. Readers of a page now see the crop, not the whole picture.
+- A link or picture whose title ends in a backslash, or has one before punctuation, keeps its link and the backslash through saves.
 - A long word or link in a description or a comment wraps instead of running out of its card, and on a window narrower than 720 px the ticket's view buttons take their own row so Close stays on screen.
 - **The ticket description editor no longer deletes sketches, diagrams and canvases** when you edit around them.
 - A crafted address or uploaded file name in a description can no longer put a script link in the editor.
