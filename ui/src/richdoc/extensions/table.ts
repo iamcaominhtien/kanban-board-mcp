@@ -4,6 +4,7 @@
  * Its node view is drawn again when the table's own attributes change (style, width…), so they reach the DOM.
  */
 
+import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Table, TableView, preprocessTablePipes } from '@tiptap/extension-table';
 import { Lexer } from 'marked';
@@ -156,6 +157,44 @@ export function keepPipeLines(md: string): string {
   return lines.join('\n');
 }
 
+/** What can stand on one line with a picture: another picture, or a paragraph that has something in it. */
+const sharesLine = (node: JSONContent) => node.type === 'image' || (node.type === 'paragraph' && !!node.content?.length);
+
+/** The inline nodes a picture block or a paragraph puts on a line. */
+const inLine = (node: JSONContent): JSONContent[] => (node.type === 'image' ? [node] : (node.content ?? []));
+
+/**
+ * A cell's blocks with each picture back on the line of the text beside it. The editor has a picture as a block, so
+ * `a ![p](u) b` is three blocks in it, and a cell writes a `<br>` between blocks. A `<br>` that was typed is a hard
+ * break of the paragraph, and stays.
+ */
+function picturesInLine(blocks: JSONContent[]): JSONContent[] {
+  const out: JSONContent[] = [];
+  blocks.forEach((block, i) => {
+    const before = blocks[i - 1];
+    const picture = block.type === 'image' || before?.type === 'image';
+    if (!before || !picture || !sharesLine(before) || !sharesLine(block)) {
+      out.push(block);
+      return;
+    }
+    const line = inLine(out.pop()!);
+    const next = inLine(block);
+    const broken = line[line.length - 1]?.type === 'hardBreak' || next[0]?.type === 'hardBreak';
+    const space = broken ? [] : [{ type: 'text', text: ' ' }];
+    out.push({ type: 'paragraph', content: [...line, ...space, ...next] });
+  });
+  return out;
+}
+
+/** The table as its Markdown writes it: see {@link picturesInLine}. */
+function withPicturesInLine(table: JSONContent): JSONContent {
+  const rows = table.content?.map((row) => ({
+    ...row,
+    content: row.content?.map((cell) => ({ ...cell, content: picturesInLine(cell.content ?? []) })),
+  }));
+  return { ...table, content: rows };
+}
+
 /** `Table` whose Markdown is a placeholder line when a cell is merged, GFM otherwise (as before). */
 export const RichTable = Table.extend({
   markdownTokenizer: { ...tableTokenizer, start: tableStart, tokenize },
@@ -164,6 +203,6 @@ export const RichTable = Table.extend({
   },
   renderMarkdown(node, h, ctx) {
     if (hasMergedCells(node)) return embedLine('table with merged cells', mergedCellsTitle(node));
-    return this.parent?.(node, h, ctx) ?? '';
+    return this.parent?.(withPicturesInLine(node), h, ctx) ?? '';
   },
 });

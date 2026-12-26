@@ -1405,7 +1405,7 @@ impl Writer {
                 content(row)
                     .iter()
                     .map(|cell| {
-                        let cc = content(cell);
+                        let cc = pictures_in_line(content(cell));
                         let raw = if cc.len() > 1 {
                             cc.iter()
                                 .enumerate()
@@ -1418,7 +1418,7 @@ impl Writer {
                                 .collect::<Vec<_>>()
                                 .join("\n")
                         } else {
-                            self.render_nodes(cc, Some(node), "", level)
+                            self.render_nodes(&cc, Some(node), "", level)
                         };
                         let single = br_lines(&raw);
                         let single = trim(&crate::chars::collapse_spaces(&single.replace('\u{1f}', " "))).to_string();
@@ -1475,6 +1475,36 @@ impl Writer {
         }
         out
     }
+}
+
+/// A cell's blocks with each picture back on the line of the text beside it. The editor has a picture as a block, so
+/// `a ![p](u) b` is three blocks in it, and a cell writes a `<br>` between blocks. A `<br>` that was typed is a hard
+/// break of the paragraph, and stays.
+fn pictures_in_line(blocks: &[Value]) -> Vec<Value> {
+    // another picture, or a paragraph that has something in it
+    let shares_line = |n: &Value| ty(n) == "image" || (ty(n) == "paragraph" && !content(n).is_empty());
+    let in_line = |n: &Value| if ty(n) == "image" { vec![n.clone()] } else { content(n).to_vec() };
+    let mut out: Vec<Value> = Vec::with_capacity(blocks.len());
+    let mut before: Option<&Value> = None;
+    for block in blocks {
+        let joins =
+            before.is_some_and(|b| (ty(b) == "image" || ty(block) == "image") && shares_line(b) && shares_line(block));
+        before = Some(block);
+        let Some(last) = out.pop_if(|_| joins) else {
+            out.push(block.clone());
+            continue;
+        };
+        let mut line = in_line(&last);
+        let next = in_line(block);
+        let broken =
+            line.last().is_some_and(|n| ty(n) == "hardBreak") || next.first().is_some_and(|n| ty(n) == "hardBreak");
+        if !broken {
+            line.push(serde_json::json!({"type": "text", "text": " "}));
+        }
+        line.extend(next);
+        out.push(serde_json::json!({"type": "paragraph", "content": line}));
+    }
+    out
 }
 
 /// The marker a list item starts with, and whether what is under it lines up with the marker's width (a number).
