@@ -21,6 +21,7 @@ import { useSketch } from '../sketch/SketchContext';
 import { useSketchStarter } from '../sketch/useSketchStarter';
 import { useToast } from '../Toast';
 import type { CapturePrefill } from './captureContext';
+import { focusOnMount } from './focusOnMount';
 import { IdeaIcon, type IdeaIconName } from './ideaIcons';
 import { useProjectRights } from './ideaRights';
 import { Kbd, archivedLine, demandLine, sourceLine } from './ideaShared';
@@ -329,7 +330,9 @@ export function QuickAdd({
     if (!prefill.source || !ref) return '';
     const said = sourceLine({ source: prefill.source, sourceRef: ref, createdBy: null }) ?? '';
     const name = ref.label ?? ref.id;
-    return `Source: ${name && ref.url ? said.replace(name, () => `[${label(name)}](${ref.url})`) : said}`;
+    const url = ref.url;
+    const linked = name && url ? said.replace(name, () => `[${label(name)}](${url})`) : said;
+    return `Source: ${linked}`;
   };
 
   const addToMatch = (m: SimilarItem) =>
@@ -340,10 +343,12 @@ export function QuickAdd({
         restored.current = m.id;
       }
       await comment.mutateAsync({ id: m.id, body: body.filter(Boolean).join('\n\n') }).catch((e: unknown) => {
-        if (outcome(e) === 'unknown')
+        if (outcome(e) === 'unknown') {
+          const back = restored.current === m.id ? `${m.id} is back in Exploring. ` : '';
           throw new Error(
-            `${restored.current === m.id ? `${m.id} is back in Exploring. ` : ''}No answer came, so your text may or may not be on ${m.id}. Look there before you try again. (${extractError(e)})`,
+            `${back}No answer came, so your text may or may not be on ${m.id}. Look there before you try again. (${extractError(e)})`,
           );
+        }
         if (restored.current !== m.id) throw e;
         throw new Error(`${m.id} is back in Exploring, but your text was not added to it yet. ${extractError(e)}`);
       });
@@ -368,6 +373,14 @@ export function QuickAdd({
       items.forEach((i) => i.kind !== 'picture' && i.kind !== 'link' && void deleteDrawing(i).catch(() => undefined));
     onClose();
   }
+
+  // Esc or a click outside is easily a slip: nothing typed or attached is thrown away without asking
+  const dismiss = () => {
+    if (busy) return;
+    if (leaving) stay();
+    else if (written) setLeaving(true);
+    else onClose();
+  };
 
   const written =
     items.length > 0 || !!details.trim() || !!link?.trim() || title.trim() !== (prefill.title ?? '').trim();
@@ -397,8 +410,7 @@ export function QuickAdd({
       title={heading}
       plain
       trapFocus
-      // Esc or a click outside is easily a slip: nothing typed or attached is thrown away without asking
-      onClose={() => (busy ? undefined : leaving ? stay() : written ? setLeaving(true) : onClose())}
+      onClose={dismiss}
       zIndex={1300}
       testId="quick-add"
       footer={
@@ -406,7 +418,7 @@ export function QuickAdd({
           <div className="is-qa-leave" role="alert">
             <span>Leave without adding this idea? What you wrote and attached is not kept.</span>
             <Spacer />
-            <button type="button" className="is-btn" autoFocus onClick={stay}>
+            <button type="button" className="is-btn" ref={focusOnMount} onClick={stay}>
               Keep writing
             </button>
             <button type="button" className="is-btn" onClick={discard}>
@@ -481,7 +493,7 @@ export function QuickAdd({
             className="is-textarea"
             rows={4}
             value={details}
-            autoFocus
+            ref={focusOnMount}
             aria-label="Details"
             onChange={(e) => setDetails(e.target.value)}
             placeholder="Markdown. Paste a screenshot with Ctrl+V."
@@ -504,7 +516,7 @@ export function QuickAdd({
             <input
               className="is-input is-grow"
               value={link}
-              autoFocus
+              ref={focusOnMount}
               aria-label="Link address"
               placeholder="https://…"
               onChange={(e) => setLink(e.target.value)}
@@ -551,7 +563,7 @@ export function QuickAdd({
           )}
         </div>
         {layout && (
-          <div className="is-qa-chips" role="group" aria-label="Add to the idea">
+          <fieldset className="is-group is-qa-chips" aria-label="Add to the idea">
             <Chip icon="image" text="Picture" onClick={() => fileRef.current?.click()} />
             {rights.write && sketch.available && (
               <Chip icon="brush" text="Sketch" onClick={() => void sketch.start()} />
@@ -564,7 +576,7 @@ export function QuickAdd({
               <Chip icon="frame" text="Canvas" testId="quick-add-canvas" onClick={() => void canvas.start()} />
             )}
             {!detailsOpen && <Chip icon="page" text="Details" onClick={() => setDetailsOpen(true)} />}
-          </div>
+          </fieldset>
         )}
         <input
           ref={fileRef}
@@ -635,7 +647,7 @@ function Match({
   const archived = match.stage === 'archived';
   const facts = match.assumptionsTotal || match.votes ? demandLine(match) : '';
   return (
-    <div className="is-similar" role="status">
+    <output className="is-block is-similar">
       <IdeaIcon name="merge" size={15} />
       <div>
         Looks like <b>“{match.title}”</b> ({Math.round(match.score * 100)}% similar).{' '}
@@ -647,7 +659,7 @@ function Match({
         )}
         {!archived && facts && <div className="is-similar-facts">{facts}</div>}
       </div>
-    </div>
+    </output>
   );
 }
 
@@ -686,8 +698,9 @@ function Preview({
   onRemove: () => void;
 }) {
   const name = item.kind === 'picture' ? item.file.name : item.title;
-  const src =
-    item.kind === 'picture' ? item.preview : item.kind === 'sketch' ? sketchPngUrl(item.key, item.version) : null;
+  let src: string | null = null;
+  if (item.kind === 'picture') src = item.preview;
+  else if (item.kind === 'sketch') src = sketchPngUrl(item.key, item.version);
   return (
     <figure className="is-qa-preview" data-testid="quick-add-preview">
       {src ? (
