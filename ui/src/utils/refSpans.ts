@@ -4,29 +4,31 @@
  * tries every `[[` to the end of the line.
  */
 
+/** Where `pattern` next matches in `part` from a place on, or the end of `part`. Ask from left to right. */
+function nextIn(part: string, pattern: RegExp): (from: number) => number {
+  let found = -1;
+  return (from) => {
+    if (found < from) {
+      pattern.lastIndex = from;
+      found = pattern.exec(part)?.index ?? part.length;
+    }
+    return found;
+  };
+}
+
 /** Where the first reference of `part` starts, or -1. `part` holds no `]` and stands right before a `]]`. */
 function refStart(part: string): number {
-  const marks = /[#|]/g;
-  let mark = -1; // the first `#` or `|` from where the page starts; the end of `part` when there is none
-  let pipe = -1; // and the first `|` after that
+  const nextMark = nextIn(part, /[#|]/g);
+  const nextPipe = nextIn(part, /\|/g);
   for (let at = part.indexOf('[['); at >= 0; at = part.indexOf('[[', at + 1)) {
     const page = at + 2;
-    if (mark < page) {
-      marks.lastIndex = page;
-      mark = marks.exec(part)?.index ?? part.length;
-    }
+    const mark = nextMark(page); // where the page ends
     if (mark === page || page >= part.length) continue;
-    if (mark === part.length) return at;
-    if (part[mark] === '|') {
-      if (mark + 1 < part.length) return at;
-      continue;
-    }
-    if (pipe <= mark) {
-      const found = part.indexOf('|', mark + 1);
-      pipe = found < 0 ? part.length : found;
-    }
-    // a section, and a label when there is a `|`
-    if (pipe > mark + 1 && pipe !== part.length - 1) return at;
+    if (part[mark] === '#') {
+      const pipe = nextPipe(mark + 1);
+      // a section, and a label when there is a `|`
+      if (pipe > mark + 1 && pipe !== part.length - 1) return at;
+    } else if (mark !== part.length - 1) return at; // nothing more, or `|label`
   }
   return -1;
 }

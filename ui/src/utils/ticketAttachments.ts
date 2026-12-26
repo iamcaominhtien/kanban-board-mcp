@@ -35,35 +35,41 @@ function pictures(text: string, origin: string): TextAttachment[] {
 }
 
 /**
+ * The label that ends at `close`: what follows the first `[` after `from` with no `!` before it; null when there is none.
+ *
+ * @param oneLine - Whether a label stays on its line.
+ */
+function labelBefore(text: string, from: number, close: number, oneLine: boolean): string | null {
+  let words = text.slice(from, close);
+  if (oneLine) words = words.slice(words.lastIndexOf('\n') + 1);
+  const start = close - words.length;
+  let open = words.indexOf('[');
+  while (open >= 0 && text[start + open - 1] === '!') open = words.indexOf('[', open + 1);
+  return open < 0 ? null : words.slice(open + 1);
+}
+
+/**
  * The `[label](…)` links of a text that are no pictures, in one pass (a regular expression tries every `[` to the end).
- * A label holds no `]`, so a link's `[` is the first one without a `!` before it after the last `]`.
+ * A label holds no `]`, so it starts after the last one.
  *
  * @param targetAt - The target of a link whose `](` starts at `]`, with where the link ends; null when there is none.
- * @param label - `oneLine`: a label stays on its line. `needed`: `[]` is no link.
+ * @param rules - `oneLine`: a label stays on its line. `needsLabel`: `[]` is no link.
  */
 function links(
   text: string,
   targetAt: (bracket: number) => { target: string; end: number } | null,
-  label: { oneLine: boolean; needed: boolean },
+  rules: { oneLine: boolean; needsLabel: boolean },
 ): { label: string; target: string }[] {
   const out: { label: string; target: string }[] = [];
   let from = 0; // where the words that may hold the next label start
   for (let close = text.indexOf(']'); close >= 0; close = text.indexOf(']', close + 1)) {
     if (close < from) continue;
     const found = text[close + 1] === '(' ? targetAt(close) : null;
-    if (found) {
-      let words = text.slice(from, close);
-      if (label.oneLine) words = words.slice(words.lastIndexOf('\n') + 1);
-      const start = close - words.length;
-      let open = words.indexOf('[');
-      while (open >= 0 && text[start + open - 1] === '!') open = words.indexOf('[', open + 1);
-      if (open >= 0 && (!label.needed || open + 1 < words.length)) {
-        out.push({ label: words.slice(open + 1), target: found.target });
-        from = found.end;
-        continue;
-      }
-    }
-    from = close + 1;
+    const label = found ? labelBefore(text, from, close, rules.oneLine) : null;
+    if (found && label !== null && (label || !rules.needsLabel)) {
+      out.push({ label, target: found.target });
+      from = found.end;
+    } else from = close + 1;
   }
   return out;
 }
@@ -76,7 +82,7 @@ function linkedDiagrams(text: string, origin: string): TextAttachment[] {
     const m = target.exec(text);
     return m ? { target: m[1], end: target.lastIndex } : null;
   };
-  return links(text, targetAt, { oneLine: true, needed: false }).map(({ label, target: diagram }) => ({
+  return links(text, targetAt, { oneLine: true, needsLabel: false }).map(({ label, target: diagram }) => ({
     type: 'image',
     name: `${label || 'diagram'}.svg`,
     src: diagramSvgUrl(diagramIdOf(diagram)!),
@@ -92,7 +98,7 @@ function files(text: string, origin: string): TextAttachment[] {
     if (close < start) close = text.indexOf(')', start);
     return close > start ? { target: text.slice(start, close), end: close + 1 } : null;
   };
-  return links(text, targetAt, { oneLine: false, needed: true })
+  return links(text, targetAt, { oneLine: false, needsLabel: true })
     .filter(({ target }) => target.includes('/uploads/'))
     .map(({ label, target }) => ({ type: 'file', name: label, src: target, origin }));
 }

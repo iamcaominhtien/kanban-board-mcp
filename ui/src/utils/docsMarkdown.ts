@@ -517,7 +517,7 @@ function addHeadingId(node: MdNode, seen: Map<string, number>) {
 function markCallout(node: MdNode) {
   const para = node.children?.[0];
   const first = para?.type === 'paragraph' ? para.children?.[0] : undefined;
-  const m = first?.type === 'text' ? first.value?.match(/^\[!(\w+)\][ \t]*/) : null;
+  const m = first?.type === 'text' ? /^\[!(\w+)\][ \t]*/.exec(first.value ?? '') : null;
   if (!m || !para || !first || !CALLOUT_KINDS[m[1].toLowerCase()]) return;
   const titled = !/^(?:\n|$)/.test((first.value ?? '').slice(m[0].length));
   first.value = (first.value ?? '').slice(m[0].length).replace(/^\n/, '');

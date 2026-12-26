@@ -341,7 +341,7 @@ function formatInlineMarkdown(source: string): string {
     let widthStyle = '';
 
     const sizeMatch = /^(.*?)\s*\|\s*(?:width=)?(\d+(?:%|px)?)(?:x(\d+(?:%|px)?))?$/i.exec(rawAlt);
-    const numOnlyMatch = !sizeMatch ? /^(\d+(?:%|px)?)$/.exec(rawAlt) : null;
+    const numOnlyMatch = sizeMatch ? null : /^(\d+(?:%|px)?)$/.exec(rawAlt);
 
     if (sizeMatch) {
       alt = sizeMatch[1].trim();
