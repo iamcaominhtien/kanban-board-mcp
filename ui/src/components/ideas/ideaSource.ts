@@ -29,7 +29,8 @@ export function placeUrl(place: Pick<IdeaPlace, 'source' | 'id' | 'projectId' | 
   const q = new URLSearchParams();
   if (place.projectId) q.set('proj', place.projectId);
   q.set(place.source === 'doc' || place.place === 'doc' ? 'docs' : 'ticket', place.id);
-  return `/?${q}${place.anchor ? `#${place.anchor}` : ''}`;
+  const hash = place.anchor ? `#${place.anchor}` : '';
+  return `/?${q}${hash}`;
 }
 
 /** The title of a page that is on screen, or the id when it is not. */
@@ -160,7 +161,12 @@ export function blockWithText(root: HTMLElement, quote: string): HTMLElement | n
   }
   const at = all.indexOf(wanted);
   if (at < 0) return null;
-  const node = starts.filter((s) => s.at <= at).pop()?.node;
+  // the last text node that starts at or before it: `starts` is in reading order
+  let node: Node | undefined;
+  for (const s of starts) {
+    if (s.at > at) break;
+    node = s.node;
+  }
   const block = node?.parentElement?.closest<HTMLElement>(BLOCKS);
   return block && root.contains(block) ? block : (node?.parentElement ?? null);
 }
@@ -186,7 +192,8 @@ export async function revealSource(ref: IdeaSourceRef, waitMs = 8000): Promise<'
   const show = (el: HTMLElement) => {
     el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
     el.classList.remove(MARK);
-    void el.offsetWidth;
+    // the box is measured so that the mark's animation starts again
+    el.getBoundingClientRect();
     el.classList.add(MARK);
     window.setTimeout(() => el.classList.remove(MARK), 4000);
   };

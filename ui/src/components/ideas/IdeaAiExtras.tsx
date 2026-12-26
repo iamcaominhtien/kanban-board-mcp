@@ -11,7 +11,7 @@ import {
   leaveAsk,
   stopAsk,
 } from './askMemory';
-import { useEffect, useRef, useState, useLayoutEffect } from 'react';
+import { useCallback, useEffect, useRef, useState, useLayoutEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ADVICE_CHUNK,
@@ -63,7 +63,17 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const adviceShown = (status?: IdeaAiStatus) => !!status?.settings.triageAdvice && status.state !== 'off';
 
 /** The failures whose own words tell the person what to do; anything else is just "did not answer". */
-const SAID = ['cap', 'off', 'paused', 'limit', 'unavailable', 'old_cli', 'not_member', 'moved', 'stopped_waiting'];
+const SAID = new Set([
+  'cap',
+  'off',
+  'paused',
+  'limit',
+  'unavailable',
+  'old_cli',
+  'not_member',
+  'moved',
+  'stopped_waiting',
+]);
 
 /** Said of a question the person, or the time limit, gave up on. */
 const STOPPED = 'Stopped waiting for the answer.';
@@ -107,7 +117,7 @@ function NoAnswer({
         <div>
           {/* the server's sentence ends with what the CLI printed, which is not shown */}
           {signedOut ? 'Claude Code is signed out. Sign it in, then try again. ' : ''}
-          {message && SAID.includes(code ?? '') ? `${message} ` : ''}
+          {message && SAID.has(code ?? '') ? `${message} ` : ''}
           {note ? `${note} ` : ''}Nothing was changed.
           {byHand && (onRetry ? ' Try again, or sort by hand.' : ' You can sort by hand.')}
         </div>
@@ -140,13 +150,13 @@ function failureOf(out: AdviceOutcome, asked: number): AdviceFailure | null {
   if (out.left.length === 0) return null;
   const why = out.stopped ?? out.errors[0];
   const stopped = !!out.stopped && out.advice.length + out.none.length > 0;
+  const fresh = stopped ? 'new ' : '';
   return {
     stopped,
     ids: out.left,
     code: why?.code,
     message: why?.message,
-    note:
-      asked > 1 ? `${out.left.length} of ${count(asked, 'idea')} got no ${stopped ? 'new ' : ''}advice.` : undefined,
+    note: asked > 1 ? `${out.left.length} of ${count(asked, 'idea')} got no ${fresh}advice.` : undefined,
   };
 }
 
@@ -186,6 +196,28 @@ function BulkAcceptDialog({
   const [errors, setErrors] = useState<string[]>([]);
   const title = (a: IdeaAdvice) => titles[a.ideaId] ?? a.ideaId;
 
+  /** Makes one advised move as its own dialog would; a move that is not a merge is added to `moved`. */
+  async function make(a: IdeaAdvice, moved: Undoable['ideas']) {
+    if (a.action === 'merge' && a.targetId) {
+      await merge.mutateAsync({ id: a.ideaId, from: 'inbox', intoId: a.targetId });
+      onDecided?.({
+        kind: 'merge',
+        did: 'Merge',
+        targetId: a.targetId,
+        message: `Merged “${title(a)}”`,
+        ideas: [{ id: a.ideaId, title: title(a), at: null }],
+        when: Date.now(),
+      });
+      return;
+    }
+    const to =
+      a.action === 'park'
+        ? ({ to: 'parked', parkUntil: dateIn(a.parkDays ?? 30), via: 'Park' } as const)
+        : ({ to: 'exploring', via: 'Keep' } as const);
+    const after = await move.mutateAsync({ id: a.ideaId, from: 'inbox', ...to });
+    moved.push({ id: a.ideaId, title: title(a), at: after.stageChangedAt });
+  }
+
   async function accept() {
     setBusy(true);
     const failed: string[] = [];
@@ -193,24 +225,7 @@ function BulkAcceptDialog({
     let done = 0;
     for (const a of items) {
       try {
-        if (a.action === 'merge' && a.targetId) {
-          await merge.mutateAsync({ id: a.ideaId, from: 'inbox', intoId: a.targetId });
-          onDecided?.({
-            kind: 'merge',
-            did: 'Merge',
-            targetId: a.targetId,
-            message: `Merged “${title(a)}”`,
-            ideas: [{ id: a.ideaId, title: title(a), at: null }],
-            when: Date.now(),
-          });
-        } else {
-          const to =
-            a.action === 'park'
-              ? ({ to: 'parked', parkUntil: dateIn(a.parkDays ?? 30), via: 'Park' } as const)
-              : ({ to: 'exploring', via: 'Keep' } as const);
-          const after = await move.mutateAsync({ id: a.ideaId, from: 'inbox', ...to });
-          moved.push({ id: a.ideaId, title: title(a), at: after.stageChangedAt });
-        }
+        await make(a, moved);
         state.mutate({ id: a.id, state: 'accepted' });
         done += 1;
       } catch (e) {
@@ -296,6 +311,24 @@ export function AdviceCount({
   );
 }
 
+/** What the summary row says about the new ideas, before and after the AI read them. */
+function adviceLine(member: string, ideas: number, read: number, open: number) {
+  if (read === 0) {
+    const what = ideas === 1 ? 'new idea' : `${ideas} new ideas`;
+    return `${member} can read the ${what} and suggest Keep, Park, Merge or Archive.`;
+  }
+  const many = read < ideas ? `${read} of the ${ideas}` : `the ${ideas}`;
+  const what = ideas === 1 ? 'the new idea' : `${many} new ideas`;
+  const next = open ? 'You decide. Archive is always one by one.' : 'It had no suggestion.';
+  return `${member} read ${what}. ${next}`;
+}
+
+/** The words of the button that asks for advice; a long request says how far it is. */
+function adviceButton(pending: boolean, ideas: number, done: number) {
+  if (!pending) return 'Get advice';
+  return ideas > ADVICE_CHUNK ? `Reading… ${done} of ${ideas}` : 'Reading…';
+}
+
 /**
  * The summary row at the top of the Inbox list: ask the AI to read the new ideas and suggest what to do with each. It
  * never presses a button; "Accept" on a row opens the same dialog a person would use. At the cap the advice already
@@ -368,12 +401,7 @@ export function AdviceBar({
     await qc.invalidateQueries({ queryKey: ['ideas', 'ai'] });
   }
 
-  let line = `${member} can read the ${ideaIds.length === 1 ? 'new idea' : `${ideaIds.length} new ideas`} and suggest Keep, Park, Merge or Archive.`;
-  if (read.length > 0) {
-    const many = read.length < ideaIds.length ? `${read.length} of the ${ideaIds.length}` : `the ${ideaIds.length}`;
-    const what = ideaIds.length === 1 ? 'the new idea' : `${many} new ideas`;
-    line = `${member} read ${what}. ${open.length ? 'You decide. Archive is always one by one.' : 'It had no suggestion.'}`;
-  }
+  const line = adviceLine(member, ideaIds.length, read.length, open.length);
 
   return (
     <>
@@ -406,11 +434,7 @@ export function AdviceBar({
               onClick={() => void ask(ideaIds)}
               disabled={request.isPending || ideaIds.length === 0}
             >
-              {request.isPending
-                ? ideaIds.length > ADVICE_CHUNK
-                  ? `Reading… ${done} of ${ideaIds.length}`
-                  : 'Reading…'
-                : 'Get advice'}
+              {adviceButton(request.isPending, ideaIds.length, done)}
             </button>
           )}
           {bulk && (
@@ -713,6 +737,19 @@ const STAGE_DOT: Partial<Record<IdeaStage, string>> = {
   shipped: 'var(--stage-dot-shipped, #6D5DD3)',
 };
 
+/** What a source chip reads: a ticket's key, a Doc's or an idea's title. */
+function sourceName(source: AskSource): string {
+  if (source.kind === 'ticket') return source.id;
+  return source.kind === 'doc' ? `Doc: ${source.title}` : source.title || source.id;
+}
+
+/** The words of the button for the test ticket of one assumption. */
+function testTicketButton(ticket: string | undefined) {
+  if (ticket === MAKING) return 'Creating…';
+  return ticket ? `Created ${ticket}` : 'Create test ticket';
+}
+
+/** The colour of a source chip's dot. */
 function sourceDot(source: AskSource): string {
   if (source.kind === 'doc') return '#2E6F40';
   // a ticket is drawn as everywhere else in Idea Space: green once done, orange before
@@ -789,7 +826,12 @@ export function AskPanel({
   // one question at a time, also for two presses in the same instant, or one asked before the panel was closed
   const [busy, setBusy] = useState(() => keptAsk<AskTurn>(memory).turns.some(waiting));
   const asking = useRef(busy);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement | null>(null);
+  // the question field takes the focus as the panel opens
+  const openInput = useCallback((el: HTMLInputElement | null) => {
+    input.current = el;
+    el?.focus();
+  }, []);
   // closing the panel loses neither the answers nor the questions
   useEffect(() => keepAsk(memory, turns, q, made), [memory, turns, q, made]);
   // the answer to a question asked before the panel was opened again; a layout effect, so none slips in between
@@ -845,191 +887,193 @@ export function AskPanel({
   const unasked = ASK_STARTERS.filter((s) => !turns.some((t) => t.q === s));
   const starters = unasked.length ? unasked : ASK_STARTERS;
   return (
-    <aside
-      className="is-ai-panel is-ai-panel-docked is-ask-panel"
-      aria-label="Ask about ideas"
-      data-testid="ask-panel"
+    <div
+      className="is-contents"
+      role="none"
       onKeyDown={(e) => e.key === 'Escape' && !e.nativeEvent.isComposing && !creating && onClose()}
     >
-      <header className="is-ai-head">
-        <IdeaIcon name="sparkle" size={15} color="#6D5DD3" />
-        <b>Ask about ideas</b>
-        <span style={{ flex: 1 }} />
-        {/* the team that would answer is named before anything is sent: with the first one paused it is another */}
-        {status?.member && (
-          <span className="is-muted">{status.runner ? `${status.member} · ${status.runner}` : status.member}</span>
+      <aside
+        className="is-ai-panel is-ai-panel-docked is-ask-panel"
+        aria-label="Ask about ideas"
+        data-testid="ask-panel"
+      >
+        <header className="is-ai-head">
+          <IdeaIcon name="sparkle" size={15} color="#6D5DD3" />
+          <b>Ask about ideas</b>
+          <span style={{ flex: 1 }} />
+          {/* the team that would answer is named before anything is sent: with the first one paused it is another */}
+          {status?.member && (
+            <span className="is-muted">{status.runner ? `${status.member} · ${status.runner}` : status.member}</span>
+          )}
+          <button type="button" className="is-btn is-btn-ghost is-btn-sm" onClick={onClose} aria-label="Close">
+            <LineIcon name="close" size={14} />
+          </button>
+        </header>
+        {status && status.state !== 'on' && <AiUnavailable status={status} onOpenSettings={onOpenSettings} />}
+        {status?.state === 'on' && !status.settings.ask && (
+          <div className="is-banner">Ask about ideas is turned off for this project.</div>
         )}
-        <button type="button" className="is-btn is-btn-ghost is-btn-sm" onClick={onClose} aria-label="Close">
-          <LineIcon name="close" size={14} />
-        </button>
-      </header>
-      {status && status.state !== 'on' && <AiUnavailable status={status} onOpenSettings={onOpenSettings} />}
-      {status?.state === 'on' && !status.settings.ask && (
-        <div className="is-banner">Ask about ideas is turned off for this project.</div>
-      )}
-      <div className="is-ai-body">
-        {turns.length === 0 && on && (
-          <div className="is-muted">
-            Ask about the ideas in this view. It reads up to 80 of them at a time, answers list what they used, and
-            nothing is changed.
-          </div>
-        )}
-        {turns.map((t) => (
-          <div key={t.id} className="is-turn">
-            <div className="is-turn-you">{t.q}</div>
-            {t.a ? (
-              <div className="is-answer" data-testid="ask-answer">
-                <div className="is-answer-head">
-                  <IdeaIcon name="sparkle" size={13} />
-                  {status?.member ?? t.a.member}
-                </div>
-                <AnswerText
-                  answer={t.a.answer}
-                  projectId={projectId}
-                  onOpenTicket={(id) => {
-                    leaveAsk();
-                    onOpenTicket(id);
-                  }}
-                />
-                {t.a.sources.length > 0 && (
-                  <div className="is-source-chips">
-                    {t.a.sources.map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        className="is-source-chip"
-                        onClick={() => {
-                          if (s.kind !== 'idea') leaveAsk();
-                          if (s.kind === 'ticket') onOpenTicket(s.id);
-                          else if (s.kind === 'doc')
-                            openIdeaSource({ source: 'doc', sourceRef: { id: s.id, label: s.title } });
-                          else onOpenIdea(s.id);
-                        }}
-                        title={s.kind === 'doc' ? s.title : `${s.id} · ${s.title}`}
-                      >
-                        <span className="is-dot" style={{ background: sourceDot(s) }} />
-                        <span className="is-source-chip-t">
-                          {s.kind === 'ticket' ? s.id : s.kind === 'doc' ? `Doc: ${s.title}` : s.title || s.id}
-                        </span>
-                      </button>
-                    ))}
+        <div className="is-ai-body">
+          {turns.length === 0 && on && (
+            <div className="is-muted">
+              Ask about the ideas in this view. It reads up to 80 of them at a time, answers list what they used, and
+              nothing is changed.
+            </div>
+          )}
+          {turns.map((t) => (
+            <div key={t.id} className="is-turn">
+              <div className="is-turn-you">{t.q}</div>
+              {t.a ? (
+                <div className="is-answer" data-testid="ask-answer">
+                  <div className="is-answer-head">
+                    <IdeaIcon name="sparkle" size={13} />
+                    {status?.member ?? t.a.member}
                   </div>
-                )}
-                {(t.a.actions ?? []).length > 0 && (
-                  <div className="is-answer-do" data-testid="ask-actions">
-                    {(t.a.actions ?? []).map((act) => {
-                      if (act.kind === 'open_idea')
+                  <AnswerText
+                    answer={t.a.answer}
+                    projectId={projectId}
+                    onOpenTicket={(id) => {
+                      leaveAsk();
+                      onOpenTicket(id);
+                    }}
+                  />
+                  {t.a.sources.length > 0 && (
+                    <div className="is-source-chips">
+                      {t.a.sources.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          className="is-source-chip"
+                          onClick={() => {
+                            if (s.kind !== 'idea') leaveAsk();
+                            if (s.kind === 'ticket') onOpenTicket(s.id);
+                            else if (s.kind === 'doc')
+                              openIdeaSource({ source: 'doc', sourceRef: { id: s.id, label: s.title } });
+                            else onOpenIdea(s.id);
+                          }}
+                          title={s.kind === 'doc' ? s.title : `${s.id} · ${s.title}`}
+                        >
+                          <span className="is-dot" style={{ background: sourceDot(s) }} />
+                          <span className="is-source-chip-t">{sourceName(s)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {(t.a.actions ?? []).length > 0 && (
+                    <div className="is-answer-do" data-testid="ask-actions">
+                      {(t.a.actions ?? []).map((act) => {
+                        if (act.kind === 'open_idea')
+                          return (
+                            <button
+                              key={`o-${act.ideaId}`}
+                              type="button"
+                              className="is-btn is-btn-sm"
+                              title={`${act.ideaId} · ${act.ideaTitle}`}
+                              onClick={() => onOpenIdea(act.ideaId)}
+                            >
+                              <IdeaIcon name="arrowUpRight" size={13} />
+                              <span className="is-source-chip-t">
+                                {(t.a?.actions ?? []).filter((a) => a.kind === 'open_idea').length > 1
+                                  ? `Open “${act.ideaTitle}”`
+                                  : 'Open the idea'}
+                              </span>
+                            </button>
+                          );
+                        const ticket = made[act.assumptionId ?? ''];
                         return (
                           <button
-                            key={`o-${act.ideaId}`}
+                            key={`t-${act.ideaId}-${act.assumptionId}`}
                             type="button"
                             className="is-btn is-btn-sm"
-                            title={`${act.ideaId} · ${act.ideaTitle}`}
-                            onClick={() => onOpenIdea(act.ideaId)}
+                            title={ticket && ticket !== MAKING ? `Open ${ticket}` : act.assumptionText}
+                            disabled={ticket === MAKING}
+                            onClick={() => {
+                              if (!ticket) return setCreating(act);
+                              leaveAsk();
+                              onOpenTicket(ticket);
+                            }}
                           >
-                            <IdeaIcon name="arrowUpRight" size={13} />
-                            <span className="is-source-chip-t">
-                              {(t.a?.actions ?? []).filter((a) => a.kind === 'open_idea').length > 1
-                                ? `Open “${act.ideaTitle}”`
-                                : 'Open the idea'}
-                            </span>
+                            <IdeaIcon name={ticket && ticket !== MAKING ? 'check' : 'flask'} size={13} />
+                            {testTicketButton(ticket)}
                           </button>
                         );
-                      const ticket = made[act.assumptionId ?? ''];
-                      return (
-                        <button
-                          key={`t-${act.ideaId}-${act.assumptionId}`}
-                          type="button"
-                          className="is-btn is-btn-sm"
-                          title={ticket && ticket !== MAKING ? `Open ${ticket}` : act.assumptionText}
-                          disabled={ticket === MAKING}
-                          onClick={() => {
-                            if (!ticket) return setCreating(act);
-                            leaveAsk();
-                            onOpenTicket(ticket);
-                          }}
-                        >
-                          <IdeaIcon name={ticket && ticket !== MAKING ? 'check' : 'flask'} size={13} />
-                          {ticket === MAKING ? 'Creating…' : ticket ? `Created ${ticket}` : 'Create test ticket'}
-                        </button>
-                      );
-                    })}
+                      })}
+                    </div>
+                  )}
+                  <div className="is-muted is-answer-read" title={costPart(t.a.cost).replace(' · ', 'Cost ')}>
+                    Read {count(t.a.ideasRead, 'idea')}
+                    {t.a.assumptionsRead === undefined ? '' : `, ${count(t.a.assumptionsRead, 'assumption')}`}. Answers
+                    can be wrong; check the sources.
                   </div>
-                )}
-                <div className="is-muted is-answer-read" title={costPart(t.a.cost).replace(' · ', 'Cost ')}>
-                  Read {count(t.a.ideasRead, 'idea')}
-                  {t.a.assumptionsRead === undefined ? '' : `, ${count(t.a.assumptionsRead, 'assumption')}`}. Answers
-                  can be wrong; check the sources.
                 </div>
-              </div>
-            ) : t.error ? (
-              <NoAnswer
-                member={status?.member}
-                {...t.error}
-                busy={busy}
-                onRetry={on ? () => void send(t.q, t.id) : undefined}
-                onOpenSettings={onOpenSettings}
-              />
-            ) : (
-              <div className="is-muted is-ask-waiting">
-                Reading the ideas…
-                <button type="button" className="is-link" onClick={() => stopAsk(t.id)}>
-                  Stop waiting
+              ) : t.error ? (
+                <NoAnswer
+                  member={status?.member}
+                  {...t.error}
+                  busy={busy}
+                  onRetry={on ? () => void send(t.q, t.id) : undefined}
+                  onOpenSettings={onOpenSettings}
+                />
+              ) : (
+                <div className="is-muted is-ask-waiting">
+                  {'Reading the ideas…'}
+                  <button type="button" className="is-link" onClick={() => stopAsk(t.id)}>
+                    Stop waiting
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        {on && !rights.write && (
+          <div className="is-banner">Only members can ask the AI. You can still read what it suggested.</div>
+        )}
+        {on && rights.write && (
+          <form
+            className="is-ai-input"
+            onSubmit={(e) => {
+              e.preventDefault();
+              // the question stays in the box while another one is being answered
+              if (!q.trim() || busy) return;
+              void send(q.trim());
+              setQ('');
+            }}
+          >
+            <div className="is-starter-chips">
+              {starters.map((s) => (
+                <button key={s} type="button" className="is-starter-chip" disabled={busy} onClick={() => void send(s)}>
+                  {s}
                 </button>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      {on && !rights.write && (
-        <div className="is-banner">Only members can ask the AI. You can still read what it suggested.</div>
-      )}
-      {on && rights.write && (
-        <form
-          className="is-ai-input"
-          onSubmit={(e) => {
-            e.preventDefault();
-            // the question stays in the box while another one is being answered
-            if (!q.trim() || busy) return;
-            void send(q.trim());
-            setQ('');
-          }}
-        >
-          <div className="is-starter-chips">
-            {starters.map((s) => (
-              <button key={s} type="button" className="is-starter-chip" disabled={busy} onClick={() => void send(s)}>
-                {s}
+              ))}
+            </div>
+            <div className="is-ask-box">
+              <input
+                ref={openInput}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Ask about your ideas…"
+                aria-label="Ask about your ideas"
+                maxLength={1000}
+              />
+              <button type="submit" aria-label="Send" disabled={!q.trim() || busy}>
+                <LineIcon name="send" size={16} />
               </button>
-            ))}
-          </div>
-          <div className="is-ask-box">
-            <input
-              ref={input}
-              autoFocus
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Ask about your ideas…"
-              aria-label="Ask about your ideas"
-              maxLength={1000}
-            />
-            <button type="submit" aria-label="Send" disabled={!q.trim() || busy}>
-              <LineIcon name="send" size={16} />
-            </button>
-          </div>
-        </form>
-      )}
-      {creating && (
-        <CreateTestTicketDialog
-          action={creating}
-          onClose={() => setCreating(null)}
-          // kept with the conversation as well: the panel may be closed by the time the ticket exists
-          onMade={(ticket) => {
-            setMade((m) => ({ ...m, [creating.assumptionId ?? '']: ticket }));
-            keepMade(memory, creating.assumptionId ?? '', ticket);
-          }}
-        />
-      )}
-    </aside>
+            </div>
+          </form>
+        )}
+        {creating && (
+          <CreateTestTicketDialog
+            action={creating}
+            onClose={() => setCreating(null)}
+            // kept with the conversation as well: the panel may be closed by the time the ticket exists
+            onMade={(ticket) => {
+              setMade((m) => ({ ...m, [creating.assumptionId ?? '']: ticket }));
+              keepMade(memory, creating.assumptionId ?? '', ticket);
+            }}
+          />
+        )}
+      </aside>
+    </div>
   );
 }
 
@@ -1055,7 +1099,9 @@ export function CreateTestTicketDialog({
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
-    return () => void (here.current = false);
+    return () => {
+      here.current = false;
+    };
   }, []);
 
   async function submit() {

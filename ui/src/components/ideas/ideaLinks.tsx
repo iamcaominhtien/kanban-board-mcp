@@ -25,7 +25,8 @@ export function useIdeaLinks(): IdeaLinks {
 
 /** "4 people wanted this", then what `rest` says, joined with a middle dot. */
 export function summaryOf(votes: number, rest: string): string {
-  const wanted = votes ? `${votes} ${votes === 1 ? 'person' : 'people'} wanted this` : '';
+  const people = votes === 1 ? 'person' : 'people';
+  const wanted = votes ? `${votes} ${people} wanted this` : '';
   return [wanted, rest].filter(Boolean).join(' · ');
 }
 
@@ -194,7 +195,8 @@ export function mentionedTickets(body: string): string[] {
     .replace(/```[\s\S]*?(```|$)/g, ' ')
     .replace(/`[^`\n]*`/g, ' ')
     .replace(/\bhttps?:\/\/\S+/g, ' ');
-  return [...new Set(text.match(new RegExp(`(?<![\\w\\-/])${TICKET_KEY_SRC}\\b(?!-)`, 'g')) ?? [])];
+  const keys = new RegExp(String.raw`(?<![\w\-/])${TICKET_KEY_SRC}\b(?!-)`, 'g');
+  return [...new Set(Array.from(text.matchAll(keys), (m) => m[0]))];
 }
 
 /** The tickets mentioned in an idea's page that exist, in the order they appear, without those `leftOut`. */

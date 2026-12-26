@@ -2,6 +2,7 @@ import { plainText } from './logText';
 import type { AssumptionImpact, AssumptionState, EvidenceKind, IdeaEvidence } from '../../types/idea';
 import { SKETCH_LINE } from '../sketch/sketchRefs';
 import type { IdeaIconName } from './ideaIcons';
+import { keepWords } from './brackets';
 
 /** What the server takes as the text of an assumption, in characters. */
 export const MAX_ASSUMPTION = 500;
@@ -88,10 +89,9 @@ export const STATE_NAMES: Record<AssumptionState, string> = {
 
 /** The words of a Markdown comment as one short line, without its marks. */
 export function plainWords(markdown: string, max = 140): string {
-  const text = markdown
-    .replace(/```[\s\S]*?(```|$)/g, ' ')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/@?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  const bare = markdown.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
+  // a link or a mention: its words
+  const text = keepWords(bare, { open: '[', lead: '@', tail: /\([^)]*\)/y })
     .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
     .replace(/(\*\*|__|~~|`)/g, '')
     .replace(/\s+/g, ' ')
@@ -111,10 +111,11 @@ export interface CommentPiece {
 
 /** How a comment is kept as evidence: `“I always check the bill after” · Hoa Mai in KAN-198`. */
 export function commentEvidence(c: CommentPiece): { kind: 'comment'; ref: string; title: string } {
+  const where = c.ticketId ? ` in ${c.ticketId}` : '';
   return {
     kind: 'comment',
     ref: c.ticketId ? `comment:${c.ticketId}:${c.id}` : `comment:${c.id}`,
-    title: `“${plainWords(c.body) || 'Comment'}” · ${c.author === 'You' ? 'user' : c.author}${c.ticketId ? ` in ${c.ticketId}` : ''}`,
+    title: `“${plainWords(c.body) || 'Comment'}” · ${c.author === 'You' ? 'user' : c.author}${where}`,
   };
 }
 
