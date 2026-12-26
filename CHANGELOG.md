@@ -84,7 +84,7 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - A task box whose tick could not be saved is unticked again, and boxes of a text with a task after a comment tick in the reading view.
 - An error left by a gateway (502) goes away after the next successful save in Docs.
 - A picture pasted as HTML from this board is stored without the server's own address.
-- On an idea page, the later lines of a comment in a list item or a quote keep their indent.
+- On an idea page, the later lines of a comment in a list item keep their indent.
 - Typing into a description that holds only an empty quote no longer saves a quote.
 
 ## [5.11.0] - 2026-12-24

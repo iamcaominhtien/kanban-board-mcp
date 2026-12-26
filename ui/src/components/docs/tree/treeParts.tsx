@@ -177,7 +177,7 @@ export function firstLines(markdown: string): string {
       .replace(/```[\s\S]*?```/g, ' ')
       .replace(/^#+\s.*$/gm, ' ')
       .replace(PICTURE, ' ')
-      .replace(/\[\[([^\]|#\\]+)[^\]]*\]\]/g, '$1')
+      .replace(/\[\[((?:(?!\\\|)[^\]|#])+)[^\]]*\]\]/g, '$1')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
       .replace(/==(?=\S)([^\n]*?\S)==/g, '$1')
       .replace(/[*_`>|#-]+/g, ' ')

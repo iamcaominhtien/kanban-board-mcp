@@ -280,7 +280,11 @@ export default {
       await p.getByRole('alert').first().waitFor();
       await d.getByRole('checkbox', { name: 'Task done', checked: true }).waitFor({ state: 'detached' });
       await p.unroute(/\/tickets\//, broken);
-      await boxes.nth(1).click();
+      // the box shows ticked before the answer: the save is waited for, not the box
+      await Promise.all([
+        p.waitForResponse((r) => r.request().method() === 'PATCH' && r.ok()),
+        boxes.nth(1).click(),
+      ]);
       await d.getByRole('checkbox', { name: 'Task done', checked: true }).waitFor();
       await closeTicket(s);
       const stored = await api(`/tickets/${made.id}`);

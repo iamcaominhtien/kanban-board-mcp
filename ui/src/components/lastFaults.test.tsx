@@ -96,6 +96,8 @@ describe('the words of a page card', () => {
     expect(withEscapesRead(cell, (t) => t)).toBe('| [[Page\\|nhãn đẹp]] = x |');
     // this card names the page: without the cell's backslash
     expect(firstLines(cell)).toBe('Page = x');
+    // any other backslash in a page's name is part of the name
+    expect(firstLines('[[C:\\temp]] x')).toBe('C:\\temp x');
   });
 
   it('shows no backslash of a stored highlight', () => {

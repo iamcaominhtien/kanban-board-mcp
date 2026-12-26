@@ -397,6 +397,7 @@ function TicketModalInner({
   const [dismissPrompt, setDismissPrompt] = useState(false);
   const reopenHistoryRef = useRef<HTMLDivElement>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const showSaveError = useCallback((el: HTMLDivElement | null) => el?.scrollIntoView?.({ block: 'nearest' }), []);
   const [creating, setCreating] = useState(false);
   // false once the dialog is gone: a late answer to Create must not close whatever is open by then
   const shownRef = useRef(true);
@@ -992,6 +993,8 @@ function TicketModalInner({
               {saveError && (
                 <div
                   role="alert"
+                  // the form may be scrolled down when the answer comes: the reason must not stay out of view
+                  ref={showSaveError}
                   style={{
                     color: '#C4432A',
                     fontSize: 13,
