@@ -34,6 +34,22 @@ fn s(c: &[char]) -> String {
     c.iter().collect()
 }
 
+/// Where to go on after the run of backticks at `at`: past the code span it opens, which closes on the next run of
+/// as many, or past the run alone when no such run follows.
+fn past_code(c: &[char], at: usize) -> usize {
+    let run = |from: usize| c[from..].iter().take_while(|x| **x == '`').count();
+    let n = run(at);
+    let mut i = at + n;
+    while i < c.len() {
+        let m = run(i);
+        if m == n {
+            return i + n;
+        }
+        i += m.max(1);
+    }
+    at + n
+}
+
 /// The length of the `](…)` of a link at the start of `c`, with no space, bracket or backslash in its address.
 fn address(c: &[char]) -> Option<usize> {
     if !c.starts_with(&[']', '(']) {
@@ -421,7 +437,7 @@ impl<'a> InlineLexer<'a> {
             while j < c.len() && c[j] != '=' {
                 if c[j] == '`' {
                     // the `=` of code is its own
-                    j += c[j + 1..].iter().position(|x| *x == '`').map_or(1, |end| end + 2);
+                    j = past_code(c, j);
                 } else if c[j] != '\\' {
                     j += address(&c[j..]).unwrap_or(1);
                 } else if c.get(j + 1) != Some(&'=') {

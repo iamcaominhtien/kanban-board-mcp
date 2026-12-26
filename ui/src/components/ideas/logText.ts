@@ -4,8 +4,12 @@ import type { IdeaIconName } from './ideaIcons';
 /** The first line of a markdown text as plain words, for places that show one line of it. */
 export function plainText(markdown: string): string {
   const line = markdown
-    // a hidden comment is not a word of the line; one written as code is
-    .replace(/(`[^`\n]*`)|<!--[\s\S]*?-->/g, (_, code: string | undefined) => code ?? '')
+    // a hidden comment is not a word of the line; one written as code is. One left open takes the rest as it stands,
+    // or each of many would be read to the end
+    .replace(
+      /(`[^`\n]*`)|<!--[\s\S]*?-->|<!--[\s\S]*/g,
+      (found, code: string | undefined) => code ?? (found.endsWith('-->') ? '' : found),
+    )
     // an address may hold a pair of brackets itself: `javascript:alert(1)`, `…/A_(b)`
     .replace(/!\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
     .replace(/\[\[([^\]]*)\]\]/g, '$1')

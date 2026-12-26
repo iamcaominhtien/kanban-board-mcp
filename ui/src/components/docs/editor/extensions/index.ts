@@ -101,6 +101,19 @@ const TAG = /<\/?\s*([A-Za-z][\w-]*)/g;
 const manager = MarkdownManager.prototype as unknown as { isUnrecognizedHtml: (html: string) => boolean };
 manager.isUnrecognizedHtml = (html: string) => [...html.matchAll(TAG)].some((m) => !KEPT_HTML.has(m[1].toLowerCase()));
 
+/** Whether `node` is written right against the `==` of a highlight ending in `=`: no sign of a mark between them. */
+function touchesHighlight(before: JSONContent[], node: JSONContent): boolean {
+  const marks = (n: JSONContent) => (n.marks ?? []).map((m) => m.type);
+  const last = before[before.length - 1];
+  if (!last || !marks(last).includes('highlight') || !last.text?.endsWith('=')) return false;
+  const others = marks(last).filter((m) => m !== 'highlight');
+  const mine = marks(node);
+  // a mark opened inside the highlight closes and opens again as a tag, which stands between
+  const earlier = before[before.length - 2];
+  const reopened = !!earlier && marks(earlier).includes('highlight') && others.some((m) => !marks(earlier).includes(m));
+  return !mine.length || (mine.join() === others.join() && !reopened);
+}
+
 // a typed `\$` or `\==` stays text: the manager escapes the backslash only, and has no option for the sign
 type Encode = (text: string, node: JSONContent, parent?: JSONContent) => string;
 const writer = MarkdownManager.prototype as unknown as { encodeTextForMarkdown: Encode };
@@ -122,9 +135,7 @@ writer.encodeTextForMarkdown = function (this: unknown, text, node, parent) {
   const kept = keepTypedSigns(out, typed, around);
   if (has(node, 'highlight')) return escapeHighlighted(kept);
   // behind a highlight that ends in `=`, a `=` of the words would be taken into it
-  const before = block[block.indexOf(node) - 1];
-  const taken = before && has(before, 'highlight') && !!before.text?.endsWith('=');
-  return taken ? kept.replace(/^=/, '\\=') : kept;
+  return touchesHighlight(block.slice(0, block.indexOf(node)), node) ? kept.replace(/^=/, '\\=') : kept;
 };
 
 // a mark inside the backticks of code is read as words of the code: `*`x`*` was saved as `` `*x*` ``. Code is opened
@@ -137,12 +148,11 @@ opener.getMarksToOpenForSerialization = function (this: unknown, ...args) {
   const open = usualOpen.apply(this, args);
   return [...open.filter((m) => m.type === 'code'), ...open.filter((m) => m.type !== 'code')];
 };
-/** Stands between two runs of code in the text given to the writer, and is taken out of what it wrote. */
-const CUT = '\uE0C0\uE0C1';
 const WRITTEN = new Set(['bold', 'italic', 'strike', 'highlight', 'link']);
 const written = (n: JSONContent) => (n.marks ?? []).filter((m) => WRITTEN.has(m.type));
 const hasCode = (n: JSONContent) => !!n.marks?.some((m) => m.type === 'code');
-function cutCode(n: JSONContent): JSONContent {
+/** Puts `sign`, which the writer's output is rid of after, between two runs of code whose other marks differ. */
+function cutCode(n: JSONContent, sign: string): JSONContent {
   if (!n.content) return n;
   const content: JSONContent[] = [];
   let last: JSONContent | undefined;
@@ -152,10 +162,10 @@ function cutCode(n: JSONContent): JSONContent {
       const b = written(child).map((m) => JSON.stringify(m));
       if (a.length !== b.length || a.some((m) => !b.includes(m))) {
         const marks = written(child).filter((m) => a.includes(JSON.stringify(m)));
-        content.push({ type: 'text', text: CUT, ...(marks.length && { marks }) });
+        content.push({ type: 'text', text: sign, ...(marks.length && { marks }) });
       }
     }
-    content.push(cutCode(child));
+    content.push(cutCode(child, sign));
     last = child;
   }
   return { ...n, content };
@@ -164,8 +174,13 @@ type Serialize = (content: JSONContent | JSONContent[]) => string;
 const serializer = MarkdownManager.prototype as unknown as { serialize: Serialize };
 const usualSerialize = serializer.serialize;
 serializer.serialize = function (this: unknown, content) {
-  const cut = Array.isArray(content) ? content.map(cutCode) : cutCode(content);
-  return usualSerialize.call(this, cut).replaceAll(CUT, '');
+  // a private-use character the page does not hold
+  const held = JSON.stringify(content);
+  let code = 0xe0c0;
+  while (held.includes(String.fromCharCode(code))) code += 1;
+  const sign = String.fromCharCode(code);
+  const cut = Array.isArray(content) ? content.map((n) => cutCode(n, sign)) : cutCode(content, sign);
+  return usualSerialize.call(this, cut).split(sign).join('');
 };
 
 // the editors read Markdown with the shared `marked`, so this holds for a page read and for text pasted

@@ -1011,9 +1011,7 @@ export function CommentsSection({
                     <div style={{ fontSize: 14, lineHeight: 1.65, color: '#3A4A3E' }}>
                       <MarkdownRenderer>{f.text}</MarkdownRenderer>
                     </div>
-                    <div style={{ fontSize: 12.5, color: '#A5321E' }}>
-                      {whyNotSent(f.why)}
-                    </div>
+                    <div style={{ fontSize: 12.5, color: '#A5321E' }}>{whyNotSent(f.why)}</div>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button
                         type="button"
@@ -1147,9 +1145,7 @@ export function CommentsSection({
                       <div style={{ fontSize: 14, lineHeight: 1.65, color: '#3A4A3E' }}>
                         <MarkdownRenderer>{f.text}</MarkdownRenderer>
                       </div>
-                      <div style={{ fontSize: 12.5, color: '#A5321E' }}>
-                        {whyNotSent(f.why)}
-                      </div>
+                      <div style={{ fontSize: 12.5, color: '#A5321E' }}>{whyNotSent(f.why)}</div>
                       <div style={{ display: 'flex', gap: 8 }}>
                         <button
                           type="button"

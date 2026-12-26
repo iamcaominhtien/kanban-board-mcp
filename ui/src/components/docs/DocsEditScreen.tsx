@@ -659,21 +659,26 @@ export function DocsEditScreen({
       if (!dirty.current) {
         // nothing to send, but someone may have published meanwhile: say so and show it, never "no one changed it"
         const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`).catch(() => null))?.data;
-        if (!live || dirty.current) return;
-        if (live.version > latest.current.baseVersion) {
-          const meta = { latestVersion: live.version, latestAuthor: live.updatedBy, latestAt: live.updatedAt };
-          if (live.draft) return void (await joinNewer(meta, 'online'));
-          settle(live.content as RichDoc);
-          setTitle(live.title);
-          latest.current = { ...latest.current, title: live.title, baseVersion: live.version };
-          savedTitle.current = live.title;
-          savedDoc.current = latest.current.content;
-          setBaseVersion(live.version);
-          setSync({ kind: 'newer', version: live.version, author: live.updatedBy });
+        // what was typed while it was asked for reaches the page late: taken before anything can replace it
+        editor.current?.flushContent();
+        if (!live) return;
+        // typed meanwhile: joined like any other words of this window, below
+        if (!dirty.current) {
+          if (live.version > latest.current.baseVersion) {
+            const meta = { latestVersion: live.version, latestAuthor: live.updatedBy, latestAt: live.updatedAt };
+            if (live.draft) return void (await joinNewer(meta, 'online'));
+            settle(editableDoc(live));
+            setTitle(live.title);
+            latest.current = { ...latest.current, title: live.title, baseVersion: live.version };
+            savedTitle.current = live.title;
+            savedDoc.current = latest.current.content;
+            setBaseVersion(live.version);
+            setSync({ kind: 'newer', version: live.version, author: live.updatedBy });
+            return;
+          }
+          setSync((cur) => (cur && cur.kind !== 'synced' ? cur : { kind: 'synced' }));
           return;
         }
-        setSync((cur) => (cur && cur.kind !== 'synced' ? cur : { kind: 'synced' }));
-        return;
       }
       if (!quiet) setSync({ kind: 'merging' });
       try {

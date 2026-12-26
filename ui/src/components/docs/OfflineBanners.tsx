@@ -143,7 +143,9 @@ export function BackOnlineBanner({
       />
     );
   if (state === 'newer') {
-    const news = self ? `v${version ?? ''} was published in another window` : `${sentence(who)} published v${version ?? ''}`;
+    const news = self
+      ? `v${version ?? ''} was published in another window`
+      : `${sentence(who)} published v${version ?? ''}`;
     return (
       <StateBar
         tone="green"

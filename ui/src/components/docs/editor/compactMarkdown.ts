@@ -11,6 +11,7 @@ const CLOSE = /^\s*(`{3,}|~{3,})\s*$/;
 // the closing pipe of a row is not an escaped one: `\|` at the end of a line is a typed sign
 const ROW = /^\s*\|(?:.*[^\\])?\|\s*$/;
 const DELIM_CELL = /^:?-+:?$/;
+const ITEM_ROW = /^\s*(?:[-*+]|\d{1,9}[.)])\s+(\|.*)$/;
 
 /** Cells of a table row: split on `|` that is not escaped (`\|`), as GFM does. */
 function cells(line: string): string[] {
@@ -74,6 +75,9 @@ export function compactMarkdown(md: string): string {
     blank = false;
     // the indent stays: it is what keeps a table inside its list item
     if (!ROW.test(line) || /^\s{4,}/.test(line)) {
+      // a table may open on the line of a list marker: its head is counted, and the line left as it is
+      const opened = ITEM_ROW.exec(line)?.[1];
+      if (opened && ROW.test(opened)) head = cells(opened).length;
       out.push(line);
       continue;
     }

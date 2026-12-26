@@ -337,6 +337,7 @@ export function useDuplicatePage(projectId: string) {
       return (await client.post<DocsPage>(`/docs/pages/${v.pageId}/duplicate`, body)).data;
     },
     projectId,
+    SEND_NOW,
   );
 }
 

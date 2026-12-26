@@ -549,6 +549,7 @@ export function useCreateTestTicket() {
           { timeout: SAVE_TIMEOUT_MS },
         )
       ).data,
+    SEND_NOW.networkMode,
   );
 }
 

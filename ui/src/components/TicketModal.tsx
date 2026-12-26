@@ -412,6 +412,8 @@ function TicketModalInner({
 
   const toast = useToast();
   const updateTicketMutation = useUpdateTicket();
+  // title saves of their own: sent one after the other, so the words typed last are the ones kept
+  const updateTitleMutation = useUpdateTicket('ticket-title');
   // a viewer of the board ticks nothing
   const viewer = useIsViewer(ticket?.projectId ?? null);
   const addCommentMutation = useAddComment();
@@ -600,6 +602,7 @@ function TicketModalInner({
         descFailedToast.current = null;
       })
       .catch((err) => {
+        if (descFailedToast.current) toast.removeToast(descFailedToast.current.id);
         const id = toast.error("Couldn't save changes", extractError(err));
         descFailedToast.current = { ticketId: pending.ticketId, id };
         failed?.();
@@ -660,29 +663,34 @@ function TicketModalInner({
     // only the latest words are followed: an older save that ends later must not clear or restore them
     const only = (next: { ticketId: string; value: string; failed: boolean } | null) =>
       setUnsavedTitle((now) => (now?.ticketId === ticketId && now.value === value ? next : now));
-    updateTicketMutation.mutate(
-      { ticketId, data: { title: value } },
-      {
-        onSuccess: () => only(null),
-        onError: (err) => {
-          toast.error("Couldn't save changes", extractError(err));
-          only({ ticketId, value, failed: true });
-        },
-      },
-    );
+    // awaited, not callbacks of `mutate`: a save of another field sent meanwhile would silence those
+    updateTitleMutation
+      .mutateAsync({ ticketId, data: { title: value } })
+      .then(() => only(null))
+      .catch((err) => {
+        toast.error("Couldn't save changes", extractError(err));
+        only({ ticketId, value, failed: true });
+      });
   }
 
   const unsaved = unsavedTitle && unsavedTitle.ticketId === ticket?.id ? unsavedTitle : null;
 
+  const titleOpenedRef = useRef('');
   function startTitleEdit() {
-    setTitle(unsaved?.value ?? ticket?.title ?? '');
+    titleOpenedRef.current = unsaved?.value ?? ticket?.title ?? '';
+    setTitle(titleOpenedRef.current);
     setIsEditingTitle(true);
   }
 
   function handleTitleBlur() {
     setIsEditingTitle(false);
-    if (title.trim() && title.trim() !== ticket?.title) saveTitle(title.trim());
-    else setUnsavedTitle(null); // the saved title was typed back: nothing waits
+    const words = title.trim();
+    const waiting = !!unsaved && !unsaved.failed;
+    // nothing typed sends nothing; words that failed to save are sent again
+    if (!words || (words === titleOpenedRef.current && !unsaved?.failed)) return;
+    // the saved title typed back is sent too while another is on its way, or that one would land on top of it
+    if (words !== ticket?.title || waiting) saveTitle(words);
+    else setUnsavedTitle(null);
   }
 
   const [closeConfirmStatus, setCloseConfirmStatus] = useState<'done' | 'wont_do' | null>(null);

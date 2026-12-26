@@ -12,5 +12,6 @@ describe('the one line of a text that starts with a comment', () => {
     expect(plainText('<!-- x --> visible words here')).toBe('visible words here');
     expect(plainText('<!-- x\ny -->\nvisible words here')).toBe('visible words here');
     expect(plainText('see `<!-- x -->`')).toBe('see <!-- x -->');
+    expect(plainText('a <!-- left open')).toBe('a <!-- left open');
   });
 });

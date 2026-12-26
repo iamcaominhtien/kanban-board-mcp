@@ -13,10 +13,11 @@ use crate::schema::{MAX_DOC_DEPTH, full_mark_attrs};
 
 /// Writes a page as plain Markdown (without a final newline).
 pub fn doc_to_markdown(doc: &Value) -> String {
-    let mut doc = prepare(doc);
+    let cut = free_sign(doc);
+    let mut doc = prepare(doc, &cut);
     let mut comments = Vec::new();
     hold_comments(&mut doc, &mut comments, false, &|_| false, 0);
-    let raw = Writer::default().render(&doc, None, 0, 0).replace(CUT, "");
+    let raw = Writer::default().render(&doc, None, 0, 0).replace(&cut, "");
     let raw = if is_empty_output(&raw) { String::new() } else { raw };
     put_back(compact_markdown(&clean_editor_markdown(&raw)), &comments)
 }
@@ -161,26 +162,27 @@ fn line_prefix(line: &str) -> String {
 /// cannot hold, escapes so the text reads back as written, and, with `escape_lines`, block syntax at the start of a
 /// paragraph line escaped too.
 pub fn annotated_block(block: &Value, escape_lines: bool) -> String {
-    let mut block = annotate_marks(&prepare_node(block, 0), 0);
+    let cut = free_sign(block);
+    let mut block = annotate_marks(&prepare_node(block, 0, &cut), 0, &cut);
     let mut comments = Vec::new();
     hold_comments(&mut block, &mut comments, false, &crate::annotated::is_marker_line, 0);
     let doc = serde_json::json!({"type": "doc", "content": [block]});
     let w = Writer { annotated: true, escape_lines };
-    let raw = w.render(&doc["content"][0], Some(&doc), 0, 0).replace(CUT, "");
+    let raw = w.render(&doc["content"][0], Some(&doc), 0, 0).replace(&cut, "");
     put_back(compact_markdown(&raw).trim_matches('\n').to_string(), &comments)
 }
 
 /// Replaces the marks plain Markdown cannot hold (underline, sup/sub, text style, coloured highlight) by one `span`
 /// mark carrying the annotated attribute list (`.underline color=teal`).
-fn annotate_marks(n: &Value, depth: usize) -> Value {
+fn annotate_marks(n: &Value, depth: usize, cut: &str) -> Value {
     let Some(obj) = n.as_object() else { return n.clone() };
     let mut out = obj.clone();
     if let Some(Value::Array(c)) = obj.get("content") {
         if depth <= MAX_DOC_DEPTH * 2 {
-            let mut kids: Vec<Value> = c.iter().map(|x| annotate_marks(x, depth + 1)).collect();
+            let mut kids: Vec<Value> = c.iter().map(|x| annotate_marks(x, depth + 1, cut)).collect();
             join_text(&mut kids);
             // the spans made here change midway through code too
-            cut_code(&mut kids);
+            cut_code(&mut kids, cut);
             out.insert("content".into(), Value::Array(kids));
         }
     }
@@ -436,8 +438,8 @@ fn escape_line_starts(md: &str) -> String {
 
 /// What the editor holds after `setContent(json)`: marks with full attributes in rank order, adjacent text with the
 /// same marks joined, and the trailing paragraph.
-fn prepare(doc: &Value) -> Value {
-    let mut d = prepare_node(doc, 0);
+fn prepare(doc: &Value, cut: &str) -> Value {
+    let mut d = prepare_node(doc, 0, cut);
     if let Some(obj) = d.as_object_mut() {
         let content = obj.entry("content").or_insert_with(|| Value::Array(Vec::new()));
         if let Some(c) = content.as_array_mut() {
@@ -449,7 +451,7 @@ fn prepare(doc: &Value) -> Value {
     d
 }
 
-fn prepare_node(n: &Value, depth: usize) -> Value {
+fn prepare_node(n: &Value, depth: usize, cut: &str) -> Value {
     let Some(obj) = n.as_object() else { return n.clone() };
     let mut out = Map::new();
     for (k, v) in obj {
@@ -479,10 +481,12 @@ fn prepare_node(n: &Value, depth: usize) -> Value {
                 if depth > MAX_DOC_DEPTH * 2 {
                     continue;
                 }
-                let mut c: Vec<Value> =
-                    v.as_array().map(|a| a.iter().map(|x| prepare_node(x, depth + 1)).collect()).unwrap_or_default();
+                let mut c: Vec<Value> = v
+                    .as_array()
+                    .map(|a| a.iter().map(|x| prepare_node(x, depth + 1, cut)).collect())
+                    .unwrap_or_default();
                 join_text(&mut c);
-                cut_code(&mut c);
+                cut_code(&mut c, cut);
                 if !c.is_empty() {
                     out.insert(k.clone(), Value::Array(c));
                 }
@@ -495,12 +499,16 @@ fn prepare_node(n: &Value, depth: usize) -> Value {
     Value::Object(out)
 }
 
-/// Stands between two runs of code in the text given to the writer, and is taken out of what it wrote.
-const CUT: &str = "\u{e0c0}\u{e0c1}";
+/// A private-use character the page does not hold: it stands between two runs of code in the text given to the
+/// writer, and is taken out of what it wrote.
+fn free_sign(page: &Value) -> String {
+    let held = page.to_string();
+    ('\u{e0c0}'..='\u{f8ff}').find(|c| !held.contains(*c)).map(String::from).unwrap_or_default()
+}
 
-/// Puts [`CUT`] between two runs of code whose other marks differ: written as one, the signs of the marks that change
+/// Puts `cut` between two runs of code whose other marks differ: written as one, the signs of the marks that change
 /// landed inside the backticks and became words of the code.
-fn cut_code(c: &mut Vec<Value>) {
+fn cut_code(c: &mut Vec<Value>, sign: &str) {
     const WRITTEN: [&str; 6] = ["bold", "italic", "strike", "highlight", "link", "span"];
     let marks = |n: &Value| n["marks"].as_array().cloned().unwrap_or_default();
     let code = |n: &Value| marks(n).iter().any(|m| m["type"] == "code");
@@ -516,7 +524,7 @@ fn cut_code(c: &mut Vec<Value>) {
             let (a, mut b) = (written(a), written(b));
             if a != b {
                 b.retain(|m| a.contains(m));
-                let mut cut = serde_json::json!({ "type": "text", "text": CUT });
+                let mut cut = serde_json::json!({ "type": "text", "text": sign });
                 if !b.is_empty() {
                     cut["marks"] = Value::Array(b);
                 }
@@ -865,6 +873,24 @@ struct Writer {
     escape_lines: bool,
 }
 
+/// Whether the words of `node` are written right against the `==` of a highlight ending in `=` in the last of
+/// `before`: nothing of a mark stands between them.
+fn touches_highlight(before: &[Value], node: &Value) -> bool {
+    let marks = |n: &Value| -> Vec<String> {
+        n["marks"].as_array().into_iter().flatten().filter_map(|m| m["type"].as_str().map(str::to_string)).collect()
+    };
+    let Some((last, earlier)) = before.split_last() else { return false };
+    if !has_mark(last, "highlight") || !last["text"].as_str().is_some_and(|t| t.ends_with('=')) {
+        return false;
+    }
+    let others: Vec<String> = marks(last).into_iter().filter(|m| m != "highlight").collect();
+    let mine = marks(node);
+    // a mark opened inside the highlight closes and opens again as a tag, which stands between
+    let reopened =
+        earlier.last().is_some_and(|n| has_mark(n, "highlight") && others.iter().any(|m| !marks(n).contains(m)));
+    mine.is_empty() || (mine == others && !reopened)
+}
+
 impl Writer {
     /// `encodeTextForMarkdown`.
     fn encode_text(&self, text: &str, node: &Value, parent: Option<&Value>) -> String {
@@ -890,10 +916,8 @@ impl Writer {
         let around = TypedAround { linked: has_mark(node, "link"), before_highlight };
         let kept = highlighted(keep_typed_signs(escape_markdown_text(&enc), &typed, around));
         // behind a highlight that ends in `=`, a `=` of the words would be taken into it
-        let before = block.iter().position(|n| std::ptr::eq(n, node)).and_then(|i| i.checked_sub(1));
-        let ends_in_sign = before.map(|i| &block[i]).is_some_and(|n| {
-            has_mark(n, "highlight") && n["text"].as_str().is_some_and(|t| t.ends_with('='))
-        });
+        let at = block.iter().position(|n| std::ptr::eq(n, node)).unwrap_or(0);
+        let ends_in_sign = at > 0 && touches_highlight(&block[..at], node);
         match kept.strip_prefix('=') {
             Some(rest) if ends_in_sign && !marked => format!("\\={rest}"),
             _ => kept,
@@ -1717,10 +1741,24 @@ pub fn compact_markdown(md: &str) -> String {
             head = (!body).then_some(cells.len());
             out.push(indent + &compact_row(&cells, delim));
         } else {
+            // a table may open on the line of a list marker: its head is counted, and the line left as it is
+            head = item_row(line).map(|row| row_cells(row).len());
             out.push(line.to_string());
         }
     }
     out.join("\n")
+}
+
+/// The table row that follows a list marker on its line.
+fn item_row(line: &str) -> Option<&str> {
+    let t = line.trim_start_matches(is_space);
+    let digits = t.bytes().take_while(u8::is_ascii_digit).count();
+    let after = match t[digits..].chars().next()? {
+        '-' | '*' | '+' if digits == 0 => &t[1..],
+        '.' | ')' if (1..=9).contains(&digits) => &t[digits + 1..],
+        _ => return None,
+    };
+    Some(after.trim_start_matches(is_space)).filter(|row| row.len() < after.len() && is_row(row))
 }
 
 /// Drops the space at the end of the first lines when they hold markers alone: with more lines after them, `- ` is

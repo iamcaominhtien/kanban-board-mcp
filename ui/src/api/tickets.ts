@@ -771,9 +771,11 @@ export function useCreateTicket(projectId: string) {
 }
 
 /** Mutation: update a ticket. */
-export function useUpdateTicket() {
+export function useUpdateTicket(inTurn?: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    // mutations of one scope are sent one after the other
+    scope: inTurn ? { id: inTurn } : undefined,
     mutationFn: ({
       ticketId,
       data,

@@ -243,4 +243,12 @@ async fn test_an_update_with_the_published_text_makes_no_new_version() {
     let edited = got["markdown"].as_str().unwrap().replace("two", "three");
     let new = write(&mcp, "update", json!({"page_id": page["id"], "markdown": edited, "base_version": 1})).await;
     assert_eq!(new["version"].as_i64(), Some(2), "{new}");
+
+    // with other words of their own in a draft, publishing the published text takes them back
+    let draft = json!({"page_id": page["id"], "markdown": "changed my mind", "base_version": 2, "publish": false});
+    write(&mcp, "update", draft).await;
+    let back = json!({"page_id": page["id"], "markdown": edited, "base_version": 2});
+    assert_eq!(write(&mcp, "update", back).await["version"].as_i64(), Some(3));
+    let got = read(&mcp, "get", json!({"page_id": page["id"]})).await;
+    assert!(!got.to_string().contains("changed my mind"), "{got}");
 }

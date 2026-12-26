@@ -89,8 +89,9 @@ export const TextStyle = Mark.create({
  * or one in the address of a link, `](…)`.
  */
 // (a `]` can be read one way only, or a line with many links and no closing `==` is tried every way)
-// the `=` of code is its own; a backtick with none after it is a sign like any other
-const HIGHLIGHT = /^==((?:\\==?|\\[^=]|`[^`]*`|`(?![^`]*`)|\]\([^()\s\\]*\)|\](?!\([^()\s\\]*\))|[^=\\\]`])+)==/;
+const HIGHLIGHT = /^==((?:\\==?|\\[^=]|\]\([^()\s\\]*\)|\](?!\([^()\s\\]*\))|[^=\\\]])+)==/;
+/** An escaped character, a code span (a run of backticks up to the next run of as many) or a run that closes nothing. */
+const CODE_SPAN = /\\[\s\S]|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|`+/g;
 
 /**
  * The highlight with a colour (format 1): a palette name or `#rrggbb` in `data-color`, `null` for the default yellow.
@@ -105,10 +106,13 @@ export const RichHighlight = Highlight.extend({
     level: 'inline',
     start: (src: string) => src.indexOf('=='),
     tokenize(src, _tokens, h) {
-      const match = HIGHLIGHT.exec(src);
+      if (!src.startsWith('==')) return undefined;
+      // the `=` of code is its own: its spans are blanked before the end is looked for
+      const match = HIGHLIGHT.exec(src.replace(CODE_SPAN, (m, run?: string) => (run ? 'x'.repeat(m.length) : m)));
       if (!match) return undefined;
-      const text = match[1].trim();
-      return { type: 'highlight', raw: match[0], text, tokens: h.inlineTokens(text) };
+      const raw = src.slice(0, match[0].length);
+      const text = raw.slice(2, -2).trim();
+      return { type: 'highlight', raw, text, tokens: h.inlineTokens(text) };
     },
   },
 }).configure({ multicolor: true });

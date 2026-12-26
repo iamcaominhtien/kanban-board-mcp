@@ -46,5 +46,8 @@
   { "name": "code under bold, part of it in italics", "in": "**`ab`*`cd`*** z", "out": "**`ab`*`cd`*** z" },
   { "name": "a highlight holds code with an equals sign", "in": "a ==`x=1`== z", "out": "a ==`x=1`== z" },
   { "name": "the same with words around it", "in": "==see `a==b` now== and `c=d`", "out": "==see `a==b` now== and `c=d`" },
-  { "name": "a sign right after a highlight that ends in one", "in": "==a\\===\\=b\\=\\=", "out": "==a\\===\\=b\\=\\=" }
+  { "name": "a sign right after a highlight that ends in one", "in": "==a\\===\\=b\\=\\=", "out": "==a\\===\\=b\\=\\=" },
+  { "name": "a highlight around code holding a backtick, with another backtick later", "in": "==key ``c`d`` end== and `z`", "out": "==key ``c`d`` end== and `z`" },
+  { "name": "the same with the backtick in the middle of the code", "in": "==`` a`b ``== then `x`", "out": "==``a`b``== then `x`" },
+  { "name": "private-use characters in code stay", "in": "`a\ue0c0\ue0c1b` z", "out": "`a\ue0c0\ue0c1b` z" }
 ]

@@ -20,3 +20,28 @@ it('gives up on a highlight that never closes without trying every reading of it
   expect(again(md)).toContain('end');
   expect(performance.now() - started).toBeLessThan(5000);
 });
+
+it.each([
+  ['a highlight ending in = right before words that start with one', [['a=', 'highlight'], ['=b']]],
+  [
+    'the same with italic running over both',
+    [
+      ['t ', 'highlight'],
+      ['a=', 'italic', 'highlight'],
+      ['=b', 'italic'],
+    ],
+  ],
+  ['the same with italic ending in the highlight', [['a=', 'italic', 'highlight'], ['=b']]],
+  [
+    'italic on part of inline code',
+    [
+      ['ab', 'code'],
+      ['cd', 'italic', 'code'],
+    ],
+  ],
+])('%s keeps its words', (_name, runs) => {
+  const content = runs.map(([text, ...marks]) => ({ type: 'text', text, marks: marks.map((type) => ({ type })) }));
+  const md = docToMarkdown({ type: 'doc', content: [{ type: 'paragraph', content }] });
+  const words = (markdownToDoc(md, seqIds()).content![0].content ?? []).map((n) => n.text).join('');
+  expect(words).toBe(runs.map(([text]) => text).join(''));
+});

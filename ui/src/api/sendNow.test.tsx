@@ -4,9 +4,17 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { client } from './client';
-import { useCreatePage } from './docs';
+import { useCreatePage, useDuplicatePage } from './docs';
 import { useCreateTickets } from './docsAiCare';
-import { useCreateIdea, useMergeIdea, useMoveIdea, useParkMany, usePromoteIdea, useSetIdeaProject } from './ideas';
+import {
+  useCreateIdea,
+  useCreateTestTicket,
+  useMergeIdea,
+  useMoveIdea,
+  useParkMany,
+  usePromoteIdea,
+  useSetIdeaProject,
+} from './ideas';
 import { useAddMember } from './members';
 import { useCreateProject } from './projects';
 import { useCreateTicket } from './tickets';
@@ -17,6 +25,8 @@ const HOOKS: [string, () => ReturnType<typeof useMutation<unknown, Error, never>
   ['project', () => useCreateProject() as never, { name: 'A', prefix: 'A', color: '#000000' }],
   ['member', () => useAddMember('p1') as never, { name: 'A' }],
   ['docs page', () => useCreatePage('p1') as never, { title: 'A' }],
+  ['copy of a page', () => useDuplicatePage('p1') as never, { pageId: 'pg', includeChildren: false }],
+  ['test ticket', () => useCreateTestTicket() as never, { id: 'i', assumptionId: 'a' }],
   ['tickets from a page', () => useCreateTickets('pg') as never, { drafts: [], replaceText: false, link: false }],
   ['idea', () => useCreateIdea() as never, { title: 'A' }],
   ['idea stage', () => useMoveIdea() as never, { id: 'i', to: 'parked' }],

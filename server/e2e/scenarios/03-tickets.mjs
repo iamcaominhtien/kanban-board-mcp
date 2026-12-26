@@ -59,6 +59,21 @@ export default {
       await input.fill('Plan the 2030 release');
       await input.press('Enter');
       await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).waitFor();
+      // another field saved before the title's answer comes does not hide that the title was not saved
+      const late = async (route) => {
+        if (!route.request().postData()?.includes('"title"')) return route.continue();
+        await new Promise((done) => setTimeout(done, 1000));
+        return route.fulfill({ status: 500, contentType: 'application/json', body: '{"detail":"boom"}' });
+      };
+      await p.route('**/tickets/ALP-1*', late);
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).click();
+      await input.fill('Words that fail late');
+      await input.press('Enter');
+      await dlg().getByRole('combobox').filter({ has: p.getByRole('option', { name: 'Critical' }) }).selectOption({ label: 'High' });
+      await dlg().getByText('New title not saved: Words that fail late').waitFor();
+      await p.unroute('**/tickets/ALP-1*', late);
+      await dlg().getByRole('button', { name: 'Discard' }).click();
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).waitFor();
     }, { expectConsole: true });
     await s.step('edit the description in Markdown', async () => {
       await dlg().getByRole('button', { name: 'Edit description' }).click();
