@@ -1,6 +1,7 @@
 import { SkipLink } from './states/SkipLink';
 import { docToMarkdown } from '../../richdoc';
-import { convertLock, convertLockTip, publishedDoc, replaceSectionRefs } from './richPage';
+import { convertLock, convertLockTip, publishedDoc } from './richPage';
+import { sectionFix } from './sectionFix';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   docsErrorDetail,
@@ -9,6 +10,7 @@ import {
   useDocsTree,
   useDocsVersion,
   usePublishPage,
+  useSaveDraft,
   useRestorePage,
   useRestoreVersion,
 } from '../../api/docs';
@@ -437,6 +439,7 @@ export function DocsView({
 
   const restore = useRestorePage(projectId);
   const publish = usePublishPage(projectId);
+  const saveDraft = useSaveDraft(projectId);
   const renameApi = useRenameWithLinks(projectId);
   const recycle = useDocsRecycleBin(projectId);
   const treeActions = useTreeActions(projectId, nodes);
@@ -789,41 +792,34 @@ export function DocsView({
 
   async function replaceSection(from: { title: string; anchor: string }, to: string) {
     if (!livePage || livePage.version < 1) return;
-    const doc = publishedDoc(livePage);
-    if (doc) {
-      // a rich page: the reference nodes themselves point at the new section
-      const next = replaceSectionRefs(doc, from, to);
-      if (!next) return;
-      try {
+    const { into, body } = sectionFix(livePage, from, to);
+    if (!body) {
+      if (into === 'draft') toast.info('Your draft no longer has that link', 'Publish it to update the page.');
+      return;
+    }
+    const { draft } = livePage;
+    try {
+      if (draft) {
+        // publishing would delete the draft: the fix goes into it, and reaches the page when it is published
+        await saveDraft.mutateAsync({
+          pageId: livePage.id,
+          baseVersion: draft.baseVersion,
+          baseDraftAt: draft.updatedAt,
+          title: draft.title,
+          ...body,
+        });
+        toast.success(`Link in your draft now points to “${to}”`, 'Publish it to update the page.');
+      } else {
         await publish.mutateAsync({
           pageId: livePage.id,
           baseVersion: livePage.version,
           // a draft saved since this view read the page is not deleted by this publish
-          baseDraftAt: livePage.draft?.updatedAt ?? null,
-          content: next,
+          baseDraftAt: null,
           note: `Link to ${from.title} › ${to} updated`,
+          ...body,
         });
         toast.success(`Link now points to “${to}”`);
-      } catch (e) {
-        toast.error("Couldn't update the link", docsErrorDetail(e)?.message ?? extractError(e));
       }
-      return;
-    }
-    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const md = livePage.markdown.replace(
-      new RegExp(`\\[\\[${esc(from.title)}#${esc(from.anchor)}(?=[\\]|])`, 'g'),
-      `[[${from.title}#${to}`,
-    );
-    if (md === livePage.markdown) return;
-    try {
-      await publish.mutateAsync({
-        pageId: livePage.id,
-        baseVersion: livePage.version,
-        baseDraftAt: livePage.draft?.updatedAt ?? null,
-        markdown: md,
-        note: `Link to ${from.title} › ${to} updated`,
-      });
-      toast.success(`Link now points to “${to}”`);
     } catch (e) {
       toast.error("Couldn't update the link", docsErrorDetail(e)?.message ?? extractError(e));
     }

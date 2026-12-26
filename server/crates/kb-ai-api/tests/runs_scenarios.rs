@@ -156,11 +156,23 @@ impl Heard {
     }
 
     /// Read events until `done` says yes about a typed one (which is kept), at most `secs` seconds.
-    async fn until(&mut self, secs: u64, what: &str, mut done: impl FnMut(&Value) -> bool) -> Value {
+    async fn until(&mut self, secs: u64, what: &str, done: impl FnMut(&Value) -> bool) -> Value {
+        self.try_until(secs, what, done).await.unwrap_or_else(|why| panic!("{why}"))
+    }
+
+    /// [`Self::until`], saying what was heard instead of panicking when the time is up.
+    async fn try_until(
+        &mut self,
+        secs: u64,
+        what: &str,
+        mut done: impl FnMut(&Value) -> bool,
+    ) -> Result<Value, String> {
         let end = tokio::time::Instant::now() + Duration::from_secs(secs);
         loop {
             let left = end.saturating_duration_since(tokio::time::Instant::now());
-            assert!(!left.is_zero(), "timed out waiting for {what}; heard {}", self.summary());
+            if left.is_zero() {
+                return Err(format!("timed out waiting for {what}; heard {}", self.summary()));
+            }
             let Some(data) = self.events.next(left.min(Duration::from_secs(1))).await else { continue };
             let Ok(event) = serde_json::from_str::<Value>(&data) else { continue };
             if !event.is_object() || event["type"] == "invalidate" {
@@ -168,7 +180,7 @@ impl Heard {
             }
             self.typed.push(event.clone());
             if done(&event) {
-                return event;
+                return Ok(event);
             }
         }
     }
@@ -752,6 +764,23 @@ async fn two_tickets_behind_one_account(mode: &str) {
     nothing_left(&tmp).await;
 }
 
+/// What a run that never said anything looks like, for the message of a test that gave up on it: its row, its
+/// process, and the end of what the server printed.
+async fn silent_run(b: &Board, ticket_id: &str) -> String {
+    let sql = "SELECT json_object('state', state, 'pid', pid, 'waiting', waiting_reason, 'ended', ended_reason) \
+               FROM ai_run WHERE ticket_id = ?";
+    let row = scalar(&b.server, sql, &[json!(ticket_id)]).await;
+    let pid = row["pid"].as_i64();
+    let read = |name: &str| pid.and_then(|pid| std::fs::read_to_string(format!("/proc/{pid}/{name}")).ok());
+    format!(
+        "run {row}\nprocess {:?} {:?}\nwaiting in {:?}\nserver output:\n{}",
+        read("cmdline").map(|c| c.replace('\0', " ")),
+        read("status").and_then(|s| s.lines().find(|l| l.starts_with("State:")).map(str::to_string)),
+        read("wchan"),
+        b.server.output(),
+    )
+}
+
 /// The server dies while a lead works and is started again on the same folders: the leftover CLI is stopped, the run
 /// goes back to the queue with its conversation and runs to its end. (The events of the second life are not
 /// compared: the run is recovered before anyone can listen.)
@@ -767,11 +796,14 @@ async fn a_restart_in_the_middle(mode: &str) {
     let tid = ticket(&first.c, &pid, "Fix add()", "todo").await;
     let mut heard = Heard::open(&first).await;
     assign(&first, &tid, json!(team_id)).await;
-    heard
-        .until(60, "the lead's first words", |e| {
+    let spoke = heard
+        .try_until(60, "the lead's first words", |e| {
             e["type"] == "ai.step" && e["steps"].as_array().is_some_and(|s| s.iter().any(|x| x["kind"] == "text"))
         })
         .await;
+    if let Err(why) = spoke {
+        panic!("{why}\n{}", silent_run(&first, &tid).await);
+    }
     heard.rest().await;
     let cli = scalar(&first.server, "SELECT pid FROM ai_run WHERE ticket_id = ?", &[json!(tid)]).await;
     let cli = cli.as_i64().expect("the pid of the CLI");

@@ -166,6 +166,32 @@ export default {
       await p.mouse.move(5, 5);
     });
 
+    await s.step('with a draft of the page, "Use the closest section" mends the draft and keeps it: nothing is published over it', async () => {
+      // pages of its own, removed at the end: later steps count the references and broken links of the others
+      const guide = await publish('Guide', { type: 'doc', content: [{ type: 'heading', attrs: { level: 2, blockId: 'b-0000e1' }, content: [text('Setup steps')] }] });
+      const stale = ref(guide, { page: 'Guide', section: 'Setup step' });
+      const review = await publish('Review', { type: 'doc', content: [para('b-0000d1', text('See '), stale)] });
+      await api('PUT', `/docs/pages/${review}/draft`, {
+        content: { type: 'doc', content: [para('b-0000d1', text('See '), stale), para('b-0000d2', text('Not published yet.'))] },
+      });
+      await p.reload();
+      await openDocs(s);
+      await openPage('Review', 'b-0000d1');
+      await body().getByText('Setup step').first().hover();
+      await p.getByRole('button', { name: 'Use "Setup steps"' }).click();
+      await p.getByText('Link in your draft now points to “Setup steps”').waitFor();
+      const page = await api('GET', `/docs/pages/${review}`);
+      const draft = JSON.stringify(page.draft?.content ?? null);
+      if (page.version !== 1) throw new Error('the page was published over the draft: v' + page.version);
+      if (!draft.includes('Not published yet.') || !draft.includes('"section":"Setup steps"')) throw new Error('draft: ' + draft);
+      // off the page before it goes: an open page that is deleted is read once more and answers 410
+      await openPage('Decision log', 'b-0000b1');
+      await api('DELETE', `/docs/pages/${review}`);
+      await api('DELETE', `/docs/pages/${guide}`);
+      await p.reload();
+      await openDocs(s);
+      await openPage('Decision log', 'b-0000b1');
+    });
     await s.step('the editor: "[[Rate limiting#" lists the whole page, then Headings, then Blocks (a 38 px row with a 22 px tile)', async () => {
       await openPage('Notes', 'b-0000c1');
       await p.getByRole('button', { name: 'Edit', exact: true }).click();

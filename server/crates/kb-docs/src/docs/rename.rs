@@ -143,9 +143,12 @@ pub async fn rename_page(
     row.updated_by = Set(actor.clone());
     let page = row.update(session).await?;
     remember_title(session, &page, &old_title, &new_title).await?;
-    if let Some(draft) = draft_for(session, &page.id, &actor).await? {
+    // a draft the rename changes moves its `updated_at` too: a window still holding the old one is told so when it
+    // saves (409 `draft_changed`), instead of putting the old title and links back
+    if let Some(draft) = draft_for(session, &page.id, &actor).await?.filter(|d| d.title != page.title) {
         let mut d = kb_db::edit(draft);
         d.title = Set(page.title.clone());
+        d.updated_at = Set(time::now_iso());
         d.update(session).await?;
     }
     let (mut rewritten_links, mut rewritten_pages) = (0usize, 0usize);
@@ -187,6 +190,7 @@ pub async fn rename_page(
                 active.base_version = Set(src.version);
             }
             super::versions::set_draft_body(&mut active, &new_body);
+            active.updated_at = Set(time::now_iso());
             active.update(session).await?;
         }
         if published_n > 0 || draft_n > 0 {
