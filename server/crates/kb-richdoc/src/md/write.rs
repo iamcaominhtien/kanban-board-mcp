@@ -185,20 +185,39 @@ fn is_code(node: &Value) -> bool {
     node.get("marks").and_then(Value::as_array).is_some_and(|ms| ms.iter().any(|m| m["type"] == "code"))
 }
 
-/// Keeps a typed `\$` or `\==` as text. The writer escapes a backslash but leaves the sign, so the reader would take
-/// it for the start of a formula or a highlight and the signs would be gone from the page. In a block where a `$` or
-/// `==` was typed after a backslash, every such sign is escaped too: what a sign opens can reach over formatting and
-/// chips, and escaping one alone can let another open. A web address written as words is left alone, as is any other
-/// block. `escaped` is one text of the block, already escaped by the writer; `typed` holds the words of the whole
-/// block as they were typed, code left out. The UI's `keepTypedSigns`.
-fn keep_typed_signs(escaped: String, typed: &str, linked: bool) -> String {
+/// Whether a text node carries a mark of this type.
+fn has_mark(node: &Value, mark: &str) -> bool {
+    node["marks"].as_array().is_some_and(|m| m.iter().any(|m| ty(m) == mark))
+}
+
+/// What surrounds a text the writer escapes.
+#[derive(Clone, Copy)]
+struct TypedAround {
+    /// The text is a link's label, where the reader makes no address of the words.
+    linked: bool,
+    /// A `==` typed as words stands before a highlight, whose own `==` would pair with it.
+    before_highlight: bool,
+}
+
+/// Keeps a typed `\$` or `\==` as text, and `==words==` that is no highlight. The writer escapes a backslash but leaves
+/// the sign, so the reader would take it for the start of a formula or a highlight and the signs would be gone from
+/// the page. In such a block every `$` or `==` is escaped: what a sign opens can reach over formatting and chips, and
+/// escaping one alone can let another open. A web address written as words is left alone, as is any other block.
+/// `escaped` is one text of the block, already escaped by the writer; `typed` holds the words of the whole block as
+/// they were typed, code left out. The UI's `keepTypedSigns`.
+fn keep_typed_signs(escaped: String, typed: &str, around: TypedAround) -> String {
     static SIGNS: OnceLock<Regex> = OnceLock::new();
-    let (dollars, equals) = (typed.contains("\\$"), typed.contains("\\=="));
+    static INSIDE: OnceLock<Regex> = OnceLock::new();
+    static PAIR: OnceLock<Regex> = OnceLock::new();
+    let pair = PAIR.get_or_init(|| Regex::new("==[^=]+==").expect("a fixed pattern"));
+    let dollars = typed.contains("\\$");
+    let equals = typed.contains("\\==") || pair.is_match(typed) || around.before_highlight;
     if !dollars && !equals {
         return escaped;
     }
     let signs =
         SIGNS.get_or_init(|| Regex::new(r"((?:https?://|www\.)[\p{L}\p{N}_-]\S*)|\$|={2,}").expect("a fixed pattern"));
+    let inside = INSIDE.get_or_init(|| Regex::new(r"\$|={2,}").expect("a fixed pattern"));
     let sign = |found: &str| -> String {
         let needed = if found == "$" { dollars } else { equals };
         if needed { found.chars().flat_map(|c| ['\\', c]).collect() } else { found.to_string() }
@@ -208,12 +227,9 @@ fn keep_typed_signs(escaped: String, typed: &str, linked: bool) -> String {
             if found.get(1).is_none() {
                 return sign(&found[0]);
             }
-            // in a link's label the reader makes no address of the words, so a sign in one opens like any other
-            if !linked {
+            if !around.linked {
                 return found[0].to_string();
             }
-            static INSIDE: OnceLock<Regex> = OnceLock::new();
-            let inside = INSIDE.get_or_init(|| Regex::new(r"\$|={2,}").expect("a fixed pattern"));
             inside.replace_all(&found[0], |m: &regex::Captures<'_>| sign(&m[0])).into_owned()
         })
         .into_owned()
@@ -759,7 +775,7 @@ impl Writer {
         if parent.is_some_and(|p| ty(p) == "codeBlock") || is_code(node) {
             return text.to_string();
         }
-        let marked = node["marks"].as_array().is_some_and(|m| m.iter().any(|m| ty(m) == "highlight"));
+        let marked = has_mark(node, "highlight");
         let highlighted = |escaped: String| if marked { escape_highlighted(&escaped) } else { escaped };
         if self.annotated {
             return highlighted(annotated_escape(&escape_markdown_text(text)));
@@ -768,8 +784,12 @@ impl Writer {
         let block = parent.and_then(|p| p["content"].as_array()).map_or(std::slice::from_ref(node), Vec::as_slice);
         let typed: String =
             block.iter().map(|n| if is_code(n) { " " } else { n["text"].as_str().unwrap_or("") }).collect();
-        let linked = node["marks"].as_array().is_some_and(|m| m.iter().any(|m| ty(m) == "link"));
-        highlighted(keep_typed_signs(escape_markdown_text(&enc), &typed, linked))
+        let last = block.iter().rposition(|n| has_mark(n, "highlight")).unwrap_or(0);
+        let before_highlight = block[..last]
+            .iter()
+            .any(|n| !is_code(n) && !has_mark(n, "highlight") && n["text"].as_str().is_some_and(|t| t.contains("==")));
+        let around = TypedAround { linked: has_mark(node, "link"), before_highlight };
+        highlighted(keep_typed_signs(escape_markdown_text(&enc), &typed, around))
     }
 
     /// `renderNodes` on an array: mark boundaries tracked across the nodes.

@@ -111,8 +111,12 @@ writer.encodeTextForMarkdown = function (this: unknown, text, node, parent) {
   if (isCode(node) || (parent && isCode(parent))) return out;
   const block = parent?.content ?? [node];
   const typed = block.map((n) => (isCode(n) ? ' ' : (n.text ?? ''))).join('');
-  const kept = keepTypedSigns(out, typed, !!node.marks?.some((m) => m.type === 'link'));
-  return node.marks?.some((m) => m.type === 'highlight') ? escapeHighlighted(kept) : kept;
+  const has = (n: JSONContent, type: string) => !!n.marks?.some((m) => m.type === type);
+  const last = block.map((n) => has(n, 'highlight')).lastIndexOf(true);
+  const words = block.slice(0, Math.max(last, 0)).filter((n) => !isCode(n) && !has(n, 'highlight'));
+  const around = { linked: has(node, 'link'), beforeHighlight: words.some((n) => n.text?.includes('==')) };
+  const kept = keepTypedSigns(out, typed, around);
+  return has(node, 'highlight') ? escapeHighlighted(kept) : kept;
 };
 
 // the editors read Markdown with the shared `marked`, so this holds for a page read and for text pasted

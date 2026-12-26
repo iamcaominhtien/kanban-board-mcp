@@ -20,5 +20,7 @@
   { "name": "a typed = keeps its highlight", "in": "==a \\= b== and c = d", "out": "==a \\= b== and c = d" },
   {"name": "a linked address beside a typed sign keeps its dollars", "in": "\\\\$q [https://x.io/\\$a\\$](https://x.io/)", "out": "\\\\\\$q [https://x.io/\\$a\\$](https://x.io/)"},
   {"name": "empty lines stay in code that shows a fence", "in": "````\n```\n\n\nx\n```\n````", "out": "````\n```\n\n\nx\n```\n````"},
-  {"name": "a table stays inside its numbered item", "in": "1. w\n\n   | a |\n   | - |\n   | 1 |", "out": "1. w\n\n   | a |\n   | --- |\n   | 1 |"}
+  {"name": "a table stays inside its numbered item", "in": "1. w\n\n   | a |\n   | - |\n   | 1 |", "out": "1. w\n\n   | a |\n   | --- |\n   | 1 |"},
+  {"name": "==words== written as words stays words", "in": "a \\==h== b", "out": "a \\=\\=h\\=\\= b"},
+  {"name": "a typed == before a highlight does not pair with it", "in": "\\==w1== x \\==w3==", "out": "\\=\\=w1==x \\=\\=w3=="}
 ]
