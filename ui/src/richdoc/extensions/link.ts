@@ -38,7 +38,9 @@ export function quotedTitle(title: string): string {
   // a backslash before punctuation, or at the end, would be read as an escape: write it twice
   const t = title.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, String.raw`\\`);
   if (!t.includes('"')) return `"${t}"`;
-  return t.includes("'") ? `"${t.replace(/"/g, '\\"')}"` : `'${t}'`;
+  if (!t.includes("'")) return `'${t}'`;
+  const escaped = t.replace(/"/g, String.raw`\"`);
+  return `"${escaped}"`;
 }
 
 /**

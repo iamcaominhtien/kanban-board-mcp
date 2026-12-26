@@ -2,6 +2,7 @@
 /** What the readers that go over a page once give: the same words as before, however long or unfinished the input. */
 import { describe, expect, it } from 'vitest';
 import { markdownToDoc, seqIds } from '.';
+import { quotedTitle } from './extensions/link';
 import { hideComments } from './htmlComments';
 import { docToKept, keptSchema, keptToDoc } from './kept';
 import { listFences } from './listFences';
@@ -110,5 +111,17 @@ describe('kept Markdown', () => {
   it('drops the blank lines before and the white space after a page', () => {
     const paragraphs = keptToDoc('\n \n\t\nchữ   \n\n \u3000').content!.map((p) => p.content![0].text);
     expect(paragraphs).toEqual(['chữ   ', ' \u3000']);
+  });
+});
+
+describe('a link title', () => {
+  it.each([
+    ['Việt', '"Việt"'],
+    ['nói "a"', `'nói "a"'`],
+    [`it's "a"`, String.raw`"it's \"a\""`],
+    // one before punctuation and one at the end are written twice
+    ['a\\. b\\', '"a\\\\. b\\\\"'],
+  ])('quotes %s', (title, expected) => {
+    expect(quotedTitle(title)).toBe(expected);
   });
 });
