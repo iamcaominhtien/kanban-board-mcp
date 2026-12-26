@@ -70,7 +70,7 @@ import { withBlockViews } from './blocks/nodeViews';
 import type { Placement } from './blocks/commands';
 import { cleanEditorMarkdown } from '../../../utils/docsMarkdown';
 import { compactMarkdown } from './compactMarkdown';
-import { markdownToPaste } from './pasteMarkdown';
+import { markdownToPaste, pastedBlocks } from './pasteMarkdown';
 import { parsePastedPageLink } from '../links/pastedLink';
 import { HashTicketMenu } from '../links/HashTicketMenu';
 import { openDocsFind } from '../FindInPage';
@@ -863,13 +863,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
               event.clipboardData?.getData('text/html') ?? '',
             );
         if (md == null || !editorRef.current) return false;
-        if (rich) {
-          // a picture inside a sentence has to stand on its own line, or the editor cannot hold the page
-          const read = md.includes('![') ? editorRef.current.markdown?.parse(md) : undefined;
-          const fitted = read && fitEditor(read);
-          if (fitted && fitted !== read) editorRef.current.commands.insertContent(fitted.content ?? []);
-          else editorRef.current.commands.insertContent(md, { contentType: 'markdown' });
-        } else editorRef.current.commands.insertContent(fitEditor(keptToDoc(md)));
+        if (rich) editorRef.current.commands.insertContent(pastedBlocks(md));
+        else editorRef.current.commands.insertContent(fitEditor(keptToDoc(md)));
         return true;
       },
       handleDrop: (view, event) => {

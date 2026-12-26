@@ -162,3 +162,15 @@ fn an_agent_edit_in_a_list_item_without_a_picture_is_never_taken_for_no_edit() {
         assert_eq!(doc_to_annotated(&back), edited);
     }
 }
+
+/// A comment typed over in the editor comes back with a hard break where its new line was.
+#[test]
+fn a_comment_split_by_a_hard_break_stays_a_comment() {
+    let doc = |second: &str| {
+        serde_json::json!({"type": "doc", "content": [{"type": "paragraph", "content": [
+            {"type": "text", "text": "alpha <!-- one"}, {"type": "hardBreak"}, {"type": "text", "text": second}]}]})
+    };
+    assert_eq!(doc_to_markdown(&doc("two --> beta")).trim(), "alpha <!-- one\ntwo --> beta");
+    // a later line that would start a list leaves the text as it was written before
+    assert!(doc_to_markdown(&doc("- two --> beta")).contains("&lt;!--"));
+}

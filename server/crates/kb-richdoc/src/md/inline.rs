@@ -34,6 +34,15 @@ fn s(c: &[char]) -> String {
     c.iter().collect()
 }
 
+/// The length of the `](…)` of a link at the start of `c`, with no space, bracket or backslash in its address.
+fn address(c: &[char]) -> Option<usize> {
+    if !c.starts_with(&[']', '(']) {
+        return None;
+    }
+    let end = 2 + c[2..].iter().position(|&x| matches!(x, '(' | ')' | '\\') || is_space(x))?;
+    (c[end] == ')').then_some(end + 1)
+}
+
 /// The inline lexer state of one document.
 pub struct InlineLexer<'a> {
     links: &'a HashMap<String, (String, Option<String>, usize)>,
@@ -72,6 +81,8 @@ struct Tables {
     next_label_stop: Vec<usize>,
     /// Starts of the maximal backtick runs, by run length.
     tick_runs: HashMap<usize, Vec<usize>>,
+    /// The last `-->`, 0 for none: a `<!--` after it is open, known without reading to the end each time.
+    last_close: usize,
 }
 
 impl Tables {
@@ -137,6 +148,7 @@ impl Tables {
             ticket_at,
             href_end,
             last_paren,
+            last_close: c.windows(3).rposition(|w| w == ['-', '-', '>']).unwrap_or(0),
             next_page_stop,
             next_section_stop,
             next_label_stop,
@@ -236,7 +248,7 @@ impl<'a> InlineLexer<'a> {
                 p += 2;
                 continue;
             }
-            if let Some(len) = inline_tag(c, p) {
+            if let Some(len) = inline_tag(c, p, t.last_close) {
                 let raw = s(&c[p..p + len]);
                 let lower = raw.to_ascii_lowercase();
                 if !self.in_link && lower.starts_with("<a ") {
@@ -399,13 +411,29 @@ impl<'a> InlineLexer<'a> {
                 return Some((len, tok));
             }
         }
-        // highlight: ^(==)([^=]+)(==)
+        // highlight: ^==((?:\\==?|\\[^=]|\]\([^()\s\\]*\)|[^=\\])+)==, the UI's `HIGHLIGHT`
         if c[p] == '=' && c.get(p + 1) == Some(&'=') {
+            // an escaped `=`, and the one right after it, closes nothing
+            let closes = |at: usize| c.get(at) == Some(&'=') && c.get(at + 1) == Some(&'=');
+            // where the pattern gives that second `=` back: the last `\===`, whose last two signs can close
+            let mut given_back = None;
             let mut j = p + 2;
             while j < c.len() && c[j] != '=' {
-                j += 1;
+                if c[j] != '\\' {
+                    j += address(&c[j..]).unwrap_or(1);
+                } else if c.get(j + 1) != Some(&'=') {
+                    j += 2;
+                } else if c.get(j + 2) == Some(&'=') {
+                    if closes(j + 2) {
+                        given_back = Some(j + 2);
+                    }
+                    j += 3;
+                } else {
+                    j += 2;
+                }
             }
-            if j > p + 2 && c.get(j) == Some(&'=') && c.get(j + 1) == Some(&'=') {
+            let end = if j > p + 2 && closes(j) { Some(j) } else { given_back };
+            if let Some(j) = end {
                 let inner: String = s(&c[p + 2..j]);
                 let inner = crate::chars::trim(&inner).to_string();
                 let toks = self.tokens(&inner);
@@ -1300,7 +1328,7 @@ fn js_slice(s: &str, a: usize, b_neg: isize) -> String {
 }
 
 /// marked's inline `tag` rule: its length.
-fn inline_tag(c: &[char], p: usize) -> Option<usize> {
+fn inline_tag(c: &[char], p: usize, last_close: usize) -> Option<usize> {
     if c[p] != '<' {
         return None;
     }
@@ -1316,6 +1344,9 @@ fn inline_tag(c: &[char], p: usize) -> Option<usize> {
         }
         if starts("<!--->") {
             return Some(6);
+        }
+        if p + 4 > last_close {
+            return None;
         }
         let mut k = 4;
         while k + 2 < rest.len() {
@@ -1340,43 +1371,7 @@ fn inline_tag(c: &[char], p: usize) -> Option<usize> {
         }
         return (rest.get(k) == Some(&'>')).then_some(k + 1);
     }
-    // processing instruction, declaration, CDATA
-    if starts("<?") {
-        let mut k = 2;
-        while k + 1 < rest.len() {
-            if rest[k] == '?' && rest[k + 1] == '>' {
-                return Some(k + 2);
-            }
-            k += 1;
-        }
-        return None;
-    }
-    if starts("<![CDATA[") {
-        let mut k = 9;
-        while k + 2 < rest.len() {
-            if rest[k] == ']' && rest[k + 1] == ']' && rest[k + 2] == '>' {
-                return Some(k + 3);
-            }
-            k += 1;
-        }
-        return None;
-    }
-    if rest.get(1) == Some(&'!') {
-        let mut k = 2;
-        while k < rest.len() && rest[k].is_ascii_alphabetic() {
-            k += 1;
-        }
-        if k == 2 || !rest.get(k).is_some_and(|x| is_space(*x)) {
-            return None;
-        }
-        while k < rest.len() {
-            if rest[k] == '>' {
-                return Some(k + 1);
-            }
-            k += 1;
-        }
-        return None;
-    }
+    // `<?`, `<!X` and `<![CDATA[` are words, as in the block rule
     // open tag: <[a-zA-Z][\w-]*(?:attribute)*?\s*/?>
     if !rest.get(1).is_some_and(|x| x.is_ascii_alphabetic()) {
         return None;

@@ -31,22 +31,44 @@ export function escapeMarkdownText(text: string): string {
 }
 
 /** A web address written as plain text (kept as it is), or a `$`, or a `=` of a `==`. */
-const SIGNS = /((?:https?:\/\/|www\.)\S*)|\$|=(?==)|(?<==)=/g;
+const SIGNS = /((?:https?:\/\/|www\.)[\p{L}\p{N}_-]\S*)|\$|=(?==)|(?<==)=/gu;
+
+/** What surrounds a text the writer escapes. */
+export interface TypedAround {
+  /** The text is a link's label, where the reader makes no address of the words. */
+  linked?: boolean;
+  /** A `==` typed as words stands before a highlight, whose own `==` would pair with it. */
+  beforeHighlight?: boolean;
+}
 
 /**
- * Keeps a typed `\$` or `\==` as text. The writer escapes a backslash but leaves the sign, so the reader would take it
- * for the start of a formula or a highlight and the signs would be gone from the page. In a block where a `$` or `==`
- * was typed after a backslash, every such sign is escaped too: what a sign opens can reach over formatting and chips,
- * and escaping one alone can let another open. A web address written as words is left alone, as is any other block.
+ * Keeps a typed `\$` or `\==` as text, and `==words==` that is no highlight. The writer escapes a backslash but leaves
+ * the sign, so the reader would take it for the start of a formula or a highlight and the signs would be gone from the
+ * page. In such a block every `$` or `==` is escaped: what a sign opens can reach over formatting and chips, and
+ * escaping one alone can let another open. A web address written as words is left alone, as is any other block.
  * @param escaped - One text of the block, already escaped by the writer.
  * @param typed - The words of the whole block as they were typed, code left out.
  */
-export function keepTypedSigns(escaped: string, typed: string): string {
+export function keepTypedSigns(escaped: string, typed: string, around: TypedAround = {}): string {
   const dollars = typed.includes('\\$');
-  const equals = typed.includes('\\==');
+  const equals = typed.includes('\\==') || /==[^=]+==/.test(typed) || around.beforeHighlight === true;
   if (!dollars && !equals) return escaped;
-  return escaped.replace(SIGNS, (sign: string, address?: string) =>
-    !address && (sign === '$' ? dollars : equals) ? `\\${sign}` : sign,
+  const sign = (s: string) => ((s === '$' ? dollars : equals) ? `\\${s}` : s);
+  return escaped.replace(SIGNS, (found: string, address?: string) => {
+    if (!address) return sign(found);
+    return around.linked ? address.replace(/\$|=(?==)|(?<==)=/g, sign) : address;
+  });
+}
+
+/**
+ * Escapes each `=` of highlighted words: an unescaped one ends the highlight's rule, and the highlight would be lost on
+ * the next read. A web address written as words is left alone. `escaped` is Markdown the writer already escaped.
+ */
+export function escapeHighlighted(escaped: string): string {
+  return escaped.replace(
+    /((?:https?:\/\/|www\.)\S*)|(\\*)=/g,
+    (found: string, address: string | undefined, slashes: string | undefined) =>
+      address || (slashes ?? '').length % 2 ? found : `${slashes}\\=`,
   );
 }
 

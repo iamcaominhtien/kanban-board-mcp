@@ -598,6 +598,7 @@ impl Lexer {
         }
         self.depth += 1;
         let mut src = src;
+        let mut starts = Starts::default();
         while !src.is_empty() {
             if let Some(tok) = self.extension_block(src) {
                 let n = tok.raw().len().min(src.len());
@@ -701,7 +702,7 @@ impl Lexer {
                 continue;
             }
             // paragraph, clipped where a block extension could start
-            let cut = start_block(src).map_or(src, |i| &src[..i]);
+            let cut = start_block(src, &mut starts).map_or(src, |i| &src[..i]);
             if self.top {
                 if let Some(n) = paragraph_len(cut, paragraph_interrupt) {
                     let raw = &cut[..n];
@@ -856,11 +857,11 @@ impl Lexer {
         let mut sub = Lexer { top: self.top, links: HashMap::new(), depth: self.depth, numbers: self.numbers };
         let mut toks = Vec::new();
         sub.block_tokens(&pre, &mut toks, false);
-        // the editor runs this on the same lexer, whose blockTokens leaves `top` set
-        self.top = true;
         let Some(Block::Table { raw, align, header, rows }) = toks.into_iter().next() else {
             return None;
         };
+        // the editor runs a table found here on the same lexer, whose blockTokens leaves `top` set
+        self.top = true;
         if raw.is_empty() {
             return None;
         }
@@ -1659,6 +1660,12 @@ fn strip_task(text: &str) -> &str {
     }
 }
 
+/// Whether a line after the first one of `s` holds no words: quote marks and white space only.
+fn has_blank_line(s: &str) -> bool {
+    let lines: Vec<&str> = s.split('\n').collect();
+    lines.len() > 2 && lines[1..lines.len() - 1].iter().any(|l| l.trim_matches([' ', '\t', '>', '\r']).is_empty())
+}
+
 /// marked's block `html` rule: the length.
 fn html_block(src: &str) -> Option<usize> {
     let ind = spaces(src, 3);
@@ -1692,40 +1699,29 @@ fn html_block(src: &str) -> Option<usize> {
     // (2) comment
     if let Some(after) = s.strip_prefix("<!--") {
         // a comment left open is words: as a block it would run to the end of the page and take it all along
-        let body_end = if after.starts_with("->") {
+        let mut body_end = if after.starts_with("->") {
             4 + 2
         } else if after.starts_with('>') {
             4 + 1
         } else {
             4 + after.find("-->")? + 3
         };
+        // another comment opened on the same line runs on to its own end, unless a blank line comes first
+        while let Some(open) = s[body_end..line_end(s, body_end)].find("<!--").map(|at| body_end + at) {
+            let Some(end) = s[open + 4..].find("-->").map(|at| open + 4 + at + 3) else { break };
+            if has_blank_line(&s[open..end]) {
+                break;
+            }
+            body_end = end;
+        }
         let le = line_end(s, body_end);
         let nl = s[le..].bytes().take_while(|b| *b == b'\n').count();
         return Some(ind + le + nl);
     }
-    // (3) processing instruction
-    if let Some(pi) = s.strip_prefix("<?") {
-        return Some(match pi.find("?>") {
-            Some(k) => {
-                let e = 2 + k + 2;
-                ind + e + s[e..].bytes().take_while(|b| *b == b'\n').count()
-            }
-            None => src.len(),
-        });
-    }
-    // (4) declaration
-    if s.starts_with("<!") && s[2..].chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
-        return Some(match s.find('>') {
-            Some(k) => ind + k + 1 + s[k + 1..].bytes().take_while(|b| *b == b'\n').count(),
-            None => src.len(),
-        });
-    }
-    // (5) CDATA
-    if s.starts_with("<![CDATA[") {
-        return Some(match s.find("]]>") {
-            Some(k) => ind + k + 3 + s[k + 3..].bytes().take_while(|b| *b == b'\n').count(),
-            None => src.len(),
-        });
+    // (3), (4), (5): `<?`, `<!X` and `<![CDATA[` are words. As HTML they were dropped from the page, and left open
+    // they took all that followed with them
+    if s.starts_with("<!") || s.starts_with("<?") {
+        return None;
     }
     // (6) block tags
     if block_tag_at(s, true) {
@@ -1980,6 +1976,21 @@ fn gfm_table(src: &str) -> Option<Block> {
     let lead = spaces(header_line, usize::MAX);
     let cap1 = &header_line[lead..];
     let cap2 = &src[astart..aend];
+    // settled before the rows are walked: every paragraph of a long run of broken rows asks
+    if !cap2.contains([':', '|']) {
+        return None;
+    }
+    let headers = split_cells(cap1, None);
+    let mut a = cap2;
+    a = a.strip_prefix('|').unwrap_or(a);
+    let a = {
+        let t = a.trim_end_matches(' ');
+        t.strip_suffix('|').unwrap_or(a)
+    };
+    let aligns: Vec<&str> = a.split('|').collect();
+    if headers.len() != aligns.len() {
+        return None;
+    }
     let mut end = aend;
     let mut rows_text = "";
     if end < src.len() {
@@ -2001,20 +2012,6 @@ fn gfm_table(src: &str) -> Option<Block> {
         }
         rows_text = &src[rows_start..p];
         end = p + src[p..].bytes().take_while(|b| *b == b'\n').count();
-    }
-    if !cap2.contains([':', '|']) {
-        return None;
-    }
-    let headers = split_cells(cap1, None);
-    let mut a = cap2;
-    a = a.strip_prefix('|').unwrap_or(a);
-    let a = {
-        let t = a.trim_end_matches(' ');
-        t.strip_suffix('|').unwrap_or(a)
-    };
-    let aligns: Vec<&str> = a.split('|').collect();
-    if headers.len() != aligns.len() {
-        return None;
     }
     let align = aligns
         .iter()
@@ -2126,8 +2123,51 @@ fn lheading_interrupt(s: &str) -> bool {
 
 // ---------------------------------------------------------------- the editor's block tokenizers
 
+/// Where the next block starts were found in the text a block loop reads, as distances from its end: each paragraph
+/// asks, and a search through all that follows every time made a long run of lines quadratic. `None` is not searched
+/// yet; `Some(0)` is nowhere.
+#[derive(Default)]
+struct Starts {
+    math: Option<usize>,
+    head: Option<usize>,
+}
+
+/// The first match `find` gives in `temp`, a suffix of the loop's text, taken from `cached` while it is still ahead.
+fn next_start(cached: &mut Option<usize>, temp: &str, find: impl Fn(&str) -> Option<usize>) -> Option<usize> {
+    let ahead = cached.filter(|from_end| *from_end == 0 || *from_end < temp.len());
+    let from_end = ahead.unwrap_or_else(|| find(temp).map_or(0, |i| temp.len() - i));
+    *cached = Some(from_end);
+    (from_end > 0).then(|| temp.len() - from_end)
+}
+
+/// Whether a display formula may cut a paragraph at byte `i` of `s`, where `$$` stands: it closes on the same line, or
+/// it opens a line of its own. `$$` among words cut the line apart. The UI's `mathStart`.
+fn math_cuts(s: &str, i: usize) -> bool {
+    let rest = &s[i..];
+    let line = rest[..line_end(rest, 0)].trim_end_matches([' ', '\t']);
+    if line.len() >= 5 && line.ends_with("$$") {
+        return true;
+    }
+    let before = &s[..i];
+    before[before.rfind('\n').map_or(0, |at| at + 1)..].trim_matches([' ', '\t']).is_empty()
+        && math_block(rest).is_some()
+}
+
+/// The first place at or after byte `from` of `s` where a display formula cuts a paragraph.
+fn math_start(s: &str, from: usize) -> Option<usize> {
+    s[from..].match_indices("$$").map(|(i, _)| from + i).find(|&i| math_cuts(s, i))
+}
+
+/// Whether a callout or a drawing starts at the line beginning `l`.
+fn block_head(l: &str) -> bool {
+    callout_head(l)
+        || drawing_head(l, "diagram:dg_", true)
+        || drawing_head(l, "sketch:sk_", true)
+        || drawing_head(l, "canvas:cv_", false)
+}
+
 /// The start functions of the block extensions on `src.slice(1)`: where to clip a paragraph.
-fn start_block(src: &str) -> Option<usize> {
+fn start_block(src: &str, starts: &mut Starts) -> Option<usize> {
     let first = src.chars().next()?;
     let off = first.len_utf8();
     // `src.slice(1)` drops one UTF-16 unit: after a character outside the BMP, half of it is left
@@ -2145,25 +2185,25 @@ fn start_block(src: &str) -> Option<usize> {
             best = Some(best.map_or(i, |b: usize| b.min(i)));
         }
     };
-    // mathBlock: indexOf('$$')
-    take(temp.find("$$"));
-    // callout: /^ {0,3}>[ \t]?\[!\w+\]/m
-    take(line_starts(temp).find(|&i| callout_head(&temp[i..])));
-    // diagram, sketch: /^!?\[[^\]\n]*\]\(diagram:dg_/m ; canvas: /^!\[[^\]\n]*\]\(canvas:cv_/m
-    take(line_starts(temp).find(|&i| {
-        let l = &temp[i..];
-        drawing_head(l, "diagram:dg_", true)
-            || drawing_head(l, "sketch:sk_", true)
-            || drawing_head(l, "canvas:cv_", false)
-    }));
-    // table: second line is a separator with a pipe and the first holds a pipe. A failed table clips a paragraph
-    // one character at a time, each step reading the line again: lines longer than this are not considered, so
-    // that stays linear
+    // mathBlock. The slice begins one character into its line, so a blank start of it counts as the start of a line:
+    // its first line is asked each time, the later ones are remembered
+    let line = &temp[..line_end(temp, 0)];
+    take(line.match_indices("$$").map(|(i, _)| i).find(|&i| math_cuts(temp, i)));
+    take(next_start(&mut starts.math, temp, |t| math_start(t, (line_end(t, 0) + 1).min(t.len()))));
+    // callout: /^ {0,3}>[ \t]?\[!\w+\]/m ; diagram, sketch: /^!?\[[^\]\n]*\]\(diagram:dg_/m ; canvas:
+    // /^!\[[^\]\n]*\]\(canvas:cv_/m. The slice's own start counts as a line start
+    take(if block_head(temp) {
+        Some(0)
+    } else {
+        next_start(&mut starts.head, temp, |t| line_starts(t).skip(1).find(|&i| block_head(&t[i..])))
+    });
+    // table: second line is a separator with a pipe and a table begins right after the first character. Any other cut
+    // would read the words of a line that is no table header one character at a time. Longer lines are left whole
     {
         let le0 = line_end(temp, 0);
         if le0 <= MAX_CLIP_LINE && le0 < temp.len() {
-            let l1 = &temp[le0 + 1..line_end(temp, le0 + 1)];
-            if is_table_sep(l1) && temp[..le0].contains('|') {
+            let le1 = line_end(temp, le0 + 1);
+            if is_table_sep(&temp[le0 + 1..le1]) && table_begins(&temp[..le1], Cut::FirstCharacter) {
                 take(Some(0));
             }
         }
@@ -2190,6 +2230,40 @@ fn start_block(src: &str) -> Option<usize> {
         }
     }
     best.filter(|i| first.len_utf16() == 1 || *i >= '\u{fffe}'.len_utf8()).map(shift)
+}
+
+/// Where in a line a table is looked for.
+#[derive(Clone, Copy)]
+enum Cut {
+    /// After its first character.
+    FirstCharacter,
+    /// After a comment the writer holds at its start.
+    Comment,
+}
+
+/// Whether the header line and align row in `two`, taken from the middle of a line, are a table: it can only start at
+/// a pipe. After a single character the row has to be piped at both ends right there: with a space before the pipe the
+/// character is a cell of its own (`A | Qty | Cost |`), and cutting it off drops the cells the shorter table has no
+/// room for. Pipes in code spans are taken as the table extension takes them.
+fn table_begins(two: &str, cut: Cut) -> bool {
+    let piped = match cut {
+        Cut::Comment => two[spaces(two, 3)..].starts_with('|'),
+        Cut::FirstCharacter => {
+            two.starts_with('|') && two[..line_end(two, 0)].trim_end_matches([' ', '\t']).ends_with('|')
+        }
+    };
+    piped && (gfm_table(two).is_some() || (two.contains('`') && gfm_table(&preprocess_table_pipes(two)).is_some()))
+}
+
+/// Whether `header` over `rule` is read as a table, from its start or from the character `tail` of the header (a byte
+/// index): the writer escapes the header's pipes when it is.
+pub(super) fn reads_as_table(header: &str, rule: &str, tail: usize) -> bool {
+    let two = format!("{header}\n{rule}");
+    let first = header.chars().next().map_or(0, char::len_utf8);
+    let cut = if tail > first { Cut::Comment } else { Cut::FirstCharacter };
+    gfm_table(&two).is_some()
+        || (two.contains('`') && gfm_table(&preprocess_table_pipes(&two)).is_some())
+        || table_begins(&two[tail..], cut)
 }
 
 fn line_starts(s: &str) -> impl Iterator<Item = usize> + '_ {

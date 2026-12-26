@@ -55,13 +55,61 @@ fn hold_comments(node: &mut Value, found: &mut Vec<String>, in_cell: bool, keep:
         return;
     }
     let marker = only_child && node["content"][0]["text"].as_str().is_some_and(|t| keep(trim(t)));
+    let joins = ty(node) == "paragraph" && !cell;
     if let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) {
+        if joins {
+            join_split_comments(children);
+        }
         if !marker {
             for child in children {
                 hold_comments(child, found, cell, keep, depth + 1);
             }
         }
     }
+}
+
+/// A comment typed over in the editor has a hard break where it had a new line. Makes one text of it again, so
+/// that it is held as a comment. Left as it is when a later line would start a block of its own.
+fn join_split_comments(children: &mut Vec<Value>) {
+    let code = |n: &Value| n["marks"].as_array().is_some_and(|m| m.iter().any(|m| m["type"] == "code"));
+    let opens = |t: &str| t.rfind("<!--").is_some_and(|at| !t[at + 4..].contains("-->"));
+    // nothing is gathered past the last `-->`, so many lines that open a comment cost one pass each
+    let closes = |n: &Value| n["text"].as_str().is_some_and(|t| t.contains("-->"));
+    let Some(mut closing) = children.iter().rposition(closes) else { return };
+    let mut i = 0;
+    while i < children.len() {
+        let first = &children[i];
+        let mut joined = first["text"].as_str().filter(|_| !code(first)).unwrap_or_default().to_string();
+        let mut end = i;
+        while end < closing && opens(&joined) {
+            let (Some(br), Some(next)) = (children.get(end + 1), children.get(end + 2)) else { break };
+            let text = next["text"].as_str().filter(|t| goes_on(t));
+            let Some(text) = text.filter(|_| ty(br) == "hardBreak" && next["marks"] == first["marks"]) else { break };
+            joined.push('\n');
+            joined.push_str(text);
+            end += 2;
+        }
+        if end > i && !opens(&joined) {
+            children[i]["text"] = Value::String(joined);
+            children.drain(i + 1..=end);
+            closing -= end - i;
+        }
+        i += 1;
+    }
+}
+
+/// A line that stays in its paragraph on the next read: a letter or a digit that starts no list, or `-->`.
+fn goes_on(line: &str) -> bool {
+    let line = line.trim_start_matches([' ', '\t']);
+    if line.starts_with("-->") {
+        return true;
+    }
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    let mut after = line[digits..].chars();
+    let numbered = (1..=9).contains(&digits)
+        && matches!(after.next(), Some('.' | ')'))
+        && matches!(after.next(), None | Some(' ' | '\t'));
+    !numbered && line.starts_with(char::is_alphanumeric)
 }
 
 /// Puts the held comments back into written Markdown, their later lines inside the quote or item where they start.
@@ -185,24 +233,70 @@ fn is_code(node: &Value) -> bool {
     node.get("marks").and_then(Value::as_array).is_some_and(|ms| ms.iter().any(|m| m["type"] == "code"))
 }
 
-/// Keeps a typed `\$` or `\==` as text. The writer escapes a backslash but leaves the sign, so the reader would take
-/// it for the start of a formula or a highlight and the signs would be gone from the page. In a block where a `$` or
-/// `==` was typed after a backslash, every such sign is escaped too: what a sign opens can reach over formatting and
-/// chips, and escaping one alone can let another open. A web address written as words is left alone, as is any other
-/// block. `escaped` is one text of the block, already escaped by the writer; `typed` holds the words of the whole
-/// block as they were typed, code left out. The UI's `keepTypedSigns`.
-fn keep_typed_signs(escaped: String, typed: &str) -> String {
+/// Whether a text node carries a mark of this type.
+fn has_mark(node: &Value, mark: &str) -> bool {
+    node["marks"].as_array().is_some_and(|m| m.iter().any(|m| ty(m) == mark))
+}
+
+/// What surrounds a text the writer escapes.
+#[derive(Clone, Copy)]
+struct TypedAround {
+    /// The text is a link's label, where the reader makes no address of the words.
+    linked: bool,
+    /// A `==` typed as words stands before a highlight, whose own `==` would pair with it.
+    before_highlight: bool,
+}
+
+/// Keeps a typed `\$` or `\==` as text, and `==words==` that is no highlight. The writer escapes a backslash but leaves
+/// the sign, so the reader would take it for the start of a formula or a highlight and the signs would be gone from
+/// the page. In such a block every `$` or `==` is escaped: what a sign opens can reach over formatting and chips, and
+/// escaping one alone can let another open. A web address written as words is left alone, as is any other block.
+/// `escaped` is one text of the block, already escaped by the writer; `typed` holds the words of the whole block as
+/// they were typed, code left out. The UI's `keepTypedSigns`.
+fn keep_typed_signs(escaped: String, typed: &str, around: TypedAround) -> String {
     static SIGNS: OnceLock<Regex> = OnceLock::new();
-    let (dollars, equals) = (typed.contains("\\$"), typed.contains("\\=="));
+    static INSIDE: OnceLock<Regex> = OnceLock::new();
+    static PAIR: OnceLock<Regex> = OnceLock::new();
+    let pair = PAIR.get_or_init(|| Regex::new("==[^=]+==").expect("a fixed pattern"));
+    let dollars = typed.contains("\\$");
+    let equals = typed.contains("\\==") || pair.is_match(typed) || around.before_highlight;
     if !dollars && !equals {
         return escaped;
     }
-    let signs = SIGNS.get_or_init(|| Regex::new(r"((?:https?://|www\.)\S*)|\$|={2,}").expect("a fixed pattern"));
+    let signs =
+        SIGNS.get_or_init(|| Regex::new(r"((?:https?://|www\.)[\p{L}\p{N}_-]\S*)|\$|={2,}").expect("a fixed pattern"));
+    let inside = INSIDE.get_or_init(|| Regex::new(r"\$|={2,}").expect("a fixed pattern"));
+    let sign = |found: &str| -> String {
+        let needed = if found == "$" { dollars } else { equals };
+        if needed { found.chars().flat_map(|c| ['\\', c]).collect() } else { found.to_string() }
+    };
     signs
         .replace_all(&escaped, |found: &regex::Captures<'_>| {
-            let sign = &found[0];
-            let needed = found.get(1).is_none() && if sign == "$" { dollars } else { equals };
-            if needed { sign.chars().flat_map(|c| ['\\', c]).collect() } else { sign.to_string() }
+            if found.get(1).is_none() {
+                return sign(&found[0]);
+            }
+            if !around.linked {
+                return found[0].to_string();
+            }
+            inside.replace_all(&found[0], |m: &regex::Captures<'_>| sign(&m[0])).into_owned()
+        })
+        .into_owned()
+}
+
+/// Escapes each `=` of highlighted words: an unescaped one ends the highlight's rule, and the highlight would be lost
+/// on the next read. A web address written as words is left alone. `escaped` is Markdown the writer already escaped.
+/// The UI's `escapeHighlighted`.
+fn escape_highlighted(escaped: &str) -> String {
+    static EQUALS: OnceLock<Regex> = OnceLock::new();
+    let equals = EQUALS.get_or_init(|| Regex::new(r"((?:https?://|www\.)\S*)|(\\*)=").expect("a fixed pattern"));
+    equals
+        .replace_all(escaped, |found: &regex::Captures<'_>| {
+            let slashes = found.get(2).map_or("", |s| s.as_str());
+            if found.get(1).is_some() || slashes.len() % 2 == 1 {
+                found[0].to_string()
+            } else {
+                format!("{slashes}\\=")
+            }
         })
         .into_owned()
 }
@@ -729,14 +823,24 @@ impl Writer {
         if parent.is_some_and(|p| ty(p) == "codeBlock") || is_code(node) {
             return text.to_string();
         }
+        let marked = has_mark(node, "highlight");
+        let highlighted = |escaped: String| if marked { escape_highlighted(&escaped) } else { escaped };
         if self.annotated {
-            return annotated_escape(&escape_markdown_text(text));
+            return highlighted(annotated_escape(&escape_markdown_text(text)));
         }
         let enc = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         let block = parent.and_then(|p| p["content"].as_array()).map_or(std::slice::from_ref(node), Vec::as_slice);
         let typed: String =
             block.iter().map(|n| if is_code(n) { " " } else { n["text"].as_str().unwrap_or("") }).collect();
-        keep_typed_signs(escape_markdown_text(&enc), &typed)
+        // the whole block is looked at for each of its texts, so only when it holds a `==` at all
+        let before_highlight = typed.contains("==") && {
+            let last = block.iter().rposition(|n| has_mark(n, "highlight")).unwrap_or(0);
+            block[..last].iter().any(|n| {
+                !is_code(n) && !has_mark(n, "highlight") && n["text"].as_str().is_some_and(|t| t.contains("=="))
+            })
+        };
+        let around = TypedAround { linked: has_mark(node, "link"), before_highlight };
+        highlighted(keep_typed_signs(escape_markdown_text(&enc), &typed, around))
     }
 
     /// `renderNodes` on an array: mark boundaries tracked across the nodes.
@@ -941,7 +1045,7 @@ impl Writer {
                     let prev_empty = prev.is_some_and(|p| ty(p) == "paragraph" && !has_content(p));
                     return if prev_empty { "&nbsp;".into() } else { String::new() };
                 }
-                let out = children("", level);
+                let out = keep_pipe_lines(children("", level));
                 if self.escape_lines {
                     return escape_line_starts(&out);
                 }
@@ -1190,7 +1294,9 @@ impl Writer {
         for (k, ch) in rest.iter().enumerate() {
             let body = self.render(ch, Some(node), k + 1, level);
             let indented = body.split('\n').map(|l| format!("{indent}{l}")).collect::<Vec<_>>().join("\n");
-            if k == 0 && on_the_line {
+            // bullets inside bullets must not add up to a rule (`- - -`): that one keeps the line under its marker
+            let rule = ty(ch) == "bulletList" && draws_rule(&out, &indented);
+            if k == 0 && on_the_line && !rule {
                 // the empty bullet of the annotated flavour has no space yet: `-![a](…)` would start no list
                 if !out.ends_with(' ') {
                     out.push(' ');
@@ -1205,7 +1311,7 @@ impl Writer {
             }
             out.push_str(&indented);
         }
-        out
+        if under == Some("bulletList") { trim_marker_lines(&out) } else { out }
     }
 
     /// `renderTableToMarkdown` (the editor's GFM table).
@@ -1510,16 +1616,23 @@ pub fn clean_editor_markdown(md: &str) -> String {
 /// `compactMarkdown`: compact tables, single blank lines (fenced code untouched).
 pub fn compact_markdown(md: &str) -> String {
     let mut out: Vec<String> = Vec::new();
-    let mut fenced = false;
+    let mut open: Option<(char, usize)> = None;
     let mut blank = false;
     for line in md.split('\n') {
-        if is_fence_line(line) {
-            fenced = !fenced;
-            blank = false;
+        if let Some((c, n)) = open {
+            if fence(line).is_some_and(|(mark, len, alone)| mark == c && len >= n && alone) {
+                open = None;
+                blank = false;
+            }
             out.push(line.to_string());
             continue;
         }
-        if fenced {
+        // a backtick fence has no backtick after it: that line is words
+        if let Some((c, n, _)) =
+            fence(line).filter(|(c, n, _)| *c != '`' || !line.trim_start_matches(is_space)[*n..].contains('`'))
+        {
+            open = Some((c, n));
+            blank = false;
             out.push(line.to_string());
             continue;
         }
@@ -1534,7 +1647,9 @@ pub fn compact_markdown(md: &str) -> String {
         blank = false;
         let lead = line.chars().take_while(|c| is_space(*c)).count();
         if is_row(line) && lead < 4 {
-            out.push(compact_row(line));
+            // the indent stays: it is what keeps a table inside its list item
+            let indent: String = line.chars().take(lead).collect();
+            out.push(indent + &compact_row(line));
         } else {
             out.push(line.to_string());
         }
@@ -1542,10 +1657,95 @@ pub fn compact_markdown(md: &str) -> String {
     out.join("\n")
 }
 
+/// Drops the space at the end of the first lines when they hold markers alone: with more lines after them, `- ` is
+/// read as words.
+fn trim_marker_lines(out: &str) -> String {
+    let mut markers = true;
+    let lines = out.split('\n').map(|line| {
+        markers &= line.contains('-') && line.chars().all(|c| c == '-' || is_space(c));
+        if markers { line.trim_end_matches(is_space) } else { line }
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// Whether the marker `out` and the first line of what goes under it would read as a rule, written on one line.
+fn draws_rule(out: &str, under: &str) -> bool {
+    let line = out.chars().chain(under.lines().next().unwrap_or("").chars()).filter(|c| !is_space(*c));
+    line.clone().count() >= 3 && line.clone().all(|c| c == '-')
+}
+
+/// The fence a line may open or close: its character, how many of them, and whether nothing but space follows. A
+/// fence closes on its own character, as many or more: ``` inside ```` is code.
+fn fence(line: &str) -> Option<(char, usize, bool)> {
+    let t = line.trim_start_matches(is_space);
+    let c = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let n = t.chars().take_while(|x| *x == c).count();
+    (n >= 3).then(|| (c, n, trim(&t[n..]).is_empty()))
+}
+
 /// `^\s*\|.*\|\s*$`.
 fn is_row(line: &str) -> bool {
     let t = trim(line);
-    t.len() >= 2 && t.starts_with('|') && t.ends_with('|') && !t.contains(['\r', '\u{2028}', '\u{2029}'])
+    // the closing pipe of a row is not an escaped one: `\|` at the end of a line is a typed sign
+    t.len() >= 2
+        && t.starts_with('|')
+        && t.ends_with('|')
+        && !t.ends_with("\\|")
+        && !t.contains(['\r', '\u{2028}', '\u{2029}'])
+}
+
+/// A paragraph's Markdown with `\|` in each line that the row of dashes under it would otherwise make a table header.
+/// A typed `\|` is read as a plain `|`; written back without its backslash, `Cost\|tax` over `| - | - |` turned into
+/// a table on the next read and lost the cells that table has no column for. The UI's `keepPipeLines`.
+fn keep_pipe_lines(md: String) -> String {
+    static RULE: OnceLock<Regex> = OnceLock::new();
+    if !md.contains('|') {
+        return md;
+    }
+    let rule = RULE.get_or_init(|| {
+        Regex::new(r"^ {0,3}(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*(?::?-+:?[ \t]*)?)*$").expect("a fixed pattern")
+    });
+    let mut lines: Vec<String> = md.split('\n').map(str::to_string).collect();
+    for i in 1..lines.len() {
+        let (under, line) = (&lines[i], &lines[i - 1]);
+        if !line.contains('|') || !under.contains(['|', ':']) || !rule.is_match(under) {
+            continue;
+        }
+        if super::block::reads_as_table(line, under, table_tail(line)) {
+            lines[i - 1] = escape_split_pipes(line);
+        }
+    }
+    lines.join("\n")
+}
+
+/// Where a table starting in the middle of `line` could begin: after its first character, or its first held comment.
+fn table_tail(line: &str) -> usize {
+    let Some(first) = line.chars().next() else { return 0 };
+    let held = line.strip_prefix(HELD.0).and_then(|rest| rest.find(HELD.1));
+    held.map_or(first.len_utf8(), |end| HELD.0.len() + end + HELD.1.len())
+}
+
+/// `line` with a backslash before each pipe that is not escaped and not in a code span.
+fn escape_split_pipes(line: &str) -> String {
+    let mut out = String::with_capacity(line.len() + 4);
+    let mut i = 0;
+    while let Some(c) = line[i..].chars().next() {
+        let mut n = c.len_utf8();
+        match c {
+            '\\' => n += line[i + 1..].chars().next().map_or(0, char::len_utf8),
+            '`' => {
+                let run = line[i..].bytes().take_while(|b| *b == b'`').count();
+                // as the UI's pattern: a run closes on as many backticks, else on fewer of its own
+                let close = line[i + run..].find(&line[i..i + run]);
+                n = close.map_or(run, |at| run + at + run);
+            }
+            '|' => out.push('\\'),
+            _ => {}
+        }
+        out.push_str(&line[i..i + n]);
+        i += n;
+    }
+    out
 }
 
 fn compact_row(line: &str) -> String {

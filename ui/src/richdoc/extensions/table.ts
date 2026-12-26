@@ -6,6 +6,7 @@
 
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Table, TableView } from '@tiptap/extension-table';
+import { Lexer } from 'marked';
 import { heldTail } from '../htmlComments';
 import { embedLine, hasMergedCells, mergedCellsTitle } from '../plain';
 
@@ -77,21 +78,83 @@ export class RichTableView extends TableView {
 }
 
 /**
- * TipTap's table tokenizer. Its `start` answers 0 for a line that then turns out to be no table header, and the words
- * before it are read one character at a time; a held comment among them stays in one piece.
+ * TipTap's table tokenizer, with a `start` that cuts a paragraph only when a table begins right after its first
+ * character (or its first held comment). TipTap's answers 0 for every line with a pipe over a rule, so when that line
+ * was no table header its words were read one character at a time, each onto its own line.
  */
 const tableTokenizer = Table.config.markdownTokenizer!;
 const usualStart = tableTokenizer.start as (src: string) => number;
+const lexBlocks = (src: string) => Lexer.lex(src, { gfm: true });
+const usualTokenize = tableTokenizer.tokenize;
+const lexedApart = { blockTokens: lexBlocks } as unknown as Parameters<typeof usualTokenize>[2];
+
+/**
+ * TipTap's table tokenizer reads a candidate with the page's own lexer, which loses the line when that is no table
+ * after all (a line cut at `$$`, with a pipe in a code span). So it is asked apart first.
+ */
+const tokenize: typeof usualTokenize = function (this: ThisParameterType<typeof usualTokenize>, src, tokens, helper) {
+  // TipTap's answers only for a delimiter row with a code span somewhere before the next blank line. Asked at every
+  // paragraph it split all that follows into lines each time, so a long run of broken rows took minutes
+  const [, rule] = firstLines(src);
+  const tick = src.indexOf('`');
+  const blank = src.indexOf('\n\n');
+  if (!rule?.includes('|') || tick < 0 || (blank >= 0 && tick > blank)) return undefined;
+  return usualTokenize.call(this, src, [], lexedApart) ? usualTokenize.call(this, src, tokens, helper) : undefined;
+};
+
+/** The first two lines of `src`, without splitting what follows them. */
+function firstLines(src: string): string[] {
+  const end = src.indexOf('\n');
+  if (end < 0) return [src];
+  const next = src.indexOf('\n', end + 1);
+  return [src.slice(0, end), src.slice(end + 1, next < 0 ? src.length : next)];
+}
+
+function tableStart(src: string): number {
+  const at = heldTail(src);
+  const [head, rule] = firstLines(src.slice(at));
+  // never a cut TipTap would not make; and a table that starts in the middle of a line can only start at a pipe
+  // after a single character only a row piped at both ends right there: with a space before the pipe the character
+  // is a cell of its own (`A | Qty | Cost |`), and cutting it off drops the cells the shorter table has no room for
+  const piped = at ? /^ {0,3}\|/.test(head) : head.startsWith('|') && head.trimEnd().endsWith('|');
+  if (!piped || usualStart(firstLines(src).join('\n')) !== 0) return -1;
+  const two = `${head}\n${rule}`;
+  // marked's own rule, or the tokenizer's, which also takes pipes in code spans
+  const begins = lexBlocks(two)[0]?.type === 'table' || !!usualTokenize.call(tableTokenizer, two, [], lexedApart);
+  return begins ? at : -1;
+}
+
+/** A row of dashes with a pipe or a colon: under a line it may be a table's, never a rule or a heading underline. */
+const RULE_ROW = /^ {0,3}(?=.*[|:])(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*(?::?-+:?[ \t]*)?)*$/;
+/** A code span, an escaped character, or a pipe that would split a cell. */
+const PIPE = /(`+)[^`]*\1|\\.|\|/g;
+
+/** Whether `header` over `rule` is read as a table, from its start or from its second character (or held comment). */
+function readsAsTable(header: string, rule: string): boolean {
+  const two = `${header}\n${rule}`;
+  if (lexBlocks(two)[0]?.type === 'table' || usualTokenize.call(tableTokenizer, two, [], lexedApart)) return true;
+  return tableStart(two.slice(1)) >= 0;
+}
+
+/**
+ * A paragraph's Markdown with `\|` in each line that the row of dashes under it would otherwise make a table header.
+ * A typed `\|` is read as a plain `|`; written back without its backslash, `Cost\|tax` over `| - | - |` turned into
+ * a table on the next read and lost the cells that table has no column for.
+ */
+export function keepPipeLines(md: string): string {
+  if (!md.includes('|')) return md;
+  const lines = md.split('\n');
+  for (let i = 0; i + 1 < lines.length; i += 1) {
+    if (lines[i].includes('|') && RULE_ROW.test(lines[i + 1]) && readsAsTable(lines[i], lines[i + 1])) {
+      lines[i] = lines[i].replace(PIPE, (m) => (m === '|' ? '\\|' : m));
+    }
+  }
+  return lines.join('\n');
+}
 
 /** `Table` whose Markdown is a placeholder line when a cell is merged, GFM otherwise (as before). */
 export const RichTable = Table.extend({
-  markdownTokenizer: {
-    ...tableTokenizer,
-    start: (src: string) => {
-      const at = usualStart(src);
-      return at === 0 ? heldTail(src) : at;
-    },
-  },
+  markdownTokenizer: { ...tableTokenizer, start: tableStart, tokenize },
   addOptions() {
     return { ...(this.parent?.() ?? {}), View: RichTableView } as ReturnType<NonNullable<typeof this.parent>>;
   },

@@ -54,3 +54,47 @@ describe('a comment left open in a read view (gh-390, K17)', () => {
     expect(text).not.toContain('\uE000');
   });
 });
+
+describe('what was typed stays in sight in a read view (gh-390)', () => {
+  const docs = (md: string) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastProvider>
+          <MarkdownRenderer docs={{ projectId: 'p' }}>{md}</MarkdownRenderer>
+        </ToastProvider>
+      </QueryClientProvider>,
+    ).container;
+
+  it.each([
+    ['<!-- x --> build **passed**'],
+    ['- <!-- x --> build **passed**'],
+    ['> <!-- x --> <!-- y --> build **passed**'],
+    ['<!--\nx --> build **passed**'],
+  ])('shows the words after a comment that starts a line: %j', (md) => {
+    const c = read(md);
+    expect(c.textContent).toContain('build passed');
+    expect(c.textContent).not.toContain('x');
+    expect(c.querySelector('strong')?.textContent).toBe('passed');
+  });
+
+  it.each([['top\n\n<?php alpha\n\nbeta'], ['top\n\n<!X alpha\n\nbeta'], ['> <![CDATA[ alpha\n\nbeta']])(
+    'shows an opener of HTML that would run to the end: %j',
+    (md) => {
+      const text = read(md).textContent;
+      expect(text).toContain('alpha');
+      expect(text).toContain('beta');
+      expect(text).not.toContain('\uE000');
+    },
+  );
+
+  it('makes no highlight of an escaped =', () => {
+    const c = docs('a \\==h== b');
+    expect(c.querySelector('mark')).toBeNull();
+    expect(c.textContent).toContain('a ==h== b');
+    const one = docs('==left \\== right==');
+    expect(one.querySelector('mark')?.textContent).toBe('left == right');
+    expect(docs('a ==h== b and \\$x\\$').querySelector('mark')?.textContent).toBe('h');
+    expect(docs('==a\\===').querySelector('mark')?.textContent).toBe('a=');
+    expect(docs('==\\=== x').querySelector('mark')?.textContent).toBe('=');
+  });
+});

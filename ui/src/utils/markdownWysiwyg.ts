@@ -422,6 +422,19 @@ interface ListItem {
   code?: string;
 }
 
+/** `- - a` is a bullet inside a bullet (CommonMark); `- * * *` holds a rule and stays words. */
+function splitNested(items: ListItem[]) {
+  let inner = items[items.length - 1];
+  let nested: RegExpExecArray | null;
+  while ((nested = /^[-*+][ \t]+(.*)$/.exec(inner.text)) && !HR_RE.test(inner.text)) {
+    const column = inner.column + inner.text.length - nested[1].length;
+    const child: ListItem = { indent: inner.column, ordered: false, text: nested[1], number: 1, column };
+    inner.text = '';
+    items.push(child);
+    inner = child;
+  }
+}
+
 /** A line that opens a code block, alone or on an item's line after its task box. */
 const ITEM_FENCE = /^(\[[ xX]\]\s+)?(`{3,}|~{3,})[ \t]*([\w+#.-]*)[ \t]*$/;
 
@@ -713,13 +726,20 @@ export function markdownToHtml(md: string): string {
     if (LIST_RE.test(line)) {
       const items: ListItem[] = [];
       while (i < lines.length) {
-        const m = lines[i].match(LIST_RE);
+        const above = items[items.length - 1];
+        // a marker alone under an item with no words is an empty item inside it, not more of its words
+        const bare =
+          above && !above.text.trim() && !above.code && leading(lines[i]) >= above.column
+            ? /^(\s*)([-*+])()$/.exec(lines[i])
+            : null;
+        const m = lines[i].match(LIST_RE) ?? bare;
         // an indented line of plain words goes on with the item above it
         // (not after a line that ends in a hard break, which joining would take away)
         // (nor after its code block: joined to the words, it would move above the code)
         const open = items.length && !items[items.length - 1].code;
         if (!m && open && /^\s{2,}[^\s>|#`:![<]/.test(lines[i]) && !/(?: {2}|\\)$/.test(lines[i - 1])) {
           items[items.length - 1].text += ` ${lines[i].trim()}`;
+          splitNested(items);
           i++;
           continue;
         }
@@ -752,11 +772,14 @@ export function markdownToHtml(md: string): string {
           column: indentWidth(m[1]) + m[2].length + 1,
         };
         items.push(item);
-        const opened = ITEM_FENCE.exec(m[3]);
-        const block = opened ? itemCode(lines, i, opened[2], item.column) : null;
+        splitNested(items);
+        // code that opens on the marker line belongs to the innermost item
+        const inner = items[items.length - 1];
+        const opened = ITEM_FENCE.exec(inner.text);
+        const block = opened ? itemCode(lines, i, opened[2], inner.column) : null;
         if (opened && block) {
-          item.text = opened[1] ?? '';
-          item.code = codeHtml(opened[3], block.code);
+          inner.text = opened[1] ?? '';
+          inner.code = codeHtml(opened[3], block.code);
           i = block.end;
         }
         i++;
@@ -918,8 +941,11 @@ export function htmlToMarkdown(root: HTMLElement): string {
     }
   }
 
-  /** Serialize a <ul>/<ol>, indenting nested lists under their parent item. */
-  function serializeList(list: HTMLElement, indent: string): string {
+  /**
+   * Serialize a <ul>/<ol>, indenting nested lists under their parent item. `underWords`: the list's first line
+   * follows a line of words, where a marker alone would turn those words into a heading.
+   */
+  function serializeList(list: HTMLElement, indent: string, underWords = false): string {
     const ordered = list.tagName.toLowerCase() === 'ol';
     const lines: string[] = [];
     let n = ordered ? Number(list.getAttribute('start') || 1) - 1 : 0;
@@ -951,13 +977,22 @@ export function htmlToMarkdown(root: HTMLElement): string {
       // with no words and no box the block opens on the item's own line
       // and a box needs words to be a box in the read view (GFM), so an invisible one stands for them
       const first = text || (!code.length ? '' : task ? '&nbsp;' : (code.shift() ?? ''));
-      lines.push(`${indent}${prefix}${first}`);
-      lines.push(...code.map((line) => (line ? inset + line : line)));
-      for (const child of Array.from(li.children)) {
-        if (/^(ul|ol)$/i.test(child.tagName)) {
-          const nested = serializeList(child as HTMLElement, indent + ' '.repeat(marker.length));
-          if (nested) lines.push(nested);
+      let children = Array.from(li.children).filter((c) => /^(ul|ol)$/i.test(c.tagName));
+      let line = `${indent}${prefix}${first}`;
+      // such an item with a bullet inside is written on one line, `- - a`
+      if (underWords && !lines.length && !first && !task && !code.length && children.length) {
+        const nested = serializeList(children[0] as HTMLElement, inset, true);
+        const joined = `${line}${nested.slice(inset.length)}`;
+        if (nested.startsWith(`${inset}- `) && !HR_RE.test(joined.split('\n')[0])) {
+          line = joined;
+          children = children.slice(1);
         }
+      }
+      lines.push(line);
+      lines.push(...code.map((row) => (row ? inset + row : row)));
+      for (const child of children) {
+        const nested = serializeList(child as HTMLElement, inset, !!first && !code.length);
+        if (nested) lines.push(nested);
       }
     }
     return lines.join('\n');

@@ -66,8 +66,8 @@ Reading Markdown:
   key (`UTF-8`, `ISO-8601`) is read as a ticket reference (the editor shows it plain when no such ticket exists).
 - `![x](…)` inside a sentence stays an image inside the paragraph (the schema has image as a block; the editor keeps
   it) and gets a block id (`images`).
-- An escaped dollar (`\$x\$`) is written `$x$`, which reads back as math; `$$` in the middle of a line is moved to a
-  line of its own (`math-dollars`).
+- An escaped dollar (`\$x\$`) is written `$x$`, which reads back as math (`math-dollars`). `$$` in the middle of a
+  line stays on its line.
 - Entities: `&amp;`, `&lt;`, `&gt;` are read as the characters and written as the characters (`&copy;`, `&nbsp;`
   stay as typed).
 - `[Needs input: …]` markers are text: written `\[Needs input: …\]`.

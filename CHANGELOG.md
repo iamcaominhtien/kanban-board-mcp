@@ -55,6 +55,15 @@ Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your
 - In Docs and on idea pages, a `$` or `==` you type after a backslash (`\$x$`, `\==h==`) stays as typed instead of turning into a formula or a highlight when the page is read back.
 - An HTML comment in a line that looks like a table heading but is not one is no longer lost.
 - The changed lines in an idea's Activity are set in the app's font, as designed.
+- A line above a row of dashes that is not a table header, such as `Totals | a | b |` over `| - | - |`, is no longer stored one letter per line.
+- Saving no longer loses or cuts text in these cases: a `\|` above a row of dashes, words after `<?` or `<!`, a comment over two lines between backticks, `$$` in the middle of a line, and `=` inside a highlight.
+- A ticket's reading view shows a line that starts with a comment, `\==` as you typed it, and text after an unclosed `<?` or `<!`.
+- A line whose first cell is a single character, such as `A | Qty | Cost |` over `| - | - |`, keeps every cell.
+- A comment over two lines stays a comment after you type beside it in the editor.
+- A page with many unclosed `<!--` no longer takes long to open.
+- Nested empty bullets, a bullet inside a bullet (`- - a`) and a table inside a list item keep their place, and code that shows fences keeps its empty lines.
+- Pasting Markdown into a Docs page keeps code inside its bullet and keeps comments beside words.
+- Import no longer takes a page title from a `#` line inside code or inside a comment block.
 - **Ask about ideas** no longer sticks on "Reading the ideas…": "Stop waiting" gives the question up, and it gives up by itself after five and a half minutes. A test ticket made from an answer still shows after the panel is closed and opened again.
 - **Quick add** and **Promote** say so after two minutes when the server does not answer, instead of staying busy.
 - **Docs drafts**: a failed Discard no longer stops autosave; a page just published or discarded no longer offers "Continue editing" (two saves sent at once could leave a second draft); the Publish dialog stays until the server answers; a window that lost the server does not write over a draft saved meanwhile; "Back online. Draft synced" shows only after being offline.

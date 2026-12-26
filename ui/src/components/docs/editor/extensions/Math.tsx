@@ -111,6 +111,41 @@ function MathView({ node, selected, updateAttributes }: NodeViewProps) {
 
 const attrs = () => ({ latex: { default: '' } });
 
+const DISPLAY = /^\$\$[ \t]*\n?([\s\S]+?)\n?[ \t]*\$\$[ \t]*(?:\n|$)/;
+
+/** Whether `c` is white space within a line, as the Rust reader counts it (not every Unicode space). */
+const inLine = (c: string | undefined) => c === ' ' || c === '\t';
+
+/** The last `$$` that ends its line, so that it can close a display formula, or -1. */
+function lastClosing(src: string): number {
+  for (let at = src.lastIndexOf('$$'); at >= 0; at = at > 0 ? src.lastIndexOf('$$', at - 1) : -1) {
+    let k = at + 2;
+    while (inLine(src[k])) k++;
+    if (k === src.length || src[k] === '\n') return at;
+  }
+  return -1;
+}
+
+/**
+ * Where a display formula cuts a paragraph: `$$` that closes on the same line, or that opens a line of its own. `$$`
+ * among words cut the line apart. The Rust reader does the same.
+ */
+function mathStart(src: string): number {
+  let close: number | null = null; // looked for once, and only when a line starts with `$$`
+  for (let i = src.indexOf('$$'); i >= 0; i = src.indexOf('$$', i + 1)) {
+    const newline = src.indexOf('\n', i);
+    let end = newline < 0 ? src.length : newline;
+    while (inLine(src[end - 1])) end--;
+    if (end - i >= 5 && src.startsWith('$$', end - 2)) return i;
+    // `src` begins one character into its line, so a blank start of it counts as the start of a line
+    let before = i - 1;
+    while (inLine(src[before])) before--;
+    // `DISPLAY` matches here exactly when a closing `$$` stands at least one character further on
+    if ((before < 0 || src[before] === '\n') && (close ??= lastClosing(src)) >= i + 3) return i;
+  }
+  return -1;
+}
+
 /** Inline `$formula$`, rendered with KaTeX and edited in place. */
 export const MathInline = Node.create({
   name: 'mathInline',
@@ -196,9 +231,9 @@ export const MathBlock = Node.create({
   markdownTokenizer: {
     name: 'mathBlock',
     level: 'block',
-    start: (src: string) => src.indexOf('$$'),
+    start: mathStart,
     tokenize(src) {
-      const m = /^\$\$[ \t]*\n?([\s\S]+?)\n?[ \t]*\$\$[ \t]*(?:\n|$)/.exec(src);
+      const m = DISPLAY.exec(src);
       if (!m) return undefined;
       return { type: 'mathBlock', raw: m[0], latex: m[1].trim() };
     },

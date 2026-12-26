@@ -31,6 +31,7 @@ import { buildExtensions } from '../components/docs/editor/extensions';
 import { BulletList } from '@tiptap/extension-list';
 import { listAsList } from '../components/docs/editor/extensions/numbered';
 import { listFences } from './listFences';
+import { escapeHighlighted } from './plain';
 import { fitEditor } from './fitEditor';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
@@ -201,6 +202,28 @@ const KeptStrayLine = Extension.create({
   parseMarkdown: (token, h) => h.createNode('paragraph', {}, h.parseInline(token.tokens ?? [])),
 });
 
+/**
+ * The line of a comment that starts it, with the lines that a later comment opened on it runs over (none of them
+ * blank). The Rust reader does the same.
+ */
+function commentLine(src: string): { raw: string; words: string } | null {
+  const first = /^ {0,3}<!--[\s\S]*?-->/.exec(src);
+  if (!first) return null;
+  const lineEnd = (at: number) => {
+    const end = src.indexOf('\n', at);
+    return end < 0 ? src.length : end;
+  };
+  let end = first[0].length;
+  for (let open = src.indexOf('<!--', end); open >= 0 && open < lineEnd(end); open = src.indexOf('<!--', end)) {
+    const close = src.indexOf('-->', open + 4);
+    if (close < 0 || /\n[ \t>]*\n/.test(src.slice(open, close))) break;
+    end = close + 3;
+  }
+  end = lineEnd(end);
+  const after = /^\n*/.exec(src.slice(end))![0].length;
+  return { raw: src.slice(0, end + after), words: src.slice(0, end).replace(/^ {0,3}/, '') };
+}
+
 /** A comment that starts a line: a paragraph of its own, with what follows it on that line. */
 const KeptCommentLine = Extension.create({
   name: 'keptCommentLine',
@@ -211,8 +234,8 @@ const KeptCommentLine = Extension.create({
     // only a line of its own: `^` would also match where a paragraph is cut in the middle of a line
     start: (src: string) => src.search(/\n {0,3}<!--/),
     tokenize(src, _tokens, lexer) {
-      const m = /^ {0,3}(<!--[\s\S]*?-->[^\n]*)(?:\n+|$)/.exec(src);
-      return m ? { type: 'keptCommentLine', raw: m[0], tokens: lexer.inlineTokens(m[1]) } : undefined;
+      const line = commentLine(src);
+      return line ? { type: 'keptCommentLine', raw: line.raw, tokens: lexer.inlineTokens(line.words) } : undefined;
     },
   },
   parseMarkdown: (token, h) => h.createNode('paragraph', {}, h.parseInline(token.tokens ?? [])),
@@ -634,7 +657,9 @@ function inlineAsTags(content: JSONContent[]): string {
     const code = (node.marks ?? []).filter((m) => m.type === 'code');
     const text = md().renderNodes([{ ...node, marks: code }]);
     // `$` and `==` typed as text would be read as a formula or a highlight
-    out += node.type === 'text' && !code.length ? text.replace(/\$|==/g, (m) => (m === '$' ? '\\$' : '\\=\\=')) : text;
+    const signs = text.replace(/\$|==/g, (m) => (m === '$' ? '\\$' : '\\=\\='));
+    const marked = node.marks?.some((m) => m.type === 'highlight' && m.attrs?.color == null);
+    out += node.type === 'text' && !code.length ? (marked ? escapeHighlighted(signs) : signs) : text;
   }
   closeTo(0);
   // and so would `# `, `- `, `> ` or `1. ` typed at the start of a line
