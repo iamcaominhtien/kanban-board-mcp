@@ -341,6 +341,8 @@ function TicketModalInner({
 
   const [title, setTitle] = useState(ticket?.title ?? '');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const titleEditingRef = useRef(isEditingTitle);
+  titleEditingRef.current = isEditingTitle;
   // the words of a title that is not saved yet: they stay on screen while the save fails or waits for the network
   const [unsaved, holdTitle] = useUnsavedTitle(ticket?.id);
   const titleHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -516,7 +518,8 @@ function TicketModalInner({
 
   // Copy server state into the local form state (also used to roll back a rejected edit)
   function applyTicket(ticket: Ticket) {
-    setTitle(ticket.title);
+    // Don't write over a title being typed: a save of another field, or someone else's change, can answer meanwhile
+    if (!titleEditingRef.current) setTitle(ticket.title);
     // Don't clobber a description that is still waiting to be saved
     if (pendingDescRef.current?.ticketId !== ticket.id) setDescription(ticket.description);
     setStatus(ticket.status);
@@ -546,15 +549,38 @@ function TicketModalInner({
     setIsFullscreen(false);
     setTimeout(onClose, 150);
   }
-  const handleCloseRef = useRef(handleClose);
-  handleCloseRef.current = handleClose;
+  // New Ticket: Esc or a click outside is easily a slip, so typed words are not thrown away without asking. Cancel and
+  // the close button say it outright
+  const [askLeave, setAskLeave] = useState(false);
+  const typed = !ticket && [title, description, tagsText].some((words) => words.trim() !== '');
+  const asking = askLeave && typed;
+  function keepWriting() {
+    setAskLeave(false);
+    titleInputRef.current?.focus();
+  }
+  function closeBySlip() {
+    if (!typed) handleClose();
+    else if (!askLeave) setAskLeave(true);
+    else keepWriting();
+  }
+  // a reload, or Back out of the app, asks as well
+  useEffect(() => {
+    if (!typed) return undefined;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [typed]);
+  const createFormRef = useRef(!ticket);
+  createFormRef.current = !ticket;
+  const closeBySlipRef = useRef(closeBySlip);
+  closeBySlipRef.current = closeBySlip;
   // focus goes into the dialog on open and back to the card (or button) that opened it on close; in the New Ticket form
   // Esc closes from a field too (the window listener below leaves fields alone)
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(
     panelRef,
     () => {
-      if (localMode === 'create' || !ticket) handleCloseRef.current();
+      if (localMode === 'create' || !ticket) closeBySlipRef.current();
     },
     // the card may have moved to another column (a new element) while the ticket was open
     () =>
@@ -572,7 +598,9 @@ function TicketModalInner({
       const el = document.activeElement as HTMLElement | null;
       if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
       if (document.querySelectorAll('[role="dialog"]').length > 1) return;
-      handleCloseRef.current();
+      // the New Ticket form hears Escape from inside itself: one press must not count twice
+      if (el && panelRef.current?.contains(el) && createFormRef.current) return;
+      closeBySlipRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1009,7 +1037,7 @@ function TicketModalInner({
   // ══════════════════════════════════════════════════════════════
   if (localMode === 'create' || !ticket) {
     return (
-      <div className={`${styles.overlay} ${visible ? styles.overlayVisible : ''}`} onClick={handleClose}>
+      <div className={`${styles.overlay} ${visible ? styles.overlayVisible : ''}`} onClick={closeBySlip}>
         <div
           role="dialog"
           aria-modal="true"
@@ -1260,14 +1288,28 @@ function TicketModalInner({
               </div>
             </div>
 
-            <div className={styles.newModalFooter}>
-              <button type="button" className={styles.btnCancel} onClick={handleClose}>
-                Cancel
-              </button>
-              <button type="submit" className={styles.btnSubmit} disabled={creating}>
-                {creating ? 'Creating…' : 'Create Ticket'}
-              </button>
-            </div>
+            {asking ? (
+              // keyed apart: React must not turn the clicked "Keep writing" button into the submit button, which would
+              // send the form on that very click
+              <div key="ask" className={styles.newModalFooter} role="alert">
+                <span className={styles.newModalAsk}>Close without creating? What you wrote is not kept.</span>
+                <button type="button" className={styles.btnCancel} autoFocus onClick={keepWriting}>
+                  Keep writing
+                </button>
+                <button type="button" className={styles.btnCancel} onClick={handleClose}>
+                  Leave
+                </button>
+              </div>
+            ) : (
+              <div key="actions" className={styles.newModalFooter}>
+                <button type="button" className={styles.btnCancel} onClick={handleClose}>
+                  Cancel
+                </button>
+                <button type="submit" className={styles.btnSubmit} disabled={creating}>
+                  {creating ? 'Creating…' : 'Create Ticket'}
+                </button>
+              </div>
+            )}
           </form>
         </div>
       </div>

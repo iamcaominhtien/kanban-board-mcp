@@ -1356,6 +1356,17 @@
   border-top: 1px solid #e3e8e5;
 }
 
+/* on a narrow window the two buttons go under the question, each word on one line */
+.newModalFooter[role='alert'] {
+  flex-wrap: wrap;
+}
+
+.newModalAsk {
+  flex: 1 1 260px;
+  font-size: 13px;
+  color: var(--color-text-sec);
+}
+
 .btnCancel {
   padding: 8px 16px;
   border-radius: 8px;

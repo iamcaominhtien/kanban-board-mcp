@@ -56,5 +56,8 @@
   {"name": "the same in a heading", "in": "## R&amp;D &lt;team>", "out": "## R&D &lt;team>"},
   {"name": "a link title ending in a backslash keeps its link", "in": "[t](http://a.example \"C:\\\\dir\\\\\")", "out": "[t](http://a.example \"C:\\dir\\\\\")"},
   {"name": "the same on a picture", "in": "![p](http://a.example/p.png \"C:\\\\dir\\\\\")", "out": "![p](http://a.example/p.png \"C:\\dir\\\\\")"},
-  {"name": "a backslash before punctuation stays in a link title", "in": "[t](http://a.example \"a\\\\*b*\")", "out": "[t](http://a.example \"a\\\\*b*\")"}
+  {"name": "a backslash before punctuation stays in a link title", "in": "[t](http://a.example \"a\\\\*b*\")", "out": "[t](http://a.example \"a\\\\*b*\")"},
+  {"name": "a comment over two lines of a task stays a comment", "in": "- [ ] a <!-- one\n  two --> b", "out": "- [ ] a <!-- one\n      two --> b"},
+  {"name": "the same with the later line at the margin", "in": "- [x] a <!-- one\ntwo --> b\n- [ ] next", "out": "- [x] a <!-- one\n      two --> b\n- [ ] next"},
+  {"name": "the same in a quoted task", "in": "> - [ ] a <!-- one\n>   two --> b", "out": "> - [ ] a <!-- one\n>       two --> b"}
 ]
