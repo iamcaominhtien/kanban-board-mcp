@@ -1,6 +1,7 @@
 //! Page JSON to plain Markdown, as the editor stores it: the `renderMarkdown` handlers of its extensions and
 //! `@tiptap/markdown`'s serializer (mark boundaries, escaping), then `cleanEditorMarkdown` and `compactMarkdown`.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -804,6 +805,7 @@ fn mark_delims(t: &str, mark: &Value, mode: Mode, mark_text: &str) -> (String, S
         "link" => {
             let a = mark.get("attrs");
             let href = a.and_then(|x| x.get("href")).map(js_num).unwrap_or_default();
+            let href = markdown_destination(&href);
             let title = a.and_then(|x| x.get("title")).filter(|v| truthy(v)).map(js_num);
             match title {
                 Some(t) => ("[".into(), format!("]({href} {})", quoted_title(&t))),
@@ -1210,6 +1212,7 @@ impl Writer {
                 let width = attr(node, "width");
                 let w = if truthy(width) { format!("|{}", js_num(width)) } else { String::new() };
                 let src = js_num(attr(node, "src"));
+                let src = markdown_destination(&src);
                 let title = attr(node, "title");
                 let title = if truthy(title) { format!(" {}", quoted_title(&js_num(title))) } else { String::new() };
                 let picture = format!("![{alt}{w}]({src}{title})");
@@ -1619,6 +1622,19 @@ fn marks_to_close_at_end(active: &OMap, current: &OMap, next: Option<&Value>) ->
 fn is_fence_line(line: &str) -> bool {
     let t = line.trim_start_matches(is_space);
     t.starts_with("```") || t.starts_with("~~~")
+}
+
+/// `markdownDestination`: the address as it stands between the parentheses of `[text](…)` and `![alt](…)`.
+///
+/// One holding a space or a tab goes between angle brackets, or the text would be read as words. An address the
+/// brackets cannot hold either (`<`, `>`, a line break, a last backslash) stays as it is.
+fn markdown_destination(href: &str) -> Cow<'_, str> {
+    let t = trim(href);
+    if t.contains([' ', '\t']) && !t.contains(['<', '>', '\r', '\n']) && !t.ends_with('\\') {
+        Cow::Owned(format!("<{t}>"))
+    } else {
+        Cow::Borrowed(href)
+    }
 }
 
 /// `pictureLinkAddress`: a picture's link as `[![alt](picture)](address)` can hold it.

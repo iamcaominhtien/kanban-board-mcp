@@ -17,6 +17,7 @@ import {
   type RenderContext,
 } from '@tiptap/core';
 import StarterKit, { type StarterKitOptions } from '@tiptap/starter-kit';
+import { markdownDestination } from '../../utils/linkAddress';
 import { keepPipeLines } from './table';
 
 /**
@@ -64,7 +65,7 @@ export function richLink(options: NonNullable<StarterKitOptions['link']>): AnyEx
       return content.map((n) => linked(n, attrs));
     },
     renderMarkdown: (node: JSONContent, h: MarkdownRendererHelpers) => {
-      const href = String(node.attrs?.href ?? '');
+      const href = markdownDestination(String(node.attrs?.href ?? ''));
       const title = node.attrs?.title;
       const after = title ? ` ${quotedTitle(String(title))}` : '';
       return `[${h.renderChildren(node)}](${href}${after})`;
