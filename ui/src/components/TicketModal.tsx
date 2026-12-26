@@ -905,6 +905,8 @@ function TicketModalInner({
     if (!title.trim() || creating) return;
     setSaveError(null);
     setCreating(true);
+    // asked before sending: a network that drops with the request on its way says nothing about what arrived
+    const offline = !navigator.onLine;
 
     try {
       if (onSave) {
@@ -928,9 +930,9 @@ function TicketModalInner({
       // with no answer at all the ticket may be there: "try again" alone would make a second one
       const lost = !!err && typeof err === 'object' && 'request' in err && !('response' in err && err.response);
       const why = lost
-        ? navigator.onLine
-          ? 'The server did not answer. The ticket may or may not have been created: check that the server is running, and look before trying again.'
-          : 'You are offline. The ticket was not created: try again once you are back.'
+        ? offline
+          ? 'You are offline. The ticket was not created: try again once you are back.'
+          : 'The server did not answer. The ticket may or may not have been created: check that the server is running, and look before trying again.'
         : extractError(err) || 'Failed to create ticket. Please try again.';
       if (shownRef.current) setSaveError(why);
       else toast.error(`Couldn't create “${title.trim()}”`, why);

@@ -1669,6 +1669,10 @@ fn unescape_amps(s: &str) -> String {
     out.push_str(parts.next().unwrap_or(""));
     for part in parts {
         let entity = part.split_once(';').is_some_and(|(name, _)| {
+            // a later `&` would let a later entity decide for this one
+            if name.contains('&') {
+                return false;
+            }
             let whole = format!("&{name};");
             super::build::decode_entities(&whole) != whole
         });

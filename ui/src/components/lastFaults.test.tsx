@@ -165,6 +165,7 @@ describe('a typed entity in stored words', () => {
   it('is shown as typed, and any other ampersand as stored', () => {
     const shown = withEscapesRead('a &amp;lt; b AT&amp;T `&amp;lt;`', (held) => held);
     expect(shown).toBe('a &lt; b AT&amp;T `&amp;lt;`');
+    expect(firstLines('typed &amp;#65; and &amp;lt;')).toBe('typed &#65; and &lt;');
   });
 });
 

@@ -9,7 +9,7 @@
  * from being read as `<`.
  */
 const CODE_OR_ESCAPE =
-  /(`+)(?:(?!\1)[\s\S])+?\1|(\[\[(?:[^\n[\]]|\](?!\]))*\]\])|\\([!-/:-@[-`{-~])|&amp;(?=(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|lt|gt|quot|amp);)/g;
+  /(`+)(?:(?!\1)[\s\S])+?\1|(\[\[(?:[^\n[\]]|\](?!\]))*\]\])|\\([!-/:-@[-`{-~])|&amp;(?=(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|lt|gt|quot|amp);)(#)?/g;
 
 /**
  * The first place in the private use area that holds nothing of the text: where an escaped character waits while the
@@ -37,9 +37,11 @@ export const PICTURE = /!\[(?:\\.|\[(?:\\.|[^\\[\]])*\]|[^\\[\]])*\]\((?:\\.|\([
  */
 export function withEscapesRead(markdown: string, flatten: (held: string) => string): string {
   const base = heldAt(markdown);
-  const held = markdown.replace(CODE_OR_ESCAPE, (all, _ticks, _kept, ch: string | undefined) => {
-    if (all === '&amp;') return '&';
-    return ch ? String.fromCharCode(base + ch.charCodeAt(0)) : all;
+  const asHeld = (ch: string) => String.fromCharCode(base + ch.charCodeAt(0));
+  const held = markdown.replace(CODE_OR_ESCAPE, (all, _ticks, _kept, ch: string | undefined, hash?: string) => {
+    // the `#` of `&#65;` is held too, or a flattener would take it for a heading mark
+    if (all.startsWith('&amp;')) return hash ? `&${asHeld(hash)}` : '&';
+    return ch ? asHeld(ch) : all;
   });
   return flatten(held).replace(/[\ue000-\uf8ff]/g, (c) => {
     const at = c.charCodeAt(0) - base;
