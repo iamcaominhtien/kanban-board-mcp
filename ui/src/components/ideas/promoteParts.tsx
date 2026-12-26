@@ -443,40 +443,32 @@ export function DescriptionField({
           aria-label="Ticket description"
         />
       ) : (
-        <div
-          className="is-promote-preview"
-          role="button"
-          tabIndex={0}
-          aria-label="Ticket description: click to edit"
-          data-testid="description-preview"
-          onClick={(e) => {
-            // a link or a sketch inside the preview keeps its own click
-            if ((e.target as HTMLElement).closest('a, button, img')) return;
-            onEditing(true);
-          }}
-          onKeyDown={(e) => {
-            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-              e.preventDefault();
-              onEditing(true);
-            }
-          }}
-        >
-          {parts.prose && markdown(parts.prose)}
-          {parts.confirmed && <div className="is-promote-confirmed">{markdown(parts.confirmed)}</div>}
-          {checklist.length > 0 && (
-            <div className="is-promote-check" data-testid="still-to-check">
-              <h3>Still to check</h3>
-              {checklist.map((c) => (
-                <div key={c.assumptionId}>
-                  ☐ {c.text}
-                  {c.testTicketId && <span className="is-muted"> (test {c.testTicketId})</span>}
-                </div>
-              ))}
-            </div>
-          )}
-          {parts.rest && markdown(parts.rest)}
-          {!value?.trim() && <span className="is-muted">No description. Click to write one.</span>}
-          {parts.from && <div className="is-muted is-promote-from">{parts.from}</div>}
+        <div className="is-promote-preview" data-testid="description-preview">
+          {/* the whole box is the button; the words lie over it and let a click through, links and sketches aside */}
+          <button
+            type="button"
+            className="is-promote-preview-edit"
+            aria-label="Ticket description: click to edit"
+            onClick={() => onEditing(true)}
+          />
+          <div className="is-promote-preview-words">
+            {parts.prose && markdown(parts.prose)}
+            {parts.confirmed && <div className="is-promote-confirmed">{markdown(parts.confirmed)}</div>}
+            {checklist.length > 0 && (
+              <div className="is-promote-check" data-testid="still-to-check">
+                <h3>Still to check</h3>
+                {checklist.map((c) => (
+                  <div key={c.assumptionId}>
+                    ☐ {c.text}
+                    {c.testTicketId && <span className="is-muted"> (test {c.testTicketId})</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+            {parts.rest && markdown(parts.rest)}
+            {!value?.trim() && <span className="is-muted">No description. Click to write one.</span>}
+            {parts.from && <div className="is-muted is-promote-from">{parts.from}</div>}
+          </div>
         </div>
       )}
     </div>

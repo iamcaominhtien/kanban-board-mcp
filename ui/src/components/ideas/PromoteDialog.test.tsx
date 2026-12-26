@@ -193,7 +193,7 @@ describe('Promote dialog', () => {
       `Prose.\n\n### Notes and comments from the idea\n\n- ${note}\n\n_From idea \`IDEA-1\`_`;
     draft.description = made('whole words of KAN');
     const { again } = open();
-    fireEvent.click(screen.getByTestId('description-preview'));
+    fireEvent.click(screen.getByRole('button', { name: 'Ticket description: click to edit' }));
     const box = () => screen.getByRole('textbox', { name: 'Ticket description' }) as HTMLTextAreaElement;
     const typed = (text: string) =>
       text.replace('Prose.', 'My own words.').replace('\n\n_From', '\n\nTyped after.\n\n_From');
@@ -235,7 +235,7 @@ describe('Promote dialog', () => {
     open();
     fireEvent.click(screen.getByTestId('draft-with-ai'));
     await screen.findByText(/Drafted by Claude/);
-    fireEvent.click(screen.getByTestId('description-preview'));
+    fireEvent.click(screen.getByRole('button', { name: 'Ticket description: click to edit' }));
     const text = (screen.getByRole('textbox', { name: 'Ticket description' }) as HTMLTextAreaElement).value;
     expect(text).toBe(
       'Drafted.\n\n### Acceptance criteria\n\n- [ ] Cost shows\n\n### Already confirmed\n\n- ✓ Fits\n\n_From idea `IDEA-1`_',

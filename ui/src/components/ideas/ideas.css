@@ -2550,12 +2550,29 @@ button.is-tcard:focus-visible {
   font-size: 12.5px;
   line-height: 1.55;
   overflow-wrap: anywhere;
+  position: relative;
+}
+.is-promote-preview-edit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  border-radius: inherit;
+  padding: 0;
+  background: transparent;
   cursor: text;
+}
+.is-promote-preview-words {
+  position: relative;
+  pointer-events: none;
+}
+.is-promote-preview-words :is(a, button, img) {
+  pointer-events: auto;
 }
 .is-promote-preview:hover {
   border-color: #c7d2cb;
 }
-.is-promote-preview:focus-visible {
+.is-promote-preview:has(> .is-promote-preview-edit:focus-visible) {
   outline: 2px solid #2e6f40;
   outline-offset: 1px;
 }
@@ -2566,8 +2583,8 @@ button.is-tcard:focus-visible {
   text-transform: none;
   letter-spacing: 0;
 }
-.is-promote-preview > :first-child h2:first-child,
-.is-promote-preview > :first-child h3:first-child {
+.is-promote-preview-words > :first-child h2:first-child,
+.is-promote-preview-words > :first-child h3:first-child {
   margin-top: 0;
 }
 .is-promote-preview p {

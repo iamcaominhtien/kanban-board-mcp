@@ -60,7 +60,7 @@ const BLOCK_STARTS = [
 ];
 const STARTS_BLOCK = new RegExp(String.raw`^[ \t]*(?:${BLOCK_STARTS.join('|')})`);
 /** The line under a table's header. A run of spaces can be read one way only, or a long line takes forever. */
-const RULE_CELL = String.raw`(?::-*:?|-+:?)`;
+const RULE_CELL = '(?::-*:?|-+:?)';
 const TABLE_RULE = new RegExp(
   String.raw`^(?:[ \t]*>)*[ \t]*(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*(?:${RULE_CELL}[ \t]*)?)*$`,
 );
