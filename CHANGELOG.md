@@ -13,7 +13,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your projects have members.
 
 ### Upgrading
-- **Your ideas are converted once, on first start.** A copy of the database is saved next to it first (`kanban.before-idea-space-<date>.db`, when there are ideas), and nothing is deleted. Old "microthoughts" become comments.
+- **Upgrading from 3.14.0 or later converts no ideas and saves no copy of the database.** Export or copy your data first if you want a way back. From an older version, ideas are converted once on first start: a copy is saved next to the database (`kanban.before-idea-space-<date>.db`, when there are ideas), nothing is deleted, and old "microthoughts" become comments.
 - **Only project admins add, change or remove members**, once a project has an admin who is a person. A project with no admin works as before.
 - **Members and admins of a project move and edit its ideas.** Viewers cannot. Anyone can for an idea with no project.
 - **Weekly grooming is off in every project** after the upgrade. Turn it on again from the Inbox or in Settings.
