@@ -16,7 +16,7 @@ pub fn doc_to_markdown(doc: &Value) -> String {
     let mut doc = prepare(doc);
     let mut comments = Vec::new();
     hold_comments(&mut doc, &mut comments, false, &|_| false, 0);
-    let raw = Writer::default().render(&doc, None, 0, 0);
+    let raw = Writer::default().render(&doc, None, 0, 0).replace(CUT, "");
     let raw = if is_empty_output(&raw) { String::new() } else { raw };
     put_back(compact_markdown(&clean_editor_markdown(&raw)), &comments)
 }
@@ -166,7 +166,7 @@ pub fn annotated_block(block: &Value, escape_lines: bool) -> String {
     hold_comments(&mut block, &mut comments, false, &crate::annotated::is_marker_line, 0);
     let doc = serde_json::json!({"type": "doc", "content": [block]});
     let w = Writer { annotated: true, escape_lines };
-    let raw = w.render(&doc["content"][0], Some(&doc), 0, 0);
+    let raw = w.render(&doc["content"][0], Some(&doc), 0, 0).replace(CUT, "");
     put_back(compact_markdown(&raw).trim_matches('\n').to_string(), &comments)
 }
 
@@ -179,6 +179,8 @@ fn annotate_marks(n: &Value, depth: usize) -> Value {
         if depth <= MAX_DOC_DEPTH * 2 {
             let mut kids: Vec<Value> = c.iter().map(|x| annotate_marks(x, depth + 1)).collect();
             join_text(&mut kids);
+            // the spans made here change midway through code too
+            cut_code(&mut kids);
             out.insert("content".into(), Value::Array(kids));
         }
     }
@@ -480,6 +482,7 @@ fn prepare_node(n: &Value, depth: usize) -> Value {
                 let mut c: Vec<Value> =
                     v.as_array().map(|a| a.iter().map(|x| prepare_node(x, depth + 1)).collect()).unwrap_or_default();
                 join_text(&mut c);
+                cut_code(&mut c);
                 if !c.is_empty() {
                     out.insert(k.clone(), Value::Array(c));
                 }
@@ -490,6 +493,39 @@ fn prepare_node(n: &Value, depth: usize) -> Value {
         }
     }
     Value::Object(out)
+}
+
+/// Stands between two runs of code in the text given to the writer, and is taken out of what it wrote.
+const CUT: &str = "\u{e0c0}\u{e0c1}";
+
+/// Puts [`CUT`] between two runs of code whose other marks differ: written as one, the signs of the marks that change
+/// landed inside the backticks and became words of the code.
+fn cut_code(c: &mut Vec<Value>) {
+    const WRITTEN: [&str; 6] = ["bold", "italic", "strike", "highlight", "link", "span"];
+    let marks = |n: &Value| n["marks"].as_array().cloned().unwrap_or_default();
+    let code = |n: &Value| marks(n).iter().any(|m| m["type"] == "code");
+    let written = |n: &Value| {
+        let mut m = marks(n);
+        m.retain(|m| m["type"].as_str().is_some_and(|t| WRITTEN.contains(&t)));
+        m
+    };
+    let mut i = 1;
+    while i < c.len() {
+        let (a, b) = (&c[i - 1], &c[i]);
+        if code(a) && code(b) {
+            let (a, mut b) = (written(a), written(b));
+            if a != b {
+                b.retain(|m| a.contains(m));
+                let mut cut = serde_json::json!({ "type": "text", "text": CUT });
+                if !b.is_empty() {
+                    cut["marks"] = Value::Array(b);
+                }
+                c.insert(i, cut);
+                i += 1;
+            }
+        }
+        i += 1;
+    }
 }
 
 fn join_text(c: &mut Vec<Value>) {
@@ -692,6 +728,8 @@ fn rank(t: &str) -> usize {
     match t {
         "link" => 0,
         "span" => 1,
+        // code is written innermost: a mark inside its backticks would be read as words of the code
+        "code" => usize::MAX,
         _ => PM_MARK_RANK.iter().position(|r| *r == t).map_or(usize::MAX, |i| i + 2),
     }
 }
@@ -1628,7 +1666,12 @@ pub fn compact_markdown(md: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut open: Option<(char, usize)> = None;
     let mut blank = false;
+    // the cells of a row that may head a table; `None` elsewhere. Only the row under a head of as many cells draws
+    // the rule: dashes in a cell or on a line of words stay as typed
+    let mut head: Option<usize> = None;
+    let mut body = false;
     for line in md.split('\n') {
+        let (before, inside) = (head.take(), std::mem::take(&mut body));
         if let Some((c, n)) = open {
             if fence(line).is_some_and(|(mark, len, alone)| mark == c && len >= n && alone) {
                 open = None;
@@ -1659,7 +1702,11 @@ pub fn compact_markdown(md: &str) -> String {
         if is_row(line) && lead < 4 {
             // the indent stays: it is what keeps a table inside its list item
             let indent: String = line.chars().take(lead).collect();
-            out.push(indent + &compact_row(line));
+            let cells = row_cells(line);
+            let delim = before == Some(cells.len()) && cells.iter().all(|c| is_delim(c));
+            body = delim || inside;
+            head = (!body).then_some(cells.len());
+            out.push(indent + &compact_row(&cells, delim));
         } else {
             out.push(line.to_string());
         }
@@ -1758,7 +1805,8 @@ fn escape_split_pipes(line: &str) -> String {
     out
 }
 
-fn compact_row(line: &str) -> String {
+/// The cells of a table row, split on each `|` that is not escaped.
+fn row_cells(line: &str) -> Vec<String> {
     let t = trim(line);
     let inner = &t[1..t.len() - 1];
     let mut cells: Vec<String> = Vec::new();
@@ -1777,13 +1825,18 @@ fn compact_row(line: &str) -> String {
         }
     }
     cells.push(cur);
-    let cells: Vec<String> = cells.iter().map(|c| trim(c).to_string()).collect();
-    let is_delim = |c: &str| {
-        let d = c.strip_prefix(':').unwrap_or(c);
-        let d = d.strip_suffix(':').unwrap_or(d);
-        !d.is_empty() && d.bytes().all(|b| b == b'-')
-    };
-    let delim = !cells.is_empty() && cells.iter().all(|c| is_delim(c));
+    cells.iter().map(|c| trim(c).to_string()).collect()
+}
+
+/// Whether a cell is one of a delimiter row: dashes, with an optional colon at either end.
+fn is_delim(c: &str) -> bool {
+    let d = c.strip_prefix(':').unwrap_or(c);
+    let d = d.strip_suffix(':').unwrap_or(d);
+    !d.is_empty() && d.bytes().all(|b| b == b'-')
+}
+
+/// A row written with one space around each cell; the delimiter row with three dashes a column.
+fn compact_row(cells: &[String], delim: bool) -> String {
     let parts: Vec<String> = if delim {
         cells
             .iter()
@@ -1792,7 +1845,7 @@ fn compact_row(line: &str) -> String {
             })
             .collect()
     } else {
-        cells
+        cells.to_vec()
     };
     format!("| {} |", parts.join(" | "))
 }

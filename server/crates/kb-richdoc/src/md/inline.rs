@@ -411,7 +411,7 @@ impl<'a> InlineLexer<'a> {
                 return Some((len, tok));
             }
         }
-        // highlight: ^==((?:\\==?|\\[^=]|\]\([^()\s\\]*\)|[^=\\])+)==, the UI's `HIGHLIGHT`
+        // highlight: `==words==`, a `=` in them escaped or inside code or a link's address; the UI's `HIGHLIGHT`
         if c[p] == '=' && c.get(p + 1) == Some(&'=') {
             // an escaped `=`, and the one right after it, closes nothing
             let closes = |at: usize| c.get(at) == Some(&'=') && c.get(at + 1) == Some(&'=');
@@ -419,7 +419,10 @@ impl<'a> InlineLexer<'a> {
             let mut given_back = None;
             let mut j = p + 2;
             while j < c.len() && c[j] != '=' {
-                if c[j] != '\\' {
+                if c[j] == '`' {
+                    // the `=` of code is its own
+                    j += c[j + 1..].iter().position(|x| *x == '`').map_or(1, |end| end + 2);
+                } else if c[j] != '\\' {
                     j += address(&c[j..]).unwrap_or(1);
                 } else if c.get(j + 1) != Some(&'=') {
                     j += 2;

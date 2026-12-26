@@ -31,9 +31,7 @@ function cells(line: string): string[] {
   return out.map((c) => c.trim());
 }
 
-function compactRow(line: string): string {
-  const cs = cells(line);
-  const delim = cs.length > 0 && cs.every((c) => DELIM_CELL.test(c));
+function compactRow(cs: string[], delim: boolean): string {
   const parts = delim ? cs.map((c) => `${c.startsWith(':') ? ':' : ''}---${c.endsWith(':') ? ':' : ''}`) : cs;
   return `| ${parts.join(' | ')} |`;
 }
@@ -46,7 +44,12 @@ export function compactMarkdown(md: string): string {
   const out: string[] = [];
   let open = '';
   let blank = false;
+  // the cells of a row that may head a table; -1 in a table's body; 0 elsewhere. Only the row under a head of as
+  // many cells draws the rule: dashes in a cell or on a line of words stay as typed
+  let head = 0;
   for (const line of md.split('\n')) {
+    const before = head;
+    head = 0;
     if (open) {
       if (CLOSE.exec(line)?.[1].startsWith(open)) {
         open = '';
@@ -70,7 +73,14 @@ export function compactMarkdown(md: string): string {
     }
     blank = false;
     // the indent stays: it is what keeps a table inside its list item
-    out.push(ROW.test(line) && !/^\s{4,}/.test(line) ? /^\s*/.exec(line)![0] + compactRow(line) : line);
+    if (!ROW.test(line) || /^\s{4,}/.test(line)) {
+      out.push(line);
+      continue;
+    }
+    const cs = cells(line);
+    const delim = before === cs.length && cs.every((c) => DELIM_CELL.test(c));
+    head = delim || before < 0 ? -1 : cs.length;
+    out.push(/^\s*/.exec(line)![0] + compactRow(cs, delim));
   }
   return out.join('\n');
 }

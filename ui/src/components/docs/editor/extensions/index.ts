@@ -123,6 +123,47 @@ writer.encodeTextForMarkdown = function (this: unknown, text, node, parent) {
   return has(node, 'highlight') ? escapeHighlighted(kept) : kept;
 };
 
+// a mark inside the backticks of code is read as words of the code: `*`x`*` was saved as `` `*x*` ``. Code is opened
+// innermost, and code whose other marks change midway is closed and opened again, or `*` landed inside it
+type Opened = { type: string };
+type Opener = { getMarksToOpenForSerialization: (...args: unknown[]) => Opened[] };
+const opener = MarkdownManager.prototype as unknown as Opener;
+const usualOpen = opener.getMarksToOpenForSerialization;
+opener.getMarksToOpenForSerialization = function (this: unknown, ...args) {
+  const open = usualOpen.apply(this, args);
+  return [...open.filter((m) => m.type === 'code'), ...open.filter((m) => m.type !== 'code')];
+};
+/** Stands between two runs of code in the text given to the writer, and is taken out of what it wrote. */
+const CUT = '\uE0C0\uE0C1';
+const WRITTEN = new Set(['bold', 'italic', 'strike', 'highlight', 'link']);
+const written = (n: JSONContent) => (n.marks ?? []).filter((m) => WRITTEN.has(m.type));
+const hasCode = (n: JSONContent) => !!n.marks?.some((m) => m.type === 'code');
+function cutCode(n: JSONContent): JSONContent {
+  if (!n.content) return n;
+  const content: JSONContent[] = [];
+  let last: JSONContent | undefined;
+  for (const child of n.content) {
+    if (last && hasCode(last) && hasCode(child)) {
+      const a = written(last).map((m) => JSON.stringify(m));
+      const b = written(child).map((m) => JSON.stringify(m));
+      if (a.length !== b.length || a.some((m) => !b.includes(m))) {
+        const marks = written(child).filter((m) => a.includes(JSON.stringify(m)));
+        content.push({ type: 'text', text: CUT, ...(marks.length && { marks }) });
+      }
+    }
+    content.push(cutCode(child));
+    last = child;
+  }
+  return { ...n, content };
+}
+type Serialize = (content: JSONContent | JSONContent[]) => string;
+const serializer = MarkdownManager.prototype as unknown as { serialize: Serialize };
+const usualSerialize = serializer.serialize;
+serializer.serialize = function (this: unknown, content) {
+  const cut = Array.isArray(content) ? content.map(cutCode) : cutCode(content);
+  return usualSerialize.call(this, cut).replaceAll(CUT, '');
+};
+
 // the editors read Markdown with the shared `marked`, so this holds for a page read and for text pasted
 marked.use(openCommentStaysWords, tableHeadFirst);
 

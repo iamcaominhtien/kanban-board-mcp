@@ -89,7 +89,8 @@ export const TextStyle = Mark.create({
  * or one in the address of a link, `](…)`.
  */
 // (a `]` can be read one way only, or a line with many links and no closing `==` is tried every way)
-const HIGHLIGHT = /^==((?:\\==?|\\[^=]|\]\([^()\s\\]*\)|\](?!\([^()\s\\]*\))|[^=\\\]])+)==/;
+// the `=` of code is its own; a backtick with none after it is a sign like any other
+const HIGHLIGHT = /^==((?:\\==?|\\[^=]|`[^`]*`|`(?![^`]*`)|\]\([^()\s\\]*\)|\](?!\([^()\s\\]*\))|[^=\\\]`])+)==/;
 
 /**
  * The highlight with a colour (format 1): a palette name or `#rrggbb` in `data-color`, `null` for the default yellow.
