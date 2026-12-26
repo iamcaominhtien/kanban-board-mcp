@@ -470,3 +470,17 @@ describe('RichDocView: an address that would run a script', () => {
     },
   );
 });
+
+describe('a picture link with an address that cannot open', () => {
+  it('draws the picture without a link, and keeps a web address as one', () => {
+    const picture = (href: string): RichDoc => ({
+      type: 'doc',
+      content: [{ type: 'image', attrs: { src: '/uploads/a.png', alt: 'a', href } }],
+    });
+    const odd = show(picture('java&#x09;script:alert(1)'));
+    expect(odd.container.querySelector('figure a')).toBeNull();
+    expect(odd.container.querySelector('figure img')).toBeTruthy();
+    odd.unmount();
+    expect(show(picture('https://example.com/p')).container.querySelector('figure a')).toBeTruthy();
+  });
+});

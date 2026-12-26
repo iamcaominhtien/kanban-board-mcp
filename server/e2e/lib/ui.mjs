@@ -197,3 +197,15 @@ export async function openIdeaAndGoBack(p, text) {
   await p.getByTestId('open-source').click();
   await p.locator('.dk-link-arrive').filter({ hasText: text }).waitFor();
 }
+
+/** The Idea Space list, also after a reload, which comes back to the idea that was open (gh-428). */
+export async function toIdeaList(p) {
+  const nav = p.getByTestId('sidebar-idea-space');
+  await nav.waitFor({ timeout: 20000 });
+  // the button toggles: pressing it while the Idea Space is on screen goes back to the board
+  if ((await nav.getAttribute('aria-pressed')) !== 'true') await nav.click();
+  const back = p.getByRole('button', { name: 'Back to Idea Space' });
+  await back.or(p.getByTestId('idea-switcher')).or(p.getByTestId('triage-back')).first().waitFor();
+  if (await back.count()) await back.click();
+  await p.getByTestId('idea-space').waitFor();
+}

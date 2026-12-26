@@ -2099,6 +2099,7 @@ function TicketModalInner({
                               scheduleDescriptionSave(nextDesc);
                             }}
                             onBlur={() => flushDescRef.current()}
+                            tickTasks
                             onUploadFile={trackedUpload}
                             onUploadImage={trackedUpload}
                             docsProjectId={ticket.projectId}

@@ -274,7 +274,11 @@ export function QuickAdd({
       onClose();
     } catch (e) {
       saving.current = false;
-      setError(e instanceof Error && !('response' in e) ? e.message : (ideaRuleError(e).message ?? extractError(e)));
+      setError(
+        e instanceof Error && !('response' in e) && !('isAxiosError' in e)
+          ? e.message
+          : (ideaRuleError(e).message ?? extractError(e)),
+      );
       setBusy(false);
     }
   }

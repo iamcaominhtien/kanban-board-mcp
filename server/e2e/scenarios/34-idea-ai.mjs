@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { home, ensureProject, openMembers } from '../lib/ui.mjs';
+import { home, ensureProject, openMembers, toIdeaList } from '../lib/ui.mjs';
 
 // Idea Space AI helpers: triage advice in the Inbox (get, ask again, accept, ignore, bulk accept), "Shape with AI" on
 // an idea page (the starters, a question, Stop, applying the drafts) and "Prepare the ticket" in the Promote dialog.
@@ -134,7 +134,7 @@ export default {
       const r = await p.request.patch(`${base}/api/idea-tickets/IDEA-3/page`, { data: { body: 'Edited after the AI read it.' } });
       if (!r.ok()) throw new Error('patch ' + r.status() + await r.text());
       await p.reload();
-      await p.getByRole('button', { name: 'Idea Space' }).click();
+      await toIdeaList(p);
       await openInbox();
       await row('Dark theme').getByText('Worth exploring now.').waitFor();
       await row('Dark theme').getByRole('button', { name: 'Accept' }).waitFor({ state: 'detached' });
@@ -165,7 +165,7 @@ export default {
         const r = await p.request.post(`${base}/api/idea-ai/advice`, { data: { idea_ids: ['IDEA-3'] } });
         if (!r.ok()) throw new Error('advice ' + r.status() + await r.text());
         await p.reload();
-        await p.getByRole('button', { name: 'Idea Space' }).click();
+        await toIdeaList(p);
         await openInbox();
         await p.getByRole('button', { name: /^Dark theme/ }).first().click();
       };
@@ -480,7 +480,7 @@ export default {
       await put(false);
       const reload = async () => {
         await p.reload();
-        await p.getByRole('button', { name: 'Idea Space' }).click();
+        await toIdeaList(p);
         await openIdea('Night theme');
       };
       await reload();
@@ -629,7 +629,7 @@ export default {
       const cap = (daily_cap) => p.request.put(`${base}/api/idea-ai/settings?project_id=${pid}`, { data: { daily_cap } });
       const showBar = async () => {
         await p.reload();
-        await p.getByRole('button', { name: 'Idea Space' }).click();
+        await toIdeaList(p);
         await openIdea('Night theme');
         await p.getByTestId('idea-editor').getByRole('paragraph').filter({ hasText: SHAPE.problem }).click({ clickCount: 3 });
         await p.getByRole('button', { name: 'AI on the selection' }).click();

@@ -114,8 +114,8 @@ function VideoProps({
   const toast = useToast();
   const pick = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const src = str(attrs.src);
-  const poster = str(attrs.poster);
+  const src = uploadedSrc(str(attrs.src));
+  const poster = uploadedSrc(str(attrs.poster));
   const [mode, setMode] = useState<'frame' | 'image'>(poster && !/poster-frame/.test(poster) ? 'image' : 'frame');
   const [at, setAt] = useState(0);
   const [size, setSize] = useState<number | null>(null);
@@ -140,7 +140,7 @@ function VideoProps({
     if (!projectId) return;
     setBusy(true);
     uploadDocsFile(projectId, file, 'image')
-      .then((res) => update({ poster: uploadedSrc(res.src) }))
+      .then((res) => update({ poster: res.src }))
       .catch(() => toast.error('Could not save the poster', 'PNG, JPG, GIF or WebP, up to 10 MB.'))
       .finally(() => setBusy(false));
   };
@@ -320,7 +320,7 @@ const HANDLES = [
 export function VideoView({ node, selected, editor, getPos, updateAttributes, deleteNode }: NodeViewProps) {
   useSyncExternalStore(subscribeDocUploads, docUploadsVersion);
   const attrs = node.attrs as Record<string, unknown>;
-  const src = str(attrs.src);
+  const src = uploadedSrc(str(attrs.src));
   const upload = docUploadFor(src);
   const provider = str(attrs.provider) || 'file';
   const storedPct = typeof attrs.widthPct === 'number' ? attrs.widthPct : 100;
@@ -402,7 +402,7 @@ export function VideoView({ node, selected, editor, getPos, updateAttributes, de
     body = embed ? (
       <ProviderPlayer
         embed={embed}
-        poster={str(attrs.poster) || (embed.provider === 'youtube' ? youtubePoster(embed.id) : undefined)}
+        poster={uploadedSrc(str(attrs.poster)) || (embed.provider === 'youtube' ? youtubePoster(embed.id) : undefined)}
         title={str(attrs.title)}
       />
     ) : (
@@ -414,7 +414,7 @@ export function VideoView({ node, selected, editor, getPos, updateAttributes, de
     body = (
       <VideoPlayer
         src={src}
-        poster={str(attrs.poster) || undefined}
+        poster={uploadedSrc(str(attrs.poster)) || undefined}
         title={str(attrs.title) || str(attrs.caption)}
         loop={!!attrs.loop}
         muted={!!attrs.muted}
@@ -542,7 +542,7 @@ export function FileCardView({ node, selected, editor, getPos, updateAttributes,
   const viewer = usePreview();
   const layout = useBlockLayout();
   const attrs = node.attrs as Record<string, unknown>;
-  const src = str(attrs.src);
+  const src = uploadedSrc(str(attrs.src));
   const name = str(attrs.name) || fileNameOf(src);
   const upload = docUploadFor(src);
   const editable = editor.isEditable;

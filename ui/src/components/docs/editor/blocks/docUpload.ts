@@ -16,7 +16,6 @@ import {
   type UploadProblem,
 } from '../../embeds/embedApi';
 import { blockKitOf } from './bus';
-import { uploadedSrc } from './imageUpload';
 
 /** What is uploaded: a video block or a file card. */
 export type DocUploadKind = 'video' | 'file';
@@ -98,7 +97,7 @@ function setAttrs(editor: Editor, pos: number, attrs: Record<string, unknown>) {
 
 /** The attributes a stored upload gives its block. */
 function storedAttrs(kind: DocUploadKind, res: DocsUpload, file: File): Record<string, unknown> {
-  if (kind === 'video') return { src: uploadedSrc(res.src), provider: 'file' };
+  if (kind === 'video') return { src: res.src, provider: 'file' };
   return {
     src: res.src,
     name: res.name || file.name,

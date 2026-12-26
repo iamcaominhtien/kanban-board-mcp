@@ -257,3 +257,10 @@ select:disabled {
   flex: 1;
   min-width: 0;
 }
+
+/* The Edit button under a drawing in a description: its own `font:` names `inherit`, which a browser drops whole */
+button[data-diagram-edit],
+button[data-sketch-edit],
+button[data-canvas-edit] {
+  font: 600 12px var(--font-body);
+}

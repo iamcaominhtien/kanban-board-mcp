@@ -115,3 +115,26 @@ describe('a copy the saved draft passed, inside the editor (gh-390, K5)', () => 
     expect(offer().textContent).toContain('words I typed offline');
   });
 });
+
+describe('opening the editor on a copy kept on this device', () => {
+  it.each([
+    [false, 0],
+    [true, 1],
+  ])('typed offline: %s, says it is being sent %i time(s)', async (offline, said) => {
+    // the first read of the page answers (was it saved elsewhere?), the one the merge makes does not yet
+    let reads = 0;
+    vi.spyOn(client, 'get').mockImplementation((url: string) =>
+      url === '/docs/pages/p1' && ++reads === 1 ? Promise.resolve({ data: PAGE }) : new Promise<never>(() => undefined),
+    );
+    const content = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'kept words' }] }],
+    };
+    writeLocalDraft('p1', { content, title: PAGE.title, baseVersion: 2, draftAt: null, offline });
+    show('desktop');
+    if (said) await waitFor(() => expect(screen.queryAllByText(/Merging…/)).toHaveLength(said));
+    else await waitFor(() => expect(reads).toBe(1));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.queryAllByText(/Merging…/)).toHaveLength(said);
+  });
+});

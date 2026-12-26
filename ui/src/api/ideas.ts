@@ -329,9 +329,14 @@ export interface NewIdea {
   quick?: boolean;
 }
 
+/** A dialog that saves cannot be closed until the server answers: after this it is told that none came. */
+const SAVE_TIMEOUT_MS = 120_000;
+
 /** Mutation: add an idea to the Inbox. */
 export function useCreateIdea() {
-  return useIdeaMutation(async (data: NewIdea) => (await client.post<Idea>(BASE, data)).data);
+  return useIdeaMutation(
+    async (data: NewIdea) => (await client.post<Idea>(BASE, data, { timeout: SAVE_TIMEOUT_MS })).data,
+  );
 }
 
 export interface StageMove {
@@ -686,6 +691,10 @@ export interface PromoteRequest {
 export function usePromoteIdea() {
   return useIdeaMutation(
     async ({ id, ...body }: PromoteRequest) =>
-      (await client.post<{ idea: Idea; ticket: Ticket; subTickets: Ticket[] }>(`${BASE}/${id}/promote`, body)).data,
+      (
+        await client.post<{ idea: Idea; ticket: Ticket; subTickets: Ticket[] }>(`${BASE}/${id}/promote`, body, {
+          timeout: SAVE_TIMEOUT_MS,
+        })
+      ).data,
   );
 }

@@ -13,7 +13,11 @@ interface Kept {
 }
 
 const kept = new Map<string, Kept>();
-const open = new Set<{ key: string; hear: (turn: { id: number }) => void }>();
+const open = new Set<{
+  key: string;
+  hear: (turn: { id: number }) => void;
+  made?: (assumptionId: string, ticket: string) => void;
+}>();
 
 /** Keeps the conversation of a scope and the question not yet sent. */
 export function keepAsk(key: string, turns: unknown[], q: string, made: Record<string, string>) {
@@ -35,9 +39,46 @@ export function answerKept(key: string, turn: { id: number }) {
   open.forEach((panel) => panel.key === key && panel.hear(turn));
 }
 
+/** The questions still waiting for an answer, by turn: how to give each up, also from a panel opened later. */
+const waiting = new Map<number, AbortController>();
+
+/** How long a question is waited for: the server gives the AI 300 seconds, so an answer is not coming after this. */
+export const ASK_WAIT_MS = 330_000;
+
+/** A signal for the question of this turn: aborted by {@link stopAsk} or after {@link ASK_WAIT_MS}. */
+export function askSignal(turn: number): AbortSignal {
+  const stop = new AbortController();
+  waiting.set(turn, stop);
+  const timer = setTimeout(() => stop.abort(), ASK_WAIT_MS);
+  stop.signal.addEventListener('abort', () => clearTimeout(timer));
+  return stop.signal;
+}
+
+/** The question of this turn is over (answered or refused). */
+export function askDone(turn: number) {
+  waiting.get(turn)?.abort();
+  waiting.delete(turn);
+}
+
+/** Stops waiting for the answer of this turn. */
+export function stopAsk(turn: number) {
+  waiting.get(turn)?.abort();
+}
+
+/** A test ticket was made from an answer of the scope; a panel that is open again is told. */
+export function keepMade(key: string, assumptionId: string, ticket: string) {
+  const at = kept.get(key);
+  if (at) at.made = { ...at.made, [assumptionId]: ticket };
+  open.forEach((panel) => panel.key === key && panel.made?.(assumptionId, ticket));
+}
+
 /** Calls `hear` for every {@link answerKept} of the scope until the returned function is called. */
-export function hearAnswers<T>(key: string, hear: (turn: T) => void): () => void {
-  const panel = { key, hear: hear as (turn: { id: number }) => void };
+export function hearAnswers<T>(
+  key: string,
+  hear: (turn: T) => void,
+  made?: (assumptionId: string, ticket: string) => void,
+): () => void {
+  const panel = { key, hear: hear as (turn: { id: number }) => void, made };
   open.add(panel);
   return () => void open.delete(panel);
 }
@@ -62,4 +103,6 @@ export function backAtAsk() {
 export function forgetAsks() {
   away = false;
   kept.clear();
+  waiting.forEach((stop) => stop.abort());
+  waiting.clear();
 }

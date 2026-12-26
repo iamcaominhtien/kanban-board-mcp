@@ -12,6 +12,7 @@ import { IdeaPage } from './IdeaPage';
 import { IdeaStages } from './IdeaStages';
 import { DigestCard } from './DigestCard';
 import { awayFromAsk, backAtAsk } from './askMemory';
+import { keepOpenIdea } from './openIdeaMemory';
 import { AskPanel } from './IdeaAiExtras';
 import { useIdeaAiStatus } from '../../api/ideaAi';
 import { Kbd, BulbIcon, countLine } from './ideaShared';
@@ -302,6 +303,11 @@ export function IdeaSpace({
     const t = setTimeout(() => setDebounced(query.trim()), 250);
     return () => clearTimeout(t);
   }, [query]);
+  // leaving Idea Space forgets it; a reload runs no cleanup, so it is still there afterwards
+  useEffect(() => {
+    keepOpenIdea(openId, currentProjectId);
+    return () => keepOpenIdea(null, currentProjectId);
+  }, [openId, currentProjectId]);
   useEffect(() => {
     if (requestedIdea) {
       setOpenId(requestedIdea.id);

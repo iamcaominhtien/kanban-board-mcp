@@ -210,8 +210,9 @@ export function IdeaPage({
       <header className="is-page-head">
         <button
           type="button"
-          className="is-btn is-btn-sm"
+          className="is-btn is-btn-sm is-page-head-back"
           onClick={onBack}
+          title="Back to Idea Space"
           aria-label="Back to Idea Space"
           // opened from a ticket or the list, whose button is gone: the keyboard starts here, not on the page
           ref={(el) => {

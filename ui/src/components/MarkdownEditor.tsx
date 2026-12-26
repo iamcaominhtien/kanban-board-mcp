@@ -38,6 +38,32 @@ function isForItsOwnTarget(target: Element, view: Element): boolean {
   return !!own && own !== view && view.contains(own);
 }
 
+/** The line of a task: what stands before its box's mark, the mark, and the rest. */
+const TASK_LINE = /^([\s>]*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\](?:\s.*)?)$/s;
+/** A line that opens or closes fenced code, also on an item's own line. */
+const FENCE_LINE = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?(`{3,}|~{3,})/;
+
+/**
+ * `markdown` with the box of its task number `at` (0 the first) ticked or unticked. Unchanged unless the text holds
+ * exactly `drawn` tasks: with another count, which line the pressed box stands for is not known.
+ */
+function toggleTask(markdown: string, at: number, drawn: number): string {
+  const lines = markdown.split('\n');
+  const tasks: number[] = [];
+  let fence = '';
+  lines.forEach((line, i) => {
+    const mark = FENCE_LINE.exec(line)?.[1];
+    if (mark) {
+      if (!fence) fence = mark;
+      else if (mark.startsWith(fence)) fence = '';
+    } else if (!fence && TASK_LINE.test(line)) tasks.push(i);
+  });
+  const task = TASK_LINE.exec(lines[tasks[at]] ?? '');
+  if (!task || tasks.length !== drawn) return markdown;
+  lines[tasks[at]] = `${task[1]}${task[2] === ' ' ? 'x' : ' '}${task[3]}`;
+  return lines.join('\n');
+}
+
 /** Normalise a URL (without double-encoding) so it is safe to assign to href/src. */
 function normalizeUrl(url: string): string | null {
   try {
@@ -66,6 +92,8 @@ interface Props {
   onUploadFile?: (file: File) => Promise<{ markdown: string; url?: string; name?: string }>;
   onUploadComplete?: (value: string) => void;
   readOnly?: boolean;
+  /** Task boxes of the rendered view can be ticked: the change is reported like typing. */
+  tickTasks?: boolean;
   startInEditMode?: boolean;
   /** With startInEditMode: false leaves the focus where it is when the editor first shows (a form's first field). */
   focusOnMount?: boolean;
@@ -128,6 +156,7 @@ export function MarkdownEditor({
   onUploadFile,
   onUploadComplete,
   readOnly = false,
+  tickTasks = false,
   startInEditMode = false,
   focusOnMount = true,
   disableClickOutside = false,
@@ -783,8 +812,8 @@ export function MarkdownEditor({
       const res = await uploadFn(file);
       wysiwygRef.current?.focus();
 
-      // Check if result is an image markdown ![alt](src)
-      const imgMatch = res.markdown?.match(/!\[(.*?)\]\((.*?)\)/);
+      // Check if result is an image markdown ![alt](src); the name may hold brackets, the address never holds "]("
+      const imgMatch = res.markdown?.trim().match(/^!\[([\s\S]*)\]\(([^\n]*)\)$/);
       // Check if result is a link markdown [label](href)
       const linkMatch = res.markdown?.match(/\[(.*?)\]\((.*?)\)/);
 
@@ -800,7 +829,8 @@ export function MarkdownEditor({
             : null;
         if (!safeSrc) return;
         img.src = safeSrc;
-        img.alt = alt;
+        // a bracket or a backslash in a picture's name would break its Markdown: a space stands for it
+        img.alt = alt.replace(/[[\]\\\n]+/g, ' ').trim();
         insertNode = img;
       } else {
         // the server's own address first: a file's name stands in the Markdown too, and can read like an address
@@ -977,7 +1007,23 @@ export function MarkdownEditor({
     return (
       <div
         className={`${styles.viewArea} ${compact ? styles.viewAreaCompact : ''} ${readOnly ? styles.viewAreaReadOnly : ''} ${viewClassName || ''}`}
+        onMouseDown={(e) => {
+          // pressing a box must not blur the field in use: its re-render would replace the box before the click
+          if (tickTasks && (e.target as Element).matches('li.task-list-item input')) e.preventDefault();
+        }}
         onClick={(e) => {
+          if (tickTasks && !readOnly && e.currentTarget.contains(e.target as Node)) {
+            const boxes = [...e.currentTarget.querySelectorAll('li.task-list-item input[type="checkbox"]')];
+            const at = boxes.indexOf(e.target as Element);
+            if (at >= 0) {
+              const next = toggleTask(value, at, boxes.length);
+              if (next === value) return;
+              latestValueRef.current = next;
+              onChange(next);
+              onBlur?.(next);
+              return;
+            }
+          }
           if (isForItsOwnTarget(e.target as Element, e.currentTarget)) return;
           // the end of a drag over the text: the highlight stays, to copy it or make an idea of it
           const sel = window.getSelection();
@@ -998,8 +1044,9 @@ export function MarkdownEditor({
           }
         }}
       >
-        {value ? (
-          <MarkdownRenderer>{value}</MarkdownRenderer>
+        {/* a quote with nothing in it draws nothing: it is as empty as no text */}
+        {value.replace(/^[\s>]*$/gm, '').trim() ? (
+          <MarkdownRenderer tickable={tickTasks && !readOnly}>{value}</MarkdownRenderer>
         ) : (
           <span className={styles.placeholder}>{placeholderText}</span>
         )}

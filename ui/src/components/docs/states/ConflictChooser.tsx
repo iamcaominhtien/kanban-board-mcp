@@ -16,7 +16,7 @@ import { StIcon } from './stIcons';
 import { StateDialog } from './StateDialog';
 import './states.css';
 
-/** Whether "Keep both" is offered: two text blocks (her paragraph goes after yours). */
+/** Whether "Keep both" is offered: two text blocks (their paragraph goes after yours). */
 export function canKeepBoth(c: BlockConflict): boolean {
   return Boolean(
     c.mine && c.theirs && TEXT_BLOCK_TYPES.has(c.mine.type ?? '') && TEXT_BLOCK_TYPES.has(c.theirs.type ?? ''),
@@ -268,7 +268,7 @@ export function ConflictChooser({
     </div>
   );
   const hint = both
-    ? 'Keep both puts her paragraph after yours.'
+    ? 'Keep both puts their paragraph after yours.'
     : c.mine?.type === 'image' || c.theirs?.type === 'image'
       ? 'A picture is chosen whole; its caption goes with it.'
       : `A ${blockKind(c.mine ?? c.theirs)} is chosen whole.`;
@@ -295,7 +295,7 @@ export function ConflictChooser({
           {phoneSide === 'theirs' ? theirCard : mineCard}
           {phoneSide === 'both' && theirCard}
           <div style={{ fontSize: 12, color: '#5B6B60' }}>
-            {both ? `Tap ${who}’s to compare. Both keeps her paragraph after yours.` : hint}
+            {both ? `Tap ${who}’s to compare. Both keeps their paragraph after yours.` : hint}
           </div>
         </div>
       </StateDialog>
