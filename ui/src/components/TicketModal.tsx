@@ -592,11 +592,20 @@ function TicketModalInner({
       .track(pending.ticketId, pending.value, () =>
         updateTicketMutation.mutateAsync({ ticketId: pending.ticketId, data: { description: pending.value } }),
       )
+      .then(() => {
+        // saved after all: the message about the save that failed goes
+        const told = descFailedToast.current;
+        if (told?.ticketId !== pending.ticketId) return;
+        toast.removeToast(told.id);
+        descFailedToast.current = null;
+      })
       .catch((err) => {
-        toast.error("Couldn't save changes", extractError(err));
+        const id = toast.error("Couldn't save changes", extractError(err));
+        descFailedToast.current = { ticketId: pending.ticketId, id };
         failed?.();
       });
   };
+  const descFailedToast = useRef<{ ticketId: string; id: string } | null>(null);
   // what the server holds now, for a save that answers long after it was sent
   const savedDescRef = useRef('');
   savedDescRef.current = ticket?.description ?? '';
