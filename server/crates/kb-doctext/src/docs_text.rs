@@ -439,6 +439,46 @@ pub fn slugify(text: &str) -> String {
     out.trim_matches('-').to_string()
 }
 
+/// Where an escaped character waits while a line is flattened, so it is not read as a mark there (private use area).
+const HELD: u32 = 0xE000;
+
+/// Flattens a line with its backslash escapes read: `\=` comes out as `=`, `\*` as a star that is not emphasis.
+///
+/// For words a card or a snippet shows, never for text that is stored or turned into a slug. `flatten` gets the text
+/// with each escaped character held aside; code spans keep their backslashes (CommonMark 2.4).
+pub fn with_escapes_read(text: &str, flatten: impl FnOnce(&str) -> String) -> String {
+    if !text.contains('\\') {
+        return flatten(text);
+    }
+    let mut held = String::with_capacity(text.len());
+    let chars: Vec<char> = text.chars().collect();
+    let mut spans = inline_code_spans(&chars).into_iter().peekable();
+    let mut i = 0;
+    while i < chars.len() {
+        while spans.peek().is_some_and(|&(_, end)| end <= i) {
+            spans.next();
+        }
+        let in_code = spans.peek().is_some_and(|&(start, _)| start <= i);
+        match chars.get(i + 1) {
+            Some(&next) if !in_code && chars[i] == '\\' && next.is_ascii_punctuation() => {
+                held.extend(char::from_u32(HELD + u32::from(next)));
+                i += 2;
+            }
+            _ => {
+                held.push(chars[i]);
+                i += 1;
+            }
+        }
+    }
+    flatten(&held)
+        .chars()
+        .map(|c| match u32::from(c).checked_sub(HELD).and_then(char::from_u32) {
+            Some(escaped) if escaped.is_ascii_punctuation() => escaped,
+            _ => c,
+        })
+        .collect()
+}
+
 /// `_strip_inline`: a line as plain text: `[[page|label]]` and `[text](url)` become their label, emphasis marks go.
 pub fn strip_inline(text: &str) -> String {
     // most lines have no link and no mark: then only the surrounding space goes
@@ -689,7 +729,8 @@ fn stripped_or_none(chars: &[char], range: Option<(usize, usize)>) -> Option<Str
 pub fn parse_references(markdown: &str) -> Vec<Reference> {
     let mut refs = Vec::new();
     for (line, section, raw) in prose_lines(markdown).iter() {
-        let snippet = crate::pystr::head(&strip_block_prefix(&strip_inline(raw), false), 160).to_string();
+        let shown = with_escapes_read(raw, |held| strip_block_prefix(&strip_inline(held), false));
+        let snippet = crate::pystr::head(&shown, 160).to_string();
         let chars: Vec<char> = line.chars().collect();
         let found = find_refs(&chars, 1);
         for m in &found {
@@ -924,8 +965,9 @@ pub fn page_ref_contexts(markdown: &str, titles: Option<&HashSet<String>>) -> Ve
                 title,
                 anchor: stripped_or_none(&chars, m.anchor),
                 section: section.clone(),
-                context: sentence_around(line, &whole, 200),
-                excerpt: ref_excerpt(line, &whole, 120),
+                // the words shown: a stored `\=` reads `=`, as in the page
+                context: with_escapes_read(line, |held| sentence_around(held, &whole, 200)),
+                excerpt: with_escapes_read(line, |held| ref_excerpt(held, &whole, 120)),
             });
         }
     }

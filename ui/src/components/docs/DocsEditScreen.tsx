@@ -67,7 +67,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { client } from '../../api/client';
 import { canonicalDoc, docToText } from '../../richdoc';
 import { applyChoices, changedBlocks, type BlockChoice } from '../../richdoc/merge';
-import { displayName } from './docsShared';
+import { authorName, isOwnAuthor } from './docsShared';
 import { StateBar, StateBars } from './states/StateBar';
 import { PageDraftOffer } from '../ideas/PageClash';
 import '../ideas/ideas.css';
@@ -136,6 +136,12 @@ type SyncState =
   | { kind: 'synced' }
   | { kind: 'joined'; rec: Reconciled; doc: RichDoc; reason: 'online' | 'publish' }
   | { kind: 'same'; rec: Reconciled };
+
+/** A proxy in front of the server answered that it could not reach it (502, 503, 504). */
+function isGatewayError(err: unknown): boolean {
+  const status = (err as { response?: { status?: number } }).response?.status ?? 0;
+  return status >= 502 && status <= 504;
+}
 
 /**
  * Full-screen page editor with Publish, Discard and conflict handling.
@@ -437,8 +443,7 @@ export function DocsEditScreen({
       return true;
     } catch (err) {
       // the server was out of reach, or a sign-in ran out: others may have saved by the time this window can
-      const status = (err as { response?: { status?: number } }).response?.status ?? 0;
-      if (isNoConnection(err) || isSessionEnded(err) || (status >= 502 && status <= 504)) {
+      if (isNoConnection(err) || isSessionEnded(err) || isGatewayError(err)) {
         lapsed.current = true;
         unreached.current = true;
       }
@@ -742,7 +747,7 @@ export function DocsEditScreen({
         setSessionEnded('open');
       } else {
         setError(d?.message ?? extractError(err));
-        errorOfReach.current = isNoConnection(err);
+        errorOfReach.current = isNoConnection(err) || isGatewayError(err);
         if (isNoConnection(err)) setOnline(false);
       }
     } finally {
@@ -813,7 +818,7 @@ export function DocsEditScreen({
     } catch (err) {
       discarding.current = false;
       setError(extractError(err));
-      errorOfReach.current = isNoConnection(err);
+      errorOfReach.current = isNoConnection(err) || isGatewayError(err);
       setDiscardOpen(false);
       // nothing was discarded: what was typed goes on being saved
       if (isNoConnection(err)) lapsed.current = true;
@@ -1368,7 +1373,13 @@ export function DocsEditScreen({
           {online && sync && (
             <BackOnlineBanner
               state={sync.kind}
-              who={sync.kind === 'joined' || sync.kind === 'same' ? displayName(sync.rec.theirs.author) : undefined}
+              who={
+                sync.kind === 'joined' || sync.kind === 'same'
+                  ? isOwnAuthor(sync.rec.theirs.author)
+                    ? 'You'
+                    : authorName(sync.rec.theirs.author)
+                  : undefined
+              }
               count={
                 sync.kind === 'joined'
                   ? sync.rec.merge.joined.filter((j) => j.by !== 'mine').length

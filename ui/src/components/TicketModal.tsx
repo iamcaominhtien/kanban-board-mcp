@@ -42,6 +42,7 @@ import { useIsViewer } from './ideas/ideaRights';
 import { formatBytes } from '../utils/workspaceTree';
 import { PageDraftOffer } from './ideas/PageClash';
 import { useDescriptionDraft } from './useDescriptionDraft';
+import { untick } from '../utils/taskBoxes';
 import './ideas/ideas.css';
 import { extractError } from '../api/extractError';
 import { resolveOrigin } from '../api/resolveOrigin';
@@ -396,6 +397,15 @@ function TicketModalInner({
   const [dismissPrompt, setDismissPrompt] = useState(false);
   const reopenHistoryRef = useRef<HTMLDivElement>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  // false once the dialog is gone: a late answer to Create must not close whatever is open by then
+  const shownRef = useRef(true);
+  useEffect(() => {
+    shownRef.current = true;
+    return () => {
+      shownRef.current = false;
+    };
+  }, []);
 
   const toast = useToast();
   const updateTicketMutation = useUpdateTicket();
@@ -565,9 +575,9 @@ function TicketModalInner({
   // Description edits are debounced (one PATCH per pause, not per keystroke) and flushed on blur/close/switch
   const pendingDescRef = useRef<{ ticketId: string; value: string } | null>(null);
   const descTimerRef = useRef<number | null>(null);
-  const flushDescRef = useRef<() => void>(() => {});
+  const flushDescRef = useRef<(failed?: () => void) => void>(() => {});
   const descDraft = useDescriptionDraft(ticket?.id, ticket?.description ?? '');
-  flushDescRef.current = () => {
+  flushDescRef.current = (failed) => {
     if (descTimerRef.current !== null) {
       window.clearTimeout(descTimerRef.current);
       descTimerRef.current = null;
@@ -579,8 +589,32 @@ function TicketModalInner({
       .track(pending.ticketId, pending.value, () =>
         updateTicketMutation.mutateAsync({ ticketId: pending.ticketId, data: { description: pending.value } }),
       )
-      .catch((err) => toast.error("Couldn't save changes", extractError(err)));
+      .catch((err) => {
+        toast.error("Couldn't save changes", extractError(err));
+        failed?.();
+      });
   };
+  // what the server holds now, for a save that answers long after it was sent
+  const savedDescRef = useRef('');
+  savedDescRef.current = ticket?.description ?? '';
+  /** A tick is saved at once, and one the server did not take is not left showing. */
+  function tickDescription(next: string, before: string, box: number) {
+    if (!ticket) return;
+    const id = ticket.id;
+    setDescription(next);
+    scheduleDescriptionSave(next);
+    flushDescRef.current(() => {
+      // words typed since are waiting to be sent: they carry the tick with them
+      if (!shownRef.current || shownTicketRef.current !== id || pendingDescRef.current) return;
+      setDescription((shown) => {
+        const truth = untick(shown, savedDescRef.current, before, box);
+        descDraft.keep(id, truth);
+        return truth;
+      });
+    });
+  }
+  const shownTicketRef = useRef(ticket?.id);
+  shownTicketRef.current = ticket?.id;
   function scheduleDescriptionSave(value: string) {
     if (!ticket) return;
     pendingDescRef.current = { ticketId: ticket.id, value };
@@ -826,8 +860,9 @@ function TicketModalInner({
 
   async function handleCreateSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || creating) return;
     setSaveError(null);
+    setCreating(true);
 
     try {
       if (onSave) {
@@ -846,9 +881,13 @@ function TicketModalInner({
           createdBy: null,
         });
       }
-      handleClose();
+      if (shownRef.current) handleClose();
     } catch (err) {
-      setSaveError(extractError(err) || 'Failed to create ticket. Please try again.');
+      const why = extractError(err) || 'Failed to create ticket. Please try again.';
+      if (shownRef.current) setSaveError(why);
+      else toast.error(`Couldn't create “${title.trim()}”`, why);
+    } finally {
+      setCreating(false);
     }
   }
 
@@ -1172,8 +1211,8 @@ function TicketModalInner({
               <button type="button" className={styles.btnCancel} onClick={handleClose}>
                 Cancel
               </button>
-              <button type="submit" className={styles.btnSubmit}>
-                Create Ticket
+              <button type="submit" className={styles.btnSubmit} disabled={creating}>
+                {creating ? 'Creating…' : 'Create Ticket'}
               </button>
             </div>
           </form>
@@ -2103,6 +2142,7 @@ function TicketModalInner({
                             }}
                             onBlur={() => flushDescRef.current()}
                             tickTasks={!viewer}
+                            onTickTask={tickDescription}
                             onUploadFile={trackedUpload}
                             onUploadImage={trackedUpload}
                             docsProjectId={ticket.projectId}

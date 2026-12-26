@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Editor } from '@tiptap/react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef, type Ref } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../api/tickets', () => ({ useTickets: () => ({ data: [] }) }));
@@ -11,15 +12,16 @@ vi.mock('../../diagrams/DiagramEmbed', () => ({
 }));
 
 import { ToastProvider } from '../../Toast';
-import { DocsEditor } from './DocsEditor';
+import { DocsEditor, type DocsEditorHandle } from './DocsEditor';
 
 afterEach(cleanup);
 
-async function open(bare?: boolean, markdown = 'Intro') {
+async function open(bare?: boolean, markdown = 'Intro', ref?: Ref<DocsEditorHandle>) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ToastProvider>
         <DocsEditor
+          ref={ref}
           projectId="p1"
           markdown={markdown}
           onChange={vi.fn()}
@@ -35,6 +37,34 @@ async function open(bare?: boolean, markdown = 'Intro') {
 }
 
 describe('DocsEditor bare (the page of an idea)', () => {
+  it.each([
+    '- mục một <!-- ghi chú\n  dòng 二 --> hết\n- mục hai',
+    '1. mục một <!-- ghi chú\n   dòng 二 --> hết\n2. mục hai',
+    '- cha\n  - mục một <!-- ghi chú\n    dòng 二 --> hết\n  - mục hai',
+    '> mục một <!-- ghi chú\n> dòng 二 --> hết\n\nmục hai',
+    '> - mục một <!-- ghi chú\n>   dòng 二 --> hết\n> - mục hai',
+    '- mục một\nchữ <!-- ghi chú\ndòng 二 --> hết\n- mục hai',
+  ])('writes the later lines of a comment back under the words it starts in: %j', async (markdown) => {
+    const ref = createRef<DocsEditorHandle>();
+    // a text that was only opened is handed back as it came: a letter has it written again
+    const addLetter = async (from: string) => {
+      cleanup();
+      await open(true, from, ref);
+      const { editor } = document.querySelector('.ProseMirror') as unknown as { editor: Editor };
+      let at = 0;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text!.includes('mục hai')) at = pos + node.nodeSize;
+      });
+      act(() => void editor.commands.insertContentAt(at, 'x'));
+      return ref.current!.flush().trimEnd();
+    };
+    let written = markdown;
+    for (let save = 1; save <= 3; save++) {
+      written = await addLetter(written);
+      expect(written).toBe(markdown.replace('mục hai', `mục hai${'x'.repeat(save)}`));
+    }
+  });
+
   it('draws the text without the toolbar', async () => {
     await open(true);
     expect(document.querySelector('.dk-bare')).toBeTruthy();

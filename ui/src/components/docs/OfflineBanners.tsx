@@ -1,3 +1,4 @@
+import { sentence } from './docsShared';
 import { useCallback, useEffect, useState } from 'react';
 import { StateBar } from './states/StateBar';
 import { StIcon } from './states/stIcons';
@@ -61,6 +62,22 @@ interface BackOnlineProps {
 const blocks = (n: number) => `${n} block${n === 1 ? '' : 's'}`;
 
 /**
+ * What the banner says after a join.
+ * @param who - The other person; null when it was another window of this person.
+ * @param count - Blocks they changed: none when they changed the title, or wrote what is already here.
+ * @param publish - The join came from pressing Publish.
+ */
+function joinedText(who: string | null, count: number, publish: boolean): string {
+  const away = publish ? '' : ' while you were away';
+  const again = publish ? ' Publish again when you are ready.' : '';
+  if (count === 0) return `No block of the page text needed joining${away}. Your changes are kept.${again}`;
+  const what = who === null ? `${blocks(count)} changed in another window` : `${sentence(who)} changed ${blocks(count)}`;
+  return publish
+    ? `${what}. They are joined with your changes; publish again when you are ready.`
+    : `${what}${away}. They are joined with your changes.`;
+}
+
+/**
  * "Back online" bar (`data-testid="online-banner"`): its four endings, from quiet to needing a choice. "Draft synced"
  * goes by itself after 6 seconds.
  * @param props.state - Which ending.
@@ -122,15 +139,13 @@ export function BackOnlineBanner({
             ? 'Back online'
             : self
               ? `v${version ?? ''} was published in another window`
-              : `${who} published v${version ?? ''} meanwhile`
+              : `${sentence(who)} published v${version ?? ''} meanwhile`
         }
-        text={`${self ? `${blocks(count)} changed in another window` : `${who} changed ${blocks(count)}`}${
-          publish
-            ? '. They are joined with your changes; publish again when you are ready.'
-            : ' while you were away. They are joined with your changes.'
-        }`}
+        text={joinedText(self ? null : who, count, !!publish)}
         actions={
-          onReview && (
+          // with no block of theirs changed there is nothing to look through
+          onReview &&
+          count > 0 && (
             <button type="button" className="st-btn st-btn-sm" onClick={onReview} data-testid="merged-review">
               Review
             </button>

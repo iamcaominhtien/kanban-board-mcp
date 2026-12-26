@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useDocsDiff } from '../../api/docs';
-import { actorName } from '../../utils/relativeTime';
-import { Avatar, fmtTimeOnly, plural, PlusMinus } from './docsShared';
+import { Avatar, authorName, fmtTimeOnly, isOwnAuthor, plural, PlusMinus, sentence } from './docsShared';
 import { DiffView } from './DiffView';
 import { Icon } from './Icon';
 import './docs.css';
@@ -57,8 +56,8 @@ export function ConflictBanner({
   const [open, setOpen] = useState(false);
   const diff = useDocsDiff(open ? pageId : null, open ? baseVersion : null, open ? latestVersion : null);
   // the one person of this board is not "someone else", nor "You": it was another window of theirs
-  const self = latestAuthor === 'user';
-  const who = latestAuthor ? actorName(latestAuthor) : 'Someone else';
+  const self = isOwnAuthor(latestAuthor);
+  const who = latestAuthor ? sentence(authorName(latestAuthor)) : 'Someone else';
   return (
     <div data-testid="conflict-banner" role="alert" style={{ flexShrink: 0 }}>
       <div

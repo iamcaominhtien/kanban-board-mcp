@@ -1017,6 +1017,10 @@ html[data-theme='bw'] .is-dot-disproved:not(.is-dot-sel, :hover) {
   color: var(--color-text-pri);
   margin-bottom: 4px;
 }
+/* the button under an empty state stands clear of its words (gh-428) */
+.is-empty p + .is-btn {
+  margin-top: 14px;
+}
 /* The log's own empty state is a card (board research-log 10). */
 .is-empty.is-log-empty {
   padding: 16px 18px;

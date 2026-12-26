@@ -1,0 +1,125 @@
+/** @vitest-environment jsdom */
+/** The last small faults of gh-390 (issue #428): task boxes. */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PICTURE, withEscapesRead } from '../utils/cardWords';
+import { untick } from '../utils/taskBoxes';
+import { BackOnlineBanner } from './docs/OfflineBanners';
+import { authorName, isOwnAuthor } from './docs/docsShared';
+import { firstLines } from './docs/tree/treeParts';
+import { MarkdownEditor } from './MarkdownEditor';
+import { ToastProvider } from './Toast';
+
+afterEach(cleanup);
+
+function editor(value: string) {
+  const onChange = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ToastProvider>
+        <MarkdownEditor value={value} onChange={onChange} tickTasks />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  return onChange;
+}
+
+describe('task boxes of a text with a comment', () => {
+  // each line: the text, how many boxes show, the box pressed, and the words of the one line that must change
+  it.each([
+    ['a task after a comment on its line', '- [ ] a\n\n<!-- c --> - [ ] b', 2, 1, 'b'],
+    ['the box before it', '- [ ] a\n\n<!-- c --> - [ ] b', 2, 0, 'a'],
+    ['a comment holding a box before it', '<!-- - [ ] no --> - [ ] yes\n\n- [ ] last', 2, 0, 'yes'],
+    ['two comments', '<!-- 1 --> <!-- 2 --> - [ ] b\n- [ ] c', 2, 0, 'b'],
+    ['a comment of two lines', '<!-- x\n- [ ] no --> - [ ] yes 中文', 1, 0, 'yes'],
+    ['in a quote', '> <!-- a\n> b --> - [ ] q\n\n- [ ] r', 2, 0, 'q'],
+    ['a comment never closed, after a task', '- [ ] a\n\n<!-- open\n\n- [ ] b', 2, 1, 'b'],
+    ['two comments never closed on one line', 'x <!-- y <!-- z\n\n- [ ] a\n- [ ] b', 2, 1, 'b'],
+    [
+      'comment lines between tasks',
+      '- [ ] trước\n<!-- ghi chú - [ ] không -->\n- [ ] sau\n\n<!--\n- [ ] ẩn\n-->\n\n- [ ] cuối',
+      3,
+      1,
+      'sau',
+    ],
+  ])('ticks the pressed line: %s', (_what, text, drawn, box, words) => {
+    const onChange = editor(text);
+    const boxes = screen.getAllByRole('checkbox', { name: 'Task done' });
+    expect(boxes).toHaveLength(drawn);
+    fireEvent.click(boxes[box]);
+    expect(onChange).toHaveBeenLastCalledWith(text.replace(`[ ] ${words}`, `[x] ${words}`));
+  });
+});
+
+describe('a description that holds only an empty quote', () => {
+  it.each(['> ', '>', '> \n> \n'])('opens an empty editor, and keeps %j until something is typed', async (value) => {
+    const onChange = editor(value);
+    fireEvent.click(screen.getByText('Add a description…'));
+    const box = document.querySelector<HTMLElement>('[contenteditable="true"]')!;
+    expect(box.querySelector('blockquote')).toBeNull();
+    fireEvent.blur(box);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('saves typed words as words', () => {
+    const onChange = editor('> ');
+    fireEvent.click(screen.getByText('Add a description…'));
+    const box = document.querySelector<HTMLElement>('[contenteditable="true"]')!;
+    box.innerHTML = '<p>Xin chào 中文</p>';
+    fireEvent.input(box);
+    expect(onChange).toHaveBeenLastCalledWith('Xin chào 中文');
+  });
+
+  it('a quote with words stays a quote', () => {
+    editor('> có chữ');
+    fireEvent.click(screen.getByText('có chữ'));
+    expect(document.querySelector('[contenteditable="true"] blockquote')?.textContent).toContain('có chữ');
+  });
+});
+
+describe('the words of a page card', () => {
+  it('reads the stored escapes, and keeps those of code', () => {
+    expect(withEscapesRead('a \\=\\= b \\* c `\\d`', (t) => t.replace(/\*/g, ''))).toBe('a == b * c `\\d`');
+  });
+
+  it.each(['trước ![ảnh \\[1\\]](/uploads/a.png) sau', 'trước ![ảnh [1]](/uploads/a(2).png) sau'])(
+    'takes a picture with a bracketed name out whole: %j',
+    (markdown) => {
+      expect(markdown.replace(PICTURE, '')).toBe('trước  sau');
+      expect(firstLines(markdown)).not.toMatch(/uploads|\]|!/);
+    },
+  );
+
+  it('shows no backslash of a stored highlight', () => {
+    expect(firstLines('độ \\=\\=cao\\=\\= nhé')).toBe('độ ==cao== nhé');
+  });
+});
+
+describe('a box whose tick was not saved', () => {
+  it.each([
+    ['the box alone', '- [x] a\n- [ ] b', '- [ ] a\n- [ ] b', '- [ ] a\n- [ ] b', 0, '- [ ] a\n- [ ] b'],
+    ['beside words typed since', '- [x] a\n\nmore', '- [ ] a', '- [ ] a', 0, '- [ ] a\n\nmore'],
+  ])('is unticked: %s', (_what, shown, saved, before, box, out) => {
+    expect(untick(shown, saved, before, box)).toBe(out);
+  });
+});
+
+describe('the bar after joining another window', () => {
+  it('does not count zero blocks', () => {
+    cleanup();
+    render(<BackOnlineBanner state="joined" count={0} publish onDismiss={() => {}} />);
+    expect(document.body.textContent).toContain('No block of the page text needed joining');
+    expect(document.body.textContent).not.toContain('0 blocks');
+    expect(screen.queryByRole('button', { name: /Review/ })).toBeNull();
+  });
+
+  it('names the board owner to a member, and you to the owner', () => {
+    localStorage.setItem('kanbanActor', 'Lan');
+    expect(authorName('user')).toBe('the board owner');
+    expect(isOwnAuthor('user')).toBe(false);
+    expect(isOwnAuthor('Lan')).toBe(true);
+    localStorage.removeItem('kanbanActor');
+    expect(isOwnAuthor('user')).toBe(true);
+  });
+});

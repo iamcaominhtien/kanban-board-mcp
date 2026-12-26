@@ -1524,6 +1524,10 @@ mark.docs-find-mark.docs-find-cur {
   margin: 0 0 14px;
   max-width: 100%;
 }
+/* "Comment on this block" sits in the block's top right corner: a diagram's buttons stand beside it */
+.dk-rich .dk-embed [aria-label='Diagram actions'] {
+  right: 46px;
+}
 .dk-rich .dk-video {
   margin: 0 0 14px;
   max-width: 100%;

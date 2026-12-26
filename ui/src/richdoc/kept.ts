@@ -22,6 +22,7 @@
 import type { JSONContent, MarkdownToken, MarkdownTokenizer } from '@tiptap/core';
 import { Extension, getSchema } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
+import { holdRawComments } from './htmlComments';
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { Lexer, Marked, type MarkedOptions, type marked } from 'marked';
 import { compactMarkdown } from '../components/docs/editor/compactMarkdown';
@@ -395,8 +396,10 @@ function md(): MarkdownManager {
   return manager;
 }
 
-const plainOf = (blocks: JSONContent[]) =>
-  compactMarkdown(cleanEditorMarkdown(md().serialize(rawComments({ type: 'doc', content: blocks }))));
+const plainOf = (blocks: JSONContent[]) => {
+  const comments = holdRawComments(rawComments({ type: 'doc', content: blocks }));
+  return comments.restore(compactMarkdown(cleanEditorMarkdown(md().serialize(comments.doc))));
+};
 
 /**
  * The blocks with an empty first line in each list item that starts with something else (code, a list): the editor's

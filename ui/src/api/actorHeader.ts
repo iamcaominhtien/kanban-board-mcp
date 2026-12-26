@@ -16,12 +16,17 @@ export function encodeActor(name: string): string {
   return ENCODED + encodeURIComponent(new TextDecoder().decode(new TextEncoder().encode(name)));
 }
 
-/** The `X-Actor` value of the person acting now (null: none chosen, or no storage). */
-export function actorHeaderValue(): string | null {
+/** The name of the member this window acts as; null for the board's own user. */
+export function chosenActor(): string | null {
   try {
-    const name = localStorage.getItem('kanbanActor');
-    return name ? encodeActor(name) : null;
+    return localStorage.getItem('kanbanActor') || null;
   } catch {
     return null;
   }
+}
+
+/** The `X-Actor` value of the person acting now (null: none chosen, or no storage). */
+export function actorHeaderValue(): string | null {
+  const name = chosenActor();
+  return name ? encodeActor(name) : null;
 }

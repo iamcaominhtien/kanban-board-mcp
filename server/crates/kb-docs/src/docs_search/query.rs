@@ -3,7 +3,9 @@
 use std::collections::HashSet;
 
 use kb_base::pytext;
-use kb_doctext::docs_text::{heading_anchors, heading_match, is_fence, strip_block_prefix, strip_inline};
+use kb_doctext::docs_text::{
+    heading_anchors, heading_match, is_fence, strip_block_prefix, strip_inline, with_escapes_read,
+};
 use kb_doctext::pystr::is_word;
 use regex::RegexBuilder;
 use serde_json::{Map, Value, json};
@@ -192,7 +194,7 @@ pub(crate) fn window(plain: &str, terms: &[String], width: usize) -> String {
 
 /// `_plain_line`: a line as plain text.
 pub(crate) fn plain_line(raw: &str) -> String {
-    strip_inline(&strip_block_prefix(raw, true))
+    with_escapes_read(&strip_block_prefix(raw, true), strip_inline)
 }
 
 /// The sections whose text contains a term, each with a marked snippet: `{section, slug, snippet}`.
@@ -248,7 +250,8 @@ fn scan_matches(
         if headings_only && !is_heading {
             continue;
         }
-        let plain = plain_line(raw);
+        // a line of a code block keeps its backslashes
+        let plain = if in_fence { strip_inline(&strip_block_prefix(raw, true)) } else { plain_line(raw) };
         if plain.is_empty() {
             continue;
         }
@@ -272,6 +275,21 @@ fn scan_matches(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_snippet_reads_the_stored_escapes_but_not_those_of_code() {
+        assert_eq!(
+            plain_line(r"tổng \=\=x\=\= xong, ==a\=b 中文== and `\=` kept"),
+            r"tổng ==x== xong, a=b 中文 and \= kept"
+        );
+        assert_eq!(
+            plain_line(r"\- not a list, \*not\* emphasis, C:\temp\new"),
+            r"- not a list, *not* emphasis, C:\temp\new"
+        );
+        let fence = "```\nsed 's/\\./x/'\n```";
+        let found = build_matches(fence, &["sed".to_string()], false, 3);
+        assert_eq!(found[0]["snippet"], "<mark>sed</mark> &#x27;s/\\./x/&#x27;");
+    }
 
     #[test]
     fn queries_split_into_words_phrases_and_exclusions() {
