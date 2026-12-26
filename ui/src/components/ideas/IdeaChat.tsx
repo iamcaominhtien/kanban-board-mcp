@@ -130,7 +130,7 @@ export function IdeaChat({ idea, onClose }: { idea: Idea; onClose: () => void })
     return () => {
       watch?.disconnect();
       root.style.removeProperty('--as-dock-w');
-      root.removeAttribute('data-ask-ai-narrow');
+      delete root.dataset.askAiNarrow;
     };
   }, []);
   return (
