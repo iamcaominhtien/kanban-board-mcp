@@ -949,7 +949,9 @@ export function DocsEditScreen({
     void inTurn(async () => {
       if (dirty.current || held.current) return;
       const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`)).data;
-      // typed meanwhile: the next save is refused and asks which draft stands
+      // typed meanwhile (also in the moment the editor has not reported yet): the next save is refused and asks which
+      // draft stands
+      editor.current?.flushContent();
       if (dirty.current) return;
       const shown = editableDoc(live);
       settle(shown);

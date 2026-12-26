@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { Editor } from '@tiptap/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocsPage } from '../../types/docs';
@@ -95,6 +96,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function show() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <ToastProvider>
+        <DocsEditScreen projectId="proj" page={PAGE} nodes={[]} onExit={() => undefined} layout="desktop" />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+}
+
 describe('a draft the server wrote, then took away again (Undo of tickets made from the page)', () => {
   it('leaves the published text in the editor and saves nothing', async () => {
     let onServer: DocsPage = { ...PAGE, draft: DRAFT };
@@ -102,14 +114,7 @@ describe('a draft the server wrote, then took away again (Undo of tickets made f
       url === '/docs/pages/p1' ? Promise.resolve({ data: onServer }) : new Promise<never>(() => undefined),
     );
     const put = vi.spyOn(client, 'put').mockImplementation(() => Promise.resolve({ data: { ...PAGE, draft: DRAFT } }));
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <ToastProvider>
-          <DocsEditScreen projectId="proj" page={PAGE} nodes={[]} onExit={() => undefined} layout="desktop" />
-        </ToastProvider>
-      </QueryClientProvider>,
-    );
+    show();
     fireEvent.click(await screen.findByRole('button', { name: 'Make tickets' }));
     const written = await screen.findByRole('button', { name: 'Draft written by the server' });
     fireEvent.click(written);
@@ -123,4 +128,21 @@ describe('a draft the server wrote, then took away again (Undo of tickets made f
     await new Promise((done) => setTimeout(done, 3500));
     expect(put.mock.calls.filter(([url]) => url === '/docs/pages/p1/draft')).toEqual([]);
   }, 15000);
+
+  it('keeps words typed as the draft arrives, before the editor has reported them', async () => {
+    const surface = () => screen.getByTestId('docs-editor-surface') as unknown as { editor: Editor };
+    vi.spyOn(client, 'get').mockImplementation((url: string) => {
+      if (url !== '/docs/pages/p1') return new Promise<never>(() => undefined);
+      // as a key press does: the input event first, then the change
+      fireEvent(screen.getByTestId('docs-editor-surface'), new InputEvent('beforeinput', { bubbles: true }));
+      surface().editor.commands.insertContentAt(1, 'Typed. ');
+      return Promise.resolve({ data: { ...PAGE, draft: DRAFT } });
+    });
+    vi.spyOn(client, 'put').mockImplementation(() => new Promise<never>(() => undefined));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Make tickets' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft written by the server' }));
+    await new Promise((done) => setTimeout(done, 600));
+    expect(surface().editor.getText()).toBe('Typed. Call the vendor');
+  });
 });

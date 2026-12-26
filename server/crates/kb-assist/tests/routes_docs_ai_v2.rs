@@ -314,6 +314,35 @@ async fn test_ticket_keys_go_into_the_rich_draft_without_losing_what_markdown_ca
 }
 
 #[tokio::test]
+async fn test_ticket_keys_reach_each_line_of_a_paragraph_typed_without_blank_lines() {
+    let Some((f, _pid, page)) = space("test_ticket_keys_each_line", json!({})).await else {
+        return;
+    };
+    let c = &f.c;
+    let text = |words: &str| json!({"type": "text", "text": words});
+    let para = |nodes: Value| json!({"type": "paragraph", "content": nodes});
+    let item = json!({"type": "bulletList", "content": [
+        {"type": "listItem", "content": [para(json!([text("2. Quarter plan")]))]}]});
+    let lines = para(json!([text("Call the vendor\nBook the room\nSay thanks")]));
+    let doc = json!({"type": "doc", "content": [lines, item]});
+    c.put(&format!("/docs/pages/{page}/draft"), json!({"content": doc})).await.assert_status(200);
+
+    let drafts = ["Call the vendor", "Book the room", "2. Quarter plan"].map(|t| json!({"title": t, "text": t}));
+    let made =
+        c.post(&format!("/docs/pages/{page}/ai/tickets/create"), json!({"drafts": drafts, "replace_text": true})).await;
+    made.assert_status(200);
+    let out = made.json();
+    assert_eq!((&out["replaced"], &out["not_replaced"]), (&json!(3), &json!([])));
+    let chip = |n: usize| json!({"type": "ticketRef", "attrs": {"key": out["tickets"][n]["id"]}});
+    let after = c.get(&format!("/docs/pages/{page}")).await.json()["draft"]["content"].clone();
+    assert_eq!(
+        after["content"][0]["content"],
+        json!([text("Call the vendor "), chip(0), text("\nBook the room "), chip(1), text("\nSay thanks")])
+    );
+    assert_eq!(after["content"][1]["content"][0]["content"][0]["content"], json!([text("2. Quarter plan "), chip(2)]));
+}
+
+#[tokio::test]
 async fn test_since_viewed_answers_the_pages_the_digest_card_reads() {
     let Some((f, pid, api)) = space(
         "test_since_viewed_answers_the_pages",

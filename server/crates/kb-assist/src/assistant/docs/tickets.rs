@@ -120,14 +120,62 @@ fn chip_block(node: &mut Value, waiting: &mut [Option<(String, &str)>], replaced
         }
         return;
     }
-    // a hard break starts another line of the block
+    let split = split_at_newlines(children);
     let mut start = 0;
     while start < children.len() {
-        let mut end = start + children[start..].iter().take_while(|n| n["type"] != "hardBreak").count();
+        let mut end = start + children[start..].iter().take_while(|n| !ends_line(n)).count();
         if end > start && chip_line(children, start, &mut end, waiting) {
             *replaced += 1;
         }
         start = end + 1;
+    }
+    if split {
+        join_text(children);
+    }
+}
+
+/// Whether an inline node starts another line of its block: a hard break, or a newline [`split_at_newlines`] cut out.
+fn ends_line(node: &Value) -> bool {
+    node["type"] == "hardBreak" || node["text"] == "\n"
+}
+
+/// Gives every newline inside a text node a node of its own, with the same marks: lines typed with no blank line
+/// between them are one paragraph. Returns whether it cut anything, for [`join_text`].
+fn split_at_newlines(inline: &mut Vec<Value>) -> bool {
+    if !inline.iter().any(|n| n["text"].as_str().is_some_and(|t| t.contains('\n'))) {
+        return false;
+    }
+    for node in std::mem::take(inline) {
+        let Some(text) = node["text"].as_str().filter(|t| t.contains('\n')) else {
+            inline.push(node);
+            continue;
+        };
+        for piece in text.split_inclusive('\n') {
+            let words = piece.strip_suffix('\n');
+            for part in [words.unwrap_or(piece), if words.is_some() { "\n" } else { "" }] {
+                if !part.is_empty() {
+                    let mut cut = node.clone();
+                    cut["text"] = json!(part);
+                    inline.push(cut);
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Joins neighbouring text nodes that carry the same marks.
+fn join_text(inline: &mut Vec<Value>) {
+    for node in std::mem::take(inline) {
+        match inline.last_mut() {
+            Some(last)
+                if last["type"] == "text" && node["type"] == "text" && last.get("marks") == node.get("marks") =>
+            {
+                let joined = [last["text"].as_str(), node["text"].as_str()].map(Option::unwrap_or_default).concat();
+                last["text"] = json!(joined);
+            }
+            _ => inline.push(node),
+        }
     }
 }
 
@@ -137,7 +185,9 @@ fn chip_line(inline: &mut Vec<Value>, start: usize, end: &mut usize, waiting: &m
     let paragraph = json!({"type": "doc", "content": [{"type": "paragraph", "content": inline[start..*end]}]});
     let markdown = kb_richdoc::doc_to_markdown(&paragraph);
     let line = norm(&line_text(markdown.trim_end()));
-    let found = waiting.iter_mut().find(|w| w.as_ref().is_some_and(|(text, _)| *text == line));
+    // the words as they show, too: an item whose text starts like a list marker ("2. Quarter plan") keeps it here
+    let shown = norm(&inline[start..*end].iter().filter_map(|n| n["text"].as_str()).collect::<String>());
+    let found = waiting.iter_mut().find(|w| w.as_ref().is_some_and(|(text, _)| *text == line || *text == shown));
     let Some((_, key)) = found.and_then(Option::take) else {
         return false;
     };
