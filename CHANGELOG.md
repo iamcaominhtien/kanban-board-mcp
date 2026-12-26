@@ -8,6 +8,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.12.1] - 2026-12-26
+
+### Fixed
+
+- A table cell holding a picture and text no longer gains a line break when the page is published from the editor.
+- A long Docs page opens much faster: 80 KB of broken table lines opens in about 1.2 s; it took 4.6 s or more.
+- The server no longer takes minutes to save a page with many broken table lines that hold code.
+- A link or picture address holding a space, written `<…>`, stays a link or picture after a save.
+
 ## [5.12.0] - 2026-12-25
 
 Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your projects have members.
