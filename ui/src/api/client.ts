@@ -1,6 +1,7 @@
 import axios from 'axios';
 import camelcaseKeys from 'camelcase-keys';
 import snakecaseKeys from 'snakecase-keys';
+import { actorHeaderValue } from './actorHeader';
 import { reportDatabaseUnreachable, unreachableOf } from './databaseDown';
 import { resolveOrigin } from './resolveOrigin';
 
@@ -58,12 +59,8 @@ client.interceptors.request.use((config) => {
   const secret = apiSecretOf();
   if (secret) config.headers.set('X-Kanban-Secret', secret);
   // Act as a named project member (Docs comment roles); the board's own user is the default.
-  try {
-    const actor = localStorage.getItem('kanbanActor');
-    if (actor) config.headers.set('X-Actor', actor);
-  } catch {
-    /* storage unavailable */
-  }
+  const actor = actorHeaderValue();
+  if (actor) config.headers.set('X-Actor', actor);
   if (config.data && typeof config.data === 'object' && !isFormDataPayload(config.data)) {
     const raw = config.rawKeys;
     config.data = snakecaseKeys(config.data as Record<string, unknown>, {

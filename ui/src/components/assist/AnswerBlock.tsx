@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { assistApi, assistKeys } from '../../api/assist';
 import { extractError } from '../../api/extractError';
@@ -9,6 +9,7 @@ import { useAssist } from './AssistContext';
 import { BoardAiAvatar, CostChip, TicketPill, currentPerson } from './assistUi';
 import { DoneReceipt } from './DoneReceipt';
 import { LineIcon } from '../ui/LineIcon';
+import { answerErrorText } from './errorText';
 
 const SLOW_AFTER_S = 30;
 
@@ -16,6 +17,8 @@ const SLOW_AFTER_S = 30;
 export interface AnswerPanel {
   /** "Post as comment": resolves when the comment exists. Only offered when given. */
   onPostComment?: (msg: ChatMessage) => Promise<void>;
+  /** The chat's own actions under a finished answer (an idea: save it to the folder, the log or the comments). */
+  actions?: (msg: ChatMessage, authorName: string | undefined) => ReactNode;
 }
 
 function Steps({ steps, live }: { steps: ChatMessage['steps']; live: boolean }) {
@@ -162,7 +165,9 @@ export function AnswerBlock({
   } else if (msg.state === 'streaming') {
     body = (
       <div data-testid="answer-streaming">
-        <MarkdownRenderer docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>{msg.text}</MarkdownRenderer>
+        <MarkdownRenderer untrusted docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>
+          {msg.text}
+        </MarkdownRenderer>
         <div className="as-meta">
           <span className="ai-chip" style={{ background: '#EAF5ED', color: '#2E6F40' }}>
             <span className="ai-spin" style={{ width: 9, height: 9 }} /> Streaming
@@ -189,7 +194,7 @@ export function AnswerBlock({
         <div className="as-tile as-tile-error" data-testid="answer-error">
           <div className="as-tile-title">Couldn’t get an answer</div>
           <div className="ai-hint">
-            {msg.error.message ?? 'Claude Code did not answer.'}{' '}
+            {answerErrorText(msg.error.message)}{' '}
             {ctxInfo.receipt?.applied.length
               ? 'It had changed some things before it stopped: see below.'
               : 'Nothing was changed.'}{' '}
@@ -250,7 +255,9 @@ export function AnswerBlock({
         {msg.text && (
           // a passage selected here can be replied to (quoteReplies.tsx)
           <div className="as-quotable">
-            <MarkdownRenderer docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>{msg.text}</MarkdownRenderer>
+            <MarkdownRenderer untrusted docs={{ projectId, onOpenTicket: ctx?.onOpenTicket }}>
+              {msg.text}
+            </MarkdownRenderer>
           </div>
         )}
         {msg.state === 'stopped' && <div className="ai-muted">Stopped · the partial answer is kept.</div>}
@@ -311,6 +318,7 @@ export function AnswerBlock({
             </button>
           </div>
         )}
+        {panel?.actions && msg.text && panel.actions(msg, answerer?.name)}
         {ctxInfo.injections && ctxInfo.injections.length > 0 && (
           <div className="as-tile as-tile-slate" style={{ marginTop: 8 }} data-testid="answer-injection">
             <div className="ai-hint">

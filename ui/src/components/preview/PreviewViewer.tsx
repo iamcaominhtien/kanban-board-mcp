@@ -163,8 +163,11 @@ export default function PreviewViewer({ items, index, onIndex, onClose, sketchOw
   // The size, when the place that opened the file did not say it: ask for its first byte and read the total length
   // from the answer (the uploads route takes GET only), then stop the download
   const [headSize, setHeadSize] = useState<number | null>(null);
+  // the file is not there (or not for this person), as that request answered: nothing to download
+  const [gone, setGone] = useState(false);
   useEffect(() => {
     setHeadSize(null);
+    setGone(false);
     if (item.size || !item.src || item.src.startsWith('blob:') || item.src.startsWith('data:')) return;
     const ctl = new AbortController();
     fetch(item.src, { headers: { Range: 'bytes=0-0' }, signal: ctl.signal })
@@ -172,6 +175,7 @@ export default function PreviewViewer({ items, index, onIndex, onClose, sketchOw
         const total = Number(/\/(\d+)$/.exec(r.headers.get('content-range') ?? '')?.[1]);
         const n = r.status === 206 ? total : Number(r.headers.get('content-length'));
         if (r.ok && n > 0) setHeadSize(n);
+        if (r.status === 404) setGone(true);
         ctl.abort();
       })
       .catch(() => undefined);
@@ -352,15 +356,17 @@ export default function PreviewViewer({ items, index, onIndex, onClose, sketchOw
                   <Icon d={ICONS.external} size={14} /> Open in app
                 </button>
               )}
-              <a className={`${styles.btn} ${styles.btnPrimary}`} href={downloadHref} download={item.name}>
-                <Icon d={ICONS.download} size={14} /> Download
-              </a>
+              {!gone && (
+                <a className={`${styles.btn} ${styles.btnPrimary}`} href={downloadHref} download={item.name}>
+                  <Icon d={ICONS.download} size={14} /> Download
+                </a>
+              )}
             </div>
           </div>
         );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item, kind, desktop, go, onFacts, size]);
+  }, [item, kind, desktop, go, onFacts, size, gone]);
 
   const detailRows: [string, string][] = [
     ['Type', kindLabel(item.name, meta.label)],
@@ -464,20 +470,22 @@ export default function PreviewViewer({ items, index, onIndex, onClose, sketchOw
             >
               <Icon d={ICONS.info} />
             </button>
-            <a
-              id="pv-download"
-              className={styles.iconBtn}
-              href={downloadHref}
-              download={item.name}
-              aria-label={desktop ? 'Download' : 'Download and open'}
-              title={
-                desktop
-                  ? 'Download (D)'
-                  : 'Download and open: the browser saves the file; open it from your downloads (D)'
-              }
-            >
-              <Icon d={ICONS.download} />
-            </a>
+            {!gone && (
+              <a
+                id="pv-download"
+                className={styles.iconBtn}
+                href={downloadHref}
+                download={item.name}
+                aria-label={desktop ? 'Download' : 'Download and open'}
+                title={
+                  desktop
+                    ? 'Download (D)'
+                    : 'Download and open: the browser saves the file; open it from your downloads (D)'
+                }
+              >
+                <Icon d={ICONS.download} />
+              </a>
+            )}
             {/* Open in app and Show in folder exist only in the desktop app (design E: the web build hides them) */}
             {desktop && (
               <button
@@ -605,13 +613,15 @@ export default function PreviewViewer({ items, index, onIndex, onClose, sketchOw
                     </button>
                   )}
                 </div>
-                <a
-                  className={`${styles.btn} ${styles.btnPrimary} ${styles.btnWide}`}
-                  href={downloadHref}
-                  download={item.name}
-                >
-                  <Icon d={ICONS.download} size={14} /> Download
-                </a>
+                {!gone && (
+                  <a
+                    className={`${styles.btn} ${styles.btnPrimary} ${styles.btnWide}`}
+                    href={downloadHref}
+                    download={item.name}
+                  >
+                    <Icon d={ICONS.download} size={14} /> Download
+                  </a>
+                )}
               </div>
             </aside>
           )}

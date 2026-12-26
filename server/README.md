@@ -148,7 +148,7 @@ make a test pass; change one only when the behavior was meant to change.
 ## `e2e/`
 
 A Playwright check of the real UI against the server: headless Chromium, one server per scenario on its own temporary
-folders, 43 scenarios and about 1,030 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
+folders, 50 scenarios and over 1,000 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
 `PATH`, a signed-in account, a sample git repository), so the AI screens run without tokens. It needs the built server
 and stand-in (`cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude`), the built UI (`cd ui && npm ci &&
 npm run build`) and Playwright installed globally (`NODE_PATH`).
@@ -178,6 +178,7 @@ npm run build`) and Playwright installed globally (`NODE_PATH`).
 | 47b | the Properties tab, the layers and arranging inside a frame: every field of a button and Undo to the first bytes; align and equal gaps to one pixel; one colour, then "Change all" in every frame; rename, move, hide, lock, group; copy into another frame; keys inside a frame and on the plane; an overridden value; a frame that draws itself; a frame somebody else has; six window sizes |
 | 47c | components and shared styles: a selection saved as a component, copies from the panel and the Insert list, hover in another frame, "Update copies" keeping each copy's words with one Undo; a shared colour and its Undo; an AI changing the styles meanwhile (Keep mine, Use theirs); deleting a component; one from another canvas; the panel's widths |
 | 47d | links between frames: set in the editor, followed in Present (also to another page, with Back), kept after a reload, in the download and after an AI wrote the frame again; a link to a deleted frame says so and the frame is brought back; the same links on a phone |
+| 48 | text kept: a word typed just before a reload (description, unsent comment), HTML comments in a page made from Markdown, numbered tasks as boxes |
 
 Not covered: the real draw.io editor (not in the checkout), a real Claude sign-in. The desktop-only parts (OS
 notifications, the dock/taskbar badge, the update flow) have their own check in `desktop/e2e`, run with

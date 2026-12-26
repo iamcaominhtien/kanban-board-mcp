@@ -13,6 +13,7 @@ import { imageLook } from './imageLook';
 import { HeadingLinkHandle } from './links/HeadingLinkHandle';
 import { useResolveRefs } from '../../api/docs';
 import type { DocsRefRequest, RichDoc } from '../../types/docs';
+import { withoutScriptLinks } from '../../utils/scriptLinks';
 import { docToMarkdown, topLevelBlocks } from '../../richdoc';
 import { inlineText } from '../../richdoc/text';
 import { internalPageLink, pageRefKey, slugify } from '../../utils/docsMarkdown';
@@ -346,9 +347,20 @@ function markedText(node: Node, key: string): ReactNode {
   return out;
 }
 
+/**
+ * Whether an address can open. A scheme spelt with character references or blanks (`java&#x09;script:`) is none the
+ * browser knows: it would read the address as a path and open a tab on the app itself.
+ */
+function opens(href: string): boolean {
+  if (/^[^/?#:]*&(?:#x?[0-9a-f]+|colon);/i.test(href)) return false;
+  const scheme = /^([^/?#:]*(?:&#[^/?:]*)?):/.exec(href)?.[1] ?? '';
+  return !/[&\s]/.test(scheme);
+}
+
 /** A link around already rendered text, as DocsMarkdown draws each kind of address. */
 function LinkRun({ href, title, text, children }: { href: string; title?: string; text: string; children: ReactNode }) {
   const url = href.replace(/\/api\/uploads\//, '/uploads/');
+  if (!url) return <>{children}</>;
   if (url.includes('/uploads/')) return <FileAttachmentCard url={url} fileName={text} />;
   if (url.startsWith('#')) {
     // a section of this page: scroll to it (a new window would open nothing in the desktop app)
@@ -378,6 +390,7 @@ function LinkRun({ href, title, text, children }: { href: string; title?: string
       />
     );
   }
+  if (!opens(url)) return <>{children}</>;
   return (
     <a className="dk-ext" href={url} title={title} target="_blank" rel="noopener noreferrer">
       {children}
@@ -485,7 +498,17 @@ function RichImage({ node, attrs, inline: isInline }: { node: Node; attrs?: Bloc
     // border, corners and shadow as the editor draws them
     ...imageLook(a),
   };
-  const img = <DocsImage src={src} alt={str(a.alt)} style={style} />;
+  const crop = a.crop as { x: number; y: number; w: number; h: number } | null | undefined;
+  const img = (
+    <DocsImage
+      src={src}
+      alt={str(a.alt)}
+      title={str(a.title)}
+      style={style}
+      crop={crop}
+      sized={!!(widthPct || width)}
+    />
+  );
   if (isInline) return img;
   const href = str(a.href);
   const placement = str(a.placement) || 'block';
@@ -500,7 +523,7 @@ function RichImage({ node, attrs, inline: isInline }: { node: Node; attrs?: Bloc
         ...(placement === 'floatLeft' ? { marginRight: gap } : placement === 'floatRight' ? { marginLeft: gap } : {}),
       }}
     >
-      {href ? (
+      {href && opens(href) ? (
         <a href={href} target="_blank" rel="noopener noreferrer">
           {img}
         </a>
@@ -679,9 +702,20 @@ function block(node: Node, r: Render, key: string): ReactNode {
       );
     }
     case 'listItem':
-      return (
+      // a task of a numbered list keeps its number, with the box before its words
+      return a.checked == null ? (
         <li key={key} {...blockAttrs(node, r)}>
           {children(node, r, key)}
+        </li>
+      ) : (
+        <li key={key} {...blockAttrs(node, r)}>
+          {/* flex: the empty box is a span, which takes a size only as a flex item */}
+          <div style={{ float: 'left', display: 'flex', marginRight: 8 }}>
+            <Checkbox checked={!!a.checked} />
+          </div>
+          <div className={a.checked ? 'dk-task-body is-done' : 'dk-task-body'} style={{ overflow: 'hidden' }}>
+            {children(node, r, key)}
+          </div>
         </li>
       );
     case 'taskList':
@@ -695,12 +729,7 @@ function block(node: Node, r: Render, key: string): ReactNode {
       return (
         <li key={key} {...blockAttrs(node, r, 'dk-task')}>
           <Checkbox checked={checked} />
-          <div
-            className="dk-task-body"
-            style={checked ? { color: '#5B6B60', textDecoration: 'line-through' } : undefined}
-          >
-            {children(node, r, key)}
-          </div>
+          <div className={checked ? 'dk-task-body is-done' : 'dk-task-body'}>{children(node, r, key)}</div>
         </li>
       );
     }
@@ -900,7 +929,8 @@ const Piece = memo(function Piece({ blocks, start, r }: { blocks: Node[]; start:
  * inside a {@link RichDocView} (its `blockWrap`, `lead` or `tail`): reference chips read the reader's context.
  * @param props.nodes - The blocks.
  */
-export function RichBlocks({ nodes }: { nodes: Node[] }) {
+export function RichBlocks({ nodes: given }: { nodes: Node[] }) {
+  const nodes = useMemo(() => given.map(withoutScriptLinks), [given]);
   const r = useMemo<Render>(() => ({ ids: headingIds({ type: 'doc', content: nodes }), changed: null }), [nodes]);
   return <>{nodes.map((n, i) => block(n, r, `x${i}`))}</>;
 }
@@ -939,7 +969,7 @@ function changedBlocks(doc: Node, changedIn: Map<string, number> | undefined): M
  * @param props.tail - Drawn after the last block, once the whole page is there.
  */
 export function RichDocView({
-  doc,
+  doc: page,
   projectId,
   projectName,
   onOpenPage,
@@ -954,6 +984,7 @@ export function RichDocView({
   lead,
   tail,
 }: RichDocViewProps) {
+  const doc = useMemo(() => withoutScriptLinks(page), [page]);
   const refs = useMemo(() => collectRefs(doc), [doc]);
   const resolved = useResolveRefs(projectId, refs.length ? refs : NO_REFS);
   const { pages, tickets } = useMemo(() => {
@@ -1018,10 +1049,11 @@ export function RichDocView({
       rendered.current?.();
       return;
     }
-    // after the browser has painted what is there: one piece per frame, with input handled in between
+    // after the browser has painted what is there: a step per frame, with input handled in between
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => setShown({ of: pieces, count: count + 1 }), 0);
+      // each step restyles the whole page, so the steps grow with it: a long page takes a dozen, not hundreds
+      timer = setTimeout(() => setShown({ of: pieces, count: count + Math.max(1, count >> 1) }), 0);
     });
     return () => {
       cancelAnimationFrame(frame);

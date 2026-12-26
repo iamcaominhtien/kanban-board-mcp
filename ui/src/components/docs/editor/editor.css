@@ -120,7 +120,24 @@
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
-.dk-editor ul[data-type='taskList'] li[data-checked='true'] > div {
+/* the words of a ticked task are struck, not the code or the list under them */
+.dk-editor ul[data-type='taskList'] li[data-checked='true'] > div > p {
+  color: var(--color-text-sec);
+  text-decoration: line-through;
+}
+/* a task of a numbered list: the number stays, the box stands before the words */
+.dk-editor li.dk-numtask > input[type='checkbox'] {
+  float: left;
+  margin: 0.35em 8px 0 0;
+  width: 16px;
+  height: 16px;
+  accent-color: #2e6f40;
+  cursor: pointer;
+}
+.dk-editor li.dk-numtask > div {
+  overflow: hidden;
+}
+.dk-editor li.dk-numtask[data-checked='true'] > div > p {
   color: var(--color-text-sec);
   text-decoration: line-through;
 }
@@ -611,4 +628,86 @@
 }
 .dk-edit-head.dk-edit-head-phone {
   padding: 0 6px;
+}
+
+/* the text alone on the page it sits in (`bare`, the idea page): the block handle fits the page's 34 px margin */
+.dk-bare .dk-editor .ProseMirror > :first-child {
+  margin-top: 4px;
+}
+.dk-bare .dk-handle {
+  left: -2px;
+}
+.dk-bare .dk-handle button {
+  width: 16px;
+}
+/* a drawing is a figure in the text, not a banner across it; "View full size" shows it large */
+.dk-bare .dk-editor :is([data-testid='diagram-embed'], [data-testid='sketch-embed']) {
+  max-width: 430px;
+}
+/* no hint to type where nobody can (a shipped idea, a viewer) */
+.dk-bare .ProseMirror[contenteditable='false'] .dk-placeholder {
+  display: none;
+}
+/* its Edit button and one more are always there (Edit is how a drawing is found to be editable); the rest come with the
+   pointer or the keyboard */
+.dk-bare .dk-editor :is([data-testid='diagram-embed'], [data-testid='sketch-embed']) > [role='toolbar'] {
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.dk-bare .dk-editor :is([data-testid='diagram-embed'], [data-testid='sketch-embed']) > [role='toolbar'] button {
+  height: 24px;
+  border-radius: 12px;
+  background: rgba(30, 42, 34, 0.82);
+  color: #fff;
+}
+.dk-bare .dk-editor :is([data-testid='diagram-embed'], [data-testid='sketch-embed']) > [role='toolbar'] button:hover {
+  background: #1e2a22;
+  color: #fff;
+}
+/* room above the boxes for the buttons, which would cover them in a small diagram */
+.dk-bare .dk-editor .dk-dg-block [data-testid='diagram-embed'] > span:first-child {
+  padding: 42px 16px 14px;
+}
+@media (hover: hover) {
+  .dk-bare
+    .dk-editor
+    :is([data-testid='diagram-embed'], [data-testid='sketch-embed']):not(:hover, :focus-within)
+    > [role='toolbar']
+    :is([aria-label='View full size'], [aria-label='Copy link'], [data-testid='sketch-ask-ai']) {
+    display: none;
+  }
+}
+/* the footer as the idea page draws it: icon, name, then what it is, its size and who made it, in one line of text */
+.dk-bare .dk-editor :is([data-testid='diagram-embed'], [data-testid='sketch-embed']) > figcaption > span:first-child {
+  padding: 0;
+  background: none;
+  font-size: 0;
+}
+.dk-bare
+  .dk-editor
+  :is([data-testid='diagram-embed'], [data-testid='sketch-embed'])
+  > figcaption
+  > span:first-child
+  svg {
+  width: 14px;
+  height: 14px;
+}
+.dk-bare .dk-editor :is([data-testid='diagram-embed'], [data-testid='sketch-embed']) > figcaption > span:last-child {
+  margin-left: 0;
+}
+.dk-bare .dk-editor [data-testid='diagram-embed'] > figcaption > span:last-child::before {
+  content: 'Diagram · draw.io · ';
+}
+.dk-bare .dk-editor [data-testid='sketch-embed'] > figcaption > span:last-child::before {
+  content: 'Sketch · ';
+}
+/* a ticket is its key; the title is in the tooltip */
+.dk-bare .dk-chip-ticket-title {
+  display: none;
 }

@@ -48,15 +48,19 @@ fn tags_of(idea: &Idea) -> Result<Vec<String>, Error> {
 fn matches_text(idea: &Idea, q: &str) -> Result<bool, Error> {
     let needle = pytext::strip(q).to_lowercase();
     let assumptions: Vec<&str> = idea.assumptions().map(|a| a.text.as_str()).collect();
+    // why it was archived, so "we already tried this" can be found (both are empty for every other stage)
+    let reason = idea.row.archive_reason.as_deref().unwrap_or("").replace('_', " ");
     let tags = tags_of(idea)?.join(" ");
     let hay = [
         idea.row.id.as_str(),
         idea.row.title.as_str(),
         idea.row.description.as_str(),
-        idea.row.body.as_str(),
+        &kb_base::kept::page_words(&idea.row.body),
         idea.row.problem_statement.as_deref().unwrap_or(""),
         tags.as_str(),
         &assumptions.join(" "),
+        reason.as_str(),
+        idea.row.archive_note.as_deref().unwrap_or(""),
     ]
     .join(" ")
     .to_lowercase();
@@ -72,9 +76,10 @@ pub struct ListFilter<'a> {
     pub scope: &'a str,
     /// Only ideas in these stages.
     pub stages: &'a [String],
-    /// Only Exploring, Ready and Building ideas (the "Active" filter).
+    /// Only Exploring, Ready, Building and Parked ideas (the "Active" filter); a search also finds Archived ones,
+    /// listed after the others.
     pub active: bool,
-    /// Words that all have to appear in the title, text, tags or an assumption.
+    /// Words that all have to appear in the title, text, tags, an assumption or the reason it was archived.
     pub q: Option<&'a str>,
     /// Only ideas from this source.
     pub source: Option<&'a str>,
@@ -123,8 +128,10 @@ pub async fn list_ideas(session: &Session, filter: &ListFilter<'_>) -> Result<Ve
     if !filter.stages.is_empty() {
         stmt = stmt.filter(idea_ticket::Column::Stage.is_in(filter.stages.iter().cloned()));
     }
+    let searching = filter.q.is_some_and(|q| !pytext::strip(q).is_empty());
     if filter.active {
-        stmt = stmt.filter(idea_ticket::Column::Stage.is_in(ACTIVE_STAGES));
+        let archived = searching.then_some("archived");
+        stmt = stmt.filter(idea_ticket::Column::Stage.is_in(ACTIVE_STAGES.into_iter().chain(archived)));
     }
     if let Some(source) = filter.source.filter(|s| !s.is_empty()) {
         stmt = stmt.filter(idea_ticket::Column::Source.eq(source));
@@ -158,6 +165,10 @@ pub async fn list_ideas(session: &Session, filter: &ListFilter<'_>) -> Result<Ve
         "votes" => ideas.sort_by_key(|i| -(i.vote_records.len() as i64)),
         "title" => ideas.sort_by_key(|i| i.row.title.to_lowercase()),
         _ => return value_error("sort must be one of: readiness, updated, created, votes, title"),
+    }
+    if filter.active {
+        // a stable sort: what was archived goes last and keeps the order chosen
+        ideas.sort_by_key(|i| i.row.stage == "archived");
     }
     Ok(ideas)
 }

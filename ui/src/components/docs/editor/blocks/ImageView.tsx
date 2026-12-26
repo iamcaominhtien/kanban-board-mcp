@@ -23,6 +23,7 @@ import {
   uploadsVersion,
   previewSrc,
 } from './imageUpload';
+import { pictureSrc } from '../../../../utils/uploadAddress';
 import { formatBytes, useBlockLayout } from './ui';
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -384,6 +385,7 @@ function Cropped({
   onError,
   loaded,
   ratio,
+  sized,
 }: {
   src: string;
   alt: string;
@@ -393,6 +395,8 @@ function Cropped({
   onError: () => void;
   loaded: { w: number; h: number } | null;
   ratio: string;
+  /** Whether the picture was given a width: the crop then fills it. */
+  sized: boolean;
 }) {
   if (!loaded) {
     // loading: a placeholder of the picture's shape; the image loads out of sight
@@ -410,7 +414,16 @@ function Cropped({
   }
   if (!crop) return <img src={src} alt={alt} style={{ ...look, width: '100%' }} draggable={false} onError={onError} />;
   return (
-    <div className="dk-imgv-crop" style={{ aspectRatio: `${crop.w * loaded.w} / ${crop.h * loaded.h}`, ...look }}>
+    <div
+      className="dk-imgv-crop"
+      // the picture inside is out of flow, so without a width of its own the block would close up to nothing
+      style={{
+        aspectRatio: `${crop.w * loaded.w} / ${crop.h * loaded.h}`,
+        width: sized ? '100%' : Math.round(crop.w * loaded.w),
+        maxWidth: '100%',
+        ...look,
+      }}
+    >
       <img
         src={src}
         alt={alt}
@@ -435,7 +448,7 @@ function Cropped({
  */
 export function ImageView({ node, selected, editor, getPos, updateAttributes, deleteNode }: NodeViewProps) {
   const attrs = node.attrs as Record<string, unknown>;
-  const src = str(attrs.src);
+  const src = pictureSrc(str(attrs.src));
   useSyncExternalStore(subscribeUploads, uploadsVersion);
   const pendingUp = uploadFor(src);
   const layout = useBlockLayout();
@@ -652,6 +665,7 @@ export function ImageView({ node, selected, editor, getPos, updateAttributes, de
         look={look}
         loaded={loaded}
         ratio={ratio}
+        sized={!!(num(attrs.widthPct) || num(attrs.width))}
         onLoad={(img) => setLoaded({ w: img.naturalWidth || 1, h: img.naturalHeight || 1 })}
         onError={() => setMissing(true)}
       />

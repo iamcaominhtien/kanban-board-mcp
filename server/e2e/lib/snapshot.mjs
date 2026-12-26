@@ -23,7 +23,7 @@ export async function snapshot(page, norm) {
     dialogs.forEach((d, i) => { regions[`dialog${i ? i + 1 : ''}`] = [...lines(d), ...fields(d)]; });
     const main = document.querySelector('main') || document.body;
     regions.main = [...lines(main), ...fields(main)];
-    const toasts = [...document.querySelectorAll('[role="status"], [role="alert"]')].filter(vis).map((e) => e.innerText.trim()).filter(Boolean);
+    const toasts = [...document.querySelectorAll('[role="status"], [role="alert"], output')].filter(vis).map((e) => e.innerText.trim()).filter(Boolean);
     if (toasts.length) regions.alerts = toasts;
     regions.url = [location.pathname + location.search + location.hash];
     return regions;

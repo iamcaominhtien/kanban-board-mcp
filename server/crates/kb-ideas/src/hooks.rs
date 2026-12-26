@@ -9,9 +9,9 @@ use kb_db::entities::ticket;
 use kb_db::sea_orm::DbErr;
 
 use crate::error::Error;
-use crate::idea_promote;
+use crate::{idea_promote, idea_promoted};
 
-/// What the ticket code calls: neither function commits.
+/// What the ticket code calls: no function commits.
 struct Promote;
 
 /// A failure of the idea code as the trait reports it: the database error as it is, anything else as a custom one.
@@ -35,6 +35,14 @@ impl kb_board::hooks::IdeaPromoteHook for Promote {
 
     async fn on_ticket_deleted(&self, session: &Session, ticket: &ticket::Model) -> Result<(), DbErr> {
         idea_promote::on_ticket_deleted(session, ticket).await.map_err(failed)
+    }
+
+    async fn keep_ticket_files(&self, session: &Session, ticket: &ticket::Model) -> Result<(), String> {
+        idea_promoted::keep_ticket_files(session, ticket).await
+    }
+
+    async fn check_ticket_files(&self, session: &Session, ticket: &ticket::Model) -> Result<(), String> {
+        idea_promoted::check_ticket_files(session, ticket).await
     }
 }
 

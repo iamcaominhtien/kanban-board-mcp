@@ -7,16 +7,21 @@ use kb_db::sea_orm::{ColumnTrait, EntityTrait, ModelTrait, QueryFilter};
 use serde_json::Value;
 
 use super::update::prompt_pending_dependents;
-use super::{Error, dumps, for_edit, loads, save};
+use super::{Error, dumps, for_edit, keep_files_early, loads, save};
 use crate::hooks;
 use crate::workspace::remove_ticket_workspace;
 
 /// Delete a ticket; return False if it does not exist.
 pub async fn delete_ticket(session: &Session, ticket_id: &str) -> Result<bool, Error> {
+    keep_files_early(session, ticket_id, false).await?;
     let Some(ticket) = for_edit(session, ticket_id).await? else {
         return Ok(false);
     };
     if let Some(ideas) = hooks::idea_promote() {
+        // first, while nothing has changed yet: files that cannot be saved stop the delete
+        if let Err(reason) = ideas.keep_ticket_files(session, &ticket).await {
+            return Err(Error::Value(format!("{ticket_id} was not deleted: {reason}")));
+        }
         ideas.on_ticket_deleted(session, &ticket).await?;
     }
 

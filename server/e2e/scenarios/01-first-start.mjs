@@ -52,5 +52,12 @@ export default {
       await p.reload();
       await p.getByRole('button', { name: 'Beta Project BET' }).waitFor({ timeout: 15000 });
     });
+    // a browser refuses such a name in a request header: it used to leave the app at "Couldn't load your projects"
+    await s.step('acting as a person whose name has Vietnamese accents: the projects still load', async () => {
+      await p.evaluate(() => localStorage.setItem('kanbanActor', 'Nguyễn Văn Ánh'));
+      await p.reload();
+      await p.getByRole('button', { name: 'Beta Project BET' }).waitFor({ timeout: 15000 });
+      await p.evaluate(() => localStorage.removeItem('kanbanActor'));
+    });
   },
 };

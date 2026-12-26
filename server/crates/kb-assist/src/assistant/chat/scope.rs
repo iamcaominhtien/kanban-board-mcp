@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 use super::{latest_chat, target, ticket_team};
 use crate::assistant::engine;
 use crate::assistant::errors::{AssistError, Error};
+use crate::assistant::ideas;
 use crate::assistant::settings as svc_settings;
 
 /// The chat panel's state for a ticket, a page or an idea.
@@ -27,7 +28,21 @@ pub async fn scope_state(session: &Session, kind: &str, scope_id: &str, by: &str
     };
     let is_ready = info.get("state").and_then(Value::as_str) == Some("ready");
     let on = svc_settings::feature_on(session, "chat").await?;
-    let availability = if !on {
+    // an idea says before the question is typed who may ask about it, and that a closed one takes none
+    let refused = match kind {
+        "idea" => match ideas::ensure_may_ask(session, scope_id, by).await {
+            Ok(()) => None,
+            Err(Error::Assist(e)) if e.code == "not_member" => Some(json!({"code": "viewer", "message": e.message})),
+            Err(Error::Assist(e)) if e.code == "idea_closed" => {
+                Some(json!({"code": "unavailable", "message": e.message}))
+            }
+            Err(other) => return Err(other),
+        },
+        _ => None,
+    };
+    let availability = if let Some(refused) = refused {
+        refused
+    } else if !on {
         json!({"code": "feature_off", "message": "Ask AI is off in Settings › AI."})
     } else if is_ready {
         json!({"code": "ok"})
@@ -45,10 +60,14 @@ pub async fn scope_state(session: &Session, kind: &str, scope_id: &str, by: &str
             {"kind": "doc", "label": "This page"},
             {"kind": "docs", "label": "Pages it links"},
         ]),
-        _ => json!([
-            {"kind": "idea", "label": "This idea"},
-            {"kind": "ideas", "label": "Related ideas"},
-        ]),
+        _ => {
+            let mut chips =
+                vec![json!({"kind": "idea", "label": "This idea"}), json!({"kind": "ideas", "label": "Related ideas"})];
+            if ideas::get_settings(session, project_id.as_deref()).await?.read_docs {
+                chips.push(json!({"kind": "docs", "label": "Related tickets and Docs"}));
+            }
+            Value::Array(chips)
+        }
     };
     let starting = match kind {
         "ticket" => json!([

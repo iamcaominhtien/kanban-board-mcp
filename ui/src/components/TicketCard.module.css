@@ -209,7 +209,7 @@
 }
 
 /* A Done card keeps its dark title; only the ID is struck (Ticket Card 7, Main Board Done) */
-.cardDone .cardId {
+.cardDone .keyText {
   text-decoration: line-through;
   text-decoration-color: #c7d2cb;
 }
@@ -251,6 +251,19 @@
   .typeLabel {
     display: none;
   }
+}
+
+/* The idea's bulb takes room beside the ID: where the type word does not fit whole, it wraps out of sight, so the
+   card shows the type by its icon, never as "Fea…" */
+.headerWithIdea .typeContainer {
+  flex-wrap: wrap;
+  row-gap: 12px;
+  height: 18px;
+  overflow: hidden;
+}
+
+.headerWithIdea .typeContainer > .typeLabel {
+  flex-shrink: 0;
 }
 
 .typeLabel {
@@ -727,4 +740,9 @@
 .activityBadgeFading .activityBadgeDot {
   background: transparent;
   border: 1.4px solid #b5c0b9;
+}
+
+/* the ticket's key, apart from the idea's bulb beside it */
+.keyText {
+  text-decoration-color: #c7d2cb;
 }

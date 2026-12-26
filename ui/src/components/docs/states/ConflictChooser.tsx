@@ -10,13 +10,14 @@ import { TEXT_BLOCK_TYPES, type BlockChoice, type BlockConflict, type JoinedBloc
 import { wordDiff } from '../../ai/editor/diff';
 import type { RichDoc } from '../../../types/docs';
 import { blockText } from '../suggestions/describe';
-import { displayName, initialsOf, useEscape } from '../docsShared';
+import { authorName, initialsOf, isOwnAuthor, sentence, useEscape } from '../docsShared';
 import { blockKind, blockLabel, changeChips, type ChangeChip } from './blockInfo';
 import { StIcon } from './stIcons';
 import { StateDialog } from './StateDialog';
+import { uploadedSrc } from '../editor/blocks/imageUpload';
 import './states.css';
 
-/** Whether "Keep both" is offered: two text blocks (her paragraph goes after yours). */
+/** Whether "Keep both" is offered: two text blocks (their paragraph goes after yours). */
 export function canKeepBoth(c: BlockConflict): boolean {
   return Boolean(
     c.mine && c.theirs && TEXT_BLOCK_TYPES.has(c.mine.type ?? '') && TEXT_BLOCK_TYPES.has(c.theirs.type ?? ''),
@@ -59,7 +60,9 @@ function SideBody({ base, node }: { base: JSONContent | null; node: JSONContent 
           margin: float === 'right' ? '2px 0 6px 12px' : float === 'left' ? '2px 12px 6px 0' : '2px 0 6px',
         }}
       >
-        {typeof a.src === 'string' && a.src ? <img src={a.src} alt={typeof a.alt === 'string' ? a.alt : ''} /> : null}
+        {typeof a.src === 'string' && a.src ? (
+          <img src={uploadedSrc(a.src)} alt={typeof a.alt === 'string' ? a.alt : ''} />
+        ) : null}
         {typeof a.caption === 'string' && a.caption && (
           <div className="dst-side-cap" style={{ textAlign: float ? undefined : 'center' }}>
             {a.caption}
@@ -88,6 +91,12 @@ function SideBody({ base, node }: { base: JSONContent | null; node: JSONContent 
 
 const chipClass = (c: ChangeChip) =>
   c.tone === 'blue' ? 'dst-chip dst-chip-blue' : c.tone === 'amber' ? 'dst-chip dst-chip-amber' : 'dst-chip';
+
+/** What the other side is called on its choice: short on a phone. `self` is this person in another window. */
+function theirsLabel(self: boolean, phone: boolean, who: string): string {
+  if (self) return phone ? 'Theirs' : 'Use theirs';
+  return phone ? `${who}’s` : `Use ${who}’s`;
+}
 
 /** One side's card: who, when, a radio, the block, the change labels. */
 function SideCard({
@@ -194,7 +203,9 @@ export function ConflictChooser({
   const [choices, setChoices] = useState<Record<string, BlockChoice>>({});
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [phoneSide, setPhoneSide] = useState<BlockChoice>('mine');
-  const who = displayName(theirs.author);
+  const who = authorName(theirs.author);
+  // the one person of this board: the other side is "their" version, not "You’s"
+  const self = isOwnAuthor(theirs.author);
   const c = conflicts[at];
   const choice = choices[c.id] ?? 'mine';
   const last = at === conflicts.length - 1;
@@ -231,7 +242,7 @@ export function ConflictChooser({
   );
   const theirCard = (
     <SideCard
-      who={`${who}’s version`}
+      who={self ? 'Their version' : `${sentence(who)}’s version`}
       initials={initialsOf(theirs.author)}
       when={theirWhen}
       base={c.base}
@@ -247,7 +258,7 @@ export function ConflictChooser({
       {(
         [
           ['mine', layout === 'phone' ? 'Yours' : 'Keep mine'],
-          ['theirs', layout === 'phone' ? `${who}’s` : `Use ${who}’s`],
+          ['theirs', theirsLabel(self, layout === 'phone', who)],
           ...(both ? [['both', layout === 'phone' ? 'Both' : 'Keep both']] : []),
         ] as [BlockChoice, string][]
       ).map(([v, text]) => (
@@ -268,11 +279,11 @@ export function ConflictChooser({
     </div>
   );
   const hint = both
-    ? 'Keep both puts her paragraph after yours.'
+    ? 'Keep both puts their paragraph after yours.'
     : c.mine?.type === 'image' || c.theirs?.type === 'image'
       ? 'A picture is chosen whole; its caption goes with it.'
       : `A ${blockKind(c.mine ?? c.theirs)} is chosen whole.`;
-  const summary = joinedSummary(joined, who);
+  const summary = joinedSummary(joined, self ? 'another window' : who);
 
   if (layout === 'phone') {
     return (
@@ -295,7 +306,7 @@ export function ConflictChooser({
           {phoneSide === 'theirs' ? theirCard : mineCard}
           {phoneSide === 'both' && theirCard}
           <div style={{ fontSize: 12, color: '#5B6B60' }}>
-            {both ? `Tap ${who}’s to compare. Both keeps her paragraph after yours.` : hint}
+            {both ? `Tap ${theirsLabel(self, true, who)} to compare. Both keeps their paragraph after yours.` : hint}
           </div>
         </div>
       </StateDialog>
@@ -411,7 +422,7 @@ export function KeepMineConfirm({
   onClose: () => void;
   sheet?: boolean;
 }) {
-  const name = displayName(who);
+  const theirs = isOwnAuthor(who) ? 'Their' : `${sentence(authorName(who))}’s`;
   return (
     <StateDialog
       width={500}
@@ -438,7 +449,7 @@ export function KeepMineConfirm({
       }
     >
       <p className="dst-p">
-        {name}’s changes to{' '}
+        {theirs} changes to{' '}
         <b>
           {count} block{count === 1 ? '' : 's'}
         </b>{' '}

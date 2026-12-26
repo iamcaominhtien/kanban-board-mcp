@@ -180,6 +180,134 @@ export default {
       const got = fs.readFileSync(await dl.path(), 'utf8');
       if (got !== 'quarterly numbers') throw new Error(`downloaded content: ${got}`);
     });
+    await s.step('a workspace file link typed by hand in the description opens the viewer, not raw data (gh-428)', async () => {
+      const link = '[the report](/tickets/ALP-1/workspace/file?path=report.txt)';
+      const set = await p.request.patch(`${new URL(s.server.base).origin}/tickets/ALP-1`, { data: { description: link } });
+      if (!set.ok()) throw new Error(`could not write the description: ${set.status()}`);
+      await dlg().getByRole('button', { name: 'Close', exact: true }).click();
+      await openTicket(s, 'ALP-1');
+      const tabs = p.context().pages().length;
+      await dlg().getByRole('link', { name: 'the report' }).click();
+      await p.getByText('quarterly numbers').waitFor();
+      if (p.context().pages().length !== tabs) throw new Error('the link opened a new browser tab');
+      await p.keyboard.press('Escape');
+      await p.getByText('quarterly numbers').waitFor({ state: 'detached' });
+      await tab('Workspace').click();
+    });
+    await s.step('a ticket reopened before the list has loaded again shows what the server holds', async () => {
+      const base = new URL(s.server.base).origin;
+      // the board's list is slow, as on a bad line, so the card still carries the text from before the change
+      const lists = (url) => /\/projects\/[^/]+\/tickets$/.test(url.pathname);
+      let release;
+      const held = new Promise((done) => { release = done; });
+      await dlg().getByRole('button', { name: 'Close', exact: true }).click();
+      await p.route(lists, async (r) => { await held; await r.continue().catch(() => {}); });
+      try {
+        const set = await p.request.patch(`${base}/tickets/ALP-1`, { data: { description: 'written elsewhere' } });
+        if (!set.ok()) throw new Error(`could not write the description: ${set.status()}`);
+        await openTicket(s, 'ALP-1');
+        await dlg().getByText('written elsewhere').waitFor();
+      } finally {
+        release();
+        await p.unroute(lists);
+      }
+    });
+    await s.step('editing a description keeps a code block inside its task (gh-428)', async () => {
+      const base = new URL(s.server.base).origin;
+      const description = '1. [ ] ```js\n   const one = 1;\n   ```\n2. [ ] next\n\ntail';
+      const set = await p.request.patch(`${base}/tickets/ALP-1`, { data: { description } });
+      if (!set.ok()) throw new Error(`could not write the description: ${set.status()}`);
+      await dlg().getByRole('button', { name: 'Close', exact: true }).click();
+      await openTicket(s, 'ALP-1');
+      await dlg().getByRole('button', { name: 'Edit description' }).click();
+      const box = dlg().locator('[contenteditable="true"]').first();
+      await box.getByText('tail', { exact: true }).click();
+      await p.keyboard.press('End');
+      await p.keyboard.type('x');
+      await dlg().getByRole('heading', { level: 2 }).click();
+      const savedWith = async (word) => {
+        let saved = '';
+        for (let i = 0; i < 40 && !saved.includes(word); i += 1) {
+          await p.waitForTimeout(250);
+          saved = (await (await p.request.get(`${base}/tickets/ALP-1`)).json()).description;
+        }
+        return saved;
+      };
+      // a task with no words is stored with a space above its code, so the code stays the task's own
+      const want = '1. [ ] &nbsp;\n   ```js\n   const one = 1;\n   ```\n2. [ ] next\n\ntailx';
+      const saved = await savedWith('tailx');
+      if (saved !== want) throw new Error(`saved as ${JSON.stringify(saved)}`);
+      // read back: the code is inside the first task, the space is not shown as words, and saving again keeps it all
+      await dlg().getByRole('button', { name: 'Edit description' }).click();
+      await box.getByText('tailx', { exact: true }).click();
+      await box.locator('li').first().locator('pre', { hasText: 'const one = 1;' }).waitFor();
+      const shown = await box.innerText();
+      if (shown.includes('nbsp')) throw new Error(`shown as ${JSON.stringify(shown)}`);
+      await p.keyboard.press('End');
+      await p.keyboard.type('y');
+      await dlg().getByRole('heading', { level: 2 }).click();
+      const again = await savedWith('tailxy');
+      if (again !== `${want}y`) throw new Error(`saved again as ${JSON.stringify(again)}`);
+      await tab('Workspace').click();
+    });
+    await s.step('a task with no words takes what is typed on its line, and its box ticks in the read view (gh-428)', async () => {
+      const base = new URL(s.server.base).origin;
+      const description = '- [ ] &nbsp;\n  ```js\n  const one = 1;\n  ```\n- [ ] next';
+      const set = await p.request.patch(`${base}/tickets/ALP-1`, { data: { description } });
+      if (!set.ok()) throw new Error(`could not write the description: ${set.status()}`);
+      await dlg().getByRole('button', { name: 'Close', exact: true }).click();
+      await openTicket(s, 'ALP-1');
+      const stored = async (start) => {
+        let saved = '';
+        for (let i = 0; i < 40 && !saved.includes(start); i += 1) {
+          await p.waitForTimeout(250);
+          saved = (await (await p.request.get(`${base}/tickets/ALP-1`)).json()).description;
+        }
+        if (!saved.includes(start)) throw new Error(`stored as ${JSON.stringify(saved)}`);
+      };
+      await dlg().getByRole('button', { name: 'Edit description' }).click();
+      const box = dlg().locator('[contenteditable="true"] li input').first();
+      const at = await box.boundingBox();
+      await p.mouse.click(at.x + at.width + 60, at.y + at.height / 2);
+      await p.keyboard.type('Zed');
+      await dlg().getByRole('heading', { level: 2 }).click();
+      await stored('- [ ] Zed\n  ```js\n  const one = 1;');
+      await dlg().getByRole('checkbox', { name: 'Task done' }).nth(1).click();
+      await stored('- [x] next');
+      // a title being typed is saved when a box is pressed, not dropped
+      const title = (await dlg().getByRole('heading', { level: 2 }).innerText()).trim();
+      await dlg().getByRole('heading', { level: 2 }).click();
+      await p.keyboard.press('End');
+      await p.keyboard.type(' typed');
+      await dlg().getByRole('checkbox', { name: 'Task done' }).nth(1).click();
+      await stored('- [ ] next');
+      let kept = '';
+      for (let i = 0; i < 40 && kept !== `${title} typed`; i += 1) {
+        await p.waitForTimeout(250);
+        kept = (await (await p.request.get(`${base}/tickets/ALP-1`)).json()).title;
+      }
+      if (kept !== `${title} typed`) throw new Error(`title is ${JSON.stringify(kept)}`);
+      await dlg().getByRole('heading', { level: 2, name: `${title} typed` }).waitFor();
+      // a viewer of the board ticks nothing
+      const project = (await (await p.request.get(`${base}/projects`)).json())[0].id;
+      const members = `${base}/projects/${project}/members`;
+      const viewer = await (await p.request.post(members, { data: { name: 'Vic Viewer' } })).json();
+      await p.request.patch(`${members}/${viewer.id}`, { data: { role: 'viewer' } });
+      const reopenAs = async (name) => {
+        await p.evaluate((who) => (who ? localStorage.setItem('kanbanActor', who) : localStorage.removeItem('kanbanActor')), name);
+        // the reload opens the ticket that was open
+        await p.reload();
+        await dlg().waitFor();
+      };
+      await reopenAs('Vic Viewer');
+      await p.waitForFunction(() => {
+        const box = document.querySelector('[role="dialog"] li input[type="checkbox"]');
+        return box && box.disabled;
+      });
+      await reopenAs(null);
+      await p.request.delete(`${members}/${viewer.id}`);
+      await tab('Workspace').click();
+    });
     await s.step('Copy path puts the folder path on the clipboard', async () => {
       await dlg().getByRole('button', { name: 'Copy path' }).click();
       await dlg().getByTitle('Copied!').waitFor();

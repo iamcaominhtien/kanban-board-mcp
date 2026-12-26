@@ -8,6 +8,110 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+## [5.12.0] - 2026-12-25
+
+Idea Space is rebuilt. Read **Upgrading** first if you already use it or if your projects have members.
+
+### Upgrading
+- **Upgrading from 3.14.0 or later converts no ideas and saves no copy of the database.** Export or copy your data first if you want a way back. From an older version, ideas are converted once on first start: a copy is saved next to the database (`kanban.before-idea-space-<date>.db`, when there are ideas), nothing is deleted, and old "microthoughts" become comments.
+- **Only project admins add, change or remove members**, once a project has an admin who is a person. A project with no admin works as before.
+- **Members and admins of a project move and edit its ideas.** Viewers cannot. Anyone can for an idea with no project.
+- **Weekly grooming is off in every project** after the upgrade. Turn it on again from the Inbox or in Settings.
+- **New refusals in the API and MCP tools**, for scripts that write ideas: `read_only` (a viewer's write), `idea_closed` (the page or log of a shipped or archived idea; reopen it first), `view_only_project` (a move into a project where you could not change the idea again) and `moved_since` (somebody moved the idea in the meantime).
+
+### Added
+- **Idea Space, four ways to see your ideas**: List, Stages, Matrix (impact against evidence) and Triage for the Inbox, with search, filters and a switcher for this project, all projects or ideas with no project.
+- **Quick add** (`Alt+N`): a title is enough; a picture, sketch, diagram, canvas or link can come with it. A likely duplicate is shown before you add.
+- **Make idea** from highlighted text in a Doc, a ticket or a comment; the idea quotes it and leads back to the place.
+- **Idea page**: write with the Docs editor, list assumptions, attach evidence to them, comment, vote "I want this". Readiness is worked out from the high-impact assumptions.
+- **Research log, workspace folder and Activity** on each idea.
+- **Triage**: Keep, Park until a date, Merge or Archive, from the keyboard, with undo.
+- **Promote to ticket**: a preview of the ticket with what comes along, one ticket or a ticket with sub-tickets, into the idea's project or another. The idea and the ticket link to each other.
+- **AI, on request and within a daily cap per project**: Shape with AI and Ask AI on an idea, triage advice, "Ask about ideas", and an optional weekly digest.
+
+### Changed
+- The matrix colours each dot by its idea's stage; a disproved assumption stays red, hatched in Black & white.
+- **Ask about ideas** opens over the right side of the page; the list behind it keeps its width.
+- Promoting an idea with no project, or into another project, asks for the project in a small dialog.
+- Park and Archive ask before closing on a note you typed.
+- An unsent comment draft, and a comment waiting for the network, are kept for the person who wrote them, not for everyone using the same browser. What was saved before the upgrade goes to the person who uses that browser next.
+- A ticket key inside an AI answer is written as text and still opens the ticket.
+
+### Fixed
+- The shade round the crop frame no longer greys the rest of the Crop dialog, and a cropped picture with no width set no longer disappears from the page. Readers of a page now see the crop, not the whole picture.
+- A link or picture whose title ends in a backslash, or has one before punctuation, keeps its link and the backslash through saves.
+- A long word or link in a description or a comment wraps instead of running out of its card, and on a window narrower than 720 px the ticket's view buttons take their own row so Close stays on screen.
+- **The ticket description editor no longer deletes sketches, diagrams and canvases** when you edit around them.
+- A crafted address or uploaded file name in a description can no longer put a script link in the editor.
+- Text is no longer lost from: a description or a page with an HTML comment or an unclosed `<!--`, numbered task lists and the code under them, two people editing one idea page, a reload while something was still being saved, and a failed comment.
+- Pages that could not be saved now save: an empty quote, a bullet that starts with code, a picture in the middle of a line (the editor moves it to a line of its own).
+- Pasting while a sketch is selected adds after it and leaves the sketch.
+- **Ask** on an AI team's card adds its mention to your unsent comment instead of replacing it.
+- A picture added to an idea page keeps its file name, extension included.
+- A picture that links somewhere (`[![a](picture)](address)`) keeps its address when its page is edited, in Docs and on idea pages, and the API and MCP tools return it with the link.
+- `docs_read` shows a list whose item holds words and a picture as a list, not as an `[embed: …]` placeholder.
+- A `<` as in `x<y` stays `<` in Docs and idea Markdown instead of coming back as `&lt;`, unless it could be read as HTML.
+- People whose name is not plain ASCII are recognised, in the web app and the desktop app.
+- An HTML comment over several lines is no longer dropped from a Docs page when a backtick that opens no code stands before it, and Triage no longer shows it as part of the idea.
+- An uploaded file whose name holds `[` or `]` stays a link in a description after saving.
+- Two HTML comments on one line stay where you put them; the words after them are no longer copied onto a second line when the page is saved.
+- In Docs and on idea pages, a `$` or `==` you type after a backslash (`\$x$`, `\==h==`) stays as typed instead of turning into a formula or a highlight when the page is read back.
+- An HTML comment in a line that looks like a table heading but is not one is no longer lost.
+- The changed lines in an idea's Activity are set in the app's font, as designed.
+- A line above a row of dashes that is not a table header, such as `Totals | a | b |` over `| - | - |`, is no longer stored one letter per line.
+- Saving no longer loses or cuts text in these cases: a `\|` above a row of dashes, words after `<?` or `<!`, a comment over two lines between backticks, `$$` in the middle of a line, and `=` inside a highlight.
+- A ticket's reading view shows a line that starts with a comment, `\==` as you typed it, and text after an unclosed `<?` or `<!`.
+- A line whose first cell is a single character, such as `A | Qty | Cost |` over `| - | - |`, keeps every cell.
+- A comment over two lines stays a comment after you type beside it in the editor.
+- A page with many unclosed `<!--` no longer takes long to open.
+- Nested empty bullets, a bullet inside a bullet (`- - a`) and a table inside a list item keep their place, and code that shows fences keeps its empty lines.
+- Pasting Markdown into a Docs page keeps code inside its bullet and keeps comments beside words.
+- Import no longer takes a page title from a `#` line inside code or inside a comment block.
+- **Ask about ideas** no longer sticks on "Reading the ideas…": "Stop waiting" gives the question up, and it gives up by itself after five and a half minutes. A test ticket made from an answer still shows after the panel is closed and opened again.
+- **Quick add** and **Promote** say so after two minutes when the server does not answer, instead of staying busy.
+- **Docs drafts**: a failed Discard no longer stops autosave; a page just published or discarded no longer offers "Continue editing" (two saves sent at once could leave a second draft); the Publish dialog stays until the server answers; a window that lost the server does not write over a draft saved meanwhile; "Back online. Draft synced" shows only after being offline.
+- Task boxes can be ticked in a ticket's description without opening the editor, and a task with no words above its code takes what you type on its line.
+- A reload comes back to the idea that was open.
+- A picture pasted or added to a Docs page is stored without the server's own address; a picture whose file name holds brackets is no longer lost; an uploaded file's extension keeps only letters and digits.
+- "Edit" on a comment that was not sent keeps the AI team you were sending it to.
+- On narrow screens: the idea page's header stays on one row, and a narrow ticket card with the idea bulb shows the type by its icon instead of "Fea…".
+- An empty idea page says how to start writing; a description holding only an empty quote looks like no description; buttons on diagrams, sketches and canvases use the app's font.
+- A picture link with a mangled address is no longer clickable on a published page.
+- Leaving the page while typing a Park or Archive note asks first.
+- **Reload** on a publish conflict no longer deletes a draft saved since in another window, and the conflict screens no longer call that other window "You".
+- With no tickets on the board, the Docs editor stays open when the server goes away. A deleted idea says that it is gone.
+- A **New Ticket**, a copy or a test ticket sent while offline is no longer kept and sent later, after you pressed Cancel. The dialog says whether the ticket was not created or may have been, and its buttons stay whole in a short window.
+- Below 720 px the ticket dialog is one column, so comments are readable.
+- A ticket title whose save fails stays on screen, also after closing and reopening the ticket, with **Save again** and **Discard**. A task box saved on the second try leaves no error message.
+- Coming back online shows what someone else published, and keeps what you typed meanwhile.
+- A picture from another site keeps its address. A picture stored with an older full address of this board, or a linked sketch, loads on a Docs page, and a picture's title shows there.
+- A picture in a table cell with words around it is no longer dropped from the page's Markdown.
+- `&lt;`, `&gt;`, `&amp;`, `&quot;` and `&#65;` typed as text stay as typed instead of turning into the character.
+- Italic, strikethrough and highlight on code, a highlight holding code with `=` or ending in `=`, a picture title with quotes, a linked sketch, and a row of dashes that heads no table survive a save.
+- Updating a page with its published text makes no new version.
+- A tree card shows a link's alias, a research log line shows its words, and search snippets show a picture whose name holds brackets as any other picture.
+- Long pages open much faster: long reading views, broken table lines, and many unclosed comments or `[`.
+- Stage dots differ in Black & white, and the idea page header leaves no divider dangling on a phone-width window.
+- A diagram's menu in the Docs read view is shown whole, and its **Copy link** can be pressed.
+- Page cards and search snippets show words without the stored backslashes (`==`, not `\=\=`), and no leftover of a picture whose name has brackets.
+- After joining another window's publish, the bar no longer counts "0 blocks changed"; acting as a member, you see "the board owner", not "another window".
+- **New ticket** gives up after two minutes on a silent server and keeps what you typed; a failed create no longer closes the form.
+- A task box whose tick could not be saved is unticked again, and boxes of a text with a task after a comment tick in the reading view.
+- An error left by a gateway (502) goes away after the next successful save in Docs.
+- A picture pasted as HTML from this board is stored without the server's own address.
+- On an idea page, the later lines of a comment in a list item keep their indent.
+- Typing into a description that holds only an empty quote no longer saves a quote.
+- A picture pasted or dropped while another is still uploading is stored as a file too, instead of being written into the text as a `data:` address that no reader shows.
+- A ticket title you are typing is no longer written over when the ticket changes elsewhere.
+- **New Ticket** asks before Escape or a click outside throws away what you typed.
+- A ticket's Attachments show and download pictures and files stored under the address of an earlier run of the desktop app.
+- Page cards and search snippets show a picture's name, and no task boxes or `&lt;`.
+- A comment over two lines in a task item stays a comment, on idea pages and in Markdown sent to Docs, instead of turning into visible `<!--` words.
+- A quoted list numbered with letters or roman numbers, followed by a line with no `>`, can be pasted and imported instead of failing.
+- A ticket reopened right after it changed (by you, an AI or someone else) no longer shows the old description while the board is still loading, so saving cannot write the old text over the newer one.
+- A description or a page with an emoji inside a quote no longer makes the server fail to read it.
+
+
 ## [5.11.0] - 2026-12-24
 
 ### Added

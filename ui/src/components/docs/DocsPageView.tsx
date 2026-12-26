@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { DocsPage, DocsTreeNode, DocsVersionDetail } from '../../types/docs';
 import { docsErrorDetail, docsKeys, patchPageSettings } from '../../api/docs';
@@ -68,6 +68,8 @@ import { PrintDialog } from './PrintDialog';
 import { openDocsFind } from './FindInPage';
 import { DEFAULT_PRINT, isPrinting, mountPrintSheet, printPage, type PrintOptions, type PrintParts } from './printPage';
 import { AskAiButton } from '../assist/AssistEntry';
+import { MakeIdeaAction } from '../ideas/MakeIdea';
+import { ideaPlace } from '../ideas/ideaSource';
 import { threadPlace } from './comments/blockAnchor';
 import { ThreadCard } from './comments/ThreadCard';
 import { NotificationBellButton } from '../notifications/NotificationsHost';
@@ -93,6 +95,8 @@ interface Props {
   narrow: boolean;
   /** Showing a saved copy while offline: editing is off. */
   offline?: { savedAt: string; version?: number | null } | null;
+  /** Shown above the page: what was typed here and never saved. */
+  notice?: ReactNode;
   /** Why the reader can't edit this space (the edit policy), shown on the disabled Edit button. */
   readOnly?: string | null;
   /** The reader's role and the project admins, for the role chip beside a greyed Edit (Docs states H 57). */
@@ -164,6 +168,11 @@ function CrumbSep() {
   );
 }
 
+/** The selection toolbar's way to start an idea from the words. */
+function makeIdeaAction(close: () => void) {
+  return <MakeIdeaAction onDone={close} />;
+}
+
 /**
  * Read view of a page: header, content, "On this page" and "Referenced by".
  * @param props.page - Page to show.
@@ -198,6 +207,7 @@ export function DocsPageView({
   projectName,
   narrow,
   offline,
+  notice,
   readOnly,
   viewer,
   onTryAgain,
@@ -1245,6 +1255,7 @@ export function DocsPageView({
                     onReviewed={() => void markReviewed()}
                   />
                 )}
+                {!older && notice}
                 {lock && <ConvertBar lock={lock} />}
                 {!offline && !older && <ConvertedNotice page={page} onViewOriginal={() => onAction('history')} />}
                 {!offline && !older && (
@@ -1370,7 +1381,7 @@ export function DocsPageView({
                   {!older && (published || page.draft) && (
                     <div
                       style={{ display: 'contents' }}
-                      data-idea-source={JSON.stringify({ source: 'doc', id: page.id, label: page.title })}
+                      {...ideaPlace({ source: 'doc', id: page.id, label: page.title, projectId })}
                     >
                       {richDoc && !translated ? (
                         <RichDocView
@@ -1706,6 +1717,7 @@ export function DocsPageView({
           hideComment={!canComment}
           lead={hl.selectionLead}
           card={hl.selectionCard}
+          makeIdea={older ? undefined : makeIdeaAction}
           extra={
             aiOn || askable
               ? (pick, close) => (

@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 
 use super::{ACTIVE, cancel_task, dict, message_of, msg_out, run_of, spawn, undoing};
 use crate::assistant::errors::{AssistError, Error};
+use crate::assistant::ideas;
 use crate::assistant::{engine, receipt};
 
 /// One message of the person's own chat.
@@ -132,6 +133,9 @@ pub async fn retry(session: &Session, message_id: &str, by: &str, continue_: boo
     }
     if ACTIVE.contains(&m.state.as_str()) {
         return Ok(msg_out(&m));
+    }
+    if let Some(idea_id) = chat_row.scope_id.as_deref().filter(|_| chat_row.scope == "idea") {
+        ideas::ensure_may_ask(session, idea_id, by).await?;
     }
     let info = engine::ready(&chat_row.project_id, "chat").await?;
     if info.get("state").and_then(Value::as_str) != Some("ready") {

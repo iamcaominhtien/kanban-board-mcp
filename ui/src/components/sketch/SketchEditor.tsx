@@ -24,6 +24,7 @@ import { chatScopeId, newChatKey } from './engine/chatFiles';
 import { NewSketchDialog } from './NewSketchDialog';
 import { SketchAiPanel, sketchAiVisible } from './SketchAiPanel';
 import { ColourPanel, LayersPanel, OptionsBar, TOOLS } from './SketchPanels';
+import { holdTyping } from './holdTyping';
 import { SketchIcon } from './SketchIcon';
 import { Sketcher, type ToolId } from './sketcher';
 import type { OpenSketchRequest, SketchResult } from './SketchContext';
@@ -65,6 +66,9 @@ function isTyping(el: EventTarget | null): boolean {
     return !['range', 'checkbox', 'radio', 'button', 'color'].includes((t as HTMLInputElement).type);
   return false;
 }
+
+/** After this long, a save that has not answered no longer keeps the editor open. */
+const HUNG_MS = 10_000;
 
 /**
  * The full-screen sketch editor: tools, colour, layers and the page, with every state of saving.
@@ -272,10 +276,13 @@ export function SketchEditor({ request, onClose }: Props) {
     },
     [onClose],
   );
+  const savingSince = useRef(0);
   const requestClose = useCallback(() => {
+    // a save in progress closes the editor itself, or says why it could not; one that hangs can be left
+    if (saving && Date.now() - savingSince.current < HUNG_MS) return;
     if (phase === 'ready' && dirty) setConfirmClose(true);
     else finish(lastResult);
-  }, [phase, dirty, finish, lastResult]);
+  }, [saving, phase, dirty, finish, lastResult]);
 
   // --- saving ----------------------------------------------------------------------------------
   const filesNow = useCallback(async (): Promise<SketchFiles | null> => {
@@ -298,15 +305,20 @@ export function SketchEditor({ request, onClose }: Props) {
     return { png, source, title: title.trim() || 'Untitled sketch' };
   }, [sketcher, state, title]);
 
+  const heldRef = useRef<ReturnType<typeof holdTyping> | null>(null);
   const save = useCallback(
     async (mode: 'save' | 'copy' | 'replace', thenClose: boolean) => {
       if (!sketcher || saving) return;
       setSaving(true);
+      savingSince.current = Date.now();
       setBanner(null);
       setConfirmClose(false);
+      // what is typed after "Done" belongs to the text the drawing goes back to
+      const held = thenClose ? holdTyping() : null;
+      heldRef.current = held;
       try {
         const files = await filesNow();
-        if (!files) return;
+        if (!files || goneRef.current) return;
         const id = current.current.id;
         let out: Sketch;
         if (!id) {
@@ -329,6 +341,8 @@ export function SketchEditor({ request, onClose }: Props) {
         } else {
           out = await updateSketch(id, current.current.version, files, mode === 'replace');
         }
+        // left while it was saving: the drawing is stored, and whatever is open now is not this one's business
+        if (goneRef.current) return void queryClient.invalidateQueries({ queryKey: ['sketch', out.id] });
         await deleteDraft(key);
         if (id) await deleteDraft(draftKey({ ownerKind: out.ownerKind, ownerId: out.ownerId, sketchId: id }));
         queryClient.setQueryData(['sketch', out.id], out);
@@ -342,9 +356,12 @@ export function SketchEditor({ request, onClose }: Props) {
         sketcher.markSaved();
         const r = resultOf(out);
         setLastResult(r);
-        if (thenClose) finish(r);
-        else say(mode === 'copy' ? `Saved a copy: “${out.title}”. You are now editing the copy.` : 'Saved.');
+        if (thenClose) {
+          finish(r);
+          held?.release(true);
+        } else say(mode === 'copy' ? `Saved a copy: “${out.title}”. You are now editing the copy.` : 'Saved.');
       } catch (err) {
+        if (goneRef.current) return;
         const f = sketchFailure(err);
         if (f.code === 'sketch_conflict') setBanner({ kind: 'conflict', failure: f });
         else if (f.code === 'sketch_too_large' || f.code === 'too_many_layers')
@@ -352,11 +369,21 @@ export function SketchEditor({ request, onClose }: Props) {
         else if (f.code === 'read_only') setBanner({ kind: 'save', message: f.message });
         else setBanner({ kind: 'save', message: f.status ? f.message : 'Check the connection and try again.' });
       } finally {
+        held?.release(false);
         setSaving(false);
       }
     },
     [sketcher, saving, filesNow, request, key, queryClient, savedTitle, finish, say],
   );
+  // the editor taken away in the middle of a save keeps no keys, and its save does nothing more on the screen
+  const goneRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
+      heldRef.current?.release(false);
+    };
+  }, []);
   const saveRef = useRef(save);
   saveRef.current = save;
   const requestCloseRef = useRef(requestClose);

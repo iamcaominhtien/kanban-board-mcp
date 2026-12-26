@@ -1,6 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { client } from './client';
 import { resolveOrigin } from './resolveOrigin';
+import { SEND_NOW } from './sendNow';
 import type {
   BranchGraphData,
   DebugAttachment,
@@ -64,9 +66,13 @@ export async function createTicket(
     parentId?: string | null;
   },
 ): Promise<Ticket> {
-  const res = await client.post<Ticket>(`/projects/${projectId}/tickets`, data);
+  // a server that never answers must not leave the form waiting for ever
+  const res = await client.post<Ticket>(`/projects/${projectId}/tickets`, data, { timeout: CREATE_TIMEOUT_MS });
   return res.data;
 }
+
+/** After this long with no answer, creating a ticket is given up (and may or may not have been done). */
+const CREATE_TIMEOUT_MS = 120_000;
 
 /** Fetch one ticket. */
 export async function getTicket(ticketId: string): Promise<Ticket> {
@@ -737,13 +743,35 @@ export function useTickets(projectId: string, params?: { status?: string; priori
   });
 }
 
+/**
+ * Puts a ticket the server just answered with into the board's cached lists, unless they hold a newer one: a ticket
+ * opened from a list that has not loaded again yet would fill its editor with old text, and save over the newer one.
+ */
+export function putTicketInLists(queryClient: QueryClient, ticket: Ticket) {
+  queryClient.setQueriesData<Ticket[]>({ queryKey: ticketKeys.all(ticket.projectId) }, (list) =>
+    list?.map((held) => (held.id === ticket.id && held.updatedAt < ticket.updatedAt ? ticket : held)),
+  );
+}
+
 /** Query one ticket. */
 export function useTicket(ticketId: string) {
   return useQuery({
     queryKey: ticketKeys.detail(ticketId),
     queryFn: () => getTicket(ticketId),
     enabled: !!ticketId,
+    // a ticket that is gone, or not for this person, stays so: say it at once
+    retry: (failures, error) =>
+      failures < 3 && ![403, 404].includes((error as { response?: { status?: number } }).response?.status ?? 0),
   });
+}
+
+/** While a ticket is open: reads it from the server once more, so its list is not older than it. */
+export function useFreshTicket(ticketId: string) {
+  const queryClient = useQueryClient();
+  const { data } = useTicket(ticketId);
+  useEffect(() => {
+    if (data) putTicketInLists(queryClient, data);
+  }, [data, queryClient]);
 }
 
 // ---------------------------------------------------------------------------
@@ -754,6 +782,7 @@ export function useTicket(ticketId: string) {
 export function useCreateTicket(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    ...SEND_NOW,
     mutationFn: (data: Parameters<typeof createTicket>[1]) => createTicket(projectId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ticketKeys.all(projectId) });
@@ -762,9 +791,11 @@ export function useCreateTicket(projectId: string) {
 }
 
 /** Mutation: update a ticket. */
-export function useUpdateTicket() {
+export function useUpdateTicket(inTurn?: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    // mutations of one scope are sent one after the other
+    scope: inTurn ? { id: inTurn } : undefined,
     mutationFn: ({
       ticketId,
       data,
@@ -775,6 +806,7 @@ export function useUpdateTicket() {
       start?: boolean;
     }) => updateTicket(ticketId, data, { start }),
     onSuccess: (ticket) => {
+      putTicketInLists(queryClient, ticket);
       queryClient.invalidateQueries({ queryKey: ticketKeys.all(ticket.projectId) });
       queryClient.invalidateQueries({ queryKey: ['wont_do_tickets', ticket.projectId] });
       queryClient.setQueryData(ticketKeys.detail(ticket.id), ticket);
@@ -1154,11 +1186,11 @@ export function useRemoveTicketLink(projectId: string) {
 }
 
 /** Query a ticket's workspace. */
-export function useTicketWorkspace(ticketId: string) {
+export function useTicketWorkspace(ticketId: string, enabled = true) {
   return useQuery({
     queryKey: ['ticket_workspace', ticketId],
     queryFn: () => getTicketWorkspace(ticketId),
-    enabled: !!ticketId,
+    enabled: enabled && !!ticketId,
   });
 }
 

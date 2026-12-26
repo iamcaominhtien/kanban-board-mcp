@@ -18,6 +18,19 @@
   opacity: 1;
 }
 
+.backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.backdrop + * {
+  position: relative;
+}
+
 .overlayFullscreen {
   padding: 0 !important;
 }
@@ -88,6 +101,13 @@
 .panelNew {
   width: 620px;
   max-width: 100%;
+}
+
+/* a short window: the fields scroll and the buttons under them stay whole, also with a message above the fields */
+.panelNew form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -265,6 +285,21 @@
   margin-left: auto;
 }
 
+/* A narrow window: the view buttons take a row of their own, so Close stays on the screen */
+@media (max-width: 720px) {
+  .header {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 12px 16px;
+  }
+
+  .headerViews {
+    order: 1;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+  }
+}
+
 .fullscreenBtn {
   width: 28px;
   height: 28px;
@@ -405,6 +440,27 @@
   outline: none;
   font-family: inherit;
   box-sizing: border-box;
+}
+
+.unsavedTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-pri);
+  overflow-wrap: anywhere;
+}
+
+.unsavedTitle button {
+  border: 1px solid currentcolor;
+  border-radius: 6px;
+  padding: 4px 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .tagsRow {
@@ -675,6 +731,11 @@
   flex-direction: column;
   gap: 18px;
   padding-bottom: 28px;
+}
+
+/* a promoted ticket's column also holds the idea's cards */
+.sidebarColIdea {
+  width: 324px;
 }
 
 .sidebarRow {
@@ -1173,6 +1234,7 @@
   /* 20 px between fields (New Ticket 1) */
   gap: 20px;
   max-height: 640px;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -1307,6 +1369,17 @@
   border-top: 1px solid #e3e8e5;
 }
 
+/* on a narrow window the two buttons go under the question, each word on one line */
+.newModalFooter[role='alert'] {
+  flex-wrap: wrap;
+}
+
+.newModalAsk {
+  flex: 1 1 260px;
+  font-size: 13px;
+  color: var(--color-text-sec);
+}
+
 .btnCancel {
   padding: 8px 16px;
   border-radius: 8px;
@@ -1334,6 +1407,11 @@
 
 .btnSubmit:hover {
   opacity: 0.92;
+}
+
+.btnSubmit:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .doneGuards {
@@ -2006,4 +2084,30 @@
    Sidebar) */
 .sidebarValuePlain {
   font-weight: 400;
+}
+
+/*
+ * A phone-width window: one column, so the comments have the whole dialog; the fields follow below them. Desktop windows
+ * are at least 720 px and keep the two columns.
+ */
+@media (max-width: 719px) {
+  .overlay {
+    padding: 8px;
+  }
+
+  .detailBody {
+    flex-direction: column;
+    gap: 24px;
+    padding: 16px 12px 0;
+  }
+
+  /* the body scrolls as one: neither column shrinks to share the height */
+  .mainCol {
+    flex: none;
+  }
+
+  .sidebarCol,
+  .sidebarColIdea {
+    width: 100%;
+  }
 }

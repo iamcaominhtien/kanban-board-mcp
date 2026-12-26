@@ -3,7 +3,9 @@
 use std::collections::HashSet;
 
 use kb_base::pytext;
-use kb_doctext::docs_text::{heading_anchors, heading_match, is_fence, strip_block_prefix, strip_inline};
+use kb_doctext::docs_text::{
+    heading_anchors, heading_match, is_fence, picture_names, strip_block_prefix, strip_inline, with_escapes_read,
+};
 use kb_doctext::pystr::is_word;
 use regex::RegexBuilder;
 use serde_json::{Map, Value, json};
@@ -192,7 +194,7 @@ pub(crate) fn window(plain: &str, terms: &[String], width: usize) -> String {
 
 /// `_plain_line`: a line as plain text.
 pub(crate) fn plain_line(raw: &str) -> String {
-    strip_inline(&strip_block_prefix(raw, true))
+    with_escapes_read(&strip_block_prefix(raw, true), |held| strip_inline(&picture_names(held)))
 }
 
 /// The sections whose text contains a term, each with a marked snippet: `{section, slug, snippet}`.
@@ -248,7 +250,8 @@ fn scan_matches(
         if headings_only && !is_heading {
             continue;
         }
-        let plain = plain_line(raw);
+        // a line of a code block keeps its backslashes
+        let plain = if in_fence { strip_inline(&strip_block_prefix(raw, true)) } else { plain_line(raw) };
         if plain.is_empty() {
             continue;
         }
@@ -272,6 +275,62 @@ fn scan_matches(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_snippet_reads_the_stored_escapes_but_not_those_of_code() {
+        assert_eq!(
+            plain_line(r"tổng \=\=x\=\= xong, ==a\=b 中文== and `\=` kept"),
+            r"tổng ==x== xong, a=b 中文 and \= kept"
+        );
+        assert_eq!(
+            plain_line(r"\- not a list, \*not\* emphasis, C:\temp\new"),
+            r"- not a list, *not* emphasis, C:\temp\new"
+        );
+        let fence = "```\nsed 's/\\./x/'\n```";
+        let found = build_matches(fence, &["sed".to_string()], false, 3);
+        assert_eq!(found[0]["snippet"], "<mark>sed</mark> &#x27;s/\\./x/&#x27;");
+    }
+
+    #[test]
+    fn a_snippet_shows_a_bracketed_picture_as_any_other_picture() {
+        for (line, words) in [
+            ("a ![shot [v2].png](/uploads/a.png) b", "a shot [v2].png b"),
+            ("![shot [1]](/u/(1).png) and ![x](y)", "shot [1] and x"),
+            ("in code: `![a [1]](b)` and ![open [ (", "in code: ![a [1]](b) and ![open [ ("),
+        ] {
+            assert_eq!(plain_line(line), words, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_typed_private_use_character_is_not_read_as_an_escape() {
+        // U+E02A is where a held `*` used to wait
+        assert_eq!(plain_line("kept \u{e02a} and \\* here"), "kept \u{e02a} and * here");
+    }
+
+    #[test]
+    fn a_snippet_shows_words_not_task_boxes_or_entities() {
+        for (line, words) in [
+            ("- [ ] mua sữa", "mua sữa"),
+            ("1. [x] done", "done"),
+            ("a &lt;b&gt; &quot;c&quot; `&lt;d`", "a <b> \"c\" &lt;d"),
+        ] {
+            assert_eq!(plain_line(line), words, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_typed_entity_is_shown_as_typed() {
+        assert_eq!(plain_line("a &amp;lt; b &amp;#65; AT&amp;T `&amp;lt;`"), "a &lt; b &#65; AT&amp;T &amp;lt;");
+    }
+
+    #[test]
+    fn a_long_run_of_open_brackets_is_read_at_once() {
+        let line = format!("{} \\* end", "[".repeat(200_000));
+        let at = std::time::Instant::now();
+        assert!(plain_line(&line).ends_with("* end"));
+        assert!(at.elapsed() < std::time::Duration::from_secs(5));
+    }
 
     #[test]
     fn queries_split_into_words_phrases_and_exclusions() {

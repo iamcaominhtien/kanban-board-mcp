@@ -72,7 +72,8 @@ export const Canvas = Node.create({
   markdownTokenizer: {
     name: 'canvas',
     level: 'block',
-    start: (src: string) => src.search(/^!\[[^\]\n]*\]\(canvas:cv_/m),
+    // not a picture inside a link (`[![…](canvas:cv_…)](…)`), which this would tear apart
+    start: (src: string) => src.search(/^!\[[^\]\n]*\]\(canvas:cv_(?![^)\n]*\)\]\()/m),
     tokenize(src) {
       const m = /^(!\[[^\]\n]*\]\(canvas:cv_[0-9a-f]{8}(?:#(?:b|p)_[0-9a-f]{8})?\))[ \t]*(?:\n|$)/.exec(src);
       if (!m) return undefined;

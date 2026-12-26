@@ -799,7 +799,12 @@ fn auth_login(login_file: &str) -> ! {
 /// (`input_tokens`) and the result's `modelUsage.<model>.contextWindow`.
 fn assistant_turn(args: &[String], prompt_text: &str, session: &str) -> ! {
     if let Some(prompts) = env_set("FAKE_CLAUDE_PROMPTS") {
-        append(&prompts, &format!("{}\n", dumps(&json!({"prompt": prompt_text, "args": args}))));
+        let mut record = json!({"prompt": prompt_text, "args": args});
+        // whether the turn was told not to read the files its prompt names
+        if let Some(off) = env_set("CLAUDE_CODE_DISABLE_ATTACHMENTS") {
+            record["no_attachments"] = json!(off);
+        }
+        append(&prompts, &format!("{}\n", dumps(&record)));
     }
     let context: Option<(i64, i64)> = env_set("FAKE_CLAUDE_CONTEXT").and_then(|text| {
         let (used, window) = text.split_once(',')?;

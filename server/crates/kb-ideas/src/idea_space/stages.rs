@@ -3,11 +3,11 @@
 
 use chrono::{Datelike, NaiveDate, Utc};
 use kb_db::Session;
-use kb_db::entities::{idea_advice, idea_ticket};
+use kb_db::entities::{idea_advice, idea_ticket, project};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Map, Value, json};
 
-use super::{get, get_or_raise, json_or, legacy_status_for_stage, now, save};
+use super::{get, get_for_edit, json_or, legacy_status_for_stage, now, save};
 use crate::error::{Error, rule_error, rule_error_with, value_error};
 use crate::idea_tickets::{DEFAULT_AUTHOR, add_trail};
 use crate::model::{ARCHIVE_REASONS, IDEA_STAGES, Idea, idea_readiness};
@@ -24,6 +24,72 @@ fn moves(from: &str) -> &'static [&'static str] {
         "archived" => &["inbox", "exploring"],
         _ => &[],
     }
+}
+
+/// Whether a Ready idea stays Ready whatever its assumptions say: a person moved it there although the checks were not
+/// met, or it came back to Ready because its ticket was deleted. `trail` is the idea's `activity_trail`.
+fn ready_is_held(trail: &str) -> bool {
+    let entries = crate::idea_tickets::safe_json(trail);
+    // the last move that brought it to Ready; an undo only restores an earlier one, so it is looked past
+    let brought = entries
+        .iter()
+        .rev()
+        .find(|e| e["kind"] == "stage" && e["meta"]["to"] == "ready" && !kb_base::pyjson::truthy(&e["meta"]["undo"]));
+    brought.is_some_and(|e| {
+        e["label"].as_str().is_some_and(|label| label.ends_with(WITHOUT_CHECKS)) || e["meta"]["ticket"].is_string()
+    })
+}
+
+/// How the label of a move to Ready ends when the checks were not met. Stored trails are read by this exact text, so
+/// changing it would release every Ready that is held today.
+pub(crate) const WITHOUT_CHECKS: &str = " without the checks";
+
+/// The word the screens use for a readiness state.
+fn readiness_word(state: &str) -> &'static str {
+    match state {
+        "growing" => "Growing",
+        "ready" => "Ready",
+        "at_risk" => "At risk",
+        _ => "Not started",
+    }
+}
+
+/// Records a change of readiness that an edit of the assumptions made, and lets the stage follow it: an Exploring idea
+/// that became ready moves to Ready, a Ready idea that stopped being ready moves back, unless a person holds it there.
+///
+/// `before` and `after` are the readiness states around the edit; nothing happens when they are the same, and no other
+/// stage is ever changed. `author` is whoever made the edit.
+pub(crate) fn follow_readiness(
+    row: &mut idea_ticket::Model,
+    before: &str,
+    after: &str,
+    now: &str,
+    author: Option<&str>,
+) -> Result<(), Error> {
+    if before == after {
+        return Ok(());
+    }
+    let mut meta = Map::new();
+    meta.insert("from".into(), json!(before));
+    meta.insert("to".into(), json!(after));
+    let label = format!("Readiness: {} → {}", readiness_word(before), readiness_word(after));
+    add_trail(row, &label, now, author, Some("readiness"), Some(meta), false);
+
+    let to = match row.stage.as_str() {
+        "exploring" if after == "ready" => "ready",
+        "ready" if before == "ready" && !ready_is_held(&row.activity_trail) => "exploring",
+        _ => return Ok(()),
+    };
+    let mut meta = Map::new();
+    meta.insert("from".into(), json!(row.stage));
+    meta.insert("to".into(), json!(to));
+    meta.insert("via".into(), json!("readiness"));
+    let label = format!("Stage: {} → {to} (by readiness)", row.stage);
+    row.stage = to.to_string();
+    row.idea_status = legacy_status_for_stage(to)?.to_string();
+    row.stage_changed_at = Some(now.to_string());
+    add_trail(row, &label, now, author, Some("stage"), Some(meta), false);
+    Ok(())
 }
 
 /// `_snapshot(idea)` as a dict: the fields a stage move changes, so the move can be undone.
@@ -109,11 +175,23 @@ pub(crate) async fn close_advice(session: &Session, idea_id: &str, action: Optio
     Ok(())
 }
 
+/// What the same decision changed on the page before the move (Keep can set the project and the tags), so that undoing
+/// the move takes that back too.
+#[derive(Debug, Clone)]
+pub struct PageBefore {
+    /// The project the idea had.
+    pub project_id: Option<String>,
+    /// The tags it had, as stored.
+    pub tags: String,
+}
+
 /// The arguments of `move_stage` after the session, the idea and the stage, with the Python defaults.
 #[derive(Debug, Clone)]
 pub struct MoveStage<'a> {
     /// Who decided.
     pub author: Option<&'a str>,
+    /// The stage the decision was made in: when the idea has left it since, nothing is changed.
+    pub from: Option<&'a str>,
     /// Date (YYYY-MM-DD) the idea returns to the Inbox; required for Parked.
     pub park_until: Option<&'a str>,
     /// Why it was parked.
@@ -126,32 +204,49 @@ pub struct MoveStage<'a> {
     pub force: bool,
     /// A short label recorded in the activity ("Keep", "Triage", "Drag").
     pub via: Option<&'a str>,
+    /// The project and tags before this decision, when it changed them.
+    pub before: Option<PageBefore>,
 }
 
 impl Default for MoveStage<'_> {
     fn default() -> Self {
         Self {
             author: Some(DEFAULT_AUTHOR),
+            from: None,
             park_until: None,
             park_note: None,
             archive_reason: None,
             archive_note: None,
             force: false,
             via: None,
+            before: None,
         }
     }
+}
+
+/// Refuses a decision that was made while the idea was in another stage (`from`), so it cannot replace somebody else's.
+///
+/// # Errors
+/// `moved_since`, naming the stage the idea is in now.
+pub fn expect_stage(stage: &str, from: Option<&str>) -> Result<(), Error> {
+    if from.is_none_or(|from| from == stage) {
+        return Ok(());
+    }
+    let (first, rest) = stage.split_at(1);
+    rule_error("moved_since", format!("It has been moved to {}{rest} in the meantime", first.to_uppercase()))
 }
 
 /// Move an idea to another stage by a person's decision (Keep, Park, Archive, Restore, drag).
 ///
 /// `to_stage`: Building and Shipped are never reached this way: Promote and the ticket do that. Fails with
-/// `IdeaRuleError` (code building_locked, not_allowed, not_ready, park_needs_date, park_date_past,
+/// `IdeaRuleError` (code moved_since, building_locked, not_allowed, not_ready, park_needs_date, park_date_past,
 /// archive_needs_reason or use_promote) and with `ValueError` if the idea or stage does not exist.
 pub async fn move_stage(session: &Session, idea_id: &str, to_stage: &str, args: &MoveStage<'_>) -> Result<Idea, Error> {
     if !IDEA_STAGES.contains(&to_stage) {
         return value_error(format!("Unknown stage '{to_stage}'"));
     }
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
+    expect_stage(&idea.row.stage, args.from)?;
     if idea.row.stage == to_stage {
         return Ok(idea);
     }
@@ -201,6 +296,14 @@ pub async fn move_stage(session: &Session, idea_id: &str, to_stage: &str, args: 
     idea.row.archive_note =
         if to_stage == "archived" { args.archive_note.filter(|n| !n.is_empty()).map(str::to_string) } else { None };
     snap.insert("after".into(), json!(now));
+    if let Some(page) = args.before.as_ref() {
+        if page.project_id != idea.row.project_id {
+            snap.insert("project".into(), json!({"was": page.project_id, "set": idea.row.project_id}));
+        }
+        if page.tags != idea.row.tags {
+            snap.insert("tags".into(), json!({"was": page.tags, "set": idea.row.tags}));
+        }
+    }
     idea.row.prev_state = super::dumps_map(&snap);
 
     let mut label = format!("Stage: {before} → {to_stage}");
@@ -211,7 +314,7 @@ pub async fn move_stage(session: &Session, idea_id: &str, to_stage: &str, args: 
         label.push_str(&format!(" ({})", args.archive_reason.unwrap_or("").replace('_', " ")));
     }
     if to_stage == "ready" && !ready {
-        label.push_str(" without the checks");
+        label.push_str(WITHOUT_CHECKS);
     }
     let mut meta = Map::new();
     meta.insert("from".into(), json!(before));
@@ -227,16 +330,25 @@ pub async fn move_stage(session: &Session, idea_id: &str, to_stage: &str, args: 
     Ok(saved)
 }
 
-/// Take back the last stage move (the Z key in triage).
+/// Take back the last stage move (the Z key in triage), with the project and tags it set unless they changed again.
 ///
-/// Fails with `IdeaRuleError`: `nothing_to_undo` when there is no move to take back, or `building_locked`.
-pub async fn undo_last_move(session: &Session, idea_id: &str, author: Option<&str>) -> Result<Idea, Error> {
-    let mut idea = get_or_raise(session, idea_id).await?;
+/// `at`: the `stage_changed_at` the move left behind; when it is given, a later move, by anyone, is not taken back in
+/// its place. Fails with `IdeaRuleError`: `nothing_to_undo` when there is no move to take back, or `building_locked`.
+pub async fn undo_last_move(
+    session: &Session,
+    idea_id: &str,
+    at: Option<&str>,
+    author: Option<&str>,
+) -> Result<Idea, Error> {
+    let mut idea = get_for_edit(session, idea_id).await?;
     let snap = json_or(&idea.row.prev_state, json!({}));
     let snap_stage_changed = get(&snap, "after");
     let stage_changed_at = idea.row.stage_changed_at.as_deref().map_or(Value::Null, |s| json!(s));
     if !kb_base::pyjson::truthy(&snap) || *snap_stage_changed != stage_changed_at {
         return rule_error("nothing_to_undo", "There is no move to undo");
+    }
+    if at.is_some_and(|at| Some(at) != idea.row.stage_changed_at.as_deref()) {
+        return rule_error("nothing_to_undo", "The idea has been moved again since");
     }
     if idea.row.stage == "building" {
         return rule_error("building_locked", "The idea has been promoted since");
@@ -256,8 +368,25 @@ pub async fn undo_last_move(session: &Session, idea_id: &str, author: Option<&st
     idea.row.park_note = text("park_note");
     idea.row.archive_reason = text("archive_reason");
     idea.row.archive_note = text("archive_note");
-    idea.row.stage_changed_at = Some(now.clone());
+    // back where it was: in the Inbox it stands at its old place, not among what came in today
+    idea.row.stage_changed_at = text("stage_changed_at").or_else(|| Some(now.clone()));
     idea.row.prev_state = "{}".to_string();
+    let project = get(&snap, "project");
+    if project.is_object() && get(project, "set").as_str() == idea.row.project_id.as_deref() {
+        let old = idea.row.project_id.take();
+        if let Some(was) = get(project, "was").as_str() {
+            idea.row.project_id = Some(was.to_string());
+        }
+        let new = match idea.row.project_id.as_deref() {
+            Some(id) => project::Entity::find_by_id(id).one(session).await?,
+            None => None,
+        };
+        super::page::record_project(session, &mut idea.row, old.as_deref(), new.as_ref(), &now, author).await?;
+    }
+    let tags = get(&snap, "tags");
+    if let (Some(was), true) = (get(tags, "was").as_str(), get(tags, "set").as_str() == Some(idea.row.tags.as_str())) {
+        idea.row.tags = was.to_string();
+    }
     let mut meta = Map::new();
     meta.insert("from".into(), json!(before));
     meta.insert("to".into(), json!(idea.row.stage));
@@ -267,19 +396,38 @@ pub async fn undo_last_move(session: &Session, idea_id: &str, author: Option<&st
     save(session, &mut idea).await
 }
 
-/// Park several ideas in one step ("Park all for a month").
+/// Park several ideas in one step ("Park all for a month"). When one of them cannot be parked, none is.
+///
+/// `from`: the stage they were in when it was decided; an idea that has left it since is left alone and is not in the
+/// answer. Without it, an idea that is parked already is answered as it is.
 pub async fn park_many(
     session: &Session,
     idea_ids: &[String],
     park_until: &str,
     author: Option<&str>,
     park_note: Option<&str>,
+    from: Option<&str>,
 ) -> Result<Vec<Idea>, Error> {
+    for id in idea_ids {
+        let stage = super::get_or_raise(session, id).await?.row.stage;
+        if expect_stage(&stage, from).is_ok() && stage != "parked" && !moves(&stage).contains(&"parked") {
+            return rule_error("not_allowed", format!("{id} is {stage} and cannot be parked"));
+        }
+    }
     let mut out = Vec::new();
     for id in idea_ids {
-        let args =
-            MoveStage { author, park_until: Some(park_until), park_note, via: Some("Park all"), ..Default::default() };
-        out.push(move_stage(session, id, "parked", &args).await?);
+        let args = MoveStage {
+            author,
+            from,
+            park_until: Some(park_until),
+            park_note,
+            via: Some("Park all"),
+            ..Default::default()
+        };
+        match move_stage(session, id, "parked", &args).await {
+            Err(Error::Rule(rule)) if rule.code == "moved_since" => {}
+            moved => out.push(moved?),
+        }
     }
     Ok(out)
 }

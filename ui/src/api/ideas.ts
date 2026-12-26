@@ -1,5 +1,6 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { client } from './client';
+import { SEND_NOW } from './sendNow';
 import { extractError } from './extractError';
 import type {
   ArchiveReason,
@@ -65,6 +66,8 @@ export interface IdeaListParams {
   source?: IdeaSource;
   tag?: string;
   sort?: 'readiness' | 'updated' | 'created' | 'votes' | 'title';
+  /** Also say of each idea whether another one looks the same (`IdeaRow.similar`). */
+  similar?: boolean;
 }
 
 /** Keys of the Idea Space queries; every mutation refreshes the whole `ideas` family. */
@@ -98,11 +101,28 @@ export function useIdeaList(params: IdeaListParams, enabled = true) {
           source: params.source,
           tag: params.tag,
           sort: params.sort,
+          similar: params.similar || undefined,
         },
         paramsSerializer: { indexes: null },
       });
       return res.data;
     },
+  });
+}
+
+/** How often an open idea page says whether its reader is writing, and asks who else is. */
+export const EDITING_BEAT_MS = 4000;
+
+/** Who else is writing on the idea's page. The same call says that this person is, while `typing()` holds. */
+export function usePageEditors(ideaId: string, typing: () => boolean, enabled: boolean) {
+  return useQuery({
+    queryKey: ['idea-editing', ideaId],
+    queryFn: async () =>
+      (await client.post<{ editors: string[] }>(`${BASE}/${ideaId}/editing`, { typing: typing() })).data.editors,
+    refetchInterval: EDITING_BEAT_MS,
+    enabled,
+    retry: false,
+    gcTime: 0,
   });
 }
 
@@ -163,8 +183,9 @@ export function useIdeaComments(id: string) {
 }
 
 /** Query: the research log of an idea. */
-export function useIdeaLog(id: string) {
+export function useIdeaLog(id: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ideaKeys.log(id),
     queryFn: async () => (await client.get<IdeaLogEntry[]>(`${BASE}/${id}/log`)).data,
   });
@@ -179,8 +200,9 @@ export function useIdeaEvidence(id: string) {
 }
 
 /** Query: who changed what on an idea, optionally filtered by kind of change. */
-export function useIdeaActivity(id: string, filter?: string) {
+export function useIdeaActivity(id: string, filter?: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ideaKeys.activity(id, filter),
     queryFn: async () => (await client.get<IdeaActivity>(`${BASE}/${id}/activity`, { params: { filter } })).data,
   });
@@ -191,6 +213,8 @@ export function usePromotePreview(id: string, projectId?: string | null, enabled
   return useQuery({
     queryKey: ideaKeys.preview(id, projectId),
     enabled,
+    // the form stays on screen while the preview for another project loads
+    placeholderData: keepPreviousData,
     queryFn: async () =>
       (
         await client.get<PromotePreview>(`${BASE}/${id}/promote/preview`, {
@@ -211,24 +235,52 @@ export function useIdeaForTicket(ticketId: string) {
 
 /**
  * Ideas, tickets and Docs that look like a text (a local search, no model).
- * @param text - Title and text typed so far; nothing is searched below 4 characters.
+ * @param text - Title and text typed so far; nothing is searched below 3 characters, the shortest word that counts.
  * @param opts.exclude - An idea to leave out.
  * @param opts.projectId - Project whose tickets and Docs are searched.
+ * @param opts.kinds - Which kinds to search; all of them when not given.
+ * @param opts.limit - How many matches of all kinds together (5 when not given, at most 20).
  */
-export function useSimilar(text: string, opts: { exclude?: string; projectId?: string | null; kinds?: string[] } = {}) {
+export function useSimilar(
+  text: string,
+  opts: { exclude?: string; projectId?: string | null; kinds?: SimilarItem['kind'][]; limit?: number } = {},
+) {
   const q = text.trim();
   return useQuery({
-    queryKey: ['ideas', 'similar', q, opts.exclude ?? '', opts.projectId ?? '', opts.kinds ?? []],
-    enabled: q.length >= 4,
+    queryKey: ['ideas', 'similar', q, opts.exclude ?? '', opts.projectId ?? '', opts.kinds ?? [], opts.limit ?? 0],
+    enabled: q.length >= 3,
     placeholderData: keepPreviousData,
     queryFn: async () =>
       (
         await client.get<SimilarItem[]>(`${BASE}/similar`, {
-          params: { text: q, exclude: opts.exclude, project_id: opts.projectId ?? undefined, kinds: opts.kinds },
+          params: {
+            text: q,
+            exclude: opts.exclude,
+            project_id: opts.projectId ?? undefined,
+            kinds: opts.kinds,
+            limit: opts.limit,
+          },
           paramsSerializer: { indexes: null },
         })
       ).data,
   });
+}
+
+/**
+ * The best match of each kind for a text. Each kind is searched on its own: many tickets with the same words would
+ * otherwise crowd out the idea that is the same.
+ * @param opts.source - The place the text came from, which is no match.
+ */
+export function useBestMatches(
+  text: string,
+  opts: { exclude?: string; projectId?: string | null; source?: string } = {},
+): Partial<Record<SimilarItem['kind'], SimilarItem>> {
+  const { source, ...rest } = opts;
+  const idea = useSimilar(text, { ...rest, kinds: ['idea'], limit: 1 }).data;
+  const ticket = useSimilar(text, { ...rest, kinds: ['ticket'], limit: 2 }).data;
+  const doc = useSimilar(text, { ...rest, kinds: ['doc'], limit: 2 }).data;
+  const best = (found?: SimilarItem[]) => found?.find((s) => s.id !== source);
+  return { idea: best(idea), ticket: best(ticket), doc: best(doc) };
 }
 
 /** Tags used by the ideas and tickets that look like the text. */
@@ -244,14 +296,25 @@ export function useTagSuggestions(text: string, exclude?: string) {
 // ─── mutations ────────────────────────────────────────────────────────────
 
 /** A mutation that refreshes every Idea Space query (and the tickets, which promote and tests change). */
-function useIdeaMutation<V, R>(fn: (v: V) => Promise<R>) {
+function useIdeaMutation<V, R>(
+  fn: (v: V) => Promise<R>,
+  networkMode: 'online' | 'always' = 'online',
+  /** Takes the answer into the cache before the lists are read again. */
+  keep?: (qc: QueryClient, answer: R) => void,
+) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: () => {
+    networkMode,
+    onSuccess: (answer) => {
+      keep?.(qc, answer);
       qc.invalidateQueries({ queryKey: ideaKeys.all });
       qc.invalidateQueries({ queryKey: ['tickets'] });
       qc.invalidateQueries({ queryKey: ['ticket'] });
+    },
+    onError: (e) => {
+      // somebody was faster: show what they did
+      if (ideaRuleError(e).code === 'moved_since') qc.invalidateQueries({ queryKey: ideaKeys.all });
     },
   });
 }
@@ -263,16 +326,26 @@ export interface NewIdea {
   tags?: string[];
   source?: IdeaSource;
   sourceRef?: IdeaSourceRef;
+  /** Written in Quick add; the idea's activity says so. */
+  quick?: boolean;
 }
+
+/** A dialog that saves cannot be closed until the server answers: after this it is told that none came. */
+const SAVE_TIMEOUT_MS = 120_000;
 
 /** Mutation: add an idea to the Inbox. */
 export function useCreateIdea() {
-  return useIdeaMutation(async (data: NewIdea) => (await client.post<Idea>(BASE, data)).data);
+  return useIdeaMutation(
+    async (data: NewIdea) => (await client.post<Idea>(BASE, data, { timeout: SAVE_TIMEOUT_MS })).data,
+    SEND_NOW.networkMode,
+  );
 }
 
 export interface StageMove {
   id: string;
   to: IdeaStage;
+  /** The stage the decision was made in: the server refuses it when the idea has left that stage since. */
+  from?: IdeaStage;
   parkUntil?: string;
   parkNote?: string;
   archiveReason?: ArchiveReason;
@@ -280,6 +353,10 @@ export interface StageMove {
   force?: boolean;
   via?: string;
   projectId?: string;
+  /** Yes to a `projectId` the person can only view. */
+  acceptViewOnly?: boolean;
+  /** Takes the idea out of its project ("No project"). */
+  clearProject?: boolean;
   tags?: string[];
 }
 
@@ -287,33 +364,56 @@ export interface StageMove {
 export function useMoveIdea() {
   return useIdeaMutation(
     async ({ id, ...body }: StageMove) => (await client.post<Idea>(`${BASE}/${id}/stage`, body)).data,
+    SEND_NOW.networkMode,
   );
 }
 
-/** Mutation: take back the last stage move of an idea. */
-export function useUndoIdeaMove() {
-  return useIdeaMutation(async (id: string) => (await client.post<Idea>(`${BASE}/${id}/undo`)).data);
+/**
+ * Mutation: take back the stage moves of some ideas, one after the other. It never throws: the answer says how many
+ * came back and why the others did not.
+ * @param moves - Each idea with the `stageChangedAt` its move answered with; a later move is then left alone.
+ */
+export function useUndoIdeaMoves() {
+  return useIdeaMutation(async (moves: { id: string; at: string | null }[]) => {
+    const refused: (IdeaRuleError & { id: string })[] = [];
+    for (const { id, at } of moves) {
+      try {
+        await client.post<Idea>(`${BASE}/${id}/undo`, undefined, { params: at ? { at } : undefined });
+      } catch (e) {
+        refused.push({ id, ...ideaRuleError(e) });
+      }
+    }
+    return { undone: moves.length - refused.length, refused };
+  });
 }
 
-/** Mutation: park several ideas until the same date. */
+/**
+ * Mutation: park several ideas until the same date; answers with the ones it parked.
+ * @param from - The stage they were in: one that has left it since is left alone.
+ */
 export function useParkMany() {
   return useIdeaMutation(
-    async (v: { ids: string[]; parkUntil: string; parkNote?: string }) =>
+    async (v: { ids: string[]; from?: IdeaStage; parkUntil: string; parkNote?: string }) =>
       (await client.post<Idea[]>(`${BASE}/park-many`, v)).data,
+    SEND_NOW.networkMode,
   );
 }
 
 /** Mutation: merge an idea into another; its text and votes go there. */
 export function useMergeIdea() {
   return useIdeaMutation(
-    async (v: { id: string; intoId: string }) =>
-      (await client.post<Idea>(`${BASE}/${v.id}/merge`, { intoId: v.intoId })).data,
+    async ({ id, ...body }: { id: string; intoId: string; from?: IdeaStage }) =>
+      (await client.post<Idea>(`${BASE}/${id}/merge`, body)).data,
+    SEND_NOW.networkMode,
   );
 }
 
-/** Mutation: undo the last merge into an idea (within 10 minutes). */
+/** Mutation: undo the merge of `sourceId` into an idea (within 10 minutes); answers with that idea. */
 export function useUndoMerge() {
-  return useIdeaMutation(async (targetId: string) => (await client.post<Idea>(`${BASE}/${targetId}/undo-merge`)).data);
+  return useIdeaMutation(
+    async (v: { targetId: string; sourceId: string }) =>
+      (await client.post<Idea>(`${BASE}/${v.targetId}/undo-merge`, undefined, { params: { source: v.sourceId } })).data,
+  );
 }
 
 /** Mutation: add or remove your "I want this" on an idea. */
@@ -333,20 +433,37 @@ export interface PagePatch {
   effortGuess?: string | null;
   workspaceRetention?: 'open_then_30' | '30_days' | 'forever';
   ai?: boolean;
+  /** The `bodyRev` that `body` was written on: the server refuses the save if the page moved on. */
+  baseRev?: number;
+  /** A version of the page text that was not kept, recorded in the activity. */
+  setAside?: string;
 }
 
 /** Mutation: edit the page text, title, tags, owner, effort guess or workspace retention of an idea. */
 export function useEditIdeaPage() {
   return useIdeaMutation(
     async ({ id, ...body }: PagePatch & { id: string }) => (await client.patch<Idea>(`${BASE}/${id}/page`, body)).data,
+    // sent even when the browser says it is offline: a save must fail and be seen to fail, not wait unsaid
+    'always',
+    // the page it answers with is shown at once: a read that fails must not leave the old text up
+    (qc, idea) => {
+      if (idea?.id) qc.setQueryData(ideaKeys.one(idea.id), idea);
+    },
   );
 }
 
 /** Mutation: give an idea a project, move it, or take it out of its project. */
 export function useSetIdeaProject() {
   return useIdeaMutation(
-    async (v: { id: string; projectId: string | null }) =>
-      (await client.put<Idea>(`${BASE}/${v.id}/project`, { projectId: v.projectId })).data,
+    // `acceptViewOnly`: the person was told they cannot change the idea or move it back after this
+    async (v: { id: string; projectId: string | null; acceptViewOnly?: boolean }) =>
+      (
+        await client.put<Idea>(`${BASE}/${v.id}/project`, {
+          projectId: v.projectId,
+          ...(v.acceptViewOnly && { acceptViewOnly: true }),
+        })
+      ).data,
+    SEND_NOW.networkMode,
   );
 }
 
@@ -420,16 +537,19 @@ export function useDeleteAssumption() {
 /** Mutation: create a ticket that tests an assumption, linked both ways. */
 export function useCreateTestTicket() {
   return useIdeaMutation(
-    async (v: { id: string; assumptionId: string; title?: string; assignee?: string }) =>
+    async (v: { id: string; assumptionId: string; title?: string; assignee?: string; test?: string }) =>
       (
         await client.post<{ idea: Idea; ticket: Ticket }>(
           `${BASE}/${v.id}/assumption-records/${v.assumptionId}/test-ticket`,
           {
             title: v.title,
             assignee: v.assignee,
+            test: v.test,
           },
+          { timeout: SAVE_TIMEOUT_MS },
         )
       ).data,
+    SEND_NOW.networkMode,
   );
 }
 
@@ -453,7 +573,8 @@ export function useAddEvidence() {
           assumptionIds: v.assumptionIds,
           kind: v.kind,
           ref: v.ref,
-          title: v.title ?? '',
+          // the server takes 300 characters; a page can title a link with more
+          title: [...(v.title ?? '')].slice(0, 300).join(''),
         })
       ).data,
   );
@@ -470,8 +591,8 @@ export function useDeleteEvidence() {
 /** Mutation: comment on an idea. */
 export function useAddComment() {
   return useIdeaMutation(
-    async (v: { id: string; body: string }) =>
-      (await client.post<IdeaComment>(`${BASE}/${v.id}/comments`, { body: v.body })).data,
+    async (v: { id: string; body: string; ai?: boolean }) =>
+      (await client.post<IdeaComment>(`${BASE}/${v.id}/comments`, { body: v.body, ai: v.ai })).data,
   );
 }
 
@@ -501,9 +622,24 @@ export function useAddLogEntry() {
       attachments?: { name: string; url: string }[];
       ticketId?: string | null;
       ai?: boolean;
+      /** The AI that wrote it, when `ai` is true: the entry is then in its name. */
+      aiMember?: string;
     }) => {
       const { id, ...body } = v;
       return (await client.post<IdeaLogEntry>(`${BASE}/${id}/log`, body)).data;
+    },
+  );
+}
+
+/**
+ * Mutation: write a text as a file in the idea's workspace folder. A file that is already there is kept (409
+ * `file_exists`) unless `overwrite` is set.
+ */
+export function useSaveToWorkspace() {
+  return useIdeaMutation(
+    async (v: { id: string; path: string; content: string; overwrite?: boolean; aiMember?: string }) => {
+      const { id, ...body } = v;
+      return (await client.post<{ path: string; size: number }>(`${BASE}/${id}/workspace/save`, body)).data;
     },
   );
 }
@@ -521,6 +657,8 @@ export function useEditLogEntry() {
       body?: string;
       kind?: LogKind;
       pinned?: boolean;
+      /** The attachments the entry is to have. */
+      attachments?: { name: string; url: string }[];
     }) => (await client.patch<IdeaLogEntry>(`${BASE}/${id}/log/${entryId}`, body)).data,
   );
 }
@@ -553,12 +691,19 @@ export interface PromoteRequest {
   subTickets?: string[];
   acknowledgeNotReady?: boolean;
   workspace?: 'move' | 'copy' | 'leave';
+  /** Yes to a second ticket although an earlier one of the idea still exists. */
+  secondTicket?: boolean;
 }
 
 /** Mutation: create the ticket (and sub-tickets) from an idea. */
 export function usePromoteIdea() {
   return useIdeaMutation(
     async ({ id, ...body }: PromoteRequest) =>
-      (await client.post<{ idea: Idea; ticket: Ticket; subTickets: Ticket[] }>(`${BASE}/${id}/promote`, body)).data,
+      (
+        await client.post<{ idea: Idea; ticket: Ticket; subTickets: Ticket[] }>(`${BASE}/${id}/promote`, body, {
+          timeout: SAVE_TIMEOUT_MS,
+        })
+      ).data,
+    SEND_NOW.networkMode,
   );
 }

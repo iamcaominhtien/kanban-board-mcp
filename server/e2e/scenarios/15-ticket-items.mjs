@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ensureProject, createTicket, openTicket, closeTicket, addMember } from '../lib/ui.mjs';
+import { ensureProject, createTicket, openTicket, closeTicket, addMember, highlight, makeIdea, openIdeaAndGoBack } from '../lib/ui.mjs';
 
 export default {
   name: 'Ticket items: criteria, sub-tasks, test cases, work log, links, activity',
@@ -242,6 +242,105 @@ export default {
     await s.step('back and close', async () => {
       await back('ALP-1');
       await closeTicket(s);
+    });
+
+    // ---- Make idea on highlighted text
+    const call = async (method, path, data) => {
+      const res = await p.request.fetch(new URL(path, p.url()).href, { method, data });
+      if (!res.ok()) throw new Error(`${method} ${path}: ${res.status()}`);
+      return res.json();
+    };
+    const must = (cond, msg) => { if (!cond) throw new Error(msg); };
+    const api = async (path, opts) => (await p.request.fetch(`${s.server.base}${path}`, opts)).json();
+
+    await s.step('a failed create keeps the typed ticket; a tick that cannot be saved is unticked (gh-390)', async () => {
+      const broken = (route) =>
+        ['POST', 'PATCH'].includes(route.request().method()) ? route.fulfill({ status: 500, body: '{}' }) : route.continue();
+      await p.route(/\/tickets(\/|\?|$)/, broken);
+      await p.getByRole('button', { name: 'New Ticket' }).click();
+      const title = p.getByPlaceholder('Ticket title…');
+      await title.fill('Kept when the server fails');
+      await p.getByRole('button', { name: 'Create Ticket' }).click();
+      await p.getByRole('alert').first().waitFor();
+      await p.getByRole('button', { name: 'Create Ticket', disabled: false }).waitFor();
+      must((await title.inputValue()) === 'Kept when the server fails', 'the form keeps the title');
+      await p.unroute(/\/tickets(\/|\?|$)/, broken);
+      await p.getByRole('button', { name: 'Create Ticket' }).click();
+      await title.waitFor({ state: 'detached' });
+
+      const [project] = await api('/projects');
+      const made = await api(`/projects/${project.id}/tickets`, {
+        method: 'POST',
+        data: { title: 'Tick me', type: 'task', description: '- [ ] one\n- [ ] two' },
+      });
+      const d = await openTicket(s, made.id);
+      const boxes = d.getByRole('checkbox', { name: 'Task done' });
+      await p.route(/\/tickets\//, broken);
+      await boxes.first().click();
+      await p.getByRole('alert').first().waitFor();
+      await d.getByRole('checkbox', { name: 'Task done', checked: true }).waitFor({ state: 'detached' });
+      await p.unroute(/\/tickets\//, broken);
+      // the box shows ticked before the answer: the save is waited for, not the box
+      await Promise.all([
+        p.waitForResponse((r) => r.request().method() === 'PATCH' && r.ok()),
+        boxes.nth(1).click(),
+      ]);
+      await d.getByRole('checkbox', { name: 'Task done', checked: true }).waitFor();
+      await closeTicket(s);
+      const stored = await api(`/tickets/${made.id}`);
+      must(stored.description === '- [ ] one\n- [x] two', `only the saved tick is stored: ${stored.description}`);
+    });
+
+    await s.step('highlight a sentence in the description: "Make idea" quotes it, and its source leads back there', async () => {
+      const text = 'Guests cannot see why a board is locked.';
+      await call('PATCH', '/tickets/ALP-2', { description: `First paragraph.\n\n${text}\n\n${'More to read.\n\n'.repeat(30)}` });
+      await openTicket(s, 'ALP-2');
+      const id = await makeIdea(p, dlg().getByText(text));
+      const made = await call('GET', `/api/idea-tickets/${id}`);
+      if (made.description !== `> ${text}` || made.source !== 'ticket' || made.source_ref.id !== 'ALP-2') throw new Error(`idea of the description: ${JSON.stringify([made.description, made.source, made.source_ref])}`);
+      await openIdeaAndGoBack(p, text);
+      await p.getByRole('dialog', { name: 'Ticket ALP-2' }).waitFor();
+      // the highlight did not open the description for editing
+      if (await dlg().locator('[contenteditable="true"]').filter({ hasText: text }).count()) throw new Error('the description opened for editing');
+    });
+    await s.step('an idea of an old comment leads back to that comment, although older ones are folded', async () => {
+      const text = 'The lock icon should say who locked it.';
+      await call('POST', '/tickets/ALP-2/comments', { author: 'user', text: 'The first comment.' });
+      await call('POST', '/tickets/ALP-2/comments', { author: 'user', text });
+      for (let i = 0; i < 9; i += 1) await call('POST', '/tickets/ALP-2/comments', { author: 'user', text: `Later comment ${i}` });
+      await closeTicket(s);
+      await openTicket(s, 'ALP-2');
+      await dlg().getByTestId('comments-show-older').click();
+      const id = await makeIdea(p, dlg().getByText(text));
+      const ref = (await call('GET', `/api/idea-tickets/${id}`)).source_ref;
+      if (!/^comment-/.test(ref.anchor ?? '')) throw new Error(`the idea does not know its comment: ${JSON.stringify(ref)}`);
+      await openIdeaAndGoBack(p, text);
+    });
+    await s.step('Tab goes to "Make idea" once, then on through the page', async () => {
+      await highlight(p, dlg().getByText('The lock icon should say who locked it.'));
+      const make = p.getByTestId('make-idea');
+      await make.waitFor();
+      const onButton = () => make.evaluate((el) => el === document.activeElement);
+      await p.keyboard.press('Tab');
+      if (!(await onButton())) throw new Error('Tab did not go to "Make idea"');
+      for (let i = 0; i < 4; i += 1) {
+        await p.keyboard.press('Tab');
+        if ((await make.count()) && (await onButton())) throw new Error(`Tab ${i + 2} came back to "Make idea"`);
+      }
+    });
+    await s.step('Alt+N leaves an editor alone, also with some of its text highlighted', async () => {
+      await dlg().getByText('First paragraph.').click();
+      const box = dlg().locator('[contenteditable="true"]').filter({ hasText: 'First paragraph.' });
+      await box.waitFor();
+      await box.getByText('First paragraph.').click();
+      await p.waitForFunction(() => document.activeElement?.isContentEditable);
+      await p.keyboard.press('Home');
+      await p.keyboard.press('Shift+End');
+      await p.keyboard.press('Alt+n');
+      await p.waitForTimeout(300);
+      if (await p.getByTestId('quick-add').count()) throw new Error('Quick add opened over the description');
+      const kept = await p.evaluate(() => getSelection().toString());
+      if (kept !== 'First paragraph.') throw new Error(`the highlight changed: ${JSON.stringify(kept)}`);
     });
   },
 };

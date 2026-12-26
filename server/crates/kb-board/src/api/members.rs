@@ -9,7 +9,11 @@ use serde_json::Value;
 use crate::hooks;
 use crate::members::{Error, create_member, list_members, remove_member, set_member_role};
 use crate::schemas::{MemberCreate, MemberRead, MemberRoleUpdate};
+use kb_base::activity;
 use kb_base::pytext;
+use kb_db::entities::member as member_row;
+use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use kb_doctext::docs_access::role_in;
 
 /// `except ValueError as exc: raise HTTPException(status_code=status, detail=str(exc))`; anything else is a 500.
 fn value_error(status: StatusCode, err: Error) -> ApiError {
@@ -17,6 +21,22 @@ fn value_error(status: StatusCode, err: Error) -> ApiError {
         Error::Value(message) => ApiError::new(status, message),
         Error::Db(err) => err.into(),
     }
+}
+
+/// Refuses a change of the member list by someone who is not a project admin: roles decide who may change what, so a
+/// viewer must not be able to raise their own. The board's user and the agent may always, and so may anyone while the
+/// project has no admin to ask.
+async fn need_manager(session: &kb_db::Session, project_id: &str) -> ApiResult<()> {
+    let actor = activity::current_actor();
+    if actor == activity::HUMAN_ACTOR || actor == activity::AGENT_ACTOR {
+        return Ok(());
+    }
+    let rows = member_row::Entity::find().filter(member_row::Column::ProjectId.eq(project_id)).all(session).await?;
+    let has_admin = rows.iter().any(|m| m.role == "admin" && m.kind != "ai");
+    if has_admin && role_in(&rows, &actor) != "admin" {
+        return Err(ApiError::code(403, "Only project admins manage members."));
+    }
+    Ok(())
 }
 
 /// The routes of this file.
@@ -41,6 +61,7 @@ async fn post_member(
     Body(data): Body<MemberCreate>,
 ) -> ApiResult<(StatusCode, Json<MemberRead>)> {
     let session = kb_db::session();
+    need_manager(&session, &project_id).await?;
     if !["viewer", "member", "admin"].contains(&data.role.as_str()) {
         return Err(ApiError::unprocessable("Invalid role"));
     }
@@ -70,6 +91,7 @@ async fn patch_member(
     Body(data): Body<MemberRoleUpdate>,
 ) -> ApiResult<Json<MemberRead>> {
     let session = kb_db::session();
+    need_manager(&session, &project_id).await?;
     let member = set_member_role(&session, &project_id, &member_id, &data.role)
         .await
         .map_err(|err| value_error(StatusCode::UNPROCESSABLE_ENTITY, err))?;
@@ -83,6 +105,7 @@ async fn patch_member(
 /// Remove a member (rejected while they own tickets).
 async fn del_member(Path((project_id, member_id)): Path<(String, String)>) -> ApiResult<StatusCode> {
     let session = kb_db::session();
+    need_manager(&session, &project_id).await?;
     let found = remove_member(&session, &project_id, &member_id)
         .await
         .map_err(|err| value_error(StatusCode::BAD_REQUEST, err))?;

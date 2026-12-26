@@ -1,6 +1,7 @@
 //! Deleting the workspace folders of closed tickets that have been idle past their retention window, once an hour
 //! and on request.
 
+use std::path::Path;
 use std::time::Duration;
 
 use kb_base::time;
@@ -9,7 +10,10 @@ use kb_db::entities::{idea_ticket, ticket};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 
-use super::{CLOSED_STATUSES, Error, Owner, get_workspace_settings, resolve_workspace_path, scan, to_thread};
+use super::{
+    CLOSED_STATUSES, Error, Owner, forget_made, get_workspace_settings, resolve_workspace_path, scan, to_thread,
+};
+use crate::hooks;
 
 /// How often `sweep_loop` sweeps.
 pub const SWEEP_INTERVAL_SECONDS: u64 = 3600;
@@ -47,15 +51,16 @@ pub async fn sweep_expired(session: &Session, dry_run: bool) -> Result<Vec<Value
         let Ok(found) = found else {
             continue;
         };
-        if now - found.latest < days as f64 * 86400.0 {
+        if now - owner.retention_start(found.latest) < days as f64 * 86400.0 {
             continue;
         }
-        if !dry_run {
-            let target = folder.clone();
-            if let Err(err) = to_thread(move || std::fs::remove_dir_all(target)).await {
-                tracing::warn!(target: "services.workspace", "Could not remove workspace {}: {err}", folder.display());
-                continue;
-            }
+        let goes = if dry_run {
+            may_remove(session, &owner).await
+        } else {
+            remove_folder(session, &settings.root_path, &owner, &folder).await?
+        };
+        if !goes {
+            continue;
         }
         removed.push(json!({
             "ticket_id": owner.id(),
@@ -64,6 +69,38 @@ pub async fn sweep_expired(session: &Session, dry_run: bool) -> Result<Vec<Value
         }));
     }
     Ok(removed)
+}
+
+/// Whether a preview lists the folder: not when the sweep would keep it, its ticket's files being impossible to save.
+async fn may_remove(session: &Session, owner: &Owner) -> bool {
+    let (Owner::Ticket(ticket), Some(ideas)) = (owner, hooks::idea_promote()) else {
+        return true;
+    };
+    ticket.status != "wont_do" || ideas.check_ticket_files(session, ticket).await.is_ok()
+}
+
+/// Deletes one expired folder and returns whether it is gone. A dropped ticket's files go back to its idea first; if
+/// they cannot, or the folder cannot be removed, the reason is logged and the folder stays.
+///
+/// # Errors
+/// The saved files could not be committed.
+async fn remove_folder(session: &Session, root: &str, owner: &Owner, folder: &Path) -> Result<bool, Error> {
+    if let (Owner::Ticket(ticket), Some(ideas)) = (owner, hooks::idea_promote()) {
+        if ticket.status == "wont_do" {
+            if let Err(reason) = ideas.keep_ticket_files(session, ticket).await {
+                tracing::warn!(target: "services.workspace", "Kept the workspace of {}: {reason}", ticket.id);
+                return Ok(false);
+            }
+            session.commit().await?;
+        }
+    }
+    let target = folder.to_path_buf();
+    if let Err(err) = to_thread(move || std::fs::remove_dir_all(target)).await {
+        tracing::warn!(target: "services.workspace", "Could not remove workspace {}: {err}", folder.display());
+        return Ok(false);
+    }
+    forget_made(root, owner.id()).await;
+    Ok(true)
 }
 
 /// Periodically delete expired workspaces until the task is cancelled: one sweep now, then one every hour, each on a

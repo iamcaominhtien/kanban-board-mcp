@@ -20,11 +20,11 @@ mod sweep;
 mod transfer;
 
 pub use files::{
-    MAX_PREVIEW_BYTES, MAX_UPLOAD_BYTES, create_folder, delete_entry, open_in_file_manager, read_text_preview,
-    read_text_preview_async, resolve_file, save_upload, save_upload_limited,
+    MAX_PREVIEW_BYTES, MAX_UPLOAD_BYTES, SavedText, create_folder, delete_entry, open_in_file_manager,
+    read_text_preview, read_text_preview_async, resolve_file, save_text, save_upload, save_upload_limited,
 };
 pub use sweep::{SWEEP_INTERVAL_SECONDS, sweep_expired, sweep_loop};
-pub use transfer::{move_to_ticket, transfer_workspace};
+pub use transfer::{can_keep_copy, keep_copy, move_to_ticket, transfer_workspace};
 
 /// What a function of this module fails with.
 #[derive(Debug)]
@@ -143,7 +143,8 @@ pub(crate) async fn resolve_workspace_path(root_path: &str, ticket_id: &str) -> 
 
 pub(crate) const MAX_LISTED_ENTRIES: usize = 2000;
 pub(crate) const CLOSED_STATUSES: [&str; 2] = ["done", "wont_do"];
-pub(crate) const IDEA_CLOSED_STAGES: [&str; 2] = ["archived", "shipped"];
+/// The idea stages in which an idea is closed: its folder stays readable and may expire.
+pub const IDEA_CLOSED_STAGES: [&str; 2] = ["archived", "shipped"];
 /// "30 days after the idea is closed" / "auto-delete after 30 days".
 pub(crate) const IDEA_RETENTION_DAYS: i64 = 30;
 
@@ -177,9 +178,24 @@ pub(crate) async fn resolve_inside(folder: &Path, rel: &str) -> Result<PathBuf, 
     let base = pypath::realpath(&folder.to_string_lossy()).await;
     let target = pypath::realpath(&pypath::join(&base, rel)).await;
     if !target.starts_with(&format!("{}{MAIN_SEPARATOR_STR}", base.trim_end_matches(MAIN_SEPARATOR_STR))) {
-        return Err(Error::Workspace("Path escapes the workspace folder".to_string()));
+        // said apart: a person who typed a plain name would look for the fault in it
+        let why = if through_a_link(folder, rel) {
+            "A link on that path leads outside the workspace folder"
+        } else {
+            "Path escapes the workspace folder"
+        };
+        return Err(Error::Workspace(why.to_string()));
     }
     Ok(PathBuf::from(target))
+}
+
+/// Whether a part of `rel`, followed from `folder`, is a symbolic link.
+fn through_a_link(folder: &Path, rel: &str) -> bool {
+    let mut at = folder.to_path_buf();
+    rel.split('/').filter(|part| !matches!(*part, "" | "." | "..")).any(|part| {
+        at.push(part);
+        std::fs::symlink_metadata(&at).is_ok_and(|meta| meta.file_type().is_symlink())
+    })
 }
 
 /// The ticket, or the idea, that owns a workspace folder.
@@ -208,6 +224,18 @@ impl Owner {
             }
             Owner::Ticket(ticket) => CLOSED_STATUSES.contains(&ticket.status.as_str()),
         }
+    }
+
+    /// When retention starts counting, in seconds since the epoch: the last change to a file (`latest`), or for a
+    /// closed idea the day it was archived or shipped when that is later.
+    pub fn retention_start(&self, latest: f64) -> f64 {
+        let closed_at = match self {
+            Owner::Idea(idea) if IDEA_CLOSED_STAGES.contains(&idea.stage.as_str()) => {
+                idea.stage_changed_at.as_deref().and_then(time::parse_iso)
+            }
+            _ => None,
+        };
+        closed_at.map_or(latest, |at| latest.max(at.utc().timestamp_micros() as f64 / 1e6))
     }
 
     /// Days a closed owner's workspace is kept; None keeps it forever.
@@ -376,6 +404,15 @@ pub async fn get_ticket_workspace(session: &Session, ticket_id: &str) -> Result<
     };
 
     let exists = folder_path.is_dir();
+    // an idea's folder that was seen once is remembered, so a folder removed by hand is told from one never made
+    let made = match &owner {
+        Owner::Idea(_) if exists => {
+            note_made(&settings.root_path, ticket_id).await;
+            true
+        }
+        Owner::Idea(_) => made_marker(&settings.root_path, ticket_id).await.is_file(),
+        Owner::Ticket(_) => false,
+    };
     let mut files: Vec<Entry> = Vec::new();
     let mut total_bytes = 0;
     let mut truncated = false;
@@ -394,7 +431,7 @@ pub async fn get_ticket_workspace(session: &Session, ticket_id: &str) -> Result<
     let sweep_eligible = owner.is_closed();
     let mut expires_at = Value::Null;
     if let (true, Some(days), Some(last)) = (exists, retention_days.filter(|d| *d != 0), last_activity) {
-        expires_at = json!(fromtimestamp_iso(last + days as f64 * 86400.0));
+        expires_at = json!(fromtimestamp_iso(owner.retention_start(last) + days as f64 * 86400.0));
     }
     let retention_override = match &owner {
         Owner::Idea(idea) => json!(idea.workspace_retention),
@@ -414,7 +451,40 @@ pub async fn get_ticket_workspace(session: &Session, ticket_id: &str) -> Result<
     out.insert("file_count".into(), json!(file_count));
     out.insert("total_bytes".into(), json!(total_bytes));
     out.insert("truncated".into(), json!(truncated));
+    if matches!(owner, Owner::Idea(_)) {
+        out.insert("made".into(), json!(made));
+    }
     Ok(Some(Value::Object(out)))
+}
+
+/// The note that the folder of `id` has existed: a file beside the folders (no id starts with a dot, so it is never a
+/// ticket's folder).
+async fn made_marker(root_path: &str, id: &str) -> PathBuf {
+    let root = pypath::realpath(&pypath::expanduser(root_path)).await;
+    Path::new(&root).join(".made").join(id)
+}
+
+/// Records that the folder of `id` exists. Best effort: without the note a removed folder reads as never made.
+async fn note_made(root_path: &str, id: &str) {
+    let marker = made_marker(root_path, id).await;
+    if !marker.exists()
+        && let Some(folder) = marker.parent()
+        && mkdir_parents(folder).await.is_ok()
+    {
+        let _ = tokio::fs::write(marker, b"").await;
+    }
+}
+
+/// Records that the app has just written into the folder of `id`, so that it exists.
+pub(crate) async fn note_written(session: &Session, id: &str) {
+    if let Ok(settings) = get_workspace_settings(session).await {
+        note_made(&settings.root_path, id).await;
+    }
+}
+
+/// Forgets the folder of `id`: the app removed or moved it itself.
+pub(crate) async fn forget_made(root_path: &str, id: &str) {
+    let _ = tokio::fs::remove_file(made_marker(root_path, id).await).await;
 }
 
 fn retention_label(days: Option<i32>) -> String {
@@ -488,6 +558,7 @@ pub async fn remove_ticket_workspace(session: &Session, ticket_id: &str) {
         if folder.is_dir() && !is_link {
             to_thread(move || std::fs::remove_dir_all(folder)).await.map_err(|err| err.to_string())?;
         }
+        forget_made(&settings.root_path, ticket_id).await;
         Ok::<(), String>(())
     }
     .await;
@@ -507,8 +578,15 @@ pub async fn get_workspace_path(session: &Session, ticket_id: &str, create: bool
     }
     let settings = get_workspace_settings(session).await?;
     let folder = folder_for(&settings.root_path, ticket_id).await?;
-    if settings.enabled && create {
+    // the folder of a closed idea is not made again, whoever asks
+    let closed = idea_ticket::Entity::find_by_id(ticket_id)
+        .one(session)
+        .await?
+        .is_some_and(|idea| IDEA_CLOSED_STAGES.contains(&idea.stage.as_str()));
+    if settings.enabled && create && !closed {
         mkdir_parents(&folder).await?;
+        // noted now: removed before anyone listed it, it would read as never made
+        note_made(&settings.root_path, ticket_id).await;
     }
     Ok(Some(json!({"enabled": settings.enabled, "path": folder.to_string_lossy(), "exists": folder.is_dir()})))
 }

@@ -5,7 +5,7 @@
 
 import type { JSONContent } from '@tiptap/core';
 import type { JoinedBlock } from '../../../richdoc/merge';
-import { displayName, initialsOf } from '../docsShared';
+import { authorName, initialsOf, isOwnAuthor } from '../docsShared';
 import { blockKind, blockLabel, changeChips } from './blockInfo';
 import { StateDialog } from './StateDialog';
 import './states.css';
@@ -34,6 +34,7 @@ interface Props {
  * @param who - The other person's name.
  */
 export function joinedTitle(j: JoinedBlock, who: string): string {
+  const Who = who.charAt(0).toUpperCase() + who.slice(1);
   const kind = blockKind(j.node);
   if (j.by === 'both') return `Your change and ${who}’s were joined`;
   if (j.by === 'mine') {
@@ -41,9 +42,9 @@ export function joinedTitle(j: JoinedBlock, who: string): string {
     if (j.kind === 'removed') return `The ${kind} you removed stays removed`;
     return `Your change to the ${kind} stayed`;
   }
-  if (j.kind === 'added') return `${who} added a ${kind}`;
-  if (j.kind === 'removed') return `${who} removed a ${kind}`;
-  return `${who} changed the ${kind}`;
+  if (j.kind === 'added') return `${Who} added a ${kind}`;
+  if (j.kind === 'removed') return `${Who} removed a ${kind}`;
+  return `${Who} changed the ${kind}`;
 }
 
 /**
@@ -73,7 +74,7 @@ export function MergedDialog({
   onClose,
   sheet,
 }: Props) {
-  const who = displayName(author);
+  const who = isOwnAuthor(author) ? 'another window' : authorName(author);
   return (
     <StateDialog
       width={520}

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client } from './client';
+import { SEND_NOW } from './sendNow';
 import type { DocsAiJob } from './docsAi';
 import type { CareReason, DismissLevel, HealthCounts, TicketDraft } from '../utils/careRules';
 import { ascendingCodeUnits } from '../utils/sorted';
@@ -275,6 +276,7 @@ export interface CreatedTickets {
 export function useCreateTickets(pageId: string) {
   const qc = useQueryClient();
   return useMutation({
+    ...SEND_NOW,
     mutationFn: async (body: { drafts: unknown[]; replaceText: boolean; link: boolean }) =>
       (await client.post<CreatedTickets>(`/docs/pages/${pageId}/ai/tickets/create`, body)).data,
     onSuccess: () => {

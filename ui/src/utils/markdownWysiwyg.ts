@@ -3,8 +3,12 @@
  * Strictly mirrors the styling and formatting from DescriptionMarkdown.dc.html.
  */
 
+import { markdownAddress } from './linkAddress';
 import { keyChipHtml, keyPattern, refChipHtml } from './docRefTokens';
 import { resolveOrigin } from '../api/resolveOrigin';
+import { boardUploadPath, uploadSrc } from './uploadAddress';
+import { replaceRefs } from './refSpans';
+import { withoutEnd } from './trimChars';
 import { DIAGRAM_LINE } from '../components/diagrams/diagramRefs';
 import { SKETCH_LINE } from '../components/sketch/sketchRefs';
 import { CANVAS_LINE, canvasRefOf } from '../components/canvas/canvasRefs';
@@ -212,6 +216,9 @@ export function canvasChipElement(id: string, label: string, fragment?: string):
   return chip;
 }
 
+/** The `data-` attributes of an element. jsdom gives a MathML element none. */
+const dataOf = (el: HTMLElement): DOMStringMap => el.dataset ?? {};
+
 /** Allow only http(s), mailto, root-relative and plain relative URLs. */
 export function isSafeUrl(url: string): boolean {
   const trimmed = url.trim();
@@ -220,12 +227,65 @@ export function isSafeUrl(url: string): boolean {
   return !/^[a-z][a-z0-9+.-]*:/i.test(trimmed.replace(/[\u0000-\u0020]/g, ''));
 }
 
-function formatInlineMarkdown(text: string): string {
-  // Strip any old uploading:... placeholder
-  text = text.replace(/!\[Uploading [^\]]*\]\(uploading:[^)]+\)/g, '');
+/** Ids of the drawing objects, the only ones a chip may carry back into Markdown. */
+const EMBED_ID = { sketch: /^sk_[0-9a-f]{8}$/, diagram: /^dg_[0-9a-f]{8}$/ } as const;
 
-  // Normalize /api/uploads/ to /uploads/
-  text = text.replace(/\/api\/uploads\//g, '/uploads/');
+/**
+ * A sketch or diagram that is not alone on its line (in a list item, a sentence, a table cell): a small chip that
+ * `htmlToMarkdown` turns back into the reference as it was written.
+ */
+function embedChipElement(kind: 'sketch' | 'diagram', id: string, label: string, image: boolean): HTMLElement {
+  const chip = document.createElement('span');
+  chip.dataset.embedChip = kind;
+  chip.dataset.id = id;
+  if (image) chip.dataset.image = '1';
+  chip.dataset.label = label;
+  chip.setAttribute('contenteditable', 'false');
+  chip.setAttribute(
+    'style',
+    'display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:6px;background:#F1F8F3;border:1px solid #D7E8DC;color:#2E6F40;font-weight:600;font-size:13px;vertical-align:1px',
+  );
+  chip.textContent = `▦ ${label || (kind === 'sketch' ? 'Sketch' : 'Diagram')}`;
+  return chip;
+}
+
+/** An address in Markdown: no spaces rule (a title may follow), and one level of brackets, as in a wiki page name. */
+const ADDRESS = String.raw`((?:[^()\n]|\([^()\n]*\))+)`;
+const IMAGE_RE = new RegExp(String.raw`!\[([^\]\n]*)\]\(${ADDRESS}\)`, 'g');
+const LINK_RE = new RegExp(String.raw`\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(${ADDRESS}\)`, 'g');
+/** An address written as it is: a web one, or a file of the app. */
+// eslint-disable-next-line no-control-regex -- NUL delimits what formatting has already set aside
+const BARE_RE = /(?<![\w/])(?:https?:\/\/|mailto:|www\.|\/(?:tickets|uploads)\/)[^\s<>\u0000]+/g;
+
+/**
+ * The HTML of one line of Markdown. Whatever holds an address or literal text (code, links, pictures, drawings) is set
+ * aside before the formatting marks and ticket keys are looked for, so that saving returns it as it was written: a key
+ * or an underscore inside an address must never turn into a chip or italics there.
+ */
+/** An address without the title written after it: `/a.png "Title"` is `/a.png`. */
+function withoutTitle(url: string): string {
+  if (!url.endsWith('"')) return url;
+  const open = url.lastIndexOf('"', url.length - 2);
+  const address = url.slice(0, open).trimEnd();
+  return open > 0 && address.length < open ? address : url;
+}
+
+/** A picture's alt text split at its size, `a cat|120x80`: the words and the width; or null. */
+function sizedAlt(rawAlt: string): [words: string, width: string] | null {
+  const bar = rawAlt.lastIndexOf('|');
+  if (bar < 0) return null;
+  const size = /^\s*(?:width=)?(\d+(?:%|px)?)(?:x\d+(?:%|px)?)?$/i.exec(rawAlt.slice(bar + 1));
+  const words = rawAlt.slice(0, bar).trimEnd();
+  return size && !/[\n\r\u2028\u2029]/.test(words) ? [words, size[1]] : null;
+}
+
+/** `text` without the backslashes that keep a punctuation mark from being read as markdown. */
+const unescapeMarks = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, '$1');
+
+function formatInlineMarkdown(source: string): string {
+  // Strip any old uploading:... placeholder
+  // eslint-disable-next-line no-control-regex -- NUL is the delimiter below, so none may come in
+  let text = source.replace(/\u0000/g, '').replace(/!\[Uploading [^\]]*\]\(uploading:[^)]+\)/g, '');
 
   // Convert Pandoc/Kramdown/Obsidian style image attributes: ![alt](url){width=...} -> ![alt|width](url)
   text = text.replace(
@@ -233,51 +293,68 @@ function formatInlineMarkdown(text: string): string {
     (_match, alt, url, width) => `![${alt ? `${alt}|${width}` : width}](${url})`,
   );
 
-  // Escape raw HTML first so user text can never inject markup
-  text = escapeHtml(text);
+  const kept: string[] = [];
+  const sources: string[] = [];
+  /** `s` with everything set aside put back as it was written: what an attribute or an address must hold, never HTML. */
+  // eslint-disable-next-line no-control-regex -- NUL is the placeholder delimiter
+  const raw = (s: string): string => s.replace(/\u0000(\d+)\u0000/g, (_m, i) => sources[Number(i)]);
+  const keep = (html: string, source: string) => {
+    sources.push(raw(source));
+    return `\u0000${kept.push(html) - 1}\u0000`;
+  };
 
-  // Docs references [[Page#Section|label]] become non-editable chips (swapped back in at the end)
-  const refChips: string[] = [];
-  text = text.replace(/\[\[([^\]|#]+?)(?:#([^\]|]+?))?(?:\|([^\]]+?))?\]\]/g, (m) => {
-    refChips.push(refChipHtml(m.slice(2, -2)));
-    return `\u0000${refChips.length - 1}\u0000`;
-  });
-  // Ticket keys (KAN-12) outside inline code become pills too
-  const keyRe = keyPattern();
-  if (keyRe) {
-    text = text
-      .split(/(```[\s\S]*?```|`[^`\n]*`)/)
-      .map((seg, i) =>
-        i % 2 === 1
-          ? seg
-          : seg.replace(keyRe, (key) => {
-              refChips.push(keyChipHtml(key));
-              return `\u0000${refChips.length - 1}\u0000`;
-            }),
-      )
-      .join('');
-  }
+  // Inline code: `text`, literal
+  text = text.replace(/`([^`\n]+)`/g, (m, code: string) => keep(`<code>${escapeHtml(code)}</code>`, m));
+
+  // `\[` is the mark itself, as the page shows it; it is saved with its backslash again. Not `\|`: a table's cell
+  // is written with that by itself. Not `\(` or `\)`: they may stand in a link's address.
+  text = text.replace(/\\([!-'*-/:-@[-`{}~])/g, (m, mark: string) =>
+    keep(`<span data-md-esc="${escapeHtml(mark)}">${escapeHtml(mark)}</span>`, m),
+  );
+
+  // Normalize /api/uploads/ to /uploads/, outside code
+  text = text.replace(/\/api\/uploads\//g, '/uploads/');
+
+  // Docs references [[Page#Section|label]] become non-editable chips
+  text = replaceRefs(text, (m) => keep(refChipHtml(raw(m).slice(2, -2)), m));
+
+  /** A reference to a drawing object, as a chip; null for any other address. */
+  const drawing = (label: string, url: string, image: boolean): string | null => {
+    const canvas = canvasRefOf(url);
+    if (canvas) {
+      const chip = canvasChipElement(canvas.id, label, canvas.boardId ?? canvas.pageId);
+      if (image) chip.dataset.image = '1';
+      return chip.outerHTML;
+    }
+    for (const kind of ['sketch', 'diagram'] as const) {
+      const id = url.startsWith(`${kind}:`) ? url.slice(kind.length + 1) : '';
+      if (EMBED_ID[kind].test(id)) return embedChipElement(kind, id, label, image).outerHTML;
+    }
+    return null;
+  };
 
   // Images: ![alt](url) or ![alt|width](url)
-  let out = text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_match, rawAlt, url) => {
+  text = text.replace(IMAGE_RE, (m, altPart: string, urlPart: string) => {
+    const [match, rawAlt, url] = [raw(m), raw(altPart), raw(urlPart)];
     if (url.startsWith('uploading:')) return '';
-    const inlineCanvas = canvasRefOf(url);
-    if (inlineCanvas) {
-      return canvasChipElement(inlineCanvas.id, rawAlt, inlineCanvas.boardId ?? inlineCanvas.pageId).outerHTML;
-    }
-    if (!isSafeUrl(url)) return '';
-    const src = url.startsWith('/uploads/') ? `${resolveOrigin()}${url}` : url;
+    const chip = drawing(rawAlt, url, true);
+    if (chip) return keep(chip, m);
+    // an address the editor will not load stays as the text that was written
+    if (!isSafeUrl(url)) return keep(escapeHtml(match), m);
+    // a title is not part of the address the picture loads from; data-md-src keeps all that was written
+    const address = withoutTitle(url);
+    const src = uploadSrc(address);
 
     let alt = rawAlt;
     let widthAttr = '';
     let widthStyle = '';
 
-    const sizeMatch = rawAlt.match(/^(.*?)\s*\|\s*(?:width=)?(\d+(?:%|px)?)(?:x(\d+(?:%|px)?))?$/i);
-    const numOnlyMatch = !sizeMatch ? rawAlt.match(/^(\d+(?:%|px)?)$/) : null;
+    const sizeMatch = sizedAlt(rawAlt);
+    const numOnlyMatch = sizeMatch ? null : /^(\d+(?:%|px)?)$/.exec(rawAlt);
 
     if (sizeMatch) {
-      alt = sizeMatch[1].trim();
-      const w = sizeMatch[2];
+      alt = sizeMatch[0].trim();
+      const w = sizeMatch[1];
       const parsedW = /^\d+$/.test(w) ? `${w}px` : w;
       widthAttr = `width="${w.replace(/px$/, '')}"`;
       widthStyle = `style="width: ${parsedW}; max-width: 100%; height: auto;"`;
@@ -289,34 +366,59 @@ function formatInlineMarkdown(text: string): string {
       widthStyle = `style="width: ${parsedW}; max-width: 100%; height: auto;"`;
     }
 
-    return `<img src="${src}" alt="${alt}" ${widthAttr} ${widthStyle} />`;
+    const written = `data-md-src="${escapeHtml(url)}" data-md-shown="${escapeHtml(src)}"`;
+    return keep(`<img src="${escapeHtml(src)}" ${written} alt="${escapeHtml(alt)}" ${widthAttr} ${widthStyle} />`, m);
   });
 
-  // Links: [text](url)
-  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label, url) => {
-    const canvas = canvasRefOf(url);
-    if (canvas) return canvasChipElement(canvas.id, label, canvas.boardId ?? canvas.pageId).outerHTML;
-    return isSafeUrl(url) ? `<a href="${url}">${label}</a>` : label;
+  // Links: [text](url). Only the label is formatted.
+  text = text.replace(LINK_RE, (m, label: string, urlPart: string) => {
+    const url = raw(urlPart);
+    const chip = drawing(raw(label), url, false);
+    if (chip) return keep(chip, m);
+    if (!isSafeUrl(url)) return keep(escapeHtml(raw(m)), m);
+    // an address typed on an idea's page is stored with its marks escaped: show the address, save what was written
+    const written = raw(label);
+    if (written !== url && unescapeMarks(written) === url)
+      return keep(`<a href="${escapeHtml(url)}" data-md-label="${escapeHtml(written)}">${escapeHtml(url)}</a>`, m);
+    const open = keep(`<a href="${escapeHtml(url)}">`, '[');
+    const close = keep('</a>', `](${url})`);
+    return `${open}${label}${close}`;
   });
+
+  // Addresses written as they are (trailing punctuation belongs to the sentence)
+  text = text.replace(BARE_RE, (url) => {
+    const address = withoutEnd(url, `*~=_.,;:!?'")]`);
+    return `${keep(escapeHtml(address), address)}${url.slice(address.length)}`;
+  });
+
+  // `\(` and `\)` too, now that the addresses that may hold them are set aside
+  text = text.replace(/\\([()])/g, (m, mark: string) =>
+    keep(`<span data-md-esc="${escapeHtml(mark)}">${escapeHtml(mark)}</span>`, m),
+  );
+
+  // Escape raw HTML so user text can never inject markup
+  text = escapeHtml(text);
+
+  // Ticket keys (KAN-12) become pills too
+  const keyRe = keyPattern();
+  if (keyRe) text = text.replace(keyRe, (key) => keep(keyChipHtml(key), key));
 
   // Bold: **text**
-  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 
-  // Italic: *text* or _text_
-  out = out.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '<em>$1</em>');
-  out = out.replace(/(?<!_)_([^_]+)_(?!_)/g, '<em>$1</em>');
+  // Italic: *text* or _text_; an underscore inside a word (a file or variable name) is just an underscore
+  text = text.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '<em>$1</em>');
+  text = text.replace(/(?<![\p{L}\p{N}_])_(?![\s_])([^_]+?)(?<!\s)_(?![\p{L}\p{N}_])/gu, '<em data-mark="_">$1</em>');
 
   // Strikethrough: ~~text~~
-  out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-
-  // Inline code: `text`
-  out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+  text = text.replace(/~~([^~]+)~~/g, '<del>$1</del>');
 
   // Mark / Highlight: <mark>text</mark> or ==text==
-  out = out.replace(/==([^=]+)==/g, '<mark>$1</mark>');
+  text = text.replace(/==([^=]+)==/g, '<mark>$1</mark>');
 
   // eslint-disable-next-line no-control-regex -- NUL is the placeholder delimiter
-  return out.replace(/\u0000(\d+)\u0000/g, (_m, i) => refChips[Number(i)]);
+  const restore = (s: string): string => s.replace(/\u0000(\d+)\u0000/g, (_m, i) => restore(kept[Number(i)]));
+  return restore(text);
 }
 
 const CALLOUT_RE = /^\[!(NOTE|INFO|TIP|WARNING|DANGER|IMPORTANT|CAUTION)\]\s*(.*)$/i;
@@ -334,14 +436,174 @@ interface ListItem {
   indent: number;
   ordered: boolean;
   text: string;
+  /** The number an ordered item is written with. */
+  number: number;
+  /** The column its words start at. */
+  column: number;
+  /** The `<pre>` of the code block it holds, under its words. */
+  code?: string;
+}
+
+/** What ends a line to a regular expression's `.` and `$`, where the page is cut into lines at `\n` only. */
+const LINE_END = /[\n\r\u2028\u2029]/;
+
+/** The words of a `text` that is a bullet with them (`- a`), else null. */
+function bulletWords(text: string): string | null {
+  const mark = /^[-*+][ \t]+/.exec(text);
+  if (!mark) return null;
+  const words = text.slice(mark[0].length);
+  return LINE_END.test(words) ? null : words;
+}
+
+/** `- - a` is a bullet inside a bullet (CommonMark); `- * * *` holds a rule and stays words. */
+function splitNested(items: ListItem[]) {
+  let inner = items[items.length - 1];
+  for (let words = bulletWords(inner.text); words !== null && !HR_RE.test(inner.text); words = bulletWords(words)) {
+    const column = inner.column + inner.text.length - words.length;
+    const child: ListItem = { indent: inner.column, ordered: false, text: words, number: 1, column };
+    inner.text = '';
+    items.push(child);
+    inner = child;
+  }
+}
+
+/** A line that opens a code block, alone or on an item's line after its task box. The line has no space after it. */
+const ITEM_FENCE = /^(\[[ xX]\]\s+)?(`{3,}|~{3,})[ \t]*([\w+#.-]*)$/;
+
+/** The fence a line starts a code block with and what stands after it, else null. */
+function fenceOf(line: string): { marks: string; rest: string } | null {
+  const open = /^\s*(`{3,}|~{3,})/.exec(line);
+  if (!open) return null;
+  const rest = line.slice(open[0].length);
+  return LINE_END.test(rest) ? null : { marks: open[1], rest };
+}
+
+function codeHtml(lang: string, code: string): string {
+  const cls = lang ? ` class="language-${escapeHtml(lang)}"` : '';
+  return `<pre><code${cls}>${escapeHtml(code)}</code></pre>`;
+}
+
+const leading = (line: string) => indentWidth(/^[ \t]*/.exec(line)![0]);
+
+/** The line without its first `columns` columns of white space; what is left of it stays as written, tabs too. */
+function outdent(line: string, columns: number): string {
+  let width = 0;
+  let at = 0;
+  while (width < columns && (line[at] === ' ' || line[at] === '\t')) width += line[at++] === ' ' ? 1 : 4;
+  return ' '.repeat(Math.max(0, width - columns)) + line.slice(at);
+}
+
+/**
+ * The code block of a list item, opened on line `from`: on the item's own line or indented under it. `column` is where
+ * the item's words start, and no line of the block stands left of it.
+ * @returns The block and its closing line; null when it does not close inside the item.
+ */
+function itemCode(lines: string[], from: number, marks: string, column: number) {
+  const body: string[] = [];
+  for (let i = from + 1; i < lines.length; i++) {
+    const text = lines[i].trim();
+    if (text && leading(lines[i]) < column) return null;
+    if (text.startsWith(marks) && text === marks[0].repeat(text.length)) {
+      // code set in as far as its closing fence loses that much, never more than its least indented line has
+      const cut = Math.max(column, Math.min(leading(lines[i]), ...body.filter((l) => l.trim()).map(leading)));
+      const code = body.map((l) => outdent(l, cut));
+      return { code: code.join('\n'), end: i };
+    }
+    body.push(lines[i]);
+  }
+  return null;
 }
 
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+/** A marker alone on its line. */
+const BARE_ITEM = /^(\s*)([-*+])$/;
 const HR_RE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const TABLE_SEP_RE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
 function indentWidth(ws: string): number {
   return ws.replace(/\t/g, '    ').length;
+}
+
+/** The list item `line` starts, under the item `above`; null when it starts none. */
+function itemAt(line: string, above: ListItem | undefined): RegExpExecArray | null {
+  // a marker alone under an item with no words is an empty item inside it, not more of its words
+  const bare =
+    above && !above.text.trim() && !above.code && leading(line) >= above.column ? BARE_ITEM.exec(line) : null;
+  return LIST_RE.exec(line) ?? bare;
+}
+
+/**
+ * The line where the code block of the last item starts, after the blank lines from `from`; -1 when none does: blank
+ * lines between an item's words and its code block do not end the item.
+ */
+function codeAfterBlank(lines: string[], from: number, last: ListItem): number {
+  let j = from;
+  while (j < lines.length && !lines[j].trim()) j++;
+  const next = j < lines.length ? ITEM_FENCE.exec(lines[j].trim()) : null;
+  if (!next || next[1] || leading(lines[j]) < last.column) return -1;
+  return itemCode(lines, j, next[2], leading(lines[j])) ? j : -1;
+}
+
+/** Gives the item `last` the code block opened under its words on line `at`; the line after it, or -1. */
+function codeUnder(lines: string[], at: number, last: ListItem): number {
+  const under = ITEM_FENCE.exec(lines[at].trim());
+  if (!under || under[1] || leading(lines[at]) < last.column) return -1;
+  const block = itemCode(lines, at, under[2], leading(lines[at]));
+  if (!block) return -1;
+  last.code = codeHtml(under[3], block.code);
+  return block.end + 1;
+}
+
+/**
+ * What line `at`, which starts no item, adds to the last item, which holds no code yet: words that go on, or its code.
+ * @returns The next line to read; -1 when the line is not the item's.
+ */
+function addUnder(lines: string[], at: number, items: ListItem[]): number {
+  const last = items[items.length - 1];
+  // an indented line of plain words goes on with the item above it
+  // (not after a line that ends in a hard break, which joining would take away)
+  // (nor after its code block: joined to the words, it would move above the code)
+  if (/^\s{2,}[^\s>|#`:![<]/.test(lines[at]) && !/(?: {2}|\\)$/.test(lines[at - 1])) {
+    last.text += ` ${lines[at].trim()}`;
+    splitNested(items);
+    return at + 1;
+  }
+  return lines[at].trim() ? codeUnder(lines, at, last) : codeAfterBlank(lines, at, last);
+}
+
+/** Adds the item that `m` found on line `at`, with the code block it opens; the next line to read. */
+function openItem(lines: string[], at: number, m: RegExpExecArray, items: ListItem[]): number {
+  items.push({
+    indent: indentWidth(m[1]),
+    ordered: /\d/.test(m[2]),
+    text: m[3] ?? '',
+    number: Number.parseInt(m[2], 10) || 1,
+    column: indentWidth(m[1]) + m[2].length + 1,
+  });
+  splitNested(items);
+  // code that opens on the marker line belongs to the innermost item
+  const inner = items[items.length - 1];
+  const opened = ITEM_FENCE.exec(withoutEnd(inner.text, ' \t'));
+  const block = opened ? itemCode(lines, at, opened[2], inner.column) : null;
+  if (!opened || !block) return at + 1;
+  inner.text = opened[1] ?? '';
+  inner.code = codeHtml(opened[3], block.code);
+  return block.end + 1;
+}
+
+/** The items of the list that starts on line `from`, and the first line after it. */
+function readList(lines: string[], from: number): { items: ListItem[]; end: number } {
+  const items: ListItem[] = [];
+  let at = from;
+  while (at < lines.length) {
+    const last = items[items.length - 1];
+    const m = itemAt(lines[at], last);
+    const more = !m && last && !last.code ? addUnder(lines, at, items) : -1;
+    if (more >= 0) at = more;
+    else if (!m || HR_RE.test(lines[at])) break;
+    else at = openItem(lines, at, m, items);
+  }
+  return { items, end: at };
 }
 
 function splitTableRow(line: string): string[] {
@@ -381,36 +643,48 @@ function renderTable(header: string[], aligns: string[], rows: string[][]): stri
     const attr = a ? ` style="text-align: ${a};" data-align="${a}"` : '';
     return `<${tag}${attr}>${formatInlineMarkdown(text)}</${tag}>`;
   };
-  const head = `<thead><tr>${header.map((h, i) => cell('th', h, i)).join('')}</tr></thead>`;
-  const body = rows.length
-    ? `<tbody>${rows
-        .map((r) => `<tr>${header.map((_, i) => cell('td', r[i] ?? '', i)).join('')}</tr>`)
-        .join('')}</tbody>`
-    : '';
+  // a row with more cells than the header widens the table, so no cell is dropped
+  const columns = Array.from({ length: Math.max(header.length, ...rows.map((r) => r.length)) }, (_, i) => i);
+  const line = (tag: 'th' | 'td', row: string[]) =>
+    `<tr>${columns.map((i) => cell(tag, row[i] ?? '', i)).join('')}</tr>`;
+  const head = `<thead>${line('th', header)}</thead>`;
+  const body = rows.length ? `<tbody>${rows.map((r) => line('td', r)).join('')}</tbody>` : '';
   return `<table>${head}${body}</table>`;
+}
+
+/** The mark in the box of a task item and the words after it, or null for an item that is no task. */
+function taskParts(text: string): [mark: string, words: string] | null {
+  const box = /^\[([ xX])\]\s/.exec(text);
+  if (!box) return null;
+  const words = text.slice(box[0].length).trimStart();
+  return /[\n\r\u2028\u2029]/.test(words) ? null : [box[1], words];
+}
+
+/** What goes inside the `<li>` of an item, before its nested list, and the attribute of the `<li>`. */
+function itemHtml(item: ListItem): { attr: string; inner: string } {
+  const task = taskParts(item.text);
+  const code = item.code ?? '';
+  if (!task) return { attr: '', inner: formatInlineMarkdown(item.text) + code };
+  // what stands for the words of a task that holds only code
+  const words = item.code && task[1] === '&nbsp;' ? '' : task[1];
+  const checked = task[0].toLowerCase() === 'x' ? ' checked' : '';
+  const inner = `<input type="checkbox" contenteditable="false"${checked}> ${formatInlineMarkdown(words)}`;
+  return { attr: ' data-task="1"', inner: inner + code };
 }
 
 function renderListLevel(items: ListItem[], state: { i: number }, indent: number): string {
   const first = items[state.i];
   const tag = first.ordered ? 'ol' : 'ul';
-  let out = `<${tag}>`;
+  // a list that starts at another number keeps it
+  let out = first.ordered && first.number !== 1 ? `<ol start="${first.number}">` : `<${tag}>`;
   while (state.i < items.length && items[state.i].indent === indent && items[state.i].ordered === first.ordered) {
-    const item = items[state.i];
+    const { attr, inner } = itemHtml(items[state.i]);
     state.i++;
-    const task = item.text.match(/^\[( |x|X)\]\s+(.*)$/);
-    let inner: string;
-    let liAttr = '';
-    if (task) {
-      const checked = task[1].toLowerCase() === 'x';
-      liAttr = ' data-task="1"';
-      inner = `<input type="checkbox" contenteditable="false"${checked ? ' checked' : ''}> ${formatInlineMarkdown(task[2])}`;
-    } else {
-      inner = formatInlineMarkdown(item.text);
-    }
-    if (state.i < items.length && items[state.i].indent > indent) {
-      inner += renderListLevel(items, state, items[state.i].indent);
-    }
-    out += `<li${liAttr}>${inner}</li>`;
+    const nested =
+      state.i < items.length && items[state.i].indent > indent
+        ? renderListLevel(items, state, items[state.i].indent)
+        : '';
+    out += `<li${attr}>${inner}${nested}</li>`;
   }
   return `${out}</${tag}>`;
 }
@@ -422,33 +696,35 @@ export function markdownToHtml(md: string): string {
   const lines = md.replace(/\r\n/g, '\n').split('\n');
   const htmlParts: string[] = [];
 
+  let paragraphLine = -2; // the input line the last part, a plain paragraph, ended on
+  let fence = ''; // the fence that opened the code block: as many or more of the same mark close it
   let inCodeBlock = false;
   let codeLang = '';
   let codeBlockContent: string[] = [];
   let inAlign: 'center' | 'right' | null = null;
   let alignContent: string[] = [];
 
-  const codeHtml = () => {
-    const cls = codeLang ? ` class="language-${escapeHtml(codeLang)}"` : '';
-    return `<pre><code${cls}>${escapeHtml(codeBlockContent.join('\n'))}</code></pre>`;
-  };
+  /** Whether a `:::` line follows, so an align block opened on line `from` has an end. */
+  const closesAlign = (from: number) => lines.slice(from + 1).some((l) => l.trim() === ':::');
+  let next = 0; // the lines before it are read already
 
   for (let i = 0; i < lines.length; i++) {
+    if (i < next) continue;
     const line = lines[i];
 
-    // Code block ```
-    if (line.trimStart().startsWith('```')) {
+    // Code block ``` or ~~~
+    const ticks = fenceOf(line);
+    if (ticks && (!inCodeBlock || (ticks.marks.startsWith(fence) && !ticks.rest.trim()))) {
       if (inCodeBlock) {
-        htmlParts.push(codeHtml());
+        htmlParts.push(codeHtml(codeLang, codeBlockContent.join('\n')));
         codeBlockContent = [];
         inCodeBlock = false;
         codeLang = '';
       } else {
         inCodeBlock = true;
+        fence = ticks.marks;
         codeBlockContent = [];
-        codeLang = line
-          .trimStart()
-          .slice(3)
+        codeLang = ticks.rest
           .trim()
           .split(/\s+/)[0]
           .replace(/[^\w+#.-]/g, '');
@@ -462,12 +738,12 @@ export function markdownToHtml(md: string): string {
     }
 
     // Align container ::: center / ::: right / :::
-    if (line.trim() === '::: center') {
+    if (line.trim() === '::: center' && closesAlign(i)) {
       inAlign = 'center';
       alignContent = [];
       continue;
     }
-    if (line.trim() === '::: right') {
+    if (line.trim() === '::: right' && closesAlign(i)) {
       inAlign = 'right';
       alignContent = [];
       continue;
@@ -490,7 +766,10 @@ export function markdownToHtml(md: string): string {
     // A sketch on its own line: ![label](sketch:sk_…)
     const sketchLine = SKETCH_LINE.exec(line.trim());
     if (sketchLine) {
-      htmlParts.push(sketchBlockElement(sketchLine[2], sketchLine[1]).outerHTML);
+      const block = sketchBlockElement(sketchLine[2], sketchLine[1]);
+      // written with or without "!", and saved the same way
+      block.dataset.bang = line.trim().startsWith('!') ? '1' : '0';
+      htmlParts.push(block.outerHTML);
       continue;
     }
 
@@ -504,7 +783,8 @@ export function markdownToHtml(md: string): string {
     // A diagram on its own line: [label](diagram:dg_…)
     const diagramLine = DIAGRAM_LINE.exec(line.trim());
     if (diagramLine) {
-      htmlParts.push(diagramBlockHtml(diagramLine[2], diagramLine[1]));
+      const bang = line.trim().startsWith('!') ? '1' : '0';
+      htmlParts.push(diagramBlockHtml(diagramLine[2], diagramLine[1]).replace('<div ', `<div data-bang="${bang}" `));
       continue;
     }
 
@@ -547,9 +827,11 @@ export function markdownToHtml(md: string): string {
         // the marker is the first line of the first paragraph; keep any text that follows it
         const first = paras[0]?.replace(/^[^<]*?\[!\w+\]\s*(<br>)?/i, '') ?? '';
         const bodyParas = [...(first ? [first] : []), ...paras.slice(1)];
-        htmlParts.push(
-          `<blockquote data-callout="${kind}">${(bodyParas.length ? bodyParas : ['']).map((p) => `<p>${p || '<br>'}</p>`).join('')}</blockquote>`,
-        );
+        // the word it was written with (NOTE, IMPORTANT), which the editor draws as one of its own kinds
+        const marker = escapeHtml(callout[1].toUpperCase());
+        const titled = callout[2] ? ' data-titled="true"' : '';
+        const inner = (bodyParas.length ? bodyParas : ['']).map((p) => `<p>${p || '<br>'}</p>`).join('');
+        htmlParts.push(`<blockquote data-callout="${kind}" data-marker="${marker}"${titled}>${inner}</blockquote>`);
         continue;
       }
       htmlParts.push(`<blockquote>${paras.map((p) => `<p>${p}</p>`).join('')}</blockquote>`);
@@ -577,14 +859,8 @@ export function markdownToHtml(md: string): string {
 
     // Lists (bulleted, ordered, task, nested by indentation)
     if (LIST_RE.test(line)) {
-      const items: ListItem[] = [];
-      while (i < lines.length) {
-        const m = lines[i].match(LIST_RE);
-        if (!m || HR_RE.test(lines[i])) break;
-        items.push({ indent: indentWidth(m[1]), ordered: /\d/.test(m[2]), text: m[3] });
-        i++;
-      }
-      i--;
+      const { items, end } = readList(lines, i);
+      next = end;
       const state = { i: 0 };
       while (state.i < items.length) {
         htmlParts.push(renderListLevel(items, state, items[state.i].indent));
@@ -592,36 +868,65 @@ export function markdownToHtml(md: string): string {
       continue;
     }
 
-    // Regular paragraph line
-    htmlParts.push(`<p>${formatInlineMarkdown(line)}</p>`);
+    // Regular paragraph line. A line right after another one is the same paragraph on a new line: two paragraphs
+    // would be written back with a blank line between them that nobody typed
+    if (line.trim() && paragraphLine === i - 1) {
+      const last = htmlParts.length - 1;
+      htmlParts[last] = `${htmlParts[last].slice(0, -'</p>'.length)}<br>${formatInlineMarkdown(line)}</p>`;
+    } else {
+      htmlParts.push(`<p>${formatInlineMarkdown(line)}</p>`);
+    }
+    if (line.trim()) paragraphLine = i;
   }
 
-  if (inCodeBlock) htmlParts.push(codeHtml());
+  if (inCodeBlock) htmlParts.push(codeHtml(codeLang, codeBlockContent.join('\n')));
 
   return htmlParts.join('\n');
+}
+
+/** The first line's words: with no words and no box the code block, taken off `code`, opens on the item's own line. */
+function firstWords(text: string, code: string[], task: boolean): string {
+  if (text || !code.length) return text;
+  // a box needs words to be a box in the read view (GFM), so an invisible one stands for them
+  return task ? '&nbsp;' : (code.shift() ?? '');
 }
 
 /**
  * Traverses an HTMLElement and serializes its content into clean, standard Markdown.
  */
 export function htmlToMarkdown(root: HTMLElement): string {
+  const labelOf = (el: HTMLElement, fallback: string) => {
+    const label = (dataOf(el).label || fallback).replace(/\n+/g, ' ');
+    // brackets stay as written when they pair up; a lone one would break the reference
+    return /^(?:[^[\]]|\[[^[\]]*\])*$/.test(label) ? label : label.replace(/[[\]]+/g, ' ');
+  };
+
+  /** The "!" a drawing line was written with; `usual` for one the editor inserted itself. */
+  const bangOf = (el: HTMLElement, usual: '!' | '') => {
+    const written = dataOf(el).bang;
+    if (written === undefined) return usual;
+    return written === '1' ? '!' : '';
+  };
+
   // the id is checked against the real id shape, so nothing but dg_xxxxxxxx can come back out of the DOM
   const diagramLink = (el: HTMLElement, id: string) =>
-    /^dg_[0-9a-f]{8}$/.test(id)
-      ? `[${(el.getAttribute('data-label') || 'Diagram').replace(/[<>"'[\]\n]+/g, ' ')}](diagram:${id})`
-      : '';
+    /^dg_[0-9a-f]{8}$/.test(id) ? `${bangOf(el, '')}[${labelOf(el, 'Diagram')}](diagram:${id})` : '';
+
+  const embedLink = (el: HTMLElement, kind: string) => {
+    const id = dataOf(el).id ?? '';
+    if ((kind !== 'sketch' && kind !== 'diagram') || !EMBED_ID[kind].test(id)) return '';
+    return `${dataOf(el).image ? '!' : ''}[${labelOf(el, '')}](${kind}:${id})`;
+  };
 
   const canvasLink = (el: HTMLElement, id: string, image: boolean) => {
     if (!/^cv_[0-9a-f]{8}$/.test(id)) return '';
     const frag = el.getAttribute('data-fragment');
     const fragment = frag && /^(b|p)_[0-9a-f]{8}$/.test(frag) ? `#${frag}` : '';
-    return `${image ? '!' : ''}[${(el.getAttribute('data-label') || 'Canvas').replace(/[<>"'[\]\n]+/g, ' ')}](canvas:${id}${fragment})`;
+    return `${image ? '!' : ''}[${labelOf(el, 'Canvas')}](canvas:${id}${fragment})`;
   };
 
   const sketchLink = (el: HTMLElement, id: string) =>
-    /^sk_[0-9a-f]{8}$/.test(id)
-      ? `![${(el.getAttribute('data-label') || 'Sketch').replace(/[<>"'[\]\n]+/g, ' ')}](sketch:${id})`
-      : '';
+    /^sk_[0-9a-f]{8}$/.test(id) ? `${bangOf(el, '!')}[${labelOf(el, 'Sketch')}](sketch:${id})` : '';
 
   function serializeInline(node: Node): string {
     if (node.nodeType === Node.TEXT_NODE) {
@@ -635,24 +940,34 @@ export function htmlToMarkdown(root: HTMLElement): string {
 
     const el = node as HTMLElement;
     const tag = el.tagName.toLowerCase();
+    const data = dataOf(el);
     const inlineDiagramId = el.getAttribute('data-diagram');
     if (inlineDiagramId) return diagramLink(el, inlineDiagramId);
     const inlineSketchId = el.getAttribute('data-sketch');
     if (inlineSketchId) return sketchLink(el, inlineSketchId);
     const inlineCanvasChip = el.getAttribute('data-canvas-chip');
-    if (inlineCanvasChip) return canvasLink(el, inlineCanvasChip, false);
+    if (inlineCanvasChip) return canvasLink(el, inlineCanvasChip, data.image !== undefined);
+    const embedChip = data.embedChip;
+    if (embedChip) return embedLink(el, embedChip);
     const inlineCanvasId = el.getAttribute('data-canvas');
     if (inlineCanvasId) return canvasLink(el, inlineCanvasId, true);
 
     const childrenText = Array.from(el.childNodes).map(serializeInline).join('');
+
+    const escaped = data.mdEsc;
+    // words typed beside it stay where they are, and the mark keeps its backslash
+    if (escaped) return childrenText.replace(escaped, () => `\\${escaped}`);
 
     switch (tag) {
       case 'strong':
       case 'b':
         return childrenText ? `**${childrenText}**` : '';
       case 'em':
-      case 'i':
-        return childrenText ? `*${childrenText}*` : '';
+      case 'i': {
+        // Underscore italics stay underscores, so a save does not rewrite the text around the edit.
+        const mark = el.dataset.mark === '_' ? '_' : '*';
+        return childrenText ? `${mark}${childrenText}${mark}` : '';
+      }
       case 's':
       case 'del':
       case 'strike':
@@ -663,21 +978,23 @@ export function htmlToMarkdown(root: HTMLElement): string {
         return childrenText ? `\`${childrenText}\`` : '';
       case 'a': {
         const href = el.getAttribute('href') || '#';
-        return `[${childrenText || 'link'}](${href})`;
+        const written = data.mdLabel;
+        const address = markdownAddress(href);
+        if (written && unescapeMarks(written) === el.textContent) return `[${written}](${address})`;
+        return `[${childrenText || 'link'}](${address})`;
       }
       case 'img': {
         let src = el.getAttribute('src') || '';
         if (!src || src.startsWith('uploading:')) return '';
-        try {
-          if (src.startsWith('http://') || src.startsWith('https://')) {
-            const urlObj = new URL(src);
-            if (urlObj.pathname.startsWith('/uploads/')) {
-              src = urlObj.pathname;
-            }
+        const written = data.mdSrc;
+        if (written && src === data.mdShown) src = written;
+        else
+          try {
+            // only this board's own address is left out: another site's /uploads/ picture is that site's
+            src = boardUploadPath(src) ?? src;
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore
-        }
         const alt = el.getAttribute('alt') || '';
 
         // Extract width if resized
@@ -704,31 +1021,73 @@ export function htmlToMarkdown(root: HTMLElement): string {
     }
   }
 
-  /** Serialize a <ul>/<ol>, indenting nested lists under their parent item. */
-  function serializeList(list: HTMLElement, indent: string): string {
+  /** The words of a list item, on one line: without the lists and code blocks under it. */
+  function itemText(li: HTMLElement): string {
+    return Array.from(li.childNodes)
+      .filter((c) => !(c.nodeType === Node.ELEMENT_NODE && /^(ul|ol|pre)$/i.test((c as HTMLElement).tagName)))
+      .map(serializeInline)
+      .join('')
+      .trim()
+      .replace(/\n/g, ' ');
+  }
+
+  /** `line`, the marker of an item with no words, with the first item of its bullet list on it (`- - a`), or null. */
+  function joinedWith(line: string, list: HTMLElement, inset: string): string | null {
+    const nested = serializeList(list, inset, true);
+    const joined = `${line}${nested.slice(inset.length)}`;
+    return nested.startsWith(`${inset}- `) && !HR_RE.test(joined.split('\n')[0]) ? joined : null;
+  }
+
+  /** The lines of one `<li>`. `underWords`: the item is the first of a list that follows a line of words. */
+  function serializeItem(li: HTMLElement, marker: string, indent: string, underWords: boolean): string[] {
+    const task = li.dataset.task === '1';
+    const checkbox = li.querySelector(':scope > input[type="checkbox"]') as HTMLInputElement | null;
+    const prefix = task ? `${marker}[${checkbox?.checked ? 'x' : ' '}] ` : marker;
+    const text = itemText(li);
+    // a code block stays in its item, its lines set in to the item's words
+    const code = Array.from(li.children)
+      .filter((c) => c.tagName === 'PRE')
+      .flatMap((c) => serializeBlock(c).trimEnd().split('\n'));
+    const inset = indent + ' '.repeat(marker.length);
+    const first = firstWords(text, code, task);
+    let children = Array.from(li.children).filter((c) => /^(ul|ol)$/i.test(c.tagName));
+    let line = `${indent}${prefix}${first}`;
+    // such an item with a bullet inside is written on one line, `- - a`
+    if (underWords && !first && !task && !code.length && children.length) {
+      const joined = joinedWith(line, children[0] as HTMLElement, inset);
+      if (joined !== null) {
+        line = joined;
+        children = children.slice(1);
+      }
+    }
+    const lines = [line, ...code.map((row) => (row ? inset + row : row))];
+    for (const child of children) {
+      const nested = serializeList(child as HTMLElement, inset, !!first && !code.length);
+      if (nested) lines.push(nested);
+    }
+    return lines;
+  }
+
+  /**
+   * Serialize a <ul>/<ol>, indenting nested lists under their parent item. `underWords`: the list's first line
+   * follows a line of words, where a marker alone would turn those words into a heading.
+   */
+  function serializeList(list: HTMLElement, indent: string, underWords = false): string {
     const ordered = list.tagName.toLowerCase() === 'ol';
     const lines: string[] = [];
-    let n = 0;
+    let n = ordered ? Number(list.getAttribute('start') || 1) - 1 : 0;
+    let under = ordered ? 3 : 2;
     for (const li of Array.from(list.children)) {
+      // a list directly inside a list (pasted, or the browser's own "indent") is one level down
+      if (/^(ul|ol)$/i.test(li.tagName)) {
+        const nested = serializeList(li as HTMLElement, indent + ' '.repeat(under));
+        if (nested) lines.push(nested);
+      }
       if (li.tagName.toLowerCase() !== 'li') continue;
       n++;
-      const task = li.getAttribute('data-task') === '1';
-      const checkbox = li.querySelector(':scope > input[type="checkbox"]') as HTMLInputElement | null;
       const marker = ordered ? `${n}. ` : '- ';
-      const prefix = task ? `${marker}[${checkbox?.checked ? 'x' : ' '}] ` : marker;
-      const text = Array.from(li.childNodes)
-        .filter((c) => !(c.nodeType === Node.ELEMENT_NODE && /^(ul|ol)$/i.test((c as HTMLElement).tagName)))
-        .map(serializeInline)
-        .join('')
-        .trim()
-        .replace(/\n/g, ' ');
-      lines.push(`${indent}${prefix}${text}`);
-      for (const child of Array.from(li.children)) {
-        if (/^(ul|ol)$/i.test(child.tagName)) {
-          const nested = serializeList(child as HTMLElement, indent + ' '.repeat(marker.length));
-          if (nested) lines.push(nested);
-        }
-      }
+      under = marker.length;
+      lines.push(...serializeItem(li as HTMLElement, marker, indent, underWords && !lines.length));
     }
     return lines.join('\n');
   }
@@ -737,7 +1096,13 @@ export function htmlToMarkdown(root: HTMLElement): string {
     const rows = Array.from(table.querySelectorAll('tr'));
     if (!rows.length) return '';
     const cellText = (c: Element) =>
-      Array.from(c.childNodes).map(serializeInline).join('').trim().replace(/\n/g, ' ').replace(/\|/g, '\\|');
+      Array.from(c.childNodes)
+        .map(serializeInline)
+        .join('')
+        .trim()
+        .replace(/\n/g, ' ')
+        .split('|')
+        .join(String.raw`\|`);
     const matrix = rows.map((r) => Array.from(r.children).map((c) => c as HTMLElement));
     const cols = Math.max(...matrix.map((r) => r.length));
     const pad = (cells: string[]) => Array.from({ length: cols }, (_, i) => cells[i] ?? '');
@@ -829,10 +1194,12 @@ export function htmlToMarkdown(root: HTMLElement): string {
           )
             .trim()
             .replace(/\n\n+/g, '\n');
-          return (
-            [`> [!${calloutType.toUpperCase()}]`, ...body.split('\n').map((l) => (l ? `> ${l}` : '>'))].join('\n') +
-            '\n\n'
-          );
+          const written = el.dataset.marker ?? '';
+          const marker = written && calloutKind(written) === calloutType ? written : calloutType.toUpperCase();
+          const lines = body.split('\n');
+          // a title stays on the marker line, where it was written
+          const title = el.dataset.titled && lines[0] ? ` ${lines.shift()}` : '';
+          return [`> [!${marker}]${title}`, ...lines.map((l) => (l ? `> ${l}` : '>'))].join('\n') + '\n\n';
         }
         const inner = hasBlockChild(el)
           ? serializeMixed(el).trim().replace(/\n\n+/g, '\n\n')
@@ -848,7 +1215,10 @@ export function htmlToMarkdown(root: HTMLElement): string {
         const codeEl = el.querySelector('code');
         const code = codeEl?.textContent ?? el.textContent ?? '';
         const lang = (codeEl?.className.match(/language-([\w+#.-]+)/) || [])[1] || '';
-        return `\`\`\`${lang}\n${code.replace(/\n$/, '')}\n\`\`\`\n\n`;
+        // longer than any run of backticks inside, which would otherwise end the block early
+        const inside = Math.max(2, ...(code.match(/`+/g) ?? []).map((run) => run.length));
+        const marks = '`'.repeat(inside + 1);
+        return `${marks}${lang}\n${code.replace(/\n$/, '')}\n${marks}\n\n`;
       }
       case 'hr':
         return '---\n\n';

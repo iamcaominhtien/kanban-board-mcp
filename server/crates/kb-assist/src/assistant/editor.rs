@@ -8,11 +8,13 @@ use kb_base::{ctx, events, pyjson, pytext};
 use kb_board::tickets;
 use kb_db::Session;
 use kb_db::database;
+use kb_db::entities::idea_ticket;
+use kb_db::sea_orm::EntityTrait;
 use serde_json::{Map, Value, json};
 
-use super::engine::{self, TurnOpts};
+use super::engine::{self, Access, TurnOpts};
 use super::errors::{AssistError, Error};
-use super::{drafts, settings as svc_settings};
+use super::{drafts, ideas, settings as svc_settings};
 
 /// `ACTIONS`: action -> (label, hint, what the result is, the skill's action).
 pub const ACTIONS: [(&str, &str, &str, &str, &str); 11] = [
@@ -73,6 +75,8 @@ pub const SURFACES: [Surface; 7] = [
         bar: &BAR,
     },
 ];
+/// The editor of an idea's page, whose AI only reads and follows the Idea Space's settings.
+const IDEA_SURFACE: &str = "idea";
 /// The editors of pages (they use the Docs AI switch and team).
 pub const DOC_SURFACES: [&str; 2] = ["doc", "idea"];
 /// The longest selection, in characters.
@@ -118,8 +122,43 @@ fn feature_of(surface: &str) -> &'static str {
     if DOC_SURFACES.contains(&surface) { "docs" } else { "drafting" }
 }
 
+/// The idea whose page is being written, when the request is the idea editor's and names one that exists.
+async fn idea_of(
+    session: &Session,
+    surface_name: &str,
+    idea_id: Option<&str>,
+) -> Result<Option<idea_ticket::Model>, Error> {
+    match idea_id.filter(|id| surface_name == IDEA_SURFACE && !id.is_empty()) {
+        Some(id) => Ok(idea_ticket::Entity::find_by_id(id).one(session).await?),
+        None => Ok(None),
+    }
+}
+
+/// What a request of the idea editor that names no existing idea is told.
+fn no_idea() -> AssistError {
+    AssistError::new("not_found", "Idea not found.")
+}
+
+/// The project an idea's page text is written for, or why the Idea Space does not let the AI help now.
+async fn idea_gate(session: &Session, idea: &idea_ticket::Model) -> Result<String, Error> {
+    ideas::ensure_open(idea).map_err(|e| AssistError::new(&e.code, e.message))?;
+    match ideas::require(session, idea.project_id.as_deref(), None).await {
+        Ok(booking) => Ok(booking),
+        Err(ideas::Error::Idea(e)) => Err(AssistError::new(&e.code, e.message).into()),
+        Err(ideas::Error::Db(e)) => Err(Error::Db(e)),
+        Err(other) => Err(Error::Other(other.to_string())),
+    }
+}
+
 /// Whether AI is available in this editor, its /ai menu and its selection bar.
-pub async fn state(session: &Session, project_id: &str, surface_name: &str) -> Result<Map<String, Value>, Error> {
+///
+/// `idea_id` is the idea of the idea editor, whose Idea Space settings then apply too.
+pub async fn state(
+    session: &Session,
+    project_id: &str,
+    surface_name: &str,
+    idea_id: Option<&str>,
+) -> Result<Map<String, Value>, Error> {
     let spec = surface(surface_name)?;
     let feature = feature_of(surface_name);
     let ready = engine::ready(project_id, "chat").await?;
@@ -128,7 +167,19 @@ pub async fn state(session: &Session, project_id: &str, surface_name: &str) -> R
     } else if ready.get("state").and_then(Value::as_str) != Some("ready") {
         json!({"code": "not_configured", "message": ready.get("message").cloned().unwrap_or(Value::Null)})
     } else {
-        json!({"code": "ok"})
+        match idea_of(session, surface_name, idea_id).await? {
+            Some(idea) => match idea_gate(session, &idea).await {
+                Ok(_) => json!({"code": "ok"}),
+                Err(Error::Assist(e)) => json!({"code": e.code, "message": e.message}),
+                Err(other) => return Err(other),
+            },
+            // deleted while its page was open: asking would be refused
+            None if surface_name == IDEA_SURFACE && idea_id.is_some_and(|id| !id.is_empty()) => {
+                let gone = no_idea();
+                json!({"code": gone.code, "message": gone.message})
+            }
+            None => json!({"code": "ok"}),
+        }
     };
     let mut out = Map::new();
     out.insert("surface".into(), json!(surface_name));
@@ -226,9 +277,9 @@ pub fn preview(body: &Map<String, Value>) -> Result<Map<String, Value>, AssistEr
             "preview": "",
         }));
     }
-    if (body.get("doc_id").is_some_and(pyjson::truthy) || body.get("idea_id").is_some_and(pyjson::truthy))
-        && included(&include, "page")
-    {
+    // `idea_id` names the page only of the idea editor: the others do not read it
+    let idea_page = text(body, "surface") == IDEA_SURFACE && body.get("idea_id").is_some_and(pyjson::truthy);
+    if (body.get("doc_id").is_some_and(pyjson::truthy) || idea_page) && included(&include, "page") {
         pieces.push(json!({
             "kind": "page",
             "label": "This page (read by the assistant)",
@@ -264,6 +315,15 @@ pub async fn start(
     if ready.get("state").and_then(Value::as_str) != Some("ready") {
         let message = ready.get("message").map(|m| m.as_str().map_or_else(|| pyjson::py_str(m), str::to_string));
         return Err(AssistError::new("not_configured", message.unwrap_or_default()).into());
+    }
+    if surface_name == IDEA_SURFACE {
+        // no idea, no settings to follow: such a turn is refused, not run without them
+        let idea_id = body.get("idea_id").and_then(Value::as_str);
+        let Some(idea) = idea_of(session, &surface_name, idea_id).await? else {
+            return Err(no_idea().into());
+        };
+        ideas::ensure_may_ask(session, &idea.id, by).await?;
+        idea_gate(session, &idea).await?;
     }
     let ticket_id = body.get("ticket_id").filter(|v| pyjson::truthy(v)).and_then(Value::as_str);
     let doc_id = body.get("doc_id").filter(|v| pyjson::truthy(v)).and_then(Value::as_str);
@@ -301,6 +361,19 @@ pub fn items(text: &str) -> Vec<String> {
     out
 }
 
+/// What a finished draft holds: the lines of a list, or the text, after the words it carried on from.
+fn result_of(kind: &str, written: &str, continue_from: &str) -> Map<String, Value> {
+    let mut result = Map::new();
+    result.insert("kind".into(), json!(kind));
+    result.insert("cut_short".into(), json!(false));
+    if kind == "list" {
+        result.insert("items".into(), json!(items(written)));
+    } else {
+        result.insert("text".into(), json!(format!("{continue_from}{written}")));
+    }
+    result
+}
+
 /// `_write`: write the draft's text in the background (`continue_from`: what to carry on from).
 async fn write(draft_id: &str, feature: &'static str, continue_from: &str) {
     if let Err(err) = write_inner(draft_id, feature, continue_from).await {
@@ -334,15 +407,70 @@ async fn write_inner(draft_id: &str, feature: &'static str, continue_from: &str)
     inputs.insert("language".into(), body.get("language").cloned().unwrap_or(Value::Null));
     inputs.insert("ticket_id".into(), pick("ticket_id", "ticket"));
     inputs.insert("doc_id".into(), pick("doc_id", "page"));
-    inputs.insert("idea_id".into(), pick("idea_id", "page"));
     inputs.insert("continue_from".into(), if continue_from.is_empty() { Value::Null } else { json!(continue_from) });
-    let project_id = text(&draft, "project_id");
+    let mut project_id = text(&draft, "project_id");
+    // no other editor is told of an idea: its turn has the board's tools, and an idea's words may only be read
     let owner = text(&draft, "owner");
     let name = format!("editor:{draft_id}");
     let ticket_id = body.get("ticket_id").filter(|v| pyjson::truthy(v)).and_then(Value::as_str).map(str::to_string);
-    let mut opts = TurnOpts::new(&name, "editor-write", inputs, &owner);
+    let surface_name = text(&body, "surface");
+    // an idea's turn keeps its share of the day's cap until it has answered
+    let mut _held = None;
+    let mut skill = "editor-write";
+    let mut access = Access::Board;
+    let mut feature = feature;
+    // The page of an idea holds other people's words and the design lets no idea AI change anything: the turn only
+    // reads what its prompt carries, under the Idea Space's own settings, and is counted on the ideas' budget.
+    if surface_name == IDEA_SURFACE {
+        skill = "idea-write";
+        access = Access::ReadOnly { list_files: false };
+        for key in ["surface", "ticket_id", "doc_id"] {
+            inputs.shift_remove(key);
+        }
+        let session = kb_db::session();
+        let idea_id = body.get("idea_id").and_then(Value::as_str);
+        // the idea can be gone, or its settings changed, since the draft was asked for
+        let allowed = match idea_of(&session, &surface_name, idea_id).await? {
+            Some(idea) => idea_gate(&session, &idea).await.map(|booking| (idea, booking)),
+            None => Err(no_idea().into()),
+        };
+        let idea = match allowed {
+            Ok((idea, booking)) => {
+                project_id = booking;
+                idea
+            }
+            Err(Error::Assist(e)) => {
+                let _ = drafts::edit(draft_id, |d| {
+                    d.insert("status".into(), json!("failed"));
+                    d.insert("result".into(), json!({"error": {"code": e.code, "message": e.message}}));
+                });
+                events::publish(events::INVALIDATE, &[]).await;
+                return Ok(());
+            }
+            Err(other) => return Err(other),
+        };
+        feature = ideas::feature_of(idea.project_id.as_deref());
+        _held = match ideas::hold(idea.project_id.as_deref()).await {
+            Ok(held) => Some(held),
+            Err(ideas::Error::Idea(e)) => {
+                let _ = drafts::edit(draft_id, |d| {
+                    d.insert("status".into(), json!("failed"));
+                    d.insert("result".into(), json!({"error": {"code": e.code, "message": e.message}}));
+                });
+                events::publish(events::INVALIDATE, &[]).await;
+                return Ok(());
+            }
+            Err(other) => return Err(Error::Other(other.to_string())),
+        };
+        if included(&include, "page") {
+            inputs.insert("idea".into(), ideas::content(&session, &idea).await?);
+        }
+    }
+    let mut opts = TurnOpts::new(&name, skill, inputs, &owner);
     opts.feature = feature;
-    opts.ticket_id = ticket_id.as_deref();
+    opts.ticket_id = ticket_id.as_deref().filter(|_| access == Access::Board);
+    opts.access = access;
+    opts.fresh = access != Access::Board;
     opts.timeout_s = 180.0;
     let out = match engine::turn(&project_id, opts).await {
         Ok(out) => out,
@@ -392,15 +520,7 @@ async fn write_inner(draft_id: &str, feature: &'static str, continue_from: &str)
         });
         return Ok(());
     }
-    let mut result = Map::new();
-    result.insert("kind".into(), json!(kind));
-    result.insert("cut_short".into(), json!(false));
-    if kind == "list" {
-        result.insert("items".into(), json!(items(&written)));
-    } else {
-        let full = if continue_from.is_empty() { written.clone() } else { format!("{continue_from}{written}") };
-        result.insert("text".into(), json!(full));
-    }
+    let result = result_of(kind, &written, continue_from);
     let _ = drafts::edit(draft_id, |d| {
         d.insert("raw".into(), json!(written));
         if let Some(Value::Object(payload)) = d.get_mut("payload") {

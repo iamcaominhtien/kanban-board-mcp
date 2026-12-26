@@ -15,6 +15,7 @@ import {
   duplicateBlock,
   insertColumns,
   insertDivider,
+  insertPullQuote,
   insertTableSized,
   mergeSelectedCells,
   moveBlock,
@@ -344,5 +345,15 @@ describe('the block menu', () => {
     expect(chosenBlocks(ed.state)).toHaveLength(2);
     ed.commands.keyboardShortcut('Mod-d');
     expect(ed.getJSON().content?.map((b) => b.content?.[0].text)).toEqual(['A', 'B', 'C', 'B', 'C', 'D']);
+  });
+});
+
+describe('insertPullQuote', () => {
+  // the server refuses a page whose pull quote has no alignment, so a Docs page with one was never saved
+  it('is centred, whatever the line it is made from', () => {
+    const ed = make([p('Ship small')]);
+    ed.commands.setTextSelection(2);
+    expect(insertPullQuote(ed)).toBe(true);
+    expect(ed.getJSON().content?.[0]).toMatchObject({ type: 'pullQuote', attrs: { textAlign: 'center' } });
   });
 });

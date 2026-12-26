@@ -1,3 +1,4 @@
+import { noteTicketPicker } from './extensions/ticketPicker';
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
@@ -19,8 +20,13 @@ import {
 } from './ribbon/format';
 import { cssColor, rememberColor } from './ribbon/palette';
 import { ColorGlyph, Glyph, HighlightGlyph, Popover } from './ribbon/parts';
+import { formatState } from './ribbon/format';
+import { ListStartMenu } from './ribbon/menus';
 import { startPainter } from './ribbon/RichFormatting';
+import { useEditorEnv } from './context';
 import { LinkPanel, type LinkTargets } from './LinkPanel';
+import { usePreview } from '../../preview/PreviewContext';
+import { workspaceFileItem } from '../../preview/workspaceLinks';
 
 interface Props {
   editor: Editor;
@@ -46,6 +52,17 @@ interface Props {
   touch?: boolean;
   /** Pages and tickets the link panel offers for what is typed in its address. */
   linkTargets?: LinkTargets;
+}
+
+/** Whether the selection is unformatted words of one block. */
+function onlyWords({ state }: Editor): boolean {
+  const { $from, $to, from, to } = state.selection;
+  if (!$from.sameParent($to)) return false;
+  let words = true;
+  state.doc.nodesBetween(from, to, (node) => {
+    if (node.isInline && (!node.isText || node.marks.length)) words = false;
+  });
+  return words;
 }
 
 /** A button of the bar (a stable component, so a popover keeps its anchor between renders). */
@@ -129,6 +146,12 @@ function editorColumn(editor: Editor): Element | null {
   }
 }
 
+/** The options of the numbered list at the selection, as the fixed bar shows them. */
+function NumberedList({ editor, onDone }: { editor: Editor; onDone: () => void }) {
+  const st = useEditorState({ editor, selector: ({ editor: e }) => formatState(e) });
+  return <ListStartMenu editor={editor} st={st} onDone={onDone} />;
+}
+
 /**
  * Floating selection toolbar (DocsEditor board B): dark bubble; the link button turns it into a URL field.
  * @param props.editor - Tiptap editor the toolbar acts on.
@@ -173,13 +196,16 @@ export function BubbleToolbar({
         href: (e?.getAttributes('link').href as string | undefined) ?? '',
         // a caret on a link: the bar turns into the link's actions
         caretOnLink: !!e && e.state.selection.empty && e.isActive('link'),
+        numbered: !!e?.isActive('orderedList'),
         block: BLOCKS.find((b) => e && b.on(e))?.label ?? 'Body',
       };
     },
   });
+  // on a page without the fixed bar, the options of a numbered list are here
+  const bare = !!useEditorEnv()?.bare;
   const [blockOpen, setBlockOpen] = useState(false);
   // a colour or More popover is open: it keeps the bar up while a field in it has the focus
-  const [pop, setPop] = useState<{ id: 'color' | 'hl' | 'more'; anchor: HTMLElement } | null>(null);
+  const [pop, setPop] = useState<{ id: 'color' | 'hl' | 'more' | 'olist'; anchor: HTMLElement } | null>(null);
   const popOpen = useRef(false);
   popOpen.current = !!pop;
   const togglePop = (id: 'color' | 'hl' | 'more') => (e: ReactMouseEvent<HTMLButtonElement>) => {
@@ -195,6 +221,13 @@ export function BubbleToolbar({
   const hlValue =
     st?.highlight === 'off' || !st ? null : st.highlightColor === 'mixed' ? 'mixed' : (st.highlightColor ?? 'yellow');
   const link = st?.href ?? '';
+  const preview = usePreview();
+  const follow = () => {
+    // a workspace file's plain address answers raw data: it opens in the viewer
+    const file = workspaceFileItem(link);
+    if (file) preview.open([file]);
+    else window.open(link, '_blank', 'noopener,noreferrer');
+  };
 
   return (
     <BubbleMenu
@@ -256,7 +289,7 @@ export function BubbleToolbar({
               {link.replace(/^https?:\/\//, '')}
             </span>
             {SEP}
-            <Btn label="Open link" onClick={() => window.open(link, '_blank', 'noopener,noreferrer')}>
+            <Btn label="Open link" onClick={follow}>
               <Glyph name="open" size={15} />
             </Btn>
             <Btn label="Copy link" onClick={() => void navigator.clipboard?.writeText(link).catch(() => undefined)}>
@@ -401,7 +434,16 @@ export function BubbleToolbar({
                 >
                   <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>[[</span>
                 </Btn>
-                <Btn label="Ticket" onClick={() => editor.chain().focus().insertContent(`[[${ticketPrefix}-`).run()}>
+                <Btn
+                  label="Ticket"
+                  // after the selected words, which stay
+                  onClick={() => {
+                    const { to, empty } = editor.state.selection;
+                    const written = `${empty ? '' : ' '}[[${ticketPrefix}-`;
+                    editor.chain().focus().setTextSelection(to).insertContent(written).run();
+                    noteTicketPicker(editor, written);
+                  }}
+                >
                   <Icon name="i13" size={15} />
                 </Btn>
               </>
@@ -514,6 +556,21 @@ export function BubbleToolbar({
                 ...(touch ? ([['Strikethrough', () => toggleMark(editor, 'strike')]] as const) : []),
                 ['Superscript', () => toggleMark(editor, 'superscript')],
                 ['Subscript', () => toggleMark(editor, 'subscript')],
+                // the page of an idea has no toolbar with a formula button: the selected words become one. Only
+                // bare words of one block: a chip, a picture, a mark or a second paragraph would be lost in a formula
+                ...(bare && onlyWords(editor)
+                  ? ([
+                      [
+                        'Formula',
+                        () => {
+                          const { from, to } = editor.state.selection;
+                          const latex = editor.state.doc.textBetween(from, to, ' ').trim();
+                          if (latex)
+                            editor.chain().focus().insertContent({ type: 'mathInline', attrs: { latex } }).run();
+                        },
+                      ],
+                    ] as const)
+                  : []),
                 ['Clear formatting', () => clearFormatting(editor, 'text')],
                 ['Format painter', () => startPainter(editor, false)],
                 ...(touch && onAiBar ? ([['AI on the selection', onAiBar]] as const) : []),
@@ -552,6 +609,22 @@ export function BubbleToolbar({
                 {label}
               </button>
             ))}
+            {bare && st?.numbered && (
+              <button
+                type="button"
+                role="menuitem"
+                className="dk-mi dk-rb-row"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setPop({ id: 'olist', anchor: pop.anchor })}
+              >
+                Numbered list options
+              </button>
+            )}
+          </Popover>
+        )}
+        {pop?.id === 'olist' && (
+          <Popover anchor={pop.anchor} label="Numbered list" width={320} onClose={() => setPop(null)}>
+            <NumberedList editor={editor} onDone={() => setPop(null)} />
           </Popover>
         )}
       </div>

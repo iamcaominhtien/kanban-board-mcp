@@ -1,3 +1,4 @@
+import { chosenActor } from '../../api/actorHeader';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from './Icon';
@@ -29,6 +30,21 @@ export function initialsOf(name: string): string {
 /** Return the display name for an author. */
 export function displayName(name: string): string {
   return name === 'agent' ? 'AI agent' : name === 'user' ? 'You' : name;
+}
+
+/** Whether a version's author is who this window writes as, so it came from another window of theirs. */
+export function isOwnAuthor(author?: string | null): boolean {
+  return author === (chosenActor() ?? 'user');
+}
+
+/** The author of someone else's version: the board's own user is not "You" to a member the app acts as. */
+export function authorName(author: string): string {
+  return author === 'user' && chosenActor() ? 'the board owner' : displayName(author);
+}
+
+/** `words` with a capital first letter, to open a sentence. */
+export function sentence(words: string): string {
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /**
@@ -115,9 +131,10 @@ export function useEscape(onEscape: () => void, enabled = true) {
     if (!enabled) return undefined;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      // the sketch and diagram editors sit over the dialog and take Esc themselves
-      if ((e.target as HTMLElement | null)?.closest?.('[data-sketch-layer], [data-diagram-layer]')) return;
-      if (document.querySelector('[data-sketch-layer]')) return;
+      // the sketch, canvas and diagram editors sit over the dialog and take Esc themselves
+      if ((e.target as HTMLElement | null)?.closest?.('[data-sketch-layer], [data-canvas-layer], [data-diagram-layer]'))
+        return;
+      if (document.querySelector('[data-sketch-layer], [data-canvas-layer], [data-diagram-layer]')) return;
       e.stopPropagation();
       onEscape();
     };
@@ -131,8 +148,11 @@ export function CloseButton({
   onClick,
   size = 28,
   color = '#9AA8A0',
+  disabled,
 }: {
   onClick: () => void;
+  /** While what the dialog started cannot be left. */
+  disabled?: boolean;
   /** Width and height in px. */
   size?: number;
   color?: string;
@@ -142,6 +162,7 @@ export function CloseButton({
       type="button"
       aria-label="Close"
       onClick={onClick}
+      disabled={disabled}
       style={{
         width: size,
         height: size,
@@ -169,6 +190,8 @@ interface ModalShellProps {
   /** Icon id for the round badge left of the title (omit for none). */
   icon?: string;
   iconTone?: 'green' | 'red';
+  /** A plain mark before the title and subtitle, in place of the round `icon` badge. */
+  mark?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
@@ -181,6 +204,10 @@ interface ModalShellProps {
    * that dialogs outside Docs still use.
    */
   boardFrame?: boolean;
+  /** Keeps Tab and Shift+Tab inside the dialog. */
+  trapFocus?: boolean;
+  /** Only the title over the content: no close button, no rules, a white footer (Quick add). */
+  plain?: boolean;
 }
 
 /**
@@ -196,6 +223,8 @@ interface ModalShellProps {
  * @param props.bodyStyle - Style overrides for the body.
  * @param props.zIndex - Stacking order of the scrim.
  * @param props.testId - `data-testid` of the dialog.
+ * @param props.trapFocus - Keep Tab inside the dialog.
+ * @param props.plain - Only the title over the content (see `ModalShellProps.plain`).
  * @param props.boardFrame - Draw the Tree board's dialog frame (see `ModalShellProps.boardFrame`).
  */
 export function ModalShell({
@@ -205,6 +234,7 @@ export function ModalShell({
   subtitle,
   icon,
   iconTone = 'green',
+  mark,
   onClose,
   children,
   footer,
@@ -212,11 +242,13 @@ export function ModalShell({
   zIndex = 1100,
   testId,
   boardFrame = false,
+  trapFocus = false,
+  plain = false,
 }: ModalShellProps) {
   const b = boardFrame;
   useEscape(onClose);
   const dialogRef = useRef<HTMLDivElement>(null);
-  useDialogFocus(dialogRef);
+  useDialogFocus(dialogRef, undefined, undefined, trapFocus);
   return (
     <div
       className="docs-root"
@@ -261,11 +293,12 @@ export function ModalShell({
             display: 'flex',
             alignItems: b ? 'center' : 'flex-start',
             gap: 12,
-            padding: '16px 22px',
-            borderBottom: '1px solid #E3E8E5',
+            padding: plain ? '20px 22px 0' : '16px 22px',
+            borderBottom: plain ? undefined : '1px solid #E3E8E5',
             flexShrink: 0,
           }}
         >
+          {mark && <div style={{ display: 'flex', alignSelf: 'center', color: '#2E6F40', flexShrink: 0 }}>{mark}</div>}
           {icon && (
             <div
               style={{
@@ -289,7 +322,7 @@ export function ModalShell({
               <div style={{ fontSize: b ? 12.5 : 12, color: '#5B6B60', marginTop: b ? 1 : 2 }}>{subtitle}</div>
             )}
           </div>
-          <CloseButton onClick={onClose} size={b ? 30 : 28} color={b ? '#5B6B60' : '#9AA8A0'} />
+          {!plain && <CloseButton onClick={onClose} size={b ? 30 : 28} color={b ? '#5B6B60' : '#9AA8A0'} />}
         </div>
         <div style={{ overflowY: 'auto', minHeight: 0, ...bodyStyle }}>{children}</div>
         {footer && (
@@ -298,9 +331,9 @@ export function ModalShell({
               display: 'flex',
               alignItems: 'center',
               gap: b ? 10 : 8,
-              padding: '14px 22px',
-              borderTop: '1px solid #E3E8E5',
-              background: '#FBFCFB',
+              padding: plain ? '0 22px 20px' : '14px 22px',
+              borderTop: plain ? undefined : '1px solid #E3E8E5',
+              background: plain ? '#FFFFFF' : '#FBFCFB',
               flexShrink: 0,
             }}
           >

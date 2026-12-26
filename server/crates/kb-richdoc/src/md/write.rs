@@ -2,7 +2,9 @@
 //! `@tiptap/markdown`'s serializer (mark boundaries, escaping), then `cleanEditorMarkdown` and `compactMarkdown`.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
+use regex::Regex;
 use serde_json::{Map, Value};
 
 use super::build::PM_MARK_RANK;
@@ -11,32 +13,176 @@ use crate::schema::{MAX_DOC_DEPTH, full_mark_attrs};
 
 /// Writes a page as plain Markdown (without a final newline).
 pub fn doc_to_markdown(doc: &Value) -> String {
-    let doc = prepare(doc);
-    let raw = Writer::default().render(&doc, None, 0, 0);
+    let cut = free_sign(doc);
+    let mut doc = prepare(doc, &cut);
+    let mut comments = Vec::new();
+    hold_comments(&mut doc, &mut comments, false, &|_| false, 0);
+    let raw = Writer::default().render(&doc, None, 0, 0).replace(&cut, "");
     let raw = if is_empty_output(&raw) { String::new() } else { raw };
-    compact_markdown(&clean_editor_markdown(&raw))
+    put_back(compact_markdown(&clean_editor_markdown(&raw)), &comments)
+}
+
+/// Stands for the n-th comment while a page is written: punctuation at both ends, as `<` and `>` are.
+const HELD: (&str, &str) = ("\u{2E00}\u{E000}", "\u{2E01}");
+
+/// Puts a placeholder where a text holds a whole comment, so the writer's escapes leave it alone. Code is not
+/// touched, and words of separate texts never join into one comment. `keep(line)` says that a comment which is all
+/// its paragraph holds would be read as a layout marker: it stays, and is escaped like other words.
+fn hold_comments(node: &mut Value, found: &mut Vec<String>, in_cell: bool, keep: &dyn Fn(&str) -> bool, depth: usize) {
+    if depth > MAX_DOC_DEPTH * 2 || ty(node) == "codeBlock" {
+        return;
+    }
+    let cell = in_cell || matches!(ty(node), "tableCell" | "tableHeader");
+    let only_child = ty(node) == "paragraph" && node["content"].as_array().is_some_and(|c| c.len() == 1);
+    let code = node["marks"].as_array().is_some_and(|m| m.iter().any(|m| m["type"] == "code"));
+    if let Some(text) = node["text"].as_str().filter(|t| !code && t.contains("<!--")) {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(start) = rest.find("<!--") {
+            let Some(end) = rest[start + 4..].find("-->").map(|i| start + 4 + i + 3) else { break };
+            let comment = &rest[start..end];
+            out.push_str(&rest[..start]);
+            if crate::md::html::says_something(comment) {
+                // in a table a `|` of a cell is written `\|`
+                found.push(if cell { comment.replace('|', "\\|") } else { comment.to_string() });
+                out.push_str(&format!("{}{}{}", HELD.0, found.len() - 1, HELD.1));
+            } else {
+                out.push_str(comment);
+            }
+            rest = &rest[end..];
+        }
+        out.push_str(rest);
+        node["text"] = Value::String(out);
+        return;
+    }
+    let marker = only_child && node["content"][0]["text"].as_str().is_some_and(|t| keep(trim(t)));
+    let joins = ty(node) == "paragraph" && !cell;
+    if let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) {
+        if joins {
+            join_split_comments(children);
+        }
+        if !marker {
+            for child in children {
+                hold_comments(child, found, cell, keep, depth + 1);
+            }
+        }
+    }
+}
+
+/// A comment typed over in the editor has a hard break where it had a new line. Makes one text of it again, so
+/// that it is held as a comment. Left as it is when a later line would start a block of its own.
+fn join_split_comments(children: &mut Vec<Value>) {
+    let code = |n: &Value| n["marks"].as_array().is_some_and(|m| m.iter().any(|m| m["type"] == "code"));
+    let opens = |t: &str| t.rfind("<!--").is_some_and(|at| !t[at + 4..].contains("-->"));
+    // nothing is gathered past the last `-->`, so many lines that open a comment cost one pass each
+    let closes = |n: &Value| n["text"].as_str().is_some_and(|t| t.contains("-->"));
+    let Some(mut closing) = children.iter().rposition(closes) else { return };
+    let mut i = 0;
+    while i < children.len() {
+        let first = &children[i];
+        let mut joined = first["text"].as_str().filter(|_| !code(first)).unwrap_or_default().to_string();
+        let mut end = i;
+        while end < closing && opens(&joined) {
+            let (Some(br), Some(next)) = (children.get(end + 1), children.get(end + 2)) else { break };
+            let text = next["text"].as_str().filter(|t| goes_on(t));
+            let Some(text) = text.filter(|_| ty(br) == "hardBreak" && next["marks"] == first["marks"]) else { break };
+            joined.push('\n');
+            joined.push_str(text);
+            end += 2;
+        }
+        if end > i && !opens(&joined) {
+            children[i]["text"] = Value::String(joined);
+            children.drain(i + 1..=end);
+            closing -= end - i;
+        }
+        i += 1;
+    }
+}
+
+/// A line that stays in its paragraph on the next read: a letter or a digit that starts no list, or `-->`.
+fn goes_on(line: &str) -> bool {
+    let line = line.trim_start_matches([' ', '\t']);
+    if line.starts_with("-->") {
+        return true;
+    }
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    let mut after = line[digits..].chars();
+    let numbered = (1..=9).contains(&digits)
+        && matches!(after.next(), Some('.' | ')'))
+        && matches!(after.next(), None | Some(' ' | '\t'));
+    !numbered && line.starts_with(char::is_alphanumeric)
+}
+
+/// Puts the held comments back into written Markdown, their later lines inside the quote or item where they start.
+fn put_back(md: String, found: &[String]) -> String {
+    if found.is_empty() {
+        return md;
+    }
+    let mut out = String::with_capacity(md.len());
+    let mut rest = md.as_str();
+    while let Some(start) = rest.find(HELD.0) {
+        let after = &rest[start + HELD.0.len()..];
+        let held = after.find(HELD.1).and_then(|end| Some((end, found.get(after[..end].parse::<usize>().ok()?)?)));
+        let Some((end, comment)) = held else {
+            out.push_str(&rest[..start + HELD.0.len()]);
+            rest = after;
+            continue;
+        };
+        out.push_str(&rest[..start]);
+        let line = &out[out.rfind('\n').map_or(0, |i| i + 1)..];
+        let prefix = line_prefix(line);
+        out.push_str(&comment.replace('\n', &format!("\n{prefix}")));
+        rest = &after[end + HELD.1.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The quote marks and indentation a line starts with, a list marker counted as its width in spaces.
+fn line_prefix(line: &str) -> String {
+    let skip = |s: &str| s.len() - s.trim_start_matches([' ', '\t', '>']).len();
+    let mut end = skip(line);
+    let digits = line[end..].bytes().take_while(u8::is_ascii_digit).count();
+    let marker = match line[end + digits..].bytes().next() {
+        Some(b'.' | b')') if digits > 0 => digits + 1,
+        Some(b'-' | b'*' | b'+') if digits == 0 => 1,
+        _ => 0,
+    };
+    if marker > 0 && line[end + marker..].starts_with([' ', '\t']) {
+        end += marker;
+        end += skip(&line[end..]);
+        if ["[ ] ", "[x] ", "[X] "].iter().any(|b| line[end..].starts_with(b)) {
+            end += 4;
+        }
+    }
+    line[..end].chars().map(|c| if matches!(c, '>' | '\t') { c } else { ' ' }).collect()
 }
 
 /// Writes one top-level block in the annotated flavour (without its marker): inline spans for marks plain Markdown
 /// cannot hold, escapes so the text reads back as written, and, with `escape_lines`, block syntax at the start of a
 /// paragraph line escaped too.
 pub fn annotated_block(block: &Value, escape_lines: bool) -> String {
-    let block = annotate_marks(&prepare_node(block, 0), 0);
+    let cut = free_sign(block);
+    let mut block = annotate_marks(&prepare_node(block, 0, &cut), 0, &cut);
+    let mut comments = Vec::new();
+    hold_comments(&mut block, &mut comments, false, &crate::annotated::is_marker_line, 0);
     let doc = serde_json::json!({"type": "doc", "content": [block]});
     let w = Writer { annotated: true, escape_lines };
-    let raw = w.render(&doc["content"][0], Some(&doc), 0, 0);
-    compact_markdown(&raw).trim_matches('\n').to_string()
+    let raw = w.render(&doc["content"][0], Some(&doc), 0, 0).replace(&cut, "");
+    put_back(compact_markdown(&raw).trim_matches('\n').to_string(), &comments)
 }
 
 /// Replaces the marks plain Markdown cannot hold (underline, sup/sub, text style, coloured highlight) by one `span`
 /// mark carrying the annotated attribute list (`.underline color=teal`).
-fn annotate_marks(n: &Value, depth: usize) -> Value {
+fn annotate_marks(n: &Value, depth: usize, cut: &str) -> Value {
     let Some(obj) = n.as_object() else { return n.clone() };
     let mut out = obj.clone();
     if let Some(Value::Array(c)) = obj.get("content") {
         if depth <= MAX_DOC_DEPTH * 2 {
-            let mut kids: Vec<Value> = c.iter().map(|x| annotate_marks(x, depth + 1)).collect();
+            let mut kids: Vec<Value> = c.iter().map(|x| annotate_marks(x, depth + 1, cut)).collect();
             join_text(&mut kids);
+            // the spans made here change midway through code too
+            cut_code(&mut kids, cut);
             out.insert("content".into(), Value::Array(kids));
         }
     }
@@ -84,6 +230,79 @@ fn annotate_marks(n: &Value, depth: usize) -> Value {
         }
     }
     Value::Object(out)
+}
+
+/// Whether a text node has the code mark.
+fn is_code(node: &Value) -> bool {
+    node.get("marks").and_then(Value::as_array).is_some_and(|ms| ms.iter().any(|m| m["type"] == "code"))
+}
+
+/// Whether a text node carries a mark of this type.
+fn has_mark(node: &Value, mark: &str) -> bool {
+    node["marks"].as_array().is_some_and(|m| m.iter().any(|m| ty(m) == mark))
+}
+
+/// What surrounds a text the writer escapes.
+#[derive(Clone, Copy)]
+struct TypedAround {
+    /// The text is a link's label, where the reader makes no address of the words.
+    linked: bool,
+    /// A `==` typed as words stands before a highlight, whose own `==` would pair with it.
+    before_highlight: bool,
+}
+
+/// Keeps a typed `\$` or `\==` as text, and `==words==` that is no highlight. The writer escapes a backslash but leaves
+/// the sign, so the reader would take it for the start of a formula or a highlight and the signs would be gone from
+/// the page. In such a block every `$` or `==` is escaped: what a sign opens can reach over formatting and chips, and
+/// escaping one alone can let another open. A web address written as words is left alone, as is any other block.
+/// `escaped` is one text of the block, already escaped by the writer; `typed` holds the words of the whole block as
+/// they were typed, code left out. The UI's `keepTypedSigns`.
+fn keep_typed_signs(escaped: String, typed: &str, around: TypedAround) -> String {
+    static SIGNS: OnceLock<Regex> = OnceLock::new();
+    static INSIDE: OnceLock<Regex> = OnceLock::new();
+    static PAIR: OnceLock<Regex> = OnceLock::new();
+    let pair = PAIR.get_or_init(|| Regex::new("==[^=]+==").expect("a fixed pattern"));
+    let dollars = typed.contains("\\$");
+    let equals = typed.contains("\\==") || pair.is_match(typed) || around.before_highlight;
+    if !dollars && !equals {
+        return escaped;
+    }
+    let signs =
+        SIGNS.get_or_init(|| Regex::new(r"((?:https?://|www\.)[\p{L}\p{N}_-]\S*)|\$|={2,}").expect("a fixed pattern"));
+    let inside = INSIDE.get_or_init(|| Regex::new(r"\$|={2,}").expect("a fixed pattern"));
+    let sign = |found: &str| -> String {
+        let needed = if found == "$" { dollars } else { equals };
+        if needed { found.chars().flat_map(|c| ['\\', c]).collect() } else { found.to_string() }
+    };
+    signs
+        .replace_all(&escaped, |found: &regex::Captures<'_>| {
+            if found.get(1).is_none() {
+                return sign(&found[0]);
+            }
+            if !around.linked {
+                return found[0].to_string();
+            }
+            inside.replace_all(&found[0], |m: &regex::Captures<'_>| sign(&m[0])).into_owned()
+        })
+        .into_owned()
+}
+
+/// Escapes each `=` of highlighted words: an unescaped one ends the highlight's rule, and the highlight would be lost
+/// on the next read. A web address written as words is left alone. `escaped` is Markdown the writer already escaped.
+/// The UI's `escapeHighlighted`.
+fn escape_highlighted(escaped: &str) -> String {
+    static EQUALS: OnceLock<Regex> = OnceLock::new();
+    let equals = EQUALS.get_or_init(|| Regex::new(r"((?:https?://|www\.)\S*)|(\\*)=").expect("a fixed pattern"));
+    equals
+        .replace_all(escaped, |found: &regex::Captures<'_>| {
+            let slashes = found.get(2).map_or("", |s| s.as_str());
+            if found.get(1).is_some() || slashes.len() % 2 == 1 {
+                found[0].to_string()
+            } else {
+                format!("{slashes}\\=")
+            }
+        })
+        .into_owned()
 }
 
 /// Escapes text so the annotated reader reads it back as text: `$` that would start math, `==` that would start a
@@ -219,8 +438,8 @@ fn escape_line_starts(md: &str) -> String {
 
 /// What the editor holds after `setContent(json)`: marks with full attributes in rank order, adjacent text with the
 /// same marks joined, and the trailing paragraph.
-fn prepare(doc: &Value) -> Value {
-    let mut d = prepare_node(doc, 0);
+fn prepare(doc: &Value, cut: &str) -> Value {
+    let mut d = prepare_node(doc, 0, cut);
     if let Some(obj) = d.as_object_mut() {
         let content = obj.entry("content").or_insert_with(|| Value::Array(Vec::new()));
         if let Some(c) = content.as_array_mut() {
@@ -232,7 +451,7 @@ fn prepare(doc: &Value) -> Value {
     d
 }
 
-fn prepare_node(n: &Value, depth: usize) -> Value {
+fn prepare_node(n: &Value, depth: usize, cut: &str) -> Value {
     let Some(obj) = n.as_object() else { return n.clone() };
     let mut out = Map::new();
     for (k, v) in obj {
@@ -262,9 +481,12 @@ fn prepare_node(n: &Value, depth: usize) -> Value {
                 if depth > MAX_DOC_DEPTH * 2 {
                     continue;
                 }
-                let mut c: Vec<Value> =
-                    v.as_array().map(|a| a.iter().map(|x| prepare_node(x, depth + 1)).collect()).unwrap_or_default();
+                let mut c: Vec<Value> = v
+                    .as_array()
+                    .map(|a| a.iter().map(|x| prepare_node(x, depth + 1, cut)).collect())
+                    .unwrap_or_default();
                 join_text(&mut c);
+                cut_code(&mut c, cut);
                 if !c.is_empty() {
                     out.insert(k.clone(), Value::Array(c));
                 }
@@ -275,6 +497,43 @@ fn prepare_node(n: &Value, depth: usize) -> Value {
         }
     }
     Value::Object(out)
+}
+
+/// A private-use character the page does not hold: it stands between two runs of code in the text given to the
+/// writer, and is taken out of what it wrote.
+fn free_sign(page: &Value) -> String {
+    let held = page.to_string();
+    ('\u{e0c0}'..='\u{f8ff}').find(|c| !held.contains(*c)).map(String::from).unwrap_or_default()
+}
+
+/// Puts `cut` between two runs of code whose other marks differ: written as one, the signs of the marks that change
+/// landed inside the backticks and became words of the code.
+fn cut_code(c: &mut Vec<Value>, sign: &str) {
+    const WRITTEN: [&str; 6] = ["bold", "italic", "strike", "highlight", "link", "span"];
+    let marks = |n: &Value| n["marks"].as_array().cloned().unwrap_or_default();
+    let code = |n: &Value| marks(n).iter().any(|m| m["type"] == "code");
+    let written = |n: &Value| {
+        let mut m = marks(n);
+        m.retain(|m| m["type"].as_str().is_some_and(|t| WRITTEN.contains(&t)));
+        m
+    };
+    let mut i = 1;
+    while i < c.len() {
+        let (a, b) = (&c[i - 1], &c[i]);
+        if code(a) && code(b) {
+            let (a, mut b) = (written(a), written(b));
+            if a != b {
+                b.retain(|m| a.contains(m));
+                let mut cut = serde_json::json!({ "type": "text", "text": sign });
+                if !b.is_empty() {
+                    cut["marks"] = Value::Array(b);
+                }
+                c.insert(i, cut);
+                i += 1;
+            }
+        }
+        i += 1;
+    }
 }
 
 fn join_text(c: &mut Vec<Value>) {
@@ -368,6 +627,26 @@ pub fn escape_markdown_text(text: &str) -> String {
 pub fn plain_line(v: &str) -> String {
     let replaced: String = v.chars().map(|c| if matches!(c, '[' | ']' | '\r' | '\n') { ' ' } else { c }).collect();
     trim(&crate::chars::collapse_spaces(&replaced)).to_string()
+}
+
+/// A link or picture title between quotes that do not end it early: `"…"`, `'…'` when it holds `"`, and `"` behind
+/// a backslash when it holds both. The UI's `quotedTitle`.
+fn quoted_title(title: &str) -> String {
+    // a backslash before punctuation, or at the end, would be read as an escape: write it twice
+    let mut kept = String::with_capacity(title.len());
+    let mut chars = title.chars().peekable();
+    while let Some(ch) = chars.next() {
+        kept.push(ch);
+        if ch == '\\' && chars.peek().is_none_or(char::is_ascii_punctuation) {
+            kept.push(ch);
+        }
+    }
+    let title = kept.as_str();
+    match (title.contains('"'), title.contains('\'')) {
+        (false, _) => format!("\"{title}\""),
+        (true, false) => format!("'{title}'"),
+        (true, true) => format!("\"{}\"", title.replace('"', "\\\"")),
+    }
 }
 
 /// `embedLine`: `[embed: kind · title]` or `[embed: kind]`.
@@ -467,6 +746,8 @@ fn rank(t: &str) -> usize {
     match t {
         "link" => 0,
         "span" => 1,
+        // code is written innermost: a mark inside its backticks would be read as words of the code
+        "code" => usize::MAX,
         _ => PM_MARK_RANK.iter().position(|r| *r == t).map_or(usize::MAX, |i| i + 2),
     }
 }
@@ -525,7 +806,7 @@ fn mark_delims(t: &str, mark: &Value, mode: Mode, mark_text: &str) -> (String, S
             let href = a.and_then(|x| x.get("href")).map(js_num).unwrap_or_default();
             let title = a.and_then(|x| x.get("title")).filter(|v| truthy(v)).map(js_num);
             match title {
-                Some(t) => ("[".into(), format!("]({href} \"{t}\")")),
+                Some(t) => ("[".into(), format!("]({href} {})", quoted_title(&t))),
                 None => ("[".into(), format!("]({href})")),
             }
         }
@@ -602,19 +883,55 @@ struct Writer {
     escape_lines: bool,
 }
 
+/// Whether the words of `node` are written right against the `==` of a highlight ending in `=` in the last of
+/// `before`: nothing of a mark stands between them.
+fn touches_highlight(before: &[Value], node: &Value) -> bool {
+    let marks = |n: &Value| -> Vec<String> {
+        n["marks"].as_array().into_iter().flatten().filter_map(|m| m["type"].as_str().map(str::to_string)).collect()
+    };
+    let Some((last, earlier)) = before.split_last() else { return false };
+    if !has_mark(last, "highlight") || !last["text"].as_str().is_some_and(|t| t.ends_with('=')) {
+        return false;
+    }
+    let others: Vec<String> = marks(last).into_iter().filter(|m| m != "highlight").collect();
+    let mine = marks(node);
+    // a mark opened inside the highlight closes and opens again as a tag, which stands between
+    let reopened =
+        earlier.last().is_some_and(|n| has_mark(n, "highlight") && others.iter().any(|m| !marks(n).contains(m)));
+    mine.is_empty() || (mine == others && !reopened)
+}
+
 impl Writer {
     /// `encodeTextForMarkdown`.
     fn encode_text(&self, text: &str, node: &Value, parent: Option<&Value>) -> String {
-        let in_code = parent.is_some_and(|p| ty(p) == "codeBlock")
-            || node.get("marks").and_then(Value::as_array).is_some_and(|ms| ms.iter().any(|m| m["type"] == "code"));
-        if in_code {
+        if parent.is_some_and(|p| ty(p) == "codeBlock") || is_code(node) {
             return text.to_string();
         }
+        let marked = has_mark(node, "highlight");
+        let highlighted = |escaped: String| if marked { escape_highlighted(&escaped) } else { escaped };
         if self.annotated {
-            return annotated_escape(&escape_markdown_text(text));
+            return highlighted(annotated_escape(&escape_markdown_text(text)));
         }
         let enc = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-        escape_markdown_text(&enc)
+        let block = parent.and_then(|p| p["content"].as_array()).map_or(std::slice::from_ref(node), Vec::as_slice);
+        let typed: String =
+            block.iter().map(|n| if is_code(n) { " " } else { n["text"].as_str().unwrap_or("") }).collect();
+        // the whole block is looked at for each of its texts, so only when it holds a `==` at all
+        let before_highlight = typed.contains("==") && {
+            let last = block.iter().rposition(|n| has_mark(n, "highlight")).unwrap_or(0);
+            block[..last].iter().any(|n| {
+                !is_code(n) && !has_mark(n, "highlight") && n["text"].as_str().is_some_and(|t| t.contains("=="))
+            })
+        };
+        let around = TypedAround { linked: has_mark(node, "link"), before_highlight };
+        let kept = highlighted(keep_typed_signs(escape_markdown_text(&enc), &typed, around));
+        // behind a highlight that ends in `=`, a `=` of the words would be taken into it
+        let at = block.iter().position(|n| std::ptr::eq(n, node)).unwrap_or(0);
+        let ends_in_sign = at > 0 && touches_highlight(&block[..at], node);
+        match kept.strip_prefix('=') {
+            Some(rest) if ends_in_sign && !marked => format!("\\={rest}"),
+            _ => kept,
+        }
     }
 
     /// `renderNodes` on an array: mark boundaries tracked across the nodes.
@@ -819,7 +1136,7 @@ impl Writer {
                     let prev_empty = prev.is_some_and(|p| ty(p) == "paragraph" && !has_content(p));
                     return if prev_empty { "&nbsp;".into() } else { String::new() };
                 }
-                let out = children("", level);
+                let out = keep_pipe_lines(children("", level));
                 if self.escape_lines {
                     return escape_line_starts(&out);
                 }
@@ -868,9 +1185,9 @@ impl Writer {
             "codeBlock" => {
                 let lang = attr(node, "language");
                 let lang = if truthy(lang) { js_num(lang) } else { String::new() };
-                // the annotated flavour fences code holding a ``` line with a longer run, so it reads back
+                // code holding a ``` line is fenced with a longer run, so it reads back
                 let body = children("", level);
-                let fence = if self.annotated { "`".repeat(fence_len(&body)) } else { "```".to_string() };
+                let fence = "`".repeat(fence_len(&body));
                 if !has_content(node) {
                     format!("{fence}{lang}\n\n{fence}")
                 } else {
@@ -894,8 +1211,10 @@ impl Writer {
                 let w = if truthy(width) { format!("|{}", js_num(width)) } else { String::new() };
                 let src = js_num(attr(node, "src"));
                 let title = attr(node, "title");
-                let title = if truthy(title) { format!(" \"{}\"", js_num(title)) } else { String::new() };
-                format!("![{alt}{w}]({src}{title})")
+                let title = if truthy(title) { format!(" {}", quoted_title(&js_num(title))) } else { String::new() };
+                let picture = format!("![{alt}{w}]({src}{title})");
+                let href = attr(node, "href");
+                if truthy(href) { format!("[{picture}]({})", picture_link_address(&js_num(href))) } else { picture }
             }
             "table" => {
                 if has_merged_cells(node) {
@@ -1028,31 +1347,41 @@ impl Writer {
         if node.get("content").and_then(Value::as_array).is_none() {
             return String::new();
         }
-        let parent_ty = parent.map(ty).unwrap_or("");
-        let (prefix, align) = if ty(node) == "taskItem" {
-            let checked = attr(node, "checked").as_bool().unwrap_or(false);
-            (if checked { "- [x] ".to_string() } else { "- [ ] ".to_string() }, false)
-        } else if parent_ty == "orderedList" {
-            let p = parent.unwrap_or(&Value::Null);
-            let start = attr(p, "start");
-            let start = if truthy(start) { start.as_f64().unwrap_or(1.0) } else { 1.0 };
-            let ltype = attr(p, "type");
-            let pos = start - 1.0 + index as f64 + 1.0;
-            (list_marker(ltype.as_str(), pos), true)
-        } else {
-            ("- ".to_string(), false)
+        let (prefix, align) = item_prefix(node, parent, index);
+        // a task of a numbered list: its box stands after the number, and what is under it lines up with the number
+        let task_box = match attr(node, "checked").as_bool() {
+            Some(true) if ty(node) == "listItem" => "[x] ",
+            Some(false) if ty(node) == "listItem" => "[ ] ",
+            _ => "",
         };
         let Some((first, rest)) = c.split_first() else {
-            return prefix;
+            return prefix + task_box;
         };
         let main = self.render_nodes(std::slice::from_ref(first), Some(node), "", level);
         // an empty bullet item is `-` alone: `- ` with nothing after it does not start a list
         let prefix = if self.annotated && main.is_empty() && prefix == "- " { "-".to_string() } else { prefix };
-        let mut out = format!("{prefix}{main}");
+        // `1. ` or `- ` and nothing else on the line starts no list: code goes under the marker alone, and any other
+        // block starts on the marker's line, as it was read
+        let bullet = !align && ty(node) == "listItem";
+        let wordless = (align || bullet) && main.is_empty() && task_box.is_empty();
+        let under = rest.first().map(ty).filter(|_| wordless);
+        let bare_marker = under == Some("codeBlock");
+        let on_the_line = under.is_some_and(|t| t != "codeBlock" && t != "paragraph");
+        let mut out = if bare_marker { prefix.trim_end().to_string() } else { format!("{prefix}{task_box}{main}") };
         let indent = if align && js_len(&prefix) > 2 { " ".repeat(js_len(&prefix)) } else { "  ".to_string() };
         for (k, ch) in rest.iter().enumerate() {
             let body = self.render(ch, Some(node), k + 1, level);
             let indented = body.split('\n').map(|l| format!("{indent}{l}")).collect::<Vec<_>>().join("\n");
+            // bullets inside bullets must not add up to a rule (`- - -`): that one keeps the line under its marker
+            let rule = ty(ch) == "bulletList" && draws_rule(&out, &indented);
+            if k == 0 && on_the_line && !rule {
+                // the empty bullet of the annotated flavour has no space yet: `-![a](…)` would start no list
+                if !out.ends_with(' ') {
+                    out.push(' ');
+                }
+                out.push_str(indented.trim_start());
+                continue;
+            }
             if ty(ch) == "paragraph" {
                 out.push_str("\n\n");
             } else {
@@ -1060,7 +1389,7 @@ impl Writer {
             }
             out.push_str(&indented);
         }
-        out
+        if under == Some("bulletList") { trim_marker_lines(&out) } else { out }
     }
 
     /// `renderTableToMarkdown` (the editor's GFM table).
@@ -1079,7 +1408,13 @@ impl Writer {
                         let cc = content(cell);
                         let raw = if cc.len() > 1 {
                             cc.iter()
-                                .map(|child| self.render_nodes(content(child), Some(node), "", level))
+                                .enumerate()
+                                .map(|(i, child)| match ty(child) {
+                                    // a picture standing as a block of its own has no children to write
+                                    "paragraph" => self.render_nodes(content(child), Some(node), "", level),
+                                    _ if child.get("content").is_none() => self.render(child, Some(node), i, level),
+                                    _ => self.render_nodes(content(child), Some(node), "", level),
+                                })
                                 .collect::<Vec<_>>()
                                 .join("\n")
                         } else {
@@ -1110,16 +1445,9 @@ impl Writer {
         }
         let pad = |s: &str, w: usize| format!("{s}{}", " ".repeat(w.saturating_sub(js_len(s))));
         let has_header = rows[0].iter().any(|c| c.header);
-        let mut aligns: Vec<Option<String>> = vec![None; cols];
-        for r in &rows {
-            for (i, a) in aligns.iter_mut().enumerate() {
-                if a.is_none() {
-                    if let Some(c) = r.get(i) {
-                        a.clone_from(&c.align);
-                    }
-                }
-            }
-        }
+        // a column takes the alignment of its first cell that has one
+        let aligns: Vec<Option<&str>> =
+            (0..cols).map(|i| rows.iter().find_map(|r| r.get(i)?.align.as_deref())).collect();
         let mut out = String::from("\n");
         let header: Vec<String> = (0..cols)
             .map(|i| pad(if has_header { rows[0].get(i).map_or("", |c| c.text.as_str()) } else { "" }, widths[i]))
@@ -1130,7 +1458,7 @@ impl Writer {
             .enumerate()
             .map(|(i, w)| {
                 let d = "-".repeat((*w).max(3));
-                match aligns[i].as_deref() {
+                match aligns[i] {
                     Some("left") => format!(":{d}"),
                     Some("right") => format!("{d}:"),
                     Some("center") => format!(":{d}:"),
@@ -1147,6 +1475,21 @@ impl Writer {
         }
         out
     }
+}
+
+/// The marker a list item starts with, and whether what is under it lines up with the marker's width (a number).
+fn item_prefix(node: &Value, parent: Option<&Value>, index: usize) -> (String, bool) {
+    if ty(node) == "taskItem" {
+        let checked = attr(node, "checked").as_bool().unwrap_or(false);
+        return (if checked { "- [x] ".to_string() } else { "- [ ] ".to_string() }, false);
+    }
+    let Some(list) = parent.filter(|p| ty(p) == "orderedList") else {
+        return ("- ".to_string(), false);
+    };
+    let start = attr(list, "start");
+    let start = if truthy(start) { start.as_f64().unwrap_or(1.0) } else { 1.0 };
+    let pos = start - 1.0 + index as f64 + 1.0;
+    (list_marker(attr(list, "type").as_str(), pos), true)
 }
 
 /// `raw.replace(/[ \t]*\r?\n[ \t]*/g, '<br>')`.
@@ -1248,37 +1591,134 @@ fn is_fence_line(line: &str) -> bool {
     t.starts_with("```") || t.starts_with("~~~")
 }
 
-/// `cleanEditorMarkdown`: undo the editor's `&amp;`, `&lt;` and `&gt;` outside code.
+/// `pictureLinkAddress`: a picture's link as `[![alt](picture)](address)` can hold it.
+///
+/// Parentheses in pairs stay; with one that has no partner, or pairs inside pairs, all of them are percent-encoded,
+/// as are white space, `<` and `>`, or the address would be cut or misread there.
+fn picture_link_address(href: &str) -> String {
+    let mut depth = 0i32;
+    let mut paired = true;
+    for c in href.chars() {
+        depth += match c {
+            '(' => 1,
+            ')' => -1,
+            _ => 0,
+        };
+        if !(0..=1).contains(&depth) {
+            paired = false;
+            break;
+        }
+    }
+    let encode_parens = !paired || depth != 0;
+    let mut out = String::with_capacity(href.len());
+    for c in trim(href).chars() {
+        if is_space(c) || matches!(c, '<' | '>') || (encode_parens && matches!(c, '(' | ')')) {
+            let mut buf = [0u8; 4];
+            for byte in c.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A line so far holding only the markers of quotes, list items, tasks or headings: HTML can start a block there.
+fn only_markers(before: &str) -> bool {
+    static RULE: OnceLock<Regex> = OnceLock::new();
+    RULE.get_or_init(|| Regex::new(r"^(?:[\s>]|(?:[-*+]|[0-9]+[.)]|#{1,6}|\[[ xX]\])\s)*$").expect("a fixed pattern"))
+        .is_match(before)
+}
+
+/// Where a line's `<` may be closed: what is known about the text after it.
+#[derive(Clone, Copy)]
+struct Closing {
+    /// Byte offset of the line's last `>` or `&gt;`.
+    last: Option<usize>,
+    /// A later line of the same paragraph holds one.
+    later: bool,
+}
+
+/// Whether the `<` at byte `at` of `line`, written `&lt;`, must stay so: raw, it could be read as HTML and not as the
+/// text typed. That is before `!`, `?` or `/`, and before a letter that starts a block or has a `>` somewhere after it.
+fn stays_escaped(line: &str, at: usize, closing: Closing) -> bool {
+    match line[at + "&lt;".len()..].chars().next() {
+        Some('!' | '?' | '/') => true,
+        Some(c) if c.is_ascii_alphabetic() => {
+            closing.later || closing.last.is_some_and(|gt| gt > at) || only_markers(&line[..at])
+        }
+        _ => false,
+    }
+}
+
+/// Undoes the entities of `line[from..to]`, a stretch outside code.
+fn unescape_part(line: &str, from: usize, to: usize, closing: Closing) -> String {
+    let part = &line[from..to];
+    let mut a = String::with_capacity(part.len());
+    let mut done = 0;
+    for (i, entity) in part.match_indices("&lt;") {
+        a.push_str(&part[done..i]);
+        a.push_str(if stays_escaped(line, from + i, closing) { entity } else { "<" });
+        done = i + entity.len();
+    }
+    a.push_str(&part[done..]);
+    unescape_amps(&a.replace("&gt;", ">"))
+}
+
+/// `&amp;` written `&`, but not before what a reader decodes ([`super::build::decode_entities`]): there a typed `&lt;`
+/// would become `<`.
+fn unescape_amps(s: &str) -> String {
+    let mut parts = s.split("&amp;");
+    let mut out = String::with_capacity(s.len());
+    out.push_str(parts.next().unwrap_or(""));
+    for part in parts {
+        let entity = part.split_once(';').is_some_and(|(name, _)| {
+            // a later `&` would let a later entity decide for this one
+            if name.contains('&') {
+                return false;
+            }
+            let whole = format!("&{name};");
+            super::build::decode_entities(&whole) != whole
+        });
+        out.push_str(if entity { "&amp;" } else { "&" });
+        out.push_str(part);
+    }
+    out
+}
+
+/// `cleanEditorMarkdown`: undo the editor's `&amp;`, `&lt;` and `&gt;` outside code, but for a `<` that could be read
+/// as HTML.
 pub fn clean_editor_markdown(md: &str) -> String {
+    let lines: Vec<&str> = md.split('\n').collect();
+    // for each line, whether a later line of its paragraph holds a `>` (a quote's own markers aside)
+    let mut closed_later = vec![false; lines.len()];
+    for i in (0..lines.len().saturating_sub(1)).rev() {
+        let next = lines[i + 1].trim_start_matches(|c: char| c == '>' || is_space(c));
+        closed_later[i] = !next.is_empty() && (closed_later[i + 1] || next.contains('>') || next.contains("&gt;"));
+    }
     let mut out: Vec<String> = Vec::new();
     let mut fenced = false;
-    for line in md.split('\n') {
+    for (n, line) in lines.iter().enumerate() {
         if is_fence_line(line) {
             fenced = !fenced;
-            out.push(line.to_string());
+            out.push((*line).to_string());
         } else if fenced {
-            out.push(line.to_string());
+            out.push((*line).to_string());
         } else {
             let mut s = String::with_capacity(line.len());
-            let mut rest = line;
+            let closing = Closing { last: line.rfind('>').max(line.rfind("&gt;")), later: closed_later[n] };
+            let mut at = 0;
             loop {
-                match rest.find('`') {
-                    Some(a) => match rest[a + 1..].find('`') {
-                        Some(b) => {
-                            s.push_str(&unescape_entities(&rest[..a]));
-                            s.push_str(&rest[a..a + 1 + b + 1]);
-                            rest = &rest[a + b + 2..];
-                        }
-                        None => {
-                            s.push_str(&unescape_entities(rest));
-                            break;
-                        }
-                    },
-                    None => {
-                        s.push_str(&unescape_entities(rest));
-                        break;
-                    }
-                }
+                let code =
+                    line[at..].find('`').and_then(|a| line[at + a + 1..].find('`').map(|b| (at + a, at + a + b + 2)));
+                let Some((open, close)) = code else {
+                    s.push_str(&unescape_part(line, at, line.len(), closing));
+                    break;
+                };
+                s.push_str(&unescape_part(line, at, open, closing));
+                s.push_str(&line[open..close]);
+                at = close;
             }
             out.push(s);
         }
@@ -1286,37 +1726,31 @@ pub fn clean_editor_markdown(md: &str) -> String {
     out.join("\n")
 }
 
-fn unescape_entities(s: &str) -> String {
-    // &lt; not followed by [A-Za-z/!?] → <, then &gt; → >, then &amp; → &
-    let mut a = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find("&lt;") {
-        a.push_str(&rest[..i]);
-        let after = &rest[i + 4..];
-        if after.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')) {
-            a.push_str("&lt;");
-        } else {
-            a.push('<');
-        }
-        rest = after;
-    }
-    a.push_str(rest);
-    a.replace("&gt;", ">").replace("&amp;", "&")
-}
-
 /// `compactMarkdown`: compact tables, single blank lines (fenced code untouched).
 pub fn compact_markdown(md: &str) -> String {
     let mut out: Vec<String> = Vec::new();
-    let mut fenced = false;
+    let mut open: Option<(char, usize)> = None;
     let mut blank = false;
+    // the cells of a row that may head a table; `None` elsewhere. Only the row under a head of as many cells draws
+    // the rule: dashes in a cell or on a line of words stay as typed
+    let mut head: Option<usize> = None;
+    let mut body = false;
     for line in md.split('\n') {
-        if is_fence_line(line) {
-            fenced = !fenced;
-            blank = false;
+        let (before, inside) = (head.take(), std::mem::take(&mut body));
+        if let Some((c, n)) = open {
+            if fence(line).is_some_and(|(mark, len, alone)| mark == c && len >= n && alone) {
+                open = None;
+                blank = false;
+            }
             out.push(line.to_string());
             continue;
         }
-        if fenced {
+        // a backtick fence has no backtick after it: that line is words
+        if let Some((c, n, _)) =
+            fence(line).filter(|(c, n, _)| *c != '`' || !line.trim_start_matches(is_space)[*n..].contains('`'))
+        {
+            open = Some((c, n));
+            blank = false;
             out.push(line.to_string());
             continue;
         }
@@ -1331,21 +1765,127 @@ pub fn compact_markdown(md: &str) -> String {
         blank = false;
         let lead = line.chars().take_while(|c| is_space(*c)).count();
         if is_row(line) && lead < 4 {
-            out.push(compact_row(line));
+            // the indent stays: it is what keeps a table inside its list item
+            let indent: String = line.chars().take(lead).collect();
+            let cells = row_cells(line);
+            let delim = before == Some(cells.len()) && cells.iter().all(|c| is_delim(c));
+            body = delim || inside;
+            head = (!body).then_some(cells.len());
+            out.push(indent + &compact_row(&cells, delim));
         } else {
+            // a table may open on the line of a list marker: its head is counted, and the line left as it is
+            head = item_row(line).map(|row| row_cells(row).len());
             out.push(line.to_string());
         }
     }
     out.join("\n")
 }
 
+/// The table row that follows a list marker on its line.
+fn item_row(line: &str) -> Option<&str> {
+    let t = line.trim_start_matches(is_space);
+    let digits = t.bytes().take_while(u8::is_ascii_digit).count();
+    let after = match t[digits..].chars().next()? {
+        '-' | '*' | '+' if digits == 0 => &t[1..],
+        '.' | ')' if (1..=9).contains(&digits) => &t[digits + 1..],
+        _ => return None,
+    };
+    Some(after.trim_start_matches(is_space)).filter(|row| row.len() < after.len() && is_row(row))
+}
+
+/// Drops the space at the end of the first lines when they hold markers alone: with more lines after them, `- ` is
+/// read as words.
+fn trim_marker_lines(out: &str) -> String {
+    let mut markers = true;
+    let lines = out.split('\n').map(|line| {
+        markers &= line.contains('-') && line.chars().all(|c| c == '-' || is_space(c));
+        if markers { line.trim_end_matches(is_space) } else { line }
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// Whether the marker `out` and the first line of what goes under it would read as a rule, written on one line.
+fn draws_rule(out: &str, under: &str) -> bool {
+    let line = out.chars().chain(under.lines().next().unwrap_or("").chars()).filter(|c| !is_space(*c));
+    line.clone().count() >= 3 && line.clone().all(|c| c == '-')
+}
+
+/// The fence a line may open or close: its character, how many of them, and whether nothing but space follows. A
+/// fence closes on its own character, as many or more: ``` inside ```` is code.
+fn fence(line: &str) -> Option<(char, usize, bool)> {
+    let t = line.trim_start_matches(is_space);
+    let c = t.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let n = t.chars().take_while(|x| *x == c).count();
+    (n >= 3).then(|| (c, n, trim(&t[n..]).is_empty()))
+}
+
 /// `^\s*\|.*\|\s*$`.
 fn is_row(line: &str) -> bool {
     let t = trim(line);
-    t.len() >= 2 && t.starts_with('|') && t.ends_with('|') && !t.contains(['\r', '\u{2028}', '\u{2029}'])
+    // the closing pipe of a row is not an escaped one: `\|` at the end of a line is a typed sign
+    t.len() >= 2
+        && t.starts_with('|')
+        && t.ends_with('|')
+        && !t.ends_with("\\|")
+        && !t.contains(['\r', '\u{2028}', '\u{2029}'])
 }
 
-fn compact_row(line: &str) -> String {
+/// A paragraph's Markdown with `\|` in each line that the row of dashes under it would otherwise make a table header.
+/// A typed `\|` is read as a plain `|`; written back without its backslash, `Cost\|tax` over `| - | - |` turned into
+/// a table on the next read and lost the cells that table has no column for. The UI's `keepPipeLines`.
+fn keep_pipe_lines(md: String) -> String {
+    static RULE: OnceLock<Regex> = OnceLock::new();
+    if !md.contains('|') {
+        return md;
+    }
+    let rule = RULE.get_or_init(|| {
+        Regex::new(r"^ {0,3}(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*(?::?-+:?[ \t]*)?)*$").expect("a fixed pattern")
+    });
+    let mut lines: Vec<String> = md.split('\n').map(str::to_string).collect();
+    for i in 1..lines.len() {
+        let (under, line) = (&lines[i], &lines[i - 1]);
+        if !line.contains('|') || !under.contains(['|', ':']) || !rule.is_match(under) {
+            continue;
+        }
+        if super::block::reads_as_table(line, under, table_tail(line)) {
+            lines[i - 1] = escape_split_pipes(line);
+        }
+    }
+    lines.join("\n")
+}
+
+/// Where a table starting in the middle of `line` could begin: after its first character, or its first held comment.
+fn table_tail(line: &str) -> usize {
+    let Some(first) = line.chars().next() else { return 0 };
+    let held = line.strip_prefix(HELD.0).and_then(|rest| rest.find(HELD.1));
+    held.map_or(first.len_utf8(), |end| HELD.0.len() + end + HELD.1.len())
+}
+
+/// `line` with a backslash before each pipe that is not escaped and not in a code span.
+fn escape_split_pipes(line: &str) -> String {
+    let mut out = String::with_capacity(line.len() + 4);
+    let mut i = 0;
+    while let Some(c) = line[i..].chars().next() {
+        let mut n = c.len_utf8();
+        match c {
+            '\\' => n += line[i + 1..].chars().next().map_or(0, char::len_utf8),
+            '`' => {
+                let run = line[i..].bytes().take_while(|b| *b == b'`').count();
+                // as the UI's pattern: a run closes on as many backticks, else on fewer of its own
+                let close = line[i + run..].find(&line[i..i + run]);
+                n = close.map_or(run, |at| run + at + run);
+            }
+            '|' => out.push('\\'),
+            _ => {}
+        }
+        out.push_str(&line[i..i + n]);
+        i += n;
+    }
+    out
+}
+
+/// The cells of a table row, split on each `|` that is not escaped.
+fn row_cells(line: &str) -> Vec<String> {
     let t = trim(line);
     let inner = &t[1..t.len() - 1];
     let mut cells: Vec<String> = Vec::new();
@@ -1364,13 +1904,18 @@ fn compact_row(line: &str) -> String {
         }
     }
     cells.push(cur);
-    let cells: Vec<String> = cells.iter().map(|c| trim(c).to_string()).collect();
-    let is_delim = |c: &str| {
-        let d = c.strip_prefix(':').unwrap_or(c);
-        let d = d.strip_suffix(':').unwrap_or(d);
-        !d.is_empty() && d.bytes().all(|b| b == b'-')
-    };
-    let delim = !cells.is_empty() && cells.iter().all(|c| is_delim(c));
+    cells.iter().map(|c| trim(c).to_string()).collect()
+}
+
+/// Whether a cell is one of a delimiter row: dashes, with an optional colon at either end.
+fn is_delim(c: &str) -> bool {
+    let d = c.strip_prefix(':').unwrap_or(c);
+    let d = d.strip_suffix(':').unwrap_or(d);
+    !d.is_empty() && d.bytes().all(|b| b == b'-')
+}
+
+/// A row written with one space around each cell; the delimiter row with three dashes a column.
+fn compact_row(cells: &[String], delim: bool) -> String {
     let parts: Vec<String> = if delim {
         cells
             .iter()
@@ -1379,7 +1924,7 @@ fn compact_row(line: &str) -> String {
             })
             .collect()
     } else {
-        cells
+        cells.to_vec()
     };
     format!("| {} |", parts.join(" | "))
 }

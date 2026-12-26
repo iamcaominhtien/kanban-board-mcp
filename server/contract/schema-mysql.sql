@@ -1288,6 +1288,7 @@ CREATE TABLE idea_advice (
 	cost FLOAT NOT NULL, 
 	state LONGTEXT NOT NULL, 
 	created_at LONGTEXT NOT NULL, 
+	facts LONGTEXT, 
 	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
@@ -1303,6 +1304,7 @@ CREATE TABLE idea_ai_settings (
 	read_repo BOOL NOT NULL, 
 	daily_cap FLOAT NOT NULL, 
 	updated_at LONGTEXT NOT NULL, 
+	weekly_grooming_at LONGTEXT, 
 	PRIMARY KEY (project_id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
@@ -1432,6 +1434,8 @@ CREATE TABLE idea_ticket (
 	assumptions LONGTEXT NOT NULL, 
 	created_at LONGTEXT NOT NULL, 
 	updated_at LONGTEXT NOT NULL, 
+	body_rev INTEGER NOT NULL, 
+	body_by LONGTEXT, 
 	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 

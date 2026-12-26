@@ -121,11 +121,12 @@ pub async fn next_position(session: &Session, project_id: &str, parent_id: Optio
     Ok(pages.iter().filter(|p| p.parent_id.as_deref() == parent_id).map(|p| p.position).max().map_or(0, |m| m + 1))
 }
 
-/// The author's draft of a page.
+/// The author's draft of a page: the newest, since two saves sent at once can each have made one.
 pub async fn draft_for(session: &Session, page_id: &str, author: &str) -> Result<Option<docs_draft::Model>> {
     Ok(docs_draft::Entity::find()
         .filter(docs_draft::Column::PageId.eq(page_id))
         .filter(docs_draft::Column::Author.eq(author))
+        .order_by_desc(docs_draft::Column::UpdatedAt)
         .one(session)
         .await?)
 }

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 const {
+  askBeforeLosingDrafts,
   buildBackendLaunchSpec,
   getLegacyMcpStdioBinaryPath,
   getMcpStdioBinaryPath,
@@ -386,4 +387,13 @@ test('only the app page with docsWindow=1 opens as a Docs window (#268)', () => 
   assert.equal(isDocsWindowUrl('not a url', app), false);
   assert.equal(isAppUrl(`${app}?proj=p1&ticket=KAN-1`, app), true);
   assert.equal(isAppUrl('https://example.com/', app), false);
+});
+
+test('a window with unsaved words closes only when the person chooses Leave', () => {
+  for (const [choice, leaves] of [[0, false], [1, true]]) {
+    let overridden = false;
+    const dialog = { showMessageBoxSync: () => choice };
+    askBeforeLosingDrafts(dialog, {})({ preventDefault: () => (overridden = true) });
+    assert.equal(overridden, leaves);
+  }
 });

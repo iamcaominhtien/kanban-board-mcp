@@ -281,6 +281,9 @@ pub struct IdeaTicketCreateBody {
     pub source: Source,
     #[serde(default)]
     pub source_ref: Option<Map<String, Value>>,
+    /// The idea was written in Quick add; the activity says so.
+    #[serde(default)]
+    pub quick: bool,
 }
 
 /// The fields of `IdeaTicketUpdate`, each one absent, null or a value of its type.
@@ -391,6 +394,13 @@ fn assumption_view(a: &crate::model::AssumptionRecord) -> Value {
     })
 }
 
+/// An assumption whose test ticket was closed, with nobody having said yet what it showed.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ClosedTest {
+    pub assumption_id: String,
+    pub ticket_id: String,
+}
+
 /// Idea ticket as returned by the API (`IdeaTicketRead`).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct IdeaTicketRead {
@@ -420,7 +430,17 @@ pub struct IdeaTicketRead {
     pub outcome_note: Option<String>,
     pub effort_guess: Option<String>,
     pub workspace_retention: String,
+    /// the version of `body`, sent back as `base_rev` with a page save
+    pub body_rev: i32,
     pub former_ticket_id: Option<String>,
+    /// What became of `former_ticket_id` while the idea has no other ticket: `dropped` (it is still there, Won't do) or
+    /// `deleted`; API layer. Left out for every other idea.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub former_ticket: Option<&'static str>,
+    /// The assumptions whose test ticket is closed and that wait for the answer to what it showed; API layer. Left out
+    /// when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub closed_tests: Vec<ClosedTest>,
     pub comment_count: usize,
     pub log_count: usize,
     pub evidence_count: usize,
@@ -481,7 +501,10 @@ impl IdeaTicketRead {
             outcome_note: row.outcome_note.clone(),
             effort_guess: row.effort_guess.clone(),
             workspace_retention: row.workspace_retention.clone(),
+            body_rev: row.body_rev,
             former_ticket_id: row.former_ticket_id.clone(),
+            former_ticket: None,
+            closed_tests: Vec::new(),
             comment_count: idea.comment_records.len(),
             log_count: idea.log_records.len(),
             evidence_count: idea.assumption_records.iter().map(|a| a.evidence.len()).sum(),
@@ -519,6 +542,9 @@ pub struct IdeaListRow {
     #[serde(flatten)]
     pub idea: IdeaTicketRead,
     pub warnings: Vec<String>,
+    /// Whether another idea looks the same; only there when the list was asked for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub similar: Option<bool>,
 }
 
 // ── api/idea_tickets.py ────────────────────────────────────────────────────
@@ -563,6 +589,9 @@ pub struct IdeaStatusUpdateBody {
 #[derive(Debug, Clone, Deserialize)]
 pub struct StageBody {
     pub to: Stage,
+    /// The stage the decision was made in; the move is refused when the idea has left it since.
+    #[serde(default)]
+    pub from: Option<Stage>,
     #[serde(default)]
     pub park_until: Option<String>,
     #[serde(default, deserialize_with = "opt_max_chars::<_, 500>")]
@@ -577,8 +606,14 @@ pub struct StageBody {
     pub via: Option<String>,
     #[serde(default)]
     pub project_id: Option<String>,
+    /// Take the idea out of its project ("No project"); a null `project_id` leaves the project as it is.
+    #[serde(default)]
+    pub clear_project: bool,
     #[serde(default)]
     pub tags: Option<Vec<String>>,
+    /// Yes to a `project_id` the person can only view (as on `PUT .../project`).
+    #[serde(default)]
+    pub accept_view_only: bool,
 }
 
 /// `Field(min_length=MIN, max_length=MAX)` of a list.
@@ -605,6 +640,9 @@ where
 pub struct ParkManyBody {
     #[serde(deserialize_with = "list_between::<_, String, 1, 200>")]
     pub ids: Vec<String>,
+    /// The stage they were in when it was decided; an idea that has left it since is left alone.
+    #[serde(default)]
+    pub from: Option<Stage>,
     pub park_until: String,
     #[serde(default, deserialize_with = "opt_max_chars::<_, 500>")]
     pub park_note: Option<String>,
@@ -614,6 +652,9 @@ pub struct ParkManyBody {
 #[derive(Debug, Clone, Deserialize)]
 pub struct MergeBody {
     pub into_id: String,
+    /// The stage the idea was in when it was decided; the merge is refused when it has left it since.
+    #[serde(default)]
+    pub from: Option<Stage>,
 }
 
 fn yes() -> bool {
@@ -627,6 +668,14 @@ pub struct VoteBody {
     pub voter: Option<String>,
     #[serde(default = "yes")]
     pub on: bool,
+}
+
+/// What an open idea page says about its reader, every few seconds (`EditingBody`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct EditingBody {
+    /// Whether the person has typed into the page lately.
+    #[serde(default)]
+    pub typing: bool,
 }
 
 /// The answer to "Did it work as expected?" after an idea shipped (`OutcomeBody`).
@@ -658,6 +707,12 @@ pub struct PageBody {
     pub workspace_retention: Option<Retention>,
     #[serde(default)]
     pub ai: bool,
+    /// The `body_rev` the sent `body` was written on; without it the save is taken as it comes.
+    #[serde(default)]
+    pub base_rev: Option<i32>,
+    /// A version of the page text the person chose not to keep.
+    #[serde(default, deserialize_with = "opt_max_chars::<_, 200000>")]
+    pub set_aside: Option<String>,
 }
 
 /// Assign the idea to a project, move it to another, or take it out of its project (null) (`ProjectBody`).
@@ -665,6 +720,9 @@ pub struct PageBody {
 pub struct ProjectBody {
     #[serde(default)]
     pub project_id: Option<String>,
+    /// Yes to a project the person can only view, where they cannot change the idea or move it back.
+    #[serde(default)]
+    pub accept_view_only: bool,
 }
 
 /// A new assumption: "We believe ..." (`AssumptionCreate`).
@@ -699,6 +757,9 @@ pub struct TestTicketBody {
     pub title: Option<String>,
     #[serde(default)]
     pub assignee: Option<String>,
+    /// How to test it, in full: written into the ticket's description, so that a long test is not cut off with the title.
+    #[serde(default, deserialize_with = "opt_max_chars::<_, 4000>")]
+    pub test: Option<String>,
 }
 
 /// What the test showed (`ResolveBody`).
@@ -724,6 +785,9 @@ pub struct EvidenceBody {
 pub struct CommentBody {
     #[serde(deserialize_with = "chars_between::<_, 1, 20000>")]
     pub body: String,
+    /// The text was written by an AI, so its pictures are not fetched unasked.
+    #[serde(default)]
+    pub ai: bool,
 }
 
 fn note() -> LogKind {
@@ -741,6 +805,11 @@ fn text_dicts<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Value>, 
     Ok(items.into_iter().map(Value::Object).collect())
 }
 
+/// `text_dicts` for a field that may be left out, which then is None.
+fn opt_text_dicts<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<Value>>, D::Error> {
+    text_dicts(deserializer).map(Some)
+}
+
 /// A research log entry (`LogBody`).
 #[derive(Debug, Clone, Deserialize)]
 pub struct LogBody {
@@ -756,6 +825,26 @@ pub struct LogBody {
     pub ticket_id: Option<String>,
     #[serde(default)]
     pub ai: bool,
+    /// The AI whose answer this saves: an AI member, or a built-in assistant ("Board AI", "Idea AI"). With `ai`, the entry is
+    /// credited to it and not to the person who saved it.
+    #[serde(default)]
+    pub ai_member: Option<String>,
+}
+
+/// Save text the AI wrote as a file in the idea's workspace folder.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WorkspaceSaveBody {
+    /// Where, relative to the idea's folder (`research/prior-art.md`).
+    #[serde(deserialize_with = "chars_between::<_, 1, 400>")]
+    pub path: String,
+    #[serde(deserialize_with = "chars_between::<_, 1, 200000>")]
+    pub content: String,
+    /// Replace a file that is already there; without it the save is refused.
+    #[serde(default)]
+    pub overwrite: bool,
+    /// As on a log entry: the AI member who wrote the text.
+    #[serde(default)]
+    pub ai_member: Option<String>,
 }
 
 /// Edit, re-kind or pin a log entry (`LogPatch`).
@@ -767,6 +856,9 @@ pub struct LogPatch {
     pub kind: Option<LogKind>,
     #[serde(default)]
     pub pinned: Option<bool>,
+    /// The attachments the entry is to have; left out, they stay. A file taken off is not deleted.
+    #[serde(default, deserialize_with = "opt_text_dicts")]
+    pub attachments: Option<Vec<Value>>,
 }
 
 /// The assumption a finding supports (`LogEvidenceBody`).
@@ -812,4 +904,7 @@ pub struct PromoteBody {
     pub acknowledge_not_ready: bool,
     #[serde(default = "leave")]
     pub workspace: WorkspaceMode,
+    /// Yes to a second ticket although an earlier one of the idea still exists (the `second_ticket` refusal).
+    #[serde(default)]
+    pub second_ticket: bool,
 }

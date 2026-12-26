@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useCreatePage, useDocsTree, useRestorePage } from '../../../api/docs';
+import { extractError } from '../../../api/extractError';
+import { useToast } from '../../Toast';
 import { BrokenGroupsWithFixes } from '../links/BrokenGroups';
 import { OverlapBlocks } from '../links/OverlapBlocks';
 import { docsAiError } from '../../../api/docsAi';
@@ -252,6 +254,7 @@ function Lists({
   dismiss: (kind: Kind, item: unknown, level: DismissLevel) => void;
 }) {
   const busy = false;
+  const toast = useToast();
   const tree = useDocsTree(projectId);
   const createPage = useCreatePage(projectId);
   const restorePage = useRestorePage(projectId);
@@ -388,7 +391,12 @@ function Lists({
             onFixed={() => run.mutate()}
             items={links}
             onOpenPage={onOpenPage}
-            onCreate={(title) => void createPage.mutateAsync({ title }).then(() => run.mutate())}
+            onCreate={(title) =>
+              void createPage
+                .mutateAsync({ title })
+                .then(() => run.mutate())
+                .catch((err) => toast.error("Couldn't create the page", extractError(err)))
+            }
             onRestore={(id) => void restorePage.mutateAsync(id).then(() => run.mutate())}
             dismiss={(r) => <DismissMenu disabled={busy} onPick={(l) => dismiss('broken', r, l)} />}
           />

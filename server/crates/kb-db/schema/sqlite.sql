@@ -1088,7 +1088,7 @@ CREATE TABLE idea_advice (
 	member_id VARCHAR, 
 	cost FLOAT DEFAULT '0' NOT NULL, 
 	state VARCHAR DEFAULT 'open' NOT NULL, 
-	created_at VARCHAR NOT NULL, 
+	created_at VARCHAR NOT NULL, facts VARCHAR, 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(idea_id) REFERENCES idea_ticket (id)
 );
@@ -1102,7 +1102,7 @@ CREATE TABLE idea_ai_settings (
 	read_docs BOOLEAN DEFAULT 1 NOT NULL, 
 	read_repo BOOLEAN DEFAULT 1 NOT NULL, 
 	daily_cap FLOAT DEFAULT '1.0' NOT NULL, 
-	updated_at VARCHAR NOT NULL, 
+	updated_at VARCHAR NOT NULL, weekly_grooming_at VARCHAR, 
 	PRIMARY KEY (project_id)
 );
 
@@ -1224,7 +1224,7 @@ CREATE TABLE "idea_ticket" (
 	source_ref VARCHAR DEFAULT '{}' NOT NULL, 
 	prev_state VARCHAR DEFAULT '{}' NOT NULL, 
 	merge_undo VARCHAR DEFAULT '{}' NOT NULL, 
-	workspace_retention VARCHAR DEFAULT 'open_then_30' NOT NULL, 
+	workspace_retention VARCHAR DEFAULT 'open_then_30' NOT NULL, body_rev INTEGER DEFAULT 0 NOT NULL, body_by VARCHAR, 
 	PRIMARY KEY (id), 
 	CONSTRAINT uq_idea_ticket_promoted_to_ticket_id UNIQUE (promoted_to_ticket_id), 
 	FOREIGN KEY(project_id) REFERENCES project (id)

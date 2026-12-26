@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { toggleTask } from '../utils/taskBoxes';
 import { MarkdownRenderer } from './MarkdownRenderer';
-import { markdownToHtml, htmlToMarkdown, diagramBlockElement } from '../utils/markdownWysiwyg';
+import { markdownToHtml, htmlToMarkdown, diagramBlockElement, isSafeUrl } from '../utils/markdownWysiwyg';
 import type { EditorSurface } from '../api/editorAi';
+import { indentListItem } from '../utils/listIndent';
 import { contentEditableAdapter } from './ai/editor/adapters';
 import { EditorAiSelectionBar, useEditorAi } from './ai/editor/useEditorAi';
 import { useDiagrams } from './diagrams/DiagramsContext';
@@ -23,6 +25,25 @@ import styles from './MarkdownEditor.module.css';
 const SUPPORTED_UPLOAD_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const FILE_INPUT_ACCEPT = SUPPORTED_UPLOAD_IMAGE_TYPES.join(',');
 
+/** How long after a click the next press still belongs to the same double or triple click. */
+const DOUBLE_CLICK_MS = 600;
+
+/** What in the rendered text does something of its own when clicked, so the click is not a wish to edit. */
+const OWN_TARGETS = '.dk-chip, a, button, input, video, audio, [role="button"], [role="menu"], [role="dialog"]';
+
+/** Whether a click on the rendered text was for something in it (a link, file, picture or pill), not for editing. */
+function isForItsOwnTarget(target: Element, view: Element): boolean {
+  // a viewer opened from the text is drawn outside it, but React still sends its clicks here
+  if (!view.contains(target)) return true;
+  const own = target.closest(OWN_TARGETS);
+  return !!own && own !== view && view.contains(own);
+}
+
+/** `markdown`, or nothing when it holds only quote marks and space: an empty quote draws nothing. */
+function words(markdown: string): string {
+  return markdown.replace(/^[\s>]*$/gm, '').trim() ? markdown : '';
+}
+
 /** Normalise a URL (without double-encoding) so it is safe to assign to href/src. */
 function normalizeUrl(url: string): string | null {
   try {
@@ -41,6 +62,81 @@ function uploadErrorMessage(err: unknown): string {
   return 'Failed to upload file. Please try again.';
 }
 
+/** An image as Markdown, `![alt](src)`: the name may hold brackets, the address never holds "](". */
+const PICTURE_MARKDOWN = /^!\[([\s\S]*)\]\(([^\n]*)\)$/;
+/** The first link of a Markdown text, `[label](href)`, its label and address, or null. */
+export function firstLink(markdown: string): [label: string, href: string] | null {
+  for (const line of markdown.split(/[\n\r\u2028\u2029]/)) {
+    // where the first `[` of a line leads to no link, no later one does either
+    const open = line.indexOf('[');
+    const middle = open < 0 ? -1 : line.indexOf('](', open + 1);
+    const end = middle < 0 ? -1 : line.indexOf(')', middle + 2);
+    if (end >= 0) return [line.slice(open + 1, middle), line.slice(middle + 2, end)];
+  }
+  return null;
+}
+
+/** The picture an uploaded image's Markdown stands for. Null when its address is not safe to load. */
+function pictureNode(alt: string, src: string): HTMLImageElement | null {
+  const resolved = src.startsWith('/uploads/') ? `${resolveOrigin()}${src}` : src;
+  const safe =
+    resolved.startsWith('https://') || resolved.startsWith('http://') || resolved.startsWith('/')
+      ? normalizeUrl(resolved)
+      : null;
+  if (!safe) return null;
+  const img = document.createElement('img');
+  img.src = safe;
+  // a bracket or a backslash in a picture's name would break its Markdown: a space stands for it
+  img.alt = alt.replace(/[[\]\\\n]+/g, ' ').trim();
+  return img;
+}
+
+/** The link to an uploaded file. Null when the answer holds no address. */
+function linkNode(res: { markdown?: string; url?: string; name?: string }, fileName: string): HTMLAnchorElement | null {
+  const link = firstLink(res.markdown ?? '');
+  // the server's own address first: a file's name stands in the Markdown too, and can read like an address
+  const href = res.url || (link && isSafeUrl(link[1]) ? normalizeUrl(link[1]) : null);
+  if (!href) return null;
+  const a = document.createElement('a');
+  a.href = href;
+  const label = res.name || link?.[0] || fileName;
+  a.textContent = label;
+  // a bracket in the name would end the label early: store it escaped, as the text shows it
+  if (/[[\]]/.test(label)) a.dataset.mdLabel = label.replace(/[\\[\]]/g, String.raw`\$&`);
+  return a;
+}
+
+/**
+ * Puts an uploaded picture or link into `editor`, at `saved` (the caret when the file was given) or at the end, and
+ * moves the caret past it. A file that `waited` for its turn goes at the caret as it is now instead.
+ */
+function putUpload(node: HTMLElement, editor: HTMLElement | null, saved: Range | null, waited: boolean) {
+  const sel = window.getSelection();
+  // after waiting: at the caret, which the file before moved past itself. Text selected meanwhile is kept
+  let range = saved;
+  if (waited) {
+    range = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    range?.collapse(false);
+  }
+  if (range && editor?.contains(range.commonAncestorContainer)) {
+    range.deleteContents();
+    range.insertNode(node);
+  } else {
+    let last = editor?.lastElementChild;
+    if (last?.tagName.toLowerCase() !== 'p') {
+      last = document.createElement('p');
+      editor?.appendChild(last);
+    }
+    last.appendChild(node);
+  }
+  // the caret goes after what was put in: typing, or a file waiting its turn, follows it
+  const after = document.createRange();
+  after.setStartAfter(node);
+  after.collapse(true);
+  sel?.removeAllRanges();
+  sel?.addRange(after);
+}
+
 interface Props {
   value: string;
   onChange: (value: string) => void;
@@ -51,6 +147,10 @@ interface Props {
   onUploadFile?: (file: File) => Promise<{ markdown: string; url?: string; name?: string }>;
   onUploadComplete?: (value: string) => void;
   readOnly?: boolean;
+  /** Task boxes of the rendered view can be ticked: the change is reported like typing. */
+  tickTasks?: boolean;
+  /** Saves a tick by itself, in place of `onChange` and `onBlur`: the box, and the text before and after. */
+  onTickTask?: (next: string, before: string, box: number) => void;
   startInEditMode?: boolean;
   /** With startInEditMode: false leaves the focus where it is when the editor first shows (a form's first field). */
   focusOnMount?: boolean;
@@ -68,13 +168,22 @@ interface Props {
   diagramProjectId?: string;
   /** Where diagrams drawn here are saved to, shown in the editor header. */
   diagramSaveTo?: string;
-  /** The ticket or comment the diagrams belong to. */
-  diagramItem?: { kind: 'ticket' | 'comment'; id?: string };
+  /** The ticket, comment or idea the diagrams belong to. */
+  diagramItem?: { kind: 'ticket' | 'comment' | 'idea'; id?: string };
   /**
    * AI in this field (/ai, Ctrl+J, the selection bar). `surface` says what kind of text it is; the server decides what
    * each kind offers. Left out, the field has no AI.
    */
-  ai?: { surface: EditorSurface; projectId?: string; ticketId?: string | null };
+  ai?: { surface: EditorSurface; projectId?: string; ticketId?: string | null; ideaId?: string };
+  /**
+   * The editor of a log composer: the text first and a short toolbar under it (bold, italic, code, link, Diagram,
+   * Sketch, Canvas, then these controls, then AI). The box around it draws the border.
+   */
+  composerFooter?: React.ReactNode;
+  /** Composer only: what ends the toolbar, at the right (Cancel, "Add to log"). */
+  composerEnd?: React.ReactNode;
+  /** Accessible name of the text box, for a page that holds more than one. */
+  ariaLabel?: string;
 }
 
 /**
@@ -104,6 +213,8 @@ export function MarkdownEditor({
   onUploadFile,
   onUploadComplete,
   readOnly = false,
+  tickTasks = false,
+  onTickTask,
   startInEditMode = false,
   focusOnMount = true,
   disableClickOutside = false,
@@ -118,7 +229,11 @@ export function MarkdownEditor({
   diagramSaveTo,
   diagramItem,
   ai: aiProp,
+  composerFooter,
+  composerEnd,
+  ariaLabel,
 }: Props) {
+  const composer = composerFooter !== undefined;
   const docsRefs = useDocsRefs();
   const diagrams = useDiagrams();
   const [diagramMenuOpen, setDiagramMenuOpen] = useState(false);
@@ -147,6 +262,7 @@ export function MarkdownEditor({
     surface: aiProp?.surface ?? 'ticket_description',
     projectId: aiProp?.projectId ?? docsProjectIdProp ?? docsRefs?.projectId,
     ticketId: aiProp?.ticketId,
+    ideaId: aiProp?.ideaId,
     adapter: aiAdapter,
     enabled: !!aiProp && isEditing && !readOnly,
   });
@@ -159,6 +275,28 @@ export function MarkdownEditor({
   // the HTML round-trip can normalise Markdown, so opening/closing must be a no-op.
   const dirtyRef = useRef(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  /** When a click last turned the text into the editor. */
+  const clickedOpenAt = useRef(0);
+  /** The height of the text that was clicked, kept by the editor while its drawings load again. */
+  const [openedHeight, setOpenedHeight] = useState(0);
+
+  // A double click opens the editor with its first press, so the second lands on whatever text now sits under the
+  // pointer: that press selects nothing, or typing would replace words the person never chose, and it opens nothing,
+  // or a drawing that moved under the pointer would fill the screen. Wherever it lands: the toolbar shifts the text,
+  // so the same spot may now be outside the editor
+  useEffect(() => {
+    if (!isEditing) return;
+    const swallow = (e: MouseEvent) => {
+      if (e.detail < 2 || Date.now() - clickedOpenAt.current > DOUBLE_CLICK_MS) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const kinds = ['mousedown', 'click', 'dblclick'] as const;
+    for (const kind of kinds) document.addEventListener(kind, swallow, true);
+    return () => {
+      for (const kind of kinds) document.removeEventListener(kind, swallow, true);
+    };
+  }, [isEditing]);
 
   useEffect(() => {
     latestValueRef.current = value;
@@ -170,8 +308,10 @@ export function MarkdownEditor({
       // while the person types, a value coming back from an earlier save is older than what is on screen
       if (document.activeElement === wysiwygRef.current) return;
       const currentMd = htmlToMarkdown(wysiwygRef.current);
-      if (value !== currentMd) {
-        wysiwygRef.current.innerHTML = markdownToHtml(value);
+      // a quote with nothing in it is no text: typed words would be saved as a quote nobody asked for
+      const shown = words(value);
+      if (shown !== currentMd) {
+        wysiwygRef.current.innerHTML = markdownToHtml(shown);
       }
     }
   }, [value, isEditing]);
@@ -196,7 +336,8 @@ export function MarkdownEditor({
       dirtyRef.current = false;
       if (skipFirstFocus.current) return;
       requestAnimationFrame(() => {
-        wysiwygRef.current?.focus();
+        // opened by a click: the word that was clicked stays on screen, not the top of the text
+        wysiwygRef.current?.focus({ preventScroll: Date.now() - clickedOpenAt.current < DOUBLE_CLICK_MS });
       });
     }
   }, [isEditing]);
@@ -720,10 +861,33 @@ export function MarkdownEditor({
     setIsLinkPopoverOpen(false);
   }
 
-  async function handleUploadAnyFile(file: File) {
+  // Uploads go one after another: a file pasted or dropped while another is on its way waits for it. Left to the
+  // browser, a second picture was written into the text as a `data:` address, which no reader shows
+  const uploadsRef = useRef({ tail: Promise.resolve(), waiting: 0 });
+  function queueUpload(file: File) {
+    const queue = uploadsRef.current;
+    const waited = queue.waiting > 0;
+    queue.waiting += 1;
+    const run = () =>
+      handleUploadAnyFile(file, waited).finally(() => {
+        queue.waiting -= 1;
+      });
+    queue.tail = waited ? queue.tail.then(run) : run();
+  }
+
+  /** Where a file pasted or dropped now is to go; one that has to wait goes in at the caret when its turn comes. */
+  function rememberUploadPlace() {
+    const sel = window.getSelection();
+    if (uploadsRef.current.waiting === 0 && sel?.rangeCount && wysiwygRef.current?.contains(sel.anchorNode)) {
+      savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
+    }
+  }
+
+  async function handleUploadAnyFile(file: File, waited: boolean) {
     const uploadFn = onUploadFile || onUploadImage;
-    if (!uploadFn || isUploading) return;
-    setUploadError(null);
+    if (!uploadFn) return;
+    // the reason a file before it in the line failed stays on screen
+    if (!waited) setUploadError(null);
     setUploadingFileName(file.name);
     setIsUploading(true);
 
@@ -731,59 +895,12 @@ export function MarkdownEditor({
       const res = await uploadFn(file);
       wysiwygRef.current?.focus();
 
-      // Check if result is an image markdown ![alt](src)
-      const imgMatch = res.markdown?.match(/!\[(.*?)\]\((.*?)\)/);
-      // Check if result is a link markdown [label](href)
-      const linkMatch = res.markdown?.match(/\[(.*?)\]\((.*?)\)/);
-
-      let insertNode: HTMLElement | null = null;
-
-      if (imgMatch) {
-        const [, alt, src] = imgMatch;
-        const img = document.createElement('img');
-        const resolvedSrc = src.startsWith('/uploads/') ? `${resolveOrigin()}${src}` : src;
-        const safeSrc =
-          resolvedSrc.startsWith('https://') || resolvedSrc.startsWith('http://') || resolvedSrc.startsWith('/')
-            ? normalizeUrl(resolvedSrc)
-            : null;
-        if (!safeSrc) return;
-        img.src = safeSrc;
-        img.alt = alt;
-        insertNode = img;
-      } else if (linkMatch) {
-        const [, label, href] = linkMatch;
-        const a = document.createElement('a');
-        a.href = href;
-        a.textContent = label || file.name;
-        insertNode = a;
-      } else if ('url' in res && (res as { url: string }).url) {
-        const a = document.createElement('a');
-        a.href = (res as { url: string }).url;
-        a.textContent = (res as { name?: string }).name || file.name;
-        insertNode = a;
-      }
-
+      const picture = PICTURE_MARKDOWN.exec(res.markdown?.trim() ?? '');
+      const insertNode = picture ? pictureNode(picture[1], picture[2]) : linkNode(res, file.name);
+      // a picture at an address that is not safe to load is left out altogether
+      if (picture && !insertNode) return;
       if (insertNode) {
-        const sel = window.getSelection();
-        const savedRange = savedSelectionRangeRef.current;
-        if (savedRange && wysiwygRef.current?.contains(savedRange.commonAncestorContainer)) {
-          savedRange.deleteContents();
-          savedRange.insertNode(insertNode);
-
-          const newRange = document.createRange();
-          newRange.setStartAfter(insertNode);
-          newRange.collapse(true);
-          sel?.removeAllRanges();
-          sel?.addRange(newRange);
-        } else {
-          let targetP = wysiwygRef.current?.lastElementChild;
-          if (!targetP || targetP.tagName.toLowerCase() !== 'p') {
-            targetP = document.createElement('p');
-            wysiwygRef.current?.appendChild(targetP);
-          }
-          targetP.appendChild(insertNode);
-        }
-
+        putUpload(insertNode, wysiwygRef.current, savedSelectionRangeRef.current, waited);
         syncContent();
       }
       onUploadComplete?.(latestValueRef.current);
@@ -803,31 +920,23 @@ export function MarkdownEditor({
     }
   }
 
-  async function handleFilePickerChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleFilePickerChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    await handleUploadAnyFile(file);
-  }
-
-  async function handleAllFilePickerChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    await handleUploadAnyFile(file);
+    queueUpload(file);
   }
 
   function handlePaste(e: React.ClipboardEvent<HTMLDivElement>) {
-    if ((!onUploadImage && !onUploadFile) || isUploading) return;
-    const file = Array.from(e.clipboardData.items)
-      .find((item) => item.kind === 'file')
-      ?.getAsFile();
+    if (!onUploadImage && !onUploadFile) return;
+    const files = Array.from(e.clipboardData.items)
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => !!file);
 
-    if (file) {
+    if (files.length) {
       e.preventDefault();
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount > 0 && wysiwygRef.current?.contains(sel.anchorNode)) {
-        savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
-      }
-      void handleUploadAnyFile(file);
+      rememberUploadPlace();
+      files.forEach(queueUpload);
     }
   }
 
@@ -839,15 +948,12 @@ export function MarkdownEditor({
       void diagramStarter.startImport(diagramFile);
       return;
     }
-    if ((!onUploadImage && !onUploadFile) || isUploading) return;
-    const file = Array.from(e.dataTransfer.files)[0];
-    if (file) {
+    if (!onUploadImage && !onUploadFile) return;
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length) {
       e.preventDefault();
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount > 0 && wysiwygRef.current?.contains(sel.anchorNode)) {
-        savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
-      }
-      void handleUploadAnyFile(file);
+      rememberUploadPlace();
+      files.forEach(queueUpload);
     }
   }
 
@@ -867,6 +973,16 @@ export function MarkdownEditor({
     }
 
     const isMod = e.metaKey || e.ctrlKey;
+    // Tab in a list moves the item in or out instead of leaving the editor
+    if (e.key === 'Tab' && !isMod && !e.altKey) {
+      const at = window.getSelection()?.anchorNode;
+      const li = (at instanceof Element ? at : at?.parentElement)?.closest('li');
+      if (li && wysiwygRef.current?.contains(li) && indentListItem(li, e.shiftKey)) {
+        e.preventDefault();
+        syncContent();
+        return;
+      }
+    }
     if (isMod && e.key === 'Enter') {
       e.preventDefault();
       syncContent();
@@ -906,6 +1022,26 @@ export function MarkdownEditor({
     }
   }
 
+  /** A click on a task's box ticks it. True when the click was that, so that it does not open the field. */
+  function tickClickedBox(e: React.MouseEvent<HTMLDivElement>): boolean {
+    if (!tickTasks || readOnly || !e.currentTarget.contains(e.target as Node)) return false;
+    const boxes = [...e.currentTarget.querySelectorAll('li.task-list-item input[type="checkbox"]')];
+    const at = boxes.indexOf(e.target as Element);
+    if (at < 0) return false;
+    // the field in use kept the focus through the press: it is left now, so it saves what was typed
+    const field = document.activeElement as HTMLElement | null;
+    if (field?.matches('input:not([type="checkbox"]), textarea, select, [contenteditable="true"]')) field.blur();
+    const next = toggleTask(value, at, boxes.length);
+    if (next === value) return true;
+    latestValueRef.current = next;
+    if (onTickTask) onTickTask(next, value, at);
+    else {
+      onChange(next);
+      onBlur?.(next);
+    }
+    return true;
+  }
+
   // ══════════════════════════════════════════════════════════════
   // RENDER: READ-ONLY VIEW
   // ══════════════════════════════════════════════════════════════
@@ -913,23 +1049,35 @@ export function MarkdownEditor({
     return (
       <div
         className={`${styles.viewArea} ${compact ? styles.viewAreaCompact : ''} ${readOnly ? styles.viewAreaReadOnly : ''} ${viewClassName || ''}`}
+        onMouseDown={(e) => {
+          // pressing a box must not blur the field in use: its re-render would replace the box before the click
+          if (tickTasks && (e.target as Element).matches('li.task-list-item input')) e.preventDefault();
+        }}
         onClick={(e) => {
-          // a click on a doc / ticket pill opens it; it must not switch the field to edit mode
-          if ((e.target as HTMLElement).closest('.dk-chip')) return;
+          if (tickClickedBox(e)) return;
+          if (isForItsOwnTarget(e.target as Element, e.currentTarget)) return;
+          // the end of a drag over the text: the highlight stays, to copy it or make an idea of it
+          const sel = window.getSelection();
+          if (sel && !sel.isCollapsed && e.currentTarget.contains(sel.anchorNode)) return;
+          clickedOpenAt.current = Date.now();
+          setOpenedHeight(e.currentTarget.offsetHeight);
           startEditing();
         }}
         role="button"
         tabIndex={readOnly ? -1 : 0}
         aria-label={editAriaLabel}
         onKeyDown={(e) => {
+          // Enter on a link or file inside the text belongs to that link or file
+          if (e.target !== e.currentTarget) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             startEditing();
           }
         }}
       >
-        {value ? (
-          <MarkdownRenderer>{value}</MarkdownRenderer>
+        {/* a quote with nothing in it draws nothing: it is as empty as no text */}
+        {words(value) ? (
+          <MarkdownRenderer tickable={tickTasks && !readOnly}>{value}</MarkdownRenderer>
         ) : (
           <span className={styles.placeholder}>{placeholderText}</span>
         )}
@@ -942,14 +1090,11 @@ export function MarkdownEditor({
   // ══════════════════════════════════════════════════════════════
   const popoverLeft = linkBtnRef.current?.offsetLeft ?? 200;
 
-  return (
-    <div ref={containerRef} style={{ width: '100%' }}>
-      {editorAi.layer}
-      {aiProp && <EditorAiSelectionBar ai={editorAi} adapter={aiAdapter} />}
-      <div className={`${styles.editContainer} ${compact ? styles.editContainerCompact : ''}`}>
-        {/* Toolbar Header (no Write/Preview tabs in Approach B) */}
-        <div className={`${styles.toolbarHeader} ${compact ? styles.toolbarHeaderCompact : ''}`}>
-          <div className={styles.toolsGroup}>
+  const toolbar = (
+    <div className={`${styles.toolbarHeader} ${compact ? styles.toolbarHeaderCompact : ''}`}>
+      <div className={styles.toolsGroup}>
+        {!composer && (
+          <>
             {/* Undo (Hoàn tác) */}
             <button
               type="button"
@@ -1003,35 +1148,39 @@ export function MarkdownEditor({
             </button>
 
             <span className={styles.divider} />
+          </>
+        )}
 
-            {/* Bold */}
-            <button
-              type="button"
-              className={`${styles.toolbarBtn} ${isBold ? styles.toolbarBtnActive : ''}`}
-              aria-label="Bold"
-              title="Bold (⌘B / Ctrl+B)"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                toggleBold();
-              }}
-            >
-              <span style={{ fontSize: 14, fontWeight: 800 }}>B</span>
-            </button>
+        {/* Bold */}
+        <button
+          type="button"
+          className={`${styles.toolbarBtn} ${isBold ? styles.toolbarBtnActive : ''}`}
+          aria-label="Bold"
+          title="Bold (⌘B / Ctrl+B)"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            toggleBold();
+          }}
+        >
+          <span style={{ fontSize: 14, fontWeight: 800 }}>B</span>
+        </button>
 
-            {/* Italic */}
-            <button
-              type="button"
-              className={`${styles.toolbarBtn} ${isItalic ? styles.toolbarBtnActive : ''}`}
-              aria-label="Italic"
-              title="Italic (⌘I / Ctrl+I)"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                toggleItalic();
-              }}
-            >
-              <span style={{ fontSize: 14, fontStyle: 'italic', fontWeight: 600 }}>i</span>
-            </button>
+        {/* Italic */}
+        <button
+          type="button"
+          className={`${styles.toolbarBtn} ${isItalic ? styles.toolbarBtnActive : ''}`}
+          aria-label="Italic"
+          title="Italic (⌘I / Ctrl+I)"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            toggleItalic();
+          }}
+        >
+          <span style={{ fontSize: 14, fontStyle: 'italic', fontWeight: 600 }}>i</span>
+        </button>
 
+        {!composer && (
+          <>
             {/* Highlight */}
             <button
               type="button"
@@ -1128,71 +1277,117 @@ export function MarkdownEditor({
                 <path d="M17 15C19 15 20 13.5 20 11.5C20 9.5 18.5 8 16.5 8C14.5 8 13 9.5 13 11.5C13 14.5 15 17 18 18" />
               </svg>
             </button>
+          </>
+        )}
 
-            {/* Code */}
+        {/* Code */}
+        <button
+          type="button"
+          className={styles.toolbarBtn}
+          aria-label="Code"
+          title="Code"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            handleCode();
+          }}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M8 6L2 12L8 18" />
+            <path d="M16 6L22 12L16 18" />
+          </svg>
+        </button>
+
+        {/* [[ ]]: link a doc, section or ticket */}
+        {docsProjectId && !composer && (
+          <button
+            type="button"
+            className={styles.toolbarBtn}
+            aria-label="Insert doc reference"
+            title="Link a doc or ticket ([[)"
+            style={{
+              fontFamily: 'var(--font-mono)',
+              fontSize: 11,
+              fontWeight: 700,
+              width: 'auto',
+              padding: '0 6px',
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              wysiwygRef.current?.focus();
+              document.execCommand('insertText', false, '[[');
+            }}
+          >
+            [[ ]]
+          </button>
+        )}
+
+        {/* Link (with popover) */}
+        <button
+          ref={linkBtnRef}
+          type="button"
+          className={`${styles.toolbarBtn} ${isLinkPopoverOpen ? styles.toolbarBtnActive : ''}`}
+          aria-label="Link"
+          title="Link"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            if (isLinkPopoverOpen) {
+              setIsLinkPopoverOpen(false);
+            } else {
+              openLinkPopover();
+            }
+          }}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M10 13.5C10.8 14.6 12.4 14.7 13.5 13.8L17 11C18.3 9.9 18.5 8 17.4 6.7C16.3 5.4 14.4 5.2 13.1 6.3L11.3 7.9" />
+            <path d="M14 10.5C13.2 9.4 11.6 9.3 10.5 10.2L7 13C5.7 14.1 5.5 16 6.6 17.3C7.7 18.6 9.6 18.8 10.9 17.7L12.7 16.1" />
+          </svg>
+        </button>
+
+        {/* Attach Any File */}
+        {(onUploadFile || onUploadImage) && !composer && (
+          <>
             <button
               type="button"
               className={styles.toolbarBtn}
-              aria-label="Code"
-              title="Code"
+              aria-label="Attach File"
+              title="Attach file (Excel, Word, PowerPoint, PDF, JSON, TXT, Zip...)"
+              disabled={isUploading}
               onMouseDown={(e) => {
                 e.preventDefault();
-                handleCode();
-              }}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M8 6L2 12L8 18" />
-                <path d="M16 6L22 12L16 18" />
-              </svg>
-            </button>
-
-            {/* [[ ]]: link a doc, section or ticket */}
-            {docsProjectId && (
-              <button
-                type="button"
-                className={styles.toolbarBtn}
-                aria-label="Insert doc reference"
-                title="Link a doc or ticket ([[)"
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  width: 'auto',
-                  padding: '0 6px',
-                }}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  wysiwygRef.current?.focus();
-                  document.execCommand('insertText', false, '[[');
-                }}
-              >
-                [[ ]]
-              </button>
-            )}
-
-            {/* Link (with popover) */}
-            <button
-              ref={linkBtnRef}
-              type="button"
-              className={`${styles.toolbarBtn} ${isLinkPopoverOpen ? styles.toolbarBtnActive : ''}`}
-              aria-label="Link"
-              title="Link"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                if (isLinkPopoverOpen) {
-                  setIsLinkPopoverOpen(false);
+                const sel = window.getSelection();
+                if (sel && sel.rangeCount > 0 && wysiwygRef.current?.contains(sel.anchorNode)) {
+                  savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
                 } else {
-                  openLinkPopover();
+                  savedSelectionRangeRef.current = null;
                 }
+                if (isFilePickerOpenRef.current) return;
+                isFilePickerOpenRef.current = true;
+                window.addEventListener(
+                  'focus',
+                  () => {
+                    isFilePickerOpenRef.current = false;
+                  },
+                  { once: true },
+                );
+                allFileInputRef.current?.click();
               }}
             >
               <svg
@@ -1205,210 +1400,187 @@ export function MarkdownEditor({
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
-                <path d="M10 13.5C10.8 14.6 12.4 14.7 13.5 13.8L17 11C18.3 9.9 18.5 8 17.4 6.7C16.3 5.4 14.4 5.2 13.1 6.3L11.3 7.9" />
-                <path d="M14 10.5C13.2 9.4 11.6 9.3 10.5 10.2L7 13C5.7 14.1 5.5 16 6.6 17.3C7.7 18.6 9.6 18.8 10.9 17.7L12.7 16.1" />
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
               </svg>
             </button>
+            <input
+              ref={allFileInputRef}
+              type="file"
+              accept="*/*"
+              className={styles.fileInput}
+              onChange={handleFilePickerChange}
+            />
+          </>
+        )}
 
-            {/* Attach Any File */}
-            {(onUploadFile || onUploadImage) && (
-              <>
+        {/* Diagram (draw.io) */}
+        {diagramStarter.available && !readOnly && (
+          <span style={{ position: 'relative', display: 'inline-flex' }}>
+            <button
+              type="button"
+              className={styles.toolbarBtn}
+              aria-label="Diagram"
+              aria-haspopup="menu"
+              aria-expanded={diagramMenuOpen}
+              title="Diagram (draw.io)"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                rememberSelection();
+                setDiagramMenuOpen((o) => !o);
+              }}
+            >
+              <DiagramIcon name="drawio" size={14} />
+            </button>
+            {diagramMenuOpen && (
+              <div
+                className={diagramStyles.menu}
+                style={{ top: 34, left: 0, right: 'auto', width: 240, zIndex: 20 }}
+                role="menu"
+                onMouseDown={(e) => e.preventDefault()}
+              >
                 <button
                   type="button"
-                  className={styles.toolbarBtn}
-                  aria-label="Attach File"
-                  title="Attach file (Excel, Word, PowerPoint, PDF, JSON, TXT, Zip...)"
-                  disabled={isUploading}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    const sel = window.getSelection();
-                    if (sel && sel.rangeCount > 0 && wysiwygRef.current?.contains(sel.anchorNode)) {
-                      savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
-                    } else {
-                      savedSelectionRangeRef.current = null;
-                    }
-                    if (isFilePickerOpenRef.current) return;
-                    isFilePickerOpenRef.current = true;
-                    window.addEventListener(
-                      'focus',
-                      () => {
-                        isFilePickerOpenRef.current = false;
-                      },
-                      { once: true },
-                    );
-                    allFileInputRef.current?.click();
+                  role="menuitem"
+                  className={diagramStyles.menuItem}
+                  onClick={() => {
+                    setDiagramMenuOpen(false);
+                    diagramStarter.startNew();
                   }}
                 >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-                  </svg>
+                  <DiagramIcon name="plus" /> New draw.io drawing
                 </button>
-                <input
-                  ref={allFileInputRef}
-                  type="file"
-                  accept="*/*"
-                  className={styles.fileInput}
-                  onChange={handleAllFilePickerChange}
-                />
-              </>
-            )}
-
-            {/* Diagram (draw.io) */}
-            {diagramStarter.available && !readOnly && (
-              <span style={{ position: 'relative', display: 'inline-flex' }}>
                 <button
                   type="button"
-                  className={styles.toolbarBtn}
-                  aria-label="Diagram"
-                  aria-haspopup="menu"
-                  aria-expanded={diagramMenuOpen}
-                  title="Diagram (draw.io)"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    rememberSelection();
-                    setDiagramMenuOpen((o) => !o);
+                  role="menuitem"
+                  className={diagramStyles.menuItem}
+                  onClick={() => {
+                    setDiagramMenuOpen(false);
+                    diagramStarter.pickFile();
                   }}
                 >
-                  <DiagramIcon name="drawio" size={14} />
+                  <DiagramIcon name="upload" /> Import .drawio file
                 </button>
-                {diagramMenuOpen && (
-                  <div
-                    className={diagramStyles.menu}
-                    style={{ top: 34, left: 0, right: 'auto', width: 240, zIndex: 20 }}
-                    role="menu"
-                    onMouseDown={(e) => e.preventDefault()}
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={diagramStyles.menuItem}
-                      onClick={() => {
-                        setDiagramMenuOpen(false);
-                        diagramStarter.startNew();
-                      }}
-                    >
-                      <DiagramIcon name="plus" /> New draw.io drawing
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={diagramStyles.menuItem}
-                      onClick={() => {
-                        setDiagramMenuOpen(false);
-                        diagramStarter.pickFile();
-                      }}
-                    >
-                      <DiagramIcon name="upload" /> Import .drawio file
-                    </button>
-                    <div className={diagramStyles.stateText} style={{ padding: '4px 8px 2px' }}>
-                      Also drop a file onto the field
-                    </div>
-                  </div>
-                )}
-                {diagramStarter.fileInput}
-              </span>
+                <div className={diagramStyles.stateText} style={{ padding: '4px 8px 2px' }}>
+                  Also drop a file onto the field
+                </div>
+              </div>
             )}
+            {diagramStarter.fileInput}
+          </span>
+        )}
 
-            {/* Sketch */}
-            {sketch.starter.available && !!diagramProjectId && !readOnly && (
+        {/* Sketch */}
+        {sketch.starter.available && !!diagramProjectId && !readOnly && (
+          <button
+            type="button"
+            className={styles.toolbarBtn}
+            aria-label="Sketch"
+            title="Sketch (draw freehand)"
+            data-testid="editor-sketch"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              rememberSelection();
+              void sketch.starter.start();
+            }}
+          >
+            <SketchIcon name="sketch" size={14} />
+          </button>
+        )}
+
+        {/* Canvas */}
+        {canvas.starter.available && !!diagramProjectId && !readOnly && (
+          <button
+            type="button"
+            className={styles.toolbarBtn}
+            aria-label="Canvas"
+            title="Canvas (boards on one large plane)"
+            data-testid="editor-canvas"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              rememberSelection();
+              void canvas.starter.start();
+            }}
+          >
+            <CanvasIcon name="canvas" size={14} />
+          </button>
+        )}
+        {canvas.settingsPanel}
+
+        {/* Image upload */}
+        {(onUploadImage || onUploadFile) && !composer && (
+          <>
+            <button
+              type="button"
+              className={styles.toolbarBtn}
+              aria-label="Image"
+              title="Insert image"
+              disabled={isUploading}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                const sel = window.getSelection();
+                if (sel && sel.rangeCount > 0 && wysiwygRef.current?.contains(sel.anchorNode)) {
+                  savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
+                } else {
+                  savedSelectionRangeRef.current = null;
+                }
+                if (isFilePickerOpenRef.current) return;
+                isFilePickerOpenRef.current = true;
+                window.addEventListener(
+                  'focus',
+                  () => {
+                    isFilePickerOpenRef.current = false;
+                  },
+                  { once: true },
+                );
+                fileInputRef.current?.click();
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <circle cx="8.5" cy="9.5" r="1.5" />
+                <path d="M21 15L16 10L5 21" />
+              </svg>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={FILE_INPUT_ACCEPT}
+              className={styles.fileInput}
+              onChange={handleFilePickerChange}
+            />
+          </>
+        )}
+
+        {composer ? (
+          <>
+            {composerFooter}
+            {editorAi.available && !readOnly && (
               <button
                 type="button"
-                className={styles.toolbarBtn}
-                aria-label="Sketch"
-                title="Sketch (draw freehand)"
-                data-testid="editor-sketch"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  rememberSelection();
-                  void sketch.starter.start();
+                className={styles.composerAi}
+                title="Ask AI to write or change the text (/ai)"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  wysiwygRef.current?.focus();
+                  editorAi.openMenu();
                 }}
               >
-                <SketchIcon name="sketch" size={14} />
+                ✦ AI
               </button>
             )}
-
-            {/* Canvas */}
-            {canvas.starter.available && !!diagramProjectId && !readOnly && (
-              <button
-                type="button"
-                className={styles.toolbarBtn}
-                aria-label="Canvas"
-                title="Canvas (boards on one large plane)"
-                data-testid="editor-canvas"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  rememberSelection();
-                  void canvas.starter.start();
-                }}
-              >
-                <CanvasIcon name="canvas" size={14} />
-              </button>
-            )}
-            {canvas.settingsPanel}
-
-            {/* Image upload */}
-            {(onUploadImage || onUploadFile) && (
-              <>
-                <button
-                  type="button"
-                  className={styles.toolbarBtn}
-                  aria-label="Image"
-                  title="Insert image"
-                  disabled={isUploading}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    const sel = window.getSelection();
-                    if (sel && sel.rangeCount > 0 && wysiwygRef.current?.contains(sel.anchorNode)) {
-                      savedSelectionRangeRef.current = sel.getRangeAt(0).cloneRange();
-                    } else {
-                      savedSelectionRangeRef.current = null;
-                    }
-                    if (isFilePickerOpenRef.current) return;
-                    isFilePickerOpenRef.current = true;
-                    window.addEventListener(
-                      'focus',
-                      () => {
-                        isFilePickerOpenRef.current = false;
-                      },
-                      { once: true },
-                    );
-                    fileInputRef.current?.click();
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <rect x="3" y="4" width="18" height="16" rx="2" />
-                    <circle cx="8.5" cy="9.5" r="1.5" />
-                    <path d="M21 15L16 10L5 21" />
-                  </svg>
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept={FILE_INPUT_ACCEPT}
-                  className={styles.fileInput}
-                  onChange={handleFilePickerChange}
-                />
-              </>
-            )}
-
+            {composerEnd && <span className={styles.composerEnd}>{composerEnd}</span>}
+          </>
+        ) : (
+          <>
             <span className={styles.divider} />
 
             {/* Align left */}
@@ -1488,74 +1660,87 @@ export function MarkdownEditor({
                 <path d="M6 18H21" />
               </svg>
             </button>
-          </div>
-          {/* The compact box names its format on the right of the toolbar (NewTicket description) */}
-          {compact && (
-            <span className={styles.formatLabel} aria-hidden="true">
-              Markdown
-            </span>
-          )}
+          </>
+        )}
+      </div>
+      {/* The compact box names its format on the right of the toolbar (NewTicket description) */}
+      {compact && !composer && (
+        <span className={styles.formatLabel} aria-hidden="true">
+          Markdown
+        </span>
+      )}
 
-          {/* Link Popover matching description-markdown-5-link-popover.png */}
-          {isLinkPopoverOpen && (
-            <div
-              className={styles.linkPopover}
-              style={{ left: Math.min(popoverLeft, 400) }}
-              onMouseDown={(e) => e.stopPropagation()}
+      {/* Link Popover matching description-markdown-5-link-popover.png */}
+      {isLinkPopoverOpen && (
+        <div
+          className={styles.linkPopover}
+          style={{ left: Math.min(popoverLeft, 400) }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <div className={styles.popoverUrlRow}>
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#9AA8A0"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ flexShrink: 0 }}
             >
-              <div className={styles.popoverUrlRow}>
-                <svg
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#9AA8A0"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  style={{ flexShrink: 0 }}
-                >
-                  <path d="M10 13.5C10.8 14.6 12.4 14.7 13.5 13.8L17 11C18.3 9.9 18.5 8 17.4 6.7C16.3 5.4 14.4 5.2 13.1 6.3L11.3 7.9" />
-                  <path d="M14 10.5C13.2 9.4 11.6 9.3 10.5 10.2L7 13C5.7 14.1 5.5 16 6.6 17.3C7.7 18.6 9.6 18.8 10.9 17.7L12.7 16.1" />
-                </svg>
-                <input
-                  className={styles.popoverUrlInput}
-                  placeholder="https://…"
-                  value={linkUrl}
-                  onChange={(e) => setLinkUrl(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') applyLink();
-                    if (e.key === 'Escape') cancelLink();
-                  }}
-                  autoFocus
-                />
-              </div>
+              <path d="M10 13.5C10.8 14.6 12.4 14.7 13.5 13.8L17 11C18.3 9.9 18.5 8 17.4 6.7C16.3 5.4 14.4 5.2 13.1 6.3L11.3 7.9" />
+              <path d="M14 10.5C13.2 9.4 11.6 9.3 10.5 10.2L7 13C5.7 14.1 5.5 16 6.6 17.3C7.7 18.6 9.6 18.8 10.9 17.7L12.7 16.1" />
+            </svg>
+            <input
+              className={styles.popoverUrlInput}
+              placeholder="https://…"
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') applyLink();
+                if (e.key === 'Escape') cancelLink();
+              }}
+              autoFocus
+            />
+          </div>
 
-              <div className={styles.popoverDivider} />
+          <div className={styles.popoverDivider} />
 
-              <div className={styles.popoverLabel}>Text</div>
-              <input
-                className={styles.popoverTextDisplay}
-                value={linkText}
-                placeholder="Link text…"
-                onChange={(e) => setLinkText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') applyLink();
-                  if (e.key === 'Escape') cancelLink();
-                }}
-              />
+          <div className={styles.popoverLabel}>Text</div>
+          <input
+            className={styles.popoverTextDisplay}
+            value={linkText}
+            placeholder="Link text…"
+            onChange={(e) => setLinkText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') applyLink();
+              if (e.key === 'Escape') cancelLink();
+            }}
+          />
 
-              <div className={styles.popoverActions}>
-                <button type="button" className={styles.popoverCancelBtn} onClick={cancelLink}>
-                  Cancel
-                </button>
-                <button type="button" className={styles.popoverApplyBtn} onClick={applyLink}>
-                  Apply
-                </button>
-              </div>
-            </div>
-          )}
+          <div className={styles.popoverActions}>
+            <button type="button" className={styles.popoverCancelBtn} onClick={cancelLink}>
+              Cancel
+            </button>
+            <button type="button" className={styles.popoverApplyBtn} onClick={applyLink}>
+              Apply
+            </button>
+          </div>
         </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div ref={containerRef} style={{ width: '100%' }}>
+      {editorAi.layer}
+      {aiProp && <EditorAiSelectionBar ai={editorAi} adapter={aiAdapter} />}
+      <div
+        className={`${styles.editContainer} ${compact ? styles.editContainerCompact : ''} ${composer ? styles.composer : ''}`}
+      >
+        {/* in a composer the toolbar is under the text, and after it for the Tab key too */}
+        {!composer && toolbar}
 
         {isUploading && (
           <div className={styles.uploadStatus}>
@@ -1573,10 +1758,14 @@ export function MarkdownEditor({
         <div
           ref={wysiwygRef}
           contentEditable={!readOnly}
+          role={ariaLabel ? 'textbox' : undefined}
+          aria-multiline={ariaLabel ? true : undefined}
+          aria-label={ariaLabel}
           suppressContentEditableWarning
           className={`${styles.wysiwygArea} ${compact ? styles.wysiwygAreaCompact : ''}`}
           data-placeholder={placeholderText}
           data-ai-editor={aiProp ? true : undefined}
+          style={openedHeight ? { minHeight: openedHeight } : undefined}
           onInput={() => {
             if (wysiwygRef.current && snapRefTokens(wysiwygRef.current)) updateToolbarState();
             syncContent();
@@ -1763,6 +1952,7 @@ export function MarkdownEditor({
           </div>
         )}
 
+        {composer && toolbar}
         {actions && <div className={styles.editorActions}>{actions}</div>}
       </div>
     </div>

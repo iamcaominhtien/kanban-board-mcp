@@ -29,13 +29,15 @@ impl AssistError {
 }
 
 /// The HTTP status of each code.
-pub const STATUS: [(&str, u16); 12] = [
+pub const STATUS: [(&str, u16); 14] = [
     ("not_found", 404),
     ("invalid", 422),
     ("invalid_output", 422),
     ("too_large", 413),
     ("viewer", 403),
     ("forbidden", 403),
+    ("not_member", 403),
+    ("idea_closed", 409),
     ("conflict", 409),
     ("feature_off", 409),
     ("not_configured", 409),

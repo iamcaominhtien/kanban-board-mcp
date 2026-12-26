@@ -220,6 +220,31 @@ async fn scenario() {
     assert_eq!(titles(&database::session(), &pid, "platypus").await, ["Only a draft"]);
     assert_eq!(titles(&database::session(), &pid, "rate limiting").await.len(), 3);
 
+    // --- two saves sent at once can make two drafts: publish and discard leave neither behind (gh-428) ---
+    let twice = make(&pid, "Saved twice", None, "published words", true).await;
+    for publish in [true, false] {
+        let s = database::session();
+        for words in ["older copy", "newer copy"] {
+            let mut row = kb_db::entities::docs_draft::new();
+            row.page_id = Set(twice.clone());
+            row.author = Set(kb_base::activity::current_actor());
+            row.title = Set("Saved twice".into());
+            row.markdown = Set(words.into());
+            row.insert(&s).await.expect("draft");
+        }
+        s.commit().await.expect("commit");
+        let s = database::session();
+        if publish {
+            let version =
+                docs_page::Entity::find_by_id(twice.as_str()).one(&s).await.expect("page").expect("it").version;
+            docs::publish_page(&s, &twice, i64::from(version), None, None, None).await.expect("publish");
+        } else {
+            docs::discard_draft(&s, &twice).await.expect("discard");
+        }
+        let actor = kb_base::activity::current_actor();
+        assert!(docs::draft_for(&database::session(), &twice, &actor).await.expect("read").is_none(), "{publish}");
+    }
+
     // --- slug_path walks only the ancestors and gives what the whole-space slug_paths gives (unique paths only) ---
     let a = make(&pid, "Guides", None, "", false).await;
     let a2 = make(&pid, "Guides", None, "", false).await;

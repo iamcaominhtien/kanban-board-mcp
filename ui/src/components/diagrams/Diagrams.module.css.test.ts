@@ -24,3 +24,13 @@ describe('diagram preview sizing', () => {
     expect(css).not.toMatch(/\.embedSmall \.stage img/);
   });
 });
+
+describe('diagram editor header (gh-390, K7)', () => {
+  it('stays on one row: the "Saves to" line gives way and the buttons keep their words', () => {
+    expect(rule('.bar')).not.toMatch(/flex-wrap/);
+    const saveTo = rule('.saveTo');
+    expect(saveTo).toMatch(/flex:\s*1 1 0/);
+    expect(saveTo).toMatch(/text-overflow:\s*ellipsis/);
+    expect(rule('.bar .btn')).toMatch(/white-space:\s*nowrap/);
+  });
+});

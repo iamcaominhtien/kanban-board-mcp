@@ -37,6 +37,8 @@ pub enum AttrType {
     StringOrNull,
     /// `true` or `false`.
     Boolean,
+    /// `true`, `false` or null.
+    BooleanOrNull,
     /// An array or null.
     ArrayOrNull,
     /// An object or null.
@@ -88,6 +90,7 @@ fn parse_attrs(v: &Value) -> BTreeMap<String, AttrSpec> {
             "number|null" => AttrType::NumberOrNull,
             "string" => AttrType::String,
             "boolean" => AttrType::Boolean,
+            "boolean|null" => AttrType::BooleanOrNull,
             "array|null" => AttrType::ArrayOrNull,
             "object|null" => AttrType::ObjectOrNull,
             _ => AttrType::StringOrNull,
@@ -308,6 +311,7 @@ fn check_value(where_: &str, name: &str, v: &Value, a: &AttrSpec) -> Result<(), 
         AttrType::String => v.is_string(),
         AttrType::StringOrNull => v.is_null() || v.is_string(),
         AttrType::Boolean => v.is_boolean(),
+        AttrType::BooleanOrNull => v.is_null() || v.is_boolean(),
         AttrType::ArrayOrNull => v.is_null() || v.is_array(),
         AttrType::ObjectOrNull => v.is_null() || v.is_object(),
     };

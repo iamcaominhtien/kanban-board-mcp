@@ -110,6 +110,66 @@ export default {
       await p.keyboard.press('Enter');
       await p.getByText('Added IDEA-1 to the Inbox').waitFor();
       await audit('idea-space');
+      await p.getByRole('tab', { name: 'Stages' }).click();
+      await p.getByRole('list', { name: 'Stages' }).waitFor();
+      await audit('idea-space-stages');
+      const made = await p.request.post(new URL('/api/idea-tickets/IDEA-1/assumption-records', p.url()).href, { data: { text: 'People want it', impact: 'high' } });
+      if (!made.ok()) throw new Error('assumption: ' + made.status());
+      await p.getByRole('tab', { name: 'Matrix' }).click();
+      const dot = p.getByTestId('matrix-dot').first();
+      await dot.waitFor();
+      await dot.focus();
+      await p.keyboard.press('Enter');
+      await p.getByRole('complementary', { name: 'Selected assumption' }).getByText('People want it').waitFor();
+      await audit('idea-space-matrix');
+      await p.getByRole('button', { name: /Open the idea/ }).click();
+      await p.getByTestId('idea-editor').locator('.ProseMirror').waitFor();
+      await audit('idea-page');
+    });
+    await s.step('axe and keyboard: Assumptions, Evidence and Comments tabs of an idea', async () => {
+      const at = (name) => p.waitForFunction((n) => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent) === n, name);
+      const table = p.getByTestId('assumptions-tab');
+      await p.getByRole('tab', { name: /^Assumptions/ }).click();
+      const r = table.getByRole('row').filter({ hasText: 'people want it' });
+      // the pills in the order they are read, then the row's own buttons
+      await r.getByRole('button', { name: 'Impact if wrong' }).focus();
+      for (const next of ['Status', 'Create test', 'Assumption actions', 'Open the assumption']) {
+        await p.keyboard.press('Tab');
+        await at(next);
+      }
+      await p.keyboard.press('Enter');
+      await table.locator('.is-detail').waitFor();
+      await audit('idea-assumptions');
+      // the menu: Delete is cancelled in the browser's question, and the row stays
+      await p.keyboard.press('Shift+Tab');
+      await p.keyboard.press('Enter');
+      await at('Edit');
+      await p.keyboard.press('ArrowUp');
+      await at('Delete…');
+      p.once('dialog', (d) => d.dismiss());
+      await p.keyboard.press('Enter');
+      await at('Assumption actions');
+      await r.waitFor();
+      // evidence without a mouse
+      await table.getByRole('button', { name: 'Add comment, file, link or sketch' }).focus();
+      await p.keyboard.press('Enter');
+      await table.getByTestId('evidence-form').getByRole('button', { name: 'Note', exact: true }).focus();
+      await p.keyboard.press('Space');
+      await table.getByRole('textbox', { name: 'Note' }).focus();
+      await audit('idea-add-evidence');
+      await p.keyboard.type('Heard it twice');
+      await p.keyboard.press('Tab');
+      await p.keyboard.press('Enter');
+      await r.getByText('Heard it twice').waitFor();
+      await at('Add comment, file, link or sketch');
+      await p.getByRole('tab', { name: /^Evidence/ }).click();
+      await p.getByTestId('evidence-tab').getByRole('listitem').first().waitFor();
+      await audit('idea-evidence');
+      await p.getByRole('tab', { name: /^Comments/ }).click();
+      await p.getByRole('textbox', { name: 'Write a comment' }).fill('I do');
+      await p.getByRole('button', { name: 'Comment', exact: true }).click();
+      await p.getByRole('button', { name: 'Use as evidence' }).waitFor();
+      await audit('idea-comments');
     });
     await s.step('axe: board', async () => {
       await home(s);

@@ -4,6 +4,7 @@ import { relativeTime, absoluteTime } from '../../../utils/relativeTime';
 import { Icon } from '../Icon';
 import { CommentBox } from './CommentBox';
 import { CommentText } from './CommentText';
+import { ideaPlace } from '../../ideas/ideaSource';
 import { personOf, threadLink, type CommentPerson } from './people';
 import { useThreadAiActions, type useCommentActions } from '../../../api/docsComments';
 import { useCommentStream } from '../../../api/commentStreams';
@@ -557,6 +558,15 @@ export function ThreadCard({
       className={`dc-card${active ? ' is-active' : ''}${resolved ? ' is-resolved' : ''}${orphaned ? ' is-orphaned' : ''}`}
       data-testid="thread-card"
       data-thread={thread.id}
+      {...ideaPlace({
+        source: 'comment',
+        id: thread.pageId,
+        label: '',
+        projectId,
+        place: 'doc',
+        anchor: `comment-${thread.id}`,
+        panel: !page,
+      })}
       data-state={blockGone ? 'blockDeleted' : orphaned ? 'orphaned' : quoteEdited ? 'quoteEdited' : thread.status}
       onClick={() => onActivate(thread.id)}
     >

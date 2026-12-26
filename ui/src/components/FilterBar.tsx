@@ -14,6 +14,7 @@ import {
 import styles from './FilterBar.module.css';
 import { LineIcon } from './ui/LineIcon';
 import { TicketTypeIcon } from './icons';
+import { BulbIcon } from './ideas/ideaShared';
 import { MemberAvatar } from './MemberAvatar';
 
 interface FilterBarProps {
@@ -147,7 +148,7 @@ export function FilterBar({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {/* Project hints: E1 (Reopened) and F1 (Pending); chips beside the secondary counts, link on the right */}
-      {(reopenedCount > 0 || pendingCount > 0 || fromIdeaCount > 0) && (
+      {(reopenedCount > 0 || pendingCount > 0) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minHeight: 30 }}>
           {reopenedCount > 0 && (
             <>
@@ -194,44 +195,6 @@ export function FilterBar({
                 {filterReopened ? 'Show all' : 'Show only reopened'}
               </span>
             </>
-          )}
-          {fromIdeaCount > 0 && (
-            <button
-              type="button"
-              aria-pressed={filterFromIdea}
-              data-testid="filter-from-idea"
-              onClick={() => onFilterFromIdeaChange?.(!filterFromIdea)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '4px 11px',
-                borderRadius: 999,
-                background: filterFromIdea ? '#FFF1D6' : '#FFFAF0',
-                border: '1px solid #F0D28A',
-                fontSize: 12.5,
-                fontWeight: 600,
-                color: '#8A5A00',
-                cursor: 'pointer',
-              }}
-            >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#C98A0B"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M9 18h6" />
-                <path d="M10 22h4" />
-                <path d="M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2z" />
-              </svg>
-              From an idea {fromIdeaCount}
-            </button>
           )}
           {pendingCount > 0 && (
             <>
@@ -545,6 +508,24 @@ export function FilterBar({
             </div>
           )}
         </div>
+
+        {/* Tickets that started as an idea (design idea-promote-migration C). Shown while it filters, so it can
+            always be switched off */}
+        {(fromIdeaCount > 0 || filterFromIdea) && (
+          <button
+            type="button"
+            aria-pressed={filterFromIdea}
+            data-testid="filter-from-idea"
+            onClick={() => onFilterFromIdeaChange?.(!filterFromIdea)}
+            className={`${styles.dropdownBtn} ${filterFromIdea ? styles.ideaChipOn : ''}`}
+          >
+            <span className={styles.ideaChipBulb}>
+              <BulbIcon size={13} />
+            </span>
+            {'From an idea '}
+            <b>{fromIdeaCount}</b>
+          </button>
+        )}
 
         {/* Activity Window Filter (Weeks / Days only, default 2 weeks, toggleable off) */}
         {activityFilter && onActivityFilterChange && (

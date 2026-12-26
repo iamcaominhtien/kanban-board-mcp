@@ -1,29 +1,30 @@
 import { useState } from 'react';
 import type { IdeaRow, IdeaStage } from '../../types/idea';
 import { STAGE_LABELS } from '../../types/idea';
-import { AiChip, Demand, ReadinessBar, shortDate } from './ideaShared';
+import { AiChip, ReadinessBar, StateCard, backDate } from './ideaShared';
 import { IdeaIcon } from './ideaIcons';
 import { WarningChip } from './IdeaList';
 
 /** The dot before each column's name. */
 const STAGE_DOTS: Record<IdeaStage, string> = {
-  inbox: '#B8860B',
-  exploring: '#2F6FB0',
-  ready: '#2E6F40',
-  building: '#E8861A',
-  parked: '#9AA8A0',
-  shipped: '#7C5CD6',
-  archived: '#9AA8A0',
+  inbox: 'var(--stage-dot-inbox, #B8860B)',
+  exploring: 'var(--stage-dot-exploring, #2F6FB0)',
+  ready: 'var(--stage-dot-ready, #2E6F40)',
+  building: 'var(--stage-dot-building, #E8861A)',
+  parked: 'var(--stage-dot-parked, #9AA8A0)',
+  shipped: 'var(--stage-dot-shipped, #7C5CD6)',
+  archived: 'var(--stage-dot-parked, #9AA8A0)',
 };
 /** Columns an idea cannot be dropped into by hand: Building comes from Promote, Shipped from the ticket. */
 const NO_DROP_HINT: IdeaStage[] = ['building', 'shipped'];
 
-const COLUMNS: { stage: IdeaStage; hint: string }[] = [
-  { stage: 'exploring', hint: 'Learning what must be true.' },
+/** Only the columns whose name does not say how an idea gets there explain themselves. */
+const COLUMNS: { stage: IdeaStage; hint?: string }[] = [
+  { stage: 'exploring' },
   { stage: 'ready', hint: 'Everything that matters has been tested.' },
   { stage: 'building', hint: 'Promoted. Follows the ticket.' },
-  { stage: 'parked', hint: 'Back on a date.' },
-  { stage: 'shipped', hint: 'The ticket is Done.' },
+  { stage: 'parked' },
+  { stage: 'shipped' },
 ];
 
 interface Props {
@@ -41,7 +42,11 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
     ? [...COLUMNS, { stage: 'archived' as IdeaStage, hint: 'Kept with their reason.' }]
     : COLUMNS;
 
-  return (
+  // a viewer of every idea shown has nothing to drag or drop
+  const canDrop = ideas.length === 0 || ideas.some((i) => i.canEdit);
+  const viewOnly = ideas.filter((i) => !i.canEdit).length;
+
+  const board = (
     <div className="is-stages" role="list" aria-label="Stages">
       {columns.map(({ stage, hint }) => {
         const items = ideas.filter((i) => i.stage === stage);
@@ -53,6 +58,7 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
             aria-label={STAGE_LABELS[stage]}
             data-testid={`stage-col-${stage}`}
             onDragOver={(e) => {
+              if (!canDrop) return;
               e.preventDefault();
               setOver(stage);
             }}
@@ -62,7 +68,7 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
               setOver(null);
               const id = e.dataTransfer.getData('text/idea-id');
               const idea = ideas.find((i) => i.id === id);
-              if (idea) onMove(idea, stage);
+              if (idea?.canEdit) onMove(idea, stage);
             }}
           >
             <header className="is-col-head">
@@ -70,14 +76,14 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
               <b>{STAGE_LABELS[stage]}</b>
               <span className="is-muted">{items.length}</span>
             </header>
-            <div className="is-col-hint">{hint}</div>
+            {hint && <div className="is-col-hint">{hint}</div>}
             {items.map((idea) => (
               <article
                 key={idea.id}
                 className="is-card"
-                draggable
+                draggable={idea.canEdit}
                 tabIndex={0}
-                title={idea.id}
+                title={idea.canEdit ? idea.id : `${idea.id} · view only`}
                 data-testid={`idea-card-${idea.id}`}
                 onDragStart={(e) => {
                   e.dataTransfer.setData('text/idea-id', idea.id);
@@ -91,7 +97,7 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
                 </div>
                 {idea.warnings.slice(0, 1).map((w) => (
                   <span key={w} className="is-card-chip">
-                    <WarningChip warning={w} />
+                    <WarningChip warning={w} plain />
                   </span>
                 ))}
                 {idea.tags.length > 0 && (
@@ -101,25 +107,32 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
                         {t}
                       </span>
                     ))}
+                    {idea.tags.length > 4 && (
+                      <span className="is-tag" title={idea.tags.slice(4).join(', ')}>
+                        +{idea.tags.length - 4}
+                      </span>
+                    )}
                   </div>
                 )}
                 <ReadinessBar idea={idea} />
                 <div className="is-card-foot">
-                  <span className="is-card-votes">
+                  <span
+                    className="is-card-votes"
+                    title={idea.voters.length ? `Wanted by ${idea.voters.join(', ')}` : 'Nobody has asked for this yet'}
+                  >
                     <IdeaIcon name="thumb" size={13} color="#5B6B60" />
-                    {idea.voters.length ? (
-                      <Demand voters={idea.voters} max={2} title={`Wanted by ${idea.voters.join(', ')}`} />
-                    ) : (
-                      <span title="Nobody has asked for this yet">0</span>
-                    )}
+                    {idea.voters.length}
                   </span>
                   <span className="is-mono is-muted is-card-key">{idea.id}</span>
                   <span className="is-grow" />
                   {idea.stage === 'parked' && idea.parkUntil && (
-                    <span className="is-muted">Back {shortDate(idea.parkUntil)}</span>
+                    <span className="is-card-back">Back {backDate(idea.parkUntil)}</span>
                   )}
                   {idea.ticket && (
-                    <span className="is-ticket-chip" title={`${idea.ticket.title} · ${idea.ticket.status}`}>
+                    <span
+                      className="is-ticket-chip"
+                      title={[idea.ticket.title, idea.ticket.status].filter(Boolean).join(' · ') || undefined}
+                    >
                       <span
                         className="is-dot"
                         style={{ background: idea.stage === 'shipped' ? '#2E6F40' : '#E8861A' }}
@@ -127,7 +140,7 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
                       {idea.ticket.id}
                     </span>
                   )}
-                  {idea.stage === 'ready' && (
+                  {idea.stage === 'ready' && idea.canEdit && (
                     <button
                       type="button"
                       className="is-btn is-btn-sm is-btn-primary"
@@ -144,12 +157,25 @@ export function IdeaStages({ ideas, showArchived, onOpen, onMove }: Props) {
                 </div>
               </article>
             ))}
-            {items.length === 0 && !NO_DROP_HINT.includes(stage) && (
+            {/* with no idea at all there is nothing to drop */}
+            {items.length === 0 && ideas.length > 0 && canDrop && !NO_DROP_HINT.includes(stage) && (
               <div className="is-col-empty">Drop an idea here</div>
             )}
           </section>
         );
       })}
     </div>
+  );
+
+  if (!viewOnly) return board;
+  return (
+    <>
+      <StateCard icon="lock" title="View only" testId="view-only">
+        {viewOnly === ideas.length
+          ? 'Only owners and members can move ideas. You can still add one, and vote.'
+          : 'Some of these ideas you can only view: the owners and members of their project can move them.'}
+      </StateCard>
+      {board}
+    </>
   );
 }

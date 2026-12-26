@@ -247,7 +247,14 @@ export function MembersPanel({ projectId, members: allMembers, onClose, onOpenAi
                     variant="chip"
                     value={m.role ?? 'member'}
                     menuWidth={230}
-                    onChange={(role) => setRole.mutate({ memberId: m.id, role })}
+                    onChange={(role) => {
+                      setRemoveError(null);
+                      // a refusal (only admins manage members) is said under the row, as for Remove
+                      setRole.mutate(
+                        { memberId: m.id, role },
+                        { onError: (err) => setRemoveError({ id: m.id, message: extractError(err) }) },
+                      );
+                    }}
                     options={[
                       { value: 'viewer', label: 'Viewer', hint: 'Reads docs comments' },
                       { value: 'member', label: 'Member', hint: 'Comments and resolves' },

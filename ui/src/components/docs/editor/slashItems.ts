@@ -1,3 +1,4 @@
+import { noteTicketPicker } from './extensions/ticketPicker';
 import type { Editor, JSONContent, Range } from '@tiptap/core';
 import type { CalloutKind } from './constants';
 import { askBlockUi } from './blocks/bus';
@@ -440,6 +441,8 @@ export const SLASH_ITEMS: SlashItem[] = [
     label: 'Table of contents',
     desc: "List of this page's headings",
     tile: { icon: 'i42' },
+    // its rows are links into a Docs page: on an idea page they would all be broken
+    richOnly: true,
     run: toc,
   },
   {
@@ -449,7 +452,11 @@ export const SLASH_ITEMS: SlashItem[] = [
     desc: 'Embed a ticket as KAN-12',
     kbd: 'KAN-',
     tile: { icon: 'i13' },
-    run: (e, r, ctx) => chain(e, r).insertContent(`[[${ctx.ticketPrefix}-`).run(),
+    run: (e, r, ctx) => {
+      const written = `[[${ctx.ticketPrefix}-`;
+      chain(e, r).insertContent(written).run();
+      noteTicketPicker(e, written);
+    },
   },
   {
     id: 'page',
@@ -507,11 +514,13 @@ const groupRank = (g: SlashGroup) => SLASH_GROUPS.indexOf(g);
 function score(item: SlashItem, q: string): number {
   const label = item.label.toLowerCase();
   if (label === q || item.id === q) return 100;
+  const kbd = (item.kbd ?? '').toLowerCase().trim();
+  // the command a row shows as its own is a promise: "/draw" is Sketch, although "draw.io" starts with "draw"
+  if (kbd === `/${q}`) return 90;
   if (item.id.startsWith(q) || label.startsWith(q)) return 80;
   const words = label.split(/[^a-z0-9.]+/).filter(Boolean);
   if (words.some((w) => w.startsWith(q))) return 60;
-  const kbd = (item.kbd ?? '').toLowerCase().trim();
-  if (kbd && (kbd === q || kbd === `/${q}` || kbd.startsWith(q))) return 50;
+  if (kbd && (kbd === q || kbd.startsWith(q))) return 50;
   const extra = `${item.keywords ?? ''} ${item.desc}`.toLowerCase();
   if (extra.split(/[^a-z0-9.]+/).some((w) => w.startsWith(q))) return 40;
   if (`${label} ${extra} ${kbd} ${item.id}`.includes(q)) return 20;

@@ -26,26 +26,34 @@ use crate::model::Idea;
 mod activity;
 mod assumptions;
 mod comments;
+mod line_diff;
 mod listing;
 mod log;
 mod merge;
 mod page;
+pub(crate) mod source;
 mod stages;
 
 pub use crate::error::IdeaRuleError;
 pub use activity::{ACTIVITY_FILTERS, STALE_DAYS, WAITING_DAYS, activity, warnings};
-pub use assumptions::{add_evidence, create_test_ticket, delete_evidence, list_evidence, resolve_assumption};
+pub use assumptions::{
+    add_evidence, asks_what_the_test_showed, create_test_ticket, delete_evidence, list_evidence, resolve_assumption,
+};
 pub use comments::{add_comment, delete_comment, edit_comment, list_comments};
 pub use listing::{ListFilter, SORTED_DAYS, counts, list_ideas, sorted_this_week};
-pub use log::{LogChanges, add_log_entry, delete_log_entry, list_log, log_entry_as_evidence, update_log_entry};
+pub use log::{
+    LogChanges, add_log_entry, delete_log_entry, list_log, log_entry_as_evidence, record_saved_file, update_log_entry,
+};
 pub use merge::{MERGE_UNDO_MINUTES, merge, undo_merge, vote};
+pub(crate) use page::record_project;
 pub use page::{PageChanges, Sent, assign_project, record_outcome, update_page};
-pub use stages::{MoveStage, move_stage, park_many, undo_last_move};
+pub use stages::{MoveStage, PageBefore, expect_stage, move_stage, park_many, undo_last_move};
+pub(crate) use stages::{WITHOUT_CHECKS, follow_readiness};
 
 /// The stages an idea is open in (`OPEN_STAGES`).
 pub const OPEN_STAGES: [&str; 4] = ["inbox", "exploring", "ready", "parked"];
 /// The stages the "Active" filter shows (`ACTIVE_STAGES`).
-pub const ACTIVE_STAGES: [&str; 3] = ["exploring", "ready", "building"];
+pub const ACTIVE_STAGES: [&str; 4] = ["exploring", "ready", "building", "parked"];
 /// The stages an idea is closed in (`CLOSED_STAGES`).
 pub const CLOSED_STAGES: [&str; 2] = ["shipped", "archived"];
 
@@ -98,6 +106,36 @@ pub async fn get_or_raise(session: &Session, idea_id: &str) -> Result<Idea, Erro
         None => value_error(format!("Idea ticket '{idea_id}' not found")),
         Some(_) => reload(session, idea_id).await,
     }
+}
+
+/// Reads an idea that is about to be changed, under its row's write lock: its activity and its page text are rewritten
+/// whole, so a second writer has to wait for this one and then read what it wrote.
+///
+/// # Errors
+/// The idea does not exist.
+pub(crate) async fn get_for_edit(session: &Session, idea_id: &str) -> Result<Idea, Error> {
+    use kb_db::entities::idea_ticket;
+    session.read_for_edit::<idea_ticket::Entity, _>(idea_id).await?;
+    get_or_raise(session, idea_id).await
+}
+
+/// Records a page text that is being replaced, whole.
+pub(crate) fn record_set_aside(
+    row: &mut kb_db::entities::idea_ticket::Model,
+    text: &str,
+    now: &str,
+    author: Option<&str>,
+) {
+    let mut meta = serde_json::Map::new();
+    meta.insert("text".into(), serde_json::json!(text));
+    crate::idea_tickets::add_trail(row, "Page text set aside", now, author, Some("page"), Some(meta), false);
+}
+
+/// Writes the page text of an idea: every write raises its version, which a page save is checked against.
+pub(crate) fn write_body(row: &mut kb_db::entities::idea_ticket::Model, text: String, author: Option<&str>) {
+    row.body = text;
+    row.body_rev += 1;
+    row.body_by = author.map(str::to_string);
 }
 
 /// `_save(session, idea)`: touch the idea, save it and read it again.

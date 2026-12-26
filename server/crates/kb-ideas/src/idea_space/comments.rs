@@ -42,6 +42,8 @@ pub async fn add_comment(
     let created_at = now();
     row.created_at = Set(created_at.clone());
     let comment = row.insert(session).await?;
+    // Quick add's "Add to it instead" brings its drawings along
+    super::source::adopt_drawings(session, &idea.row.id, idea.row.project_id.as_deref(), body).await?;
     let mut touched = idea.row.clone();
     touched.updated_at = created_at;
     save_model(session, &idea.loaded, touched).await?;
@@ -49,12 +51,14 @@ pub async fn add_comment(
     Ok(comment)
 }
 
-/// Change the text of a comment; an AI comment stops being marked AI once a person edits it.
+/// Change the text of a comment. `ai`: an AI wrote the new text; without it the comment stops being marked AI, as a
+/// person has taken the words over.
 pub async fn edit_comment(
     session: &Session,
     idea_id: &str,
     comment_id: &str,
     body: &str,
+    ai: bool,
 ) -> Result<idea_comment::Model, Error> {
     let comment = find(session, idea_id, comment_id).await?;
     if pytext::strip(body).is_empty() {
@@ -63,7 +67,7 @@ pub async fn edit_comment(
     let mut changed = comment.clone();
     changed.body = pytext::strip(body).to_string();
     changed.edited_at = Some(now());
-    changed.ai = false;
+    changed.ai = ai;
     let saved = save_model(session, &comment, changed).await?;
     session.commit().await?;
     Ok(saved)

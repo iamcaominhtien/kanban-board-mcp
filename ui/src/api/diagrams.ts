@@ -9,7 +9,7 @@ export interface Diagram {
   label: string;
   summary: string;
   suggestedSummary?: string;
-  itemKind: 'ticket' | 'comment' | 'doc' | null;
+  itemKind: 'ticket' | 'comment' | 'doc' | 'idea' | null;
   itemId: string | null;
   version: number;
   shownVersion: number;
@@ -47,7 +47,7 @@ export interface DiagramPayload {
   source: string;
   svg: string;
   summary?: string;
-  itemKind?: 'ticket' | 'comment' | 'doc';
+  itemKind?: 'ticket' | 'comment' | 'doc' | 'idea';
   itemId?: string;
 }
 

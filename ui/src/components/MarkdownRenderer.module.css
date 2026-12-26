@@ -10,6 +10,8 @@
   font-size: 14px;
   line-height: 1.65;
   color: #3a4a3e;
+  /* a long word, link or path breaks instead of running out of its card or dialog */
+  overflow-wrap: anywhere;
 }
 
 .markdown h1 {
@@ -197,8 +199,8 @@
   margin-bottom: 0;
 }
 
-/* task list items: the checkbox replaces the bullet */
-.markdown li:has(> input[type='checkbox']) {
+/* task list items: the checkbox replaces the bullet; a numbered task keeps its number */
+.markdown ul > li:has(> input[type='checkbox']) {
   list-style: none;
   margin-left: -18px;
 }
@@ -211,4 +213,16 @@
 /* A centred or right-aligned block from the editor's Align buttons (utils/markdownAlign.ts) */
 .aligned > :first-child {
   margin-top: 0;
+}
+
+/* what an idea had confirmed (design idea-promote-migration D): the tick is the only mark, never a bullet too */
+.markdown .ticked {
+  margin-block: 2px;
+  color: #1f5a31;
+}
+
+.markdown .tickedItem {
+  list-style: none;
+  margin-left: -1.2em;
+  color: #1f5a31;
 }

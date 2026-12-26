@@ -20,7 +20,7 @@ pub const ACTIVITY_FILTERS: [&str; 6] = ["stage", "assumptions", "evidence", "pa
 /// The kinds a filter shows.
 fn kinds_of(filter: &str) -> &'static [&'static str] {
     match filter {
-        "stage" => &["stage", "created", "merge"],
+        "stage" => &["stage", "readiness", "created", "merge"],
         "assumptions" => &["assumption"],
         "evidence" => &["evidence"],
         "page" => &["page"],
@@ -45,7 +45,14 @@ pub fn activity(idea: &Idea, filter: Option<&str>) -> Result<Vec<Value>, Error> 
         Some("ai") => items.into_iter().filter(|i| kb_base::pyjson::truthy(get(i, "ai"))).collect(),
         Some(filter) => {
             let wanted = kinds_of(filter);
-            items.into_iter().filter(|i| get(i, "kind").as_str().is_some_and(|k| wanted.contains(&k))).collect()
+            // an effort guess is written with the page and is no part of its text
+            let effort = |i: &Value| {
+                filter == "page" && get(i, "label").as_str().is_some_and(|l| l.starts_with("Effort guess:"))
+            };
+            items
+                .into_iter()
+                .filter(|i| get(i, "kind").as_str().is_some_and(|k| wanted.contains(&k)) && !effort(i))
+                .collect()
         }
         None => items,
     })
@@ -62,6 +69,18 @@ fn age_days(now: chrono::DateTime<Utc>, text: &str) -> i64 {
     }
 }
 
+/// When an Inbox idea came into the Inbox: the day it was added, or the day it came back from Parked or Archived.
+pub fn inbox_since(row: &kb_db::entities::idea_ticket::Model) -> String {
+    let changed = row.stage_changed_at.clone().filter(|at| !at.is_empty());
+    // an idea that came back by its date used to keep the day it was parked; its activity has the day it returned
+    let returned = crate::idea_tickets::safe_json(&row.activity_trail)
+        .iter()
+        .rev()
+        .find(|e| e["label"].as_str().is_some_and(|label| label.starts_with("Back in the Inbox")))
+        .and_then(|e| e["at"].as_str().map(str::to_string));
+    returned.max(changed).unwrap_or_else(|| row.created_at.clone())
+}
+
 /// Badges for a list row: stale, waiting too long in the Inbox, parked due, at risk.
 pub fn warnings(idea: &Idea) -> Vec<String> {
     let mut out = Vec::new();
@@ -72,7 +91,7 @@ pub fn warnings(idea: &Idea) -> Vec<String> {
         out.push(format!("stale:{age}"));
     }
     if idea.row.stage == "inbox" {
-        let waited = age_days(now, &idea.row.created_at);
+        let waited = age_days(now, &inbox_since(&idea.row));
         if waited >= WAITING_DAYS {
             out.push(format!("waiting:{waited}"));
         }

@@ -23,18 +23,27 @@ export default {
       if (await p.getByTestId('idea-page').count()) return;
       if (!(await p.getByTestId('idea-space').count())) await p.getByRole('button', { name: 'Idea Space' }).click();
       await view('List').click();
-      await p.getByRole('button', { name: 'Exploring' }).click();
+      // its assumptions are validated by now, which made it Ready: Active holds it in either stage
+      await p.getByRole('button', { name: /^Active/ }).click();
       await p.getByText('Offline mode', { exact: true }).first().click();
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
     };
     const addAssumption = async (text, impact) => {
       await sections().getByRole('tab', { name: /^Assumptions/ }).click();
-      const box = p.getByRole('textbox', { name: 'New assumption' });
-      await box.fill(text);
-      // the table rows have an "Impact if wrong" select too: take the one in the add form
-      await p.locator('select[aria-label="Impact if wrong"]:not(table select)').selectOption({ label: impact });
-      await p.getByRole('button', { name: 'Add an assumption' }).click();
-      await p.getByText(text).first().waitFor();
+      const tab = p.getByTestId('assumptions-tab');
+      const row = tab.getByRole('row').filter({ hasText: text });
+      if (!(await tab.getByRole('textbox', { name: 'New assumption' }).count()))
+        await tab.getByRole('button', { name: 'Add an assumption' }).click();
+      await tab.getByRole('textbox', { name: 'New assumption' }).fill(text);
+      await p.keyboard.press('Enter');
+      await row.waitFor();
+      // a new one is of medium impact: the pill changes it
+      const level = impact.replace(' impact', '');
+      if (level !== 'Medium') {
+        await row.getByRole('button', { name: 'Impact if wrong' }).click();
+        await p.getByRole('option', { name: level }).click();
+        await row.locator(`.is-impact-${level.toLowerCase()}`).waitFor();
+      }
     };
 
     await s.step('set up: a project with an AI team and three ideas in the Inbox', async () => {
@@ -70,7 +79,7 @@ export default {
         await p.getByRole('dialog', { name: 'Keep this idea' }).waitFor({ state: 'detached' });
         await s.settle();
       }
-      await p.getByRole('button', { name: 'Back to the list' }).click().catch(() => {});
+      await p.getByTestId('triage-back').click();
       await view('List').click();
       await p.getByRole('button', { name: 'Exploring' }).click();
       for (const t of ['Offline mode', 'Shortcut cheat sheet', 'Dark theme']) await p.getByText(t, { exact: true }).first().waitFor();
@@ -82,7 +91,8 @@ export default {
     });
     await s.step('assumptions of the first idea: one high impact, one low', async () => {
       await view('List').click();
-      await p.getByRole('button', { name: 'Exploring' }).click();
+      // its assumptions are validated by now, which made it Ready: Active holds it in either stage
+      await p.getByRole('button', { name: /^Active/ }).click();
       await p.getByText('Offline mode', { exact: true }).first().click();
       await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
       await addAssumption('People work on trains without signal', 'High impact');
@@ -93,21 +103,23 @@ export default {
       await sections().getByRole('tab', { name: /^Evidence/ }).click();
       const tab = p.getByTestId('evidence-tab');
       await tab.getByRole('heading', { name: 'No evidence yet' }).waitFor();
-      await tab.getByText('Add evidence').waitFor();
-      await tab.getByRole('combobox', { name: 'Kind of evidence' }).waitFor();
-      s.note('evidence kinds', await tab.getByRole('combobox', { name: 'Kind of evidence' }).locator('option').allInnerTexts());
+      await tab.getByRole('button', { name: 'Add comment, file, link or sketch' }).click();
+      const kinds = await tab.getByRole('group', { name: 'Kind of evidence' }).locator('[aria-pressed]').allInnerTexts();
+      if (kinds.join() !== 'Comment,File,Link,Sketch,Diagram,Ticket,Note') throw new Error('kinds ' + kinds);
     });
     await s.step('add a link as evidence for the first assumption', async () => {
       const tab = p.getByTestId('evidence-tab');
       const form = tab.getByTestId('evidence-form');
       await form.getByRole('checkbox', { name: 'People work on trains without signal' }).check();
-      await form.getByRole('textbox', { name: 'Evidence' }).fill('https://example.com/train-study');
+      await form.getByRole('button', { name: 'Link', exact: true }).click();
+      await form.getByRole('textbox', { name: 'Web address' }).fill('example.com/train-study');
       await form.getByRole('textbox', { name: 'Title' }).fill('Train study');
       await form.getByRole('button', { name: 'Add', exact: true }).click();
       const item = tab.getByRole('list', { name: 'Evidence' }).getByRole('listitem').first();
       await item.getByRole('link', { name: 'Train study' }).waitFor();
       await item.getByText(/Link · used by 1 assumption/).waitFor();
-      await item.getByText('Supports: People work on trains without signal').waitFor();
+      await item.getByRole('button', { name: 'used by 1 assumption' }).click();
+      await item.getByText('Supports: people work on trains without signal').waitFor();
       const href = await item.getByRole('link', { name: 'Train study' }).getAttribute('href');
       if (href !== 'https://example.com/train-study') throw new Error('link href ' + href);
       await sections().getByRole('tab', { name: /^Evidence 1/ }).waitFor();
@@ -115,28 +127,30 @@ export default {
     await s.step('one note supporting both assumptions', async () => {
       const tab = p.getByTestId('evidence-tab');
       const form = tab.getByTestId('evidence-form');
-      await form.getByRole('combobox', { name: 'Kind of evidence' }).selectOption({ label: 'Note' });
+      await tab.getByRole('button', { name: 'Add comment, file, link or sketch' }).click();
+      await form.getByRole('button', { name: 'Note', exact: true }).click();
       await form.getByRole('checkbox', { name: 'People work on trains without signal' }).check();
       await form.getByRole('checkbox', { name: 'Sync conflicts are rare' }).check();
-      await form.getByRole('textbox', { name: 'Evidence' }).fill('Two interviewees lost drafts on the metro');
+      await form.getByRole('textbox', { name: 'Note' }).fill('Two interviewees lost drafts on the metro');
       await form.getByRole('button', { name: 'Add', exact: true }).click();
       const note = tab.getByRole('listitem').filter({ hasText: 'Two interviewees lost drafts on the metro' });
       await note.getByText(/Note · used by 2 assumptions/).waitFor();
+      await note.getByRole('button', { name: 'used by 2 assumptions' }).click();
       await note.getByText('Supports: Sync conflicts are rare').waitFor();
-      // the tab counts the links between evidence and assumptions: the link once, the note for each of the two
-      await sections().getByRole('tab', { name: /^Evidence 3/ }).waitFor();
+      // the tab counts what it lists: the link and the note, each once
+      await sections().getByRole('tab', { name: /^Evidence 2/ }).waitFor();
     });
     await s.step('the Assumptions tab counts the evidence', async () => {
       await sections().getByRole('tab', { name: /^Assumptions/ }).click();
       const t = p.getByTestId('assumptions-tab');
-      await t.getByText('Sync conflicts are rare').waitFor();
-      s.note('assumptions table', (await t.innerText()).slice(0, 500));
+      await t.getByRole('row').filter({ hasText: 'work on trains' }).getByText('1 link, 1 note').waitFor();
+      await t.getByRole('row').filter({ hasText: 'Sync conflicts' }).getByText('1 note', { exact: true }).waitFor();
     });
     await s.step('remove the note: it is gone from both assumptions', async () => {
       await sections().getByRole('tab', { name: /^Evidence/ }).click();
       const tab = p.getByTestId('evidence-tab');
       const note = tab.getByRole('listitem').filter({ hasText: 'Two interviewees lost drafts on the metro' });
-      await note.getByRole('button', { name: 'Remove' }).click();
+      await note.getByRole('button', { name: /^Remove/ }).click();
       await note.waitFor({ state: 'detached' });
       await sections().getByRole('tab', { name: /^Evidence 1/ }).waitFor();
     });
@@ -174,9 +188,9 @@ export default {
       await m.getByRole('button', { name: /^People work on trains/ }).click();
       const side = p.getByRole('complementary', { name: 'Selected assumption' });
       await side.getByText('People work on trains without signal').first().waitFor();
-      await side.getByText('Offline mode', { exact: true }).waitFor();
+      await side.getByText('Idea: Offline mode', { exact: true }).waitFor();
       await side.getByText('High', { exact: true }).waitFor();
-      await side.getByText('1 piece', { exact: true }).waitFor();
+      await side.getByText('1 link', { exact: true }).waitFor();
       await side.getByText('Untested', { exact: true }).waitFor();
       await side.getByText('No test yet').waitFor();
       await side.getByRole('button', { name: 'Mark validated' }).click();
@@ -184,6 +198,64 @@ export default {
       await side.getByText('Validated', { exact: true }).waitFor();
       await side.getByRole('button', { name: 'Mark validated' }).waitFor({ state: 'detached' });
       await m.getByRole('button', { name: /People work on trains.*validated/ }).waitFor();
+    });
+    await s.step('Matrix: what is open stays left of the middle, what is settled is right of it, disproved is red', async () => {
+      const m = p.getByRole('group', { name: 'Assumptions by impact and evidence' });
+      const box = await m.boundingBox();
+      const middle = box.x + box.width / 2;
+      const centre = async (text) => { const b = await m.getByRole('button', { name: new RegExp('^' + text) }).boundingBox(); return b.x + b.width / 2; };
+      if (!((await centre('People work on trains')) > middle)) throw new Error('a validated assumption should sit right of the middle');
+      for (const open of ['Most users prefer dark', 'Sync conflicts are rare']) {
+        if (!((await centre(open)) < middle)) throw new Error(`"${open}" is not tested yet and should sit left of the middle`);
+      }
+      const api = async (method, path, data) => {
+        const res = await p.request.fetch(new URL(path, p.url()).href, { method, data });
+        if (!res.ok()) throw new Error(`${method} ${path}: ${res.status()}`);
+        return res.json();
+      };
+      const conflicts = (await api('GET', '/api/idea-tickets/IDEA-1')).assumptions.find((a) => a.text.startsWith('Sync conflicts'));
+      // a lot of evidence does not make a test finished
+      for (let i = 0; i < 6; i++) await api('POST', '/api/idea-tickets/IDEA-1/evidence', { assumption_ids: [conflicts.id], kind: 'note', ref: `n${i}`, title: `Note ${i}` });
+      await api('PATCH', `/api/idea-tickets/IDEA-1/assumption-records/${conflicts.id}`, { status: 'testing' });
+      await m.getByRole('button', { name: /^Sync conflicts.*testing/ }).waitFor();
+      if (!((await centre('Sync conflicts')) < middle)) throw new Error('a Testing assumption with much evidence should stay left');
+      await api('PATCH', `/api/idea-tickets/IDEA-1/assumption-records/${conflicts.id}`, { status: 'disproved' });
+      const dot = m.getByRole('button', { name: /^Sync conflicts.*disproved/ });
+      await dot.waitFor();
+      if (!((await centre('Sync conflicts')) > middle)) throw new Error('a disproved assumption should sit right of the middle');
+      const color = await dot.evaluate((e) => getComputedStyle(e).backgroundColor);
+      if (color !== 'rgb(196, 67, 42)') throw new Error('a disproved dot is not red: ' + color);
+      await api('PATCH', `/api/idea-tickets/IDEA-1/assumption-records/${conflicts.id}`, { status: 'untested' });
+    });
+    await s.step('Matrix: the search and "All open ideas" narrow the dots; the way back is on the screen', async () => {
+      const dots = p.getByTestId('matrix-dot');
+      const pick = p.getByRole('combobox', { name: 'Ideas in the matrix' });
+      await pick.selectOption({ label: 'Shipped ideas' });
+      await p.getByRole('heading', { name: 'No idea matches' }).waitFor();
+      await p.getByRole('button', { name: 'Clear search and filters' }).click();
+      await dots.nth(2).waitFor();
+      await p.getByRole('textbox', { name: 'Search ideas' }).fill('Dark theme');
+      await p.waitForFunction(() => document.querySelectorAll('[data-testid="matrix-dot"]').length === 1);
+      await p.getByRole('textbox', { name: 'Search ideas' }).fill('');
+      await dots.nth(2).waitFor();
+    });
+    await s.step('Matrix: the test ticket of an assumption shows its title and status, and opens', async () => {
+      const m = p.getByRole('group', { name: 'Assumptions by impact and evidence' });
+      const idea = await (await p.request.get(new URL('/api/idea-tickets/IDEA-3', p.url()).href)).json();
+      const res = await p.request.post(new URL(`/api/idea-tickets/IDEA-3/assumption-records/${idea.assumptions[0].id}/test-ticket`, p.url()).href, { data: { title: 'Ask five members' } });
+      if (!res.ok()) throw new Error('test ticket: ' + res.status());
+      await m.getByRole('button', { name: /^Most users prefer dark/ }).click();
+      const ticket = p.getByRole('complementary', { name: 'Selected assumption' }).getByTestId('ticket-card');
+      await ticket.getByText('Ask five members').waitFor();
+      await ticket.getByText(/^(Backlog|To do) · Unassigned$/).waitFor();
+      await ticket.click();
+      await p.getByRole('dialog', { name: /^Ticket / }).waitFor();
+      await p.getByRole('dialog', { name: /^Ticket / }).getByRole('button', { name: 'Close', exact: true }).click();
+      await p.getByRole('dialog', { name: /^Ticket / }).waitFor({ state: 'detached' });
+      await p.getByRole('button', { name: 'Idea Space' }).click();
+      // the ticket opened on its board; Idea Space is where it was left, with the dot still picked
+      await m.locator('[aria-pressed="true"][aria-label^="Most users prefer dark"]').waitFor();
+      await m.getByRole('button', { name: /^People work on trains/ }).click();
     });
     await s.step('Matrix: Open the idea goes to its page', async () => {
       await p.getByRole('complementary', { name: 'Selected assumption' }).getByRole('button', { name: 'Open the idea' }).click();
@@ -199,6 +271,9 @@ export default {
       await chat.getByRole('region', { name: 'Ask AI about this idea' }).or(chat.getByTestId('scoped-chat')).first().waitFor();
       await chat.getByTestId('chat-welcome').waitFor({ timeout: 15000 });
       s.note('chat welcome', (await chat.getByTestId('chat-welcome').innerText()).slice(0, 400));
+      // the AI of an idea only reads: it says so, and the Reading row names what it is sent
+      await chat.getByTestId('chat-hint').getByText('I only answer: I cannot change anything.').waitFor();
+      await chat.getByTestId('chat-reading').getByText('Related tickets and Docs').waitFor();
       await chat.getByTestId('chat-member').waitFor();
       s.note('chat member', await chat.getByTestId('chat-member').innerText());
     });
@@ -244,7 +319,9 @@ export default {
       await set.waitFor();
       for (const l of ['Enable AI help', 'Triage advice', 'Weekly grooming', 'Ask about ideas', 'Read Docs and tickets', 'Read the linked repository']) {
         await set.getByRole('switch', { name: l, exact: true }).waitFor();
-        if ((await set.getByRole('switch', { name: l, exact: true }).isChecked()) !== true) throw new Error(l + ' should start on');
+        // the weekly run may spend money, so a person turns it on
+        const wanted = l !== 'Weekly grooming';
+        if ((await set.getByRole('switch', { name: l, exact: true }).isChecked()) !== wanted) throw new Error(l + ` should start ${wanted ? 'on' : 'off'}`);
       }
       await set.getByRole('switch', { name: 'Read ideas, assumptions and evidence' }).isDisabled();
       if (!(await set.getByRole('switch', { name: 'Use the web' }).isDisabled())) throw new Error('web switch must be disabled');
@@ -252,8 +329,14 @@ export default {
       const cap = set.getByRole('spinbutton', { name: 'Daily cap' });
       await cap.fill('2.5');
       await cap.blur();
-      await set.getByText(/Today: \$0\.00 of \$2\.50\./).waitFor();
+      // the two chat answers above are counted on the Idea Space budget
+      await set.getByText(/Today: \$0\.04 of \$2\.50\./).waitFor();
       s.note('cap saved', await cap.inputValue());
+      // ideas with no project have a cap of their own, set from the same page
+      const loose = set.getByRole('spinbutton', { name: 'Cap for ideas with no project' });
+      await loose.fill('0.75');
+      await loose.blur();
+      await set.getByText(/Today: \$0\.00 of \$0\.75\./).waitFor();
     });
     await s.step('settings are stored: reload and read them back', async () => {
       await p.reload();
@@ -292,6 +375,51 @@ export default {
       await p.getByRole('button', { name: 'Back to board' }).click();
       await backToIdea();
       await p.getByTestId('ask-ai-button').waitFor();
+    });
+    await s.step('Quick add: a pasted picture and a link are evidence of the new idea, before it has an assumption', async () => {
+      await p.keyboard.press('Alt+n');
+      const box = p.getByTestId('quick-add');
+      await box.getByRole('textbox', { name: 'Idea title' }).fill('Sign in shows a 401');
+      await box.getByRole('textbox', { name: 'Idea title' }).evaluate(async (el) => {
+        const c = document.createElement('canvas');
+        c.width = 64; c.height = 36;
+        c.getContext('2d').fillRect(0, 0, 32, 36);
+        const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+        const dt = new DataTransfer();
+        dt.items.add(new File([blob], 'login.png', { type: 'image/png' }));
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await box.getByTestId('quick-add-preview').getByRole('button', { name: 'Draw on it' }).waitFor();
+      await box.getByRole('button', { name: 'Link', exact: true }).click();
+      await box.getByRole('textbox', { name: 'Link address' }).fill('example.com/bug');
+      // Escape is easily a slip: it asks before the picture is thrown away
+      await p.keyboard.press('Escape');
+      await box.getByRole('button', { name: 'Keep writing' }).click();
+      await box.getByRole('button', { name: 'Add to Inbox' }).click();
+      await p.getByText(/^Added IDEA-\d+ to the Inbox/).waitFor();
+      await p.getByRole('alert').getByRole('button', { name: 'Open', exact: true }).first().click();
+      await p.getByRole('textbox', { name: 'Idea title' }).waitFor();
+      await p.getByRole('tab', { name: /^Evidence\s*2$/ }).click();
+      await p.getByRole('link', { name: 'login.png' }).waitFor();
+      await p.getByText('https://example.com/bug').first().waitFor();
+    });
+    await s.step('Quick add says how far a similar idea is, and Triage marks the pair as similar', async () => {
+      const ideas = await (await p.request.get(new URL('/api/idea-tickets/space?scope=all', p.url()).href)).json();
+      const known = ideas.find((i) => i.assumptions?.length === 2) ?? ideas.find((i) => i.assumptions?.length);
+      await p.keyboard.press('Escape');
+      await p.getByRole('heading', { name: 'Readiness' }).or(p.getByText('READINESS')).first().click().catch(() => {});
+      await p.evaluate(() => document.activeElement?.blur());
+      await p.keyboard.press('Alt+n');
+      const box = p.getByTestId('quick-add');
+      await box.getByRole('textbox', { name: 'Idea title' }).fill(known.title);
+      await box.getByText(/Looks like/).waitFor();
+      await box.getByText(new RegExp(`\\d of ${known.assumptions.length} assumptions? tested`)).waitFor();
+      await box.getByRole('button', { name: 'Add to Inbox' }).click();
+      await box.waitFor({ state: 'detached' });
+      await p.getByRole('button', { name: 'Back to Idea Space' }).click();
+      await p.getByTestId('inbox-button').click();
+      await p.getByRole('complementary', { name: 'Inbox' }).getByText('Similar', { exact: true }).first().waitFor();
+      await p.getByTestId('duplicate').getByText(new RegExp(`of ${known.assumptions.length} assumptions? tested`)).waitFor();
     });
   },
 };

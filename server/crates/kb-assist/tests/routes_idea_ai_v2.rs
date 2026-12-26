@@ -47,8 +47,61 @@ async fn test_status_and_switches() {
 }
 
 #[tokio::test]
+async fn the_cap_of_ideas_with_no_project_is_changed_by_admins_only() {
+    let Some((f, pid, _a, _b)) = ideas("the_cap_of_ideas_with_no_project", json!({})).await else { return };
+    let c = &f.c;
+    for (name, role) in [("Vera", "viewer"), ("Minh", "member"), ("Ada", "admin")] {
+        c.post(&format!("/projects/{pid}/members"), json!({"name": name, "role": role})).await.assert_status(201);
+    }
+    let url = format!("{BASE}/settings");
+    for name in ["Vera", "Minh", "Nobody", "agent"] {
+        let r = c.clone().header("X-Actor", name).put(&url, json!({"daily_cap": 9})).await;
+        assert!(r.status == 403 && r.json()["detail"]["code"] == "read_only", "{name}: {}", r.text());
+    }
+    assert_eq!(c.get(&format!("{BASE}/status")).await.json()["cap"], 1.0);
+    let admin = c.clone().header("X-Actor", "Ada").put(&url, json!({"daily_cap": 2})).await;
+    assert!(admin.status == 200 && admin.json()["cap"] == 2.0, "{}", admin.text());
+    let owner = c.put(&url, json!({"daily_cap": 3})).await;
+    assert!(owner.status == 200 && owner.json()["cap"] == 3.0, "{}", owner.text());
+}
+
+#[tokio::test]
+async fn advice_read_before_the_cap_is_reached_is_returned_with_what_was_not_read() {
+    let Some((f, pid, a, b)) = ideas("advice_read_before_the_cap", json!({})).await else { return };
+    let c = &f.c;
+    let cap = c.put(&format!("{BASE}/settings?project_id={pid}"), json!({"daily_cap": 0.01})).await;
+    cap.assert_status(200);
+    f.answer_json(&json!({"action": "keep", "reason": "Worth it.", "confidence": "high"}));
+    let r = c.post(&format!("{BASE}/advice"), json!({"idea_ids": [a, b]})).await;
+    r.assert_status(200);
+    let out = r.json();
+    assert_eq!(out["advice"].as_array().map(Vec::len), Some(1), "{out}");
+    assert_eq!(out["advice"][0]["idea_id"], a.as_str());
+    assert_eq!((out["stopped"]["code"].as_str(), out["unread"].clone()), (Some("cap"), json!([b])), "{out}");
+    // with nothing read, the request is refused as before
+    let r = c.post(&format!("{BASE}/advice"), json!({"idea_ids": [b]})).await;
+    assert!(r.status == 409 && r.json()["detail"]["code"] == "cap", "{}", r.text());
+}
+
+#[tokio::test]
+async fn who_answers_and_a_pause_are_told_to_members_only() {
+    let Some((f, pid, _a, _b)) = ideas("who_answers_is_told_to_members", json!({})).await else { return };
+    let c = &f.c;
+    c.post(&format!("/projects/{pid}/members"), json!({"name": "Minh", "role": "member"})).await.assert_status(201);
+    let url = format!("{BASE}/status?project_id={pid}");
+    c.post(&format!("/projects/{pid}/ai/pause-all"), json!({})).await.assert_status(200);
+    let member = c.clone().header("X-Actor", "Minh").get(&url).await.json();
+    assert_eq!(
+        (member["state"].as_str(), member["runner"].as_str()),
+        (Some("unavailable"), Some("Claude Code · Backend"))
+    );
+    let other = c.clone().header("X-Actor", "Nobody").get(&url).await.json();
+    assert_eq!((other["state"].as_str(), other["runner"].as_str()), (Some("on"), Some("Claude Code")), "{other}");
+}
+
+#[tokio::test]
 async fn test_triage_advice() {
-    let Some((f, _pid, a, b)) = ideas("test_triage_advice", json!({})).await else { return };
+    let Some((f, pid, a, b)) = ideas("test_triage_advice", json!({})).await else { return };
     let c = &f.c;
     f.record();
     f.answer_json(&json!({"action": "merge", "reason": "Same as Dark mode.", "confidence": "high", "target_id": a}));
@@ -82,6 +135,12 @@ async fn test_triage_advice() {
         listed.as_array().expect("list").iter().map(|x| x["action"].as_str().expect("action").to_string()).collect();
     actions.sort();
     assert_eq!(actions, ["merge", "none"]);
+    // someone who may not change the idea cannot dismiss what was suggested for everyone else
+    let state = format!("{BASE}/advice/{}/state", adv["id"].as_str().expect("id"));
+    let added = c.post(&format!("/projects/{pid}/members"), json!({"name": "Vera", "role": "viewer"})).await;
+    added.assert_status(201);
+    let refused = c.clone().header("X-Actor", "Vera").post(&state, json!({"state": "ignored"})).await;
+    assert!(refused.status == 403 && refused.json()["detail"]["code"] == "read_only", "{}", refused.text());
     let done =
         c.post(&format!("{BASE}/advice/{}/state", adv["id"].as_str().expect("id")), json!({"state": "accepted"})).await;
     assert_eq!(done.json(), json!({"id": adv["id"], "state": "accepted"}));
@@ -98,8 +157,6 @@ async fn test_shape_ask_prepare_and_digest() {
             "idea-ask": {"answer": "Test Dark mode first.", "sources": [{"id": "IDEA_A"}], "actions": []},
             "idea-prepare-ticket": {"title": "Add a dark theme", "description": "Do it.",
                                     "acceptance_criteria": ["Toggle in settings"], "sub_tickets": []},
-            "idea-digest": {"text": "Two ideas, one duplicate.",
-                            "items": [{"kind": "ready", "idea_ids": ["IDEA_A", "ghost"], "text": "Dark mode is ready."}]},
         }),
     )
     .await
@@ -141,13 +198,13 @@ async fn test_shape_ask_prepare_and_digest() {
     let d = c.post(&format!("{BASE}/digest/run"), json!({"project_id": pid})).await;
     d.assert_status(201);
     assert!(
-        d.json()["text"] == "Two ideas, one duplicate."
+        d.json()["text"] == "**Weekly digest** · read 2 ideas\n\n- Nothing needs attention this week."
             && d.json()["ideas_read"] == 2
-            && d.json()["items"][0]["idea_ids"] == json!([]),
+            && d.json()["items"] == json!([]),
         "{}",
         d.text()
     );
     let latest = c.get_query(&format!("{BASE}/digest"), &[("project_id", &pid)]).await.json();
     assert_eq!(latest["id"], d.json()["id"]);
-    assert_eq!(c.get_query(&format!("{BASE}/status"), &[("project_id", &pid)]).await.json()["spent_today"], 0.08);
+    assert_eq!(c.get_query(&format!("{BASE}/status"), &[("project_id", &pid)]).await.json()["spent_today"], 0.06);
 }

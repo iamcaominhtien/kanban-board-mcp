@@ -1,0 +1,29 @@
+a | b
+<!-- x|y --> | z
+- Install
+run it
+- Use
+between
+- - a
+- b
+between
+- q
+between
+- - a
+- b
+- c
+between
+<!-- x -->
+~~~
+<!-- x -->
+Use <!-- to open.
+Then --> ends.
+<!-- a
+b -->
+text
+<!-- c -->
+more
+Note:<!-- c -->
+- a
+<!-- c -->
+b

@@ -150,6 +150,8 @@
 
 .toolsGroup {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: 2px;
 }
@@ -534,7 +536,8 @@
   color: #7a8a80;
 }
 
-.wysiwygArea li[data-task] {
+/* the checkbox replaces the bullet; a numbered task keeps its number */
+.wysiwygArea ul > li[data-task] {
   list-style: none;
   margin-left: -18px;
 }
@@ -543,6 +546,11 @@
   margin-right: 6px;
   accent-color: var(--color-forest);
   cursor: pointer;
+}
+
+/* a task with no words over its code: keep the space after the box, so that line can take the caret */
+.wysiwygArea li[data-task]:has(> input + pre) {
+  white-space: pre-wrap;
 }
 
 .editorActions {
@@ -723,4 +731,53 @@
   top: calc(50% - 5px);
   right: -5px;
   cursor: ew-resize;
+}
+
+/* The log composer: the text first, the toolbar under it; the box around draws the border */
+.composer,
+.composer:focus-within {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.composer .toolbarHeader {
+  order: 2;
+  border-bottom: none;
+  border-top: 1px solid #eef3ef;
+  border-radius: 0;
+  background: #fbfcfb;
+}
+
+.composer .toolsGroup {
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.composerAi {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: #5b3aa6;
+  font: 700 12px var(--font-body);
+  cursor: pointer;
+}
+
+.composerAi:hover {
+  background: #f4f1fd;
+}
+
+.composerEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
 }

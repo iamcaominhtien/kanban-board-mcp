@@ -604,6 +604,24 @@ export default {
       await content().locator('.dk-img-floatRight').waitFor();
       await bar.getByRole('button', { name: 'Width 50%' }).click();
       await p.waitForFunction(() => document.querySelector('[aria-label="Page content"] .dk-img-floatRight')?.getAttribute('style')?.includes('width:50%'));
+      await bar.getByRole('button', { name: 'Crop', exact: true }).click();
+      const crop = p.getByRole('dialog', { name: 'Crop' });
+      await crop.getByLabel('Crop frame').waitFor();
+      // the frame's shade is a very wide shadow: the stage must cut it, or it greys the dialog's buttons
+      const cut = await crop.locator('.dk-crop-stage').evaluate((e) => getComputedStyle(e).overflow);
+      if (cut !== 'hidden') throw new Error(`the crop shade spills over the dialog (stage overflow: ${cut})`);
+      // a crop of a picture with no width set keeps a size of its own
+      await crop.getByText('1:1', { exact: true }).click();
+      await crop.getByRole('button', { name: 'Done' }).click();
+      await crop.waitFor({ state: 'detached' });
+      const box = await img.locator('.dk-imgv-crop').boundingBox();
+      if (!box || box.width < 20 || box.height < 20) throw new Error(`the cropped picture is ${box && box.width}x${box && box.height}`);
+      await img.locator('.dk-imgv-crop').click({ force: true });
+      await bar.getByRole('button', { name: 'Crop', exact: true }).click();
+      await crop.getByRole('button', { name: 'Reset' }).click();
+      await crop.getByRole('button', { name: 'Done' }).click();
+      await crop.waitFor({ state: 'detached' });
+      await img.locator('img').click({ force: true });
       await bar.getByRole('button', { name: 'Alt text' }).click();
       const props = p.getByTestId('image-props');
       await props.waitFor();

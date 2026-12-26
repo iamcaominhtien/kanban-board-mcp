@@ -142,7 +142,7 @@ export const Callout = Node.create({
         .join('\n')
         .trimEnd();
       const inner = [m[2], body].filter((x) => x !== '').join('\n');
-      return { type: 'callout', raw: m[0], kind, tokens: lexer.blockTokens(inner || '') };
+      return { type: 'callout', raw: m[0], kind, marker: m[1].toUpperCase(), tokens: lexer.blockTokens(inner || '') };
     },
   },
 
@@ -161,6 +161,9 @@ export const Callout = Node.create({
     const lines = body.split('\n').map((l) => (l ? `> ${l}` : '>'));
     // a title (format 1) goes on the marker line: read back, it is the first line of the body (today's rule)
     const title = typeof node.attrs?.title === 'string' ? node.attrs.title.replace(/\s+/g, ' ').trim() : '';
-    return [`> [!${CALLOUT_STYLE[kind]?.marker ?? 'INFO'}]${title ? ` ${title}` : ''}`, ...lines].join('\n');
+    // the word it was written with, while the callout is still of the kind that word stands for
+    const written = typeof node.attrs?.marker === 'string' && CALLOUT_ALIASES[node.attrs.marker] === kind;
+    const marker = written ? node.attrs?.marker : (CALLOUT_STYLE[kind]?.marker ?? 'INFO');
+    return [[`> [!${marker}]`, title].filter(Boolean).join(' '), ...lines].join('\n');
   },
 });

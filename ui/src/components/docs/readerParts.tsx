@@ -5,10 +5,11 @@
  */
 
 import { createContext, isValidElement, useContext, useState, type CSSProperties, type ReactNode } from 'react';
-import { resolveOrigin } from '../../api/resolveOrigin';
 import type { useResolveRefs } from '../../api/docs';
 import { useProjectPrefixes } from '../../api/projects';
 import { isDetectedTicket, slugify } from '../../utils/docsMarkdown';
+import { boardUploadPath, pictureSrc } from '../../utils/uploadAddress';
+import { sketchIdOf } from '../sketch/sketchRefs';
 import { galleryAround, previewAttrs, usePreview } from '../preview/PreviewContext';
 import { highlight } from './docsHighlight';
 import type { useDocsPeek } from './DocsRefsContext';
@@ -232,63 +233,119 @@ export function Checkbox({ checked }: { checked: boolean }) {
   );
 }
 
+/** The part of a picture to show, as fractions of its size. */
+type Crop = { x: number; y: number; w: number; h: number };
+
+/** How a picture sits: the cut one inside its frame, or the whole one, in a grey box until the file arrives. */
+function pictureStyle(
+  cut: Crop | null,
+  natural: { w: number; h: number } | null,
+  loading: boolean,
+  style: CSSProperties | undefined,
+): CSSProperties {
+  if (cut && natural) {
+    // the block around it has the crop's shape, and carries the border and the shadow
+    return {
+      cursor: 'zoom-in',
+      position: 'absolute',
+      maxWidth: 'none',
+      width: `${100 / cut.w}%`,
+      left: `${(-cut.x / cut.w) * 100}%`,
+      top: `${(-cut.y / cut.h) * 100}%`,
+      margin: 0,
+      border: 0,
+      borderRadius: 0,
+      boxShadow: 'none',
+    };
+  }
+  if (!loading) return { cursor: 'zoom-in', ...style };
+  const box: CSSProperties = style?.width
+    ? { aspectRatio: '16 / 9', maxWidth: '100%' }
+    : { minWidth: 96, minHeight: 96 };
+  return { cursor: 'zoom-in', ...box, background: 'var(--dp-surface, #EEF3EF)', ...style };
+}
+
+/** A picture that did not load: it says so, keeps its alt text and offers Try again. */
+function BrokenPicture({ alt, onRetry }: { alt: string; onRetry: () => void }) {
+  return (
+    <span className="dk-img-failed" role="img" aria-label={alt || 'Picture'} data-testid="image-failed">
+      <span className="dk-img-failed-title">This picture did not load</span>
+      {alt && <span className="dk-img-failed-alt">{alt}</span>}
+      <button type="button" className="st-btn st-btn-sm" onClick={onRetry}>
+        Try again
+      </button>
+    </span>
+  );
+}
+
 /**
  * An image in a page: click (or Enter / Space) to open it in the viewer with the other images on the page. Until the
  * file arrives it keeps a grey box of its width (16:9, or a small square when it has no width), so the text around it
  * does not jump far; when it fails it says so, keeps its alt text and offers Try again.
  * @param props.src - Its address (`/uploads/…` is served by the board).
  * @param props.alt - Its alt text.
+ * @param props.title - Its title, shown when the pointer rests on it.
  * @param props.style - Extra style (a rich page's width, border, radius…).
  */
-export function DocsImage({ src, alt, style }: { src: string; alt: string; style?: CSSProperties }) {
+export function DocsImage({
+  src,
+  alt,
+  title,
+  style,
+  crop,
+  sized,
+}: {
+  src: string;
+  alt: string;
+  title?: string;
+  style?: CSSProperties;
+  /** The part of the picture to show, as fractions of its size. */
+  crop?: Crop | null;
+  /** Whether the picture was given a width: the crop then fills it. */
+  sized?: boolean;
+}) {
   const preview = usePreview();
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading');
   const [tries, setTries] = useState(0);
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const name = alt || src.split('/').pop() || 'image';
   function open(el: HTMLElement) {
     const { items, index } = galleryAround(el);
     preview.open(items, index);
   }
-  const base = src.startsWith('/uploads/') ? `${resolveOrigin()}${src}` : src;
+  const base = pictureSrc(src);
   // a retry asks again past the browser's cache of the failure
   const url = tries ? `${base}${base.includes('?') ? '&' : '?'}retry=${tries}` : base;
   if (state === 'failed') {
     return (
-      <span className="dk-img-failed" role="img" aria-label={alt || 'Picture'} data-testid="image-failed">
-        <span className="dk-img-failed-title">This picture did not load</span>
-        {alt && <span className="dk-img-failed-alt">{alt}</span>}
-        <button
-          type="button"
-          className="st-btn st-btn-sm"
-          onClick={() => {
-            setTries((n) => n + 1);
-            setState('loading');
-          }}
-        >
-          Try again
-        </button>
-      </span>
+      <BrokenPicture
+        alt={alt}
+        onRetry={() => {
+          setTries((n) => n + 1);
+          setState('loading');
+        }}
+      />
     );
   }
-  const waiting: CSSProperties =
-    state === 'loading'
-      ? style?.width
-        ? { aspectRatio: '16 / 9', background: 'var(--dp-surface, #EEF3EF)', maxWidth: '100%' }
-        : { minWidth: 96, minHeight: 96, background: 'var(--dp-surface, #EEF3EF)' }
-      : {};
-  return (
+  const cut = crop && crop.w > 0 && crop.h > 0 ? crop : null;
+  const img = (
     <img
       src={url}
       alt={alt}
       loading="lazy"
       decoding="async"
-      {...previewAttrs(src, name)}
+      title={title || undefined}
+      {...previewAttrs(sketchIdOf(src) ? base : (boardUploadPath(src) ?? src), name)}
       tabIndex={0}
       role="button"
       aria-label={`Open ${name}`}
       data-state={state === 'loading' ? 'loading' : undefined}
-      style={{ cursor: 'zoom-in', ...waiting, ...style }}
-      onLoad={() => setState('loaded')}
+      style={pictureStyle(cut, natural, state === 'loading', style)}
+      onLoad={(e) => {
+        setState('loaded');
+        const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+        if (w && h) setNatural({ w, h });
+      }}
       onError={() => setState('failed')}
       onClick={(e) => open(e.currentTarget)}
       onKeyDown={(e) => {
@@ -298,6 +355,29 @@ export function DocsImage({ src, alt, style }: { src: string; alt: string; style
         }
       }}
     />
+  );
+  if (!cut) return img;
+  return (
+    <span
+      className="dk-img-cut"
+      style={
+        natural
+          ? {
+              display: 'inline-block',
+              verticalAlign: 'top',
+              position: 'relative',
+              overflow: 'hidden',
+              aspectRatio: `${cut.w * natural.w} / ${cut.h * natural.h}`,
+              width: sized ? '100%' : Math.round(cut.w * natural.w),
+              maxWidth: '100%',
+              ...style,
+              ...(sized ? { width: '100%' } : {}),
+            }
+          : undefined
+      }
+    >
+      {img}
+    </span>
   );
 }
 

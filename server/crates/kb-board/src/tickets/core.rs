@@ -152,6 +152,16 @@ impl<'a> NewTicket<'a> {
 /// Returns the created ticket. Fails with `ValueError` if a field is invalid or the assignee is not a project
 /// member, and with `NoResultFound` if the project does not exist.
 pub async fn create_ticket(session: &Session, project_id: &str, new: NewTicket<'_>) -> Result<ticket::Model, Error> {
+    let ticket = insert_ticket(session, project_id, new).await?;
+    session.commit().await?;
+    Ok(ticket)
+}
+
+/// [`create_ticket`] without the commit: for a caller that writes more in the same transaction and commits it.
+///
+/// # Errors
+/// As [`create_ticket`].
+pub async fn insert_ticket(session: &Session, project_id: &str, new: NewTicket<'_>) -> Result<ticket::Model, Error> {
     let title = clean_title(Some(new.title))?;
     let tags = clean_tags(new.tags)?;
     let estimate = clean_estimate(new.estimate)?;
@@ -244,6 +254,5 @@ pub async fn create_ticket(session: &Session, project_id: &str, new: NewTicket<'
         row.created_by = Set(created_by);
         row.insert(session).await?;
     }
-    session.commit().await?;
     Ok(ticket)
 }

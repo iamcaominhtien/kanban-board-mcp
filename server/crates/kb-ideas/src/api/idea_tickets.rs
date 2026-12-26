@@ -6,9 +6,11 @@ use axum::Json;
 use axum::http::StatusCode;
 use kb_base::error::{Body, Path, Query};
 use kb_base::{ApiError, ApiResult, activity, events};
+use kb_db::entities::{idea_comment, idea_ticket};
+use kb_db::sea_orm::EntityTrait;
 use serde::Deserialize;
 
-use super::idea_space::{read, reads};
+use super::idea_space::{actor, need_edit_if_found, need_open, need_own, read, reads};
 use super::{Entry, delete, get, patch, post};
 use crate::Error;
 use crate::idea_tickets::{
@@ -95,6 +97,7 @@ async fn post_idea_ticket(Body(body): Body<IdeaTicketCreateBody>) -> ApiResult<(
         source: body.source.as_str(),
         author: Some(&author),
         source_ref: body.source_ref.as_ref(),
+        quick: body.quick,
     };
     let ticket = create_idea_ticket(&session, body.project_id.as_deref(), new).await.map_err(bad_request)?;
     events::publish("invalidate", &[]).await;
@@ -116,6 +119,9 @@ async fn patch_idea_ticket(
     Body(data): Body<IdeaTicketUpdate>,
 ) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
+    if let Some(idea) = need_edit_if_found(&session, &ticket_id).await? {
+        need_open(&idea)?;
+    }
     let author = activity::current_actor();
     let Some(ticket) =
         update_idea_ticket(&session, &ticket_id, Some(&author), &data.fields).await.map_err(bad_request)?
@@ -129,6 +135,7 @@ async fn patch_idea_ticket(
 /// Delete an idea ticket.
 async fn del_idea_ticket(Path(ticket_id): Path<String>) -> ApiResult<StatusCode> {
     let session = kb_db::session();
+    need_edit_if_found(&session, &ticket_id).await?;
     if !delete_idea_ticket(&session, &ticket_id).await.map_err(uncaught)? {
         return Err(not_found());
     }
@@ -142,6 +149,7 @@ async fn post_assumption(
     Body(body): Body<AssumptionBody>,
 ) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
+    need_edit_if_found(&session, &ticket_id).await?;
     let author = activity::current_actor();
     let ticket = add_assumption(&session, &ticket_id, &body.text, body.impact.as_str(), Some(&author), false)
         .await
@@ -156,15 +164,10 @@ async fn patch_assumption_status(
     Body(body): Body<AssumptionStatusBody>,
 ) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
-    let ticket = update_assumption_status(
-        &session,
-        &ticket_id,
-        &assumption_id,
-        body.status.as_str(),
-        Some(crate::idea_tickets::DEFAULT_AUTHOR),
-    )
-    .await
-    .map_err(bad_request)?;
+    need_edit_if_found(&session, &ticket_id).await?;
+    let ticket = update_assumption_status(&session, &ticket_id, &assumption_id, body.status.as_str(), Some(&actor()))
+        .await
+        .map_err(bad_request)?;
     events::publish("invalidate", &[]).await;
     Ok(Json(read(&session, &ticket).await?))
 }
@@ -175,9 +178,7 @@ async fn post_microthought(
     Body(body): Body<MicrothoughtBody>,
 ) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
-    let ticket = add_microthought(&session, &ticket_id, &body.text, Some(crate::idea_tickets::DEFAULT_AUTHOR))
-        .await
-        .map_err(bad_request)?;
+    let ticket = add_microthought(&session, &ticket_id, &body.text, Some(&actor())).await.map_err(bad_request)?;
     events::publish("invalidate", &[]).await;
     Ok(Json(read(&session, &ticket).await?))
 }
@@ -185,6 +186,7 @@ async fn post_microthought(
 /// Delete an assumption.
 async fn del_assumption(Path((ticket_id, assumption_id)): Path<(String, String)>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
+    need_edit_if_found(&session, &ticket_id).await?;
     let author = activity::current_actor();
     let ticket = delete_assumption(&session, &ticket_id, &assumption_id, Some(&author)).await.map_err(bad_request)?;
     events::publish("invalidate", &[]).await;
@@ -196,6 +198,13 @@ async fn del_microthought(
     Path((ticket_id, microthought_id)): Path<(String, String)>,
 ) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
+    // the same rule as deleting the comment it is: its author, the idea's owner or a project owner
+    if let Some(idea) = idea_ticket::Entity::find_by_id(ticket_id.as_str()).one(&session).await?
+        && let Some(comment) = idea_comment::Entity::find_by_id(microthought_id.as_str()).one(&session).await?
+        && comment.idea_id == idea.id
+    {
+        need_own(&session, &idea, comment.author.as_deref(), "comment").await?;
+    }
     let ticket = delete_microthought(&session, &ticket_id, &microthought_id).await.map_err(bad_request)?;
     events::publish("invalidate", &[]).await;
     Ok(Json(read(&session, &ticket).await?))
@@ -207,6 +216,7 @@ async fn patch_idea_status(
     Body(body): Body<IdeaStatusUpdateBody>,
 ) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
+    need_edit_if_found(&session, &ticket_id).await?;
     let author = activity::current_actor();
     let ticket = update_idea_status(&session, &ticket_id, &body.new_status, body.reason.as_deref(), Some(&author))
         .await

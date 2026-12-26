@@ -63,6 +63,9 @@ function item(node: JSONContent, prefix: string): string[] {
   return lines;
 }
 
+/** What a task's line starts with. */
+const taskMark = (li: JSONContent) => (li.attrs?.checked ? '- [x] ' : '- [ ] ');
+
 function block(node: JSONContent): string[] {
   const a = node.attrs ?? {};
   switch (node.type) {
@@ -78,9 +81,12 @@ function block(node: JSONContent): string[] {
       return [...nonEmpty(a.title), ...blocks(node.content ?? [])];
     case 'bulletList':
     case 'orderedList':
-      return (node.content ?? []).flatMap((li) => item(li, '- '));
+      return (node.content ?? []).flatMap((li) =>
+        // a task of a numbered list says so, as one of a task list does
+        item(li, li.attrs?.checked == null ? '- ' : taskMark(li)),
+      );
     case 'taskList':
-      return (node.content ?? []).flatMap((li) => item(li, li.attrs?.checked ? '- [x] ' : '- [ ] '));
+      return (node.content ?? []).flatMap((li) => item(li, taskMark(li)));
     case 'table':
       return (node.content ?? [])
         .map((row) => (row.content ?? []).map(cellText))

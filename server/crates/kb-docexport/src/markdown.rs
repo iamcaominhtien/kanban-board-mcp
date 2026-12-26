@@ -316,7 +316,14 @@ impl<'a> MdRenderer<'a> {
         for (i, item) in children(node).iter().enumerate() {
             let marker = match kind {
                 ListKind::Bullet => "- ".to_string(),
-                ListKind::Ordered(start) => format!("{}. ", start + i as i64),
+                ListKind::Ordered(start) => {
+                    let box_ = match item["attrs"]["checked"].as_bool() {
+                        Some(true) => "[x] ",
+                        Some(false) => "[ ] ",
+                        None => "",
+                    };
+                    format!("{}. {box_}", start + i as i64)
+                }
                 ListKind::Task => {
                     if attr_bool(item, "checked") {
                         "- [x] ".to_string()
@@ -327,7 +334,12 @@ impl<'a> MdRenderer<'a> {
             };
             let body = self.blocks(children(item));
             let body = body.trim_end();
-            let pad = " ".repeat(if kind == ListKind::Task { 2 } else { marker.len() });
+            // what is under an item lines up with its marker; a task box is not part of it
+            let pad = match kind {
+                ListKind::Task => 2,
+                _ => marker.find('[').unwrap_or(marker.len()),
+            };
+            let pad = " ".repeat(pad);
             let mut text = String::new();
             for (n, line) in body.split('\n').enumerate() {
                 if n == 0 {

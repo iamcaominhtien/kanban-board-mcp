@@ -929,9 +929,23 @@ impl<'a> HtmlRenderer<'a> {
 
     fn list_items(&mut self, list: &Value, out: &mut String) {
         for item in children(list) {
-            out.push_str("<li>");
-            self.blocks(children(item), out);
-            out.push_str("</li>\n");
+            // a task of a numbered list keeps its number and shows its box
+            match item["attrs"]["checked"].as_bool() {
+                Some(done) => {
+                    let (class, mark) = if done { ("numtask done", "☑") } else { ("numtask", "☐") };
+                    let _ = write!(
+                        out,
+                        "<li class=\"{class}\"><span class=\"box\" aria-hidden=\"true\">{mark}</span><div>"
+                    );
+                    self.blocks(children(item), out);
+                    out.push_str("</div></li>\n");
+                }
+                None => {
+                    out.push_str("<li>");
+                    self.blocks(children(item), out);
+                    out.push_str("</li>\n");
+                }
+            }
         }
     }
 
@@ -1644,7 +1658,9 @@ ul.ls-circle { list-style-type: circle; } ul.ls-square { list-style-type: square
 ol.ls-lower-alpha { list-style-type: lower-alpha; } ol.ls-upper-alpha { list-style-type: upper-alpha; }
 ol.ls-lower-roman { list-style-type: lower-roman; } ol.ls-upper-roman { list-style-type: upper-roman; }
 ul.tasks { list-style: none; padding-left: 4px; } .task { display: flex; gap: 8px; } .task .box { flex: none; }
-.task > div > p:first-child { margin-top: 0; } .task.done > div { text-decoration: line-through; opacity: .7; }
+.task > div > p:first-child { margin-top: 0; } .task.done > div > p { text-decoration: line-through; opacity: .7; }
+.numtask > .box { float: left; margin-right: 8px; } .numtask > div { overflow: hidden; } .numtask > div > p:first-child { margin-top: 0; }
+.numtask.done > div > p { text-decoration: line-through; opacity: .7; }
 figure { margin: 16px 0; } figcaption { font-size: .85em; opacity: .75; margin-top: 6px; }
 figure.code pre { margin: 0; padding: 12px 16px; overflow-x: auto; border-radius: 6px; background: #F3F5F4; color: #1E2A22; font: .9em/1.5 ui-monospace, Menlo, Consolas, monospace; }
 figure.code.dark pre { background: #1E2A22; color: #E6EEE8; }

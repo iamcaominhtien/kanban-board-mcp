@@ -15,6 +15,12 @@ const IDEA_PATHS = {
     </>
   ),
   flag: <path d="M5 21V4M5 4h11l-2 4 2 4H5" />,
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </>
+  ),
   bars: (
     <>
       <rect x="7" y="5" width="3.5" height="14" rx="1" />
@@ -83,6 +89,13 @@ const IDEA_PATHS = {
     </>
   ),
   brush: <path d="M20 4c-5 1-9 5-10 9l2 2c4-1 8-5 8-11zM10 13c-3 0-5 2-5 5 0 1.5-1 2-2 2 3 2 9 1 9-4" />,
+  shapes: (
+    <>
+      <rect x="3" y="3" width="8" height="8" rx="1.5" />
+      <circle cx="17" cy="7" r="4" />
+      <path d="M12 14l5 7H7l5-7z" />
+    </>
+  ),
   book: <path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h10" />,
   doc: (
     <>
@@ -97,6 +110,12 @@ const IDEA_PATHS = {
     </>
   ),
   log: <path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6zM6 3v18M10 8h5M10 12h5" />,
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
   history: <path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4M12 8v4l3 2" />,
   tag: (
     <>

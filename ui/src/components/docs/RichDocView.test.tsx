@@ -25,6 +25,7 @@ vi.mock('../../api/docs', async (importOriginal) => ({
 vi.mock('../../api/projects', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/projects')>()),
   useProjectPrefixes: () => new Set(['KAN']),
+  useProjectsByPrefix: () => new Map([['KAN', 'p1']]),
 }));
 vi.mock('../diagrams/DiagramEmbed', () => ({
   DiagramEmbed: ({ id, label }: { id: string; label: string }) => <div data-testid="diagram">{`${id}:${label}`}</div>,
@@ -424,5 +425,134 @@ describe('RichDocView: format 1 attributes', () => {
     const ids = Array.from(container.querySelectorAll('h2')).map((h) => h.id);
     expect(ids).toHaveLength(13);
     expect(ids[12]).toBe('docs-part-13');
+  });
+});
+
+describe('RichDocView: an address that would run a script', () => {
+  const link = (href: string) => ({
+    type: 'paragraph',
+    content: [{ type: 'text', text: 'read me', marks: [{ type: 'link', attrs: { href } }] }],
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    ' JavaScript:alert(1)',
+    'java\nscript:alert(1)',
+    '\u0001javascript:alert(1)',
+    'vbscript:x',
+    `${' '.repeat(300)}javascript:alert(1)`,
+    'data:text/html,<script>alert(1)</script>',
+    'javascript:alert(1)//uploads/a.png',
+  ])('is not a link, and its text stays: %j', (href) => {
+    const { container } = show({
+      type: 'doc',
+      content: [
+        link(href),
+        { type: 'image', attrs: { src: '/uploads/a.png', href } },
+        { type: 'linkEmbed', attrs: { url: href, title: 'Card' } },
+        { type: 'video', attrs: { src: href, provider: 'youtube' } },
+        { type: 'htmlEmbed', attrs: { src: href, runScripts: true } },
+      ],
+    } as RichDoc);
+    expect(container.textContent).toContain('read me');
+    expect(container.querySelector('img')).toBeTruthy();
+    for (const a of container.querySelectorAll('a')) expect(a.getAttribute('href')).not.toMatch(/script:|^data:text/i);
+    expect(container.querySelector('p a')).toBeNull();
+    for (const f of container.querySelectorAll('iframe'))
+      expect(f.getAttribute('src') ?? '').not.toMatch(/script:|^data:text/i);
+  });
+
+  it.each(['https://a.com/?q=javascript:1', 'mailto:a@b.co', 'tel:123', 'vscode://file/a'])(
+    'leaves %s as it is',
+    (href) => {
+      const { container } = show({ type: 'doc', content: [link(href)] } as RichDoc);
+      expect(container.querySelector('p a')?.getAttribute('href')).toBe(href);
+    },
+  );
+});
+
+describe('a picture link with an address that cannot open', () => {
+  it('draws the picture without a link, and keeps a web address as one', () => {
+    const picture = (href: string): RichDoc => ({
+      type: 'doc',
+      content: [{ type: 'image', attrs: { src: '/uploads/a.png', alt: 'a', href } }],
+    });
+    const odd = show(picture('java&#x09;script:alert(1)'));
+    expect(odd.container.querySelector('figure a')).toBeNull();
+    expect(odd.container.querySelector('figure img')).toBeTruthy();
+    odd.unmount();
+    expect(show(picture('https://example.com/p')).container.querySelector('figure a')).toBeTruthy();
+  });
+});
+
+describe('pictures whose stored address is not the one to load', () => {
+  it('shows a linked sketch from its PNG, an old board address from this board, and the title', () => {
+    const old = 'http://127.0.0.1:1234/uploads/shot-0123456789ab.png';
+    const doc: RichDoc = {
+      type: 'doc',
+      content: [
+        { type: 'image', attrs: { src: 'sketch:sk_0123abcd', alt: 's', href: 'https://example.org' } },
+        { type: 'image', attrs: { src: old, alt: 'o', title: 'say "hi" now' } },
+      ],
+    };
+    const { container } = show(doc);
+    const [sketch, moved] = Array.from(container.querySelectorAll('figure img'));
+    expect(sketch.getAttribute('src')).toMatch(/\/sketches\/sk_0123abcd\/png$/);
+    expect(sketch.closest('a')?.getAttribute('href')).toBe('https://example.org');
+    expect(moved.getAttribute('src')).not.toContain(':1234');
+    expect(moved.getAttribute('src')).toMatch(/\/uploads\/shot-0123456789ab\.png$/);
+    expect(moved.getAttribute('title')).toBe('say "hi" now');
+  });
+});
+
+describe('a very long page drawn in steps', () => {
+  it('is all there after a dozen steps, not one per forty blocks', async () => {
+    const frames = vi.spyOn(window, 'requestAnimationFrame');
+    const content = Array.from({ length: 4000 }, (_, i) => para(`b-${i}`, [t(`line ${i}`)]));
+    const done = vi.fn();
+    const { container } = show({ type: 'doc', content }, { progressive: true, onRendered: done });
+    for (let i = 0; i < 40 && !done.mock.calls.length; i++) {
+      await act(async () => {
+        await new Promise((res) => setTimeout(res, 40));
+      });
+    }
+    expect(done).toHaveBeenCalled();
+    expect(container.textContent).toContain('line 3999');
+    expect(frames.mock.calls.length).toBeLessThan(20);
+    frames.mockRestore();
+  }, 20000);
+});
+
+describe('a cropped picture', () => {
+  const load = (img: HTMLImageElement) => {
+    Object.defineProperty(img, 'naturalWidth', { value: 200 });
+    Object.defineProperty(img, 'naturalHeight', { value: 120 });
+    fireEvent.load(img);
+  };
+  const picture = (attrs: Record<string, unknown>): RichDoc => ({
+    type: 'doc',
+    content: [{ type: 'image', attrs: { src: '/uploads/a.png', alt: 'a', ...attrs } }],
+  });
+
+  it('shows the readers the cropped part, at the size of that part', () => {
+    const { container } = show(picture({ crop: { x: 0.2, y: 0, w: 0.6, h: 1 } }));
+    const img = container.querySelector('img')!;
+    load(img);
+    const cut = container.querySelector<HTMLElement>('.dk-img-cut')!;
+    expect(cut.style.width).toBe('120px');
+    expect(cut.style.overflow).toBe('hidden');
+    expect(img.style.width).toBe(`${100 / 0.6}%`);
+    expect(img.style.left).toBe(`${(-0.2 / 0.6) * 100}%`);
+  });
+
+  it('fills the width the picture was given', () => {
+    const { container } = show(picture({ crop: { x: 0, y: 0, w: 0.5, h: 0.5 }, widthPct: 50 }));
+    load(container.querySelector('img')!);
+    expect(container.querySelector<HTMLElement>('.dk-img-cut')!.style.width).toBe('100%');
+  });
+
+  it('leaves a picture without a crop as it was', () => {
+    const { container } = show(picture({}));
+    expect(container.querySelector('.dk-img-cut')).toBeNull();
   });
 });

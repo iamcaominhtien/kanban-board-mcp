@@ -83,8 +83,18 @@ export function findImage(editor: Editor, src: string): number | null {
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-/** The absolute address of a stored upload (`/uploads/…` from the server). */
-export const uploadedSrc = (url: string) => (url.startsWith('/uploads/') ? `${resolveOrigin()}${url}` : url);
+/**
+ * The address an upload (`/uploads/…`) is loaded from. For showing only: the page stores what the server gave, or the
+ * picture breaks when the server answers on another port.
+ */
+export { uploadSrc as uploadedSrc } from '../../../../utils/uploadAddress';
+
+/** An address of this board's own uploads named without the host; any other address is returned as it is. */
+export const withoutOrigin = (url: string) =>
+  url.startsWith(`${resolveOrigin()}/uploads/`) ? url.slice(resolveOrigin().length) : url;
+
+/** Pasted HTML with the addresses of this board's own uploads named without the host. */
+export const withoutOwnOrigin = (html: string) => html.split(`src="${resolveOrigin()}/uploads/`).join('src="/uploads/');
 
 /** Options of {@link startImageUpload}. */
 export interface StartOptions {
@@ -96,6 +106,8 @@ export interface StartOptions {
   placement?: Placement;
   /** The project's image limit in MB. */
   limitMb: number;
+  /** The picture keeps its whole file name (an idea page, where the name is what lists show). */
+  keepExtension?: boolean;
 }
 
 /**
@@ -124,7 +136,12 @@ export function startImageUpload(editor: Editor, file: File, opts: StartOptions)
   } else {
     const node = {
       type: 'image',
-      attrs: { src, alt: file.name.replace(/\.[^.]+$/, ''), ...(opts.placement ? { placement: opts.placement } : {}) },
+      attrs: {
+        src,
+        // kept as Markdown, where a bracket or a backslash in a name would break the picture
+        alt: opts.keepExtension ? file.name.replace(/[[\]\\\n]+/g, ' ') : file.name.replace(/\.[^.]+$/, ''),
+        ...(opts.placement ? { placement: opts.placement } : {}),
+      },
     };
     const chain = editor.chain().focus();
     (opts.at != null ? chain.insertContentAt(opts.at, node) : chain.insertContent(node)).run();
@@ -160,10 +177,7 @@ async function send(editor: Editor, id: string) {
     const pos = editor.isDestroyed ? null : findImage(editor, `uploading:${id}`);
     if (pos !== null) {
       const node = editor.state.doc.nodeAt(pos);
-      if (node)
-        editor.view.dispatch(
-          editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: uploadedSrc(stored) }),
-        );
+      if (node) editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: stored }));
     }
     URL.revokeObjectURL(u.preview);
     pending.delete(id);

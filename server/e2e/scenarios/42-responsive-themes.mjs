@@ -26,6 +26,8 @@ const KNOWN = {
   'members: AD': 'avatar palette, inline',
   // the author chip's initials (4.42:1 on its tint), inline colour from the same palette
   'docs: ME': 'avatar palette, inline',
+  // the avatar colours of the Docs and Idea screens (`AVATARS` in ui/src/components/docs/docsShared.tsx): 3.03:1
+  'idea page: ME': 'avatar palette (3.03:1)',
 };
 // Kept below AA on purpose (the owner's choice: the column colours stay as designed): the white count on each column's
 // accent colour (Board.module.css .columnBadge; 2.2 to 3.9:1 on the grey, orange and green columns)
@@ -164,6 +166,8 @@ export default {
 
     const record = async (screen, theme, size, opts = {}) => {
       const tag = `${theme}-${size.width}x${size.height}`;
+      // the sidebar opens under the pointer and fades its words in: a colour halfway through is nobody's contrast
+      await p.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running'));
       const ov = await overflow();
       if (!opts.scrollsInside && (ov.scrollWidth > ov.innerWidth || ov.bodyScrollWidth > ov.innerWidth)) {
         throw new Error(`${screen} @${tag}: horizontal page scroll (scrollWidth ${ov.scrollWidth}, body ${ov.bodyScrollWidth} > ${ov.innerWidth}): ${ov.off.join('; ')}`);
@@ -304,6 +308,39 @@ export default {
           await p.getByRole('button', { name: 'New idea' }).first().waitFor();
           await record('idea space', theme, size, {
             controls: { 'New idea': p.getByRole('button', { name: 'New idea' }).first() },
+          });
+          // nothing of the header is off the screen in the other views, which hold one control more
+          for (const [name, control] of [['Stages', p.getByTestId('stages-archived')], ['Matrix', p.getByRole('combobox', { name: 'Ideas in the matrix' })]]) {
+            await p.getByRole('tab', { name }).click();
+            await record(`idea space ${name}`, theme, size, {
+              controls: {
+                'New idea': p.getByTestId('new-idea'), Inbox: p.getByTestId('inbox-button'), Search: p.getByRole('textbox', { name: 'Search ideas' }),
+                Notifications: bell(), [name]: control,
+              },
+            });
+          }
+          // the Board AI beside it takes a third of the window: every control stays in what is left
+          if (size.width >= 1024) {
+            const ai = p.getByRole('complementary', { name: 'Board AI' });
+            await p.keyboard.press('Control+j');
+            await ai.waitFor();
+            const root = p.getByTestId('idea-space');
+            for (const id of ['idea-switcher', 'inbox-button', 'new-idea']) await reachable(p.getByTestId(id), `Idea Space beside the Board AI @${tag}: ${id}`);
+            const cut = await root.evaluate((el) => [...el.querySelectorAll('.is-head > *')].filter((c) => c.getBoundingClientRect().right > el.getBoundingClientRect().right + 1).map((c) => c.className));
+            if (cut.length) throw new Error(`the header is cut off beside the Board AI @${tag}: ${cut.join(', ')}`);
+            await p.keyboard.press('Control+j');
+            await ai.waitFor({ state: 'detached' });
+          }
+          await p.getByTestId('inbox-button').click();
+          await p.getByRole('heading', { name: 'Triage' }).waitFor();
+          await record('triage', theme, size, { controls: { Back: p.getByTestId('triage-back'), Keep: p.getByTestId('decide-keep'), Archive: p.getByTestId('decide-archive') } });
+          await p.getByRole('button', { name: 'Open the page' }).click();
+          await p.getByTestId('idea-editor').locator('.ProseMirror').waitFor();
+          await record('idea page', theme, size, {
+            controls: {
+              Promote: p.getByTestId('promote'), 'More actions': p.getByRole('button', { name: 'More actions' }),
+              Activity: p.getByTestId('tab-activity'), 'Add an assumption': p.getByRole('button', { name: 'Add an assumption' }),
+            },
           });
         });
         await s.step(`${tag}: Settings`, async () => {

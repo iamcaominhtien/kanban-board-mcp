@@ -5991,6 +5991,22 @@
        "type": "string",
        "title": "Idea Id"
       }
+     },
+     {
+      "name": "at",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "At"
+      }
      }
     ],
     "responses": {
@@ -6133,6 +6149,22 @@
        "type": "string",
        "title": "Idea Id"
       }
+     },
+     {
+      "name": "source",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Source"
+      }
      }
     ],
     "responses": {
@@ -6248,6 +6280,60 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/IdeaTicketRead"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/idea-tickets/{idea_id}/editing": {
+   "post": {
+    "tags": [
+     "idea-space"
+    ],
+    "summary": "Post Editing",
+    "description": "Say whether the reader of an idea page is writing on it, and get who else is.",
+    "operationId": "post_editing_api_idea_tickets__idea_id__editing_post",
+    "parameters": [
+     {
+      "name": "idea_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Idea Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EditingBody"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "title": "Response Post Editing"
         }
        }
       }
@@ -7224,6 +7310,61 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/IdeaTicketRead"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/idea-tickets/{idea_id}/workspace/save": {
+   "post": {
+    "tags": [
+     "idea-space"
+    ],
+    "summary": "Post Workspace Save",
+    "description": "Save text the AI wrote as a file in the idea's workspace folder (409 `file_exists` unless `overwrite`).",
+    "operationId": "post_workspace_save_api_idea_tickets__idea_id__workspace_save_post",
+    "parameters": [
+     {
+      "name": "idea_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Idea Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WorkspaceSaveBody"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Post Log Api Idea Tickets  Idea Id  Log Post"
         }
        }
       }
@@ -25773,6 +25914,96 @@
     }
    }
   },
+  "/api/idea-ai/shape/{request_id}/progress": {
+   "get": {
+    "tags": [
+     "idea-ai"
+    ],
+    "summary": "Get Shape Progress",
+    "description": "What a running shape request has done so far. Empty for a request that is not running.",
+    "operationId": "get_shape_progress_api_idea_ai_shape__request_id__progress_get",
+    "parameters": [
+     {
+      "name": "request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Request Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Get Shape Progress"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/idea-ai/reading/{idea_id}": {
+   "get": {
+    "tags": [
+     "idea-ai"
+    ],
+    "summary": "Get Reading",
+    "description": "What a shape request on the idea would be given to read.",
+    "operationId": "get_reading_api_idea_ai_reading__idea_id__get",
+    "parameters": [
+     {
+      "name": "idea_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Idea Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Get Reading"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/idea-ai/shape/{request_id}/stop": {
    "post": {
     "tags": [
@@ -29453,6 +29684,18 @@
     "title": "EditorBody",
     "description": "One request from an editor: where it is, what to do, the text around the cursor and what to read besides."
    },
+   "EditingBody": {
+    "properties": {
+     "typing": {
+      "type": "boolean",
+      "title": "Typing",
+      "default": false
+     }
+    },
+    "type": "object",
+    "title": "EditingBody",
+    "description": "What an open idea page says about its reader, every few seconds."
+   },
    "EvidenceBody": {
     "properties": {
      "assumption_ids": {
@@ -31005,6 +31248,17 @@
       "type": "boolean",
       "title": "Ai",
       "default": false
+     },
+     "ai_member": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ai Member"
      }
     },
     "type": "object",
@@ -31071,6 +31325,24 @@
        }
       ],
       "title": "Pinned"
+     },
+     "attachments": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object"
+        },
+        "type": "array",
+        "maxItems": 20
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Attachments"
      }
     },
     "type": "object",
@@ -31247,6 +31519,26 @@
      "into_id": {
       "type": "string",
       "title": "Into Id"
+     },
+     "from": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "inbox",
+         "exploring",
+         "ready",
+         "building",
+         "parked",
+         "shipped",
+         "archived"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From"
      }
     },
     "type": "object",
@@ -31882,6 +32174,26 @@
       "minItems": 1,
       "title": "Ids"
      },
+     "from": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "inbox",
+         "exploring",
+         "ready",
+         "building",
+         "parked",
+         "shipped",
+         "archived"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From"
+     },
      "park_until": {
       "type": "string",
       "title": "Park Until"
@@ -32311,6 +32623,11 @@
       ],
       "title": "Workspace",
       "default": "leave"
+     },
+     "second_ticket": {
+      "type": "boolean",
+      "title": "Second Ticket",
+      "default": false
      }
     },
     "type": "object",
@@ -33265,6 +33582,26 @@
       ],
       "title": "To"
      },
+     "from": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "inbox",
+         "exploring",
+         "ready",
+         "building",
+         "parked",
+         "shipped",
+         "archived"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From"
+     },
      "park_until": {
       "anyOf": [
        {
@@ -33345,6 +33682,11 @@
        }
       ],
       "title": "Project Id"
+     },
+     "clear_project": {
+      "type": "boolean",
+      "title": "Clear Project",
+      "default": false
      },
      "tags": {
       "anyOf": [
@@ -34015,6 +34357,18 @@
        }
       ],
       "title": "Assignee"
+     },
+     "test": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 4000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Test"
      }
     },
     "type": "object",
@@ -36368,6 +36722,12 @@
       "maxLength": 20000,
       "minLength": 1,
       "title": "Body"
+     },
+     "ai": {
+      "type": "boolean",
+      "title": "Ai",
+      "description": "An AI wrote the text, so its outside pictures are not fetched unasked. An edit by an AI member keeps the mark without it.",
+      "default": false
      }
     },
     "type": "object",
@@ -36758,6 +37118,45 @@
     ],
     "title": "MoveBody",
     "description": "Move or copy a ticket's workspace to another ticket."
+   },
+   "WorkspaceSaveBody": {
+    "properties": {
+     "path": {
+      "type": "string",
+      "maxLength": 400,
+      "minLength": 1,
+      "title": "Path"
+     },
+     "content": {
+      "type": "string",
+      "maxLength": 200000,
+      "minLength": 1,
+      "title": "Content"
+     },
+     "overwrite": {
+      "type": "boolean",
+      "title": "Overwrite",
+      "default": false
+     },
+     "ai_member": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ai Member"
+     }
+    },
+    "type": "object",
+    "required": [
+     "path",
+     "content"
+    ],
+    "title": "WorkspaceSaveBody",
+    "description": "Save text the AI wrote as a file in the idea's workspace folder."
    }
   }
  }

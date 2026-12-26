@@ -5,6 +5,7 @@ import { useTicket } from '../../api/tickets';
 import type { DocsHeading, DocsPage, DocsRefResult } from '../../types/docs';
 import { actorInitials, actorName, relativeTime } from '../../utils/relativeTime';
 import { slugify } from '../../utils/docsMarkdown';
+import { PICTURE, withEscapesRead } from '../../utils/cardWords';
 import { avatarColors, ticketStatus } from './docsUi';
 import './docs.css';
 import { TicketDeletedCard, TicketPageCard } from './RefCardsTicket';
@@ -256,17 +257,21 @@ function ChipTip({
 /* ---------- text helpers for the preview cards ---------- */
 
 function plain(md: string): string {
-  return md
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/\[!\w+\]\s*/g, '')
-    .replace(/^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$/gm, '') // table separator rows
-    .replace(/\[\[([^\]|#]+?)(?:#[^\]|]+?)?(?:\|([^\]]+?))?\]\]/g, (_m, t, l) => l || t)
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
-    .replace(/[*_`~|]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return withEscapesRead(md, (held) =>
+    held
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/\[!\w+\]\s*/g, '')
+      .replace(/^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$/gm, '') // table separator rows
+      .replace(/\[\[([^\][|#]+?)(?:#[^\][|]+?)?(?:\|([^\][]+?))?\]\]/g, (_m, t, l) => l || t)
+      .replace(PICTURE, '')
+      .replace(/\[([^\][]+)\]\([^)]*\)/g, '$1')
+      .replace(/^([ \t]*(?:[-*+]|\d+\.)[ \t]+)\[[ xX]\](?=\s)/gm, '$1') // task boxes
+      .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
+      .replace(/==(?=\S)([^\n]*?\S)==/g, '$1')
+      .replace(/[*_`~|]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
 }
 
 /**

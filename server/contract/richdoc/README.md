@@ -36,7 +36,7 @@ syntax the editor already kept before format 1, written exactly as the TipTap ed
 | heading 1–6, paragraph, bold, italic, strike, code, link, lists, task list, quote, code fence, GFM table, `---` | GFM |
 | highlight (any colour) | `==text==` |
 | callout | `> [!INFO]`, `[!WARNING]`, `[!SUCCESS]`, `[!DANGER]`, `[!NOTE]` (the kind upper-cased; `custom` is written `[!INFO]`); a `title` goes on the marker line (`> [!DANGER] Do not`) and reads back as the first line of the body |
-| image | `![alt\|width](src)` (width in px, when set) |
+| image | `![alt\|width](src)` (width in px, when set); with a link (`href`), `[![alt](src)](href)`, white space in the address percent-encoded. Read back, the address is the picture's `href`; a title on the link becomes the picture's title when it has none |
 | docRef | `[[Page#Section\|label]]` |
 | ticketRef | the bare key `KAN-12` |
 | diagram / sketch / canvas | `[Name](diagram:dg_…)`, `![Name](sketch:sk_…)`, `![Name](canvas:cv_…#frag)` |
@@ -62,6 +62,21 @@ syntax the editor already kept before format 1, written exactly as the TipTap ed
 - placeholders keep their id: `<!-- #b-… video -->` + `[embed: video · Release demo]`. A placeholder in an edit
   means "keep this block as it is"; leaving one out of `update` keeps it too (it can only be removed with an explicit
   block delete). Full detail of one block: `docs_read(action='block')` (JSON).
+
+**Kept** (the stored page of an idea, `ui/src/richdoc/kept.ts`): an idea has no JSON beside its Markdown, so its page is
+plain Markdown plus what plain drops. A page that uses none of it is plain Markdown.
+
+- marks as tags: `<u>`, `<sup>`, `<sub>`, `<span data-color="red" data-font-size="18">`, `<mark data-color="pink">`
+  (also `<b>`, `<i>`, `<s>` where `**` cannot stand, such as in the middle of a word);
+- a marker line with the annotated attribute names right before a block, without an id: `<!-- align=center -->`,
+  `<!-- pullQuote source=Ann -->`; `<!-- titled kind=custom -->` says that the text on the `> [!INFO]` line is the title;
+- `<!-- columns ratio="1:2" -->`, `<!-- column -->`, `<!-- /columns -->`;
+- a block these cannot hold (an aligned item in a list, merged cells, a video) as
+  `<!-- block lines=2 hash=… {JSON} -->`, its plain Markdown, `<!-- /block -->`. The JSON counts only while that Markdown
+  is unchanged; after an edit from outside, the Markdown is read;
+- `&nbsp;` for an empty line, `<!-- -->` between two lists that follow each other.
+
+Search, similar ideas, a promoted ticket and the AI prompts get the page without these marks (`kb_base::kept`).
 
 ## Annotated attribute names
 

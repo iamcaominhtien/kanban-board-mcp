@@ -33,8 +33,8 @@ Inbox, Exploring, Ready, Building, Parked, Shipped, Archived. See them as a list
 
 An idea is a page you write in the Docs editor. It also holds:
 
-- **Assumptions**: each with impact, status and an optional test ticket.
-- **Evidence**: links, files, tickets, notes, sketches and diagrams, which can support several assumptions.
+- **Assumptions**: what must be true, each with its impact, status, evidence and test. Click a pill to change the impact or status. The test is a new ticket or one you already have (**Link existing ticket**).
+- **Evidence**: comments, files, links, tickets, notes, sketches and diagrams, which can support several assumptions. **Use as evidence** on a comment, or on a drawing of the page, attaches it to an assumption.
 - **“I want this” votes** and comments.
 - A **research log**: note, research, interview, experiment, finding and decision entries.
 - A **workspace folder** (`IDEA-n`) and an **activity trail**.
@@ -44,7 +44,7 @@ An idea is a page you write in the Docs editor. It also holds:
 **Promote** shows a preview of the ticket. Evidence is carried over and the idea’s folder can be moved, copied or left. The ticket gets a small lightbulb, a “Started as an idea” block, and a **From an idea** filter. When the ticket is Done, the idea moves to Shipped.
 
 !!! ai
-    AI helpers (triage advice, **Shape with AI**, an **Ask** panel, a draft ticket on promote, a weekly digest) are on by default and can be switched off per project in {menu:Settings › Idea Space}. They use the project’s Board AI member with a daily cap of their own.
+    AI helpers (triage advice, **Shape with AI**, an **Ask** panel, a draft ticket on promote) are on by default and can be switched off per project in {menu:Settings › Idea Space}. The **weekly digest** is off until someone turns it on, there or in the Inbox: every Monday at 9:00 the board lists what is stale, repeated or waiting, and the AI adds one sentence. They use the project’s Board AI member with a daily cap of their own.
 
 @figure settings-ideas "Settings › Idea Space: the AI helpers, who answers, and the cost cap."
 

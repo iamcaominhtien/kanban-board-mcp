@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { loadFailure } from '../../utils/loadFailure';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   canvasDownloadUrl,
@@ -16,6 +17,7 @@ import { useCanvas } from './CanvasContext';
 import { CanvasStatic } from './CanvasStatic';
 import { MoveToDocsDialog } from './MoveToDocsDialog';
 import { boardThumbUrl } from './BoardFrame';
+import { StillCanvases } from './still';
 import { useWidth } from './useWidth';
 import styles from './Canvas.module.css';
 
@@ -56,6 +58,7 @@ export function CanvasEmbed({ id, label, boardId, pageId, small, readOnly, onRep
   const qc = useQueryClient();
   const q = useCanvasQuery(id);
   const { ref, width } = useWidth<HTMLSpanElement>(small ? 520 : 720);
+  const still = useContext(StillCanvases);
   const [menu, setMenu] = useState(false);
   const [moving, setMoving] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
@@ -84,8 +87,10 @@ export function CanvasEmbed({ id, label, boardId, pageId, small, readOnly, onRep
       <span className={cls} data-testid="canvas-missing" role="note" onClick={(e) => e.stopPropagation()}>
         <span className={styles.embedState}>
           <CanvasIcon name="canvas" size={18} />
-          <span className={styles.embedStateTitle}>Canvas not found</span>
-          <span>It was deleted, or you do not have access. Alt text: “{label}”.</span>
+          <span className={styles.embedStateTitle}>{loadFailure(q.error, 'canvas').title}</span>
+          <span>
+            {loadFailure(q.error, 'canvas').text} Alt text: “{label}”.
+          </span>
         </span>
       </span>
     );
@@ -141,7 +146,7 @@ export function CanvasEmbed({ id, label, boardId, pageId, small, readOnly, onRep
   };
 
   const shownCount = board ? 1 : doc.boards.length;
-  const oneFrame = shownCount === 1 && (board ?? doc.boards[0])?.kind === 'html';
+  const oneFrame = !still && shownCount === 1 && (board ?? doc.boards[0])?.kind === 'html';
   return (
     <figure
       ref={wrap}
@@ -169,7 +174,7 @@ export function CanvasEmbed({ id, label, boardId, pageId, small, readOnly, onRep
             width={width}
             maxHeight={small ? 300 : 460}
             bare={!!board}
-            live
+            live={!still}
             interactive={oneFrame}
           />
         )}

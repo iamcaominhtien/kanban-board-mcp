@@ -17,22 +17,24 @@ use kb_base::{ApiError, ApiResult, activity, events};
 use kb_db::Session;
 use kb_db::entities::{idea_assumption, idea_ticket, member, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
-use kb_doctext::docs_access::role_in;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 
+use super::idea_editing;
 use super::idea_space_log;
 use super::{Entry, delete, get, patch, post, put};
 use crate::error::{Error, IdeaRuleError};
 use crate::idea_promote;
-use crate::idea_similarity::{MIN_SCORE, find_similar, suggest_tags};
+use crate::idea_similarity::{MIN_SCORE, find_similar, ideas_with_a_duplicate, suggest_tags};
 use crate::idea_space::{self as space, ListFilter, MoveStage, PageChanges};
-use crate::idea_tickets::{self as base, TestTicket};
+use crate::idea_ticket_view;
+use crate::idea_tickets::{self as base, AssumptionChange, TestTicket};
 use crate::model::{IDEA_SOURCES, Idea};
 use crate::schemas::{
-    AssumptionCreate, EvidenceBody, IdeaListRow, IdeaTicketRead, Kind, MergeBody, OutcomeBody, PageBody, ParkManyBody,
-    ProjectBody, ResolveBody, Scope, Sort, Stage, StageBody, TestTicketBody, VoteBody,
+    AssumptionCreate, ClosedTest, EditingBody, EvidenceBody, IdeaListRow, IdeaTicketRead, Kind, MergeBody, OutcomeBody,
+    PageBody, ParkManyBody, ProjectBody, ResolveBody, Scope, Sort, Stage, StageBody, TestTicketBody, VoteBody,
 };
+use kb_board::idea_access::{IDEA_READ_ONLY, is_in_project, may_change_words, may_edit_idea};
 use kb_board::schemas::TicketRead;
 
 /// The routes of this file, in the order of the Python file.
@@ -52,6 +54,7 @@ pub(super) fn entries() -> Vec<Entry> {
         post("/api/idea-tickets/{idea_id}/vote", post_vote),
         post("/api/idea-tickets/{idea_id}/outcome", post_outcome),
         patch("/api/idea-tickets/{idea_id}/page", patch_page),
+        post("/api/idea-tickets/{idea_id}/editing", post_editing),
         put("/api/idea-tickets/{idea_id}/project", put_project),
         post("/api/idea-tickets/{idea_id}/assumption-records", post_assumption_record),
         patch("/api/idea-tickets/{idea_id}/assumption-records/{assumption_id}", patch_assumption_record),
@@ -70,6 +73,7 @@ pub(super) fn entries() -> Vec<Entry> {
         delete("/api/idea-tickets/{idea_id}/log/{entry_id}", idea_space_log::del_log),
         post("/api/idea-tickets/{idea_id}/log/{entry_id}/evidence", idea_space_log::post_log_as_evidence),
         get("/api/idea-tickets/{idea_id}/activity", idea_space_log::get_activity),
+        post("/api/idea-tickets/{idea_id}/workspace/save", idea_space_log::post_workspace_save),
         get("/api/idea-tickets/{idea_id}/promote/preview", idea_space_log::get_promote_preview),
         post("/api/idea-tickets/{idea_id}/promote", idea_space_log::post_promote),
     ]
@@ -121,17 +125,17 @@ pub(super) fn actor() -> String {
     activity::current_actor()
 }
 
-/// Whether the current actor may move and edit the idea: members and admins of its project (anyone for an idea with
-/// no project). Viewers can still add ideas, vote and comment.
+/// Whether the current actor may move and edit the idea (`kb_board::idea_access::may_edit_idea`).
 pub async fn can_edit(session: &Session, idea: &idea_ticket::Model) -> Result<bool, DbErr> {
-    let actor = actor();
-    let Some(project_id) = idea.project_id.as_deref() else { return Ok(true) };
-    if actor == activity::HUMAN_ACTOR || actor == activity::AGENT_ACTOR {
-        return Ok(true);
+    may_edit_idea(session, idea, &actor()).await
+}
+
+/// The 403 of someone who may not change the idea.
+async fn check_edit(session: &Session, idea: &idea_ticket::Model) -> ApiResult<()> {
+    if !can_edit(session, idea).await? {
+        return Err(fail(403, "read_only", IDEA_READ_ONLY, &Map::new()));
     }
-    let rows = member::Entity::find().filter(member::Column::ProjectId.eq(project_id)).all(session).await?;
-    let role = role_in(&rows, &actor);
-    Ok(role == "member" || role == "admin")
+    Ok(())
 }
 
 /// `_need_edit(session, idea_id)`: the idea, or the 404 / 403 the person gets.
@@ -139,24 +143,52 @@ pub(super) async fn need_edit(session: &Session, idea_id: &str) -> ApiResult<ide
     let Some(idea) = idea_ticket::Entity::find_by_id(idea_id).one(session).await? else {
         return Err(fail(404, "not_found", &format!("Idea ticket '{idea_id}' not found"), &Map::new()));
     };
-    if !can_edit(session, &idea).await? {
-        return Err(fail(
-            403,
-            "read_only",
-            "Only owners and members can change ideas. You can still vote and comment.",
-            &Map::new(),
-        ));
+    check_edit(session, &idea).await?;
+    Ok(idea)
+}
+
+/// `need_edit` for the older routes: a missing idea passes, so the route answers it as it always did.
+pub(super) async fn need_edit_if_found(session: &Session, idea_id: &str) -> ApiResult<Option<idea_ticket::Model>> {
+    let idea = idea_ticket::Entity::find_by_id(idea_id).one(session).await?;
+    if let Some(idea) = &idea {
+        check_edit(session, idea).await?;
     }
     Ok(idea)
 }
 
-/// Read models for ideas, with the ticket each became (id, title, status, project) filled in.
+/// The 409 for a change to the page of an archived or shipped idea.
+pub(super) fn need_open(idea: &idea_ticket::Model) -> ApiResult<()> {
+    if space::CLOSED_STAGES.contains(&idea.stage.as_str()) {
+        return Err(fail(409, "idea_closed", "The idea is closed: reopen it to change its page", &Map::new()));
+    }
+    Ok(())
+}
+
+/// The 403 for changing a comment or a log entry that someone else wrote. `what` names it in the message.
+pub(super) async fn need_own(
+    session: &Session,
+    idea: &idea_ticket::Model,
+    author: Option<&str>,
+    what: &str,
+) -> ApiResult<()> {
+    if !may_change_words(session, idea, author, &actor()).await? {
+        let message = format!("Only its author, the idea's owner or a project owner can change this {what}.");
+        return Err(fail(403, "not_yours", &message, &Map::new()));
+    }
+    Ok(())
+}
+
+/// Read models for ideas, with the ticket each became (id, title, status, project), what became of a ticket it lost
+/// and the closed tests that wait for an answer filled in.
 pub async fn reads(session: &Session, ideas: &[Idea]) -> ApiResult<Vec<IdeaTicketRead>> {
     let ids: Vec<String> = {
         let mut seen = HashSet::new();
         ideas
             .iter()
-            .filter_map(|i| i.row.promoted_to_ticket_id.clone())
+            .flat_map(|i| {
+                let tests = i.assumption_records.iter().map(|a| a.row.test_ticket_id.clone());
+                [i.row.promoted_to_ticket_id.clone(), i.row.former_ticket_id.clone()].into_iter().chain(tests).flatten()
+            })
             .filter(|id| !id.is_empty() && seen.insert(id.clone()))
             .collect()
     };
@@ -166,8 +198,16 @@ pub async fn reads(session: &Session, ideas: &[Idea]) -> ApiResult<Vec<IdeaTicke
             tickets.insert(t.id.clone(), t);
         }
     }
+    let assignees: Vec<String> = tickets.values().filter_map(|t| t.assignee.clone()).collect();
+    let mut names: HashMap<String, String> = HashMap::new();
+    if !assignees.is_empty() {
+        for m in member::Entity::find().filter(member::Column::Id.is_in(assignees)).all(session).await? {
+            names.insert(m.id, m.name);
+        }
+    }
     let mut out = Vec::new();
     let mut editable: HashMap<Option<String>, bool> = HashMap::new();
+    let mut inside: HashMap<String, bool> = HashMap::new();
     for idea in ideas {
         let mut item = IdeaTicketRead::from_idea_ticket(idea).map_err(uncaught)?;
         if !editable.contains_key(&idea.row.project_id) {
@@ -176,14 +216,45 @@ pub async fn reads(session: &Session, ideas: &[Idea]) -> ApiResult<Vec<IdeaTicke
         }
         item.can_edit = editable[&idea.row.project_id];
         if let Some(t) = idea.row.promoted_to_ticket_id.as_deref().and_then(|id| tickets.get(id)) {
-            item.ticket = Some(json!({
-                "id": t.id,
-                "title": t.title,
-                "status": t.status,
-                "project_id": t.project_id,
-                "assignee": t.assignee,
-            }));
+            if !inside.contains_key(&t.project_id) {
+                let is_in = is_in_project(session, &t.project_id, &actor()).await?;
+                inside.insert(t.project_id.clone(), is_in);
+            }
+            // someone outside the ticket's project learns its key, nothing else
+            item.ticket = Some(if inside[&t.project_id] {
+                json!({
+                    "id": t.id,
+                    "title": t.title,
+                    "status": t.status,
+                    "project_id": t.project_id,
+                    "assignee": t.assignee,
+                    // None for a member who has since been removed: the screen then names no one rather than an id
+                    "assignee_name": t.assignee.as_ref().and_then(|id| names.get(id)),
+                })
+            } else {
+                json!({"id": t.id, "project_id": t.project_id})
+            });
         }
+        if idea.row.promoted_to_ticket_id.is_none() {
+            if let Some(former) = idea.row.former_ticket_id.as_deref().filter(|id| !id.is_empty()) {
+                item.former_ticket = match tickets.get(former) {
+                    None => Some("deleted"),
+                    Some(t) if t.status == "wont_do" => Some("dropped"),
+                    // restored while the idea could not take it back: it is a ticket like any other again
+                    Some(_) => None,
+                };
+            }
+        }
+        item.closed_tests = idea
+            .assumption_records
+            .iter()
+            .filter_map(|a| {
+                let ticket = tickets.get(a.row.test_ticket_id.as_deref()?)?;
+                let closed = ticket.status == "done" || ticket.status == "wont_do";
+                space::asks_what_the_test_showed(&item.activity_trail, &a.row, closed)
+                    .then(|| ClosedTest { assumption_id: a.row.id.clone(), ticket_id: ticket.id.clone() })
+            })
+            .collect();
         out.push(item);
     }
     Ok(out)
@@ -237,6 +308,9 @@ struct SpaceQuery {
     tag: Option<String>,
     #[serde(default)]
     sort: Option<Sort>,
+    /// Also say of each idea whether another one looks the same (Triage's "Similar" chip).
+    #[serde(default)]
+    similar: Option<QueryBool>,
 }
 
 /// List ideas for the Idea Space views: one project, all projects, or ideas with no project.
@@ -265,7 +339,17 @@ async fn list_space(Query(query): Query<SpaceQuery>) -> ApiResult<Json<Vec<IdeaL
     };
     let ideas = space::list_ideas(&session, &filter).await.map_err(caught)?;
     let rows = reads(&session, &ideas).await?;
-    Ok(Json(rows.into_iter().zip(&ideas).map(|(idea, i)| IdeaListRow { idea, warnings: space::warnings(i) }).collect()))
+    let similar = if query.similar.is_some_and(|s| s.0) {
+        Some(ideas_with_a_duplicate(&session, &ideas).await.map_err(uncaught)?)
+    } else {
+        None
+    };
+    let row = |(idea, i): (IdeaTicketRead, &Idea)| IdeaListRow {
+        idea,
+        warnings: space::warnings(i),
+        similar: similar.as_ref().map(|found| found.contains(&i.row.id)),
+    };
+    Ok(Json(rows.into_iter().zip(&ideas).map(row).collect()))
 }
 
 /// Counts for the project switcher, stage filters and the sidebar badge.
@@ -346,7 +430,8 @@ fn query_limit(text: Option<&str>) -> ApiResult<usize> {
     Ok(n as usize)
 }
 
-/// Ideas, tickets and Docs that look like the text (local search, no model).
+/// Ideas, tickets and Docs that look like the text (local search, no model). A ticket or Doc of a project the person is
+/// not in is left out.
 async fn get_similar(Query(query): Query<SimilarQuery>) -> ApiResult<Json<Vec<Map<String, Value>>>> {
     let limit = query_limit(query.limit.as_deref())?;
     let session = kb_db::session();
@@ -361,12 +446,29 @@ async fn get_similar(Query(query): Query<SimilarQuery>) -> ApiResult<Json<Vec<Ma
         query.exclude.as_deref(),
         query.project_id.as_deref(),
         &kinds,
-        limit,
+        usize::MAX,
         MIN_SCORE,
     )
     .await
     .map_err(uncaught)?;
-    Ok(Json(found))
+    let mut inside: HashMap<String, bool> = HashMap::new();
+    let mut shown = Vec::new();
+    for item in found {
+        if shown.len() == limit {
+            break;
+        }
+        if matches!(item.get("kind").and_then(Value::as_str), Some("doc" | "ticket")) {
+            let project = item.get("project_id").and_then(Value::as_str).unwrap_or("").to_string();
+            if !inside.contains_key(&project) {
+                inside.insert(project.clone(), is_in_project(&session, &project, &actor()).await?);
+            }
+            if !inside[&project] {
+                continue;
+            }
+        }
+        shown.push(item);
+    }
+    Ok(Json(shown))
 }
 
 /// The query of `GET /tag-suggestions`.
@@ -403,21 +505,21 @@ async fn by_ticket(Path(ticket_id): Path<String>) -> ApiResult<Json<Map<String, 
                 .filter(|a| a.status == "untested" || a.status == "testing")
                 .map(|a| json!({"id": a.id, "text": a.text, "test_ticket_id": a.test_ticket_id}))
                 .collect();
-            out.insert(
-                "from_idea".into(),
-                json!({
-                    "id": idea.row.id,
-                    "title": idea.row.title,
-                    "stage": idea.row.stage,
-                    "demand": idea_promote::demand_note(&idea),
-                    "assumptions_total": idea.assumption_records.len(),
-                    "assumptions_checked": checked,
-                    "confirmed": confirmed,
-                    "log_count": idea.log_records.len(),
-                    "outcome": idea.row.outcome,
-                    "open": open,
-                }),
-            );
+            let mut facts = Map::new();
+            facts.insert("id".into(), json!(idea.row.id));
+            facts.insert("title".into(), json!(idea.row.title));
+            facts.insert("stage".into(), json!(idea.row.stage));
+            facts.insert("demand".into(), json!(idea_promote::demand_note(&idea)));
+            facts.insert("votes".into(), json!(idea.vote_records.len()));
+            facts.insert("assumptions_total".into(), json!(idea.assumption_records.len()));
+            facts.insert("assumptions_checked".into(), json!(checked));
+            facts.insert("confirmed".into(), json!(confirmed));
+            facts.insert("log_count".into(), json!(idea.log_records.len()));
+            facts.insert("outcome".into(), json!(idea.row.outcome));
+            facts.insert("open".into(), Value::Array(open));
+            facts.insert("can_edit".into(), json!(can_edit(&session, &idea.row).await?));
+            idea_ticket_view::add_page_facts(&session, &ticket, &idea, &mut facts).await.map_err(uncaught)?;
+            out.insert("from_idea".into(), Value::Object(facts));
         }
     }
     if let Some(assumption_id) = ticket.tests_assumption_id.as_deref().filter(|i| !i.is_empty()) {
@@ -442,10 +544,30 @@ async fn by_ticket(Path(ticket_id): Path<String>) -> ApiResult<Json<Map<String, 
 /// Move an idea to another stage. Keep may also set the project and tags in the same step.
 async fn post_stage(Path(idea_id): Path<String>, Body(body): Body<StageBody>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
-    need_edit(&session, &idea_id).await?;
+    // one decision at a time: the project and the tags are saved before the move, so a second move in between would
+    // have them kept although this one is then refused
+    static DECIDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _deciding = DECIDING.lock().await;
+    let current = need_edit(&session, &idea_id).await?;
     let author = actor();
+    let from = body.from.map(|stage| stage.as_str());
+    // before the project and the tags: they are part of the decision
+    space::expect_stage(&current.stage, from).map_err(caught)?;
+    let changes_page = body.tags.is_some() || body.project_id.is_some() || body.clear_project;
+    let before =
+        changes_page.then(|| space::PageBefore { project_id: current.project_id.clone(), tags: current.tags.clone() });
+    // a move that keeps the idea closed must not rewrite its tags or project on the way
+    if changes_page && space::CLOSED_STAGES.contains(&body.to.as_str()) {
+        need_open(&current)?;
+    }
     if let Some(project_id) = body.project_id.as_deref() {
+        if !body.accept_view_only {
+            may_leave_for(&session, &current, project_id).await?;
+        }
         space::assign_project(&session, &idea_id, Some(project_id), Some(&author)).await.map_err(caught)?;
+    }
+    if body.project_id.is_none() && body.clear_project {
+        space::assign_project(&session, &idea_id, None, Some(&author)).await.map_err(caught)?;
     }
     if let Some(tags) = &body.tags {
         let tags: Vec<Value> = tags.iter().map(|t| json!(t)).collect();
@@ -454,22 +576,32 @@ async fn post_stage(Path(idea_id): Path<String>, Body(body): Body<StageBody>) ->
     }
     let args = MoveStage {
         author: Some(&author),
+        from,
         park_until: body.park_until.as_deref(),
         park_note: body.park_note.as_deref(),
         archive_reason: body.archive_reason.map(|r| r.as_str()),
         archive_note: body.archive_note.as_deref(),
         force: body.force,
         via: body.via.as_deref(),
+        before,
     };
     let idea = space::move_stage(&session, &idea_id, body.to.as_str(), &args).await.map_err(caught)?;
     done(&session, &idea).await
 }
 
+/// The query of `POST /{idea_id}/undo`.
+#[derive(Debug, Deserialize)]
+struct UndoQuery {
+    /// The `stage_changed_at` the move answered with: only that move is taken back.
+    #[serde(default)]
+    at: Option<String>,
+}
+
 /// Take back the last stage move.
-async fn post_undo(Path(idea_id): Path<String>) -> ApiResult<Json<IdeaTicketRead>> {
+async fn post_undo(Path(idea_id): Path<String>, Query(query): Query<UndoQuery>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
     need_edit(&session, &idea_id).await?;
-    let idea = space::undo_last_move(&session, &idea_id, Some(&actor())).await.map_err(caught)?;
+    let idea = space::undo_last_move(&session, &idea_id, query.at.as_deref(), Some(&actor())).await.map_err(caught)?;
     done(&session, &idea).await
 }
 
@@ -479,9 +611,11 @@ async fn post_park_many(Body(body): Body<ParkManyBody>) -> ApiResult<Json<Vec<Id
     for id in &body.ids {
         need_edit(&session, id).await?;
     }
-    let ideas = space::park_many(&session, &body.ids, &body.park_until, Some(&actor()), body.park_note.as_deref())
-        .await
-        .map_err(caught)?;
+    let from = body.from.map(|stage| stage.as_str());
+    let ideas =
+        space::park_many(&session, &body.ids, &body.park_until, Some(&actor()), body.park_note.as_deref(), from)
+            .await
+            .map_err(caught)?;
     events::publish("invalidate", &[]).await;
     Ok(Json(reads(&session, &ideas).await?))
 }
@@ -491,15 +625,28 @@ async fn post_merge(Path(idea_id): Path<String>, Body(body): Body<MergeBody>) ->
     let session = kb_db::session();
     need_edit(&session, &idea_id).await?;
     need_edit(&session, &body.into_id).await?;
-    let target = space::merge(&session, &idea_id, &body.into_id, Some(&actor())).await.map_err(caught)?;
+    let from = body.from.map(|stage| stage.as_str());
+    let target = space::merge(&session, &idea_id, &body.into_id, from, Some(&actor())).await.map_err(caught)?;
     done(&session, &target).await
 }
 
+/// The query of `POST /{idea_id}/undo-merge`.
+#[derive(Debug, Deserialize)]
+struct UndoMergeQuery {
+    /// The merged idea to take out again; the last one when it is left out.
+    #[serde(default)]
+    source: Option<String>,
+}
+
 /// Undo the last merge into this idea (within 10 minutes).
-async fn post_undo_merge(Path(idea_id): Path<String>) -> ApiResult<Json<IdeaTicketRead>> {
+async fn post_undo_merge(
+    Path(idea_id): Path<String>,
+    Query(query): Query<UndoMergeQuery>,
+) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
     need_edit(&session, &idea_id).await?;
-    let target = space::undo_merge(&session, &idea_id, Some(&actor())).await.map_err(caught)?;
+    let target =
+        space::undo_merge(&session, &idea_id, query.source.as_deref(), Some(&actor())).await.map_err(caught)?;
     done(&session, &target).await
 }
 
@@ -507,6 +654,12 @@ async fn post_undo_merge(Path(idea_id): Path<String>) -> ApiResult<Json<IdeaTick
 async fn post_vote(Path(idea_id): Path<String>, Body(body): Body<VoteBody>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
     let voter = body.voter.filter(|v| !v.is_empty()).unwrap_or_else(actor);
+    // only the board's own user may name someone else: a vote is that person's own
+    let own = actor();
+    if own != activity::HUMAN_ACTOR && voter.trim().to_lowercase() != own.to_lowercase() {
+        return Err(fail(403, "not_yours", "You can only vote for yourself.", &Map::new()));
+    }
+    let voter = if own == activity::HUMAN_ACTOR { voter } else { own };
     let idea = space::vote(&session, &idea_id, &voter, body.on).await.map_err(caught)?;
     done(&session, &idea).await
 }
@@ -523,10 +676,46 @@ async fn post_outcome(Path(idea_id): Path<String>, Body(body): Body<OutcomeBody>
 
 // ── page, project ──────────────────────────────────────────────────────────
 
+/// Says whether the reader of an idea page is writing on it, and returns who else is (`{"editors": [name]}`).
+/// Only somebody who may edit the idea is ever named.
+async fn post_editing(Path(idea_id): Path<String>, Body(body): Body<EditingBody>) -> ApiResult<Json<Value>> {
+    let session = kb_db::session();
+    let Some(idea) = idea_ticket::Entity::find_by_id(idea_id.as_str()).one(&session).await? else {
+        return Err(fail(404, "not_found", &format!("Idea ticket '{idea_id}' not found"), &Map::new()));
+    };
+    let typing = body.typing && can_edit(&session, &idea).await?;
+    Ok(Json(json!({ "editors": idea_editing::heartbeat(&idea.id, &actor(), typing) })))
+}
+
 /// Edit the page (markdown body), details, title, tags, owner, effort guess or workspace retention.
 async fn patch_page(Path(idea_id): Path<String>, Body(body): Body<PageBody>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
-    need_edit(&session, &idea_id).await?;
+    let idea = need_edit(&session, &idea_id).await?;
+    // how long the files are kept may still change, so they can be saved before the sweep removes them
+    let changes_page = body.body.is_some()
+        || body.details.is_some()
+        || body.title.is_some()
+        || body.tags.is_some()
+        || body.owner.is_some()
+        || body.effort_guess.is_some()
+        || body.set_aside.is_some();
+    if changes_page {
+        need_open(&idea)?;
+    }
+    if let (Some(base), Some(text)) = (body.base_rev, body.body.as_deref()) {
+        // read under the write lock, so of two saves made on one version only one gets through
+        if let Some(current) = session.read_for_edit::<idea_ticket::Entity, _>(idea_id.as_str()).await?
+            && current.body_rev != base
+            && current.body != text
+        {
+            let mut extra = Map::new();
+            extra.insert("rev".into(), json!(current.body_rev));
+            extra.insert("body".into(), json!(current.body));
+            extra.insert("by".into(), json!(current.body_by));
+            let message = "The page was changed while you were writing";
+            return Err(fail(409, "page_conflict", message, &extra));
+        }
+    }
     let author = actor();
     let tags: Option<Vec<Value>> = body.tags.as_ref().map(|t| t.iter().map(|t| json!(t)).collect());
     fn sent(value: &Option<Option<String>>) -> space::Sent<'_> {
@@ -537,6 +726,7 @@ async fn patch_page(Path(idea_id): Path<String>, Body(body): Body<PageBody>) -> 
     }
     let changes = PageChanges {
         body: body.body.as_deref(),
+        set_aside: body.set_aside.as_deref(),
         details: body.details.as_deref(),
         owner: sent(&body.owner),
         effort_guess: sent(&body.effort_guess),
@@ -550,10 +740,33 @@ async fn patch_page(Path(idea_id): Path<String>, Body(body): Body<PageBody>) -> 
     done(&session, &idea).await
 }
 
+/// Refuses (409 `view_only_project`) to move `idea` into another project where the actor could not change it again.
+async fn may_leave_for(session: &Session, idea: &idea_ticket::Model, project_id: &str) -> Result<(), ApiError> {
+    if idea.project_id.as_deref() == Some(project_id) {
+        return Ok(());
+    }
+    let mut there = idea.clone();
+    there.project_id = Some(project_id.to_string());
+    if may_edit_idea(session, &there, &actor()).await? {
+        return Ok(());
+    }
+    let why = "You can only view that project: after the move you cannot change this idea, or move it back.";
+    Err(fail(409, "view_only_project", why, &Map::new()))
+}
+
 /// Choose the project of an idea.
 async fn put_project(Path(idea_id): Path<String>, Body(body): Body<ProjectBody>) -> ApiResult<Json<IdeaTicketRead>> {
     let session = kb_db::session();
-    need_edit(&session, &idea_id).await?;
+    let current = need_edit(&session, &idea_id).await?;
+    // a shipped idea stays where its ticket was built; an archived one may still be sorted into a project
+    if current.stage == "shipped" {
+        need_open(&current)?;
+    }
+    if let Some(target) = body.project_id.as_deref()
+        && !body.accept_view_only
+    {
+        may_leave_for(&session, &current, target).await?;
+    }
     let idea =
         space::assign_project(&session, &idea_id, body.project_id.as_deref(), Some(&actor())).await.map_err(caught)?;
     done(&session, &idea).await
@@ -590,21 +803,16 @@ async fn patch_assumption_record(
             None => TestTicket::Skip,
             Some(id) => TestTicket::Set(id.as_deref()),
         };
+        let change = AssumptionChange {
+            text: body.text.as_ref().and_then(|t| t.as_deref()),
+            impact: body.impact.and_then(|i| i).map(|i| i.as_str()),
+            test_ticket_id: test_ticket,
+            status: body.status.and_then(|s| s).map(|s| s.as_str()),
+        };
         idea = Some(
-            base::update_assumption(
-                &session,
-                &idea_id,
-                &assumption_id,
-                body.text.as_ref().and_then(|t| t.as_deref()),
-                body.impact.and_then(|i| i).map(|i| i.as_str()),
-                test_ticket,
-                Some(&author),
-            )
-            .await
-            .map_err(caught)?,
+            base::update_assumption(&session, &idea_id, &assumption_id, change, Some(&author)).await.map_err(caught)?,
         );
-    }
-    if let Some(Some(status)) = body.status {
+    } else if let Some(Some(status)) = body.status {
         idea = Some(
             base::update_assumption_status(&session, &idea_id, &assumption_id, status.as_str(), Some(&author))
                 .await
@@ -631,6 +839,7 @@ async fn post_test_ticket(
         &assumption_id,
         body.title.as_deref(),
         body.assignee.as_deref(),
+        body.test.as_deref(),
         Some(&actor()),
     )
     .await

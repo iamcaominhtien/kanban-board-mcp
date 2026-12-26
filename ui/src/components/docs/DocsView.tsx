@@ -37,6 +37,7 @@ import { DocsFollowToggle } from './DocsFollowToggle';
 import { DocsHero } from './DocsHero';
 import { SinceViewedDigest } from './ai/SinceViewedDigest';
 import { DocsPageView, type PageAction } from './DocsPageView';
+import { LocalDraftNotice } from './LocalDraftNotice';
 import { CanvasPageView } from './CanvasPageView';
 import { DocsRail } from './DocsRail';
 import {
@@ -1210,6 +1211,13 @@ export function DocsView({
         narrow={narrow || history !== null}
         offline={offlineCopy ? { savedAt: cachedPage!.savedAt, version: cachedPage!.version } : null}
         readOnly={readOnly}
+        notice={
+          <LocalDraftNotice
+            page={page}
+            canEdit={!readOnly && !offlineCopy && !(livePage && convertLock(livePage))}
+            onOpen={() => setEditing(true)}
+          />
+        }
         viewer={access.data?.role ? { role: access.data.role, admins: access.data.admins } : null}
         onTryAgain={() => {
           void pageQuery.refetch();

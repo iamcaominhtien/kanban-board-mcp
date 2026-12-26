@@ -3,42 +3,73 @@
 
 use kb_base::{pyjson, pytext};
 use kb_db::Session;
-use kb_db::entities::project;
+use kb_db::entities::{idea_ticket, project};
 use kb_db::sea_orm::EntityTrait;
 use serde_json::{Map, Value, json};
 
-use super::{get_or_raise, now, save};
+use super::line_diff::changed_lines;
+use super::stages::close_advice;
+use super::{get_for_edit, now, record_set_aside, save, write_body};
 use crate::error::{Error, value_error};
 use crate::idea_tickets::{DEFAULT_AUTHOR, add_trail};
 use crate::model::{Idea, WORKSPACE_RETENTIONS};
 
 /// Give an idea a project, move it to another one, or remove it from its project (None).
 ///
-/// The page, assumptions, evidence and history stay with the idea. Links to tickets keep working.
+/// The page, assumptions, evidence and history stay with the idea. Links to tickets keep working. The AI advice made
+/// for the project it leaves is closed as ignored; an idea that had no project keeps its advice.
 pub async fn assign_project(
     session: &Session,
     idea_id: &str,
     project_id: Option<&str>,
     author: Option<&str>,
 ) -> Result<Idea, Error> {
-    let mut idea = get_or_raise(session, idea_id).await?;
-    if let Some(project_id) = project_id {
-        if project::Entity::find_by_id(project_id).one(session).await?.is_none() {
-            return value_error(format!("Project '{project_id}' not found"));
-        }
-    }
+    let mut idea = get_for_edit(session, idea_id).await?;
+    let new_project = match project_id {
+        Some(project_id) => match project::Entity::find_by_id(project_id).one(session).await? {
+            Some(found) => Some(found),
+            None => return value_error(format!("Project '{project_id}' not found")),
+        },
+        None => None,
+    };
     if idea.row.project_id.as_deref() == project_id {
         return Ok(idea);
     }
     let now = now();
     let old = idea.row.project_id.clone();
     idea.row.project_id = project_id.map(str::to_string);
-    let label = format!("Project: {} → {}", old.as_deref().unwrap_or("no project"), project_id.unwrap_or("no project"));
+    record_project(session, &mut idea.row, old.as_deref(), new_project.as_ref(), &now, author).await?;
+    let idea = save(session, &mut idea).await?;
+    if old.is_some() {
+        close_advice(session, idea_id, None).await?;
+    }
+    Ok(idea)
+}
+
+/// The activity entry of a change of project, naming both projects: their ids mean nothing to a reader.
+///
+/// `old` is the id the idea had; `new` is the project it has now.
+pub(crate) async fn record_project(
+    session: &Session,
+    row: &mut idea_ticket::Model,
+    old: Option<&str>,
+    new: Option<&project::Model>,
+    now: &str,
+    author: Option<&str>,
+) -> Result<(), Error> {
+    const NONE: &str = "No project";
+    let old_name = match old {
+        Some(id) => project::Entity::find_by_id(id).one(session).await?.map_or_else(|| id.to_string(), |p| p.name),
+        None => NONE.to_string(),
+    };
+    let new_name = new.map_or(NONE, |p| p.name.as_str());
     let mut meta = Map::new();
-    meta.insert("from".into(), json!(old));
-    meta.insert("to".into(), json!(project_id));
-    add_trail(&mut idea.row, &label, &now, author, Some("project"), Some(meta), false);
-    save(session, &mut idea).await
+    meta.insert("from".into(), json!(old_name));
+    meta.insert("to".into(), json!(new_name));
+    meta.insert("from_id".into(), json!(old));
+    meta.insert("to_id".into(), json!(new.map(|p| p.id.as_str())));
+    add_trail(row, &format!("Project: {old_name} → {new_name}"), now, author, Some("project"), Some(meta), false);
+    Ok(())
 }
 
 /// A value of `update_page` that may be left out (`_SKIP`) or given, None included.
@@ -55,6 +86,8 @@ pub enum Sent<'a> {
 pub struct PageChanges<'a> {
     /// The markdown body of the page.
     pub body: Option<&'a str>,
+    /// A version of the page text that was not kept, recorded in the activity.
+    pub set_aside: Option<&'a str>,
     /// The details.
     pub details: Option<&'a str>,
     /// The owner (None clears it).
@@ -77,6 +110,7 @@ impl Default for PageChanges<'_> {
     fn default() -> Self {
         Self {
             body: None,
+            set_aside: None,
             details: None,
             owner: Sent::Skip,
             effort_guess: Sent::Skip,
@@ -98,17 +132,24 @@ fn head(text: &str, n: usize) -> String {
 ///
 /// Text edits are recorded with a short before/after so Activity can show what changed.
 pub async fn update_page(session: &Session, idea_id: &str, changes: &PageChanges<'_>) -> Result<Idea, Error> {
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
     let now = now();
     let author = changes.author;
     let ai = changes.ai;
     if let Some(body) = changes.body.filter(|b| *b != idea.row.body) {
-        let old = std::mem::replace(&mut idea.row.body, body.to_string());
+        let old = idea.row.body.clone();
+        write_body(&mut idea.row, body.to_string(), author);
         let label = format!("Page text edited{}", if ai { " with AI" } else { "" });
         let mut meta = Map::new();
         meta.insert("from".into(), json!(head(&old, 600)));
         meta.insert("to".into(), json!(head(body, 600)));
+        // `from` and `to` are only the start of each text: the changed lines are kept whole, for the diff
+        meta.insert("lines".into(), Value::Array(changed_lines(&old, body)));
         add_trail(&mut idea.row, &label, &now, author, Some("page"), Some(meta), ai);
+    }
+    // the text that lost a clash of two saves is kept whole, so nobody's words disappear
+    if let Some(text) = changes.set_aside.filter(|t| !t.is_empty() && *t != idea.row.body) {
+        record_set_aside(&mut idea.row, text, &now, author);
     }
     if let Some(details) = changes.details.filter(|d| *d != idea.row.details) {
         idea.row.details = details.to_string();
@@ -158,7 +199,10 @@ pub async fn record_outcome(
     if !["worked", "partly", "no"].contains(&outcome) {
         return value_error("outcome must be worked, partly or no");
     }
-    let mut idea = get_or_raise(session, idea_id).await?;
+    let mut idea = get_for_edit(session, idea_id).await?;
+    if idea.row.outcome.as_deref() == Some(outcome) && idea.row.outcome_note.as_deref() == note {
+        return Ok(idea);
+    }
     idea.row.outcome = Some(outcome.to_string());
     idea.row.outcome_note = note.map(str::to_string);
     let mut meta = Map::new();

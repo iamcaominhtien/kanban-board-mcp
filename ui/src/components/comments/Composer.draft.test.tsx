@@ -75,4 +75,45 @@ describe('comment draft', () => {
     act(() => void vi.advanceTimersByTime(500));
     expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toBe('first and more');
   });
+
+  const edit = (view: ReturnType<typeof render>, text: string) =>
+    view.rerender(
+      <Composer
+        ticketId="KAN-1"
+        projectId="p1"
+        me={me}
+        members={[]}
+        onSubmit={vi.fn()}
+        onCancel={vi.fn()}
+        added={{ n: 1, text }}
+      />,
+    );
+
+  it.each([
+    ['B', 'B more', 'more\n\nA'],
+    ['B', 'B\nmore', 'more\n\nA'],
+    ['B', 'B', 'A'],
+    ['B', 'rewritten', 'rewritten\n\nA'],
+    ['B\n', 'B\nmore', 'more\n\nA'],
+  ])('"Edit" after sending %j with the box at %j leaves out what is on its way', (sent, now, expected) => {
+    const view = renderComposer();
+    const box = screen.getByTestId('comment-textarea') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: sent } });
+    fireEvent.click(screen.getByTestId('comment-send'));
+    fireEvent.change(box, { target: { value: now } });
+    edit(view, 'A');
+    expect(box.value).toBe(expected);
+    act(() => void vi.advanceTimersByTime(500));
+    expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toBe(expected);
+  });
+
+  it('keeps the draft of an unsent comment with the same words as the one on its way', () => {
+    const view = renderComposer();
+    const box = screen.getByTestId('comment-textarea') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'same' } });
+    fireEvent.click(screen.getByTestId('comment-send'));
+    edit(view, 'same');
+    expect(box.value).toBe('same');
+    expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toBe('same');
+  });
 });

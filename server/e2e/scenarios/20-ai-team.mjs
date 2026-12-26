@@ -662,7 +662,7 @@ export default {
     });
 
     await s.step('Idea Space: Ask about ideas and write the weekly digest', async () => {
-      s.server.fake({ FAKE_CLAUDE_MODE: 'assistant', FAKE_CLAUDE_ASSISTANT_TEXT: 'Ideas look fine.' });
+      s.server.fake({ FAKE_CLAUDE_MODE: 'assistant', FAKE_CLAUDE_ASSISTANT_JSON: JSON.stringify({ answer: 'Ideas look fine.' }) });
       await home(s);
       await p.getByRole('button', { name: 'Idea Space' }).click();
       await p.getByRole('button', { name: 'Ask', exact: true }).click();
@@ -672,6 +672,8 @@ export default {
       await a.getByRole('textbox', { name: 'Ask about your ideas' }).press('Enter');
       await a.getByText('Ideas look fine.').waitFor({ timeout: 40000 });
       await a.getByText(/Read 0 ideas/).waitFor();
+      await p.getByTestId('inbox-button').click();
+      await p.getByRole('button', { name: 'Turn on' }).click();
       await p.getByRole('button', { name: 'Write it now' }).click();
       await p.getByText(/Weekly digest/).first().waitFor();
       await p.getByText(/Nothing needs attention this week\./).waitFor({ timeout: 40000 });

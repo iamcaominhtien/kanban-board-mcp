@@ -9,7 +9,7 @@ import type { Editor } from '@tiptap/core';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTickets } from '../../../../api/tickets';
 import { setNodeAttrs } from './commands';
-import { IMAGE_TYPES, isImageFile, previewSrc, startImageUpload } from './imageUpload';
+import { IMAGE_TYPES, isImageFile, previewSrc, startImageUpload, uploadedSrc } from './imageUpload';
 import { Dialog, Toggle, formatBytes } from './ui';
 
 type Tab = 'upload' | 'link' | 'files';
@@ -371,7 +371,7 @@ export function InsertImageDialog({
                       setChosen((c) => (replacing ? [f.src] : on ? c.filter((x) => x !== f.src) : [...c, f.src]))
                     }
                   >
-                    <img src={f.src} alt="" loading="lazy" />
+                    <img src={uploadedSrc(f.src)} alt="" loading="lazy" />
                     <span className="dk-files-name">{f.name}</span>
                     <span className="dk-files-where">{f.where}</span>
                   </button>

@@ -9,7 +9,7 @@ interface Options {
   projectId?: string;
   /** Shown in the editor header as "Saves to: …". */
   saveTo?: string;
-  itemKind?: 'ticket' | 'comment' | 'doc';
+  itemKind?: 'ticket' | 'comment' | 'doc' | 'idea';
   itemId?: string;
   /** Receives the markdown line to insert once the diagram is saved. */
   onInsert: (markdown: string) => void;

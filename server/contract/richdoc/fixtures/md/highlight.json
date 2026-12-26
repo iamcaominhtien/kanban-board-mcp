@@ -63,20 +63,20 @@
         },
         {
           "type": "text",
-          "text": "b"
+          "text": "b==c joins. Code "
         },
         {
           "type": "text",
           "marks": [
             {
-              "type": "highlight"
+              "type": "code"
             }
           ],
-          "text": "c joins. Code `"
+          "text": "==not=="
         },
         {
           "type": "text",
-          "text": "not==` is literal."
+          "text": " is literal."
         }
       ]
     }

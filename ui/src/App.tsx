@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Board } from './components/Board';
-import { IdeaSpace } from './components/ideas/IdeaSpace';
+import { IdeaSpace, carryScope } from './components/ideas/IdeaSpace';
 import { IdeaCaptureProvider } from './components/ideas/IdeaCapture';
 import { IdeaLinksProvider } from './components/ideas/ideaLinks';
+import { LEFT_ASK_EVENT } from './components/ideas/askMemory';
+import { BackToAsk } from './components/ideas/BackToAsk';
+import { OPEN_SOURCE_EVENT, revealSource } from './components/ideas/ideaSource';
 import { useIdeaCounts } from './api/ideas';
 import { MembersPanel } from './components/MembersPanel';
 import { ProjectSidebar } from './components/ProjectSidebar';
@@ -17,6 +20,7 @@ import { RecycleBin } from './components/RecycleBin';
 import { useProjects, useCreateProject, useDeleteProject, useUpdateProject } from './api/projects';
 import { useMembers } from './api/members';
 import {
+  useFreshTicket,
   useTickets,
   useLaneCounts,
   getTicket,
@@ -60,6 +64,10 @@ import { AiPausedBanner, PauseAllButton } from './components/ai/AiDialogs';
 import { DragConfirm } from './components/ai/DragConfirm';
 import { AiHoverHost } from './components/ai/MentionPill';
 import type { BoardRun } from './types/ai';
+import type { DocsPage } from './types/docs';
+import type { IdeaSourceRef } from './types/idea';
+import { openIdeaBefore } from './components/ideas/openIdeaMemory';
+import { client } from './api/client';
 import { AssistProvider, useAssist, useAssistShortcut } from './components/assist/AssistContext';
 import { AssistDock } from './components/assist/AssistDock';
 import { AskAiButton, BoardHealthChip } from './components/assist/AssistEntry';
@@ -128,7 +136,11 @@ function BoardProviders({
   ai: Omit<AiBoardState, 'runsByTicket'>;
   schedules: Omit<Parameters<typeof SchedulesProvider>[0], 'children'>;
   /** Idea Space: Quick add (Alt+N, "Make idea") and the links from tickets to their idea. */
-  ideas: { projectId: string | null; openIdea: (id: string, tab?: string) => void };
+  ideas: {
+    projectId: string | null;
+    openIdea: (id: string, tab?: string) => void;
+    openTicket: (ticketId: string) => void;
+  };
   children: ReactNode;
 }) {
   const aiBoard = useAiBoard(ai.projectId);
@@ -139,7 +151,7 @@ function BoardProviders({
   return (
     <AiBoardContext.Provider value={value}>
       <SchedulesProvider {...schedules}>
-        <IdeaLinksProvider value={{ openIdea: ideas.openIdea }}>
+        <IdeaLinksProvider value={{ openIdea: ideas.openIdea, openTicket: ideas.openTicket }}>
           <IdeaCaptureProvider projectId={ideas.projectId} onOpenIdea={ideas.openIdea}>
             {children}
           </IdeaCaptureProvider>
@@ -147,6 +159,21 @@ function BoardProviders({
       </SchedulesProvider>
     </AiBoardContext.Provider>
   );
+}
+
+/** The project the source of an idea is in, and whether the comment it names is gone. */
+async function locateSource(id: string, onDoc: boolean, anchor?: string | null) {
+  if (onDoc) return { project: (await client.get<DocsPage>(`/docs/pages/${id}`)).data.projectId, commentGone: false };
+  const ticket = await getTicket(id);
+  const commentGone = !!anchor && !(ticket.comments ?? []).some((c) => `comment-${c.id}` === anchor);
+  return { project: ticket.projectId, commentGone };
+}
+
+/** Puts `hash` in the address without a step in the history. */
+function setUrlHash(hash: string) {
+  const url = new URL(window.location.href);
+  url.hash = hash;
+  window.history.replaceState({}, '', url.toString());
 }
 
 /** Application shell: project sidebar, board / list / timeline / Docs views and modals. */
@@ -202,9 +229,26 @@ export default function App() {
   const openSettings = useCallback(() => setSettingsTarget({}), []);
   const [activeAssignee, setActiveAssignee] = useState<string | 'all'>('all');
   const [blockedDragPending, setBlockedDragPending] = useState<{ ticketId: string; newStatus: Status } | null>(null);
-  const [activeBoard, setActiveBoard] = useState<'main' | 'idea'>('main');
+  // a reload with an idea open comes back to it
+  const [reopen] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    // an address that asks for a page of its own wins
+    if (query.has('docs') || query.has('aiteam') || query.has('settings')) return null;
+    return openIdeaBefore(query.get('proj') ?? localStorage.getItem('activeProjectId') ?? '');
+  });
+  const [activeBoard, setActiveBoard] = useState<'main' | 'idea'>(reopen ? 'idea' : 'main');
+  // a source of an Ask answer was opened: the way back stays on screen until it is taken or Idea Space is shown
+  const [leftAsk, setLeftAsk] = useState(false);
+  useEffect(() => {
+    const left = () => setLeftAsk(true);
+    window.addEventListener(LEFT_ASK_EVENT, left);
+    return () => window.removeEventListener(LEFT_ASK_EVENT, left);
+  }, []);
+  useEffect(() => {
+    if (activeBoard === 'idea') setLeftAsk(false);
+  }, [activeBoard]);
   // An idea to open on its page (a link from a ticket or a toast)
-  const [ideaRequest, setIdeaRequest] = useState<{ id: string; tab?: string } | null>(null);
+  const [ideaRequest, setIdeaRequest] = useState<{ id: string; tab?: string } | null>(reopen ? { id: reopen } : null);
   const ideaInbox = useIdeaCounts().data?.totalInbox ?? 0;
   // The card of an AI's ticket was dropped on another column: a dialog asks before its run is cancelled
   const [dragConfirm, setDragConfirm] = useState<{
@@ -529,7 +573,10 @@ export default function App() {
   async function openTicketFromIdeas(ticketId: string) {
     try {
       const t = await getTicket(ticketId);
-      if (t.projectId !== currentProjectId) setCurrentProjectId(t.projectId);
+      if (t.projectId !== currentProjectId) {
+        if (activeBoard === 'idea') carryScope(currentProjectId, t.projectId);
+        setCurrentProjectId(t.projectId);
+      }
     } catch {
       /* the modal then shows nothing: the ticket is gone */
     }
@@ -563,6 +610,68 @@ export default function App() {
     };
     window.addEventListener(OPEN_DOC_EVENT, open);
     return () => window.removeEventListener(OPEN_DOC_EVENT, open);
+  }, []);
+
+  /** Say why the source could not be read. */
+  function warnSourceUnread(err: unknown, what: string) {
+    const status = (err as { response?: { status?: number } }).response?.status;
+    if (status === 404 || status === 410)
+      toast.warning(
+        'The source was deleted',
+        `${what} is not there any more. The idea keeps the text you highlighted.`,
+      );
+    else toast.error('Could not open the source', extractError(err));
+  }
+
+  /** Bring up the Doc or the ticket the source is in. */
+  async function openSourcePlace(id: string, onDoc: boolean, project: string) {
+    if (!onDoc) return openTicketFromIdeas(id);
+    // as for a test ticket: going to a source is no visit to its project, so "All projects" and Ask stay
+    if (activeBoard === 'idea' && project && project !== currentProjectId) carryScope(currentProjectId, project);
+    switchToProject(project);
+    setActiveBoard('main');
+    openDocsPage(id);
+  }
+
+  /** Say what is no longer where the idea was made from. */
+  function warnSourceChanged(found: Awaited<ReturnType<typeof revealSource>>, ref: IdeaSourceRef) {
+    if (found === 'none' && ref.kind === 'comment')
+      toast.warning('That comment was deleted', 'The idea keeps the text you highlighted.');
+    else if (found === 'place' && ref.quote)
+      toast.warning(
+        'The text has changed since',
+        ref.anchor
+          ? 'This is where it was. The idea keeps the text you highlighted.'
+          : 'It is open, but the text you highlighted is no longer in it. The idea keeps that text.',
+      );
+  }
+
+  /** Show the place an idea was made from: its Doc, ticket or comment, at the text that was highlighted. */
+  async function showIdeaSource(ref: IdeaSourceRef) {
+    if (!ref.id) return;
+    const onDoc = ref.kind === 'doc' || ref.place === 'doc';
+    let source: Awaited<ReturnType<typeof locateSource>>;
+    try {
+      source = await locateSource(ref.id, onDoc, ref.anchor);
+    } catch (err) {
+      warnSourceUnread(err, onDoc ? `The Doc “${ref.label ?? ref.id}”` : `The ticket ${ref.id}`);
+      return;
+    }
+    const { project, commentGone } = source;
+    // the ticket's comments and the Doc's comment panel open the comment the address names
+    const wantsHash = !!ref.anchor && (!onDoc || ref.panel) && !commentGone;
+    if (wantsHash) setUrlHash(ref.anchor!);
+    await openSourcePlace(ref.id, onDoc, project);
+    const found = commentGone ? 'none' : await revealSource(ref, 5000);
+    if (wantsHash && window.location.hash === `#${ref.anchor}`) setUrlHash('');
+    warnSourceChanged(found, ref);
+  }
+  const showIdeaSourceRef = useRef(showIdeaSource);
+  showIdeaSourceRef.current = showIdeaSource;
+  useEffect(() => {
+    const open = (e: Event) => void showIdeaSourceRef.current((e as CustomEvent<IdeaSourceRef>).detail);
+    window.addEventListener(OPEN_SOURCE_EVENT, open);
+    return () => window.removeEventListener(OPEN_SOURCE_EVENT, open);
   }, []);
 
   function openTicketModal(ticketId: string) {
@@ -621,6 +730,7 @@ export default function App() {
     window.history.replaceState({}, '', url.toString());
   }
 
+  useFreshTicket(modalState && modalState.mode !== 'create' ? modalState.ticketId : '');
   const modalTicket =
     modalState && modalState.mode !== 'create'
       ? allAvailableTickets.find((t) => t.id === modalState.ticketId)
@@ -746,12 +856,8 @@ export default function App() {
     >,
   ) {
     if (!currentProjectId) return;
-    try {
-      await createTicketMutation.mutateAsync(data);
-      closeModal();
-    } catch (err) {
-      setGlobalError(`Create ticket failed: ${extractError(err)}`);
-    }
+    // the form stays up with what was typed when this fails, and closes itself when it works
+    await createTicketMutation.mutateAsync(data);
   }
 
   async function handleDeleteTicket(id: string) {
@@ -760,12 +866,14 @@ export default function App() {
       closeModal();
     } catch (err) {
       console.error('Failed to delete ticket:', err);
-      setGlobalError('Failed to delete ticket. Please try again.');
+      setGlobalError(`Delete ticket failed: ${extractError(err)}`);
     }
   }
 
   function handleSelectProject(id: string) {
     setCurrentProjectId(id);
+    // a project in the sidebar is its board: leave the Idea Space, which is not inside any project
+    setActiveBoard('main');
     setAiPage(null);
     setNotifPage(false);
     setSearchQuery('');
@@ -795,7 +903,7 @@ export default function App() {
       // useEffect handles selecting the next project when apiProjects updates
     } catch (err) {
       console.error('Failed to delete project:', err);
-      setGlobalError('Failed to delete project. Please try again.');
+      setGlobalError(`Delete project failed: ${extractError(err)}`);
     }
   }
 
@@ -841,7 +949,8 @@ export default function App() {
   const noProjects = projectsQuery.isSuccess && apiProjects.length === 0;
   const projectsOk = !projectsPhase && !projectsError && !noProjects;
   const ticketsPhase = projectsOk && ticketsLoading;
-  const ticketsError = projectsOk && ticketsQuery.isError && tickets.length === 0 && !ticketsLoading;
+  // only when no list was ever read: a server that went away keeps what is on the screen, an empty board's Docs editor too
+  const ticketsError = projectsOk && ticketsQuery.isError && ticketsQuery.data === undefined && !ticketsLoading;
   const pillPhase = projectsPhase ? 'projects' : ticketsPhase && activeBoard === 'main' ? 'tickets' : null;
   const pillState = useLoadingPill(pillPhase);
   const boardLoadState: 'projects' | 'tickets' | undefined =
@@ -958,10 +1067,44 @@ export default function App() {
     onOpenSettings: () => openSettings(),
     wontDoCount: wontDoTickets.length,
     activeBoard,
-    onBoardChange: setActiveBoard,
+    // with Settings, notifications or the AI members page on top, the entry brings the Idea Space forward
+    onBoardChange: (board: 'main' | 'idea') => {
+      const covered = !!overlayPage || !!aiPage;
+      setNotifPage(false);
+      setSettingsTarget(null);
+      setAiPage(null);
+      setActiveBoard(covered ? 'idea' : board);
+    },
     loadState: projectsPhase ? 'loading' : projectsError ? 'error' : noProjects ? 'empty' : undefined,
     onRetryProjects: () => void projectsQuery.refetch(),
   };
+
+  /** The first run or the Idea Space, when one of them is the page to show and the AI members page is not. */
+  function startPage() {
+    if (aiPage && currentProjectId && !noProjects) return null;
+    if (noProjects && activeBoard !== 'idea')
+      return (
+        <FirstRun
+          onCreate={async (data) => {
+            const created = await createProjectMutation.mutateAsync(data);
+            setCurrentProjectId(created.id);
+          }}
+        />
+      );
+    if (activeBoard === 'idea' && (!boardLoadState || noProjects))
+      return (
+        <IdeaSpace
+          projects={apiProjects}
+          currentProjectId={currentProjectId ?? ''}
+          requestedIdea={ideaRequest}
+          onRequestHandled={() => setIdeaRequest(null)}
+          onOpenTicket={(id) => void openTicketFromIdeas(id)}
+          onOpenSettings={() => setSettingsTarget({ page: 'ideas' })}
+          onOpenWorkspaceSettings={() => setSettingsTarget({ page: 'storage', setting: 'workspace' })}
+        />
+      );
+    return null;
+  }
 
   return (
     <BoardProviders
@@ -972,7 +1115,7 @@ export default function App() {
         onOpenTicket: openTicketModal,
         onShowTab: showSchedulesTab,
       }}
-      ideas={{ projectId: currentProjectId || null, openIdea }}
+      ideas={{ projectId: currentProjectId || null, openIdea, openTicket: openTicketFromNotification }}
     >
       <AssistProvider
         projectId={currentProjectId}
@@ -1110,6 +1253,7 @@ export default function App() {
                 {pausedBanner && !boardShown && pausedBanner}
                 <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                   {overlayPage ??
+                    startPage() ??
                     (aiPage && currentProjectId && !noProjects ? (
                       <AiMembersPage
                         key={aiPage.key}
@@ -1130,22 +1274,6 @@ export default function App() {
                           setAiPage(null);
                           setActiveAssignee(id);
                         }}
-                      />
-                    ) : noProjects ? (
-                      <FirstRun
-                        onCreate={async (data) => {
-                          const created = await createProjectMutation.mutateAsync(data);
-                          setCurrentProjectId(created.id);
-                        }}
-                      />
-                    ) : activeBoard === 'idea' && !boardLoadState ? (
-                      <IdeaSpace
-                        projects={apiProjects}
-                        currentProjectId={currentProjectId ?? ''}
-                        requestedIdea={ideaRequest}
-                        onRequestHandled={() => setIdeaRequest(null)}
-                        onOpenTicket={(id) => void openTicketFromIdeas(id)}
-                        onOpenSettings={() => setSettingsTarget({ page: 'ideas' })}
                       />
                     ) : (
                       <>
@@ -1378,6 +1506,15 @@ export default function App() {
                 </div>
               </div>
               <AssistDock />
+              {leftAsk && activeBoard !== 'idea' && (
+                <BackToAsk
+                  onBack={() => {
+                    closeModal();
+                    setActiveBoard('idea');
+                    setLeftAsk(false);
+                  }}
+                />
+              )}
               {!modalState && <AiHoverHost />}
               {dragConfirm && (
                 <DragConfirm

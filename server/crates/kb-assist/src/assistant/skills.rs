@@ -14,7 +14,7 @@ use sha1::{Digest, Sha1};
 pub const PLUGIN: &str = "kanban-assistant";
 
 /// `SOURCE`: every feature skill and its SKILL.md, by name (the order `sorted()` gives the folder names).
-const SOURCE: [(&str, &str); 25] = [
+const SOURCE: [(&str, &str); 27] = [
     ("board-ask", include_str!("../../assets/skills/board-ask/SKILL.md")),
     ("board-health", include_str!("../../assets/skills/board-health/SKILL.md")),
     ("db-fix", include_str!("../../assets/skills/db-fix/SKILL.md")),
@@ -33,10 +33,12 @@ const SOURCE: [(&str, &str); 25] = [
     ("docs-write", include_str!("../../assets/skills/docs-write/SKILL.md")),
     ("editor-write", include_str!("../../assets/skills/editor-write/SKILL.md")),
     ("idea-ask", include_str!("../../assets/skills/idea-ask/SKILL.md")),
+    ("idea-chat", include_str!("../../assets/skills/idea-chat/SKILL.md")),
     ("idea-digest", include_str!("../../assets/skills/idea-digest/SKILL.md")),
     ("idea-prepare-ticket", include_str!("../../assets/skills/idea-prepare-ticket/SKILL.md")),
     ("idea-shape", include_str!("../../assets/skills/idea-shape/SKILL.md")),
     ("idea-triage", include_str!("../../assets/skills/idea-triage/SKILL.md")),
+    ("idea-write", include_str!("../../assets/skills/idea-write/SKILL.md")),
     ("schedule-dry-run", include_str!("../../assets/skills/schedule-dry-run/SKILL.md")),
     ("session-summary", include_str!("../../assets/skills/session-summary/SKILL.md")),
     ("sketch-ask", include_str!("../../assets/skills/sketch-ask/SKILL.md")),
@@ -221,6 +223,7 @@ pub static SCHEMAS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
             json!({
                 "action": {"type": "string", "enum": ["keep", "park", "merge", "archive", "none"]},
                 "reason": s(),
+                "reasons": a(),
                 "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
                 "target_id": s(),
                 "park_days": {"type": "integer"},
@@ -235,10 +238,13 @@ pub static SCHEMAS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
         obj(
             json!({
                 "answer": s(),
-                "sources": {"type": "array", "items": obj(json!({"id": s(), "title": s()}), &[])},
+                "sources": {"type": "array", "items": obj(json!({"id": s()}), &[])},
                 "actions": {
                     "type": "array",
-                    "items": obj(json!({"label": s(), "kind": s(), "idea_ids": a()}), &[]),
+                    "items": obj(
+                        json!({"kind": s(), "idea_id": s(), "idea_ids": a(), "assumption_id": s(), "title": s()}),
+                        &[],
+                    ),
                 },
             }),
             &["answer"],
@@ -251,20 +257,9 @@ pub static SCHEMAS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
             &["title", "description"],
         ),
     );
-    put(
-        "idea-digest",
-        obj(
-            json!({
-                "text": s(),
-                "items": {
-                    "type": "array",
-                    "items": obj(json!({"kind": s(), "idea_ids": a(), "text": s()}), &[]),
-                },
-            }),
-            &["text"],
-        ),
-    );
+    put("idea-digest", obj(json!({"text": s()}), &["text"]));
     put("editor-write", obj(json!({"text": s()}), &["text"]));
+    put("idea-write", obj(json!({"text": s()}), &["text"]));
     put(
         "sketch-ask",
         obj(

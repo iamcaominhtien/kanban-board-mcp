@@ -139,6 +139,25 @@ export default {
         await d.waitFor({ state: 'detached', timeout: 20000 });
         await p.getByRole('tree').getByText('Delta page').first().waitFor();
       });
+      await s.step('pasted comments that share a line stay where they are, and no word is repeated (gh-428)', async () => {
+        const text = '# Echo page\n\n<!-- x --> w <!-- y --> z\nnext line\n';
+        await openImport();
+        await dlg().getByTestId('import-source-paste').click();
+        const d = p.getByRole('dialog', { name: 'Import pasted text' });
+        await d.getByRole('textbox', { name: 'Pasted text' }).fill(text);
+        await p.waitForFunction(() => document.querySelector('#docs-paste-title')?.value === 'Echo page', null, { timeout: 5000 });
+        await d.getByRole('button', { name: 'Import', exact: true }).click();
+        await d.waitFor({ state: 'detached', timeout: 20000 });
+        await p.getByRole('tree').getByText('Echo page').first().waitFor();
+        const get = async (at) => (await p.request.get(`${s.server.base}${at}`)).json();
+        const project = (await get('/projects')).find((x) => x.name === 'Alpha').id;
+        const nodes = (list) => list.flatMap((n) => [n, ...nodes(n.children ?? [])]);
+        const tree = await get(`/projects/${project}/docs/tree`);
+        const found = nodes(Array.isArray(tree) ? tree : tree.pages ?? tree.nodes ?? []).find((n) => n.title === 'Echo page');
+        if (!found) throw new Error(`the pasted page is not listed: ${JSON.stringify(tree).slice(0, 300)}`);
+        const md = (await get(`/docs/pages/${found.id}`)).draft.markdown;
+        if (md !== '<!-- x --> w <!-- y --> z\n\nnext line') throw new Error(`stored as ${JSON.stringify(md)}`);
+      });
     } finally {
       cleanFixtures(fx);
     }

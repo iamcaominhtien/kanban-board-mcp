@@ -7,9 +7,8 @@
 pub enum Block {
     /// Blank lines (`raw` holds them).
     Space { raw: String },
-    /// A fenced or indented code block; `fenced_at_col0` is false for a fence with leading spaces (the editor
-    /// drops those) and `indented` marks an indented block.
-    Code { raw: String, text: String, lang: Option<String>, indented: bool, fenced_at_col0: bool },
+    /// A fenced or indented code block; `set_in` marks a fence with spaces before it.
+    Code { raw: String, text: String, lang: Option<String>, set_in: bool },
     /// An ATX or setext heading.
     Heading { raw: String, depth: u8, text: String },
     /// A thematic break.
@@ -121,6 +120,8 @@ pub struct ListItem {
     pub text: String,
     /// The item's blocks.
     pub tokens: Vec<Block>,
+    /// Whether the item's text started with a task box, and whether it was ticked.
+    pub task: Option<bool>,
 }
 
 /// The editor's ordered list token.

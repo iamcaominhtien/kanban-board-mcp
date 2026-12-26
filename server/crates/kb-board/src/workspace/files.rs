@@ -1,7 +1,7 @@
 //! What a person (or an AI) does to the files inside a ticket's workspace: make a folder, upload, preview, download,
 //! delete, open in the file manager. Every path is resolved under the workspace folder first.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 
 use kb_base::pypath;
@@ -9,7 +9,7 @@ use kb_db::Session;
 use kb_files::pathlib;
 use serde_json::{Value, json};
 
-use super::{Error, enabled_folder, mkdir_parents, resolve_inside, to_thread};
+use super::{Error, enabled_folder, mkdir_parents, note_written, resolve_inside, to_thread};
 
 /// The largest file an upload may bring.
 pub const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
@@ -92,7 +92,73 @@ pub async fn save_upload_limited(
         std::fs::write(&path, &data)
     })
     .await?;
+    // noted now: removed before anyone lists it, the folder would read as never made
+    note_written(session, ticket_id).await;
     Ok(json!({"name": relative_to_folder(&folder, &target).await, "size": size}))
+}
+
+/// Writes `bytes` to `path`, making its folders. Returns `false`, having written nothing, when something already
+/// stands at that name and `overwrite` is off; with it the file is replaced as a whole.
+fn write_file(path: &Path, bytes: &[u8], overwrite: bool) -> std::io::Result<bool> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if overwrite {
+        let part = path.with_file_name(format!(".part-{}", kb_base::time::uuid4_hex()));
+        std::fs::write(&part, bytes)?;
+        return match std::fs::rename(&part, path) {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                let _ = std::fs::remove_file(&part);
+                Err(error)
+            }
+        };
+    }
+    // `create_new` also refuses a link at that name, wherever it leads
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(mut file) => file.write_all(bytes).map(|()| true),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// What `save_text` did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SavedText {
+    /// The file was written; `path` is relative to the workspace, `size` in bytes.
+    Written { path: String, size: usize },
+    /// A file is already there and it was not to be replaced: nothing was written.
+    Exists { path: String },
+}
+
+/// Writes `text` to the file `rel` of the workspace, making the folders it names. Only a name that stays inside the
+/// workspace is taken: no `..`, no leading `/`, and no link that leads outside. A file that is there is replaced only
+/// with `overwrite`, and then as a whole (a new file renamed over it), so a failed write leaves the old one.
+///
+/// # Errors
+/// `Workspace` for a name that is refused or a folder of that name; `Io` when the file cannot be written.
+pub async fn save_text(
+    session: &Session,
+    ticket_id: &str,
+    rel: &str,
+    text: String,
+    overwrite: bool,
+) -> Result<SavedText, Error> {
+    let folder = enabled_folder(session, ticket_id).await?;
+    let rel = rel.replace('\\', "/");
+    if rel.contains('\0') || rel.split('/').any(|part| matches!(part.trim(), "" | "." | "..")) {
+        return Err(Error::Workspace("The file name must stay inside the workspace folder".to_string()));
+    }
+    let target = resolve_inside(&folder, &rel).await?;
+    if target.is_dir() {
+        return Err(Error::Workspace("A folder with that name already exists".to_string()));
+    }
+    let size = text.len();
+    let path = target.clone();
+    let written = to_thread(move || write_file(&path, text.as_bytes(), overwrite)).await?;
+    note_written(session, ticket_id).await;
+    let path = relative_to_folder(&folder, &target).await;
+    Ok(if written { SavedText::Written { path, size } } else { SavedText::Exists { path } })
 }
 
 /// Delete a file or folder inside the ticket's workspace. `rel` is the path relative to the workspace; fails with

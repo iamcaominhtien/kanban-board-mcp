@@ -98,29 +98,60 @@ pub fn split_front_matter(text: &str) -> Result<FrontMatter> {
     Ok(FrontMatter { meta, body, error_line: None })
 }
 
-/// `_first_h1`: the text of the first `# ` heading outside a code fence and the body without that line (and the
-/// blank lines that followed it).
+/// The text of the first `# ` heading and the body without that line (and the blank lines that followed it).
+///
+/// A `#` line inside code or inside a comment block is not a heading, so it is never taken out of them.
 pub fn first_h1(body: &str) -> (Option<String>, String) {
     let lines: Vec<&str> = body.split('\n').collect();
-    let mut in_fence = false;
+    // the mark and length of the open fence
+    let mut fence: Option<(char, usize)> = None;
+    let mut in_comment = false;
+    let last_close = lines.iter().rposition(|line| line.contains("-->"));
     for (i, line) in lines.iter().enumerate() {
-        if is_fence(line) {
-            in_fence = !in_fence;
+        let start = pytext::strip(line);
+        if in_comment {
+            in_comment = !line.contains("-->");
             continue;
         }
-        if !in_fence {
-            if let Some(m) = heading_match(line) {
-                if m.hashes == "#" {
-                    let mut rest: Vec<&str> = lines[..i].iter().chain(lines[i + 1..].iter()).copied().collect();
-                    while i < rest.len() && pytext::strip(rest[i]).is_empty() {
-                        rest.remove(i); // the blank lines that followed the title
-                    }
-                    return (Some(pytext::strip(&m.text).to_string()), rest.join("\n"));
-                }
+        if let Some((mark, len)) = fence {
+            // only a bare run of the same mark, at least as long, closes it
+            if run_of(start, mark) >= len && start.trim_start_matches(mark).is_empty() {
+                fence = None;
+            }
+            continue;
+        }
+        if is_fence(line) {
+            let mark = if start.starts_with('~') { '~' } else { '`' };
+            let len = run_of(start, mark);
+            // backticks after backticks make a code span on one line, not a fence
+            if mark == '~' || !start[len..].contains('`') {
+                fence = Some((mark, len));
+                continue;
+            }
+        }
+        if start.starts_with("<!--") {
+            // `<!-->` is whole; a comment that never closes is typed words and hides nothing
+            in_comment = !start[2..].contains("-->") && last_close.is_some_and(|last| last > i);
+            continue;
+        }
+        if let Some(m) = heading_match(line) {
+            if m.hashes == "#" {
+                return (Some(pytext::strip(&m.text).to_string()), without_title(&lines, i));
             }
         }
     }
     (None, body.to_string())
+}
+
+/// The body without the title's line, `at`, and the blank lines that followed it.
+fn without_title(lines: &[&str], at: usize) -> String {
+    let rest = lines[at + 1..].iter().skip_while(|line| pytext::strip(line).is_empty());
+    lines[..at].iter().chain(rest).copied().collect::<Vec<_>>().join("\n")
+}
+
+/// How many times `mark` repeats at the start of `text`.
+fn run_of(text: &str, mark: char) -> usize {
+    text.chars().take_while(|&c| c == mark).count()
 }
 
 /// One uploaded file in an import: path, parsed title, size and any error.
@@ -252,5 +283,37 @@ fn float_str(f: f64) -> String {
         if f > 0.0 { "inf" } else { "-inf" }.to_string()
     } else {
         kb_base::pyjson::float_repr(f)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_h1;
+
+    #[test]
+    fn a_hash_line_inside_code_or_a_comment_stays_there() {
+        for body in [
+            "````\n```\n# not a title\n```\n````",
+            "~~~\n```\n# not a title\n~~~",
+            "```\n```py\n# not a title\n```",
+            "<!--\n# not a title\n-->",
+        ] {
+            assert_eq!(first_h1(body), (None, body.to_string()), "{body:?}");
+        }
+    }
+
+    #[test]
+    fn a_heading_after_code_and_comments_is_the_title() {
+        for (before, after) in [
+            ("````\n```\n````\n", ""),
+            ("<!-- one line -->\n", ""),
+            ("<!-->\n", "<!-- x -->\n"),
+            ("<!-- never closed\n", ""),
+            ("```inline```\n", ""),
+        ] {
+            let (title, rest) = first_h1(&format!("{before}# Title\n\n{after}text"));
+            assert_eq!(title.as_deref(), Some("Title"), "{before:?}");
+            assert_eq!(rest, format!("{before}{after}text"));
+        }
     }
 }

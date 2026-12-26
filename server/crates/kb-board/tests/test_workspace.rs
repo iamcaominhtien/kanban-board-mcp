@@ -190,6 +190,10 @@ async fn test_path_traversal_and_symlink_escape_rejected() {
         )
         .await;
     assert!(r.status == 400 && !tmp.path().join("evil.txt").exists(), "{}", r.text());
+    // a name longer than the file system takes is refused in plain words (N85)
+    let long = "a".repeat(300);
+    let r = c.post(&format!("/tickets/{tid}/workspace/folders"), json!({"path": long})).await;
+    assert_eq!((r.status, r.json()["detail"].clone()), (400, json!("The name is too long")), "{}", r.text());
     // symlinks are never listed
     let ws = c.get(&format!("/tickets/{tid}/workspace")).await.json();
     assert_eq!(ws["files"], json!([]));
@@ -568,7 +572,7 @@ async fn an_idea_has_a_workspace_too() {
     let base = |retention: Value, eligible: bool, override_text: &str| {
         json!({"enabled": true, "path": shown, "exists": false, "retention_days": retention,
                "retention_override": override_text, "sweep_eligible": eligible, "expires_at": null, "files": [],
-               "file_count": 0, "total_bytes": 0, "truncated": false})
+               "file_count": 0, "total_bytes": 0, "truncated": false, "made": false})
     };
     assert_eq!(c.get("/tickets/IDEA-7/workspace").await.json(), base(json!(30), false, "open_then_30"));
     common::exec(&s, "UPDATE idea_ticket SET workspace_retention = 'forever' WHERE id = 'IDEA-7'", &[]).await;
@@ -582,7 +586,10 @@ async fn an_idea_has_a_workspace_too() {
     )
     .await;
     assert_eq!(c.get("/tickets/IDEA-7/workspace").await.json(), base(json!(30), true, "open_then_30"));
-    // an idea's folder is made and filled like a ticket's
+    // a closed idea takes no new folder; reopened, its folder is made and filled like a ticket's
+    let r = c.post_empty("/tickets/IDEA-7/workspace/init").await;
+    assert_eq!((r.status, r.json()["detail"]["code"].clone()), (409, json!("idea_closed")));
+    common::exec(&s, "UPDATE idea_ticket SET stage = 'exploring' WHERE id = 'IDEA-7'", &[]).await;
     let r = c.post_empty("/tickets/IDEA-7/workspace/init").await;
     assert_eq!((r.status, r.json()), (200, json!({"path": shown, "exists": true})));
     // only a ticket has a retention override to set

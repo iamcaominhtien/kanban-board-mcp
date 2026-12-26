@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { createPortal } from 'react-dom';
 import { useDocsPage } from '../../../api/docs';
 import { resolveOrigin } from '../../../api/resolveOrigin';
+import { PICTURE, withEscapesRead } from '../../../utils/cardWords';
 import type { DocsTreeNode } from '../../../types/docs';
 import { agoText, displayName, initialsOf } from '../docsShared';
 import { Icon } from '../Icon';
@@ -170,17 +171,23 @@ export function pageTint(id: string): string {
 }
 
 /** The first lines of a page, as plain text. */
-function firstLines(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/^#+\s.*$/gm, ' ')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[\[([^\]|#]+)[^\]]*\]\]/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/[*_`>|#-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 160);
+export function firstLines(markdown: string): string {
+  return withEscapesRead(markdown, (md) =>
+    md
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/^#+\s.*$/gm, ' ')
+      .replace(/^([ \t]*(?:[-*+]|\d+\.)[ \t]+)\[[ xX]\](?=\s)/gm, '$1') // task boxes
+      .replace(PICTURE, ' ')
+      .replace(
+        /\[\[([^\][|#\n]+?)(?:#[^\][|\n]*?)?(?:\\?\|([^\][\n]*))?\]\]/g,
+        (_m, title: string, alias?: string) => alias?.trim() || title,
+      )
+      .replace(/\[([^\][]+)\]\([^)]*\)/g, '$1')
+      .replace(/==(?=\S)([^\n]*?\S)==/g, '$1')
+      .replace(/[*_`>|#-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  ).slice(0, 160);
 }
 
 /**

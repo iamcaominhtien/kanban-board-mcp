@@ -547,6 +547,15 @@ impl<'a> LazyLines<'a> {
 
 // ---------------------------------------------------------------- the lexer
 
+/// Which rule reads numbered lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Numbers {
+    /// `marked`'s: items hold blocks, and `1. [ ]` is a task.
+    ByMarked,
+    /// The editor's own, kept for the Markdown `marked` reads short.
+    ByEditor,
+}
+
 /// marked's lexer state for one document.
 pub struct Lexer {
     /// Paragraphs are only read at the top of a block context (marked's `state.top`).
@@ -554,6 +563,8 @@ pub struct Lexer {
     /// Link reference definitions: label → (href, title).
     pub links: HashMap<String, (String, Option<String>, usize)>,
     depth: usize,
+    /// The rule that reads numbered lists here and in every lexer made from this one.
+    pub(super) numbers: Numbers,
 }
 
 impl Default for Lexer {
@@ -562,10 +573,31 @@ impl Default for Lexer {
     }
 }
 
+/// What is left of `src` after a token whose raw text is `raw`, as marked's `substring(raw.length)` says it: the raw
+/// of a re-read quote or list need not be how `src` starts, so it is counted in UTF-16 units, not bytes.
+fn after<'a>(src: &'a str, raw: &str) -> &'a str {
+    src.strip_prefix(raw).unwrap_or_else(|| js_slice_from(src, crate::chars::js_len(raw)))
+}
+
+/// Takes `units` UTF-16 units off the end of `raw`, as marked's `substring` does: the two converters count alike, and
+/// a count of bytes could land inside a letter and panic. Where the cut splits a pair, one unit stands for the half
+/// that stays, so the length is still the one marked counts with.
+fn cut_tail(raw: &mut String, units: usize) {
+    let mut left = units;
+    while left > 0 {
+        let Some(c) = raw.pop() else { return };
+        if c.len_utf16() > left {
+            raw.push(char::REPLACEMENT_CHARACTER);
+            return;
+        }
+        left -= c.len_utf16();
+    }
+}
+
 impl Lexer {
     /// A lexer for a new document.
     pub fn new() -> Self {
-        Lexer { top: true, links: HashMap::new(), depth: 0 }
+        Lexer { top: true, links: HashMap::new(), depth: 0, numbers: Numbers::ByMarked }
     }
 
     /// Reads a whole document.
@@ -587,10 +619,10 @@ impl Lexer {
         }
         self.depth += 1;
         let mut src = src;
+        let mut starts = Starts::default();
         while !src.is_empty() {
             if let Some(tok) = self.extension_block(src) {
-                let n = tok.raw().len().min(src.len());
-                src = &src[n..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
@@ -622,23 +654,17 @@ impl Lexer {
                         ltext.push('\n');
                         ltext.push_str(&text);
                     }
-                    _ => tokens.push(Block::Code {
-                        raw: raw.to_string(),
-                        text,
-                        lang: None,
-                        indented: true,
-                        fenced_at_col0: false,
-                    }),
+                    _ => tokens.push(Block::Code { raw: raw.to_string(), text, lang: None, set_in: false }),
                 }
                 continue;
             }
             if let Some(tok) = fences(src) {
-                src = &src[tok.raw().len()..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
             if let Some(tok) = heading(src) {
-                src = &src[tok.raw().len()..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
@@ -649,12 +675,12 @@ impl Lexer {
                 continue;
             }
             if let Some(tok) = self.blockquote(src) {
-                src = &src[tok.raw().len().min(src.len())..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
             if let Some(tok) = self.list(src) {
-                src = &src[tok.raw().len().min(src.len())..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
@@ -686,17 +712,17 @@ impl Lexer {
                 continue;
             }
             if let Some(tok) = gfm_table(src) {
-                src = &src[tok.raw().len()..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
             if let Some(tok) = lheading(src) {
-                src = &src[tok.raw().len()..];
+                src = after(src, tok.raw());
                 tokens.push(tok);
                 continue;
             }
             // paragraph, clipped where a block extension could start
-            let cut = start_block(src).map_or(src, |i| &src[..i]);
+            let cut = start_block(src, &mut starts).map_or(src, |i| &src[..i]);
             if self.top {
                 if let Some(n) = paragraph_len(cut, paragraph_interrupt) {
                     let raw = &cut[..n];
@@ -848,14 +874,14 @@ impl Lexer {
         if pre == candidate {
             return None;
         }
-        let mut sub = Lexer { top: self.top, links: HashMap::new(), depth: self.depth };
+        let mut sub = Lexer { top: self.top, links: HashMap::new(), depth: self.depth, numbers: self.numbers };
         let mut toks = Vec::new();
         sub.block_tokens(&pre, &mut toks, false);
-        // the editor runs this on the same lexer, whose blockTokens leaves `top` set
-        self.top = true;
         let Some(Block::Table { raw, align, header, rows }) = toks.into_iter().next() else {
             return None;
         };
+        // the editor runs a table found here on the same lexer, whose blockTokens leaves `top` set
+        self.top = true;
         if raw.is_empty() {
             return None;
         }
@@ -893,30 +919,27 @@ impl Lexer {
             };
             total_raw.push_str(line);
             total_raw.push('\n');
-            let mut content: Vec<&str> = Vec::new();
             i += 1;
-            while let Some(next) = lines.get(i) {
-                if trim(next).is_empty() {
-                    let Some(k) = lines.next_non_blank(i + 1) else { break };
-                    let nn = lines.get(k).unwrap_or("");
-                    if crate::chars::leading_space_count(nn) > indent {
-                        content.push(next);
-                        total_raw.push_str(next);
-                        total_raw.push('\n');
-                        i += 1;
-                        continue;
-                    }
-                    break;
-                }
-                if crate::chars::leading_space_count(next) > indent {
-                    content.push(next);
-                    total_raw.push_str(next);
+            let mut text = main.to_string();
+            if opens_comment(main) {
+                // as far into the line as the task's words start: that much of a later line's indentation is the item's
+                let set_in = crate::chars::js_len(line) - crate::chars::js_len(main);
+                let tail = comment_tail(&mut lines, i);
+                for later in &tail {
+                    total_raw.push_str(later);
                     total_raw.push('\n');
-                    i += 1;
-                } else {
-                    break;
+                    let spaces = later.len() - later.trim_start_matches(' ').len();
+                    text.push('\n');
+                    text.push_str(&later[spaces.min(set_in)..]);
                 }
+                i += tail.len();
             }
+            let content = indented_lines(&mut lines, i, indent);
+            for next in &content {
+                total_raw.push_str(next);
+                total_raw.push('\n');
+            }
+            i += content.len();
             let mut nested = Vec::new();
             if !content.is_empty() {
                 let dedented = content.iter().map(|l| js_slice_from(l, indent + 2)).collect::<Vec<_>>().join("\n");
@@ -924,7 +947,7 @@ impl Lexer {
                     nested = self.task_nested(&dedented);
                 }
             }
-            items.push(TaskItem { checked, text: main.to_string(), nested, defs: self.links.len() });
+            items.push(TaskItem { checked, text, nested, defs: self.links.len() });
         }
         if items.is_empty() {
             return None;
@@ -961,6 +984,10 @@ impl Lexer {
         }
         let first = first_line(src);
         ordered_item_line(first)?;
+        // numbered lists are read as `marked` reads them; letters and roman numbers are the editor's
+        if self.numbers == Numbers::ByMarked && first.trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
         let mut lines = LazyLines::new(src);
         let (items, consumed) = collect_ordered_items(&mut lines);
         if items.is_empty() {
@@ -1074,10 +1101,10 @@ impl Lexer {
             match tokens.last() {
                 Some(Block::Code { .. }) => break,
                 Some(Block::Blockquote { raw: old, .. }) => {
-                    let old_len = old.len();
+                    let old_len = crate::chars::js_len(old);
                     let new_text = format!("{}\n{}", old, lines.join("\n"));
                     if let Some(new_tok) = self.blockquote(&new_text) {
-                        raw.truncate(raw.len().saturating_sub(old_len));
+                        cut_tail(&mut raw, old_len);
                         raw.push_str(new_tok.raw());
                         let last = tokens.len() - 1;
                         tokens[last] = new_tok;
@@ -1088,9 +1115,9 @@ impl Lexer {
                     let old_raw = old.raw.clone();
                     let new_text = format!("{}\n{}", old_raw, lines.join("\n"));
                     let Some(new_tok) = self.list(&new_text) else { break };
-                    raw.truncate(raw.len().saturating_sub(old_raw.len()));
+                    cut_tail(&mut raw, crate::chars::js_len(&old_raw));
                     raw.push_str(new_tok.raw());
-                    let rest = new_text[new_tok.raw().len().min(new_text.len())..].to_string();
+                    let rest = after(&new_text, new_tok.raw()).to_string();
                     let last = tokens.len() - 1;
                     tokens[last] = new_tok;
                     // the remaining lines are read again
@@ -1139,10 +1166,10 @@ impl Lexer {
             match tokens.last() {
                 Some(Block::Code { .. }) => break,
                 Some(Block::Blockquote { raw: old, .. }) => {
-                    let old_len = old.len();
+                    let old_len = crate::chars::js_len(old);
                     let new_text = format!("{}\n{}", old, lines.join("\n"));
                     if let Some(new_tok) = self.blockquote(&new_text) {
-                        raw.truncate(raw.len().saturating_sub(old_len));
+                        cut_tail(&mut raw, old_len);
                         raw.push_str(new_tok.raw());
                         let last = tokens.len() - 1;
                         tokens[last] = new_tok;
@@ -1153,9 +1180,9 @@ impl Lexer {
                     let old_raw = old.raw.clone();
                     let new_text = format!("{}\n{}", old_raw, lines.join("\n"));
                     let Some(new_tok) = self.list(&new_text) else { break };
-                    raw.truncate(raw.len().saturating_sub(old_raw.len()));
+                    cut_tail(&mut raw, crate::chars::js_len(&old_raw));
                     raw.push_str(new_tok.raw());
-                    let rest = new_text[new_tok.raw().len().min(new_text.len())..].to_string();
+                    let rest = after(&new_text, new_tok.raw()).to_string();
                     let last = tokens.len() - 1;
                     tokens[last] = new_tok;
                     lines = rest.split('\n').map(str::to_string).collect();
@@ -1252,7 +1279,7 @@ impl Lexer {
                 }
             }
             list_raw.push_str(&raw);
-            items.push(ListItem { raw, text: item_contents, tokens: Vec::new() });
+            items.push(ListItem { raw, text: item_contents, tokens: Vec::new(), task: None });
         }
         let last = items.last_mut()?;
         last.raw = trim_end(&last.raw).to_string();
@@ -1264,6 +1291,7 @@ impl Lexer {
             self.block_tokens(&item.text, &mut toks, false);
             let task = is_marked_task(&item.text);
             if task {
+                item.task = Some(!item.text.starts_with("[ ]"));
                 item.text = strip_task(&item.text).to_string();
                 if let Some(Block::Text { raw, text } | Block::Paragraph { raw, text }) = toks.first_mut() {
                     *raw = strip_task(raw).to_string();
@@ -1414,13 +1442,8 @@ fn fences(src: &str) -> Option<Block> {
     let text = indent_compensation(raw, &text);
     let lang = trim(info);
     let lang = if info.is_empty() { None } else { Some(unescape_punct(lang)) };
-    Some(Block::Code {
-        raw: raw.to_string(),
-        text,
-        lang,
-        indented: false,
-        fenced_at_col0: raw.starts_with("```") || raw.starts_with("~~~"),
-    })
+    let set_in = !raw.starts_with("```") && !raw.starts_with("~~~");
+    Some(Block::Code { raw: raw.to_string(), text, lang, set_in })
 }
 
 fn indent_compensation(raw: &str, text: &str) -> String {
@@ -1654,6 +1677,12 @@ fn strip_task(text: &str) -> &str {
     }
 }
 
+/// Whether a line after the first one of `s` holds no words: quote marks and white space only.
+fn has_blank_line(s: &str) -> bool {
+    let lines: Vec<&str> = s.split('\n').collect();
+    lines.len() > 2 && lines[1..lines.len() - 1].iter().any(|l| l.trim_matches([' ', '\t', '>', '\r']).is_empty())
+}
+
 /// marked's block `html` rule: the length.
 fn html_block(src: &str) -> Option<usize> {
     let ind = spaces(src, 3);
@@ -1686,43 +1715,30 @@ fn html_block(src: &str) -> Option<usize> {
     }
     // (2) comment
     if let Some(after) = s.strip_prefix("<!--") {
-        let body_end = if after.starts_with("->") {
+        // a comment left open is words: as a block it would run to the end of the page and take it all along
+        let mut body_end = if after.starts_with("->") {
             4 + 2
         } else if after.starts_with('>') {
             4 + 1
         } else {
-            match after.find("-->") {
-                Some(k) => 4 + k + 3,
-                None => s.len(),
-            }
+            4 + after.find("-->")? + 3
         };
+        // another comment opened on the same line runs on to its own end, unless a blank line comes first
+        while let Some(open) = s[body_end..line_end(s, body_end)].find("<!--").map(|at| body_end + at) {
+            let Some(end) = s[open + 4..].find("-->").map(|at| open + 4 + at + 3) else { break };
+            if has_blank_line(&s[open..end]) {
+                break;
+            }
+            body_end = end;
+        }
         let le = line_end(s, body_end);
         let nl = s[le..].bytes().take_while(|b| *b == b'\n').count();
         return Some(ind + le + nl);
     }
-    // (3) processing instruction
-    if let Some(pi) = s.strip_prefix("<?") {
-        return Some(match pi.find("?>") {
-            Some(k) => {
-                let e = 2 + k + 2;
-                ind + e + s[e..].bytes().take_while(|b| *b == b'\n').count()
-            }
-            None => src.len(),
-        });
-    }
-    // (4) declaration
-    if s.starts_with("<!") && s[2..].chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
-        return Some(match s.find('>') {
-            Some(k) => ind + k + 1 + s[k + 1..].bytes().take_while(|b| *b == b'\n').count(),
-            None => src.len(),
-        });
-    }
-    // (5) CDATA
-    if s.starts_with("<![CDATA[") {
-        return Some(match s.find("]]>") {
-            Some(k) => ind + k + 3 + s[k + 3..].bytes().take_while(|b| *b == b'\n').count(),
-            None => src.len(),
-        });
+    // (3), (4), (5): `<?`, `<!X` and `<![CDATA[` are words. As HTML they were dropped from the page, and left open
+    // they took all that followed with them
+    if s.starts_with("<!") || s.starts_with("<?") {
+        return None;
     }
     // (6) block tags
     if block_tag_at(s, true) {
@@ -1977,6 +1993,21 @@ fn gfm_table(src: &str) -> Option<Block> {
     let lead = spaces(header_line, usize::MAX);
     let cap1 = &header_line[lead..];
     let cap2 = &src[astart..aend];
+    // settled before the rows are walked: every paragraph of a long run of broken rows asks
+    if !cap2.contains([':', '|']) {
+        return None;
+    }
+    let headers = split_cells(cap1, None);
+    let mut a = cap2;
+    a = a.strip_prefix('|').unwrap_or(a);
+    let a = {
+        let t = a.trim_end_matches(' ');
+        t.strip_suffix('|').unwrap_or(a)
+    };
+    let aligns: Vec<&str> = a.split('|').collect();
+    if headers.len() != aligns.len() {
+        return None;
+    }
     let mut end = aend;
     let mut rows_text = "";
     if end < src.len() {
@@ -1998,20 +2029,6 @@ fn gfm_table(src: &str) -> Option<Block> {
         }
         rows_text = &src[rows_start..p];
         end = p + src[p..].bytes().take_while(|b| *b == b'\n').count();
-    }
-    if !cap2.contains([':', '|']) {
-        return None;
-    }
-    let headers = split_cells(cap1, None);
-    let mut a = cap2;
-    a = a.strip_prefix('|').unwrap_or(a);
-    let a = {
-        let t = a.trim_end_matches(' ');
-        t.strip_suffix('|').unwrap_or(a)
-    };
-    let aligns: Vec<&str> = a.split('|').collect();
-    if headers.len() != aligns.len() {
-        return None;
     }
     let align = aligns
         .iter()
@@ -2123,8 +2140,51 @@ fn lheading_interrupt(s: &str) -> bool {
 
 // ---------------------------------------------------------------- the editor's block tokenizers
 
+/// Where the next block starts were found in the text a block loop reads, as distances from its end: each paragraph
+/// asks, and a search through all that follows every time made a long run of lines quadratic. `None` is not searched
+/// yet; `Some(0)` is nowhere.
+#[derive(Default)]
+struct Starts {
+    math: Option<usize>,
+    head: Option<usize>,
+}
+
+/// The first match `find` gives in `temp`, a suffix of the loop's text, taken from `cached` while it is still ahead.
+fn next_start(cached: &mut Option<usize>, temp: &str, find: impl Fn(&str) -> Option<usize>) -> Option<usize> {
+    let ahead = cached.filter(|from_end| *from_end == 0 || *from_end < temp.len());
+    let from_end = ahead.unwrap_or_else(|| find(temp).map_or(0, |i| temp.len() - i));
+    *cached = Some(from_end);
+    (from_end > 0).then(|| temp.len() - from_end)
+}
+
+/// Whether a display formula may cut a paragraph at byte `i` of `s`, where `$$` stands: it closes on the same line, or
+/// it opens a line of its own. `$$` among words cut the line apart. The UI's `mathStart`.
+fn math_cuts(s: &str, i: usize) -> bool {
+    let rest = &s[i..];
+    let line = rest[..line_end(rest, 0)].trim_end_matches([' ', '\t']);
+    if line.len() >= 5 && line.ends_with("$$") {
+        return true;
+    }
+    let before = &s[..i];
+    before[before.rfind('\n').map_or(0, |at| at + 1)..].trim_matches([' ', '\t']).is_empty()
+        && math_block(rest).is_some()
+}
+
+/// The first place at or after byte `from` of `s` where a display formula cuts a paragraph.
+fn math_start(s: &str, from: usize) -> Option<usize> {
+    s[from..].match_indices("$$").map(|(i, _)| from + i).find(|&i| math_cuts(s, i))
+}
+
+/// Whether a callout or a drawing starts at the line beginning `l`.
+fn block_head(l: &str) -> bool {
+    callout_head(l)
+        || drawing_head(l, "diagram:dg_", true)
+        || drawing_head(l, "sketch:sk_", true)
+        || drawing_head(l, "canvas:cv_", false)
+}
+
 /// The start functions of the block extensions on `src.slice(1)`: where to clip a paragraph.
-fn start_block(src: &str) -> Option<usize> {
+fn start_block(src: &str, starts: &mut Starts) -> Option<usize> {
     let first = src.chars().next()?;
     let off = first.len_utf8();
     // `src.slice(1)` drops one UTF-16 unit: after a character outside the BMP, half of it is left
@@ -2142,25 +2202,25 @@ fn start_block(src: &str) -> Option<usize> {
             best = Some(best.map_or(i, |b: usize| b.min(i)));
         }
     };
-    // mathBlock: indexOf('$$')
-    take(temp.find("$$"));
-    // callout: /^ {0,3}>[ \t]?\[!\w+\]/m
-    take(line_starts(temp).find(|&i| callout_head(&temp[i..])));
-    // diagram, sketch: /^!?\[[^\]\n]*\]\(diagram:dg_/m ; canvas: /^!\[[^\]\n]*\]\(canvas:cv_/m
-    take(line_starts(temp).find(|&i| {
-        let l = &temp[i..];
-        drawing_head(l, "diagram:dg_", true)
-            || drawing_head(l, "sketch:sk_", true)
-            || drawing_head(l, "canvas:cv_", false)
-    }));
-    // table: second line is a separator with a pipe and the first holds a pipe. A failed table clips a paragraph
-    // one character at a time, each step reading the line again: lines longer than this are not considered, so
-    // that stays linear
+    // mathBlock. The slice begins one character into its line, so a blank start of it counts as the start of a line:
+    // its first line is asked each time, the later ones are remembered
+    let line = &temp[..line_end(temp, 0)];
+    take(line.match_indices("$$").map(|(i, _)| i).find(|&i| math_cuts(temp, i)));
+    take(next_start(&mut starts.math, temp, |t| math_start(t, (line_end(t, 0) + 1).min(t.len()))));
+    // callout: /^ {0,3}>[ \t]?\[!\w+\]/m ; diagram, sketch: /^!?\[[^\]\n]*\]\(diagram:dg_/m ; canvas:
+    // /^!\[[^\]\n]*\]\(canvas:cv_/m. The slice's own start counts as a line start
+    take(if block_head(temp) {
+        Some(0)
+    } else {
+        next_start(&mut starts.head, temp, |t| line_starts(t).skip(1).find(|&i| block_head(&t[i..])))
+    });
+    // table: second line is a separator with a pipe and a table begins right after the first character. Any other cut
+    // would read the words of a line that is no table header one character at a time. Longer lines are left whole
     {
         let le0 = line_end(temp, 0);
         if le0 <= MAX_CLIP_LINE && le0 < temp.len() {
-            let l1 = &temp[le0 + 1..line_end(temp, le0 + 1)];
-            if is_table_sep(l1) && temp[..le0].contains('|') {
+            let le1 = line_end(temp, le0 + 1);
+            if is_table_sep(&temp[le0 + 1..le1]) && table_begins(&temp[..le1], Cut::FirstCharacter) {
                 take(Some(0));
             }
         }
@@ -2189,6 +2249,40 @@ fn start_block(src: &str) -> Option<usize> {
     best.filter(|i| first.len_utf16() == 1 || *i >= '\u{fffe}'.len_utf8()).map(shift)
 }
 
+/// Where in a line a table is looked for.
+#[derive(Clone, Copy)]
+enum Cut {
+    /// After its first character.
+    FirstCharacter,
+    /// After a comment the writer holds at its start.
+    Comment,
+}
+
+/// Whether the header line and align row in `two`, taken from the middle of a line, are a table: it can only start at
+/// a pipe. After a single character the row has to be piped at both ends right there: with a space before the pipe the
+/// character is a cell of its own (`A | Qty | Cost |`), and cutting it off drops the cells the shorter table has no
+/// room for. Pipes in code spans are taken as the table extension takes them.
+fn table_begins(two: &str, cut: Cut) -> bool {
+    let piped = match cut {
+        Cut::Comment => two[spaces(two, 3)..].starts_with('|'),
+        Cut::FirstCharacter => {
+            two.starts_with('|') && two[..line_end(two, 0)].trim_end_matches([' ', '\t']).ends_with('|')
+        }
+    };
+    piped && (gfm_table(two).is_some() || (two.contains('`') && gfm_table(&preprocess_table_pipes(two)).is_some()))
+}
+
+/// Whether `header` over `rule` is read as a table, from its start or from the character `tail` of the header (a byte
+/// index): the writer escapes the header's pipes when it is.
+pub(super) fn reads_as_table(header: &str, rule: &str, tail: usize) -> bool {
+    let two = format!("{header}\n{rule}");
+    let first = header.chars().next().map_or(0, char::len_utf8);
+    let cut = if tail > first { Cut::Comment } else { Cut::FirstCharacter };
+    gfm_table(&two).is_some()
+        || (two.contains('`') && gfm_table(&preprocess_table_pipes(&two)).is_some())
+        || table_begins(&two[tail..], cut)
+}
+
 fn line_starts(s: &str) -> impl Iterator<Item = usize> + '_ {
     std::iter::once(0).chain(s.match_indices('\n').map(|(i, _)| i + 1).filter(move |i| *i <= s.len()))
 }
@@ -2215,7 +2309,11 @@ fn drawing_head(s: &str, scheme: &str, bang_optional: bool) -> bool {
     if r.as_bytes()[k] != b']' {
         return false;
     }
-    r[k + 1..].strip_prefix('(').is_some_and(|t| t.starts_with(scheme))
+    r[k + 1..].strip_prefix('(').is_some_and(|t| {
+        // `[![…](sketch:…)](…)` is a picture inside a link, not a drawing on its own line
+        let line = &t[..t.find('\n').unwrap_or(t.len())];
+        t.starts_with(scheme) && !line.find(')').is_some_and(|at| line[at + 1..].starts_with("]("))
+    })
 }
 
 /// `/^[ \t|:]*-[ \t|:-]*$/` and contains a pipe.
@@ -2327,6 +2425,65 @@ fn drawing(src: &str) -> Option<Block> {
         });
     }
     None
+}
+
+/// The later lines of a comment left open on a task's first line, from line `from` to the one that closes it. Empty
+/// when the paragraph ends before any line closes it.
+fn comment_tail<'a>(lines: &mut LazyLines<'a>, from: usize) -> Vec<&'a str> {
+    let mut taken = Vec::new();
+    while let Some(next) = lines.get(from + taken.len()) {
+        if trim(next).is_empty() || starts_block(next) {
+            break;
+        }
+        taken.push(next);
+        if next.contains("-->") {
+            return taken;
+        }
+    }
+    Vec::new()
+}
+
+/// The lines from line `from` that are indented more than `indent` spaces, and the blank ones between such lines.
+fn indented_lines<'a>(lines: &mut LazyLines<'a>, from: usize, indent: usize) -> Vec<&'a str> {
+    let deeper = |line: &str| crate::chars::leading_space_count(line) > indent;
+    let mut taken = Vec::new();
+    while let Some(next) = lines.get(from + taken.len()) {
+        let belongs = if trim(next).is_empty() {
+            let after = lines.next_non_blank(from + taken.len() + 1);
+            after.is_some_and(|k| deeper(lines.get(k).unwrap_or("")))
+        } else {
+            deeper(next)
+        };
+        if !belongs {
+            break;
+        }
+        taken.push(next);
+    }
+    taken
+}
+
+/// Whether a comment is opened on `text` and not closed on it, outside a code span.
+fn opens_comment(text: &str) -> bool {
+    let Some(at) = text.rfind("<!--") else { return false };
+    let before = &text[..at];
+    !text[at + 4..].contains("-->") && before.matches('`').count().is_multiple_of(2) && !before.ends_with('\\')
+}
+
+/// Whether `line` ends the paragraph above it: a heading, a list, a quote, a fence, a tag, a table or a rule.
+fn starts_block(line: &str) -> bool {
+    let r = line.trim_start_matches([' ', '\t']);
+    let ends_word = |rest: &str| rest.is_empty() || rest.starts_with([' ', '\t']);
+    let hashes = r.len() - r.trim_start_matches('#').len();
+    let digits = r.len() - r.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let marks = r.chars().filter(|c| !matches!(c, ' ' | '\t')).collect::<Vec<_>>();
+    ((1..=6).contains(&hashes) && ends_word(&r[hashes..]))
+        || r.strip_prefix(['-', '*', '+']).is_some_and(ends_word)
+        || ((1..=9).contains(&digits) && r[digits..].strip_prefix(['.', ')']).is_some_and(ends_word))
+        || r.starts_with("```")
+        || r.starts_with("~~~")
+        || r.starts_with(['<', '>', '|'])
+        || (r.starts_with('=') && r.trim_end_matches([' ', '\t']).chars().all(|c| c == '='))
+        || (marks.len() >= 2 && marks.iter().all(|c| matches!(c, '-' | '*' | '_' | ':' | '|')))
 }
 
 /// `^(\s*)([-+*])\s+\[([ xX])\]\s+(.*)$` on one line: (indent, checked, text).

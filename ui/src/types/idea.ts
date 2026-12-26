@@ -53,6 +53,12 @@ export interface IdeaSourceRef {
   label?: string;
   quote?: string;
   url?: string;
+  /** "doc" for a comment on a Docs page; absent for one on a ticket. */
+  place?: 'doc';
+  /** `comment-<id>`: the comment or thread the text is in. */
+  anchor?: string;
+  /** The comment is in the side panel of its Doc. */
+  panel?: boolean;
   by?: string;
   why?: string;
 }
@@ -69,10 +75,13 @@ export interface IdeaActivityEntry {
 
 export interface IdeaTicketLink {
   id: string;
-  title: string;
-  status: string;
+  /** Absent for someone outside the ticket's project, like the status and the assignee. */
+  title?: string;
+  status?: string;
   projectId: string;
   assignee?: string | null;
+  /** The assignee's name; null when nobody is assigned or the member is gone. */
+  assigneeName?: string | null;
 }
 
 export interface Idea {
@@ -102,7 +111,13 @@ export interface Idea {
   outcomeNote: string | null;
   effortGuess: string | null;
   workspaceRetention: 'open_then_30' | '30_days' | 'forever';
+  /** The version of `body`, raised by every write of it. */
+  bodyRev: number;
   formerTicketId: string | null;
+  /** What became of `formerTicketId` (Won't do, or gone); absent while the idea has a ticket or never lost one. */
+  formerTicket?: 'dropped' | 'deleted';
+  /** Assumptions whose test ticket was closed and that still wait for what it showed; absent when there are none. */
+  closedTests?: { assumptionId: string; ticketId: string }[];
   commentCount: number;
   logCount: number;
   evidenceCount: number;
@@ -123,6 +138,8 @@ export interface Idea {
 export interface IdeaRow extends Idea {
   /** stale:<days>, waiting:<days> or at_risk */
   warnings: string[];
+  /** Another idea looks the same; only when the list was asked for it. */
+  similar?: boolean;
 }
 
 export interface IdeaBucketCounts {
@@ -187,6 +204,12 @@ export interface SimilarItem {
   status?: string;
   projectId?: string | null;
   votes?: number;
+  /** Ideas only: how many assumptions it has, and how many were validated or disproved. */
+  assumptionsTotal?: number;
+  assumptionsTested?: number;
+  /** Archived ideas only. */
+  archiveReason?: ArchiveReason | null;
+  archiveNote?: string | null;
 }
 
 export interface PromotePreview {
@@ -219,6 +242,25 @@ export interface PromotePreview {
 }
 
 /** What a ticket page shows about the idea it started as, and the assumption it tests. */
+/** One assumption to check before a promoted ticket is closed. */
+export interface IdeaToCheck {
+  assumptionId: string;
+  text: string;
+  status: AssumptionState;
+  /** The item of the ticket's checklist that stands for it; null when it has none. */
+  checklistItemId: string | null;
+  /** The ticket that tests it; null when there is none, or it was deleted. */
+  test: { id: string; status: string; projectId: string } | null;
+}
+
+/** A drawing or picture of the idea a ticket was made from. */
+export interface IdeaAttachment {
+  kind: 'sketch' | 'diagram' | 'canvas' | 'picture';
+  title: string;
+  /** `sketch:sk_…`, `diagram:dg_…`, `canvas:cv_…[#b_…]`, or the address of the picture. */
+  ref: string;
+}
+
 export interface IdeaForTicket {
   fromIdea: {
     id: string;
@@ -231,6 +273,16 @@ export interface IdeaForTicket {
     logCount: number;
     outcome: string | null;
     open: { id: string; text: string; testTicketId: string | null }[];
+    /** How many people voted for the idea. */
+    votes: number;
+    /** Whether the person looking may change the idea (create a test ticket for it). */
+    canEdit: boolean;
+    /** Assumptions validated before the ticket was made. */
+    checkedFirst: number;
+    /** What to check before closing: the items Promote wrote and what the idea opened since. */
+    toCheck: IdeaToCheck[];
+    /** The drawings and pictures the idea holds. */
+    attachments: IdeaAttachment[];
   } | null;
   tests: {
     ideaId: string;

@@ -1,6 +1,10 @@
+import { textAttachments } from '../utils/ticketAttachments';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StartedAsIdea, TestsAssumption } from './ideas/ideaLinks';
+import { IdeaBulb, TestsAssumption, useIdeaLinks } from './ideas/ideaLinks';
+import { IdeaRail } from './ideas/IdeaRail';
+import { TicketCommentEvidence } from './ideas/UseAsEvidence';
+import { ideaPlace } from './ideas/ideaSource';
 import { useResolveAssumption } from '../api/ideas';
 import type { IssueType, Member, Priority, Status, Ticket, TicketBranch } from '../types';
 import {
@@ -34,7 +38,12 @@ import {
   useTicketWorkspace,
   uploadUrl,
 } from '../api/tickets';
+import { useIsViewer } from './ideas/ideaRights';
 import { formatBytes } from '../utils/workspaceTree';
+import { PageDraftOffer } from './ideas/PageClash';
+import { useDescriptionDraft } from './useDescriptionDraft';
+import { untick } from '../utils/taskBoxes';
+import './ideas/ideas.css';
 import { extractError } from '../api/extractError';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { ActivitySection } from './ActivitySection';
@@ -42,9 +51,7 @@ import { CommentsSection } from './CommentsSection';
 import { MarkdownEditor } from './MarkdownEditor';
 import { itemFromUpload, usePreview } from './preview/PreviewContext';
 import { SketchOwnerContext } from './sketch/SketchContext';
-import { sketchIdOf } from './sketch/sketchRefs';
 import { CanvasOwnerContext } from './canvas/CanvasContext';
-import { canvasRefOf } from './canvas/canvasRefs';
 import { FileCategoryIcon, getFileTypeMeta, formatFileSize } from '../utils/fileIcons';
 import { AcceptanceCriteriaSection } from './AcceptanceCriteriaSection';
 import { RelationsSection } from './RelationsSection';
@@ -97,6 +104,7 @@ import { ResumeDialog } from './ResumeDialog';
 import styles from './TicketModal.module.css';
 import { LineIcon } from './ui/LineIcon';
 import { StoryPage } from './StoryPage';
+import { useUnsavedTitle } from './unsavedTitles';
 
 const ESTIMATE_NUMBERS = [1, 2, 3, 5, 8, 13] as const;
 
@@ -236,6 +244,21 @@ type TicketModalProps =
       members?: Member[];
     };
 
+/** Why a ticket was not made. With no answer at all it may be there: "try again" alone would make a second one. */
+function createFailure(err: unknown, offline: boolean): string {
+  const lost = !!err && typeof err === 'object' && 'request' in err && !('response' in err && err.response);
+  if (!lost) return extractError(err) || 'Failed to create ticket. Please try again.';
+  if (offline) return 'You are offline. The ticket was not created: try again once you are back.';
+  return 'The server did not answer. The ticket may or may not have been created: check that the server is running, and look before trying again.';
+}
+
+/** The "add as evidence" action under each comment of a ticket that belongs to an idea. */
+function evidenceAction(ticketId: string) {
+  return (c: { id: string; text: string }, author: string) => (
+    <TicketCommentEvidence comment={{ id: c.id, body: c.text, author, ticketId }} />
+  );
+}
+
 function TicketModalInner({
   mode: initialMode,
   ticket,
@@ -333,6 +356,10 @@ function TicketModalInner({
 
   const [title, setTitle] = useState(ticket?.title ?? '');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const titleEditingRef = useRef(isEditingTitle);
+  titleEditingRef.current = isEditingTitle;
+  // the words of a title that is not saved yet: they stay on screen while the save fails or waits for the network
+  const [unsaved, holdTitle] = useUnsavedTitle(ticket?.id);
   const titleHeadingRef = useRef<HTMLHeadingElement>(null);
   const titleFocusBack = useRef(false);
   useEffect(() => {
@@ -390,9 +417,23 @@ function TicketModalInner({
   const [dismissPrompt, setDismissPrompt] = useState(false);
   const reopenHistoryRef = useRef<HTMLDivElement>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const showSaveError = useCallback((el: HTMLDivElement | null) => el?.scrollIntoView?.({ block: 'nearest' }), []);
+  const [creating, setCreating] = useState(false);
+  // false once the dialog is gone: a late answer to Create must not close whatever is open by then
+  const shownRef = useRef(true);
+  useEffect(() => {
+    shownRef.current = true;
+    return () => {
+      shownRef.current = false;
+    };
+  }, []);
 
   const toast = useToast();
   const updateTicketMutation = useUpdateTicket();
+  // title saves of their own: sent one after the other, so the words typed last are the ones kept
+  const updateTitleMutation = useUpdateTicket('ticket-title');
+  // a viewer of the board ticks nothing
+  const viewer = useIsViewer(ticket?.projectId ?? null);
   const addCommentMutation = useAddComment();
   const updateCommentMutation = useUpdateComment();
   const deleteCommentMutation = useDeleteComment();
@@ -492,7 +533,8 @@ function TicketModalInner({
 
   // Copy server state into the local form state (also used to roll back a rejected edit)
   function applyTicket(ticket: Ticket) {
-    setTitle(ticket.title);
+    // Don't write over a title being typed: a save of another field, or someone else's change, can answer meanwhile
+    if (!titleEditingRef.current) setTitle(ticket.title);
     // Don't clobber a description that is still waiting to be saved
     if (pendingDescRef.current?.ticketId !== ticket.id) setDescription(ticket.description);
     setStatus(ticket.status);
@@ -522,15 +564,38 @@ function TicketModalInner({
     setIsFullscreen(false);
     setTimeout(onClose, 150);
   }
-  const handleCloseRef = useRef(handleClose);
-  handleCloseRef.current = handleClose;
+  // New Ticket: Esc or a click outside is easily a slip, so typed words are not thrown away without asking. Cancel and
+  // the close button say it outright
+  const [askLeave, setAskLeave] = useState(false);
+  const typed = !ticket && [title, description, tagsText].some((words) => words.trim() !== '');
+  const asking = askLeave && typed;
+  function keepWriting() {
+    setAskLeave(false);
+    titleInputRef.current?.focus();
+  }
+  function closeBySlip() {
+    if (!typed) handleClose();
+    else if (!askLeave) setAskLeave(true);
+    else keepWriting();
+  }
+  // a reload, or Back out of the app, asks as well
+  useEffect(() => {
+    if (!typed) return undefined;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [typed]);
+  const createFormRef = useRef(!ticket);
+  createFormRef.current = !ticket;
+  const closeBySlipRef = useRef(closeBySlip);
+  closeBySlipRef.current = closeBySlip;
   // focus goes into the dialog on open and back to the card (or button) that opened it on close; in the New Ticket form
   // Esc closes from a field too (the window listener below leaves fields alone)
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(
     panelRef,
     () => {
-      if (localMode === 'create' || !ticket) handleCloseRef.current();
+      if (localMode === 'create' || !ticket) closeBySlipRef.current();
     },
     // the card may have moved to another column (a new element) while the ticket was open
     () =>
@@ -548,7 +613,9 @@ function TicketModalInner({
       const el = document.activeElement as HTMLElement | null;
       if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
       if (document.querySelectorAll('[role="dialog"]').length > 1) return;
-      handleCloseRef.current();
+      // the New Ticket form hears Escape from inside itself: one press must not count twice
+      if (el && panelRef.current?.contains(el) && createFormRef.current) return;
+      closeBySlipRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -557,8 +624,9 @@ function TicketModalInner({
   // Description edits are debounced (one PATCH per pause, not per keystroke) and flushed on blur/close/switch
   const pendingDescRef = useRef<{ ticketId: string; value: string } | null>(null);
   const descTimerRef = useRef<number | null>(null);
-  const flushDescRef = useRef<() => void>(() => {});
-  flushDescRef.current = () => {
+  const flushDescRef = useRef<(failed?: () => void) => void>(() => {});
+  const descDraft = useDescriptionDraft(ticket?.id, ticket?.description ?? '');
+  flushDescRef.current = (failed) => {
     if (descTimerRef.current !== null) {
       window.clearTimeout(descTimerRef.current);
       descTimerRef.current = null;
@@ -566,14 +634,50 @@ function TicketModalInner({
     const pending = pendingDescRef.current;
     pendingDescRef.current = null;
     if (!pending) return;
-    updateTicketMutation.mutate(
-      { ticketId: pending.ticketId, data: { description: pending.value } },
-      { onError: (err) => toast.error("Couldn't save changes", extractError(err)) },
-    );
+    descDraft
+      .track(pending.ticketId, pending.value, () =>
+        updateTicketMutation.mutateAsync({ ticketId: pending.ticketId, data: { description: pending.value } }),
+      )
+      .then(() => {
+        // saved after all: the message about the save that failed goes
+        const told = descFailedToast.current;
+        if (told?.ticketId !== pending.ticketId) return;
+        toast.removeToast(told.id);
+        descFailedToast.current = null;
+      })
+      .catch((err) => {
+        if (descFailedToast.current) toast.removeToast(descFailedToast.current.id);
+        const id = toast.error("Couldn't save changes", extractError(err));
+        descFailedToast.current = { ticketId: pending.ticketId, id };
+        failed?.();
+      });
   };
+  const descFailedToast = useRef<{ ticketId: string; id: string } | null>(null);
+  // what the server holds now, for a save that answers long after it was sent
+  const savedDescRef = useRef('');
+  savedDescRef.current = ticket?.description ?? '';
+  /** A tick is saved at once, and one the server did not take is not left showing. */
+  function tickDescription(next: string, before: string, box: number) {
+    if (!ticket) return;
+    const id = ticket.id;
+    setDescription(next);
+    scheduleDescriptionSave(next);
+    flushDescRef.current(() => {
+      // words typed since are waiting to be sent: they carry the tick with them
+      if (!shownRef.current || shownTicketRef.current !== id || pendingDescRef.current) return;
+      setDescription((shown) => {
+        const truth = untick(shown, savedDescRef.current, before, box);
+        descDraft.keep(id, truth);
+        return truth;
+      });
+    });
+  }
+  const shownTicketRef = useRef(ticket?.id);
+  shownTicketRef.current = ticket?.id;
   function scheduleDescriptionSave(value: string) {
     if (!ticket) return;
     pendingDescRef.current = { ticketId: ticket.id, value };
+    descDraft.keep(ticket.id, value);
     if (descTimerRef.current !== null) window.clearTimeout(descTimerRef.current);
     descTimerRef.current = window.setTimeout(() => flushDescRef.current(), 800);
   }
@@ -596,11 +700,37 @@ function TicketModalInner({
     );
   }
 
+  function saveTitle(value: string) {
+    if (!ticket) return;
+    const ticketId = ticket.id;
+    holdTitle(ticketId, { value, failed: false });
+    // awaited, not callbacks of `mutate`: a save of another field sent meanwhile would silence those
+    updateTitleMutation
+      .mutateAsync({ ticketId, data: { title: value } })
+      // only the latest words are followed: an older save that ends later must not clear or restore them
+      .then(() => holdTitle(ticketId, null, value))
+      .catch((err) => {
+        toast.error("Couldn't save changes", extractError(err));
+        holdTitle(ticketId, { value, failed: true }, value);
+      });
+  }
+
+  const titleOpenedRef = useRef('');
+  function startTitleEdit() {
+    titleOpenedRef.current = unsaved?.value ?? ticket?.title ?? '';
+    setTitle(titleOpenedRef.current);
+    setIsEditingTitle(true);
+  }
+
   function handleTitleBlur() {
     setIsEditingTitle(false);
-    if (title.trim() && title.trim() !== ticket?.title) {
-      autoSaveField('title', title.trim());
-    }
+    const words = title.trim();
+    const waiting = !!unsaved && !unsaved.failed;
+    // nothing typed sends nothing; words that failed to save are sent again
+    if (!words || (words === titleOpenedRef.current && !unsaved?.failed)) return;
+    // the saved title typed back is sent too while another is on its way, or that one would land on top of it
+    if (words !== ticket?.title || waiting) saveTitle(words);
+    else if (ticket) holdTitle(ticket.id, null);
   }
 
   const [closeConfirmStatus, setCloseConfirmStatus] = useState<'done' | 'wont_do' | null>(null);
@@ -815,8 +945,11 @@ function TicketModalInner({
 
   async function handleCreateSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || creating) return;
     setSaveError(null);
+    setCreating(true);
+    // asked before sending: a network that drops with the request on its way says nothing about what arrived
+    const offline = !navigator.onLine;
 
     try {
       if (onSave) {
@@ -835,9 +968,13 @@ function TicketModalInner({
           createdBy: null,
         });
       }
-      handleClose();
+      if (shownRef.current) handleClose();
     } catch (err) {
-      setSaveError(extractError(err) || 'Failed to create ticket. Please try again.');
+      const why = createFailure(err, offline);
+      if (shownRef.current) setSaveError(why);
+      else toast.error(`Couldn't create “${title.trim()}”`, why);
+    } finally {
+      setCreating(false);
     }
   }
 
@@ -909,7 +1046,16 @@ function TicketModalInner({
   // ══════════════════════════════════════════════════════════════
   if (localMode === 'create' || !ticket) {
     return (
-      <div className={`${styles.overlay} ${visible ? styles.overlayVisible : ''}`} onClick={handleClose}>
+      <div className={`${styles.overlay} ${visible ? styles.overlayVisible : ''}`}>
+        {/* the page round the dialog: a click on it is easily a slip; the focus stays where the person was typing */}
+        <button
+          type="button"
+          className={styles.backdrop}
+          tabIndex={-1}
+          aria-hidden="true"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={closeBySlip}
+        />
         <div
           role="dialog"
           aria-modal="true"
@@ -941,6 +1087,9 @@ function TicketModalInner({
             <div className={styles.newModalBody}>
               {saveError && (
                 <div
+                  role="alert"
+                  // the form may be scrolled down when the answer comes: the reason must not stay out of view
+                  ref={showSaveError}
                   style={{
                     color: '#C4432A',
                     fontSize: 13,
@@ -1157,14 +1306,28 @@ function TicketModalInner({
               </div>
             </div>
 
-            <div className={styles.newModalFooter}>
-              <button type="button" className={styles.btnCancel} onClick={handleClose}>
-                Cancel
-              </button>
-              <button type="submit" className={styles.btnSubmit}>
-                Create Ticket
-              </button>
-            </div>
+            {asking ? (
+              // keyed apart: React must not turn the clicked "Keep writing" button into the submit button, which would
+              // send the form on that very click
+              <div key="ask" className={styles.newModalFooter} role="alert">
+                <span className={styles.newModalAsk}>Close without creating? What you wrote is not kept.</span>
+                <button type="button" className={styles.btnCancel} autoFocus onClick={keepWriting}>
+                  Keep writing
+                </button>
+                <button type="button" className={styles.btnCancel} onClick={handleClose}>
+                  Leave
+                </button>
+              </div>
+            ) : (
+              <div key="actions" className={styles.newModalFooter}>
+                <button type="button" className={styles.btnCancel} onClick={handleClose}>
+                  Cancel
+                </button>
+                <button type="submit" className={styles.btnSubmit} disabled={creating}>
+                  {creating ? 'Creating…' : 'Create Ticket'}
+                </button>
+              </div>
+            )}
           </form>
         </div>
       </div>
@@ -1313,6 +1476,7 @@ function TicketModalInner({
               >
                 {ticket.id}
               </button>
+              {ticket.fromIdeaId && <IdeaBulb ticketId={ticket.id} ideaId={ticket.fromIdeaId} />}
 
               {/* Reopened Header Badge */}
               {(ticket.reopenCount ?? 0) > 0 && status !== 'done' && status !== 'wont_do' && (
@@ -2020,20 +2184,46 @@ function TicketModalInner({
                             <h2
                               ref={titleHeadingRef}
                               className={styles.titleText}
-                              onClick={() => setIsEditingTitle(true)}
+                              onClick={startTitleEdit}
                               // keyboard: Enter or F2 edits the title (focus returns here when the edit ends)
                               tabIndex={0}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter' || e.key === 'F2') {
                                   e.preventDefault();
                                   titleFocusBack.current = true;
-                                  setIsEditingTitle(true);
+                                  startTitleEdit();
                                 }
                               }}
                               title="Click to edit"
                             >
                               {ticket.title}
                             </h2>
+                          )}
+
+                          {unsaved && !isEditingTitle && (unsaved.failed || !online) && (
+                            <output className={styles.unsavedTitle}>
+                              <span>
+                                {unsaved.failed
+                                  ? `New title not saved: ${unsaved.value}`
+                                  : `New title is saved when you're back online: ${unsaved.value}`}
+                              </span>
+                              {unsaved.failed && (
+                                <>
+                                  <button type="button" onClick={() => saveTitle(unsaved.value)}>
+                                    Save again
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      holdTitle(ticket.id, null);
+                                      setTitle(ticket.title);
+                                    }}
+                                  >
+                                    Discard
+                                  </button>
+                                </>
+                              )}
+                            </output>
                           )}
 
                           <div className={styles.tagsRow}>
@@ -2049,9 +2239,40 @@ function TicketModalInner({
                         {/* Description */}
                         <div
                           className={styles.descSection}
-                          data-idea-source={JSON.stringify({ source: 'ticket', id: ticket.id, label: ticket.id })}
+                          {...ideaPlace({
+                            source: 'ticket',
+                            id: ticket.id,
+                            label: ticket.id,
+                            projectId: ticket.projectId,
+                          })}
                         >
                           <div className={styles.sectionLabel}>Description</div>
+                          {descDraft.offer && (
+                            <PageDraftOffer
+                              draft={descDraft.offer}
+                              pageChanged={![descDraft.offer.base, descDraft.offer.also].includes(description)}
+                              readOnly={false}
+                              words={
+                                [descDraft.offer.base, descDraft.offer.also].includes(description)
+                                  ? { hint: 'Use it or discard it.', use: 'Use my text' }
+                                  : {
+                                      hint: 'The description has changed since, so your text is added under it.',
+                                      use: 'Add my text under it',
+                                    }
+                              }
+                              onUse={() => {
+                                const { text, base, also } = descDraft.offer!;
+                                // never over newer words: they stay, and the left-over text goes under them
+                                const same = base === description || also === description;
+                                const next = same || !description.trim() ? text : `${description}\n\n${text}`;
+                                setDescription(next);
+                                descDraft.settle();
+                                scheduleDescriptionSave(next);
+                                flushDescRef.current();
+                              }}
+                              onDiscard={descDraft.settle}
+                            />
+                          )}
                           <MarkdownEditor
                             value={description}
                             onChange={(nextDesc) => {
@@ -2059,6 +2280,8 @@ function TicketModalInner({
                               scheduleDescriptionSave(nextDesc);
                             }}
                             onBlur={() => flushDescRef.current()}
+                            tickTasks={!viewer}
+                            onTickTask={tickDescription}
                             onUploadFile={trackedUpload}
                             onUploadImage={trackedUpload}
                             docsProjectId={ticket.projectId}
@@ -2070,19 +2293,7 @@ function TicketModalInner({
                           />
                         </div>
 
-                        {/* Idea Space: where this ticket came from, and the assumption it tests */}
-                        {ticket.fromIdeaId && (
-                          <div style={{ marginTop: 14 }}>
-                            <StartedAsIdea
-                              ticketId={ticket.id}
-                              fromIdeaId={ticket.fromIdeaId}
-                              onOpenTicket={(id) => {
-                                const t = allTickets?.find((x) => x.id === id);
-                                if (t) onOpenTicket?.(t);
-                              }}
-                            />
-                          </div>
-                        )}
+                        {/* Idea Space: the assumption this ticket tests */}
                         {ticket.testsAssumptionId && (
                           <div style={{ marginTop: 14 }}>
                             <TestsAssumption
@@ -2404,60 +2615,12 @@ function TicketModalInner({
 
                         {/* Consolidated Attachments Zone (matching Attachments.dc.html - placed after Comments) */}
                         {(() => {
-                          interface ExtractedAttachment {
-                            type: 'image' | 'file';
-                            name: string;
-                            src: string;
-                            origin: string;
-                            size?: number;
-                          }
-
-                          const allAttachments: ExtractedAttachment[] = [];
-
-                          function scanText(text: string, origin: string) {
-                            if (!text) return;
-                            // Images: ![alt](url)
-                            const imgRegex = /!\[(.*?)\]\((.*?)\)/g;
-                            let m: RegExpExecArray | null;
-                            while ((m = imgRegex.exec(text)) !== null) {
-                              const [, alt, rawSrc] = m;
-                              // a sketch is attached as its PNG
-                              const sketchId = sketchIdOf(rawSrc);
-                              // a canvas is attached as its overview picture
-                              const canvasRef = canvasRefOf(rawSrc);
-                              const src = sketchId
-                                ? `/uploads/sketches/${sketchId}.png`
-                                : canvasRef
-                                  ? `/uploads/canvases/${canvasRef.id}/overview.png`
-                                  : rawSrc;
-                              if (src && !src.startsWith('uploading:')) {
-                                allAttachments.push({
-                                  type: 'image',
-                                  name: alt || 'image',
-                                  src,
-                                  origin,
-                                });
-                              }
-                            }
-                            // Non-image files: [name](url) not preceded by !
-                            const linkRegex = /(?<!!)\[([^\]]+)\]\(([^)]+)\)/g;
-                            while ((m = linkRegex.exec(text)) !== null) {
-                              const [, name, src] = m;
-                              if (src && (src.startsWith('/uploads/') || src.includes('/uploads/'))) {
-                                allAttachments.push({
-                                  type: 'file',
-                                  name: name || 'file',
-                                  src,
-                                  origin,
-                                });
-                              }
-                            }
-                          }
-
-                          scanText(ticket.description || '', 'in Description');
-                          (ticket.comments || []).forEach((c) => {
-                            scanText(c.text || '', `in comment · ${c.author || 'user'}`);
-                          });
+                          const allAttachments = [
+                            ...textAttachments(ticket.description || '', 'in Description'),
+                            ...(ticket.comments || []).flatMap((c) =>
+                              textAttachments(c.text || '', `in comment · ${c.author || 'user'}`),
+                            ),
+                          ];
 
                           if (allAttachments.length === 0 && uploadingFiles.length === 0) return null;
 
@@ -2668,6 +2831,9 @@ function TicketModalInner({
                             updateCommentMutation.mutateAsync({ ticketId: ticket.id, commentId: cId, text: t })
                           }
                           onDelete={(cId) => deleteCommentMutation.mutateAsync({ ticketId: ticket.id, commentId: cId })}
+                          extraAction={
+                            ticket.fromIdeaId || ticket.testsAssumptionId ? evidenceAction(ticket.id) : undefined
+                          }
                           onRestore={(cId) =>
                             restoreCommentMutation.mutateAsync({ ticketId: ticket.id, commentId: cId })
                           }
@@ -2676,7 +2842,11 @@ function TicketModalInner({
                     </div>
 
                     {/* Right Meta Sidebar matching ticket-detail-4-sidebar.png */}
-                    <aside className={styles.sidebarCol}>
+                    <aside className={`${styles.sidebarCol} ${ticket.fromIdeaId ? styles.sidebarColIdea : ''}`}>
+                      <IdeaRail
+                        ticket={ticket}
+                        onToggle={(id) => toggleSubTaskMutation.mutate({ ticketId: ticket.id, subTaskId: id })}
+                      />
                       {/* 1. Status */}
                       <div className={styles.sidebarRow}>
                         <span className={styles.sidebarLabel}>Status</span>
@@ -3628,6 +3798,7 @@ export function TicketModal(props: TicketModalProps) {
   const { ticket, allTickets = [], onOpenTicket, onOpenDocsPage } = props;
   const toast = useToast();
   const updateTicket = useUpdateTicket();
+  const { openTicket } = useIdeaLinks();
   const latestTicket = useRef(ticket);
   latestTicket.current = ticket; // a drawing can take minutes: add it to the description as it is by then
   // A Story opens as the Story page; its menu can still show it as a ticket (the choice holds for that Story only)
@@ -3681,6 +3852,7 @@ export function TicketModal(props: TicketModalProps) {
           onOpenTicket={(id) => {
             const next = allTickets.find((t) => t.id.toLowerCase() === id.toLowerCase());
             if (next) onOpenTicket?.(next);
+            else openTicket(id);
           }}
         >
           <TicketModalInner {...props} />

@@ -90,6 +90,9 @@ async fn scenario() {
         (Some(ticket_id.as_str()), None)
     );
     let args = Promote { acknowledge_not_ready: true, ..Default::default() };
+    let asked = promote(&session, &idea_id, &args).await.expect_err("the dropped ticket can still be restored");
+    assert_eq!(asked.to_string(), format!("{ticket_id} can still be restored. Create a second ticket anyway?"));
+    let args = Promote { second_ticket: true, ..args };
     promote(&session, &idea_id, &args).await.expect("promoted again");
 
     // a deleted ticket sends its idea back to Ready, and an assumption it tested loses the link
@@ -108,8 +111,12 @@ async fn scenario() {
     let idea = create_idea_ticket(&session, Some(pid), NewIdea::new("Tested")).await.expect("idea");
     let idea = add_assumption(&session, &idea.id, "They pay", "high", Some("user"), false).await.expect("assumption");
     let a_id = idea.assumption_records[0].row.id.clone();
-    let (idea, test_ticket) =
-        create_test_ticket(&session, &idea.id, &a_id, None, None, Some("user")).await.expect("test ticket");
+    let long = format!("Ask three members. {} END", "x".repeat(300));
+    let (idea, test_ticket) = create_test_ticket(&session, &idea.id, &a_id, None, None, Some(&long), Some("user"))
+        .await
+        .expect("test ticket");
+    // the whole test is in the description, however long: the title alone would cut it
+    assert!(test_ticket.description.ends_with(&format!("The test: {long}")), "{}", test_ticket.description);
     assert_eq!(idea.assumption_records[0].row.status, "testing");
     assert_eq!(test_ticket.tests_assumption_id.as_deref(), Some(a_id.as_str()));
     update_ticket(&session, &test_ticket.id, &TicketUpdate::status("done")).await.expect("moved").expect("found");

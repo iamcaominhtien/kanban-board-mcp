@@ -459,7 +459,27 @@ function isAppUrl(url, appUrl) {
   }
 }
 
+/**
+ * The page holds its unload while words typed in it are not saved, and Electron then keeps the window open without a
+ * word. Asks instead: "Leave" lets it close, "Stay" (also Escape) keeps it and the words.
+ */
+function askBeforeLosingDrafts(dialog, win) {
+  return (event) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      buttons: ['Stay', 'Leave'],
+      defaultId: 0,
+      cancelId: 0,
+      message: 'Leave without saving?',
+      detail: 'Something you typed is not saved yet. Leaving loses it.',
+    });
+    // cancelling this event overrides the page's hold
+    if (choice === 1) event.preventDefault();
+  };
+}
+
 module.exports = {
+  askBeforeLosingDrafts,
   isAppUrl,
   isDocsWindowUrl,
   DEFAULT_PREFERENCES,

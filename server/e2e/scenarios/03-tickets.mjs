@@ -17,6 +17,38 @@ export default {
       await createTicket(s, { title: 'Tidy the repo', type: 'Chore' });
       for (const k of ['ALP-1', 'ALP-2', 'ALP-3', 'ALP-4']) await card(p, k).waitFor();
     });
+    await s.step('a New Ticket cancelled while offline is never sent', async () => {
+      await p.getByRole('button', { name: 'New Ticket' }).click();
+      await p.getByPlaceholder('Ticket title…').fill('Offline ghost');
+      await p.context().setOffline(true);
+      await p.getByRole('button', { name: 'Create Ticket' }).click();
+      await p.getByText('You are offline. The ticket was not created').waitFor();
+      // the message must not push the buttons out of a short window
+      const frame = await p.getByRole('dialog', { name: 'New ticket' }).boundingBox();
+      const create = await p.getByRole('button', { name: 'Create Ticket' }).boundingBox();
+      if (create.y + create.height > frame.y + frame.height) throw new Error('Create Ticket is cut off');
+      await s.settle(1000);
+      await p.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await p.getByRole('button', { name: 'Create Ticket' }).waitFor({ state: 'detached' });
+      await p.context().setOffline(false);
+      await s.settle(3000);
+      if (await p.getByText('Offline ghost').count()) throw new Error('the cancelled ticket was created');
+    }, { expectConsole: true });
+    await s.step('New Ticket asks before Escape or a click outside throws typed words away', async () => {
+      await p.getByRole('button', { name: 'New Ticket' }).click();
+      const form = p.getByRole('dialog', { name: 'New ticket' });
+      const title = form.getByPlaceholder('Ticket title…');
+      await title.fill('Half written');
+      await p.keyboard.press('Escape');
+      await form.getByText('What you wrote is not kept.').waitFor();
+      await form.getByRole('button', { name: 'Keep writing' }).click();
+      if ((await title.inputValue()) !== 'Half written') throw new Error('the typed title was lost');
+      await p.mouse.click(5, 5);
+      await form.getByRole('button', { name: 'Leave' }).click();
+      await form.waitFor({ state: 'detached' });
+      await s.settle(1000);
+      if (await p.getByText('Half written').count()) throw new Error('a ticket was created without Create being pressed');
+    });
     await s.step('open ticket ALP-1', async () => {
       await openTicket(s, 'ALP-1');
       await dlg().getByRole('heading', { name: 'Plan the release', level: 2 }).waitFor();
@@ -24,6 +56,60 @@ export default {
     await s.step('edit the title', async () => {
       await dlg().getByRole('heading', { name: 'Plan the release', level: 2 }).click();
       const input = dlg().locator('input[class*="titleInputEdit"]');
+      await input.fill('Plan the 2030 release');
+      await input.press('Enter');
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).waitFor();
+    });
+    await s.step('a title whose save fails stays on screen and can be saved again', async () => {
+      const fail = (route) =>
+        route.request().method() === 'PATCH' || route.request().method() === 'PUT'
+          ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"detail":"boom"}' })
+          : route.continue();
+      await p.route('**/tickets/ALP-1*', fail);
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).click();
+      const input = dlg().locator('input[class*="titleInputEdit"]');
+      await input.fill('New words QA');
+      await input.press('Enter');
+      await dlg().getByText('New title not saved: New words QA').waitFor();
+      // closing the dialog over it loses nothing: the words and the offer are there again
+      await closeTicket(s);
+      await openTicket(s, 'ALP-1');
+      await dlg().getByText('New title not saved: New words QA').waitFor();
+      await p.unroute('**/tickets/ALP-1*', fail);
+      await dlg().getByRole('button', { name: 'Save again' }).click();
+      await dlg().getByRole('heading', { name: 'New words QA', level: 2 }).waitFor();
+      await dlg().getByText('New title not saved').waitFor({ state: 'detached' });
+      await dlg().getByRole('heading', { name: 'New words QA', level: 2 }).click();
+      await input.fill('Plan the 2030 release');
+      await input.press('Enter');
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).waitFor();
+      // another field saved before the title's answer comes does not hide that the title was not saved
+      const late = async (route) => {
+        if (!route.request().postData()?.includes('"title"')) return route.continue();
+        await new Promise((done) => setTimeout(done, 1000));
+        return route.fulfill({ status: 500, contentType: 'application/json', body: '{"detail":"boom"}' });
+      };
+      await p.route('**/tickets/ALP-1*', late);
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).click();
+      await input.fill('Words that fail late');
+      await input.press('Enter');
+      await dlg().getByRole('combobox').filter({ has: p.getByRole('option', { name: 'Critical' }) }).selectOption({ label: 'High' });
+      await dlg().getByText('New title not saved: Words that fail late').waitFor();
+      await p.unroute('**/tickets/ALP-1*', late);
+      await dlg().getByRole('button', { name: 'Discard' }).click();
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).waitFor();
+    }, { expectConsole: true });
+    await s.step('a title being typed is not written over when the ticket changes elsewhere', async () => {
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).click();
+      const input = dlg().locator('input[class*="titleInputEdit"]');
+      await input.fill('Plan the 2031 release');
+      // someone else changes another field while the words are in the box
+      await p.request.patch(`${s.server.base}/tickets/ALP-1`, { data: { priority: 'low' } });
+      await dlg().getByText('low', { exact: true }).waitFor();
+      if ((await input.inputValue()) !== 'Plan the 2031 release') throw new Error('the typed title was written over');
+      await input.press('Enter');
+      await dlg().getByRole('heading', { name: 'Plan the 2031 release', level: 2 }).waitFor();
+      await dlg().getByRole('heading', { name: 'Plan the 2031 release', level: 2 }).click();
       await input.fill('Plan the 2030 release');
       await input.press('Enter');
       await dlg().getByRole('heading', { name: 'Plan the 2030 release', level: 2 }).waitFor();
@@ -45,6 +131,33 @@ export default {
       await dlg().getByRole('heading', { name: 'Plan the 2030 release' }).click();
       await s.settle(2500);
       await dlg().getByRole('heading', { name: 'Goals', level: 2 }).waitFor();
+    });
+    await s.step('two pictures pasted one right after the other are both stored as files', async () => {
+      await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      const read = async () => (await (await p.request.get(`${s.server.base}/tickets/ALP-1`)).json()).description;
+      const before = await read();
+      await dlg().getByRole('button', { name: 'Edit description' }).click();
+      const editor = dlg().locator('[contenteditable="true"]').first();
+      await editor.click();
+      await p.keyboard.press('Control+End');
+      await p.evaluate(async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 40;
+        canvas.height = 30;
+        canvas.getContext('2d').fillRect(0, 0, 40, 30);
+        const blob = await new Promise((done) => canvas.toBlob(done, 'image/png'));
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      });
+      await p.keyboard.press('Control+v');
+      await p.keyboard.press('Control+v');
+      await editor.locator('img').nth(1).waitFor();
+      await dlg().getByRole('heading', { name: 'Plan the 2030 release' }).click();
+      await s.settle(2500);
+      const after = await read();
+      if ((after.match(/\/uploads\//g) ?? []).length !== 2) throw new Error(`two uploads expected: ${after.slice(0, 300)}`);
+      if (after.includes('data:')) throw new Error('a picture was written into the text');
+      await p.request.patch(`${s.server.base}/tickets/ALP-1`, { data: { description: before } });
+      await dlg().locator('img').first().waitFor({ state: 'detached' });
     });
     await s.step('change the priority', async () => {
       await dlg().getByRole('combobox').filter({ has: p.getByRole('option', { name: 'Critical' }) }).selectOption({ label: 'Critical' });
@@ -134,6 +247,21 @@ export default {
       await p.getByPlaceholder('Search tickets to link…').fill('Dark');
       await dlg().getByRole('button', { name: /Dark mode/ }).click();
       await dlg().getByText('Dark mode').first().waitFor();
+    });
+    await s.step('a narrow window keeps Close on screen and wraps a long line', async () => {
+      const size = p.viewportSize();
+      await p.setViewportSize({ width: 480, height: 720 });
+      await dlg().getByRole('button', { name: 'Add a comment…' }).click();
+      await p.getByPlaceholder('Add a comment…').fill(`link ${'x'.repeat(300)}`);
+      await p.keyboard.press('Control+Enter');
+      // the rendered block is measured, not the paragraph: the paragraph grows with its own long word
+      const block = dlg().getByTestId('comment').filter({ hasText: 'x'.repeat(300) }).locator('[class*="markdown"]');
+      await block.waitFor();
+      const spill = await block.evaluate((e) => e.scrollWidth - e.clientWidth);
+      if (spill > 0) throw new Error(`the long line runs ${spill}px out of its comment`);
+      const box = await dlg().getByRole('button', { name: 'Close', exact: true }).boundingBox();
+      if (!box || box.x + box.width > 480) throw new Error(`Close ends at ${box && box.x + box.width}px of 480`);
+      await p.setViewportSize(size);
     });
     await s.step('close the ticket and see the card', async () => {
       await closeTicket(s);

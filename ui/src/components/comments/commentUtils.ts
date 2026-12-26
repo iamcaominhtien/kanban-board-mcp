@@ -1,5 +1,6 @@
 import type { Comment, Member } from '../../types/ticket';
 import { getAvatarColors } from '../MemberAvatar';
+import { currentActor } from '../notifications/notificationUi';
 
 export const MAX_COMMENT_CHARS = 10_000;
 export const COUNTER_FROM = 9_000;
@@ -62,10 +63,43 @@ export function personFor(author: string | null | undefined, members: Member[]):
   return { name: display, initials: display === 'You' ? 'ME' : initials(display), bg: '#E6E9F5', color: '#5B5FA8' };
 }
 
-/** Local-storage key for a ticket's comment draft. */
-export const draftKey = (ticketId: string) => `kanban.commentDraft.${ticketId}`;
-/** Local-storage key for a ticket's offline comment queue. */
-export const queueKey = (ticketId: string) => `kanban.commentQueue.${ticketId}`;
+/** Who wrote what is kept, for the key: nothing for the one person who has not said who they are. */
+const person = () => {
+  const actor = currentActor().toLowerCase();
+  return actor === 'user' ? '' : `.${encodeURIComponent(actor)}`;
+};
+const CLAIMED = 'kanban.commentDraft.perPerson';
+/**
+ * Once, after an upgrade: the drafts that were kept for everybody become those of the person who is here now, so
+ * that nobody else who uses the browser is offered them and nothing typed is lost.
+ */
+function claimOldDrafts(): void {
+  try {
+    if (localStorage.getItem(CLAIMED)) return;
+    const mine = person();
+    for (const key of mine ? Object.keys(localStorage) : []) {
+      if (!/^kanban\.comment(Draft|Queue)\.[^.]+$/.test(key) || key === CLAIMED) continue;
+      if (localStorage.getItem(`${key}${mine}`) == null)
+        localStorage.setItem(`${key}${mine}`, localStorage.getItem(key)!);
+      localStorage.removeItem(key);
+    }
+    localStorage.setItem(CLAIMED, '1');
+  } catch {
+    /* storage blocked: there is nothing kept to move */
+  }
+}
+/** Local-storage key for a ticket's comment draft: each person who uses the browser has their own. */
+export const draftKey = (ticketId: string) => {
+  claimOldDrafts();
+  return `kanban.commentDraft.${ticketId}${person()}`;
+};
+/** Local-storage key for a ticket's comments that were sent and not yet confirmed: they survive a reload as "Not sent". */
+export const unsentKey = (ticketId: string) => `kanban.commentUnsent.${ticketId}${person()}`;
+/** Local-storage key for a ticket's offline comment queue: sent only while the one who wrote it is at the browser. */
+export const queueKey = (ticketId: string) => {
+  claimOldDrafts();
+  return `kanban.commentQueue.${ticketId}${person()}`;
+};
 
 /**
  * Read JSON from local storage, falling back on any error.

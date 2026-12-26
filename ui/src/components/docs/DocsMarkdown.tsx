@@ -1,6 +1,16 @@
 import type { Element } from 'hast';
-import { Children, isValidElement, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
+import {
+  Children,
+  isValidElement,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
+import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
@@ -11,7 +21,15 @@ import type { DocsRefRequest } from '../../types/docs';
 import { escapeStrayDollars } from '../../utils/mathDollars';
 import { splitMarkdown } from '../../utils/markdownChunks';
 import { markNeedsInput, NEEDS_INPUT_SCHEME } from '../../utils/writeRules';
-import { linkifyDocs, pageRefKey, parseDocRef, remarkDocs, REF_SCHEME, TICKET_SCHEME } from '../../utils/docsMarkdown';
+import {
+  linkifyDocs,
+  pageRefKey,
+  parseDocRef,
+  remarkDocs,
+  remarkOpenCommentStaysWords,
+  REF_SCHEME,
+  TICKET_SCHEME,
+} from '../../utils/docsMarkdown';
 import { FileAttachmentCard } from '../FileAttachmentCard';
 import { useDocsPeek } from './DocsRefsContext';
 import { Icon } from './Icon';
@@ -98,7 +116,20 @@ export interface DocsMarkdownProps {
   onRendered?: () => void;
 }
 
-const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkDocs];
+const REMARK_PLUGINS = [remarkOpenCommentStaysWords, remarkGfm, remarkMath, remarkDocs];
+
+/** A picture line of a page: a diagram, a sketch, a canvas or a picture file. */
+function PageImage({ src, alt, title }: ComponentProps<'img'> & ExtraProps) {
+  const diagramId = diagramIdOf(src);
+  if (diagramId) return <DiagramEmbed id={diagramId} label={alt ?? ''} />;
+  const sketchId = sketchIdOf(src);
+  if (sketchId) return <SketchEmbed id={sketchId} label={alt ?? ''} />;
+  const canvasRef = canvasRefOf(src);
+  if (canvasRef)
+    return <CanvasEmbed id={canvasRef.id} label={alt ?? ''} boardId={canvasRef.boardId} pageId={canvasRef.pageId} />;
+  if (!src || src.startsWith('uploading:')) return null;
+  return <DocsImage src={src} alt={alt ?? ''} title={title} />;
+}
 
 /** The heading-id counts at the end of each piece of a page, filled as the pieces are parsed in order. */
 type SlugCounts = Map<string, number>[];
@@ -144,6 +175,7 @@ const MarkdownPiece = memo(function MarkdownPiece({
       index === undefined || !slugCounts
         ? REMARK_PLUGINS
         : [
+            remarkOpenCommentStaysWords,
             remarkGfm,
             remarkMath,
             [
@@ -375,19 +407,7 @@ export function DocsMarkdown({
         ) : (
           <p {...changedProps(node)}>{inner}</p>
         ),
-      img: ({ src, alt }) => {
-        const diagramId = diagramIdOf(src);
-        if (diagramId) return <DiagramEmbed id={diagramId} label={alt ?? ''} />;
-        const sketchId = sketchIdOf(src);
-        if (sketchId) return <SketchEmbed id={sketchId} label={alt ?? ''} />;
-        const canvasRef = canvasRefOf(src);
-        if (canvasRef)
-          return (
-            <CanvasEmbed id={canvasRef.id} label={alt ?? ''} boardId={canvasRef.boardId} pageId={canvasRef.pageId} />
-          );
-        if (!src || src.startsWith('uploading:')) return null;
-        return <DocsImage src={src} alt={alt ?? ''} />;
-      },
+      img: PageImage,
       a: ({ href, children: inner, ...props }) => {
         const diagramId = diagramIdOf(href);
         if (diagramId) return <DiagramEmbed id={diagramId} label={textOf(inner)} />;
@@ -460,10 +480,11 @@ export function DocsMarkdown({
       rendered.current?.();
       return;
     }
-    // after the browser has painted what is there: one piece per frame, with input handled in between
+    // after the browser has painted what is there: a step per frame, with input handled in between
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => setShown({ of: pieces, count: count + 1 }), 0);
+      // each step restyles the whole page, so the steps grow with it: a long page takes a dozen, not hundreds
+      timer = setTimeout(() => setShown({ of: pieces, count: count + Math.max(1, count >> 1) }), 0);
     });
     return () => {
       cancelAnimationFrame(frame);

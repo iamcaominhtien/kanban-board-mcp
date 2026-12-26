@@ -111,6 +111,61 @@ function MathView({ node, selected, updateAttributes }: NodeViewProps) {
 
 const attrs = () => ({ latex: { default: '' } });
 
+/** Whether `c` is white space within a line, as the Rust reader counts it (not every Unicode space). */
+const inLine = (c: string | undefined) => c === ' ' || c === '\t';
+
+/** The last `$$` that ends its line, so that it can close a display formula, or -1. */
+function lastClosing(src: string): number {
+  for (let at = src.lastIndexOf('$$'); at >= 0; at = at > 0 ? src.lastIndexOf('$$', at - 1) : -1) {
+    let k = at + 2;
+    while (inLine(src[k])) k++;
+    if (k === src.length || src[k] === '\n') return at;
+  }
+  return -1;
+}
+
+/**
+ * The display formula `src` starts with: `$$`, the formula, and a `$$` that ends its line. `raw` is all it takes.
+ * Nothing but a blank or a line break between the two marks is an empty formula.
+ */
+function readDisplay(src: string): { raw: string; latex: string } | undefined {
+  if (!src.startsWith('$$')) return undefined;
+  let from = 2;
+  while (inLine(src[from])) from++;
+  if (src[from] === '\n') from++;
+  let empty: { raw: string; latex: string } | undefined;
+  for (let at = src.indexOf('$$', from); at >= 0; at = src.indexOf('$$', at + 1)) {
+    let end = at + 2;
+    while (inLine(src[end])) end++;
+    if (end < src.length && src[end] !== '\n') continue;
+    const found = { raw: src.slice(0, end + 1), latex: src.slice(from, at).trim() };
+    if (at > from) return found;
+    // it closes an empty formula, unless a later `$$` closes one with this `$$` in it
+    if (from > 2) empty = found;
+  }
+  return empty;
+}
+
+/**
+ * Where a display formula cuts a paragraph: `$$` that closes on the same line, or that opens a line of its own. `$$`
+ * among words cut the line apart. The Rust reader does the same.
+ */
+function mathStart(src: string): number {
+  let close: number | null = null; // looked for once, and only when a line starts with `$$`
+  for (let i = src.indexOf('$$'); i >= 0; i = src.indexOf('$$', i + 1)) {
+    const newline = src.indexOf('\n', i);
+    let end = newline < 0 ? src.length : newline;
+    while (inLine(src[end - 1])) end--;
+    if (end - i >= 5 && src.startsWith('$$', end - 2)) return i;
+    // `src` begins one character into its line, so a blank start of it counts as the start of a line
+    let before = i - 1;
+    while (inLine(src[before])) before--;
+    // `readDisplay` finds a formula here exactly when a closing `$$` stands at least one character further on
+    if ((before < 0 || src[before] === '\n') && (close ??= lastClosing(src)) >= i + 3) return i;
+  }
+  return -1;
+}
+
 /** Inline `$formula$`, rendered with KaTeX and edited in place. */
 export const MathInline = Node.create({
   name: 'mathInline',
@@ -196,11 +251,10 @@ export const MathBlock = Node.create({
   markdownTokenizer: {
     name: 'mathBlock',
     level: 'block',
-    start: (src: string) => src.indexOf('$$'),
+    start: mathStart,
     tokenize(src) {
-      const m = /^\$\$[ \t]*\n?([\s\S]+?)\n?[ \t]*\$\$[ \t]*(?:\n|$)/.exec(src);
-      if (!m) return undefined;
-      return { type: 'mathBlock', raw: m[0], latex: m[1].trim() };
+      const found = readDisplay(src);
+      return found && { type: 'mathBlock', ...found };
     },
   },
 

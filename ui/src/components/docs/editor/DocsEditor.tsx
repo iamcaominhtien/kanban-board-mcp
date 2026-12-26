@@ -19,6 +19,8 @@ import { resolveOrigin } from '../../../api/resolveOrigin';
 import { uploadAnyFile, uploadDescriptionImage, useTickets } from '../../../api/tickets';
 import type { DocsPage, DocsTreeNode, RichDoc } from '../../../types/docs';
 import { ensureBlockIds } from '../../../richdoc/ids';
+import { docToKept, keptToDoc } from '../../../richdoc/kept';
+import { fitEditor } from '../../../richdoc/fitEditor';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '../../Toast';
 import { filesIn, imagesIn, usePreview } from '../../preview/PreviewContext';
@@ -26,16 +28,20 @@ import { Icon } from '../Icon';
 import '../docs.css';
 import './editor.css';
 import { BubbleToolbar } from './BubbleToolbar';
+import { pastBlock, pastePast, stepPast } from './stepPast';
 import { EditorEnvContext, RefResolver, type EditorEnv, type TicketLite } from './context';
 import { EditorToc } from './EditorToc';
 import { EditorToolbar, type ToolbarVariant } from './EditorToolbar';
 import { buildExtensions } from './extensions';
+import { replaceChanged } from './replaceChanged';
+import { dropTicketPicker } from './extensions/ticketPicker';
+import { CalloutMarker } from './extensions/CalloutMarker';
 import { commentHighlightKey, type HighlightThread } from './extensions/CommentHighlights';
 import { sharedHighlightKey, type EditHighlight } from './extensions/SharedHighlights';
 import { useCommentShortcut, type Pick } from '../comments/SelectionComment';
 import { editorCommentPick } from '../comments/editorAnchor';
 import { tiptapAdapter } from '../../ai/editor/adapters';
-import { NodeSelection } from '@tiptap/pm/state';
+import { NodeSelection, Selection } from '@tiptap/pm/state';
 import { EditorAiSelectionBar, useEditorAi } from '../../ai/editor/useEditorAi';
 import { createSuggest } from './extensions/suggest';
 import { useDiagramStarter } from '../../diagrams/useDiagramStarter';
@@ -55,7 +61,7 @@ import { TableControls } from './TableControls';
 import { BlockKit } from './blocks/BlockKit';
 import { BlockLayer } from './blocks/BlockLayer';
 import { askBlockUi, blockKitOf } from './blocks/bus';
-import { dropPlacement, startImageUpload } from './blocks/imageUpload';
+import { dropPlacement, startImageUpload, withoutOwnOrigin } from './blocks/imageUpload';
 import { startDocUpload } from './blocks/docUpload';
 import { startSiteUpload } from './blocks/siteUpload';
 import { isSiteFile } from '../embeds/embedApi';
@@ -64,7 +70,7 @@ import { withBlockViews } from './blocks/nodeViews';
 import type { Placement } from './blocks/commands';
 import { cleanEditorMarkdown } from '../../../utils/docsMarkdown';
 import { compactMarkdown } from './compactMarkdown';
-import { markdownToPaste } from './pasteMarkdown';
+import { markdownToPaste, pastedBlocks } from './pasteMarkdown';
 import { parsePastedPageLink } from '../links/pastedLink';
 import { HashTicketMenu } from '../links/HashTicketMenu';
 import { openDocsFind } from '../FindInPage';
@@ -131,9 +137,13 @@ interface Props {
   focusStatus?: string;
   onOpenPage?: (pageId: string, anchor?: string | null) => void;
   onOpenTicket?: (ticketId: string) => void;
+  /** The project a ticket key belongs to, for a text that may name tickets of other projects (an idea that moved). */
+  ticketProject?: (key: string) => string | undefined;
   onBlur?: () => void;
   /** Fires on the first real keystroke, paste or drop (lets the caller tell edits from load-time normalisation). */
   onUserInput?: () => void;
+  /** Called at once on every change made in the editor; `onChange` and `onContentChange` come only after a pause. */
+  onTyping?: () => void;
   readOnly?: boolean;
   comments?: EditorComments;
   /** The readers' shared highlights, drawn as dotted lines with their markers (K 101); empty or absent: none. */
@@ -158,6 +168,11 @@ interface Props {
   toolbarVariant?: ToolbarVariant;
   /** Hides the editor (it stays mounted, with its undo history), e.g. while the page is previewed. */
   hidden?: boolean;
+  /**
+   * Only the text, on the page it sits in: no fixed formatting bar, no status line, no column or scrolling of its own.
+   * Formatting is in the "/" menu, the selection bar and the shortcuts. Focus mode still shows its own frame.
+   */
+  bare?: boolean;
 }
 
 const EMIT_MS = 180;
@@ -174,9 +189,71 @@ function markdownOf(ed: Editor): string {
   return compactMarkdown(cleanEditorMarkdown(ed.getMarkdown()));
 }
 
+/** Gives the editor the keyboard back when the drawing layer that closes leaves it on the page. */
+function holdKeyboard(editor: Editor) {
+  window.setTimeout(() => {
+    if (!editor.isDestroyed && document.activeElement === document.body) editor.view.focus();
+  }, 100);
+}
+
+/**
+ * A pasted link to a page (or a block) of this space goes in as a chip; "Keep as a link" in the toast undoes it
+ * (RichDocsLinks D 24). False when the pasted text is not such a link, or the caret is in code.
+ */
+function pasteAsChip(ed: Editor, text: string, nodes: DocsTreeNode[], toast: ReturnType<typeof useToast>): boolean {
+  const own = parsePastedPageLink(text, window.location.origin);
+  const page = own ? nodes.find((n) => n.id === own.pageId) : undefined;
+  if (!own || !page || ed.state.selection.$from.parent.type.spec.code) return false;
+  const from = ed.state.selection.from;
+  ed.chain()
+    .insertContent([
+      {
+        type: 'docRef',
+        attrs: {
+          page: page.title,
+          section: null,
+          label: null,
+          pageId: page.id,
+          targetBlockId: own.blockId,
+          targetLabel: null,
+        },
+      },
+      { type: 'text', text: ' ' },
+    ])
+    .run();
+  toast.showToast({
+    variant: 'success',
+    title: own.blockId ? 'You pasted a link to a block' : 'You pasted a link to a page',
+    message: 'It is a chip now: it follows the page when it is renamed.',
+    duration: 6000,
+    action: {
+      label: 'Keep as a link',
+      onClick: () => {
+        const node = ed.state.doc.nodeAt(from);
+        if (!node || node.type.name !== 'docRef') return;
+        ed.chain()
+          .insertContentAt(
+            { from, to: from + node.nodeSize },
+            { type: 'text', text, marks: [{ type: 'link', attrs: { href: text } }] },
+          )
+          .run();
+      },
+    },
+  });
+  return true;
+}
+
+/** The room around the text: none when it sits on its own page, the page's column in Docs, a wide one elsewhere. */
+function editorLayout(onPage: boolean, paged: boolean, toolbar: ToolbarVariant | undefined) {
+  if (onPage) return { padding: 0, width: '100%', maxWidth: '100%' };
+  const padding = toolbar === 'bottom' ? '20px 0 96px' : '30px 0 40px';
+  if (paged) return { padding, width: 'var(--dp-col)', maxWidth: 'calc(100% - var(--dp-gutter, 48px))' };
+  return { padding, width: 'clamp(640px, 62vw, 1120px)', maxWidth: 'calc(100% - 48px)' };
+}
+
 /**
  * Tiptap WYSIWYG editor. A Docs page is edited as rich JSON (`content` / `onContentChange`, format 1); an idea page
- * as Markdown (`markdown` / `onChange`).
+ * as Markdown (`markdown` / `onChange`), which keeps every format (richdoc/kept.ts).
  * @param props.projectId - Project used to resolve references.
  * @param props.markdown - Markdown mode: the Markdown to edit; external changes reload the editor.
  * @param props.onChange - Markdown mode: called with the Markdown after edits (debounced).
@@ -189,8 +266,10 @@ function markdownOf(ed: Editor): string {
  * @param props.toc - Right rail: undefined for the built-in "On this page", `null` for none, or a custom node.
  * @param props.onOpenPage - Called with page id and anchor when a page reference is opened.
  * @param props.onOpenTicket - Called with a ticket id when a ticket reference is opened.
+ * @param props.ticketProject - The project a ticket key belongs to; all are the editor's project without it.
  * @param props.onBlur - Called when the editor loses focus.
  * @param props.onUserInput - Called on the first real keystroke, paste or drop (tells edits from load-time normalisation).
+ * @param props.onTyping - Called at once on every change made in the editor.
  * @param props.readOnly - Disable editing.
  * @param props.comments - Inline comments: highlights, Comment button and shortcut.
  * @param props.sharedHighlights - The readers' shared highlights to draw as dotted lines (K 101).
@@ -199,6 +278,7 @@ function markdownOf(ed: Editor): string {
  * @param props.surface - The page's look (Page settings): class names and CSS variables of the scrolling page.
  * @param props.toolbarVariant - Where the formatting bar sits: top, a sideways strip, or the bottom of the screen.
  * @param props.hidden - Hide the editor while keeping it mounted.
+ * @param props.bare - Only the text: no fixed formatting bar, status line, column or scrolling of its own.
  * @param ref - Imperative handle: `flush`, `flushContent`, `focus`, `getRoot`, `getEditor`.
  */
 export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEditor(
@@ -217,8 +297,10 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     focusStatus,
     onOpenPage,
     onOpenTicket,
+    ticketProject,
     onBlur,
     onUserInput,
+    onTyping,
     readOnly,
     comments,
     ai,
@@ -227,6 +309,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     toolbarVariant,
     hidden,
     sharedHighlights,
+    bare,
   },
   ref,
 ) {
@@ -247,7 +330,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   const refHost = useMemo(() => new MenuHost(), []);
   const keyHost = useMemo(() => new MenuHost(), []);
   const hashHost = useMemo(() => new MenuHost(), []);
-  const resolver = useMemo(() => new RefResolver(projectId), [projectId]);
+  const resolver = useMemo(() => new RefResolver(projectId, ticketProject), [projectId, ticketProject]);
   const hostRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const attachRef = useRef<HTMLInputElement>(null);
@@ -264,6 +347,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   // rich mode is chosen once, when the editor is made
   const rich = useRef(content !== undefined).current;
   const lastMd = useRef(markdown ?? '');
+  const [firstDoc] = useState(() => (rich ? content && fitEditor(content) : fitEditor(keptToDoc(markdown ?? ''))));
   const lastDoc = useRef<RichDoc | undefined>(content);
   const lastJson = useRef(content !== undefined ? JSON.stringify(content) : '');
   // No edit since the text was loaded: the editor's own Markdown of it may still differ from the stored text (it
@@ -281,11 +365,24 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     toast: ReturnType<typeof useToast>;
     onBlur: Props['onBlur'];
     onUserInput: Props['onUserInput'];
+    onTyping: Props['onTyping'];
     onCommentSelect?: (id: string) => void;
     ai?: { run: (id: AiSlashId) => void; docs: boolean };
     toggleFocus?: () => void;
     openShortcuts?: () => void;
-  }>({ onChange, onContentChange, tickets, nodes, currentPageId, ticketPrefix, pageTitle, toast, onBlur, onUserInput });
+  }>({
+    onChange,
+    onContentChange,
+    tickets,
+    nodes,
+    currentPageId,
+    ticketPrefix,
+    pageTitle,
+    toast,
+    onBlur,
+    onUserInput,
+    onTyping,
+  });
   live.current = {
     onChange,
     onContentChange,
@@ -297,12 +394,16 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     toast,
     onBlur,
     onUserInput,
+    onTyping,
     onCommentSelect: comments?.onSelect,
     ai: aiSlash,
     toggleFocus: () => setFocusMode((v) => !v),
     openShortcuts: () => setShortcutsOpen(true),
   };
   const editorRef = useRef<Editor | null>(null);
+  // the page of an idea is typed on from top to bottom: a selected block is not what a typed letter replaces
+  const bareRef = useRef(bare);
+  bareRef.current = bare;
   const pickImage = useCallback(() => fileRef.current?.click(), []);
   const pickFile = useCallback(() => attachRef.current?.click(), []);
 
@@ -315,11 +416,15 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .focus()
       .insertContent({ type: 'diagram', attrs: { id: parts[2], label: parts[1] } })
       .run();
+    // the caret goes on past the drawing: left selected, it would be what the next letter replaces
+    stepPast(editorRef.current);
+    holdKeyboard(editorRef.current);
   }, []);
   const diagramStarter = useDiagramStarter({
     projectId,
-    saveTo: `Docs › ${pageTitle || 'Untitled'}`,
-    itemKind: 'doc',
+    saveTo: sketchOwnerKind === 'idea' ? `idea “${pageTitle || 'Untitled'}”` : `Docs › ${pageTitle || 'Untitled'}`,
+    // a diagram of an idea's page belongs to the idea, as its sketches do
+    itemKind: sketchOwnerKind,
     itemId: currentPageId ?? undefined,
     onInsert: insertDiagram,
   });
@@ -335,6 +440,9 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .focus()
       .insertContent({ type: 'sketch', attrs: { id: parts[2], label: parts[1] } })
       .run();
+    // the caret goes on past the drawing: left selected, it would be what the next letter replaces
+    stepPast(editorRef.current);
+    holdKeyboard(editorRef.current);
   }, []);
   const sketchStarter = useSketchStarter({
     ownerKind: sketchOwnerKind,
@@ -355,6 +463,9 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       .focus()
       .insertContent({ type: 'canvas', attrs: { id: parts[2], label: parts[1], fragment: parts[3] ?? '' } })
       .run();
+    // the caret goes on past the drawing: left selected, it would be what the next letter replaces
+    stepPast(editorRef.current);
+    holdKeyboard(editorRef.current);
   }, []);
   const canvasStarter = useCanvasStarter({
     ownerKind: sketchOwnerKind,
@@ -368,33 +479,40 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   const [diagramDrag, setDiagramDrag] = useState(false);
   const dragDepth = useRef(0);
 
-  const uploadImage = useCallback(async (file: File, at?: number, placement?: Placement) => {
-    const ed = editorRef.current;
-    if (!ed) return;
-    // Anything that is not a picture (an Excel sheet picked with "All files", a PDF) is attached as a file instead
-    if (!isPicture(file)) {
-      await uploadFileRef.current(file, at);
-      return;
-    }
-    // Rich Docs phase 4: the picture goes in at once with its upload state (progress, Cancel, failed, too large)
-    const kit = blockKitOf(ed);
-    if (kit) {
-      startImageUpload(ed, file, { at, placement, limitMb: kit.imageLimitMb });
-      return;
-    }
-    try {
-      const res = await uploadDescriptionImage(file);
-      const src = res.url.startsWith('/uploads/') ? `${resolveOrigin()}${res.url}` : res.url;
-      const node = { type: 'image', attrs: { src, alt: file.name.replace(/\.[^.]+$/, '') } };
-      const chain = ed.chain().focus();
-      (at != null ? chain.insertContentAt(at, node) : chain.insertContent(node)).run();
-    } catch {
-      live.current.toast.error(
-        'Could not upload the image',
-        'Check the file type (png, jpeg, gif, webp) and size (max 5 MB).',
-      );
-    }
-  }, []);
+  const uploadImage = useCallback(
+    async (file: File, at?: number, placement?: Placement) => {
+      const ed = editorRef.current;
+      if (!ed) return;
+      // Anything that is not a picture (an Excel sheet picked with "All files", a PDF) is attached as a file instead
+      if (!isPicture(file)) {
+        await uploadFileRef.current(file, at);
+        return;
+      }
+      // Rich Docs phase 4: the picture goes in at once with its upload state (progress, Cancel, failed, too large)
+      const kit = blockKitOf(ed);
+      if (kit) {
+        startImageUpload(ed, file, { at, placement, limitMb: kit.imageLimitMb, keepExtension: !rich });
+        return;
+      }
+      try {
+        const res = await uploadDescriptionImage(file);
+        const src = res.url.startsWith('/uploads/') ? `${resolveOrigin()}${res.url}` : res.url;
+        // an idea page (Markdown) lists a picture by this name
+        const node = {
+          type: 'image',
+          attrs: { src, alt: rich ? file.name.replace(/\.[^.]+$/, '') : file.name.replace(/[[\]\\\n]+/g, ' ') },
+        };
+        const chain = ed.chain().focus();
+        (at != null ? chain.insertContentAt(at, node) : chain.insertContent(node)).run();
+      } catch {
+        live.current.toast.error(
+          'Could not upload the image',
+          'Check the file type (png, jpeg, gif, webp) and size (max 5 MB).',
+        );
+      }
+    },
+    [rich],
+  );
 
   // Any other file (Excel, Word, PDF, zip…). A rich page puts it in as a file card (or a video block, or for an .html
   // page or a .zip an HTML embed of a site) that uploads to the project's Docs uploads with its progress and the server's refusals (Rich Docs phase 5); a Markdown page stores
@@ -480,6 +598,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       allowSpaces: true,
       allowedPrefixes: null,
       accept: (q) => q.length < 90 && !q.includes(']]') && !q.includes('\n'),
+      onEscape: dropTicketPicker,
       command: ({ editor, range, payload }) => {
         const p = payload as RefPayload;
         const insert = (content: unknown) =>
@@ -604,6 +723,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
           onCommentSelect: (id) => live.current.onCommentSelect?.(id),
         }),
       ),
+      ...(rich ? [] : [CalloutMarker]),
       BlockKit,
       slash,
       ref,
@@ -614,7 +734,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
         onShortcuts: () => live.current.openShortcuts?.(),
       }),
     ];
-  }, [slashHost, refHost, keyHost, hashHost, pickImage, openAi, projectId, qc, resolver]);
+  }, [rich, slashHost, refHost, keyHost, hashHost, pickImage, openAi, projectId, qc, resolver]);
 
   // push the edits since the last call to the caller (nothing while the text is as it was loaded)
   const emit = useCallback(() => {
@@ -630,7 +750,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       }
       return;
     }
-    const md = markdownOf(ed);
+    const md = docToKept(ed.state.doc);
     if (md !== lastMd.current) {
       lastMd.current = md;
       live.current.onChange?.(md);
@@ -643,8 +763,13 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
 
   const editor = useEditor({
     extensions,
-    ...(rich ? { content } : { content: markdown ?? '', contentType: 'markdown' as const }),
+    content: firstDoc,
     editable: !readOnly,
+    // a page that starts with a picture opens with it selected, and its toolbar would lie over what is above the text
+    onCreate: ({ editor: ed }) => {
+      if (bare && ed.state.selection instanceof NodeSelection)
+        ed.view.dispatch(ed.state.tr.setSelection(Selection.atEnd(ed.state.doc)));
+    },
     editorProps: {
       attributes: {
         class: 'dk-pm',
@@ -652,7 +777,21 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
         'aria-label': 'Page content',
         spellcheck: 'true',
       },
+      // the browser names a pasted picture of this board with the address it has here: stored without it, or the
+      // picture breaks when the server answers on another port
+      transformPastedHTML: (html) => withoutOwnOrigin(html),
+      handleTextInput: (view, _from, _to, text) => {
+        const tr = bareRef.current ? pastBlock(view.state) : null;
+        if (tr) view.dispatch(tr.insertText(text));
+        return !!tr;
+      },
       handleDOMEvents: {
+        // the same for letters made of several keys (Vietnamese, Japanese…), which come as a composition
+        compositionstart: (view) => {
+          const tr = bareRef.current ? pastBlock(view.state) : null;
+          if (tr) view.dispatch(tr);
+          return false;
+        },
         beforeinput: () => {
           live.current.onUserInput?.();
           return false;
@@ -691,6 +830,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       },
       handlePaste: (view, event) => {
         live.current.onUserInput?.();
+        const past = pastePast(view.state, !!bareRef.current);
+        if (past) view.dispatch(past);
         const files = Array.from(event.clipboardData?.files ?? []);
         const image = files.find(isPicture);
         if (image) {
@@ -704,50 +845,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
           return true;
         }
         const pastedText = (event.clipboardData?.getData('text/plain') ?? '').trim();
-        // a link to a page (or a block) of this space becomes a chip; "Keep as a link" in the toast undoes it
-        // (RichDocsLinks D 24)
-        const own = rich && editorRef.current ? parsePastedPageLink(pastedText, window.location.origin) : null;
-        const ownNode = own ? live.current.nodes.find((n) => n.id === own.pageId) : undefined;
-        if (own && ownNode && editorRef.current && !view.state.selection.$from.parent.type.spec.code) {
-          const ed = editorRef.current;
-          const from = view.state.selection.from;
-          ed.chain()
-            .insertContent([
-              {
-                type: 'docRef',
-                attrs: {
-                  page: ownNode.title,
-                  section: null,
-                  label: null,
-                  pageId: ownNode.id,
-                  targetBlockId: own.blockId,
-                  targetLabel: null,
-                },
-              },
-              { type: 'text', text: ' ' },
-            ])
-            .run();
-          live.current.toast.showToast({
-            variant: 'success',
-            title: own.blockId ? 'You pasted a link to a block' : 'You pasted a link to a page',
-            message: 'It is a chip now: it follows the page when it is renamed.',
-            duration: 6000,
-            action: {
-              label: 'Keep as a link',
-              onClick: () => {
-                const node = ed.state.doc.nodeAt(from);
-                if (!node || node.type.name !== 'docRef') return;
-                ed.chain()
-                  .insertContentAt(
-                    { from, to: from + node.nodeSize },
-                    { type: 'text', text: pastedText, marks: [{ type: 'link', attrs: { href: pastedText } }] },
-                  )
-                  .run();
-              },
-            },
-          });
-          return true;
-        }
+        const ed = rich ? editorRef.current : null;
+        if (ed && pasteAsChip(ed, pastedText, live.current.nodes, live.current.toast)) return true;
         // a bare address pasted on an empty line: it goes in as a link, and a small menu asks whether it becomes a
         // card or a player (Rich Docs phase 5, "Embed from a link")
         const { $from: at, empty } = view.state.selection;
@@ -777,7 +876,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
               event.clipboardData?.getData('text/html') ?? '',
             );
         if (md == null || !editorRef.current) return false;
-        editorRef.current.commands.insertContent(md, { contentType: 'markdown' });
+        if (rich) editorRef.current.commands.insertContent(pastedBlocks(md));
+        else editorRef.current.commands.insertContent(fitEditor(keptToDoc(md)));
         return true;
       },
       handleDrop: (view, event) => {
@@ -802,7 +902,10 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     },
     onUpdate: ({ transaction }) => {
       // an update that changed nothing (no steps) is not an edit
-      if (transaction.docChanged) pristine.current = false;
+      if (transaction.docChanged) {
+        pristine.current = false;
+        live.current.onTyping?.();
+      }
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(emit, EMIT_MS);
     },
@@ -823,13 +926,13 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       if (json === lastJson.current) return;
       lastJson.current = json;
       pristine.current = true;
-      editor.commands.setContent(content, { emitUpdate: false });
+      editor.commands.setContent(fitEditor(content), { emitUpdate: false });
       return;
     }
     if (markdown !== undefined && markdown !== lastMd.current) {
       lastMd.current = markdown;
       pristine.current = true;
-      editor.commands.setContent(markdown, { contentType: 'markdown', emitUpdate: false });
+      replaceChanged(editor, fitEditor(keptToDoc(markdown)));
     }
   }, [markdown, content, editor, rich]);
 
@@ -901,9 +1004,10 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   const keyState = useSyncExternalStore(keyHost.subscribe, keyHost.getSnapshot);
   const hashState = useSyncExternalStore(hashHost.subscribe, hashHost.getSnapshot);
 
+  const saveTo = sketchOwnerKind === 'idea' ? `idea “${pageTitle || 'Untitled'}”` : `Docs › ${pageTitle || 'Untitled'}`;
   const env = useMemo<EditorEnv>(
-    () => ({ projectId, currentPageId, resolver, onOpenPage, onOpenTicket }),
-    [projectId, currentPageId, resolver, onOpenPage, onOpenTicket],
+    () => ({ projectId, currentPageId, resolver, onOpenPage, onOpenTicket, bare, saveTo }),
+    [projectId, currentPageId, resolver, onOpenPage, onOpenTicket, bare, saveTo],
   );
 
   // inline comment highlights follow the threads and the active one
@@ -1002,6 +1106,9 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   const painting = useStore(richStorage(editor)?.painter, { format: null, mode: 'off' as const }).mode !== 'off';
   const pageHex = (surface?.style as Record<string, string> | undefined)?.['--dp-page'] ?? '#FFFFFF';
   const phoneBar = toolbarVariant === 'bottom';
+  // Focus mode covers the window, so it needs its own scrolling and column again
+  const onPage = !!bare && !focusMode;
+  const layout = editorLayout(onPage, !!surface, toolbarVariant);
 
   const dragNode = useRef<{ pos: number; size: number } | null>(null);
   const onDragNode = useCallback(({ node, pos }: { node: { nodeSize: number } | null; pos: number }) => {
@@ -1024,11 +1131,11 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
             ? ({ background: '#FBF8F1', '--dp-page': '#FBF8F1' } as CSSProperties)
             : null),
         }}
-        className={`dk-editor-root${focusMode ? ' dk-focus-mode' : ''}${painting ? ' dk-painting' : ''}`}
+        className={`dk-editor-root${focusMode ? ' dk-focus-mode' : ''}${onPage ? ' dk-bare' : ''}${painting ? ' dk-painting' : ''}`}
         data-focus-mode={focusMode || undefined}
       >
         {focusMode && !phoneBar && <div className="dk-focus-edge" onMouseEnter={() => setRibbonPeek(true)} />}
-        {(!focusMode || ribbonPeek || phoneBar) && (
+        {!onPage && (!focusMode || ribbonPeek || phoneBar) && (
           <div
             className={focusMode && !phoneBar ? 'dk-focus-ribbon' : undefined}
             onMouseLeave={focusMode ? () => setRibbonPeek(false) : undefined}
@@ -1095,8 +1202,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
             style={{
               flex: 1,
               minWidth: 0,
-              overflowY: 'auto',
-              padding: toolbarVariant === 'bottom' ? '20px 0 96px' : '30px 0 40px',
+              overflowY: onPage ? 'visible' : 'auto',
+              padding: layout.padding,
               position: 'relative',
               background: surface ? 'var(--dp-page)' : '#FFFFFF',
               ...surface?.style,
@@ -1105,8 +1212,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
             <div
               ref={hostRef}
               style={{
-                width: surface ? 'var(--dp-col)' : 'clamp(640px, 62vw, 1120px)',
-                maxWidth: surface ? 'calc(100% - var(--dp-gutter, 48px))' : 'calc(100% - 48px)',
+                width: layout.width,
+                maxWidth: layout.maxWidth,
                 margin: '0 auto',
                 position: 'relative',
               }}
@@ -1124,7 +1231,13 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
                 />
               )}
               <div data-testid="editor-panes">
-                <div className="dk-md dk-editor">
+                <div
+                  className="dk-md dk-editor"
+                  // ticking a task box is no keystroke: without this, a tick right after opening would not be saved
+                  onClickCapture={(e) => {
+                    if (e.target instanceof HTMLInputElement && e.target.type === 'checkbox') onUserInput?.();
+                  }}
+                >
                   <EditorContent editor={editor} />
                   {editor && !readOnly && (
                     <>
@@ -1239,7 +1352,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
             plain={!rich}
           />
         )}
-        {editor && !readOnly && !phoneBar && (
+        {editor && !readOnly && !phoneBar && !onPage && (
           <StatusLine
             editor={editor}
             quiet={focusMode}

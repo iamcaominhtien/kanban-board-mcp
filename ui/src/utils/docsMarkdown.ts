@@ -62,7 +62,11 @@ export const TICKET_SCHEME = 'dockey:';
  * @param status - What the server says about the key (`ok`, `missing`…); undefined until it has answered.
  * @param prefixes - The prefix of every project; undefined until the projects are loaded.
  */
-export function isDetectedTicket(key: string, status: string | undefined, prefixes: ReadonlySet<string> | undefined) {
+export function isDetectedTicket(
+  key: string,
+  status: string | undefined,
+  prefixes: Pick<ReadonlySet<string>, 'has'> | undefined,
+) {
   if (status === 'ok') return true;
   return status !== undefined && !!prefixes?.has(key.slice(0, key.lastIndexOf('-')));
 }
@@ -77,7 +81,9 @@ const LINK_MARK = '?link';
  */
 export function internalPageLink(href: string): { title: string; anchor: string | null } | null {
   const url = href.trim();
-  if (!url || url.startsWith('#') || url.startsWith('//') || url.includes('/uploads/')) return null;
+  if (!url || url.startsWith('#') || url.startsWith('//')) return null;
+  // files of the board, not pages
+  if (url.includes('/uploads/') || url.includes('/workspace/file?')) return null;
   if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return null;
   const hash = url.indexOf('#');
   const path = (hash < 0 ? url : url.slice(0, hash)).split('?')[0];
@@ -188,7 +194,178 @@ interface MdNode {
   value?: string;
   depth?: number;
   children?: MdNode[];
-  data?: { hProperties?: Record<string, unknown>; hName?: string };
+  data?: { hProperties?: Record<string, unknown>; hName?: string; literal?: boolean };
+}
+
+interface PlacedNode {
+  type: string;
+  value?: string;
+  data?: { literal?: boolean };
+  position?: { start: { line?: number; offset?: number }; end?: { line?: number; offset?: number } };
+  children?: PlacedNode[];
+}
+
+/**
+ * Where the first opener starts that would take text out of sight: a comment with no `-->`, or `<?`, `<!X` and
+ * `<![CDATA[`, which the Docs converters keep as words; -1 when there is none.
+ */
+function openCommentAt(node: PlacedNode, source: string): number {
+  const value = node.value?.trimStart() ?? '';
+  const hides = value.startsWith('<!--') ? !value.includes('-->', 2) : /^<(?:\?|![A-Za-z[])/.test(value);
+  if (node.type === 'html' && hides) return source.indexOf('<', node.position?.start.offset ?? source.length);
+  for (const child of node.children ?? []) {
+    const at = openCommentAt(child, source);
+    if (at >= 0) return at;
+  }
+  return -1;
+}
+
+/** The closed comments a line starts with: the parser takes the whole line, words and all, as hidden HTML. */
+const LEADING_COMMENTS = /^[ \t]*(?:<!--(?:>|->|[\s\S]*?-->)[ \t]*)+/;
+
+/** Where a block of HTML may stand; anywhere else an `html` node is inside a line and hides only itself. */
+const BLOCK_PARENTS = new Set(['root', 'blockquote', 'listItem']);
+
+/** Reads the words after the comments that start a line as Markdown, as the editor shows them. */
+function showWordsAfterComments(node: PlacedNode, source: string, parse: (part: string) => PlacedNode): void {
+  if (!node.children) return;
+  node.children = node.children.flatMap((child) => {
+    showWordsAfterComments(child, source, parse);
+    const value = child.type === 'html' && BLOCK_PARENTS.has(node.type) ? (child.value ?? '') : '';
+    const comments = LEADING_COMMENTS.exec(value)?.[0];
+    const words = comments ? value.slice(comments.length).trim() : '';
+    // another tag after the comment stays HTML, as typed
+    if (!words || words.startsWith('<')) return [child];
+    const read = parse(words).children ?? [];
+    // the words were read on their own, from line 1: what changed is marked by the line they have on the page
+    const above = value.slice(0, value.indexOf(words, comments!.length)).split('\n').length - 1;
+    // and by where they stand in the text: past the ends of the comments before them
+    let at = child.position?.start.offset ?? 0;
+    for (let ends = comments!.split('-->').length - 1; ends > 0; ends -= 1) at = source.indexOf('-->', at) + 3;
+    at = source.indexOf(words.split('\n')[0], at);
+    for (const part of read) moveDown(part, (child.position?.start.line ?? 1) - 1 + above, at);
+    return read;
+  });
+}
+
+function moveDown(node: PlacedNode, lines: number, chars: number): void {
+  const { start, end } = node.position ?? {};
+  if (start?.line != null) start.line += lines;
+  if (end?.line != null) end.line += lines;
+  if (start?.offset != null) start.offset += chars;
+  if (end?.offset != null) end.offset += chars;
+  node.children?.forEach((child) => moveDown(child, lines, chars));
+}
+
+/** How many of `sorted` are below `limit`. */
+function countBelow(sorted: number[], limit: number): number {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (sorted[mid] < limit) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+/** Takes the stand-ins out of the offsets too: every node then points into the text as it was typed. */
+function placeInSource(node: PlacedNode, standIns: number[]): void {
+  for (const point of [node.position?.start, node.position?.end]) {
+    const offset = point?.offset;
+    if (point && offset != null) point.offset = offset - countBelow(standIns, offset);
+  }
+  node.children?.forEach((child) => placeInSource(child, standIns));
+}
+
+/** Sets each `\=` apart as its own literal text, so a highlight is never made of a sign that was escaped. */
+function keepEscapedEquals(node: PlacedNode, source: string): void {
+  if (!node.children) return;
+  node.children = node.children.flatMap((child) => {
+    keepEscapedEquals(child, source);
+    const { start, end } = child.position ?? {};
+    if (child.type !== 'text' || start?.offset == null || end?.offset == null) return [child];
+    const raw = source.slice(start.offset, end.offset);
+    if (!raw.includes(String.raw`\=`)) return [child];
+    // the n-th `=` of the source is the n-th `=` read, unless an entity wrote one. The writers put `\` before the first
+    // `=` of a typed pair, so the one right after an escaped one is words too
+    const found = [...raw.matchAll(/\\+=?|=/g)]
+      .filter((m) => m[0].endsWith('='))
+      .map((m) => ({ slashes: m[0].length - 1, index: m.index }));
+    const odd = found.map((m) => m.slashes % 2 === 1);
+    // except in `\===`, where the two after the escaped one close a highlight
+    const closes = (at: number) => raw[at + 1] === '=' && raw[at + 2] !== '=';
+    const escaped = odd.map((own, i) => own || (odd[i - 1] === true && !found[i].slashes && !closes(found[i].index)));
+    const parts = (child.value ?? '').split('=');
+    if (parts.length - 1 !== escaped.length) return [child];
+    const out: PlacedNode[] = [];
+    let text = parts[0];
+    escaped.forEach((literal, i) => {
+      if (!literal) {
+        text += `=${parts[i + 1]}`;
+        return;
+      }
+      if (text) out.push({ type: 'text', value: text });
+      out.push({ type: 'text', value: '=', data: { literal: true } });
+      text = parts[i + 1];
+    });
+    if (text) out.push({ type: 'text', value: text });
+    return out;
+  });
+}
+
+/** Put between `<!` and `--` so the parser reads words; never shown, `dropStandIn` takes it out again. */
+const STAND_IN = '\uE000';
+
+function dropStandIn(node: object): void {
+  const fields = node as Record<string, unknown>;
+  for (const key of ['value', 'alt', 'title', 'url', 'lang', 'meta', 'label', 'identifier']) {
+    const v = fields[key];
+    if (typeof v === 'string') fields[key] = v.split(STAND_IN).join('');
+  }
+  for (const child of (fields.children as object[] | undefined) ?? []) dropStandIn(child);
+}
+
+/**
+ * Remark plugin for the read views: what was typed stays in sight. A comment left open (no `-->`), `<?` and `<!X` are
+ * words, not a block that runs to the end of the text; the words after a comment that starts a line are shown; an
+ * escaped `=` makes no highlight. The Docs converters keep the same rules (`richdoc/htmlComments.ts`).
+ */
+export function remarkOpenCommentStaysWords(this: unknown) {
+  const processor = this as { parser: (source: string, file: unknown) => PlacedNode };
+  const parse = processor.parser;
+  processor.parser = (source, file) => {
+    // after the last `-->` no comment is closed, so each is words: said before the first read, which otherwise looks
+    // for the end of every one of them to the end of the text (20 000 of them held the page for two minutes)
+    const closed = source.lastIndexOf('-->') + 3;
+    const last = closed > 2 ? closed : 0;
+    let text = source.slice(0, last) + source.slice(last).replace(/<!--/g, `<!${STAND_IN}--`);
+    let tree = parse(text, file);
+    for (let pass = 0, at = openCommentAt(tree, text); at >= 0; pass++, at = openCommentAt(tree, text)) {
+      // after the last `-->` every `<!--` is open: all are read as words at once (one pass each froze the page on a
+      // few hundred of them). Before it, one left open in a quote or a list item ends with that block, so a hidden
+      // comment further down stays hidden; a page with very many of those gets the rest as words.
+      const rest = pass < 20 ? Math.max(at + 4, text.lastIndexOf('-->') + 1) : at + 4;
+      const words = (part: string) =>
+        part.replace(/<!--|<(?=\?|![A-Za-z[])/g, (m) => (m === '<' ? `<${STAND_IN}` : `<!${STAND_IN}--`));
+      text = text.slice(0, at) + words(text.slice(at, at + 4)) + text.slice(at + 4, rest) + words(text.slice(rest));
+      tree = parse(text, file);
+    }
+    keepEscapedEquals(tree, text);
+    showWordsAfterComments(tree, text, (part) => {
+      const read = parse(part, file);
+      keepEscapedEquals(read, part);
+      return read;
+    });
+    if (text !== source) {
+      dropStandIn(tree);
+      // where the stand-ins were put, in the units offsets are counted in
+      const standIns: number[] = [];
+      for (let at = text.indexOf(STAND_IN); at >= 0; at = text.indexOf(STAND_IN, at + 1)) standIns.push(at);
+      placeInSource(tree, standIns);
+    }
+    return tree;
+  };
 }
 
 function nodeText(node: MdNode): string {
@@ -223,19 +400,20 @@ export function markHighlights(tree: MdNode): void {
   const walk = (node: MdNode) => {
     if (LITERAL.has(node.type) || !node.children) return;
     node.children.forEach(walk);
-    if (!node.children.some((c) => c.type === 'text' && c.value?.includes('=='))) return;
+    if (!node.children.some((c) => c.type === 'text' && (c.data?.literal || c.value?.includes('==')))) return;
     const out: MdNode[] = [];
     let open = -1; // index in `out` of the opening marker, or -1
     const close = () => {
       const inner = out.splice(open);
       inner.shift();
-      const ok = inner.length > 0 && inner.every((n) => n.type !== 'text' || !n.value?.includes('='));
+      const ok =
+        inner.length > 0 && inner.every((n) => n.type !== 'text' || n.data?.literal || !n.value?.includes('='));
       if (ok) out.push({ type: 'mark', data: { hName: 'mark' }, children: inner } as MdNode);
       else out.push({ type: 'text', value: '==' }, ...inner, { type: 'text', value: '==' });
       open = -1;
     };
     for (const child of node.children) {
-      if (child.type !== 'text' || !child.value?.includes('==')) {
+      if (child.type !== 'text' || child.data?.literal || !child.value?.includes('==')) {
         out.push(child);
         continue;
       }
@@ -263,6 +441,42 @@ export function markHighlights(tree: MdNode): void {
   walk(tree);
 }
 
+/** The tags an idea's page keeps formatting in (richdoc/kept.ts); a colour's `<span>` has no look here. */
+const TEXT_TAGS = new Set(['b', 'i', 's', 'u', 'sup', 'sub', 'mark']);
+
+/**
+ * Remark plugin: draw `H<sub>2</sub>O`, `<u>text</u>` and the other tags of {@link TEXT_TAGS} that open and close in
+ * one paragraph; any other HTML stays dropped. A `<sub>` around a whole paragraph is small print, not a subscript,
+ * and is left to the caller.
+ */
+export function remarkTextTags() {
+  return (tree: MdNode) => {
+    const walk = (node: MdNode) => {
+      node.children?.forEach(walk);
+      if (!node.children?.some((c) => c.type === 'html')) return;
+      const out: MdNode[] = [];
+      const open: { tag: string; at: number }[] = [];
+      for (const child of node.children) {
+        const m = child.type === 'html' ? /^<(\/?)([a-z]+)(?:\s[^<>]*)?>$/.exec(child.value ?? '') : null;
+        if (m && !m[1] && TEXT_TAGS.has(m[2])) open.push({ tag: m[2], at: out.length });
+        const from = m?.[1] ? open.map((o) => o.tag).lastIndexOf(m[2]) : -1;
+        if (from < 0) {
+          out.push(child);
+          continue;
+        }
+        const { tag, at } = open[from];
+        open.length = from;
+        const whole = tag === 'sub' && at === 0 && child === node.children[node.children.length - 1];
+        const [start, ...inner] = out.splice(at);
+        if (whole) out.push(start, ...inner, child);
+        else out.push({ type: 'textTag', data: { hName: tag }, children: inner });
+      }
+      node.children = out;
+    };
+    walk(tree);
+  };
+}
+
 /** Where a piece of a page starts numbering its heading ids, and where it tells how far it got (DocsMarkdown). */
 export interface RemarkDocsOptions {
   /** How many times each heading slug was used before this piece; a repeated one goes on with `-2`, `-3`… */
@@ -271,33 +485,59 @@ export interface RemarkDocsOptions {
   done?: (seen: Map<string, number>) => void;
 }
 
+/** Splits the first paragraph of a quote at its first soft line break. */
+function partAtFirstBreak(quote: MdNode) {
+  const para = quote.children?.[0];
+  const parts = para?.children;
+  const at = parts?.findIndex((c) => c.type === 'text' && c.value?.includes('\n')) ?? -1;
+  if (!para || !parts || at < 0) return;
+  const text = parts[at].value ?? '';
+  const cut = text.indexOf('\n');
+  const title = [...parts.slice(0, at), { type: 'text', value: text.slice(0, cut) } as MdNode];
+  const body = [{ type: 'text', value: text.slice(cut + 1) } as MdNode, ...parts.slice(at + 1)];
+  quote.children = [
+    { ...para, children: title },
+    { type: 'paragraph', children: body },
+    ...(quote.children ?? []).slice(1),
+  ] as MdNode[];
+}
+
+/** Gives a heading an id from its words, numbered when the page has it already (`seen`). */
+function addHeadingId(node: MdNode, seen: Map<string, number>) {
+  const base = slugify(nodeText(node).replace(/[*_`~]/g, '')) || 'section';
+  const n = (seen.get(base) ?? 0) + 1;
+  seen.set(base, n);
+  node.data = {
+    ...node.data,
+    hProperties: { ...node.data?.hProperties, id: n === 1 ? base : `${base}-${n}` },
+  };
+}
+
+/** Takes the `[!KIND]` marker off a quote that starts with one and marks the quote as that callout. */
+function markCallout(node: MdNode) {
+  const para = node.children?.[0];
+  const first = para?.type === 'paragraph' ? para.children?.[0] : undefined;
+  const m = first?.type === 'text' ? /^\[!(\w+)\][ \t]*/.exec(first.value ?? '') : null;
+  if (!m || !para || !first || !CALLOUT_KINDS[m[1].toLowerCase()]) return;
+  const titled = !/^(?:\n|$)/.test((first.value ?? '').slice(m[0].length));
+  first.value = (first.value ?? '').slice(m[0].length).replace(/^\n/, '');
+  if (!first.value && para.children) para.children.shift();
+  // a title on the marker line stands on a line of its own
+  if (titled) partAtFirstBreak(node);
+  node.data = {
+    ...node.data,
+    hProperties: { ...node.data?.hProperties, dataCallout: CALLOUT_KINDS[m[1].toLowerCase()] },
+  };
+}
+
 /** Remark plugin: mark `> [!KIND]` callouts, add heading ids and render `==highlights==`. */
 export function remarkDocs(options?: RemarkDocsOptions) {
   return (tree: MdNode) => {
     markHighlights(tree);
     const seen = new Map<string, number>(options?.seen ?? []);
     const walk = (node: MdNode) => {
-      if (node.type === 'heading') {
-        const base = slugify(nodeText(node).replace(/[*_`~]/g, '')) || 'section';
-        const n = (seen.get(base) ?? 0) + 1;
-        seen.set(base, n);
-        node.data = {
-          ...node.data,
-          hProperties: { ...node.data?.hProperties, id: n === 1 ? base : `${base}-${n}` },
-        };
-      } else if (node.type === 'blockquote') {
-        const para = node.children?.[0];
-        const first = para?.type === 'paragraph' ? para.children?.[0] : undefined;
-        const m = first?.type === 'text' ? first.value?.match(/^\[!(\w+)\]\s*/) : null;
-        if (m && para && first && CALLOUT_KINDS[m[1].toLowerCase()]) {
-          first.value = (first.value ?? '').slice(m[0].length);
-          if (!first.value && para.children) para.children.shift();
-          node.data = {
-            ...node.data,
-            hProperties: { ...node.data?.hProperties, dataCallout: CALLOUT_KINDS[m[1].toLowerCase()] },
-          };
-        }
-      }
+      if (node.type === 'heading') addHeadingId(node, seen);
+      else if (node.type === 'blockquote') markCallout(node);
       node.children?.forEach(walk);
     };
     walk(tree);
@@ -305,32 +545,57 @@ export function remarkDocs(options?: RemarkDocsOptions) {
   };
 }
 
+// marked's (CommonMark's) inline tag and `<address>` rules
+/** A line so far holding only the markers of quotes, list items, tasks or headings: HTML can start a block there. */
+const ONLY_MARKERS = /^(?:[\s>]|(?:[-*+]|\d+[.)]|#{1,6}|\[[ xX]\])\s)*$/;
+
+// an `&amp;` that may be written `&`: not before what a reader decodes, which would change the typed `&lt;` to `<`
+const TYPED_AMP = /&amp;(?!(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|lt|gt|quot|amp);)/g;
+
 /**
  * Undo the HTML escaping the editor's Markdown serializer applies to text: `&` comes out as `&amp;` (and `<`, `>`
  * as `&lt;`, `&gt;`), which would end up in the stored page and change heading slugs. Code spans and fenced code
- * are left as they are, and a `<` that would start a tag stays escaped.
+ * are left as they are. A `<` stays `&lt;` when raw it could be read as HTML: before `!`, `?` or `/`, and before a
+ * letter that starts a block or has a `>` somewhere after it in its paragraph. Anything narrower has to follow what
+ * each Markdown reader takes for a tag, and getting that wrong loses text or formatting.
  * @param md - Markdown from `editor.getMarkdown()`.
  */
 export function cleanEditorMarkdown(md: string): string {
-  const unescape = (s: string) =>
+  const lines = md.split('\n');
+  // for each line, whether a later line of its paragraph holds a `>` (a quote's own markers aside)
+  const closedLater = new Array<boolean>(lines.length).fill(false);
+  for (let i = lines.length - 2; i >= 0; i -= 1) {
+    const next = lines[i + 1].replace(/^[\s>]*/, '');
+    closedLater[i] = next !== '' && (closedLater[i + 1] || /&gt;|>/.test(next));
+  }
+  const unescape = (s: string, line: string, at: number, later: boolean, lastGt: number) =>
     s
-      .replace(/&lt;(?![A-Za-z/!?])/g, '<')
+      .replace(/&lt;/g, (entity, i: number) => {
+        const lt = at + i;
+        const next = line.charAt(lt + entity.length);
+        if (next === '!' || next === '?' || next === '/') return entity;
+        if (!/[A-Za-z]/.test(next)) return '<';
+        return later || lastGt > lt || ONLY_MARKERS.test(line.slice(0, lt)) ? entity : '<';
+      })
       .replace(/&gt;/g, '>')
-      .replace(/&amp;/g, '&');
+      .replace(TYPED_AMP, '&');
   const out: string[] = [];
   let fenced = false;
-  for (const line of md.split('\n')) {
+  for (const [n, line] of lines.entries()) {
     if (/^\s*(```|~~~)/.test(line)) {
       fenced = !fenced;
       out.push(line);
     } else if (fenced) out.push(line);
-    else
-      out.push(
-        line
-          .split(/(`[^`]*`)/)
-          .map((part, i) => (i % 2 ? part : unescape(part)))
-          .join(''),
-      );
+    else {
+      let at = 0;
+      const lastGt = Math.max(line.lastIndexOf('>'), line.lastIndexOf('&gt;'));
+      const parts = line.split(/(`[^`]*`)/).map((part, i) => {
+        const from = at;
+        at += part.length;
+        return i % 2 ? part : unescape(part, line, from, closedLater[n], lastGt);
+      });
+      out.push(parts.join(''));
+    }
   }
   return out.join('\n');
 }

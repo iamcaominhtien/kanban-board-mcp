@@ -1288,6 +1288,7 @@ CREATE TABLE idea_advice (
 	cost FLOAT NOT NULL, 
 	state VARCHAR NOT NULL, 
 	created_at VARCHAR NOT NULL, 
+	facts VARCHAR, 
 	PRIMARY KEY (id)
 );
 
@@ -1303,6 +1304,7 @@ CREATE TABLE idea_ai_settings (
 	read_repo BOOLEAN NOT NULL, 
 	daily_cap FLOAT NOT NULL, 
 	updated_at VARCHAR NOT NULL, 
+	weekly_grooming_at VARCHAR, 
 	PRIMARY KEY (project_id)
 );
 
@@ -1432,6 +1434,8 @@ CREATE TABLE idea_ticket (
 	assumptions VARCHAR NOT NULL, 
 	created_at VARCHAR NOT NULL, 
 	updated_at VARCHAR NOT NULL, 
+	body_rev INTEGER NOT NULL, 
+	body_by VARCHAR, 
 	PRIMARY KEY (id)
 );
 

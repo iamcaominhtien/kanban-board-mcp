@@ -21,7 +21,7 @@
       "content": [
         {
           "type": "text",
-          "text": "A $ alone and $ spaced $ and \n$$ empty."
+          "text": "A $ alone and $ spaced $ and $$ empty."
         }
       ]
     },

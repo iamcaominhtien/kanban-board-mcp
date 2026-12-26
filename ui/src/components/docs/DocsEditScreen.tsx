@@ -11,11 +11,22 @@ import {
 import { docsErrorDetail, useDiscardDraft, useMarkDocsSeen, usePublishPage, useSaveDraft } from '../../api/docs';
 import { extractError } from '../../api/extractError';
 import { resolveOrigin } from '../../api/resolveOrigin';
+import { onSSEDrop, subscribeSSE } from '../../hooks/sseEvents';
 import type { DocsPage, DocsTreeNode, RichDoc } from '../../types/docs';
 import { StreamPill } from '../workspace/StreamPill';
 import { reportSavedEmbeds } from './embeds/cleanedHtml';
 import { docToMarkdown, markdownToDoc } from '../../richdoc';
-import { clearLocalDraft, editableDoc, readLocalDraft, writeLocalDraft } from './richPage';
+import { fitEditor } from '../../richdoc/fitEditor';
+import {
+  clearLocalDraft,
+  leftDraftId,
+  editableDoc,
+  isStaleDraft,
+  readLocalDraft,
+  setAsideLocalDraft,
+  writeLocalDraft,
+} from './richPage';
+import { useEditingLock } from './editingLock';
 import { useToast } from '../Toast';
 import { ConflictBanner } from './ConflictBanner';
 import { HeadingRenameNote } from './HeadingRenameNote';
@@ -24,6 +35,7 @@ import { previewOrphans } from '../../api/docsComments';
 import { getAvatarColors } from '../MemberAvatar';
 import { CommentsPanel } from './comments/CommentsPanel';
 import { OrphanWarning } from './comments/OrphanWarning';
+import { ideaPlace } from '../ideas/ideaSource';
 import { ComposePopover, type Pick } from './comments/SelectionComment';
 import { personOf } from './comments/people';
 import { useCommentsController } from './comments/useCommentsController';
@@ -51,11 +63,14 @@ import { PageHeader, titleClass } from './PageHeader';
 import { RichDocView } from './RichDocView';
 import { BottomSheet, DocsDrawer } from './DocsSheets';
 import { isWidePage, lookClass, lookVars, readPageLook } from './pageSettings';
+import { useQueryClient } from '@tanstack/react-query';
 import { client } from '../../api/client';
 import { canonicalDoc, docToText } from '../../richdoc';
 import { applyChoices, changedBlocks, type BlockChoice } from '../../richdoc/merge';
-import { displayName } from './docsShared';
+import { authorName, isOwnAuthor } from './docsShared';
 import { StateBar, StateBars } from './states/StateBar';
+import { PageDraftOffer } from '../ideas/PageClash';
+import '../ideas/ideas.css';
 import { SaveStatus, type SaveView } from './states/SaveStatus';
 import { KeepCopyDialog } from './states/KeepCopyDialog';
 import { WaitingList, waitingRows } from './states/WaitingList';
@@ -99,6 +114,8 @@ interface Props {
 
 type SaveState = 'saved' | 'saving' | 'error' | 'dirty';
 const AUTOSAVE_MS = 3000;
+/** How long Publish waits for a draft save that is on its way. */
+const PUBLISH_WAITS_MS = 10_000;
 /** A failed save is tried again after this long; after three tries the bar says "Not saved" (Docs states, C 13). */
 const RETRY_MS = 3000;
 const RETRY_SLOW_MS = 10000;
@@ -117,8 +134,30 @@ interface ConflictState {
 type SyncState =
   | { kind: 'merging' }
   | { kind: 'synced' }
+  | { kind: 'newer'; version: number; author?: string | null }
   | { kind: 'joined'; rec: Reconciled; doc: RichDoc; reason: 'online' | 'publish' }
   | { kind: 'same'; rec: Reconciled };
+
+/** What the "Back online" bar says of a sync: who published, how many blocks, and which version. */
+function bannerFacts(sync: SyncState) {
+  const nameOf = (author: string) => (isOwnAuthor(author) ? 'You' : authorName(author));
+  if (sync.kind === 'newer') {
+    return { who: nameOf(sync.author ?? ''), count: 0, publish: false, version: sync.version };
+  }
+  if (sync.kind !== 'joined' && sync.kind !== 'same') {
+    return { who: undefined, count: 0, publish: false, version: undefined };
+  }
+  const { merge, theirs } = sync.rec;
+  const count = sync.kind === 'joined' ? merge.joined.filter((j) => j.by !== 'mine').length : merge.conflicts.length;
+  const publish = sync.kind === 'joined' && sync.reason === 'publish';
+  return { who: nameOf(theirs.author), count, publish, version: theirs.version };
+}
+
+/** A proxy in front of the server answered that it could not reach it (502, 503, 504). */
+function isGatewayError(err: unknown): boolean {
+  const status = (err as { response?: { status?: number } }).response?.status ?? 0;
+  return status >= 502 && status <= 504;
+}
 
 /**
  * Full-screen page editor with Publish, Discard and conflict handling.
@@ -168,15 +207,34 @@ export function DocsEditScreen({
 
   const baseMarkdown = page.markdown;
   // a draft typed offline and never synced wins over the server copy (read once, when the editor opens)
-  const [localDraft] = useState(() => readLocalDraft(page.id));
+  // a copy the draft was saved after is not loaded (and so never sent by itself): the reading view offers it
+  const [localDraft] = useState(() => {
+    const found = readLocalDraft(page.id);
+    if (!found || !isStaleDraft(found, page)) return found;
+    setAsideLocalDraft(page.id);
+    return null;
+  });
+  // the draft the server holds, as far as this editor knows: kept with the copy in this browser
+  const draftAt = useRef(page.draft?.updatedAt ?? null);
+  // after this window was offline or signed out, or a save could not reach the server, the draft may have been saved
+  // from somewhere else: the server's draft is read before anything is sent again
+  const lapsed = useRef(Boolean(localDraft) || !navigator.onLine);
+  const tried = useRef<{ content: RichDoc; title: string } | null>(null);
+  const [elsewhere, setElsewhere] = useState<DocsPage | null>(null);
+  const held = useRef<DocsPage | null>(null);
+  const queryClient = useQueryClient();
+  useEditingLock(page.id);
   // the page is edited as rich JSON; its plain Markdown is kept beside it for the diffs, the heading note and the AI
   const [content, setContent] = useState<RichDoc>(() => localDraft?.content ?? editableDoc(page));
   const [markdown, setMarkdown] = useState(() => docToMarkdown(content));
   const [title, setTitle] = useState(localDraft ? localDraft.title : (page.draft?.title ?? page.title));
-  const [baseVersion, setBaseVersion] = useState(page.draft?.baseVersion ?? page.version);
+  const [baseVersion, setBaseVersion] = useState(localDraft?.baseVersion ?? page.draft?.baseVersion ?? page.version);
   const [saveState, setSaveState] = useState<SaveState>(localDraft ? 'dirty' : 'saved');
   const [savedAt, setSavedAt] = useState<Date | null>(page.draft ? new Date(page.draft.updatedAt) : null);
   const [publishOpen, setPublishOpen] = useState(false);
+  // from the press of Publish to its answer: nothing else is sent, the dialog stays and a second press does nothing
+  const publishing = useRef(false);
+  const [sending, setSending] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [orphans, setOrphans] = useState<{ id: string; quote: string }[] | null>(null);
   const [compose, setCompose] = useState<Pick | null>(null);
@@ -223,6 +281,8 @@ export function DocsEditScreen({
     setCompose(p);
   }
   const [error, setError] = useState<string | null>(null);
+  // the message says the server was out of reach: the next save that gets through makes it untrue
+  const errorOfReach = useRef(false);
   // the page as readers will see it (Preview): the text at the moment Preview was turned on
   const [preview, setPreview] = useState<RichDoc | null>(null);
   const [more, setMore] = useState(false);
@@ -264,9 +324,17 @@ export function DocsEditScreen({
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const discarding = useRef(false);
 
+  // text typed, or left unsent, while the server was out of reach: sending it later is worth saying
+  const unreached = useRef(Boolean(localDraft?.offline));
   const keepLocal = useCallback(() => {
-    writeLocalDraft(page.id, { content: latest.current.content, title: latest.current.title });
+    const { content, title, baseVersion } = latest.current;
+    unreached.current ||= !navigator.onLine;
+    writeLocalDraft(page.id, { content, title, baseVersion, draftAt: draftAt.current, offline: unreached.current });
   }, [page.id]);
+
+  // a copy typed here that the saved draft passed is kept aside: offered here too, not only on the reading view
+  const [aside, setAside] = useState(() => leftDraftId(page.id));
+  const asideCopy = aside ? readLocalDraft(aside) : null;
 
   /** Take the editor's text as it is now (the editor reports edits after a short debounce). */
   const settle = useCallback((doc: RichDoc) => {
@@ -278,37 +346,102 @@ export function DocsEditScreen({
     return true;
   }, []);
 
-  const flush = useCallback(async () => {
-    if (timer.current) clearTimeout(timer.current);
-    editor.current?.flushContent();
-    if (!dirty.current || discarding.current) return true;
-    setSaveState('saving');
-    try {
-      const sent = latest.current.content;
-      const request = saveDraft.mutateAsync({
-        pageId: page.id,
-        content: sent,
-        title: latest.current.title,
-        baseVersion: latest.current.baseVersion,
-      });
-      saving.current = Promise.allSettled([saving.current, request]);
-      const saved = await request;
+  useEffect(() => {
+    const down = () => {
+      lapsed.current = true;
+    };
+    window.addEventListener('offline', down);
+    return () => window.removeEventListener('offline', down);
+  }, []);
+
+  // a server that went away (a restart) is a lapse too, also for a window that had nothing to send meanwhile
+  useEffect(() => {
+    const stopHearing = onSSEDrop(() => {
+      lapsed.current = true;
+    });
+    const stopListening = subscribeSSE(() => undefined);
+    return () => {
+      stopHearing();
+      stopListening();
+    };
+  }, []);
+
+  /**
+   * The page as the server has it when its draft was saved by somebody else since this window last saved or read it,
+   * else null. It asks the server only after a lapse, and throws when the server cannot be asked.
+   */
+  const savedElsewhere = useCallback(async () => {
+    if (!lapsed.current) return null;
+    const known = draftAt.current;
+    const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`)).data;
+    // a save of this window ended while the server was asked: what came back may be older than that save
+    if (draftAt.current !== known) return null;
+    const theirs = live.draft;
+    if (theirs && theirs.updatedAt !== draftAt.current) {
+      const form = (doc: RichDoc) => JSON.stringify(canonicalDoc(doc));
+      const saved = theirs.content ? form(theirs.content) : null;
+      // the same words are no loss: a save of ours that arrived although its answer did not, say
+      const same = [tried.current, latest.current].some(
+        (mine) => mine && (!mine.title.trim() || mine.title.trim() === theirs.title) && form(mine.content) === saved,
+      );
+      if (!same) return live;
+      draftAt.current = theirs.updatedAt;
+    }
+    lapsed.current = false;
+    return null;
+  }, [page.id]);
+
+  /** Stop sending: the text stays in this browser until the person says which draft stands. */
+  const hold = useCallback(
+    (live: DocsPage) => {
+      held.current = live;
+      setElsewhere(live);
+      if (dirty.current) keepLocal();
+      setSaveState('dirty');
+      setSync(null);
+      // the bar says what is wrong now: no "Not saved" or "You are offline" beside it
+      setFailures(0);
+      setOnline(true);
+    },
+    [keepLocal, setOnline],
+  );
+
+  /** The server took `sent`: what is left to send, and what the screen says about it. */
+  const saveSettled = useCallback(
+    (sent: RichDoc, saved: unknown) => {
       // what the server cleaned out of HTML embeds is said on each embed ("Saved. N things were removed…")
       reportSavedEmbeds(sent, (saved as DocsPage | undefined)?.draft?.content);
       savedDoc.current = sent;
       savedTitle.current = latest.current.title;
       setSessionEnded(null);
+      if (errorOfReach.current) {
+        errorOfReach.current = false;
+        setError(null);
+      }
       // a change typed while this save was on its way is still to be sent
       dirty.current = latest.current.content !== sent;
+      unreached.current = false;
+      draftAt.current = (saved as DocsPage | undefined)?.draft?.updatedAt ?? draftAt.current;
       if (!dirty.current) clearLocalDraft(page.id);
+      else keepLocal();
       setSavedAt(new Date());
       setSaveState(dirty.current ? 'dirty' : 'saved');
       setFailures(0);
       setTooLarge(null);
       setBytes(pageBytes(sent));
       setOnline(true);
-      return true;
-    } catch (err) {
+    },
+    [page.id, keepLocal, setOnline],
+  );
+
+  /** A save that failed: the draft stays in this browser, and the screen says why. */
+  const saveFailed = useCallback(
+    (err: unknown) => {
+      // the server was out of reach, or a sign-in ran out: others may have saved by the time this window can
+      if (isNoConnection(err) || isSessionEnded(err) || isGatewayError(err)) {
+        lapsed.current = true;
+        unreached.current = true;
+      }
       keepLocal();
       setSaveState('error');
       setFailures((n) => n + 1);
@@ -322,10 +455,47 @@ export function DocsEditScreen({
         setBytes(size);
         setDialog((cur) => cur ?? 'too-large');
       } else if (isNoConnection(err)) setOnline(false);
+    },
+    [keepLocal, setOnline],
+  );
+
+  const flush = useCallback(async () => {
+    if (timer.current) clearTimeout(timer.current);
+    editor.current?.flushContent();
+    if (!dirty.current || discarding.current || publishing.current) return true;
+    if (held.current) {
+      keepLocal();
+      return false;
+    }
+    setSaveState('saving');
+    try {
+      const check = savedElsewhere();
+      // a discard waits for this too, and nothing is sent after one
+      saving.current = Promise.allSettled([saving.current, check]);
+      const live = await check;
+      if (discarding.current || publishing.current) return true;
+      if (live || held.current) {
+        if (live) hold(live);
+        return false;
+      }
+      const sent = latest.current.content;
+      tried.current = { content: sent, title: latest.current.title };
+      const request = saveDraft.mutateAsync({
+        pageId: page.id,
+        content: sent,
+        title: latest.current.title,
+        baseVersion: latest.current.baseVersion,
+      });
+      saving.current = Promise.allSettled([saving.current, request]);
+      const saved = await request;
+      saveSettled(sent, saved);
+      return true;
+    } catch (err) {
+      saveFailed(err);
       return false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page.id, keepLocal]);
+  }, [page.id, keepLocal, savedElsewhere, hold, saveSettled, saveFailed]);
 
   // "Retry now" of the offline banner: the banner goes only when the server answers. With an edit to save, the save
   // is the check; with nothing to save, flush() sends nothing, so the server's health is asked instead.
@@ -367,23 +537,59 @@ export function DocsEditScreen({
     userInput.current = true;
     const ed = editor.current?.getEditor();
     if (ed && !ed.isDestroyed) {
-      ed.commands.setContent(md, { contentType: 'markdown', emitUpdate: true } as never);
+      // the editor's own reading drops a comment somebody wrote and leaves a picture inside its sentence: such a text
+      // is read by the page reader first
+      if (md.includes('<!--') || md.includes('!['))
+        ed.commands.setContent(fitEditor(markdownToDoc(md)), { emitUpdate: true });
+      else ed.commands.setContent(md, { contentType: 'markdown', emitUpdate: true } as never);
       const doc = editor.current?.flushContent();
       if (doc) settle(doc);
     } else settle(markdownToDoc(md));
     touch();
   };
 
+  /** Puts the copy kept aside into the editor. What the editor shows is kept aside in its place, so both stay. */
+  const takeAside = () => {
+    const ed = editor.current?.getEditor();
+    if (!aside || !asideCopy || !ed || ed.isDestroyed) return;
+    const shownNow = editor.current?.flushContent();
+    if (shownNow) settle(shownNow);
+    keepLocal();
+    setAsideLocalDraft(page.id);
+    const mine = leftDraftId(page.id);
+    // storage that is full or blocked keeps nothing: the text on the screen is not replaced then
+    const stored = mine && mine !== aside ? readLocalDraft(mine) : null;
+    if (JSON.stringify(stored?.content) !== JSON.stringify(latest.current.content)) {
+      toast.error('Could not keep the text on the screen', 'Copy yours from the bar instead.');
+      return;
+    }
+    userInput.current = true;
+    ed.commands.setContent(fitEditor(asideCopy.content), { emitUpdate: true });
+    const doc = editor.current?.flushContent();
+    if (doc) settle(doc);
+    latest.current = { ...latest.current, title: asideCopy.title };
+    setTitle(asideCopy.title);
+    clearLocalDraft(aside);
+    setAside(leftDraftId(page.id));
+    touch();
+  };
+
   // a pending draft is saved when the screen goes away (e.g. another page is opened)
   useEffect(
     () => () => {
-      if (dirty.current) {
-        saveDraft.mutate({
-          pageId: page.id,
-          content: latest.current.content,
-          title: latest.current.title,
-          baseVersion: latest.current.baseVersion,
-        });
+      if (dirty.current && !held.current) {
+        const { content, title, baseVersion } = latest.current;
+        void savedElsewhere()
+          // saved elsewhere meanwhile: not sent, the copy kept in this browser is offered on the reading view
+          .then((live) => (live ? null : saveDraft.mutateAsync({ pageId: page.id, content, title, baseVersion })))
+          .then(
+            // saved: a copy left in this browser would be offered later, and could write over newer words
+            (saved) => {
+              if (saved && JSON.stringify(readLocalDraft(page.id)?.content) === JSON.stringify(content))
+                clearLocalDraft(page.id);
+            },
+            () => undefined,
+          );
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -391,11 +597,18 @@ export function DocsEditScreen({
   );
 
   useEffect(() => {
+    // the editor reports typing a moment late: take the last keys first, so they are kept in this browser
+    const keep = () => void editor.current?.flushContent();
     const warn = (e: BeforeUnloadEvent) => {
+      keep();
       if (dirty.current) e.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
+    window.addEventListener('pagehide', keep);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      window.removeEventListener('pagehide', keep);
+    };
   }, []);
 
   // find-in-page can replace text through the editor
@@ -460,30 +673,70 @@ export function DocsEditScreen({
     [page.id, applyDoc],
   );
 
-  /** Back online with changes queued: read the page, merge with what others published meanwhile, then save. */
-  const syncBack = useCallback(async () => {
+  /**
+   * Back online with nothing to send, but someone may have published meanwhile: say so and show it, never "no one
+   * changed it". False when something was typed while the page was asked for, which is then joined like any other words
+   * of this window.
+   */
+  const showPublished = useCallback(async () => {
+    const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`).catch(() => null))?.data;
+    // what was typed while it was asked for reaches the page late: taken before anything can replace it
     editor.current?.flushContent();
-    if (!dirty.current) {
+    if (!live) return true;
+    if (dirty.current) return false;
+    if (live.version <= latest.current.baseVersion) {
       setSync((cur) => (cur && cur.kind !== 'synced' ? cur : { kind: 'synced' }));
-      return;
+      return true;
     }
-    setSync({ kind: 'merging' });
-    try {
-      const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`)).data;
-      if (live.version > latest.current.baseVersion) {
-        await joinNewer(
-          { latestVersion: live.version, latestAuthor: live.updatedBy, latestAt: live.updatedAt },
-          'online',
-        );
+    if (live.draft) {
+      const meta = { latestVersion: live.version, latestAuthor: live.updatedBy, latestAt: live.updatedAt };
+      await joinNewer(meta, 'online');
+      return true;
+    }
+    settle(editableDoc(live));
+    setTitle(live.title);
+    latest.current = { ...latest.current, title: live.title, baseVersion: live.version };
+    savedTitle.current = live.title;
+    savedDoc.current = latest.current.content;
+    setBaseVersion(live.version);
+    setSync({ kind: 'newer', version: live.version, author: live.updatedBy });
+    return true;
+  }, [page.id, joinNewer, settle]);
+
+  /**
+   * Back online with changes queued: read the page, merge with what others published meanwhile, then save. `quiet`
+   * sends without the "Back online" bar: a copy kept by a window that was never offline.
+   */
+  const syncBack = useCallback(
+    async (quiet = false) => {
+      editor.current?.flushContent();
+      if (held.current) return;
+      // asked before anything else: with nothing typed here, this window still shows the older draft
+      const passed = await savedElsewhere().catch(() => null);
+      if (passed) {
+        hold(passed);
         return;
       }
-      setSync(null);
-      if (await flush()) setSync({ kind: 'synced' });
-    } catch {
-      setSync(null);
-      setSaveState('error');
-    }
-  }, [page.id, joinNewer, flush]);
+      if (!dirty.current && (await showPublished())) return;
+      if (!quiet) setSync({ kind: 'merging' });
+      try {
+        const live = (await client.get<DocsPage>(`/docs/pages/${page.id}`)).data;
+        if (live.version > latest.current.baseVersion) {
+          await joinNewer(
+            { latestVersion: live.version, latestAuthor: live.updatedBy, latestAt: live.updatedAt },
+            'online',
+          );
+          return;
+        }
+        setSync(null);
+        if ((await flush()) && !quiet) setSync({ kind: 'synced' });
+      } catch {
+        setSync(null);
+        setSaveState('error');
+      }
+    },
+    [page.id, joinNewer, flush, savedElsewhere, hold, showPublished],
+  );
 
   // reconnect (and opening a page whose changes were kept in this browser): send what is queued
   const syncRef = useRef(syncBack);
@@ -495,18 +748,34 @@ export function DocsEditScreen({
     void syncRef.current();
   }, [justBack, clearJustBack]);
   useEffect(() => {
-    if (localDraft && navigator.onLine) void syncRef.current();
+    if (localDraft && navigator.onLine) void syncRef.current(!localDraft.offline);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function doPublish(note: string, notify: boolean, base = baseVersion, override?: RichDoc) {
     setError(null);
+    errorOfReach.current = false;
     if (!title.trim()) {
       setError('Give the page a title before publishing.');
       return;
     }
+    if (publishing.current) return;
     const doc = override ?? editor.current?.flushContent() ?? latest.current.content;
+    publishing.current = true;
+    setSending(true);
+    let published = false;
     try {
+      // publishing would take the place of a draft saved elsewhere too
+      const passed = held.current ?? (await savedElsewhere());
+      if (passed) {
+        setPublishOpen(false);
+        hold(passed);
+        return;
+      }
+      // a draft save that arrived after the publish would leave a draft behind: none is started (see flush), and the one
+      // on its way is waited for, though not for ever
+      if (timer.current) clearTimeout(timer.current);
+      await Promise.race([saving.current, new Promise((done) => setTimeout(done, PUBLISH_WAITS_MS))]);
       const updated = await publish.mutateAsync({
         pageId: page.id,
         baseVersion: base,
@@ -515,6 +784,8 @@ export function DocsEditScreen({
         title: title.trim(),
         notify,
       });
+      published = true;
+      if (timer.current) clearTimeout(timer.current);
       dirty.current = false;
       clearLocalDraft(page.id);
       setPublishOpen(false);
@@ -535,9 +806,45 @@ export function DocsEditScreen({
         setSessionEnded('open');
       } else {
         setError(d?.message ?? extractError(err));
+        errorOfReach.current = isNoConnection(err) || isGatewayError(err);
         if (isNoConnection(err)) setOnline(false);
       }
+    } finally {
+      publishing.current = false;
+      setSending(false);
+      // not published: what is not saved yet goes on being saved
+      if (!published && dirty.current && !held.current) timer.current = setTimeout(() => void flush(), AUTOSAVE_MS);
     }
+  }
+
+  /** The draft saved elsewhere stands: what was typed here waits on the reading view. */
+  function keepSaved() {
+    editor.current?.flushContent();
+    if (dirty.current) {
+      keepLocal();
+      // storage that is full or blocked keeps nothing: the text stays on the screen then
+      if (JSON.stringify(readLocalDraft(page.id)?.content) !== JSON.stringify(latest.current.content)) {
+        toast.error('Could not keep your text', 'Copy it before you leave this page.');
+        return;
+      }
+      setAsideLocalDraft(page.id);
+      dirty.current = false;
+    }
+    if (timer.current) clearTimeout(timer.current);
+    // not awaited: a connection that drops again must not hold the person here
+    void queryClient.invalidateQueries({ queryKey: ['docs'] });
+    onExit();
+  }
+
+  /** What was typed here replaces the draft saved elsewhere, as the person asked. */
+  function replaceSaved() {
+    // read again before sending: a draft saved once more since then is asked about again
+    draftAt.current = held.current?.draft?.updatedAt ?? draftAt.current;
+    lapsed.current = true;
+    held.current = null;
+    setElsewhere(null);
+    dirty.current = true;
+    void flush();
   }
 
   async function doDiscard() {
@@ -546,15 +853,38 @@ export function DocsEditScreen({
     if (timer.current) clearTimeout(timer.current);
     try {
       await saving.current;
+      // a draft saved elsewhere is not this window's to delete: only what was typed here goes, also from the publish
+      // conflict's Reload. Reload asks the server whether or not the connection lapsed: it has no dialog of its own, and
+      // another window that stayed online may have saved since
+      if (conflict) lapsed.current = true;
+      const passed = held.current ?? (await savedElsewhere());
+      if (passed) {
+        dirty.current = false;
+        clearLocalDraft(page.id);
+        setDiscardOpen(false);
+        toast.success('Your text was discarded', 'The draft saved elsewhere was kept.');
+        void queryClient.invalidateQueries({ queryKey: ['docs'] });
+        onExit();
+        return;
+      }
       await discard.mutateAsync(page.id);
       dirty.current = false;
       clearLocalDraft(page.id);
       setDiscardOpen(false);
+      // Reload has no dialog of its own: it says what it did
+      if (conflict) toast.success('Your text was discarded', 'The published version is shown.');
       onExit();
     } catch (err) {
       discarding.current = false;
       setError(extractError(err));
+      errorOfReach.current = isNoConnection(err) || isGatewayError(err);
       setDiscardOpen(false);
+      // nothing was discarded: what was typed goes on being saved
+      if (isNoConnection(err)) lapsed.current = true;
+      if (dirty.current) {
+        keepLocal();
+        setSaveState('error');
+      }
     }
   }
 
@@ -567,8 +897,9 @@ export function DocsEditScreen({
     : undefined;
 
   const openPublish = () => {
-    if (conflict || !online || sync?.kind === 'merging') return;
+    if (conflict || elsewhere || !online || sync?.kind === 'merging') return;
     void flush().then(async () => {
+      if (held.current) return;
       // comments whose text the edits removed would be orphaned: warn first
       try {
         const res = await previewOrphans(page.id, editor.current?.flush() ?? latest.current.markdown);
@@ -645,18 +976,19 @@ export function DocsEditScreen({
   const waiting =
     Math.max(waitingBlocks.length + (titleChanged ? 1 : 0), dirty.current ? 1 : 0) + upWaiting.length + writes.length;
 
-  const saveView: SaveView = conflict
-    ? { kind: 'paused' }
-    : sync?.kind === 'merging'
-      ? { kind: 'merging' }
-      : !online
-        ? { kind: 'offline', waiting }
-        : // a retry on its way does not hide "Not saved" (the bar would jump away under the pointer)
-          saveState !== 'saved' && (failures >= TRIES_BEFORE_NOT_SAVED || tooLarge != null || sessionEnded)
-          ? { kind: 'error' }
-          : saveState === 'saved'
-            ? { kind: 'saved', at: savedAt }
-            : { kind: 'saving' };
+  const saveView: SaveView =
+    conflict || elsewhere
+      ? { kind: 'paused' }
+      : sync?.kind === 'merging'
+        ? { kind: 'merging' }
+        : !online
+          ? { kind: 'offline', waiting }
+          : // a retry on its way does not hide "Not saved" (the bar would jump away under the pointer)
+            saveState !== 'saved' && (failures >= TRIES_BEFORE_NOT_SAVED || tooLarge != null || sessionEnded)
+            ? { kind: 'error' }
+            : saveState === 'saved'
+              ? { kind: 'saved', at: savedAt }
+              : { kind: 'saving' };
   const notSaved = saveView.kind === 'error';
   const retryNow = () => {
     setFailures(0);
@@ -836,7 +1168,7 @@ export function DocsEditScreen({
               type="button"
               className="st-btn st-btn-primary"
               style={{ height: 40, boxSizing: 'border-box', margin: '0 2px' }}
-              disabled={Boolean(conflict) || !online || sync?.kind === 'merging'}
+              disabled={Boolean(conflict) || Boolean(elsewhere) || !online || sync?.kind === 'merging'}
               onClick={openPublish}
               data-testid="publish"
             >
@@ -989,7 +1321,7 @@ export function DocsEditScreen({
               <button
                 type="button"
                 className="st-btn st-btn-primary"
-                disabled={Boolean(conflict) || !online || sync?.kind === 'merging'}
+                disabled={Boolean(conflict) || Boolean(elsewhere) || !online || sync?.kind === 'merging'}
                 onClick={openPublish}
                 data-testid="publish"
               >
@@ -1009,7 +1341,7 @@ export function DocsEditScreen({
               latestAuthor={conflict.latestAuthor ?? conflict.rec?.theirs.author}
               latestAt={conflict.latestAt ?? conflict.rec?.theirs.at}
               ownLines={ownLines}
-              busy={publish.isPending}
+              busy={sending}
               needChoice={conflict.rec?.merge.conflicts.length}
               onChoose={conflict.rec ? () => setDialog('choose') : undefined}
               onKeepMine={() => (conflict.rec ? setDialog('keep-mine') : keepMineNow())}
@@ -1018,6 +1350,26 @@ export function DocsEditScreen({
             />
           )}
           {!online && <OfflineBanner phone={phone} onRetry={retryNow} checking={checkingConnection} />}
+          {elsewhere && (
+            <StateBar
+              tone="amber"
+              icon="warn"
+              role="alert"
+              testId="draft-elsewhere-bar"
+              title="This draft was saved somewhere else"
+              text="Another window saved it while this one could not. Nothing typed here has been sent over it."
+              actions={
+                <>
+                  <button type="button" className="st-btn st-btn-sm st-btn-primary" onClick={keepSaved}>
+                    Keep the saved draft
+                  </button>
+                  <button type="button" className="st-btn st-btn-sm" onClick={replaceSaved}>
+                    Replace it with mine
+                  </button>
+                </>
+              }
+            />
+          )}
           {online && sessionEnded && (
             <StateBar
               tone="amber"
@@ -1080,16 +1432,7 @@ export function DocsEditScreen({
           {online && sync && (
             <BackOnlineBanner
               state={sync.kind}
-              who={sync.kind === 'joined' || sync.kind === 'same' ? displayName(sync.rec.theirs.author) : undefined}
-              count={
-                sync.kind === 'joined'
-                  ? sync.rec.merge.joined.filter((j) => j.by !== 'mine').length
-                  : sync.kind === 'same'
-                    ? sync.rec.merge.conflicts.length
-                    : 0
-              }
-              publish={sync.kind === 'joined' && sync.reason === 'publish'}
-              version={sync.kind === 'joined' || sync.kind === 'same' ? sync.rec.theirs.version : undefined}
+              {...bannerFacts(sync)}
               onReview={() => setDialog('merged')}
               onChoose={() => setDialog('choose')}
               onDismiss={dismissSync}
@@ -1104,6 +1447,25 @@ export function DocsEditScreen({
             </div>
           )}
         </StateBars>
+        {aside && asideCopy && (docToMarkdown(asideCopy.content) !== markdown || asideCopy.title !== title) && (
+          <PageDraftOffer
+            draft={{ text: docToMarkdown(asideCopy.content), base: '' }}
+            pageChanged={false}
+            readOnly={false}
+            words={{
+              title: 'Another version of your text is kept here.',
+              hint: `The editor shows the saved draft. Putting yours back keeps that one here, so you can swap again.${
+                asideCopy.title === title ? '' : ` The title you typed: “${asideCopy.title}”.`
+              }`,
+              use: 'Put it in the editor',
+            }}
+            onUse={takeAside}
+            onDiscard={() => {
+              clearLocalDraft(aside);
+              setAside(leftDraftId(page.id));
+            }}
+          />
+        )}
         <HeadingRenameNote pageId={page.id} published={page.headings} markdown={markdown} />
         {docsAiOn && page.draft?.aiSource && (
           <div style={{ padding: '8px 24px', borderBottom: '1px solid #E3E8E5' }}>
@@ -1117,7 +1479,10 @@ export function DocsEditScreen({
         )}
 
         <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <div
+            style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}
+            {...ideaPlace({ source: 'doc', id: page.id, label: page.title, projectId })}
+          >
             <EditorTeamHost page={page} projectId={projectId} layout={layout} onOpenTicket={onOpenTicket}>
               <DocsEditor
                 ref={editor}
@@ -1386,9 +1751,9 @@ export function DocsEditScreen({
           fromVersion={baseVersion}
           baseMarkdown={baseMarkdown}
           draftMarkdown={editor.current?.flush() ?? markdown}
-          publishing={publish.isPending}
+          publishing={sending}
           error={error}
-          onClose={() => setPublishOpen(false)}
+          onClose={() => !publishing.current && setPublishOpen(false)}
           onReview={() => {
             setPublishOpen(false);
             toast.info('Review changes', 'Open Page history to compare your draft with the published version.');

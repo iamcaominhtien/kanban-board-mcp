@@ -29,6 +29,8 @@ pub struct Model {
     /// open | accepted | ignored
     pub state: String,
     pub created_at: String,
+    /// JSON: `reasons`, `ideas_read` and the `docs` (page ids) the advice was made from; None before 5.x stored it
+    pub facts: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -53,5 +55,6 @@ pub fn new() -> ActiveModel {
         cost: Set(Float(0.0)),
         state: Set("open".to_string()),
         created_at: Set(kb_base::time::now_iso()),
+        facts: Set(None),
     }
 }

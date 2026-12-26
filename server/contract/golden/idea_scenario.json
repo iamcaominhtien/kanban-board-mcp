@@ -19,7 +19,7 @@
         "last_touched_at": "<time>",
         "promoted_to_ticket_id": "SCN-2",
         "promoted_at": "<time>",
-        "activity_trail": "[{\"id\": \"<uuid:2>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:3>\", \"label\": \"Stage: inbox \\u2192 exploring\", \"at\": \"<time>\", \"author\": \"Mia\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"exploring\", \"via\": \"Keep\"}}, {\"id\": \"<uuid:4>\", \"label\": \"Stage: exploring \\u2192 parked until 2999-01-01\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"exploring\", \"to\": \"parked\"}}, {\"id\": \"<uuid:5>\", \"label\": \"Undid the move: parked \\u2192 exploring\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"parked\", \"to\": \"exploring\", \"undo\": true}}, {\"id\": \"<uuid:6>\", \"label\": \"Assumption added\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"assumption_text\": \"People pay for it\"}}, {\"id\": \"<uuid:8>\", \"label\": \"Assumption added\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:9>\", \"assumption_text\": \"It fits on the card\"}}, {\"id\": \"<uuid:10>\", \"label\": \"Assumption added\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:11>\", \"assumption_text\": \"The price table stays current\"}}, {\"id\": \"<uuid:12>\", \"label\": \"Assumption marked as validated\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:9>\", \"assumption_text\": \"It fits on the card\", \"from\": \"untested\", \"to\": \"validated\"}}, {\"id\": \"<uuid:13>\", \"label\": \"Assumption edited\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:11>\", \"assumption_text\": \"The price table stays up to date\"}}, {\"id\": \"<uuid:14>\", \"label\": \"Test ticket SCN-1 created for \\u201cPeople pay for it\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"assumption_text\": \"People pay for it\", \"ticket\": \"SCN-1\", \"from\": \"untested\", \"to\": \"testing\"}}, {\"id\": \"<uuid:15>\", \"label\": \"Evidence added (link): Price page\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:7>\", \"<uuid:9>\"]}}, {\"id\": \"<uuid:16>\", \"label\": \"Evidence added (sketch): Run card with cost\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:9>\"]}}, {\"id\": \"<uuid:17>\", \"label\": \"Evidence added (file): run-cost-sheet.png\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:9>\"]}}, {\"id\": \"<uuid:18>\", \"label\": \"Lan wants this\", \"at\": \"<time>\", \"author\": \"Lan\", \"kind\": \"vote\"}, {\"id\": \"<uuid:19>\", \"label\": \"Hoa wants this\", \"at\": \"<time>\", \"author\": \"Hoa\", \"kind\": \"vote\"}, {\"id\": \"<uuid:20>\", \"label\": \"Mia wants this\", \"at\": \"<time>\", \"author\": \"Mia\", \"kind\": \"vote\"}, {\"id\": \"<uuid:21>\", \"label\": \"Hoa no longer wants this\", \"at\": \"<time>\", \"author\": \"Hoa\", \"kind\": \"vote\"}, {\"id\": \"<uuid:22>\", \"label\": \"Microthought added\", \"at\": \"<time>\", \"author\": \"user\"}, {\"id\": \"<uuid:23>\", \"label\": \"Log entry (finding): 5 of 8 members checked the card\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"log\"}, {\"id\": \"<uuid:24>\", \"label\": \"Log entry (note): a later note\", \"at\": \"<time>\", \"author\": \"Mia\", \"kind\": \"log\"}, {\"id\": \"<uuid:25>\", \"label\": \"Evidence added (note): 5 of 8 members checked the card\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:11>\"]}}, {\"id\": \"<uuid:26>\", \"label\": \"Page text edited with AI\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"page\", \"meta\": {\"from\": \"## Problem\\n\\nThe cost is hidden until the run ends\\n\\nPeople ask what a run costs\", \"to\": \"## Problem\\n\\nThe cost is hidden.\\n\\nA page edited with the AI.\"}, \"ai\": true}, {\"id\": \"<uuid:27>\", \"label\": \"Owner: Mia\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"link\"}, {\"id\": \"<uuid:28>\", \"label\": \"Effort guess: 3d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"page\", \"ai\": true}, {\"id\": \"<uuid:29>\", \"label\": \"Merged IDEA-2 \\u201cCost in the members list\\u201d into this idea\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"source\": \"IDEA-2\"}}, {\"id\": \"<uuid:30>\", \"label\": \"Undid the merge of IDEA-2\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"source\": \"IDEA-2\", \"undo\": true}}, {\"id\": \"<uuid:31>\", \"label\": \"Merged IDEA-2 \\u201cCost in the members list\\u201d into this idea\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"source\": \"IDEA-2\"}}, {\"id\": \"<uuid:32>\", \"label\": \"Not sure yet about \\u201cPeople pay for it\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"assumption_text\": \"People pay for it\"}}, {\"id\": \"<uuid:33>\", \"label\": \"Stage: exploring \\u2192 ready without the checks\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"exploring\", \"to\": \"ready\"}}, {\"id\": \"<uuid:34>\", \"label\": \"Promoted to ticket SCN-2\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"ready\", \"to\": \"building\", \"ticket\": \"SCN-2\"}}]",
+        "activity_trail": "[{\"id\": \"<uuid:2>\", \"label\": \"Created: From \\u201cCost notes\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:3>\", \"label\": \"Stage: inbox \\u2192 exploring\", \"at\": \"<time>\", \"author\": \"Mia\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"exploring\", \"via\": \"Keep\"}}, {\"id\": \"<uuid:4>\", \"label\": \"Stage: exploring \\u2192 parked until 2999-01-01\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"exploring\", \"to\": \"parked\"}}, {\"id\": \"<uuid:5>\", \"label\": \"Undid the move: parked \\u2192 exploring\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"parked\", \"to\": \"exploring\", \"undo\": true}}, {\"id\": \"<uuid:6>\", \"label\": \"Assumption added\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"assumption_text\": \"People pay for it\"}}, {\"id\": \"<uuid:8>\", \"label\": \"Readiness: Not started \\u2192 Growing\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"readiness\", \"meta\": {\"from\": \"not_started\", \"to\": \"growing\"}}, {\"id\": \"<uuid:9>\", \"label\": \"Assumption added\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:10>\", \"assumption_text\": \"It fits on the card\"}}, {\"id\": \"<uuid:11>\", \"label\": \"Assumption added\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:12>\", \"assumption_text\": \"The price table stays current\"}}, {\"id\": \"<uuid:13>\", \"label\": \"Assumption marked as validated\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:10>\", \"assumption_text\": \"It fits on the card\", \"from\": \"untested\", \"to\": \"validated\"}}, {\"id\": \"<uuid:14>\", \"label\": \"Assumption edited\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:12>\", \"assumption_text\": \"The price table stays up to date\"}}, {\"id\": \"<uuid:15>\", \"label\": \"Test ticket SCN-1 created for \\u201cPeople pay for it\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"assumption_text\": \"People pay for it\", \"ticket\": \"SCN-1\", \"from\": \"untested\", \"to\": \"testing\"}}, {\"id\": \"<uuid:16>\", \"label\": \"Evidence added (link): Price page\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:7>\", \"<uuid:10>\"]}}, {\"id\": \"<uuid:17>\", \"label\": \"Evidence added (sketch): Run card with cost\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:10>\"]}}, {\"id\": \"<uuid:18>\", \"label\": \"Evidence added (file): run-cost-sheet.png\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:10>\"]}}, {\"id\": \"<uuid:19>\", \"label\": \"Lan wants this\", \"at\": \"<time>\", \"author\": \"Lan\", \"kind\": \"vote\"}, {\"id\": \"<uuid:20>\", \"label\": \"Hoa wants this\", \"at\": \"<time>\", \"author\": \"Hoa\", \"kind\": \"vote\"}, {\"id\": \"<uuid:21>\", \"label\": \"Mia wants this\", \"at\": \"<time>\", \"author\": \"Mia\", \"kind\": \"vote\"}, {\"id\": \"<uuid:22>\", \"label\": \"Hoa no longer wants this\", \"at\": \"<time>\", \"author\": \"Hoa\", \"kind\": \"vote\"}, {\"id\": \"<uuid:23>\", \"label\": \"Microthought added\", \"at\": \"<time>\", \"author\": \"user\"}, {\"id\": \"<uuid:24>\", \"label\": \"Log entry (finding): 5 of 8 members checked the card\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"log\"}, {\"id\": \"<uuid:25>\", \"label\": \"Log entry (note): a later note\", \"at\": \"<time>\", \"author\": \"Mia\", \"kind\": \"log\"}, {\"id\": \"<uuid:26>\", \"label\": \"Evidence added (note): 5 of 8 members checked the card\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:12>\"]}}, {\"id\": \"<uuid:27>\", \"label\": \"Page text edited with AI\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"page\", \"meta\": {\"from\": \"## Problem\\n\\nThe cost is hidden until the run ends\\n\\nPeople ask what a run costs\", \"to\": \"## Problem\\n\\nThe cost is hidden.\\n\\nA page edited with the AI.\", \"lines\": [[\"-\", \"The cost is hidden until the run ends\"], [\"-\", \"People ask what a run costs\"], [\"+\", \"The cost is hidden.\"], [\"+\", \"A page edited with the AI.\"]]}, \"ai\": true}, {\"id\": \"<uuid:28>\", \"label\": \"Owner: Mia\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"link\"}, {\"id\": \"<uuid:29>\", \"label\": \"Effort guess: 3d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"page\", \"ai\": true}, {\"id\": \"<uuid:30>\", \"label\": \"Merged IDEA-2 \\u201cCost in the members list\\u201d into this idea\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"source\": \"IDEA-2\"}}, {\"id\": \"<uuid:31>\", \"label\": \"Undid the merge of IDEA-2\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"source\": \"IDEA-2\", \"undo\": true}}, {\"id\": \"<uuid:32>\", \"label\": \"Merged IDEA-2 \\u201cCost in the members list\\u201d into this idea\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"source\": \"IDEA-2\"}}, {\"id\": \"<uuid:33>\", \"label\": \"Not sure yet about \\u201cPeople pay for it\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"assumption_text\": \"People pay for it\"}}, {\"id\": \"<uuid:34>\", \"label\": \"Stage: exploring \\u2192 ready without the checks\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"exploring\", \"to\": \"ready\"}}, {\"id\": \"<uuid:35>\", \"label\": \"Promoted to ticket SCN-2\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"ready\", \"to\": \"building\", \"ticket\": \"SCN-2\", \"workspace\": \"leave\"}}]",
         "microthoughts": "[]",
         "assumptions": "[]",
         "created_at": "<time>",
@@ -44,8 +44,10 @@
         "effort_guess": "3d",
         "source_ref": "{\"kind\": \"doc\", \"id\": \"D1\", \"label\": \"Cost notes\", \"quote\": \"what does it cost?\"}",
         "prev_state": "{\"stage\": \"exploring\", \"idea_status\": \"in_review\", \"park_until\": null, \"park_note\": null, \"archive_reason\": null, \"archive_note\": null, \"stage_changed_at\": \"<time>\", \"after\": \"<time>\"}",
-        "merge_undo": "{\"source\": \"IDEA-2\", \"source_snapshot\": {\"stage\": \"inbox\", \"idea_status\": \"draft\", \"park_until\": null, \"park_note\": null, \"archive_reason\": null, \"archive_note\": null, \"stage_changed_at\": \"<time>\", \"after\": null}, \"target_body\": \"## Problem\\n\\nThe cost is hidden.\\n\\nA page edited with the AI.\", \"votes\": [\"Tuan\", \"user\"], \"at\": \"<time>\"}",
-        "workspace_retention": "forever"
+        "merge_undo": "{\"source\": \"IDEA-2\", \"source_snapshot\": {\"stage\": \"inbox\", \"idea_status\": \"draft\", \"park_until\": null, \"park_note\": null, \"archive_reason\": null, \"archive_note\": null, \"stage_changed_at\": \"<time>\", \"after\": null}, \"target_body\": \"## Problem\\n\\nThe cost is hidden.\\n\\nA page edited with the AI.\", \"votes\": [\"Tuan\", \"user\"], \"at\": \"<time>\", \"piece\": \"---\\n**Merged from IDEA-2: Cost in the members list**\\n\\nS text\", \"rev\": 4}",
+        "workspace_retention": "forever",
+        "body_rev": 4,
+        "body_by": "user"
       },
       {
         "id": "IDEA-2",
@@ -65,7 +67,7 @@
         "last_touched_at": "<time>",
         "promoted_to_ticket_id": null,
         "promoted_at": null,
-        "activity_trail": "[{\"id\": \"<uuid:35>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:36>\", \"label\": \"Tuan wants this\", \"at\": \"<time>\", \"author\": \"Tuan\", \"kind\": \"vote\"}, {\"id\": \"<uuid:37>\", \"label\": \"Merged into IDEA-1 \\u201cShow the cost on every run card\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"target\": \"IDEA-1\", \"from\": \"inbox\"}}, {\"id\": \"<uuid:38>\", \"label\": \"Merge into IDEA-1 undone\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"target\": \"IDEA-1\", \"undo\": true}}, {\"id\": \"<uuid:39>\", \"label\": \"Merged into IDEA-1 \\u201cShow the cost on every run card\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"target\": \"IDEA-1\", \"from\": \"inbox\"}}]",
+        "activity_trail": "[{\"id\": \"<uuid:36>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:37>\", \"label\": \"Tuan wants this\", \"at\": \"<time>\", \"author\": \"Tuan\", \"kind\": \"vote\"}, {\"id\": \"<uuid:38>\", \"label\": \"Merged into IDEA-1 \\u201cShow the cost on every run card\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"target\": \"IDEA-1\", \"from\": \"inbox\"}}, {\"id\": \"<uuid:39>\", \"label\": \"Merge into IDEA-1 undone\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"target\": \"IDEA-1\", \"undo\": true}}, {\"id\": \"<uuid:40>\", \"label\": \"Merged into IDEA-1 \\u201cShow the cost on every run card\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"target\": \"IDEA-1\", \"from\": \"inbox\"}}]",
         "microthoughts": "[]",
         "assumptions": "[]",
         "created_at": "<time>",
@@ -91,7 +93,9 @@
         "source_ref": "{}",
         "prev_state": "{}",
         "merge_undo": "{}",
-        "workspace_retention": "open_then_30"
+        "workspace_retention": "open_then_30",
+        "body_rev": 0,
+        "body_by": null
       },
       {
         "id": "IDEA-3",
@@ -111,7 +115,7 @@
         "last_touched_at": "<time>",
         "promoted_to_ticket_id": null,
         "promoted_at": null,
-        "activity_trail": "[{\"id\": \"<uuid:40>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:41>\", \"label\": \"Project: no project \\u2192 <uuid:1>\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"project\", \"meta\": {\"from\": null, \"to\": \"<uuid:1>\"}}, {\"id\": \"<uuid:42>\", \"label\": \"Stage: inbox \\u2192 archived (not now)\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"archived\"}}, {\"id\": \"<uuid:43>\", \"label\": \"Stage: archived \\u2192 inbox\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"archived\", \"to\": \"inbox\"}}]",
+        "activity_trail": "[{\"id\": \"<uuid:41>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:42>\", \"label\": \"Project: No project \\u2192 Scenario\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"project\", \"meta\": {\"from\": \"No project\", \"to\": \"Scenario\", \"from_id\": null, \"to_id\": \"<uuid:1>\"}}, {\"id\": \"<uuid:43>\", \"label\": \"Stage: inbox \\u2192 archived (not now)\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"archived\"}}, {\"id\": \"<uuid:44>\", \"label\": \"Stage: archived \\u2192 inbox\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"archived\", \"to\": \"inbox\"}}]",
         "microthoughts": "[]",
         "assumptions": "[]",
         "created_at": "<time>",
@@ -137,7 +141,9 @@
         "source_ref": "{}",
         "prev_state": "{\"stage\": \"archived\", \"idea_status\": \"dropped\", \"park_until\": null, \"park_note\": null, \"archive_reason\": \"not_now\", \"archive_note\": \"nope\", \"stage_changed_at\": \"<time>\", \"after\": \"<time>\"}",
         "merge_undo": "{}",
-        "workspace_retention": "open_then_30"
+        "workspace_retention": "open_then_30",
+        "body_rev": 0,
+        "body_by": null
       },
       {
         "id": "IDEA-4",
@@ -157,7 +163,7 @@
         "last_touched_at": "<time>",
         "promoted_to_ticket_id": "SCN-5",
         "promoted_at": "<time>",
-        "activity_trail": "[{\"id\": \"<uuid:44>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:45>\", \"label\": \"Promoted to ticket SCN-5\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"building\", \"ticket\": \"SCN-5\"}}]",
+        "activity_trail": "[{\"id\": \"<uuid:45>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:46>\", \"label\": \"Promoted to ticket SCN-5\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"building\", \"ticket\": \"SCN-5\", \"workspace\": \"leave\"}}]",
         "microthoughts": "[]",
         "assumptions": "[]",
         "created_at": "<time>",
@@ -183,7 +189,9 @@
         "source_ref": "{}",
         "prev_state": "{}",
         "merge_undo": "{}",
-        "workspace_retention": "open_then_30"
+        "workspace_retention": "open_then_30",
+        "body_rev": 0,
+        "body_by": null
       },
       {
         "id": "IDEA-5",
@@ -203,7 +211,7 @@
         "last_touched_at": "<time>",
         "promoted_to_ticket_id": "SCN-6",
         "promoted_at": "<time>",
-        "activity_trail": "[{\"id\": \"<uuid:46>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:47>\", \"label\": \"Promoted to ticket SCN-6\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"building\", \"ticket\": \"SCN-6\"}}]",
+        "activity_trail": "[{\"id\": \"<uuid:47>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:48>\", \"label\": \"Promoted to ticket SCN-6\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"building\", \"ticket\": \"SCN-6\", \"workspace\": \"leave\"}}]",
         "microthoughts": "[]",
         "assumptions": "[]",
         "created_at": "<time>",
@@ -229,7 +237,9 @@
         "source_ref": "{}",
         "prev_state": "{}",
         "merge_undo": "{}",
-        "workspace_retention": "open_then_30"
+        "workspace_retention": "open_then_30",
+        "body_rev": 0,
+        "body_by": null
       }
     ],
     "idea_assumption": [
@@ -246,7 +256,7 @@
         "ai": 0
       },
       {
-        "id": "<uuid:9>",
+        "id": "<uuid:10>",
         "idea_id": "IDEA-1",
         "position": 1,
         "text": "It fits on the card",
@@ -258,7 +268,7 @@
         "ai": 0
       },
       {
-        "id": "<uuid:11>",
+        "id": "<uuid:12>",
         "idea_id": "IDEA-1",
         "position": 2,
         "text": "The price table stays up to date",
@@ -272,8 +282,8 @@
     ],
     "idea_evidence": [
       {
-        "id": "<uuid:48>",
-        "assumption_id": "<uuid:9>",
+        "id": "<uuid:49>",
+        "assumption_id": "<uuid:10>",
         "kind": "file",
         "title": "run-cost-sheet.png",
         "ref": "/uploads/run-cost-sheet.png",
@@ -281,7 +291,7 @@
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:49>",
+        "id": "<uuid:50>",
         "assumption_id": "<uuid:7>",
         "kind": "link",
         "title": "Price page",
@@ -290,8 +300,8 @@
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:50>",
-        "assumption_id": "<uuid:9>",
+        "id": "<uuid:51>",
+        "assumption_id": "<uuid:10>",
         "kind": "link",
         "title": "Price page",
         "ref": "https://example.com/price",
@@ -299,17 +309,17 @@
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:51>",
-        "assumption_id": "<uuid:11>",
+        "id": "<uuid:52>",
+        "assumption_id": "<uuid:12>",
         "kind": "note",
         "title": "5 of 8 members checked the card",
-        "ref": "log:<uuid:52>",
+        "ref": "log:<uuid:53>",
         "created_by": "user",
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:53>",
-        "assumption_id": "<uuid:9>",
+        "id": "<uuid:54>",
+        "assumption_id": "<uuid:10>",
         "kind": "sketch",
         "title": "Run card with cost",
         "ref": "![Run card](sketch:abc)",
@@ -319,7 +329,7 @@
     ],
     "idea_comment": [
       {
-        "id": "<uuid:54>",
+        "id": "<uuid:55>",
         "idea_id": "IDEA-1",
         "author": "Vera",
         "body": "+1, please",
@@ -329,7 +339,7 @@
         "edited_at": "<time>"
       },
       {
-        "id": "<uuid:55>",
+        "id": "<uuid:56>",
         "idea_id": "IDEA-1",
         "author": "user",
         "body": "an old style thought",
@@ -339,7 +349,7 @@
         "edited_at": null
       },
       {
-        "id": "<uuid:56>",
+        "id": "<uuid:57>",
         "idea_id": "IDEA-1",
         "author": "user",
         "body": "second comment",
@@ -351,20 +361,20 @@
     ],
     "idea_log_entry": [
       {
-        "id": "<uuid:52>",
+        "id": "<uuid:53>",
         "idea_id": "IDEA-1",
         "kind": "finding",
         "body": "5 of 8 members checked the card",
         "author": "user",
         "ai": 0,
         "pinned": 1,
-        "assumption_id": "<uuid:11>",
+        "assumption_id": "<uuid:12>",
         "attachments": "[{\"name\": \"notes\", \"url\": \"/uploads/notes.md\"}]",
         "ticket_id": null,
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:57>",
+        "id": "<uuid:58>",
         "idea_id": "IDEA-1",
         "kind": "note",
         "body": "a later note",
@@ -379,31 +389,31 @@
     ],
     "idea_vote": [
       {
-        "id": "<uuid:58>",
+        "id": "<uuid:59>",
         "idea_id": "IDEA-1",
         "voter": "Lan",
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:59>",
+        "id": "<uuid:60>",
         "idea_id": "IDEA-1",
         "voter": "Mia",
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:60>",
+        "id": "<uuid:61>",
         "idea_id": "IDEA-1",
         "voter": "Tuan",
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:61>",
+        "id": "<uuid:62>",
         "idea_id": "IDEA-1",
         "voter": "user",
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:62>",
+        "id": "<uuid:63>",
         "idea_id": "IDEA-2",
         "voter": "Tuan",
         "created_at": "<time>"
@@ -438,7 +448,7 @@
         "created_at": "<time>",
         "updated_at": "<time>",
         "wont_do_reason": null,
-        "created_by": "<uuid:63>",
+        "created_by": "<uuid:64>",
         "assignee": null,
         "start_date": null,
         "links": "[]",
@@ -446,7 +456,6 @@
         "blocked_by": "[]",
         "block_done_if_acs_incomplete": 0,
         "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
         "branches": "[]",
         "workspace_retention_days": null,
         "repo_path": null,
@@ -467,13 +476,14 @@
         "from_idea_id": null,
         "tests_assumption_id": "<uuid:7>",
         "wave_pin": null,
-        "review_requested_from": null
+        "review_requested_from": null,
+        "block_done_if_tester_incomplete": 0
       },
       {
         "id": "SCN-2",
         "project_id": "<uuid:1>",
         "title": "Show the cost on every run card",
-        "description": "## Problem\n\nThe cost is hidden.\n\nA page edited with the AI.\n\n---\n**Merged from IDEA-2: Cost in the members list**\n\nS text\n\n### Already confirmed\n\n- ✓ It fits on the card\n\n### Attachments from the idea\n\n- ![run-cost-sheet.png](/uploads/run-cost-sheet.png)\n- ![Run card](sketch:abc)\n- [Price page](https://example.com/price)\n\n_From idea `IDEA-1` · 4 people want this_",
+        "description": "## Problem\n\nThe cost is hidden.\n\nA page edited with the AI.\n\n---\n**Merged from IDEA-2: Cost in the members list**\n\nS text\n\n### Already confirmed\n\n✓ It fits on the card\n\n### Attachments from the idea\n\n- ![run-cost-sheet.png](/uploads/run-cost-sheet.png)\n- ![Run card](sketch:abc)\n- [Price page](https://example.com/price)\n\n### Notes and comments from the idea\n\n- 5 of 8 members checked the card (research log)\n\n_From idea `IDEA-1` · 4 people want this_",
         "type": "feature",
         "status": "backlog",
         "priority": "high",
@@ -489,7 +499,7 @@
         "created_at": "<time>",
         "updated_at": "<time>",
         "wont_do_reason": null,
-        "created_by": "<uuid:63>",
+        "created_by": "<uuid:64>",
         "assignee": null,
         "start_date": null,
         "links": "[]",
@@ -497,11 +507,10 @@
         "blocked_by": "[]",
         "block_done_if_acs_incomplete": 0,
         "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
         "branches": "[]",
         "workspace_retention_days": null,
         "repo_path": null,
-        "sub_tasks": "[{\"id\": \"<uuid:64>\", \"text\": \"People pay for it (test SCN-1)\", \"done\": false}, {\"id\": \"<uuid:65>\", \"text\": \"The price table stays up to date\", \"done\": false}]",
+        "sub_tasks": "[{\"id\": \"<uuid:65>\", \"text\": \"People pay for it (test SCN-1)\", \"done\": false}, {\"id\": \"<uuid:66>\", \"text\": \"The price table stays up to date\", \"done\": false}]",
         "reopen_count": 0,
         "last_reopened_at": null,
         "last_reopened_by": null,
@@ -518,7 +527,8 @@
         "from_idea_id": "IDEA-1",
         "tests_assumption_id": null,
         "wave_pin": null,
-        "review_requested_from": null
+        "review_requested_from": null,
+        "block_done_if_tester_incomplete": 0
       },
       {
         "id": "SCN-3",
@@ -540,7 +550,7 @@
         "created_at": "<time>",
         "updated_at": "<time>",
         "wont_do_reason": null,
-        "created_by": "<uuid:63>",
+        "created_by": "<uuid:64>",
         "assignee": null,
         "start_date": null,
         "links": "[]",
@@ -548,7 +558,6 @@
         "blocked_by": "[]",
         "block_done_if_acs_incomplete": 0,
         "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
         "branches": "[]",
         "workspace_retention_days": null,
         "repo_path": null,
@@ -569,7 +578,8 @@
         "from_idea_id": "IDEA-1",
         "tests_assumption_id": null,
         "wave_pin": null,
-        "review_requested_from": null
+        "review_requested_from": null,
+        "block_done_if_tester_incomplete": 0
       },
       {
         "id": "SCN-4",
@@ -591,7 +601,7 @@
         "created_at": "<time>",
         "updated_at": "<time>",
         "wont_do_reason": null,
-        "created_by": "<uuid:63>",
+        "created_by": "<uuid:64>",
         "assignee": null,
         "start_date": null,
         "links": "[]",
@@ -599,7 +609,6 @@
         "blocked_by": "[]",
         "block_done_if_acs_incomplete": 0,
         "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
         "branches": "[]",
         "workspace_retention_days": null,
         "repo_path": null,
@@ -620,13 +629,14 @@
         "from_idea_id": "IDEA-1",
         "tests_assumption_id": null,
         "wave_pin": null,
-        "review_requested_from": null
+        "review_requested_from": null,
+        "block_done_if_tester_incomplete": 0
       },
       {
         "id": "SCN-5",
         "project_id": "<uuid:1>",
         "title": "Dropped later",
-        "description": "Dropped later\n\n_From idea `IDEA-4`_",
+        "description": "_From idea `IDEA-4`_",
         "type": "feature",
         "status": "backlog",
         "priority": "medium",
@@ -642,7 +652,7 @@
         "created_at": "<time>",
         "updated_at": "<time>",
         "wont_do_reason": null,
-        "created_by": "<uuid:63>",
+        "created_by": "<uuid:64>",
         "assignee": null,
         "start_date": null,
         "links": "[]",
@@ -650,7 +660,6 @@
         "blocked_by": "[]",
         "block_done_if_acs_incomplete": 0,
         "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
         "branches": "[]",
         "workspace_retention_days": null,
         "repo_path": null,
@@ -671,13 +680,14 @@
         "from_idea_id": "IDEA-4",
         "tests_assumption_id": null,
         "wave_pin": null,
-        "review_requested_from": null
+        "review_requested_from": null,
+        "block_done_if_tester_incomplete": 0
       },
       {
         "id": "SCN-6",
         "project_id": "<uuid:1>",
         "title": "Deleted later",
-        "description": "Deleted later\n\n_From idea `IDEA-5`_",
+        "description": "_From idea `IDEA-5`_",
         "type": "feature",
         "status": "backlog",
         "priority": "medium",
@@ -693,7 +703,7 @@
         "created_at": "<time>",
         "updated_at": "<time>",
         "wont_do_reason": null,
-        "created_by": "<uuid:63>",
+        "created_by": "<uuid:64>",
         "assignee": null,
         "start_date": null,
         "links": "[]",
@@ -701,7 +711,6 @@
         "blocked_by": "[]",
         "block_done_if_acs_incomplete": 0,
         "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
         "branches": "[]",
         "workspace_retention_days": null,
         "repo_path": null,
@@ -722,7 +731,8 @@
         "from_idea_id": "IDEA-5",
         "tests_assumption_id": null,
         "wave_pin": null,
-        "review_requested_from": null
+        "review_requested_from": null,
+        "block_done_if_tester_incomplete": 0
       }
     ]
   },
@@ -746,7 +756,7 @@
         "last_touched_at": "<time>",
         "promoted_to_ticket_id": "SCN-2",
         "promoted_at": "<time>",
-        "activity_trail": "[{\"id\": \"<uuid:2>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:3>\", \"label\": \"Stage: inbox \\u2192 exploring\", \"at\": \"<time>\", \"author\": \"Mia\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"exploring\", \"via\": \"Keep\"}}, {\"id\": \"<uuid:4>\", \"label\": \"Stage: exploring \\u2192 parked until 2999-01-01\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"exploring\", \"to\": \"parked\"}}, {\"id\": \"<uuid:5>\", \"label\": \"Undid the move: parked \\u2192 exploring\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"parked\", \"to\": \"exploring\", \"undo\": true}}, {\"id\": \"<uuid:6>\", \"label\": \"Assumption added\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"assumption_text\": \"People pay for it\"}}, {\"id\": \"<uuid:8>\", \"label\": \"Assumption added\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:9>\", \"assumption_text\": \"It fits on the card\"}}, {\"id\": \"<uuid:10>\", \"label\": \"Assumption added\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:11>\", \"assumption_text\": \"The price table stays current\"}}, {\"id\": \"<uuid:12>\", \"label\": \"Assumption marked as validated\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:9>\", \"assumption_text\": \"It fits on the card\", \"from\": \"untested\", \"to\": \"validated\"}}, {\"id\": \"<uuid:13>\", \"label\": \"Assumption edited\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:11>\", \"assumption_text\": \"The price table stays up to date\"}}, {\"id\": \"<uuid:14>\", \"label\": \"Test ticket SCN-1 created for \\u201cPeople pay for it\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"assumption_text\": \"People pay for it\", \"ticket\": \"SCN-1\", \"from\": \"untested\", \"to\": \"testing\"}}, {\"id\": \"<uuid:15>\", \"label\": \"Evidence added (link): Price page\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:7>\", \"<uuid:9>\"]}}, {\"id\": \"<uuid:16>\", \"label\": \"Evidence added (sketch): Run card with cost\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:9>\"]}}, {\"id\": \"<uuid:17>\", \"label\": \"Evidence added (file): run-cost-sheet.png\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:9>\"]}}, {\"id\": \"<uuid:18>\", \"label\": \"Lan wants this\", \"at\": \"<time>\", \"author\": \"Lan\", \"kind\": \"vote\"}, {\"id\": \"<uuid:19>\", \"label\": \"Hoa wants this\", \"at\": \"<time>\", \"author\": \"Hoa\", \"kind\": \"vote\"}, {\"id\": \"<uuid:20>\", \"label\": \"Mia wants this\", \"at\": \"<time>\", \"author\": \"Mia\", \"kind\": \"vote\"}, {\"id\": \"<uuid:21>\", \"label\": \"Hoa no longer wants this\", \"at\": \"<time>\", \"author\": \"Hoa\", \"kind\": \"vote\"}, {\"id\": \"<uuid:22>\", \"label\": \"Microthought added\", \"at\": \"<time>\", \"author\": \"user\"}, {\"id\": \"<uuid:23>\", \"label\": \"Log entry (finding): 5 of 8 members checked the card\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"log\"}, {\"id\": \"<uuid:24>\", \"label\": \"Log entry (note): a later note\", \"at\": \"<time>\", \"author\": \"Mia\", \"kind\": \"log\"}, {\"id\": \"<uuid:25>\", \"label\": \"Evidence added (note): 5 of 8 members checked the card\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:11>\"]}}, {\"id\": \"<uuid:26>\", \"label\": \"Page text edited with AI\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"page\", \"meta\": {\"from\": \"## Problem\\n\\nThe cost is hidden until the run ends\\n\\nPeople ask what a run costs\", \"to\": \"## Problem\\n\\nThe cost is hidden.\\n\\nA page edited with the AI.\"}, \"ai\": true}, {\"id\": \"<uuid:27>\", \"label\": \"Owner: Mia\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"link\"}, {\"id\": \"<uuid:28>\", \"label\": \"Effort guess: 3d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"page\", \"ai\": true}, {\"id\": \"<uuid:29>\", \"label\": \"Merged IDEA-2 \\u201cCost in the members list\\u201d into this idea\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"source\": \"IDEA-2\"}}, {\"id\": \"<uuid:30>\", \"label\": \"Undid the merge of IDEA-2\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"source\": \"IDEA-2\", \"undo\": true}}, {\"id\": \"<uuid:31>\", \"label\": \"Merged IDEA-2 \\u201cCost in the members list\\u201d into this idea\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"source\": \"IDEA-2\"}}, {\"id\": \"<uuid:32>\", \"label\": \"Not sure yet about \\u201cPeople pay for it\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"assumption_text\": \"People pay for it\"}}, {\"id\": \"<uuid:33>\", \"label\": \"Stage: exploring \\u2192 ready without the checks\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"exploring\", \"to\": \"ready\"}}, {\"id\": \"<uuid:34>\", \"label\": \"Promoted to ticket SCN-2\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"ready\", \"to\": \"building\", \"ticket\": \"SCN-2\"}}, {\"id\": \"<uuid:35>\", \"label\": \"SCN-2 is Done: shipped\", \"at\": \"<time>\", \"author\": \"system\", \"kind\": \"stage\", \"meta\": {\"from\": \"building\", \"to\": \"shipped\", \"ticket\": \"SCN-2\"}}, {\"id\": \"<uuid:36>\", \"label\": \"SCN-2 was reopened: building again\", \"at\": \"<time>\", \"author\": \"system\", \"kind\": \"stage\", \"meta\": {\"from\": \"shipped\", \"to\": \"building\", \"ticket\": \"SCN-2\"}}, {\"id\": \"<uuid:37>\", \"label\": \"SCN-2 is Done: shipped\", \"at\": \"<time>\", \"author\": \"system\", \"kind\": \"stage\", \"meta\": {\"from\": \"building\", \"to\": \"shipped\", \"ticket\": \"SCN-2\"}}, {\"id\": \"<uuid:38>\", \"label\": \"Test ticket SCN-1 was closed: was \\u201cPeople pay for it\\u201d validated or disproved?\", \"at\": \"<time>\", \"author\": \"system\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"ticket\": \"SCN-1\", \"asks\": true}}]",
+        "activity_trail": "[{\"id\": \"<uuid:2>\", \"label\": \"Created: From \\u201cCost notes\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:3>\", \"label\": \"Stage: inbox \\u2192 exploring\", \"at\": \"<time>\", \"author\": \"Mia\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"exploring\", \"via\": \"Keep\"}}, {\"id\": \"<uuid:4>\", \"label\": \"Stage: exploring \\u2192 parked until 2999-01-01\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"exploring\", \"to\": \"parked\"}}, {\"id\": \"<uuid:5>\", \"label\": \"Undid the move: parked \\u2192 exploring\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"parked\", \"to\": \"exploring\", \"undo\": true}}, {\"id\": \"<uuid:6>\", \"label\": \"Assumption added\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"assumption_text\": \"People pay for it\"}}, {\"id\": \"<uuid:8>\", \"label\": \"Readiness: Not started \\u2192 Growing\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"readiness\", \"meta\": {\"from\": \"not_started\", \"to\": \"growing\"}}, {\"id\": \"<uuid:9>\", \"label\": \"Assumption added\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:10>\", \"assumption_text\": \"It fits on the card\"}}, {\"id\": \"<uuid:11>\", \"label\": \"Assumption added\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:12>\", \"assumption_text\": \"The price table stays current\"}}, {\"id\": \"<uuid:13>\", \"label\": \"Assumption marked as validated\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:10>\", \"assumption_text\": \"It fits on the card\", \"from\": \"untested\", \"to\": \"validated\"}}, {\"id\": \"<uuid:14>\", \"label\": \"Assumption edited\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:12>\", \"assumption_text\": \"The price table stays up to date\"}}, {\"id\": \"<uuid:15>\", \"label\": \"Test ticket SCN-1 created for \\u201cPeople pay for it\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"assumption_text\": \"People pay for it\", \"ticket\": \"SCN-1\", \"from\": \"untested\", \"to\": \"testing\"}}, {\"id\": \"<uuid:16>\", \"label\": \"Evidence added (link): Price page\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:7>\", \"<uuid:10>\"]}}, {\"id\": \"<uuid:17>\", \"label\": \"Evidence added (sketch): Run card with cost\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:10>\"]}}, {\"id\": \"<uuid:18>\", \"label\": \"Evidence added (file): run-cost-sheet.png\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:10>\"]}}, {\"id\": \"<uuid:19>\", \"label\": \"Lan wants this\", \"at\": \"<time>\", \"author\": \"Lan\", \"kind\": \"vote\"}, {\"id\": \"<uuid:20>\", \"label\": \"Hoa wants this\", \"at\": \"<time>\", \"author\": \"Hoa\", \"kind\": \"vote\"}, {\"id\": \"<uuid:21>\", \"label\": \"Mia wants this\", \"at\": \"<time>\", \"author\": \"Mia\", \"kind\": \"vote\"}, {\"id\": \"<uuid:22>\", \"label\": \"Hoa no longer wants this\", \"at\": \"<time>\", \"author\": \"Hoa\", \"kind\": \"vote\"}, {\"id\": \"<uuid:23>\", \"label\": \"Microthought added\", \"at\": \"<time>\", \"author\": \"user\"}, {\"id\": \"<uuid:24>\", \"label\": \"Log entry (finding): 5 of 8 members checked the card\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"log\"}, {\"id\": \"<uuid:25>\", \"label\": \"Log entry (note): a later note\", \"at\": \"<time>\", \"author\": \"Mia\", \"kind\": \"log\"}, {\"id\": \"<uuid:26>\", \"label\": \"Evidence added (note): 5 of 8 members checked the card\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"evidence\", \"meta\": {\"assumptions\": [\"<uuid:12>\"]}}, {\"id\": \"<uuid:27>\", \"label\": \"Page text edited with AI\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"page\", \"meta\": {\"from\": \"## Problem\\n\\nThe cost is hidden until the run ends\\n\\nPeople ask what a run costs\", \"to\": \"## Problem\\n\\nThe cost is hidden.\\n\\nA page edited with the AI.\", \"lines\": [[\"-\", \"The cost is hidden until the run ends\"], [\"-\", \"People ask what a run costs\"], [\"+\", \"The cost is hidden.\"], [\"+\", \"A page edited with the AI.\"]]}, \"ai\": true}, {\"id\": \"<uuid:28>\", \"label\": \"Owner: Mia\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"link\"}, {\"id\": \"<uuid:29>\", \"label\": \"Effort guess: 3d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"page\", \"ai\": true}, {\"id\": \"<uuid:30>\", \"label\": \"Merged IDEA-2 \\u201cCost in the members list\\u201d into this idea\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"source\": \"IDEA-2\"}}, {\"id\": \"<uuid:31>\", \"label\": \"Undid the merge of IDEA-2\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"source\": \"IDEA-2\", \"undo\": true}}, {\"id\": \"<uuid:32>\", \"label\": \"Merged IDEA-2 \\u201cCost in the members list\\u201d into this idea\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"source\": \"IDEA-2\"}}, {\"id\": \"<uuid:33>\", \"label\": \"Not sure yet about \\u201cPeople pay for it\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"assumption_text\": \"People pay for it\"}}, {\"id\": \"<uuid:34>\", \"label\": \"Stage: exploring \\u2192 ready without the checks\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"exploring\", \"to\": \"ready\"}}, {\"id\": \"<uuid:35>\", \"label\": \"Promoted to ticket SCN-2\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"ready\", \"to\": \"building\", \"ticket\": \"SCN-2\", \"workspace\": \"leave\"}}, {\"id\": \"<uuid:36>\", \"label\": \"SCN-2 is Done: shipped\", \"at\": \"<time>\", \"author\": \"system\", \"kind\": \"stage\", \"meta\": {\"from\": \"building\", \"to\": \"shipped\", \"ticket\": \"SCN-2\"}}, {\"id\": \"<uuid:37>\", \"label\": \"SCN-2 was reopened: building again\", \"at\": \"<time>\", \"author\": \"system\", \"kind\": \"stage\", \"meta\": {\"from\": \"shipped\", \"to\": \"building\", \"ticket\": \"SCN-2\"}}, {\"id\": \"<uuid:38>\", \"label\": \"SCN-2 is Done: shipped\", \"at\": \"<time>\", \"author\": \"system\", \"kind\": \"stage\", \"meta\": {\"from\": \"building\", \"to\": \"shipped\", \"ticket\": \"SCN-2\"}}, {\"id\": \"<uuid:39>\", \"label\": \"Test ticket SCN-1 was closed: was \\u201cPeople pay for it\\u201d validated or disproved?\", \"at\": \"<time>\", \"author\": \"system\", \"kind\": \"assumption\", \"meta\": {\"assumption\": \"<uuid:7>\", \"ticket\": \"SCN-1\", \"asks\": true}}]",
         "microthoughts": "[]",
         "assumptions": "[]",
         "created_at": "<time>",
@@ -771,8 +781,10 @@
         "effort_guess": "3d",
         "source_ref": "{\"kind\": \"doc\", \"id\": \"D1\", \"label\": \"Cost notes\", \"quote\": \"what does it cost?\"}",
         "prev_state": "{\"stage\": \"exploring\", \"idea_status\": \"in_review\", \"park_until\": null, \"park_note\": null, \"archive_reason\": null, \"archive_note\": null, \"stage_changed_at\": \"<time>\", \"after\": \"<time>\"}",
-        "merge_undo": "{\"source\": \"IDEA-2\", \"source_snapshot\": {\"stage\": \"inbox\", \"idea_status\": \"draft\", \"park_until\": null, \"park_note\": null, \"archive_reason\": null, \"archive_note\": null, \"stage_changed_at\": \"<time>\", \"after\": null}, \"target_body\": \"## Problem\\n\\nThe cost is hidden.\\n\\nA page edited with the AI.\", \"votes\": [\"Tuan\", \"user\"], \"at\": \"<time>\"}",
-        "workspace_retention": "forever"
+        "merge_undo": "{\"source\": \"IDEA-2\", \"source_snapshot\": {\"stage\": \"inbox\", \"idea_status\": \"draft\", \"park_until\": null, \"park_note\": null, \"archive_reason\": null, \"archive_note\": null, \"stage_changed_at\": \"<time>\", \"after\": null}, \"target_body\": \"## Problem\\n\\nThe cost is hidden.\\n\\nA page edited with the AI.\", \"votes\": [\"Tuan\", \"user\"], \"at\": \"<time>\", \"piece\": \"---\\n**Merged from IDEA-2: Cost in the members list**\\n\\nS text\", \"rev\": 4}",
+        "workspace_retention": "forever",
+        "body_rev": 4,
+        "body_by": "user"
       },
       {
         "id": "IDEA-2",
@@ -792,7 +804,7 @@
         "last_touched_at": "<time>",
         "promoted_to_ticket_id": null,
         "promoted_at": null,
-        "activity_trail": "[{\"id\": \"<uuid:39>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:40>\", \"label\": \"Tuan wants this\", \"at\": \"<time>\", \"author\": \"Tuan\", \"kind\": \"vote\"}, {\"id\": \"<uuid:41>\", \"label\": \"Merged into IDEA-1 \\u201cShow the cost on every run card\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"target\": \"IDEA-1\", \"from\": \"inbox\"}}, {\"id\": \"<uuid:42>\", \"label\": \"Merge into IDEA-1 undone\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"target\": \"IDEA-1\", \"undo\": true}}, {\"id\": \"<uuid:43>\", \"label\": \"Merged into IDEA-1 \\u201cShow the cost on every run card\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"target\": \"IDEA-1\", \"from\": \"inbox\"}}]",
+        "activity_trail": "[{\"id\": \"<uuid:40>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:41>\", \"label\": \"Tuan wants this\", \"at\": \"<time>\", \"author\": \"Tuan\", \"kind\": \"vote\"}, {\"id\": \"<uuid:42>\", \"label\": \"Merged into IDEA-1 \\u201cShow the cost on every run card\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"target\": \"IDEA-1\", \"from\": \"inbox\"}}, {\"id\": \"<uuid:43>\", \"label\": \"Merge into IDEA-1 undone\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"target\": \"IDEA-1\", \"undo\": true}}, {\"id\": \"<uuid:44>\", \"label\": \"Merged into IDEA-1 \\u201cShow the cost on every run card\\u201d\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"merge\", \"meta\": {\"target\": \"IDEA-1\", \"from\": \"inbox\"}}]",
         "microthoughts": "[]",
         "assumptions": "[]",
         "created_at": "<time>",
@@ -818,7 +830,9 @@
         "source_ref": "{}",
         "prev_state": "{}",
         "merge_undo": "{}",
-        "workspace_retention": "open_then_30"
+        "workspace_retention": "open_then_30",
+        "body_rev": 0,
+        "body_by": null
       },
       {
         "id": "IDEA-3",
@@ -838,7 +852,7 @@
         "last_touched_at": "<time>",
         "promoted_to_ticket_id": null,
         "promoted_at": null,
-        "activity_trail": "[{\"id\": \"<uuid:44>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:45>\", \"label\": \"Project: no project \\u2192 <uuid:1>\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"project\", \"meta\": {\"from\": null, \"to\": \"<uuid:1>\"}}, {\"id\": \"<uuid:46>\", \"label\": \"Stage: inbox \\u2192 archived (not now)\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"archived\"}}, {\"id\": \"<uuid:47>\", \"label\": \"Stage: archived \\u2192 inbox\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"archived\", \"to\": \"inbox\"}}]",
+        "activity_trail": "[{\"id\": \"<uuid:45>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:46>\", \"label\": \"Project: No project \\u2192 Scenario\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"project\", \"meta\": {\"from\": \"No project\", \"to\": \"Scenario\", \"from_id\": null, \"to_id\": \"<uuid:1>\"}}, {\"id\": \"<uuid:47>\", \"label\": \"Stage: inbox \\u2192 archived (not now)\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"archived\"}}, {\"id\": \"<uuid:48>\", \"label\": \"Stage: archived \\u2192 inbox\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"archived\", \"to\": \"inbox\"}}]",
         "microthoughts": "[]",
         "assumptions": "[]",
         "created_at": "<time>",
@@ -864,7 +878,9 @@
         "source_ref": "{}",
         "prev_state": "{\"stage\": \"archived\", \"idea_status\": \"dropped\", \"park_until\": null, \"park_note\": null, \"archive_reason\": \"not_now\", \"archive_note\": \"nope\", \"stage_changed_at\": \"<time>\", \"after\": \"<time>\"}",
         "merge_undo": "{}",
-        "workspace_retention": "open_then_30"
+        "workspace_retention": "open_then_30",
+        "body_rev": 0,
+        "body_by": null
       },
       {
         "id": "IDEA-4",
@@ -884,7 +900,7 @@
         "last_touched_at": "<time>",
         "promoted_to_ticket_id": "SCN-7",
         "promoted_at": "<time>",
-        "activity_trail": "[{\"id\": \"<uuid:48>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:49>\", \"label\": \"Promoted to ticket SCN-5\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"building\", \"ticket\": \"SCN-5\"}}, {\"id\": \"<uuid:50>\", \"label\": \"SCN-5 was dropped: back to Exploring. Try again, park or archive.\", \"at\": \"<time>\", \"author\": \"system\", \"kind\": \"stage\", \"meta\": {\"from\": \"building\", \"to\": \"exploring\", \"ticket\": \"SCN-5\"}}, {\"id\": \"<uuid:51>\", \"label\": \"Promoted to ticket SCN-7\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"exploring\", \"to\": \"building\", \"ticket\": \"SCN-7\"}}]",
+        "activity_trail": "[{\"id\": \"<uuid:49>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:50>\", \"label\": \"Promoted to ticket SCN-5\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"building\", \"ticket\": \"SCN-5\", \"workspace\": \"leave\"}}, {\"id\": \"<uuid:51>\", \"label\": \"SCN-5 was dropped: back to Exploring. Try again, park or archive.\", \"at\": \"<time>\", \"author\": \"system\", \"kind\": \"stage\", \"meta\": {\"from\": \"building\", \"to\": \"exploring\", \"ticket\": \"SCN-5\"}}, {\"id\": \"<uuid:52>\", \"label\": \"Promoted to ticket SCN-7\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"exploring\", \"to\": \"building\", \"ticket\": \"SCN-7\", \"workspace\": \"leave\"}}]",
         "microthoughts": "[]",
         "assumptions": "[]",
         "created_at": "<time>",
@@ -910,7 +926,9 @@
         "source_ref": "{}",
         "prev_state": "{}",
         "merge_undo": "{}",
-        "workspace_retention": "open_then_30"
+        "workspace_retention": "open_then_30",
+        "body_rev": 0,
+        "body_by": null
       },
       {
         "id": "IDEA-5",
@@ -930,7 +948,7 @@
         "last_touched_at": "<time>",
         "promoted_to_ticket_id": null,
         "promoted_at": null,
-        "activity_trail": "[{\"id\": \"<uuid:52>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:53>\", \"label\": \"Promoted to ticket SCN-6\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"building\", \"ticket\": \"SCN-6\"}}, {\"id\": \"<uuid:54>\", \"label\": \"SCN-6 was deleted: back to Ready. Promote again if you want.\", \"at\": \"<time>\", \"author\": \"system\", \"kind\": \"stage\", \"meta\": {\"to\": \"ready\", \"ticket\": \"SCN-6\"}}]",
+        "activity_trail": "[{\"id\": \"<uuid:53>\", \"label\": \"Idea created\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"created\"}, {\"id\": \"<uuid:54>\", \"label\": \"Promoted to ticket SCN-6\", \"at\": \"<time>\", \"author\": \"user\", \"kind\": \"stage\", \"meta\": {\"from\": \"inbox\", \"to\": \"building\", \"ticket\": \"SCN-6\", \"workspace\": \"leave\"}}, {\"id\": \"<uuid:55>\", \"label\": \"SCN-6 was deleted: back to Ready. Promote again if you want.\", \"at\": \"<time>\", \"author\": \"system\", \"kind\": \"stage\", \"meta\": {\"to\": \"ready\", \"ticket\": \"SCN-6\"}}]",
         "microthoughts": "[]",
         "assumptions": "[]",
         "created_at": "<time>",
@@ -956,7 +974,9 @@
         "source_ref": "{}",
         "prev_state": "{}",
         "merge_undo": "{}",
-        "workspace_retention": "open_then_30"
+        "workspace_retention": "open_then_30",
+        "body_rev": 0,
+        "body_by": null
       }
     ],
     "idea_assumption": [
@@ -973,7 +993,7 @@
         "ai": 0
       },
       {
-        "id": "<uuid:9>",
+        "id": "<uuid:10>",
         "idea_id": "IDEA-1",
         "position": 1,
         "text": "It fits on the card",
@@ -985,7 +1005,7 @@
         "ai": 0
       },
       {
-        "id": "<uuid:11>",
+        "id": "<uuid:12>",
         "idea_id": "IDEA-1",
         "position": 2,
         "text": "The price table stays up to date",
@@ -999,8 +1019,8 @@
     ],
     "idea_evidence": [
       {
-        "id": "<uuid:55>",
-        "assumption_id": "<uuid:9>",
+        "id": "<uuid:56>",
+        "assumption_id": "<uuid:10>",
         "kind": "file",
         "title": "run-cost-sheet.png",
         "ref": "/uploads/run-cost-sheet.png",
@@ -1008,7 +1028,7 @@
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:56>",
+        "id": "<uuid:57>",
         "assumption_id": "<uuid:7>",
         "kind": "link",
         "title": "Price page",
@@ -1017,8 +1037,8 @@
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:57>",
-        "assumption_id": "<uuid:9>",
+        "id": "<uuid:58>",
+        "assumption_id": "<uuid:10>",
         "kind": "link",
         "title": "Price page",
         "ref": "https://example.com/price",
@@ -1026,17 +1046,17 @@
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:58>",
-        "assumption_id": "<uuid:11>",
+        "id": "<uuid:59>",
+        "assumption_id": "<uuid:12>",
         "kind": "note",
         "title": "5 of 8 members checked the card",
-        "ref": "log:<uuid:59>",
+        "ref": "log:<uuid:60>",
         "created_by": "user",
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:60>",
-        "assumption_id": "<uuid:9>",
+        "id": "<uuid:61>",
+        "assumption_id": "<uuid:10>",
         "kind": "sketch",
         "title": "Run card with cost",
         "ref": "![Run card](sketch:abc)",
@@ -1046,7 +1066,7 @@
     ],
     "idea_comment": [
       {
-        "id": "<uuid:61>",
+        "id": "<uuid:62>",
         "idea_id": "IDEA-1",
         "author": "Vera",
         "body": "+1, please",
@@ -1056,7 +1076,7 @@
         "edited_at": "<time>"
       },
       {
-        "id": "<uuid:62>",
+        "id": "<uuid:63>",
         "idea_id": "IDEA-1",
         "author": "user",
         "body": "an old style thought",
@@ -1066,7 +1086,7 @@
         "edited_at": null
       },
       {
-        "id": "<uuid:63>",
+        "id": "<uuid:64>",
         "idea_id": "IDEA-1",
         "author": "user",
         "body": "second comment",
@@ -1078,20 +1098,20 @@
     ],
     "idea_log_entry": [
       {
-        "id": "<uuid:59>",
+        "id": "<uuid:60>",
         "idea_id": "IDEA-1",
         "kind": "finding",
         "body": "5 of 8 members checked the card",
         "author": "user",
         "ai": 0,
         "pinned": 1,
-        "assumption_id": "<uuid:11>",
+        "assumption_id": "<uuid:12>",
         "attachments": "[{\"name\": \"notes\", \"url\": \"/uploads/notes.md\"}]",
         "ticket_id": null,
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:64>",
+        "id": "<uuid:65>",
         "idea_id": "IDEA-1",
         "kind": "note",
         "body": "a later note",
@@ -1106,31 +1126,31 @@
     ],
     "idea_vote": [
       {
-        "id": "<uuid:65>",
+        "id": "<uuid:66>",
         "idea_id": "IDEA-1",
         "voter": "Lan",
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:66>",
+        "id": "<uuid:67>",
         "idea_id": "IDEA-1",
         "voter": "Mia",
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:67>",
+        "id": "<uuid:68>",
         "idea_id": "IDEA-1",
         "voter": "Tuan",
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:68>",
+        "id": "<uuid:69>",
         "idea_id": "IDEA-1",
         "voter": "user",
         "created_at": "<time>"
       },
       {
-        "id": "<uuid:69>",
+        "id": "<uuid:70>",
         "idea_id": "IDEA-2",
         "voter": "Tuan",
         "created_at": "<time>"
@@ -1149,7 +1169,7 @@
         "id": "SCN-2",
         "project_id": "<uuid:1>",
         "title": "Show the cost on every run card",
-        "description": "## Problem\n\nThe cost is hidden.\n\nA page edited with the AI.\n\n---\n**Merged from IDEA-2: Cost in the members list**\n\nS text\n\n### Already confirmed\n\n- ✓ It fits on the card\n\n### Attachments from the idea\n\n- ![run-cost-sheet.png](/uploads/run-cost-sheet.png)\n- ![Run card](sketch:abc)\n- [Price page](https://example.com/price)\n\n_From idea `IDEA-1` · 4 people want this_",
+        "description": "## Problem\n\nThe cost is hidden.\n\nA page edited with the AI.\n\n---\n**Merged from IDEA-2: Cost in the members list**\n\nS text\n\n### Already confirmed\n\n✓ It fits on the card\n\n### Attachments from the idea\n\n- ![run-cost-sheet.png](/uploads/run-cost-sheet.png)\n- ![Run card](sketch:abc)\n- [Price page](https://example.com/price)\n\n### Notes and comments from the idea\n\n- 5 of 8 members checked the card (research log)\n\n_From idea `IDEA-1` · 4 people want this_",
         "type": "feature",
         "status": "done",
         "priority": "high",
@@ -1165,7 +1185,7 @@
         "created_at": "<time>",
         "updated_at": "<time>",
         "wont_do_reason": null,
-        "created_by": "<uuid:70>",
+        "created_by": "<uuid:71>",
         "assignee": null,
         "start_date": null,
         "links": "[]",
@@ -1173,11 +1193,10 @@
         "blocked_by": "[]",
         "block_done_if_acs_incomplete": 0,
         "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
         "branches": "[]",
         "workspace_retention_days": null,
         "repo_path": null,
-        "sub_tasks": "[{\"id\": \"<uuid:71>\", \"text\": \"People pay for it (test SCN-1)\", \"done\": false}, {\"id\": \"<uuid:72>\", \"text\": \"The price table stays up to date\", \"done\": false}]",
+        "sub_tasks": "[{\"id\": \"<uuid:72>\", \"text\": \"People pay for it (test SCN-1)\", \"done\": false}, {\"id\": \"<uuid:73>\", \"text\": \"The price table stays up to date\", \"done\": false}]",
         "reopen_count": 0,
         "last_reopened_at": null,
         "last_reopened_by": null,
@@ -1194,7 +1213,8 @@
         "from_idea_id": "IDEA-1",
         "tests_assumption_id": null,
         "wave_pin": null,
-        "review_requested_from": null
+        "review_requested_from": null,
+        "block_done_if_tester_incomplete": 0
       },
       {
         "id": "SCN-3",
@@ -1216,7 +1236,7 @@
         "created_at": "<time>",
         "updated_at": "<time>",
         "wont_do_reason": null,
-        "created_by": "<uuid:70>",
+        "created_by": "<uuid:71>",
         "assignee": null,
         "start_date": null,
         "links": "[]",
@@ -1224,7 +1244,6 @@
         "blocked_by": "[]",
         "block_done_if_acs_incomplete": 0,
         "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
         "branches": "[]",
         "workspace_retention_days": null,
         "repo_path": null,
@@ -1245,7 +1264,8 @@
         "from_idea_id": "IDEA-1",
         "tests_assumption_id": null,
         "wave_pin": null,
-        "review_requested_from": null
+        "review_requested_from": null,
+        "block_done_if_tester_incomplete": 0
       },
       {
         "id": "SCN-4",
@@ -1267,7 +1287,7 @@
         "created_at": "<time>",
         "updated_at": "<time>",
         "wont_do_reason": null,
-        "created_by": "<uuid:70>",
+        "created_by": "<uuid:71>",
         "assignee": null,
         "start_date": null,
         "links": "[]",
@@ -1275,7 +1295,6 @@
         "blocked_by": "[]",
         "block_done_if_acs_incomplete": 0,
         "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
         "branches": "[]",
         "workspace_retention_days": null,
         "repo_path": null,
@@ -1296,13 +1315,14 @@
         "from_idea_id": "IDEA-1",
         "tests_assumption_id": null,
         "wave_pin": null,
-        "review_requested_from": null
+        "review_requested_from": null,
+        "block_done_if_tester_incomplete": 0
       },
       {
         "id": "SCN-5",
         "project_id": "<uuid:1>",
         "title": "Dropped later",
-        "description": "Dropped later\n\n_From idea `IDEA-4`_",
+        "description": "_From idea `IDEA-4`_",
         "type": "feature",
         "status": "wont_do",
         "priority": "medium",
@@ -1318,7 +1338,7 @@
         "created_at": "<time>",
         "updated_at": "<time>",
         "wont_do_reason": "superseded",
-        "created_by": "<uuid:70>",
+        "created_by": "<uuid:71>",
         "assignee": null,
         "start_date": null,
         "links": "[]",
@@ -1326,7 +1346,6 @@
         "blocked_by": "[]",
         "block_done_if_acs_incomplete": 0,
         "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
         "branches": "[]",
         "workspace_retention_days": null,
         "repo_path": null,
@@ -1347,13 +1366,14 @@
         "from_idea_id": "IDEA-4",
         "tests_assumption_id": null,
         "wave_pin": null,
-        "review_requested_from": null
+        "review_requested_from": null,
+        "block_done_if_tester_incomplete": 0
       },
       {
         "id": "SCN-7",
         "project_id": "<uuid:1>",
         "title": "Dropped later",
-        "description": "Dropped later\n\n_From idea `IDEA-4`_",
+        "description": "_From idea `IDEA-4`_",
         "type": "feature",
         "status": "backlog",
         "priority": "medium",
@@ -1369,7 +1389,7 @@
         "created_at": "<time>",
         "updated_at": "<time>",
         "wont_do_reason": null,
-        "created_by": "<uuid:70>",
+        "created_by": "<uuid:71>",
         "assignee": null,
         "start_date": null,
         "links": "[]",
@@ -1377,7 +1397,6 @@
         "blocked_by": "[]",
         "block_done_if_acs_incomplete": 0,
         "block_done_if_tcs_incomplete": 0,
-      "block_done_if_tester_incomplete": 0,
         "branches": "[]",
         "workspace_retention_days": null,
         "repo_path": null,
@@ -1398,7 +1417,8 @@
         "from_idea_id": "IDEA-4",
         "tests_assumption_id": null,
         "wave_pin": null,
-        "review_requested_from": null
+        "review_requested_from": null,
+        "block_done_if_tester_incomplete": 0
       }
     ]
   }

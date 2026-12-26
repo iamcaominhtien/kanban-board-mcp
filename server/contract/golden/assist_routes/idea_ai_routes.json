@@ -9,13 +9,19 @@
           "confidence": "high",
           "cost": 0.02,
           "created_at": "<time>",
+          "docs_read": 0,
           "id": "<uuid:1>",
           "idea_id": "IDEA-2",
+          "ideas_read": 2,
           "park_days": null,
           "reason": "Same as Dark mode.",
+          "reasons": [],
+          "similarity": null,
           "stale": false,
           "target_id": "IDEA-1",
-          "target_title": "Dark mode"
+          "target_stage": "inbox",
+          "target_title": "Dark mode",
+          "target_votes": 0
         }
       ],
       "errors": [
@@ -48,13 +54,19 @@
         "confidence": "high",
         "cost": 0.02,
         "created_at": "<time>",
+        "docs_read": 0,
         "id": "<uuid:1>",
         "idea_id": "IDEA-2",
+        "ideas_read": 2,
         "park_days": null,
         "reason": "Same as Dark mode.",
+        "reasons": [],
+        "similarity": null,
         "stale": false,
         "target_id": "IDEA-1",
-        "target_title": "Dark mode"
+        "target_stage": "inbox",
+        "target_title": "Dark mode",
+        "target_votes": 0
       }
     ]
   },
@@ -89,13 +101,19 @@
         "confidence": "high",
         "cost": 0.02,
         "created_at": "<time>",
+        "docs_read": 0,
         "id": "<uuid:1>",
         "idea_id": "IDEA-2",
+        "ideas_read": 2,
         "park_days": null,
         "reason": "Same as Dark mode.",
+        "reasons": [],
+        "similarity": null,
         "stale": false,
         "target_id": "IDEA-1",
-        "target_title": "Dark mode"
+        "target_stage": "inbox",
+        "target_title": "Dark mode",
+        "target_votes": 0
       },
       {
         "action": "none",
@@ -103,13 +121,19 @@
         "confidence": "low",
         "cost": 0.02,
         "created_at": "<time>",
+        "docs_read": 0,
         "id": "<uuid:2>",
         "idea_id": "IDEA-1",
+        "ideas_read": 2,
         "park_days": null,
         "reason": "Not sure.",
+        "reasons": [],
+        "similarity": null,
         "stale": false,
         "target_id": null,
-        "target_title": null
+        "target_stage": null,
+        "target_title": null,
+        "target_votes": 0
       }
     ]
   },
@@ -211,6 +235,7 @@
     "json": {
       "actions": [],
       "answer": "Test Dark mode first.",
+      "assumptions_read": 0,
       "cost": 0.02,
       "ideas_read": 2,
       "member": "Board AI",
@@ -280,58 +305,40 @@
   "digest": {
     "status": 200,
     "json": {
-      "ai": true,
-      "cost": 0.02,
+      "ai": false,
+      "cost": 0.0,
       "created_at": "<time>",
       "id": "<uuid:1>",
       "ideas_read": 2,
-      "items": [
-        {
-          "idea_ids": [],
-          "kind": "ready",
-          "text": "Dark mode is ready."
-        }
-      ],
+      "items": [],
       "project_id": "<uuid:2>",
-      "text": "Two ideas, one duplicate."
+      "text": "**Weekly digest** · read 2 ideas\n\n- Nothing needs attention this week."
     }
   },
   "digest/run": {
     "status": 201,
     "json": {
-      "ai": true,
-      "cost": 0.02,
+      "ai": false,
+      "cost": 0.0,
       "created_at": "<time>",
       "id": "<uuid:1>",
       "ideas_read": 2,
-      "items": [
-        {
-          "idea_ids": [],
-          "kind": "ready",
-          "text": "Dark mode is ready."
-        }
-      ],
+      "items": [],
       "project_id": "<uuid:2>",
-      "text": "Two ideas, one duplicate."
+      "text": "**Weekly digest** · read 2 ideas\n\n- Nothing needs attention this week."
     }
   },
   "digest/run: everywhere": {
     "status": 201,
     "json": {
-      "ai": true,
-      "cost": 0.02,
+      "ai": false,
+      "cost": 0.0,
       "created_at": "<time>",
       "id": "<uuid:1>",
       "ideas_read": 0,
-      "items": [
-        {
-          "idea_ids": [],
-          "kind": "ready",
-          "text": "Dark mode is ready."
-        }
-      ],
+      "items": [],
       "project_id": null,
-      "text": "Two ideas, one duplicate."
+      "text": "**Weekly digest** · read 0 ideas\n\n- Nothing needs attention this week."
     }
   },
   "digest/run: not a member": {
@@ -361,12 +368,16 @@
     }
   },
   "off: digest/run": {
-    "status": 409,
+    "status": 201,
     "json": {
-      "detail": {
-        "code": "off",
-        "message": "AI help is off for these ideas."
-      }
+      "ai": false,
+      "cost": 0.0,
+      "created_at": "<time>",
+      "id": "<uuid:1>",
+      "ideas_read": 2,
+      "items": [],
+      "project_id": "<uuid:2>",
+      "text": "**Weekly digest** · read 2 ideas\n\n- Nothing needs attention this week."
     }
   },
   "off: prepare-ticket": {
@@ -444,6 +455,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 1.0,
@@ -451,7 +463,7 @@
         "read_docs": true,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -472,6 +484,7 @@
       "limited": true,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 1.0,
@@ -479,7 +492,7 @@
         "read_docs": true,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -500,6 +513,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 2.5,
@@ -507,7 +521,7 @@
         "read_docs": false,
         "read_repo": true,
         "triage_advice": false,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -537,6 +551,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 2.5,
@@ -544,7 +559,7 @@
         "read_docs": false,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -587,6 +602,7 @@
       "limited": true,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": false,
         "daily_cap": 1.0,
@@ -594,7 +610,7 @@
         "read_docs": true,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -615,6 +631,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 2.5,
@@ -622,7 +639,7 @@
         "read_docs": false,
         "read_repo": true,
         "triage_advice": false,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -738,6 +755,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 1.0,
@@ -745,7 +763,7 @@
         "read_docs": true,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -766,6 +784,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code · Backend",
       "settings": {
         "ask": true,
         "daily_cap": 2.5,
@@ -773,9 +792,9 @@
         "read_docs": false,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
-      "spent_today": 0.16,
+      "spent_today": 0.12,
       "state": "on"
     }
   },
@@ -794,6 +813,7 @@
       "limited": true,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code",
       "settings": {
         "ask": true,
         "daily_cap": 1.0,
@@ -801,7 +821,7 @@
         "read_docs": true,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"
@@ -822,6 +842,7 @@
       "limited": false,
       "member": "Idea AI",
       "message": "",
+      "runner": "Claude Code",
       "settings": {
         "ask": true,
         "daily_cap": 1.0,
@@ -829,7 +850,7 @@
         "read_docs": true,
         "read_repo": true,
         "triage_advice": true,
-        "weekly_grooming": true
+        "weekly_grooming": false
       },
       "spent_today": 0.0,
       "state": "on"

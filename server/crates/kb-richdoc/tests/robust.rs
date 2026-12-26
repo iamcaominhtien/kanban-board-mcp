@@ -143,6 +143,16 @@ fn odd_inputs_never_panic() {
 }
 
 #[test]
+fn letters_of_several_bytes_in_a_re_read_quote_never_panic() {
+    // each of these once cut a string inside a letter
+    for md in
+        [">- 😀\n > `\nb", " > >中_\n > `\niv. ]iv. bé", "\n > - 😀\n > x`\nb", "b\n> > 😀```\n > ]]$$- [ ] !]]\nüéé"]
+    {
+        exercise(md);
+    }
+}
+
+#[test]
 fn deep_nesting_is_read_as_text_beyond_the_limit() {
     let quotes = format!("{} deep", ">".repeat(10_000));
     let bullets = format!("{}x", "- ".repeat(10_000));

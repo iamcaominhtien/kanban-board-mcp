@@ -69,24 +69,33 @@ fn allowed_differences() -> Vec<(&'static str, &'static str, &'static Regex, &'s
     ]
 }
 
-/// Post-Python Rust migrations add columns that the 4.x Python expected dumps do not have.
-/// Assert that each post-Python column is present on `actual`, then strip it before comparing against the 4.x baseline.
+/// Post-Python Rust migrations add columns that the 4.x Python expected dumps do not have: the table, the column and
+/// what the column adds to the table's SQL on SQLite.
+const POST_PYTHON: [(&str, &str, &str); 5] = [
+    ("idea_advice", "facts", ", facts VARCHAR"),
+    ("ticket", "block_done_if_tester_incomplete", ", block_done_if_tester_incomplete BOOLEAN DEFAULT 0 NOT NULL"),
+    ("idea_ticket", "body_rev", ", body_rev INTEGER DEFAULT 0 NOT NULL"),
+    ("idea_ticket", "body_by", ", body_by VARCHAR"),
+    ("idea_ai_settings", "weekly_grooming_at", ", weekly_grooming_at VARCHAR"),
+];
+
+/// Asserts that each post-Python column is present on `actual`, then strips it before the 4.x baseline is compared.
 fn strip_post_python_columns(dump: &mut Value) {
-    let col_name = "block_done_if_tester_incomplete";
-    if let Some(cols) = dump["schema"]["columns"].as_array_mut() {
-        let pos = cols.iter().position(|r| {
-            r.get(0).and_then(Value::as_str) == Some("ticket") && r.get(2).and_then(Value::as_str) == Some(col_name)
-        });
-        assert!(pos.is_some(), "post-Python column {col_name} missing from schema/columns");
-        cols.remove(pos.unwrap());
-    }
-    if let Some(ticket_schema) = dump["schema"].get_mut("ticket") {
-        let text = ticket_schema.to_string();
-        let cleaned = text.replace(", block_done_if_tester_incomplete BOOLEAN DEFAULT 0 NOT NULL", "");
-        *ticket_schema = serde_json::from_str(&cleaned).unwrap();
-    }
-    if let Some(entry) = dump["data"].get_mut("ticket") {
-        if let Some(pos) = entry["columns"].as_array().and_then(|c| c.iter().position(|n| n == col_name)) {
+    for (table, col_name, sql) in POST_PYTHON {
+        if let Some(cols) = dump["schema"]["columns"].as_array_mut() {
+            let pos = cols.iter().position(|r| {
+                r.get(0).and_then(Value::as_str) == Some(table) && r.get(2).and_then(Value::as_str) == Some(col_name)
+            });
+            assert!(pos.is_some(), "post-Python column {col_name} missing from schema/columns");
+            cols.remove(pos.unwrap());
+        }
+        if let Some(table_schema) = dump["schema"].get_mut(table) {
+            let text = table_schema.to_string();
+            *table_schema = serde_json::from_str(&text.replace(sql, "")).unwrap();
+        }
+        if let Some(entry) = dump["data"].get_mut(table)
+            && let Some(pos) = entry["columns"].as_array().and_then(|c| c.iter().position(|n| n == col_name))
+        {
             entry["columns"].as_array_mut().unwrap().remove(pos);
             for row in entry["rows"].as_array_mut().unwrap() {
                 row.as_array_mut().unwrap().remove(pos);
@@ -108,7 +117,19 @@ fn strip_post_python_columns(dump: &mut Value) {
     }
 }
 
+/// c1e3a5b7d9f2 turns weekly grooming off in every row, which the Python server never did.
+fn forget_weekly_grooming(dump: &mut Value) {
+    let Some(entry) = dump["data"].get_mut("idea_ai_settings") else { return };
+    let Some(at) = entry["columns"].as_array().and_then(|c| c.iter().position(|n| n == "weekly_grooming")) else {
+        return;
+    };
+    for row in entry["rows"].as_array_mut().unwrap() {
+        row[at] = Value::String("<off>".into());
+    }
+}
+
 fn normalize(dump: &mut Value) {
+    forget_weekly_grooming(dump);
     for (table, column, pattern, mark) in allowed_differences() {
         let Some(entry) = dump["data"].get_mut(table) else { continue };
         let Some(at) = entry["columns"].as_array().and_then(|c| c.iter().position(|name| name == column)) else {

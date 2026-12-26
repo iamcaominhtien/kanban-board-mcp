@@ -8,6 +8,7 @@
  * block) and focused.
  */
 
+import { noteTicketPicker } from '../extensions/ticketPicker';
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import { useState, type ReactNode } from 'react';
@@ -541,7 +542,15 @@ export function Ribbon({ editor, disabled, variant, pageHex, actions, plain }: P
       <RBtn label="Reference a page or section" disabled={off} onClick={() => c().insertContent('[[').run()}>
         <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>[[</span>
       </RBtn>
-      <RBtn label="Ticket" disabled={off} onClick={() => c().insertContent(`[[${actions.ticketPrefix}-`).run()}>
+      <RBtn
+        label="Ticket"
+        disabled={off}
+        onClick={() => {
+          const written = `[[${actions.ticketPrefix}-`;
+          c().insertContent(written).run();
+          noteTicketPicker(editor, written);
+        }}
+      >
         <Icon name="i13" size={16} />
       </RBtn>
       {actions.onPickFile && (

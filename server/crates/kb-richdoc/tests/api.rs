@@ -349,3 +349,220 @@ fn annotated_html_embed_with_src() {
             .unwrap();
     assert_eq!(back["content"][0]["attrs"], json!({"blockId": "b-000005", "html": "<p>inline</p>"}));
 }
+
+#[test]
+fn comments_somebody_wrote_are_kept_as_written() {
+    let md = "Type <!-- column --> to start and <!-- /block --> to end.\n\nPrice <!-- check_me *now* & <b> --> is final.\n\n<!-- column -->\n\n<!-- keep me -->\n\n<!--\ntwo lines\n-->\n\n- item <!-- a -->\n\n| h |\n| --- |\n| c <!-- cell --> |\n\n<!-- n --> then **bold**\n\n`<!-- code -->` and `&lt;!-- x -->`\n\ntail";
+    let doc = markdown_to_doc(md, &mut SeqIds(1));
+    let out = doc_to_markdown(&doc);
+    for kept in [
+        "Type <!-- column --> to start and <!-- /block --> to end.",
+        "Price <!-- check_me *now* & <b> --> is final.",
+        "\n\n<!-- column -->\n\n",
+        "\n\n<!-- keep me -->\n\n",
+        "<!--\ntwo lines\n-->",
+        "- item <!-- a -->",
+        "| c <!-- cell --> |",
+        "<!-- n --> then **bold**",
+        "`<!-- code -->` and `&lt;!-- x -->`",
+    ] {
+        assert!(out.contains(kept), "{kept:?} in {out:?}");
+    }
+    assert_eq!(doc_to_markdown(&markdown_to_doc(&out, &mut SeqIds(1))), out, "a second trip changes nothing");
+    // two lists that follow each other are still told apart by the empty comment, which is not text
+    let two = doc_to_markdown(&markdown_to_doc("- a\n\n<!-- -->\n\n- b", &mut SeqIds(1)));
+    assert!(!two.contains("&lt;"), "{two}");
+}
+
+#[test]
+fn the_annotated_view_keeps_a_comment_readable_without_turning_it_into_a_marker() {
+    let doc = markdown_to_doc(
+        "Type <!-- column --> now <!-- n_1 -->.\n\n<!-- column -->\n\n<!-- keep me -->",
+        &mut SeqIds(1),
+    );
+    let view = doc_to_annotated(&doc);
+    assert!(view.contains("Type <!-- column --> now <!-- n_1 -->."), "{view}");
+    assert!(view.contains("\\<!-- column -->"), "alone on its line it would be a marker: {view}");
+    assert!(view.contains("\n<!-- keep me -->"), "{view}");
+    let back = annotated_to_doc(&view, Some(&doc), &mut SeqIds(9)).unwrap();
+    assert_eq!(doc_to_markdown(&back), doc_to_markdown(&doc));
+}
+
+#[test]
+fn code_under_a_number_with_nothing_but_a_space_after_it_is_kept() {
+    let doc = markdown_to_doc("1. \n   ```\n   code\n   ```\n2. c", &mut SeqIds(1));
+    assert!(doc_to_markdown(&doc).contains("code\n"));
+    validate(&doc).unwrap();
+}
+
+#[test]
+fn a_numbered_list_marked_reads_short_loses_no_code() {
+    for md in [
+        "text\n1. \n   ```\n   c0\n   ```",
+        "1.  ~~~\n   c0\n   ~~~\n- c1",
+        "text\n1) [ ] a\n> 1. 1. b\n2) d\n\n   ```\n   c0\n   ```",
+        "text\n1.\n   ```\n   c0\n   ```\n\nend",
+    ] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        assert!(doc_to_markdown(&doc).contains("c0"), "{md:?}");
+    }
+}
+
+#[test]
+fn a_comment_left_open_takes_nothing_with_it() {
+    for md in
+        ["<!--\nK1\n\nK2", "- <!--\n- K1\n\nK2", "> <!--\n> K1\n\nK2", "<!--\r\nK1\r\n\r\nK2", "K0\n<!--\n\nK1 K2"]
+    {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        let written = doc_to_markdown(&doc);
+        assert!(written.contains("K1") && written.contains("K2"), "{md:?} {written:?}");
+        validate(&doc).unwrap();
+    }
+    // a list in a list item after it keeps its code
+    let doc = markdown_to_doc("<!--\n\n- a\n\n      ```\n      c0\n      ```", &mut SeqIds(1));
+    assert!(doc_to_markdown(&doc).contains("c0"));
+}
+
+#[test]
+fn code_under_an_empty_bullet_or_set_in_by_a_space_is_kept() {
+    for md in [
+        "- \n  ```\n  c0\n  ```",
+        "* \n  ~~~\n  c0\n  ~~~",
+        "+ \n\n  ```\n  c0\n  ```",
+        "- \r\n  ```\r\n  c0\r\n  ```",
+        "- a\n- \n  ```\n  c0\n  ```\n- b",
+        "1. x\n\n- \n\n  ```\n  c0\n  ```",
+    ] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        validate(&doc).unwrap();
+        assert!(doc_to_markdown(&doc).contains("c0"), "{md:?}");
+    }
+}
+
+#[test]
+fn a_bulleted_item_that_starts_with_a_block_can_be_saved_and_reads_back() {
+    for md in [
+        "- ```\n  c0\n  ```\n- d",
+        "* # c0",
+        "- ## c0\n  more",
+        "- > c0",
+        "- - c0",
+        "- |c0|b|\n  |-|-|\n  |1|2|",
+        "- top\n  - ```\n    c0\n    ```",
+        "1. [ ] ```\n   c0\n   ```",
+    ] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        validate(&doc).unwrap_or_else(|e| panic!("{md:?} {e}"));
+        let written = doc_to_markdown(&doc);
+        assert!(written.contains("c0"), "{md:?} {written:?}");
+        assert_eq!(doc_to_markdown(&markdown_to_doc(&written, &mut SeqIds(1))), written, "{md:?}");
+    }
+}
+
+/// The same page, block for block, as `ui/src/richdoc/bulletBlocks.test.ts` expects of the browser's reader.
+#[test]
+fn a_page_with_a_comment_left_open_reads_block_for_block() {
+    let md = "Before.\n\n<!--\nAfter.\n\n# Head\n\n- <!--\n- more\n\n> <!--\n> quoted\n\nWith <!-- in a line.";
+    let doc = markdown_to_doc(md, &mut SeqIds(1));
+    let blocks: Vec<_> = top_level_blocks(&doc)
+        .iter()
+        .map(|b| format!("{} {}", b["type"], doc_to_text(&json!({"type": "doc", "content": [b]}))))
+        .collect();
+    assert_eq!(
+        blocks,
+        [
+            "\"paragraph\" Before.",
+            "\"paragraph\" <!--\nAfter.",
+            "\"heading\" Head",
+            "\"bulletList\" - <!--\n- more",
+            "\"blockquote\" <!--\nquoted",
+            "\"paragraph\" With <!-- in a line.",
+        ]
+    );
+}
+
+#[test]
+fn blocks_under_bullets_read_back_from_what_is_written() {
+    for md in [
+        "- - ```\n    c1\n    # c2\n    ```\n\nEND",
+        "- > ```\n  > c1\n  > ```\n\nEND",
+        "- - n\n    ```\n    c1\n    ```",
+        "- ## H\n  ```\n  c1\n  ```",
+        "- \n  ```\n  c1\n  ```\n\n```\n&lt;b&gt;\n|x|y|\n\n\nend\n```",
+    ] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        validate(&doc).unwrap();
+        let back = markdown_to_doc(&doc_to_markdown(&doc), &mut SeqIds(1));
+        assert_eq!(back, doc, "{md:?}");
+    }
+}
+
+#[test]
+fn a_dash_in_code_that_nothing_closes_stays_a_dash() {
+    let doc = markdown_to_doc("- a\n  ```js\n  x\n  -\n  ```js\n  y", &mut SeqIds(1));
+    let written = doc_to_markdown(&doc);
+    assert!(!written.contains('*') && written.contains("x\n"), "{written:?}");
+}
+
+#[test]
+fn an_empty_quote_gives_a_page_that_can_be_saved() {
+    for md in ["> ", ">", "a\n\n> \n\nb", "- > \n", "> > ", "> <!-- open\n\n> "] {
+        let doc = markdown_to_doc(md, &mut SeqIds(1));
+        validate(&doc).unwrap_or_else(|e| panic!("{md:?}: {e:?}"));
+        assert_eq!(markdown_to_doc(&doc_to_markdown(&doc), &mut SeqIds(1)), doc, "{md:?}");
+    }
+}
+
+/// A linked picture keeps its address (gh-390): Markdown's link mark goes onto words only.
+#[test]
+fn a_linked_picture_keeps_its_address() {
+    let md = "[![a](/uploads/b.png)](https://x.io)\n\nsee [![a](/uploads/b.png)](https://x.io) now\n";
+    let written = doc_to_markdown(&markdown_to_doc(md, &mut SeqIds(1)));
+    assert_eq!(written.matches("![a](/uploads/b.png)").count(), 2, "{written}");
+    assert_eq!(written.matches("(https://x.io)").count(), 2, "{written}");
+
+    let words = doc_to_markdown(&markdown_to_doc("[see ![a](/uploads/b.png)](https://x.io)", &mut SeqIds(1)));
+    // the words keep their link and the picture keeps it too; the address is never added as words
+    assert_eq!(words.trim(), "[see](https://x.io) [![a](/uploads/b.png)](https://x.io)", "{words}");
+}
+
+/// A typed `\$` or `\==` stays text (gh-390): the signs are not taken for a formula or a highlight.
+#[test]
+fn typed_signs_after_a_backslash_read_back_as_typed() {
+    for typed in [
+        r"a \$x$ b",
+        r"a \$x\$ b",
+        r"a \$$x$$ b",
+        r"\$a$ and $b$",
+        r"\$x$y$",
+        r"\==h== i",
+        r"\====h== i",
+        r"costs \$5 and $6",
+        r"\$==a | b \$ | \==",
+        r"| w == $x\==\$ | \==",
+    ] {
+        let doc =
+            json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": typed}]}]});
+        let back = markdown_to_doc(&doc_to_markdown(&doc), &mut SeqIds(1));
+        assert_eq!(back["content"][0]["content"], doc["content"][0]["content"], "{typed}");
+    }
+    // the signs reach over formatting, so the whole block is kept; a web address and code stay as they are
+    let block = json!([
+        {"type": "text", "text": r"a \$x "},
+        {"type": "text", "text": "y", "marks": [{"type": "bold"}]},
+        {"type": "text", "text": " z$ https://x.io/?c=$d "},
+        {"type": "text", "text": r"echo \$HOME", "marks": [{"type": "code"}]},
+    ]);
+    let doc = json!({"type": "doc", "content": [{"type": "paragraph", "content": block}]});
+    assert_eq!(doc_to_markdown(&doc), r"a \\\$x **y** z\$ https://x.io/?c=$d `echo \$HOME`");
+    // a block with no sign typed after a backslash is written as before
+    let doc = json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": r"costs $5, a == b, C:\ x"}]}]});
+    assert_eq!(doc_to_markdown(&doc), r"costs $5, a == b, C:\\ x");
+}
+
+#[test]
+fn comments_on_one_line_stay_where_they_are() {
+    let md = "<!-- x --> w <!-- y --> z\nnext line";
+    let written = doc_to_markdown(&markdown_to_doc(md, &mut SeqIds(1)));
+    assert_eq!(written, "<!-- x --> w <!-- y --> z\n\nnext line");
+}

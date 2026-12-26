@@ -534,12 +534,17 @@ export default {
       return m;
     };
 
-    await s.step('Done saves the sketch, closes the editor and the description shows it', async () => {
+    await s.step('Done saves the sketch, closes the editor and the description shows it, with what was typed at once', async () => {
       await ed().getByTestId('sketch-done').click();
+      // no wait: the keys are pressed while the drawing is still being saved (gh-428)
+      await p.keyboard.type('Typed at onceX');
+      await p.keyboard.press('Backspace');
       await ed().waitFor({ state: 'detached' });
+      await dlg().locator('[contenteditable="true"]').getByText('Typed at once', { exact: true }).waitFor();
       await dlg().getByRole('heading', { level: 2 }).click();
       await s.settle(2500);
       await embed().first().waitFor();
+      await dlg().getByText('Typed at once', { exact: true }).waitFor();
       const id = await sketchId();
       const meta = await getJson(`/sketches/${id}`);
       s.note('saved sketch', { id, w: meta.width, h: meta.height, v: meta.version, layers: meta.layerCount, title: meta.title });

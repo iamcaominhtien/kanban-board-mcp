@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { client } from './client';
+import { SEND_NOW } from './sendNow';
 import type { DocsEditPolicy, Project } from '../types/ticket';
 
 /** A first-load request that takes longer than this is abandoned and the error state is shown. */
@@ -65,6 +66,15 @@ export function useProjects() {
 }
 
 /**
+ * The id of the project of every ticket prefix (`KAN`, `MH`…), or undefined until the projects are loaded.
+ * @param enabled - False to leave the projects unasked; the result stays undefined.
+ */
+export function useProjectsByPrefix(enabled = true): ReadonlyMap<string, string> | undefined {
+  const { data } = useQuery({ queryKey: projectKeys.all, queryFn: listProjects, retry: false, enabled });
+  return useMemo(() => (data ? new Map(data.map((p) => [p.prefix, p.id])) : undefined), [data]);
+}
+
+/**
  * The ticket prefix of every project (`KAN`, `MH`…), or undefined until the projects are loaded.
  * @param enabled - False to leave the projects unasked (a view that may not call the server); the result stays undefined.
  */
@@ -86,6 +96,7 @@ export function useProject(id: string) {
 export function useCreateProject() {
   const queryClient = useQueryClient();
   return useMutation({
+    ...SEND_NOW,
     mutationFn: createProject,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: projectKeys.all });

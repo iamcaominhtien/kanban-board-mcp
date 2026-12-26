@@ -1,3 +1,4 @@
+import { loadFailure } from '../../utils/loadFailure';
 import { useEffect, useRef, useState } from 'react';
 import { diagramSvgUrl, useDiagram, type Diagram } from '../../api/diagrams';
 import { relativeTime, actorName } from '../../utils/relativeTime';
@@ -21,6 +22,8 @@ interface Props {
   saveTo?: string;
   /** Hide Edit (a read-only history view). */
   readOnly?: boolean;
+  /** Words of the Edit button. */
+  editLabel?: string;
   /** Called with the saved diagram after an edit, so the text can follow a renamed label. */
   onChanged?: (d: Diagram) => void;
 }
@@ -34,9 +37,20 @@ interface Props {
  * @param props.onReplace - Handler for "Save as copy".
  * @param props.saveTo - "Saves to" text for the editor.
  * @param props.readOnly - Never offer Edit.
+ * @param props.editLabel - Words of the Edit button, where a page also shows other drawings to edit.
  * @param props.onChanged - Called with the saved diagram after an edit.
  */
-export function DiagramEmbed({ id, label, version, small, onReplace, saveTo, readOnly, onChanged }: Props) {
+export function DiagramEmbed({
+  id,
+  label,
+  version,
+  small,
+  onReplace,
+  saveTo,
+  readOnly,
+  editLabel = 'Edit',
+  onChanged,
+}: Props) {
   const toast = useToast();
   const api = useDiagrams();
   const q = useDiagram(id, version);
@@ -76,8 +90,10 @@ export function DiagramEmbed({ id, label, version, small, onReplace, saveTo, rea
     return (
       <span className={cls} data-testid="diagram-missing" role="note" onClick={(e) => e.stopPropagation()}>
         <span className={styles.state}>
-          <span className={styles.stateTitle}>Diagram not found</span>
-          <span className={styles.stateText}>It was deleted, or you do not have access. Alt text: “{label}”.</span>
+          <span className={styles.stateTitle}>{loadFailure(q.error, 'diagram').title}</span>
+          <span className={styles.stateText}>
+            {loadFailure(q.error, 'diagram').text} Alt text: “{label}”.
+          </span>
         </span>
       </span>
     );
@@ -134,7 +150,7 @@ export function DiagramEmbed({ id, label, version, small, onReplace, saveTo, rea
     <figure
       onClick={(e) => e.stopPropagation()}
       ref={root}
-      className={cls}
+      className={menu ? `${cls} ${styles.embedMenu}` : cls}
       id={`diagram-${d.id}`}
       data-testid="diagram-embed"
       data-diagram={d.id}
@@ -161,7 +177,7 @@ export function DiagramEmbed({ id, label, version, small, onReplace, saveTo, rea
       >
         {canEdit && (
           <button type="button" className={styles.tbBtn} onClick={edit}>
-            <DiagramIcon name="edit" /> Edit
+            <DiagramIcon name="edit" /> {editLabel}
           </button>
         )}
         <button

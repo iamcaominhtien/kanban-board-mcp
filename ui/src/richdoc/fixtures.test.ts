@@ -29,7 +29,6 @@ function check(path: string, actual: string) {
  * "Known lossy cases").
  */
 const NOT_IDEMPOTENT = new Set([
-  'code-fence-tilde', // a longer fence around a ``` fence is written with ```, so the inner fence closes it
   'html-inline', // `<not a tag>` is written `&lt;not a tag>`, which reads back as the text `<not a tag>`
   'lists-bullet', // two lists one after the other are written as one Markdown list
 ]);
@@ -89,4 +88,32 @@ describe('richdoc fixtures: json/', () => {
       expect(docToMarkdown(markdownToDoc(once, seqIds()))).toBe(once);
     });
   }
+});
+
+it.each([
+  '> ```\n> a\n\npara <!-- one --> end',
+  '- ```\n  a\n\nafter <!-- one --> end',
+  'text\n\n    ```\n    code\n\nafter <!-- one --> end',
+  '- item\n\n      ```\n\nafter <!-- one --> end',
+  'a ` <!-- one --> d\n- `x`',
+])('never drops a comment behind what looks like code: %j', (md) => {
+  expect(docToMarkdown(markdownToDoc(md, seqIds()))).toContain('<!-- one -->');
+});
+
+it('leaves a comment in fenced code exactly as written, pipes included', () => {
+  const md = '```\n| a | <!-- x \\| y --> |\n```';
+  expect(docToMarkdown(markdownToDoc(md, seqIds()))).toContain('| a | <!-- x \\| y --> |');
+});
+
+it('keeps the code under a number that has a space after it and nothing else', () => {
+  expect(docToMarkdown(markdownToDoc('1. \n   ```\n   code\n   ```\n2. c', seqIds()))).toContain('code\n');
+});
+
+it.each([
+  'text\n1. \n   ```\n   c0\n   ```',
+  '1.  ~~~\n   c0\n   ~~~\n- c1',
+  'text\n1) [ ] a\n> 1. 1. b\n2) d\n\n   ```\n   c0\n   ```',
+  'text\n1.\n   ```\n   c0\n   ```\n\nend',
+])('drops no code where marked reads a numbered list short: %j', (md) => {
+  expect(docToMarkdown(markdownToDoc(md, seqIds()))).toContain('c0');
 });
