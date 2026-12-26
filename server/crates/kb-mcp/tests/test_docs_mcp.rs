@@ -227,3 +227,20 @@ async fn test_agent_comments_on_a_page_through_the_docs_tools() {
     let events = events.as_array().expect("events");
     assert!(!events.is_empty() && events[0]["actor"] == "agent");
 }
+
+#[tokio::test]
+async fn test_an_update_with_the_published_text_makes_no_new_version() {
+    let s = common::start().await;
+    let (mcp, c) = (s.mcp(), s.client());
+    let project = project(&c).await;
+    let text = "# Head\n\n- one\n- two\n\n| h |\n| --- |\n| a < b |\n";
+    let page = write(&mcp, "create", json!({"project_id": project["id"], "title": "Same", "markdown": text})).await;
+    let got = read(&mcp, "get", json!({"page_id": page["id"]})).await;
+    for markdown in [got["markdown"].as_str().unwrap(), text] {
+        let same = write(&mcp, "update", json!({"page_id": page["id"], "markdown": markdown, "base_version": 1})).await;
+        assert_eq!((same["version"].as_i64(), same["published"].as_bool()), (Some(1), Some(true)), "{same}");
+    }
+    let edited = got["markdown"].as_str().unwrap().replace("two", "three");
+    let new = write(&mcp, "update", json!({"page_id": page["id"], "markdown": edited, "base_version": 1})).await;
+    assert_eq!(new["version"].as_i64(), Some(2), "{new}");
+}

@@ -262,6 +262,26 @@ fn suggestions(n: u64) -> String {
     format!("{n} suggestion{}", if n == 1 { "" } else { "s" })
 }
 
+/// Whether `doc` is what the page's published version already holds: attributes at their default and block ids
+/// aside (Markdown without markers gets fresh ids for the same blocks).
+async fn is_published(session: &Session, page_id: &str, doc: &Value) -> Result<bool, ToolError> {
+    fn without_ids(mut node: Value) -> Value {
+        if let Some(attrs) = node.get_mut("attrs").and_then(Value::as_object_mut) {
+            attrs.remove("blockId");
+            if attrs.is_empty() {
+                node.as_object_mut().and_then(|n| n.remove("attrs"));
+            }
+        }
+        if let Some(Value::Array(content)) = node.get_mut("content") {
+            content.iter_mut().for_each(|child| *child = without_ids(child.take()));
+        }
+        node
+    }
+    let same = |doc: &Value| without_ids(kb_richdoc::schema::canonical(doc));
+    let detail = docs::page_detail(session, page_id).await.map_err(docs_error)?;
+    Ok(detail.get("content").filter(|c| c.is_object()).is_some_and(|published| same(published) == same(doc)))
+}
+
 /// Saves a new page content: a draft (`publish` false), a published version, or, for an AI team on a page set to
 /// "Suggest first", block suggestions that wait for a person. Returns `{id, title, version, published}`, plus for an
 /// AI team `{mode, suggestions, left_alone, message}`.
@@ -299,6 +319,13 @@ pub async fn save(
     let page = docs::get_page(session, page_id, false, true).await.map_err(docs_error)?;
     // a person's change, an agent's outside a board run, and the first version of a page are published at once
     let Some(run) = run.filter(|_| page.version > 0) else {
+        // the text that is already published makes no new version (and a draft somebody has is left)
+        if page.version > 0 && base_version == i64::from(page.version) && is_published(session, page_id, doc).await? {
+            let detail = docs::page_detail(session, page_id).await.map_err(docs_error)?;
+            let mut out = pick(&detail, &["id", "title", "version"]);
+            out.insert("published".into(), json!(true));
+            return Ok(out);
+        }
         let page = docs::publish_page(session, page_id, base_version, note, Some(BodyInput::Content(doc)), None)
             .await
             .map_err(docs_error)?;
