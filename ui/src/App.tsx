@@ -20,6 +20,7 @@ import { RecycleBin } from './components/RecycleBin';
 import { useProjects, useCreateProject, useDeleteProject, useUpdateProject } from './api/projects';
 import { useMembers } from './api/members';
 import {
+  useFreshTicket,
   useTickets,
   useLaneCounts,
   getTicket,
@@ -729,6 +730,7 @@ export default function App() {
     window.history.replaceState({}, '', url.toString());
   }
 
+  useFreshTicket(modalState && modalState.mode !== 'create' ? modalState.ticketId : '');
   const modalTicket =
     modalState && modalState.mode !== 'create'
       ? allAvailableTickets.find((t) => t.id === modalState.ticketId)

@@ -194,6 +194,24 @@ export default {
       await p.getByText('quarterly numbers').waitFor({ state: 'detached' });
       await tab('Workspace').click();
     });
+    await s.step('a ticket reopened before the list has loaded again shows what the server holds', async () => {
+      const base = new URL(s.server.base).origin;
+      // the board's list is slow, as on a bad line, so the card still carries the text from before the change
+      const lists = (url) => /\/projects\/[^/]+\/tickets$/.test(url.pathname);
+      let release;
+      const held = new Promise((done) => { release = done; });
+      await dlg().getByRole('button', { name: 'Close', exact: true }).click();
+      await p.route(lists, async (r) => { await held; await r.continue().catch(() => {}); });
+      try {
+        const set = await p.request.patch(`${base}/tickets/ALP-1`, { data: { description: 'written elsewhere' } });
+        if (!set.ok()) throw new Error(`could not write the description: ${set.status()}`);
+        await openTicket(s, 'ALP-1');
+        await dlg().getByText('written elsewhere').waitFor();
+      } finally {
+        release();
+        await p.unroute(lists);
+      }
+    });
     await s.step('editing a description keeps a code block inside its task (gh-428)', async () => {
       const base = new URL(s.server.base).origin;
       const description = '1. [ ] ```js\n   const one = 1;\n   ```\n2. [ ] next\n\ntail';
