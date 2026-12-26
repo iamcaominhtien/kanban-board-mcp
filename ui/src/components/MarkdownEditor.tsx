@@ -62,6 +62,72 @@ function uploadErrorMessage(err: unknown): string {
   return 'Failed to upload file. Please try again.';
 }
 
+/** An image as Markdown, `![alt](src)`: the name may hold brackets, the address never holds "](". */
+const PICTURE_MARKDOWN = /^!\[([\s\S]*)\]\(([^\n]*)\)$/;
+/** A link as Markdown, `[label](href)`. */
+const LINK_MARKDOWN = /\[(.*?)\]\((.*?)\)/;
+
+/** The picture an uploaded image's Markdown stands for. Null when its address is not safe to load. */
+function pictureNode(alt: string, src: string): HTMLImageElement | null {
+  const resolved = src.startsWith('/uploads/') ? `${resolveOrigin()}${src}` : src;
+  const safe =
+    resolved.startsWith('https://') || resolved.startsWith('http://') || resolved.startsWith('/')
+      ? normalizeUrl(resolved)
+      : null;
+  if (!safe) return null;
+  const img = document.createElement('img');
+  img.src = safe;
+  // a bracket or a backslash in a picture's name would break its Markdown: a space stands for it
+  img.alt = alt.replace(/[[\]\\\n]+/g, ' ').trim();
+  return img;
+}
+
+/** The link to an uploaded file. Null when the answer holds no address. */
+function linkNode(res: { markdown?: string; url?: string; name?: string }, fileName: string): HTMLAnchorElement | null {
+  const link = LINK_MARKDOWN.exec(res.markdown ?? '');
+  // the server's own address first: a file's name stands in the Markdown too, and can read like an address
+  const href = res.url || (link && isSafeUrl(link[2]) ? normalizeUrl(link[2]) : null);
+  if (!href) return null;
+  const a = document.createElement('a');
+  a.href = href;
+  const label = res.name || link?.[1] || fileName;
+  a.textContent = label;
+  // a bracket in the name would end the label early: store it escaped, as the text shows it
+  if (/[[\]]/.test(label)) a.dataset.mdLabel = label.replace(/[\\[\]]/g, String.raw`\$&`);
+  return a;
+}
+
+/**
+ * Puts an uploaded picture or link into `editor`, at `saved` (the caret when the file was given) or at the end, and
+ * moves the caret past it. A file that `waited` for its turn goes at the caret as it is now instead.
+ */
+function putUpload(node: HTMLElement, editor: HTMLElement | null, saved: Range | null, waited: boolean) {
+  const sel = window.getSelection();
+  // after waiting: at the caret, which the file before moved past itself. Text selected meanwhile is kept
+  let range = saved;
+  if (waited) {
+    range = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    range?.collapse(false);
+  }
+  if (range && editor?.contains(range.commonAncestorContainer)) {
+    range.deleteContents();
+    range.insertNode(node);
+  } else {
+    let last = editor?.lastElementChild;
+    if (!last || last.tagName.toLowerCase() !== 'p') {
+      last = document.createElement('p');
+      editor?.appendChild(last);
+    }
+    last.appendChild(node);
+  }
+  // the caret goes after what was put in: typing, or a file waiting its turn, follows it
+  const after = document.createRange();
+  after.setStartAfter(node);
+  after.collapse(true);
+  sel?.removeAllRanges();
+  sel?.addRange(after);
+}
+
 interface Props {
   value: string;
   onChange: (value: string) => void;
@@ -820,67 +886,12 @@ export function MarkdownEditor({
       const res = await uploadFn(file);
       wysiwygRef.current?.focus();
 
-      // Check if result is an image markdown ![alt](src); the name may hold brackets, the address never holds "]("
-      const imgMatch = res.markdown?.trim().match(/^!\[([\s\S]*)\]\(([^\n]*)\)$/);
-      // Check if result is a link markdown [label](href)
-      const linkMatch = res.markdown?.match(/\[(.*?)\]\((.*?)\)/);
-
-      let insertNode: HTMLElement | null = null;
-
-      if (imgMatch) {
-        const [, alt, src] = imgMatch;
-        const img = document.createElement('img');
-        const resolvedSrc = src.startsWith('/uploads/') ? `${resolveOrigin()}${src}` : src;
-        const safeSrc =
-          resolvedSrc.startsWith('https://') || resolvedSrc.startsWith('http://') || resolvedSrc.startsWith('/')
-            ? normalizeUrl(resolvedSrc)
-            : null;
-        if (!safeSrc) return;
-        img.src = safeSrc;
-        // a bracket or a backslash in a picture's name would break its Markdown: a space stands for it
-        img.alt = alt.replace(/[[\]\\\n]+/g, ' ').trim();
-        insertNode = img;
-      } else {
-        // the server's own address first: a file's name stands in the Markdown too, and can read like an address
-        const { url, name } = res as { url?: string; name?: string };
-        const href = url || (linkMatch && isSafeUrl(linkMatch[2]) ? normalizeUrl(linkMatch[2]) : null);
-        if (href) {
-          const a = document.createElement('a');
-          a.href = href;
-          const label = name || linkMatch?.[1] || file.name;
-          a.textContent = label;
-          // a bracket in the name would end the label early: store it escaped, as the text shows it
-          if (/[[\]]/.test(label)) a.dataset.mdLabel = label.replace(/[\\[\]]/g, '\\$&');
-          insertNode = a;
-        }
-      }
-
+      const picture = PICTURE_MARKDOWN.exec(res.markdown?.trim() ?? '');
+      const insertNode = picture ? pictureNode(picture[1], picture[2]) : linkNode(res, file.name);
+      // a picture at an address that is not safe to load is left out altogether
+      if (picture && !insertNode) return;
       if (insertNode) {
-        const sel = window.getSelection();
-        // after waiting: at the caret, which the file before moved past itself. Text selected meanwhile is kept
-        let savedRange = savedSelectionRangeRef.current;
-        if (waited) {
-          savedRange = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-          savedRange?.collapse(false);
-        }
-        if (savedRange && wysiwygRef.current?.contains(savedRange.commonAncestorContainer)) {
-          savedRange.deleteContents();
-          savedRange.insertNode(insertNode);
-        } else {
-          let targetP = wysiwygRef.current?.lastElementChild;
-          if (!targetP || targetP.tagName.toLowerCase() !== 'p') {
-            targetP = document.createElement('p');
-            wysiwygRef.current?.appendChild(targetP);
-          }
-          targetP.appendChild(insertNode);
-        }
-        // the caret goes after what was put in: typing, or a file waiting its turn, follows it
-        const newRange = document.createRange();
-        newRange.setStartAfter(insertNode);
-        newRange.collapse(true);
-        sel?.removeAllRanges();
-        sel?.addRange(newRange);
-
+        putUpload(insertNode, wysiwygRef.current, savedSelectionRangeRef.current, waited);
         syncContent();
       }
       onUploadComplete?.(latestValueRef.current);
@@ -901,12 +912,6 @@ export function MarkdownEditor({
   }
 
   function handleFilePickerChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    queueUpload(file);
-  }
-
-  function handleAllFilePickerChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     queueUpload(file);
@@ -1008,6 +1013,26 @@ export function MarkdownEditor({
     }
   }
 
+  /** A click on a task's box ticks it. True when the click was that, so that it does not open the field. */
+  function tickClickedBox(e: React.MouseEvent<HTMLDivElement>): boolean {
+    if (!tickTasks || readOnly || !e.currentTarget.contains(e.target as Node)) return false;
+    const boxes = [...e.currentTarget.querySelectorAll('li.task-list-item input[type="checkbox"]')];
+    const at = boxes.indexOf(e.target as Element);
+    if (at < 0) return false;
+    // the field in use kept the focus through the press: it is left now, so it saves what was typed
+    const field = document.activeElement as HTMLElement | null;
+    if (field?.matches('input:not([type="checkbox"]), textarea, select, [contenteditable="true"]')) field.blur();
+    const next = toggleTask(value, at, boxes.length);
+    if (next === value) return true;
+    latestValueRef.current = next;
+    if (onTickTask) onTickTask(next, value, at);
+    else {
+      onChange(next);
+      onBlur?.(next);
+    }
+    return true;
+  }
+
   // ══════════════════════════════════════════════════════════════
   // RENDER: READ-ONLY VIEW
   // ══════════════════════════════════════════════════════════════
@@ -1020,25 +1045,7 @@ export function MarkdownEditor({
           if (tickTasks && (e.target as Element).matches('li.task-list-item input')) e.preventDefault();
         }}
         onClick={(e) => {
-          if (tickTasks && !readOnly && e.currentTarget.contains(e.target as Node)) {
-            const boxes = [...e.currentTarget.querySelectorAll('li.task-list-item input[type="checkbox"]')];
-            const at = boxes.indexOf(e.target as Element);
-            if (at >= 0) {
-              // the field in use kept the focus through the press (above): it is left now, so it saves what was typed
-              const field = document.activeElement as HTMLElement | null;
-              if (field?.matches('input:not([type="checkbox"]), textarea, select, [contenteditable="true"]'))
-                field.blur();
-              const next = toggleTask(value, at, boxes.length);
-              if (next === value) return;
-              latestValueRef.current = next;
-              if (onTickTask) onTickTask(next, value, at);
-              else {
-                onChange(next);
-                onBlur?.(next);
-              }
-              return;
-            }
-          }
+          if (tickClickedBox(e)) return;
           if (isForItsOwnTarget(e.target as Element, e.currentTarget)) return;
           // the end of a drag over the text: the highlight stays, to copy it or make an idea of it
           const sel = window.getSelection();
@@ -1392,7 +1399,7 @@ export function MarkdownEditor({
               type="file"
               accept="*/*"
               className={styles.fileInput}
-              onChange={handleAllFilePickerChange}
+              onChange={handleFilePickerChange}
             />
           </>
         )}

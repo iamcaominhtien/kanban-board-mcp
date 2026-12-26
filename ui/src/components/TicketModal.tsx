@@ -244,6 +244,21 @@ type TicketModalProps =
       members?: Member[];
     };
 
+/** Why a ticket was not made. With no answer at all it may be there: "try again" alone would make a second one. */
+function createFailure(err: unknown, offline: boolean): string {
+  const lost = !!err && typeof err === 'object' && 'request' in err && !('response' in err && err.response);
+  if (!lost) return extractError(err) || 'Failed to create ticket. Please try again.';
+  if (offline) return 'You are offline. The ticket was not created: try again once you are back.';
+  return 'The server did not answer. The ticket may or may not have been created: check that the server is running, and look before trying again.';
+}
+
+/** The "add as evidence" action under each comment of a ticket that belongs to an idea. */
+function evidenceAction(ticketId: string) {
+  return (c: { id: string; text: string }, author: string) => (
+    <TicketCommentEvidence comment={{ id: c.id, body: c.text, author, ticketId }} />
+  );
+}
+
 function TicketModalInner({
   mode: initialMode,
   ticket,
@@ -955,13 +970,7 @@ function TicketModalInner({
       }
       if (shownRef.current) handleClose();
     } catch (err) {
-      // with no answer at all the ticket may be there: "try again" alone would make a second one
-      const lost = !!err && typeof err === 'object' && 'request' in err && !('response' in err && err.response);
-      const why = lost
-        ? offline
-          ? 'You are offline. The ticket was not created: try again once you are back.'
-          : 'The server did not answer. The ticket may or may not have been created: check that the server is running, and look before trying again.'
-        : extractError(err) || 'Failed to create ticket. Please try again.';
+      const why = createFailure(err, offline);
       if (shownRef.current) setSaveError(why);
       else toast.error(`Couldn't create “${title.trim()}”`, why);
     } finally {
@@ -1037,7 +1046,11 @@ function TicketModalInner({
   // ══════════════════════════════════════════════════════════════
   if (localMode === 'create' || !ticket) {
     return (
-      <div className={`${styles.overlay} ${visible ? styles.overlayVisible : ''}`} onClick={closeBySlip}>
+      <div
+        role="presentation"
+        className={`${styles.overlay} ${visible ? styles.overlayVisible : ''}`}
+        onClick={closeBySlip}
+      >
         <div
           role="dialog"
           aria-modal="true"
@@ -2183,7 +2196,7 @@ function TicketModalInner({
                           )}
 
                           {unsaved && !isEditingTitle && (unsaved.failed || !online) && (
-                            <p className={styles.unsavedTitle} role="status">
+                            <output className={styles.unsavedTitle}>
                               <span>
                                 {unsaved.failed
                                   ? `New title not saved: ${unsaved.value}`
@@ -2205,7 +2218,7 @@ function TicketModalInner({
                                   </button>
                                 </>
                               )}
-                            </p>
+                            </output>
                           )}
 
                           <div className={styles.tagsRow}>
@@ -2814,13 +2827,7 @@ function TicketModalInner({
                           }
                           onDelete={(cId) => deleteCommentMutation.mutateAsync({ ticketId: ticket.id, commentId: cId })}
                           extraAction={
-                            ticket.fromIdeaId || ticket.testsAssumptionId
-                              ? (c, author) => (
-                                  <TicketCommentEvidence
-                                    comment={{ id: c.id, body: c.text, author, ticketId: ticket.id }}
-                                  />
-                                )
-                              : undefined
+                            ticket.fromIdeaId || ticket.testsAssumptionId ? evidenceAction(ticket.id) : undefined
                           }
                           onRestore={(cId) =>
                             restoreCommentMutation.mutateAsync({ ticketId: ticket.id, commentId: cId })
