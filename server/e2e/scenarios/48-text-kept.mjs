@@ -189,7 +189,7 @@ export default {
       const md = 'Before words.\n\nTổng cộng tháng này | Đã chi | Còn lại |\n| - | - |\n\nTotals | a | b |\n| - | - |\n\nend words';
       const whole = (raw) => {
         // an idea page keeps such a block's exact form in a hidden comment above it, which is not text
-        const text = raw.replace(/<!--[\s\S]*?-->/g, '');
+        const text = raw.split(/<!--[\s\S]*?-->/).join('');
         for (const w of ['Before words.', 'Tổng cộng tháng này', 'Đã chi', 'Còn lại', 'Totals | a | b |', 'end words'])
           if (text.split(w).length !== 2) throw new Error(`not there once and whole: ${w} in ${JSON.stringify(raw)}`);
       };

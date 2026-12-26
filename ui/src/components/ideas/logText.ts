@@ -9,10 +9,10 @@ const ADDRESS = /\((?:[^()]|\([^()]*\))*\)/y;
 export function plainText(markdown: string): string {
   // a hidden comment is not a word of the line; one written as code is. One left open takes the rest as it stands,
   // or each of many would be read to the end
-  const shown = markdown.replace(
-    /(`[^`\n]*`)|<!--[\s\S]*?-->|<!--[\s\S]*/g,
-    (found, code: string | undefined) => code ?? (found.endsWith('-->') ? '' : found),
-  );
+  const shown = markdown
+    .split(/(`[^`\n]*`|<!--[\s\S]*?-->|<!--[\s\S]*)/)
+    .filter((part) => !(part.startsWith('<!--') && part.endsWith('-->')))
+    .join('');
   const pictures = keepWords(shown, { open: '![', tail: ADDRESS });
   const wikis = keepWords(pictures, { open: '[[', tail: /\]/y });
   const line = keepWords(wikis, { open: '[', tail: ADDRESS })

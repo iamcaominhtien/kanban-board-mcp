@@ -62,7 +62,7 @@ describe('leaving the New Ticket form', () => {
   it('asks on a click outside, and Leave closes', async () => {
     const form = open();
     fireEvent.change(form.title, { target: { value: 'Fix login' } });
-    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    fireEvent.click(screen.getByRole('dialog').previousElementSibling!);
     fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
     expect(await form.closed()).toBe(true);
   });

@@ -64,8 +64,17 @@ function uploadErrorMessage(err: unknown): string {
 
 /** An image as Markdown, `![alt](src)`: the name may hold brackets, the address never holds "](". */
 const PICTURE_MARKDOWN = /^!\[([\s\S]*)\]\(([^\n]*)\)$/;
-/** A link as Markdown, `[label](href)`. */
-const LINK_MARKDOWN = /\[(.*?)\]\((.*?)\)/;
+/** The first link of a Markdown text, `[label](href)`, its label and address, or null. */
+export function firstLink(markdown: string): [label: string, href: string] | null {
+  for (const line of markdown.split(/[\n\r\u2028\u2029]/)) {
+    // where the first `[` of a line leads to no link, no later one does either
+    const open = line.indexOf('[');
+    const middle = open < 0 ? -1 : line.indexOf('](', open + 1);
+    const end = middle < 0 ? -1 : line.indexOf(')', middle + 2);
+    if (end >= 0) return [line.slice(open + 1, middle), line.slice(middle + 2, end)];
+  }
+  return null;
+}
 
 /** The picture an uploaded image's Markdown stands for. Null when its address is not safe to load. */
 function pictureNode(alt: string, src: string): HTMLImageElement | null {
@@ -84,13 +93,13 @@ function pictureNode(alt: string, src: string): HTMLImageElement | null {
 
 /** The link to an uploaded file. Null when the answer holds no address. */
 function linkNode(res: { markdown?: string; url?: string; name?: string }, fileName: string): HTMLAnchorElement | null {
-  const link = LINK_MARKDOWN.exec(res.markdown ?? '');
+  const link = firstLink(res.markdown ?? '');
   // the server's own address first: a file's name stands in the Markdown too, and can read like an address
-  const href = res.url || (link && isSafeUrl(link[2]) ? normalizeUrl(link[2]) : null);
+  const href = res.url || (link && isSafeUrl(link[1]) ? normalizeUrl(link[1]) : null);
   if (!href) return null;
   const a = document.createElement('a');
   a.href = href;
-  const label = res.name || link?.[1] || fileName;
+  const label = res.name || link?.[0] || fileName;
   a.textContent = label;
   // a bracket in the name would end the label early: store it escaped, as the text shows it
   if (/[[\]]/.test(label)) a.dataset.mdLabel = label.replace(/[\\[\]]/g, String.raw`\$&`);
@@ -114,7 +123,7 @@ function putUpload(node: HTMLElement, editor: HTMLElement | null, saved: Range |
     range.insertNode(node);
   } else {
     let last = editor?.lastElementChild;
-    if (!last || last.tagName.toLowerCase() !== 'p') {
+    if (last?.tagName.toLowerCase() !== 'p') {
       last = document.createElement('p');
       editor?.appendChild(last);
     }

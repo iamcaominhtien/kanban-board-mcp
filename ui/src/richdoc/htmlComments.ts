@@ -359,7 +359,11 @@ function closedLater(lines: string[], i: number, head: string) {
 }
 
 /** A line that stays in its paragraph on the next read: a letter or a digit that starts no list, or `-->`. */
-const GOES_ON = /^[ \t]*(?:-->|(?!\d{1,9}[.)](?:[ \t]|$))[\p{L}\p{N}])/u;
+const WORD_FIRST = /^(?!\d{1,9}[.)](?:[ \t]|$))[\p{L}\p{N}]/u;
+const goesOn = (line: string) => {
+  const words = line.replace(/^[ \t]+/, '');
+  return words.startsWith('-->') || WORD_FIRST.test(words);
+};
 
 const opensComment = (text: string) => {
   const at = text.lastIndexOf('<!--');
@@ -378,7 +382,7 @@ function joinedFrom(content: JSONContent[], at: number, closing: number): { text
   while (end < closing && opensComment(text)) {
     const [br, next] = [content[end + 1], content[end + 2]];
     if (br?.type !== 'hardBreak' || next?.text === undefined) break;
-    if (JSON.stringify(next.marks ?? []) !== marks || !GOES_ON.test(next.text)) break;
+    if (JSON.stringify(next.marks ?? []) !== marks || !goesOn(next.text)) break;
     text += `\n${next.text}`;
     end += 2;
   }
