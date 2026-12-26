@@ -1574,7 +1574,9 @@ pub fn compact_markdown(md: &str) -> String {
         blank = false;
         let lead = line.chars().take_while(|c| is_space(*c)).count();
         if is_row(line) && lead < 4 {
-            out.push(compact_row(line));
+            // the indent stays: it is what keeps a table inside its list item
+            let indent: String = line.chars().take(lead).collect();
+            out.push(indent + &compact_row(line));
         } else {
             out.push(line.to_string());
         }

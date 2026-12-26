@@ -69,7 +69,8 @@ export function compactMarkdown(md: string): string {
       continue;
     }
     blank = false;
-    out.push(ROW.test(line) && !/^\s{4,}/.test(line) ? compactRow(line) : line);
+    // the indent stays: it is what keeps a table inside its list item
+    out.push(ROW.test(line) && !/^\s{4,}/.test(line) ? /^\s*/.exec(line)![0] + compactRow(line) : line);
   }
   return out.join('\n');
 }
