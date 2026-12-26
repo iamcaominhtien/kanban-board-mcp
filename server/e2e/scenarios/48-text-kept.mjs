@@ -1,4 +1,4 @@
-import { ensureProject, openDocs, newDocPage, publishDoc } from '../lib/ui.mjs';
+import { ensureProject, openDocs, newDocPage, publishDoc, toIdeaList } from '../lib/ui.mjs';
 
 // What a person wrote is still there: a word typed just before a reload (ticket description, unsent comment, Docs
 // page) is kept or offered back, HTML comments in a page made from Markdown stay, numbered tasks are boxes, a comment
@@ -175,7 +175,9 @@ export default {
           if (text.split(w).length !== 2) throw new Error(`not there once and whole: ${w} in ${JSON.stringify(raw)}`);
       };
       await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-      await p.reload();
+      // a reload comes back to the idea that was open: leave it for the board first
+      await toIdeaList(p);
+      await p.getByTestId('sidebar-idea-space').click();
       await openDocs(s);
       await newDocPage(s, 'Month end');
       const box = p.getByRole('textbox', { name: 'Page content' });
