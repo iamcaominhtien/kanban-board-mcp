@@ -330,3 +330,23 @@ describe('bullets written inside bullets on one line (gh-390, K4)', () => {
     expect(save(save(md).md).md).toBe(md);
   });
 });
+
+describe('a pasted picture keeps its site', () => {
+  const save = (src: string) => {
+    const root = document.createElement('div');
+    root.innerHTML = `<p>x <img src="${src}" alt="a"> y</p>`;
+    return htmlToMarkdown(root);
+  };
+
+  it('keeps the whole address of another site', () => {
+    expect(save('https://other.example/uploads/a.png')).toBe('x ![a](https://other.example/uploads/a.png) y');
+  });
+
+  it('leaves out this board and this computer, whatever the port', () => {
+    for (const host of [window.location.origin, 'http://127.0.0.1:49152', 'http://localhost:8000', 'http://[::1]:9']) {
+      expect(save(`${host}/uploads/a-0123456789ab.png`)).toBe('x ![a](/uploads/a-0123456789ab.png) y');
+    }
+    // another program on this computer: its address is kept
+    expect(save('http://localhost:3999/uploads/a.png')).toBe('x ![a](http://localhost:3999/uploads/a.png) y');
+  });
+});
