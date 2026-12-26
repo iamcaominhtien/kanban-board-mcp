@@ -158,7 +158,8 @@ export function keepPipeLines(md: string): string {
 }
 
 /** What can stand on one line with a picture: another picture, or a paragraph that has something in it. */
-const sharesLine = (node: JSONContent) => node.type === 'image' || (node.type === 'paragraph' && !!node.content?.length);
+const sharesLine = (node: JSONContent) =>
+  node.type === 'image' || (node.type === 'paragraph' && !!node.content?.length);
 
 /** The inline nodes a picture block or a paragraph puts on a line. */
 const inLine = (node: JSONContent): JSONContent[] => (node.type === 'image' ? [node] : (node.content ?? []));

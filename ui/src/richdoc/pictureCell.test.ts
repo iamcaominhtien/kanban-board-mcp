@@ -8,13 +8,7 @@ import { docToKept, keptSchema, keptToDoc } from './kept';
 const table = (cell: string) => `| h |\n| --- |\n| ${cell} |`;
 
 /** The cell of a written table, without its pipes and padding. */
-const cellOf = (md: string) =>
-  md
-    .trim()
-    .split('\n')
-    .at(-1)!
-    .slice(2, -2)
-    .trimEnd();
+const cellOf = (md: string) => md.trim().split('\n').at(-1)!.slice(2, -2).trimEnd();
 
 /** What a Docs page stores after the editor has published it. */
 const publish = (cell: string) => cellOf(docToMarkdown(fitEditor(markdownToDoc(table(cell), seqIds()))));
