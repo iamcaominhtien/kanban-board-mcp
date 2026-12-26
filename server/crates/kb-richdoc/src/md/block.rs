@@ -2149,13 +2149,13 @@ fn math_cuts(s: &str, i: usize) -> bool {
         return true;
     }
     let before = &s[..i];
-    before.rfind('\n').is_some_and(|at| before[at + 1..].trim_matches([' ', '\t']).is_empty())
+    before[before.rfind('\n').map_or(0, |at| at + 1)..].trim_matches([' ', '\t']).is_empty()
         && math_block(rest).is_some()
 }
 
-/// The first place in `s` where a display formula cuts a paragraph.
-fn math_start(s: &str) -> Option<usize> {
-    s.match_indices("$$").map(|(i, _)| i).find(|&i| math_cuts(s, i))
+/// The first place at or after byte `from` of `s` where a display formula cuts a paragraph.
+fn math_start(s: &str, from: usize) -> Option<usize> {
+    s[from..].match_indices("$$").map(|(i, _)| from + i).find(|&i| math_cuts(s, i))
 }
 
 /// Whether a callout or a drawing starts at the line beginning `l`.
@@ -2185,8 +2185,11 @@ fn start_block(src: &str, starts: &mut Starts) -> Option<usize> {
             best = Some(best.map_or(i, |b: usize| b.min(i)));
         }
     };
-    // mathBlock
-    take(next_start(&mut starts.math, temp, math_start));
+    // mathBlock. The slice begins one character into its line, so a blank start of it counts as the start of a line:
+    // its first line is asked each time, the later ones are remembered
+    let line = &temp[..line_end(temp, 0)];
+    take(line.match_indices("$$").map(|(i, _)| i).find(|&i| math_cuts(temp, i)));
+    take(next_start(&mut starts.math, temp, |t| math_start(t, (line_end(t, 0) + 1).min(t.len()))));
     // callout: /^ {0,3}>[ \t]?\[!\w+\]/m ; diagram, sketch: /^!?\[[^\]\n]*\]\(diagram:dg_/m ; canvas:
     // /^!\[[^\]\n]*\]\(canvas:cv_/m. The slice's own start counts as a line start
     take(if block_head(temp) {

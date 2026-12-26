@@ -122,8 +122,8 @@ function mathStart(src: string): number {
     const end = src.indexOf('\n', i);
     const line = src.slice(i, end < 0 ? src.length : end).trimEnd();
     if (line.length >= 5 && line.endsWith('$$')) return i;
-    const start = src.lastIndexOf('\n', i);
-    if (start >= 0 && src.slice(start + 1, i).trim() === '' && DISPLAY.test(src.slice(i))) return i;
+    // `src` begins one character into its line, so a blank start of it counts as the start of a line
+    if (src.slice(src.lastIndexOf('\n', i) + 1, i).trim() === '' && DISPLAY.test(src.slice(i))) return i;
   }
   return -1;
 }

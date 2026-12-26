@@ -14,5 +14,6 @@
   { "name": "the same in a quote", "in": "> <!-- a --> word <!-- two\n> lines --> tail", "out": "> <!-- a --> word <!-- two\n> lines --> tail" },
   { "name": "dollars among words cut no line", "in": "price $$ only words", "out": "price $$ only words" },
   { "name": "a formula marker inside a line stays in it", "in": "a $$x$$ b", "out": "a $$x$$ b" },
-  { "name": "open comments are words", "in": "`x -->` w <!-- open\n\nnext <!-- open", "out": "`x -->` w &lt;!-- open\n\nnext &lt;!-- open" }
+  { "name": "open comments are words", "in": "`x -->` w <!-- open\n\nnext <!-- open", "out": "`x -->` w &lt;!-- open\n\nnext &lt;!-- open" },
+  { "name": "an indented formula under an indented comment stays a formula", "in": "<!-- a\nb -->\n $$\n x\n $$", "out": "<!-- a\nb -->\n\n$$\nx\n$$" }
 ]
