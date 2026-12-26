@@ -207,6 +207,24 @@ fn keep_typed_signs(escaped: String, typed: &str) -> String {
         .into_owned()
 }
 
+/// Escapes each `=` of highlighted words: an unescaped one ends the highlight's rule, and the highlight would be lost
+/// on the next read. A web address written as words is left alone. `escaped` is Markdown the writer already escaped.
+/// The UI's `escapeHighlighted`.
+fn escape_highlighted(escaped: &str) -> String {
+    static EQUALS: OnceLock<Regex> = OnceLock::new();
+    let equals = EQUALS.get_or_init(|| Regex::new(r"((?:https?://|www\.)\S*)|(\\*)=").expect("a fixed pattern"));
+    equals
+        .replace_all(escaped, |found: &regex::Captures<'_>| {
+            let slashes = found.get(2).map_or("", |s| s.as_str());
+            if found.get(1).is_some() || slashes.len() % 2 == 1 {
+                found[0].to_string()
+            } else {
+                format!("{slashes}\\=")
+            }
+        })
+        .into_owned()
+}
+
 /// Escapes text so the annotated reader reads it back as text: `$` that would start math, `==` that would start a
 /// highlight, ticket-key hyphens, bare URLs and e-mails, tag-like `<` and entity-like `&` (on Markdown-escaped text).
 fn annotated_escape(s: &str) -> String {
@@ -729,14 +747,16 @@ impl Writer {
         if parent.is_some_and(|p| ty(p) == "codeBlock") || is_code(node) {
             return text.to_string();
         }
+        let marked = node["marks"].as_array().is_some_and(|m| m.iter().any(|m| ty(m) == "highlight"));
+        let highlighted = |escaped: String| if marked { escape_highlighted(&escaped) } else { escaped };
         if self.annotated {
-            return annotated_escape(&escape_markdown_text(text));
+            return highlighted(annotated_escape(&escape_markdown_text(text)));
         }
         let enc = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         let block = parent.and_then(|p| p["content"].as_array()).map_or(std::slice::from_ref(node), Vec::as_slice);
         let typed: String =
             block.iter().map(|n| if is_code(n) { " " } else { n["text"].as_str().unwrap_or("") }).collect();
-        keep_typed_signs(escape_markdown_text(&enc), &typed)
+        highlighted(keep_typed_signs(escape_markdown_text(&enc), &typed))
     }
 
     /// `renderNodes` on an array: mark boundaries tracked across the nodes.

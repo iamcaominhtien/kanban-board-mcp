@@ -2,7 +2,7 @@ import { InputRule, type AnyExtension, type JSONContent } from '@tiptap/core';
 import { Markdown, MarkdownManager } from '@tiptap/markdown';
 import { marked } from 'marked';
 import { openCommentStaysWords } from '../../../../richdoc/htmlComments';
-import { keepTypedSigns } from '../../../../richdoc/plain';
+import { escapeHighlighted, keepTypedSigns } from '../../../../richdoc/plain';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
@@ -110,7 +110,8 @@ writer.encodeTextForMarkdown = function (this: unknown, text, node, parent) {
   const out = usualEncode.call(this, text, node, parent);
   if (isCode(node) || (parent && isCode(parent))) return out;
   const block = parent?.content ?? [node];
-  return keepTypedSigns(out, block.map((n) => (isCode(n) ? ' ' : (n.text ?? ''))).join(''));
+  const kept = keepTypedSigns(out, block.map((n) => (isCode(n) ? ' ' : (n.text ?? ''))).join(''));
+  return node.marks?.some((m) => m.type === 'highlight') ? escapeHighlighted(kept) : kept;
 };
 
 // the editors read Markdown with the shared `marked`, so this holds for a page read and for text pasted

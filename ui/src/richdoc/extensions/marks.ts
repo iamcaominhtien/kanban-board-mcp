@@ -84,6 +84,9 @@ export const TextStyle = Mark.create({
   },
 });
 
+/** `==text==` with no `=` in the text but an escaped one, which closes nothing: the writers put `\=` for a typed `=`. */
+const HIGHLIGHT = /^==((?:\\==?|\\[^=]|[^=\\])+)==/;
+
 /**
  * The highlight with a colour (format 1): a palette name or `#rrggbb` in `data-color`, `null` for the default yellow.
  * Plain Markdown writes `==text==` whatever the colour.
@@ -91,5 +94,16 @@ export const TextStyle = Mark.create({
 export const RichHighlight = Highlight.extend({
   addAttributes() {
     return { color: styledAttr('color', 'string', colorCss('highlight')) };
+  },
+  markdownTokenizer: {
+    name: 'highlight',
+    level: 'inline',
+    start: (src: string) => src.indexOf('=='),
+    tokenize(src, _tokens, h) {
+      const match = HIGHLIGHT.exec(src);
+      if (!match) return undefined;
+      const text = match[1].trim();
+      return { type: 'highlight', raw: match[0], text, tokens: h.inlineTokens(text) };
+    },
   },
 }).configure({ multicolor: true });

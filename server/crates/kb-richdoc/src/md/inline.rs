@@ -402,11 +402,18 @@ impl<'a> InlineLexer<'a> {
                 return Some((len, tok));
             }
         }
-        // highlight: ^(==)([^=]+)(==)
+        // highlight: ^==((?:\\==?|\\[^=]|[^=\\])+)==, the UI's `HIGHLIGHT`
         if c[p] == '=' && c.get(p + 1) == Some(&'=') {
+            // an escaped `=`, and the one right after it, closes nothing
             let mut j = p + 2;
             while j < c.len() && c[j] != '=' {
-                j += 1;
+                if c[j] != '\\' {
+                    j += 1;
+                } else if c.get(j + 1) == Some(&'=') {
+                    j += if c.get(j + 2) == Some(&'=') { 3 } else { 2 };
+                } else {
+                    j += 2;
+                }
             }
             if j > p + 2 && c.get(j) == Some(&'=') && c.get(j + 1) == Some(&'=') {
                 let inner: String = s(&c[p + 2..j]);

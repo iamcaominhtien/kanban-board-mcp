@@ -31,6 +31,7 @@ import { buildExtensions } from '../components/docs/editor/extensions';
 import { BulletList } from '@tiptap/extension-list';
 import { listAsList } from '../components/docs/editor/extensions/numbered';
 import { listFences } from './listFences';
+import { escapeHighlighted } from './plain';
 import { fitEditor } from './fitEditor';
 import { resolveOrigin } from '../api/resolveOrigin';
 import { cleanEditorMarkdown } from '../utils/docsMarkdown';
@@ -656,7 +657,9 @@ function inlineAsTags(content: JSONContent[]): string {
     const code = (node.marks ?? []).filter((m) => m.type === 'code');
     const text = md().renderNodes([{ ...node, marks: code }]);
     // `$` and `==` typed as text would be read as a formula or a highlight
-    out += node.type === 'text' && !code.length ? text.replace(/\$|==/g, (m) => (m === '$' ? '\\$' : '\\=\\=')) : text;
+    const signs = text.replace(/\$|==/g, (m) => (m === '$' ? '\\$' : '\\=\\='));
+    const marked = node.marks?.some((m) => m.type === 'highlight' && m.attrs?.color == null);
+    out += node.type === 'text' && !code.length ? (marked ? escapeHighlighted(signs) : signs) : text;
   }
   closeTo(0);
   // and so would `# `, `- `, `> ` or `1. ` typed at the start of a line

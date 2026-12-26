@@ -50,6 +50,18 @@ export function keepTypedSigns(escaped: string, typed: string): string {
   );
 }
 
+/**
+ * Escapes each `=` of highlighted words: an unescaped one ends the highlight's rule, and the highlight would be lost on
+ * the next read. A web address written as words is left alone. `escaped` is Markdown the writer already escaped.
+ */
+export function escapeHighlighted(escaped: string): string {
+  return escaped.replace(
+    /((?:https?:\/\/|www\.)\S*)|(\\*)=/g,
+    (found: string, address: string | undefined, slashes: string | undefined) =>
+      address || (slashes ?? '').length % 2 ? found : `${slashes}\\=`,
+  );
+}
+
 /** Whether a table has a cell spanning more than one column or row. */
 export function hasMergedCells(table: JSONContent): boolean {
   return (table.content ?? []).some((row) =>
