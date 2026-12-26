@@ -197,6 +197,61 @@ function holdKeyboard(editor: Editor) {
 }
 
 /**
+ * A pasted link to a page (or a block) of this space goes in as a chip; "Keep as a link" in the toast undoes it
+ * (RichDocsLinks D 24). False when the pasted text is not such a link, or the caret is in code.
+ */
+function pasteAsChip(ed: Editor, text: string, nodes: DocsTreeNode[], toast: ReturnType<typeof useToast>): boolean {
+  const own = parsePastedPageLink(text, window.location.origin);
+  const page = own ? nodes.find((n) => n.id === own.pageId) : undefined;
+  if (!own || !page || ed.state.selection.$from.parent.type.spec.code) return false;
+  const from = ed.state.selection.from;
+  ed.chain()
+    .insertContent([
+      {
+        type: 'docRef',
+        attrs: {
+          page: page.title,
+          section: null,
+          label: null,
+          pageId: page.id,
+          targetBlockId: own.blockId,
+          targetLabel: null,
+        },
+      },
+      { type: 'text', text: ' ' },
+    ])
+    .run();
+  toast.showToast({
+    variant: 'success',
+    title: own.blockId ? 'You pasted a link to a block' : 'You pasted a link to a page',
+    message: 'It is a chip now: it follows the page when it is renamed.',
+    duration: 6000,
+    action: {
+      label: 'Keep as a link',
+      onClick: () => {
+        const node = ed.state.doc.nodeAt(from);
+        if (!node || node.type.name !== 'docRef') return;
+        ed.chain()
+          .insertContentAt(
+            { from, to: from + node.nodeSize },
+            { type: 'text', text, marks: [{ type: 'link', attrs: { href: text } }] },
+          )
+          .run();
+      },
+    },
+  });
+  return true;
+}
+
+/** The room around the text: none when it sits on its own page, the page's column in Docs, a wide one elsewhere. */
+function editorLayout(onPage: boolean, paged: boolean, toolbar: ToolbarVariant | undefined) {
+  if (onPage) return { padding: 0, width: '100%', maxWidth: '100%' };
+  const padding = toolbar === 'bottom' ? '20px 0 96px' : '30px 0 40px';
+  if (paged) return { padding, width: 'var(--dp-col)', maxWidth: 'calc(100% - var(--dp-gutter, 48px))' };
+  return { padding, width: 'clamp(640px, 62vw, 1120px)', maxWidth: 'calc(100% - 48px)' };
+}
+
+/**
  * Tiptap WYSIWYG editor. A Docs page is edited as rich JSON (`content` / `onContentChange`, format 1); an idea page
  * as Markdown (`markdown` / `onChange`), which keeps every format (richdoc/kept.ts).
  * @param props.projectId - Project used to resolve references.
@@ -790,50 +845,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
           return true;
         }
         const pastedText = (event.clipboardData?.getData('text/plain') ?? '').trim();
-        // a link to a page (or a block) of this space becomes a chip; "Keep as a link" in the toast undoes it
-        // (RichDocsLinks D 24)
-        const own = rich && editorRef.current ? parsePastedPageLink(pastedText, window.location.origin) : null;
-        const ownNode = own ? live.current.nodes.find((n) => n.id === own.pageId) : undefined;
-        if (own && ownNode && editorRef.current && !view.state.selection.$from.parent.type.spec.code) {
-          const ed = editorRef.current;
-          const from = view.state.selection.from;
-          ed.chain()
-            .insertContent([
-              {
-                type: 'docRef',
-                attrs: {
-                  page: ownNode.title,
-                  section: null,
-                  label: null,
-                  pageId: ownNode.id,
-                  targetBlockId: own.blockId,
-                  targetLabel: null,
-                },
-              },
-              { type: 'text', text: ' ' },
-            ])
-            .run();
-          live.current.toast.showToast({
-            variant: 'success',
-            title: own.blockId ? 'You pasted a link to a block' : 'You pasted a link to a page',
-            message: 'It is a chip now: it follows the page when it is renamed.',
-            duration: 6000,
-            action: {
-              label: 'Keep as a link',
-              onClick: () => {
-                const node = ed.state.doc.nodeAt(from);
-                if (!node || node.type.name !== 'docRef') return;
-                ed.chain()
-                  .insertContentAt(
-                    { from, to: from + node.nodeSize },
-                    { type: 'text', text: pastedText, marks: [{ type: 'link', attrs: { href: pastedText } }] },
-                  )
-                  .run();
-              },
-            },
-          });
-          return true;
-        }
+        const ed = rich ? editorRef.current : null;
+        if (ed && pasteAsChip(ed, pastedText, live.current.nodes, live.current.toast)) return true;
         // a bare address pasted on an empty line: it goes in as a link, and a small menu asks whether it becomes a
         // card or a player (Rich Docs phase 5, "Embed from a link")
         const { $from: at, empty } = view.state.selection;
@@ -1095,6 +1108,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
   const phoneBar = toolbarVariant === 'bottom';
   // Focus mode covers the window, so it needs its own scrolling and column again
   const onPage = !!bare && !focusMode;
+  const layout = editorLayout(onPage, !!surface, toolbarVariant);
 
   const dragNode = useRef<{ pos: number; size: number } | null>(null);
   const onDragNode = useCallback(({ node, pos }: { node: { nodeSize: number } | null; pos: number }) => {
@@ -1189,7 +1203,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
               flex: 1,
               minWidth: 0,
               overflowY: onPage ? 'visible' : 'auto',
-              padding: onPage ? 0 : toolbarVariant === 'bottom' ? '20px 0 96px' : '30px 0 40px',
+              padding: layout.padding,
               position: 'relative',
               background: surface ? 'var(--dp-page)' : '#FFFFFF',
               ...surface?.style,
@@ -1198,8 +1212,8 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
             <div
               ref={hostRef}
               style={{
-                width: onPage ? '100%' : surface ? 'var(--dp-col)' : 'clamp(640px, 62vw, 1120px)',
-                maxWidth: onPage ? '100%' : surface ? 'calc(100% - var(--dp-gutter, 48px))' : 'calc(100% - 48px)',
+                width: layout.width,
+                maxWidth: layout.maxWidth,
                 margin: '0 auto',
                 position: 'relative',
               }}

@@ -223,7 +223,7 @@ function useNewFolderForm(
     setName('');
   }
   function submit() {
-    const typed = name.trim().replace(/^\/+|\/+$/g, '');
+    const typed = name.trim().replace(/^\/+|(?<!\/)\/+$/g, '');
     if (!typed) return;
     create.mutate(parent ? `${parent}/${typed}` : typed, {
       onSuccess: () => {

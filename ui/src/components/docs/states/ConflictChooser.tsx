@@ -92,6 +92,12 @@ function SideBody({ base, node }: { base: JSONContent | null; node: JSONContent 
 const chipClass = (c: ChangeChip) =>
   c.tone === 'blue' ? 'dst-chip dst-chip-blue' : c.tone === 'amber' ? 'dst-chip dst-chip-amber' : 'dst-chip';
 
+/** What the other side is called on its choice: short on a phone. `self` is this person in another window. */
+function theirsLabel(self: boolean, phone: boolean, who: string): string {
+  if (self) return phone ? 'Theirs' : 'Use theirs';
+  return phone ? `${who}’s` : `Use ${who}’s`;
+}
+
 /** One side's card: who, when, a radio, the block, the change labels. */
 function SideCard({
   who,
@@ -252,10 +258,7 @@ export function ConflictChooser({
       {(
         [
           ['mine', layout === 'phone' ? 'Yours' : 'Keep mine'],
-          [
-            'theirs',
-            self ? (layout === 'phone' ? 'Theirs' : 'Use theirs') : layout === 'phone' ? `${who}’s` : `Use ${who}’s`,
-          ],
+          ['theirs', theirsLabel(self, layout === 'phone', who)],
           ...(both ? [['both', layout === 'phone' ? 'Both' : 'Keep both']] : []),
         ] as [BlockChoice, string][]
       ).map(([v, text]) => (
@@ -303,7 +306,7 @@ export function ConflictChooser({
           {phoneSide === 'theirs' ? theirCard : mineCard}
           {phoneSide === 'both' && theirCard}
           <div style={{ fontSize: 12, color: '#5B6B60' }}>
-            {both ? `Tap ${self ? 'Theirs' : `${who}’s`} to compare. Both keeps their paragraph after yours.` : hint}
+            {both ? `Tap ${theirsLabel(self, true, who)} to compare. Both keeps their paragraph after yours.` : hint}
           </div>
         </div>
       </StateDialog>
