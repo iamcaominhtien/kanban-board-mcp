@@ -33,7 +33,7 @@ interface Dot {
 }
 
 /** The number in an idea's key (`IDEA-14` is 14). */
-const ideaNumber = (id: string) => Number(/\d+$/.exec(id)?.[0] ?? 0);
+const ideaNumber = (id: string) => Number(id.split(/\D/).pop());
 
 /** The plot in px until it is measured: its smallest height, and its width in a laptop window. */
 const PLOT = { width: 880, height: 600 };

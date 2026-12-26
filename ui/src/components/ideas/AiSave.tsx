@@ -18,7 +18,8 @@ export function suggestedPath(text: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
     .slice(0, 40)
-    .replace(/^-+|-+$/g, '');
+    // the line above left no two hyphens together
+    .replace(/^-|-$/g, '');
   return `research/${slug || 'answer'}.md`;
 }
 

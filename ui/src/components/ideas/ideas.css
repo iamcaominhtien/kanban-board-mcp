@@ -5405,7 +5405,8 @@ a.is-entry-chip:hover {
   background: #fdece7;
   color: #a8341f;
 }
-div.is-diff {
+ul.is-diff {
+  list-style: none;
   flex-basis: 100%;
   padding: 0;
   border: 1px solid #e3e8e5;
@@ -5417,15 +5418,15 @@ div.is-diff {
   overflow-wrap: anywhere;
   max-height: 320px;
 }
-div.is-diff > div {
+ul.is-diff > li {
   padding: 7px 16px;
 }
-div.is-diff > .is-diff-del {
+ul.is-diff > .is-diff-del {
   background: #fdece7;
   color: #a8341f;
   text-decoration: line-through;
 }
-div.is-diff > .is-diff-add {
+ul.is-diff > .is-diff-add {
   background: #e6f2ea;
   color: #1f5a31;
 }

@@ -854,6 +854,9 @@ function ClickToEdit({
   );
 }
 
+/** A title on one line: a run of white space with a line break in it is one space. */
+const oneLine = (text: string) => text.replace(/\s+/g, (run) => (run.includes('\n') ? ' ' : run));
+
 function TitleField({ idea, readOnly, onSave }: { idea: Idea; readOnly: boolean; onSave: (title: string) => void }) {
   const [value, setValue] = useState(idea.title);
   useEffect(() => setValue(idea.title), [idea.title, idea.id]);
@@ -864,7 +867,7 @@ function TitleField({ idea, readOnly, onSave }: { idea: Idea; readOnly: boolean;
       value={value}
       readOnly={readOnly}
       aria-label="Idea title"
-      onChange={(e) => setValue(e.target.value.replace(/\s*\n\s*/g, ' '))}
+      onChange={(e) => setValue(oneLine(e.target.value))}
       onBlur={() => value.trim() && value.trim() !== idea.title && onSave(value.trim())}
       onKeyDown={(e) => {
         if (e.key !== 'Enter') return;

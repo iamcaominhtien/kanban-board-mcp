@@ -1,4 +1,5 @@
 import type { EvidenceKind, Idea } from '../../types/idea';
+import { bracketed } from './brackets';
 import { evidenceKey } from './evidence';
 
 /** A picture, drawing or link on an idea's page: evidence too, even before it supports an assumption. */
@@ -18,12 +19,15 @@ export function pageEvidence(body: string): PageEvidence[] {
   const add = (kind: PageEvidence['kind'], ref: string, title: string) => {
     if (!out.has(ref)) out.set(ref, { kind, ref, title });
   };
-  for (const [, title, , ref] of body.matchAll(/!?\[([^\]\n]*)\]\((sketch:)(sk_[0-9a-f]{8})\)/g))
-    add('sketch', ref, title || 'Untitled sketch');
-  for (const [, title, ref] of body.matchAll(/!\[([^\]\n]*)\]\(canvas:(cv_[0-9a-f]{8})[^)]*\)/g))
-    add('canvas', ref, title || 'Untitled canvas');
-  for (const [, title, ref] of body.matchAll(/!?\[([^\]\n]*)\]\(diagram:(dg_[0-9a-f]{8})\)/g))
-    add('diagram', ref, title || 'Untitled diagram');
+  /** The drawings and pictures of one kind, with their titles and addresses. */
+  const placed = (open: string, tail: RegExp) =>
+    bracketed(body, { open, lead: open === '[' ? '!' : undefined, tail, oneLine: true });
+  for (const { words, tail } of placed('[', /\(sketch:(sk_[0-9a-f]{8})\)/y))
+    add('sketch', tail[1], words || 'Untitled sketch');
+  for (const { words, tail } of placed('![', /\(canvas:(cv_[0-9a-f]{8})[^)]*\)/y))
+    add('canvas', tail[1], words || 'Untitled canvas');
+  for (const { words, tail } of placed('[', /\(diagram:(dg_[0-9a-f]{8})\)/y))
+    add('diagram', tail[1], words || 'Untitled diagram');
   for (const [, title, ref] of body.matchAll(/!\[([^\]\n]*)\]\(((?:\/uploads\/|https?:\/\/)[^)\s]+)[^)\n]*\)/g))
     add('picture', ref, title || 'Picture');
   for (const [, title, ref] of body.matchAll(/^\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)[ \t]*$/gm))
