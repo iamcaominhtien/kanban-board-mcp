@@ -7,5 +7,9 @@
   { "name": "a processing instruction is words", "in": "<?php x ?>\n\nwords", "out": "&lt;?php x ?>\n\nwords" },
   { "name": "an open processing instruction is words", "in": "<? abc\n\nnext words", "out": "&lt;? abc\n\nnext words" },
   { "name": "an open declaration in a quote is words", "in": "> <!X abc\n\nwords", "out": "> &lt;!X abc\n\nwords" },
-  { "name": "a declaration inside a line is words", "in": "a <!DOCTYPE html> b", "out": "a &lt;!DOCTYPE html> b" }
+  { "name": "a declaration inside a line is words", "in": "a <!DOCTYPE html> b", "out": "a &lt;!DOCTYPE html> b" },
+  { "name": "a comment on its own line between stray backticks", "in": "a ` b\n<!-- x\ny --> c ` d", "out": "a \\` b\n\n<!-- x\ny --> c \\` d" },
+  { "name": "a comment holding a backtick on its own line", "in": "x ` y\n<!-- a ` b -->\nz ` w", "out": "x \\` y\n\n<!-- a ` b -->\n\nz \\` w" },
+  { "name": "a second comment of a line runs on to the next", "in": "<!-- a --> word <!-- two\nlines --> tail", "out": "<!-- a --> word <!-- two\nlines --> tail" },
+  { "name": "the same in a quote", "in": "> <!-- a --> word <!-- two\n> lines --> tail", "out": "> <!-- a --> word <!-- two\n> lines --> tail" }
 ]

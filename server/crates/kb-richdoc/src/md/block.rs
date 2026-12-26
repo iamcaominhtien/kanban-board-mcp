@@ -1659,6 +1659,12 @@ fn strip_task(text: &str) -> &str {
     }
 }
 
+/// Whether a line after the first one of `s` holds no words: quote marks and white space only.
+fn has_blank_line(s: &str) -> bool {
+    let lines: Vec<&str> = s.split('\n').collect();
+    lines.len() > 2 && lines[1..lines.len() - 1].iter().any(|l| l.trim_matches([' ', '\t', '>', '\r']).is_empty())
+}
+
 /// marked's block `html` rule: the length.
 fn html_block(src: &str) -> Option<usize> {
     let ind = spaces(src, 3);
@@ -1692,13 +1698,21 @@ fn html_block(src: &str) -> Option<usize> {
     // (2) comment
     if let Some(after) = s.strip_prefix("<!--") {
         // a comment left open is words: as a block it would run to the end of the page and take it all along
-        let body_end = if after.starts_with("->") {
+        let mut body_end = if after.starts_with("->") {
             4 + 2
         } else if after.starts_with('>') {
             4 + 1
         } else {
             4 + after.find("-->")? + 3
         };
+        // another comment opened on the same line runs on to its own end, unless a blank line comes first
+        while let Some(open) = s[body_end..line_end(s, body_end)].find("<!--").map(|at| body_end + at) {
+            let Some(end) = s[open + 4..].find("-->").map(|at| open + 4 + at + 3) else { break };
+            if has_blank_line(&s[open..end]) {
+                break;
+            }
+            body_end = end;
+        }
         let le = line_end(s, body_end);
         let nl = s[le..].bytes().take_while(|b| *b == b'\n').count();
         return Some(ind + le + nl);

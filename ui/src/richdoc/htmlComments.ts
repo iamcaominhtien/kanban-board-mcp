@@ -177,7 +177,9 @@ export function hideComments(md: string): { md: string; restore: (doc: JSONConte
       const ticks = /^`+/.exec(md.slice(i, lineEnd(i)))![0].length;
       const after = md.slice(i + ticks).split(/\n[ \t>]*\n/)[0];
       const close = new RegExp(`(?<!\`)\`{${ticks}}(?!\`)`).exec(after);
-      const end = i + (close ? ticks + close.index + ticks : ticks);
+      let end = i + (close ? ticks + close.index + ticks : ticks);
+      // a comment that starts a line is a block and ends the paragraph: these backticks have no pair across it
+      if (/\n(?:[ \t]*>)*[ \t]{0,3}<!--/.test(md.slice(i, end))) end = i + ticks;
       passOver(i, end);
       i = end;
       continue;
