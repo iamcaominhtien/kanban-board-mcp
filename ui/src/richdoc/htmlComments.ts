@@ -21,13 +21,18 @@ const PREFIX = /^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \
 const FENCE = /^(`{3,}(?=[^`]*$)|~{3,})/;
 
 /**
- * For `marked`: a comment left open (no `-->` anywhere after it) is words, not a block that runs to the end of the
- * page and takes it all along. The Rust lexer does the same.
+ * For `marked`: what starts with `<!` or `<?` and is no whole comment (a comment left open, `<!DOCTYPE…>`,
+ * `<![CDATA[…`, `<?php`) is words. Read as HTML it was dropped from the page, and left open it took all that
+ * followed with it. The Rust lexer does the same.
  */
 export const openCommentStaysWords = {
   tokenizer: {
     // `false` leaves it to the usual rule
-    html: (src: string) => (/^ {0,3}<!--/.test(src) && src.indexOf('-->', 2) < 0 ? undefined : (false as const)),
+    html: (src: string) =>
+      /^ {0,3}<[!?]/.test(src) && !(/^ {0,3}<!--/.test(src) && src.indexOf('-->', 2) >= 0)
+        ? undefined
+        : (false as const),
+    tag: (src: string) => (/^<(?:\?|!(?!--))/.test(src) ? undefined : (false as const)),
   },
 };
 

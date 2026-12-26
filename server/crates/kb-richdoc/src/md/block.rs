@@ -1703,29 +1703,10 @@ fn html_block(src: &str) -> Option<usize> {
         let nl = s[le..].bytes().take_while(|b| *b == b'\n').count();
         return Some(ind + le + nl);
     }
-    // (3) processing instruction
-    if let Some(pi) = s.strip_prefix("<?") {
-        return Some(match pi.find("?>") {
-            Some(k) => {
-                let e = 2 + k + 2;
-                ind + e + s[e..].bytes().take_while(|b| *b == b'\n').count()
-            }
-            None => src.len(),
-        });
-    }
-    // (4) declaration
-    if s.starts_with("<!") && s[2..].chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
-        return Some(match s.find('>') {
-            Some(k) => ind + k + 1 + s[k + 1..].bytes().take_while(|b| *b == b'\n').count(),
-            None => src.len(),
-        });
-    }
-    // (5) CDATA
-    if s.starts_with("<![CDATA[") {
-        return Some(match s.find("]]>") {
-            Some(k) => ind + k + 3 + s[k + 3..].bytes().take_while(|b| *b == b'\n').count(),
-            None => src.len(),
-        });
+    // (3), (4), (5): `<?`, `<!X` and `<![CDATA[` are words. As HTML they were dropped from the page, and left open
+    // they took all that followed with them
+    if s.starts_with("<!") || s.starts_with("<?") {
+        return None;
     }
     // (6) block tags
     if block_tag_at(s, true) {
@@ -2196,6 +2177,15 @@ fn start_block(src: &str) -> Option<usize> {
 fn table_begins(two: &str) -> bool {
     two[spaces(two, 3)..].starts_with('|')
         && (gfm_table(two).is_some() || (two.contains('`') && gfm_table(&preprocess_table_pipes(two)).is_some()))
+}
+
+/// Whether `header` over `rule` is read as a table, from its start or from the character `tail` of the header (a byte
+/// index): the writer escapes the header's pipes when it is.
+pub(super) fn reads_as_table(header: &str, rule: &str, tail: usize) -> bool {
+    let two = format!("{header}\n{rule}");
+    gfm_table(&two).is_some()
+        || (two.contains('`') && gfm_table(&preprocess_table_pipes(&two)).is_some())
+        || table_begins(&two[tail..])
 }
 
 fn line_starts(s: &str) -> impl Iterator<Item = usize> + '_ {

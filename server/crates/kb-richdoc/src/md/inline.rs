@@ -1340,43 +1340,7 @@ fn inline_tag(c: &[char], p: usize) -> Option<usize> {
         }
         return (rest.get(k) == Some(&'>')).then_some(k + 1);
     }
-    // processing instruction, declaration, CDATA
-    if starts("<?") {
-        let mut k = 2;
-        while k + 1 < rest.len() {
-            if rest[k] == '?' && rest[k + 1] == '>' {
-                return Some(k + 2);
-            }
-            k += 1;
-        }
-        return None;
-    }
-    if starts("<![CDATA[") {
-        let mut k = 9;
-        while k + 2 < rest.len() {
-            if rest[k] == ']' && rest[k + 1] == ']' && rest[k + 2] == '>' {
-                return Some(k + 3);
-            }
-            k += 1;
-        }
-        return None;
-    }
-    if rest.get(1) == Some(&'!') {
-        let mut k = 2;
-        while k < rest.len() && rest[k].is_ascii_alphabetic() {
-            k += 1;
-        }
-        if k == 2 || !rest.get(k).is_some_and(|x| is_space(*x)) {
-            return None;
-        }
-        while k < rest.len() {
-            if rest[k] == '>' {
-                return Some(k + 1);
-            }
-            k += 1;
-        }
-        return None;
-    }
+    // `<?`, `<!X` and `<![CDATA[` are words, as in the block rule
     // open tag: <[a-zA-Z][\w-]*(?:attribute)*?\s*/?>
     if !rest.get(1).is_some_and(|x| x.is_ascii_alphabetic()) {
         return None;

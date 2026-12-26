@@ -107,6 +107,34 @@ function tableStart(src: string): number {
   return begins ? at : -1;
 }
 
+/** A row of dashes with a pipe or a colon: under a line it may be a table's, never a rule or a heading underline. */
+const RULE_ROW = /^ {0,3}(?=.*[|:])(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*(?::?-+:?[ \t]*)?)*$/;
+/** A code span, an escaped character, or a pipe that would split a cell. */
+const PIPE = /(`+)[^`]*\1|\\.|\|/g;
+
+/** Whether `header` over `rule` is read as a table, from its start or from its second character (or held comment). */
+function readsAsTable(header: string, rule: string): boolean {
+  const two = `${header}\n${rule}`;
+  if (lexBlocks(two)[0]?.type === 'table' || usualTokenize.call(tableTokenizer, two, [], lexedApart)) return true;
+  return tableStart(two.slice(1)) >= 0;
+}
+
+/**
+ * A paragraph's Markdown with `\|` in each line that the row of dashes under it would otherwise make a table header.
+ * A typed `\|` is read as a plain `|`; written back without its backslash, `Cost\|tax` over `| - | - |` turned into
+ * a table on the next read and lost the cells that table has no column for.
+ */
+export function keepPipeLines(md: string): string {
+  if (!md.includes('|')) return md;
+  const lines = md.split('\n');
+  for (let i = 0; i + 1 < lines.length; i += 1) {
+    if (lines[i].includes('|') && RULE_ROW.test(lines[i + 1]) && readsAsTable(lines[i], lines[i + 1])) {
+      lines[i] = lines[i].replace(PIPE, (m) => (m === '|' ? '\\|' : m));
+    }
+  }
+  return lines.join('\n');
+}
+
 /** `Table` whose Markdown is a placeholder line when a cell is merged, GFM otherwise (as before). */
 export const RichTable = Table.extend({
   markdownTokenizer: { ...tableTokenizer, start: tableStart, tokenize },

@@ -941,7 +941,7 @@ impl Writer {
                     let prev_empty = prev.is_some_and(|p| ty(p) == "paragraph" && !has_content(p));
                     return if prev_empty { "&nbsp;".into() } else { String::new() };
                 }
-                let out = children("", level);
+                let out = keep_pipe_lines(children("", level));
                 if self.escape_lines {
                     return escape_line_starts(&out);
                 }
@@ -1545,7 +1545,66 @@ pub fn compact_markdown(md: &str) -> String {
 /// `^\s*\|.*\|\s*$`.
 fn is_row(line: &str) -> bool {
     let t = trim(line);
-    t.len() >= 2 && t.starts_with('|') && t.ends_with('|') && !t.contains(['\r', '\u{2028}', '\u{2029}'])
+    // the closing pipe of a row is not an escaped one: `\|` at the end of a line is a typed sign
+    t.len() >= 2
+        && t.starts_with('|')
+        && t.ends_with('|')
+        && !t.ends_with("\\|")
+        && !t.contains(['\r', '\u{2028}', '\u{2029}'])
+}
+
+/// A paragraph's Markdown with `\|` in each line that the row of dashes under it would otherwise make a table header.
+/// A typed `\|` is read as a plain `|`; written back without its backslash, `Cost\|tax` over `| - | - |` turned into
+/// a table on the next read and lost the cells that table has no column for. The UI's `keepPipeLines`.
+fn keep_pipe_lines(md: String) -> String {
+    static RULE: OnceLock<Regex> = OnceLock::new();
+    if !md.contains('|') {
+        return md;
+    }
+    let rule = RULE.get_or_init(|| {
+        Regex::new(r"^ {0,3}(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*(?::?-+:?[ \t]*)?)*$").expect("a fixed pattern")
+    });
+    let mut lines: Vec<String> = md.split('\n').map(str::to_string).collect();
+    for i in 1..lines.len() {
+        let (under, line) = (&lines[i], &lines[i - 1]);
+        if !line.contains('|') || !under.contains(['|', ':']) || !rule.is_match(under) {
+            continue;
+        }
+        if super::block::reads_as_table(line, under, table_tail(line)) {
+            lines[i - 1] = escape_split_pipes(line);
+        }
+    }
+    lines.join("\n")
+}
+
+/// Where a table starting in the middle of `line` could begin: after its first character, or its first held comment.
+fn table_tail(line: &str) -> usize {
+    let Some(first) = line.chars().next() else { return 0 };
+    let held = line.strip_prefix(HELD.0).and_then(|rest| rest.find(HELD.1));
+    held.map_or(first.len_utf8(), |end| HELD.0.len() + end + HELD.1.len())
+}
+
+/// `line` with a backslash before each pipe that is not escaped and not in a code span.
+fn escape_split_pipes(line: &str) -> String {
+    let mut out = String::with_capacity(line.len() + 4);
+    let mut i = 0;
+    while let Some(c) = line[i..].chars().next() {
+        let mut n = c.len_utf8();
+        match c {
+            '\\' => n += line[i + 1..].chars().next().map_or(0, char::len_utf8),
+            '`' => {
+                let run = line[i..].bytes().take_while(|b| *b == b'`').count();
+                // as the UI's pattern: a run closes on as many backticks, else on fewer of its own
+                let close = line[i + run..].find(&line[i..i + run]);
+                n = close.map_or(run, |at| run + at + run);
+            }
+            '|' => out.push('\\'),
+            _ => {}
+        }
+        out.push_str(&line[i..i + n]);
+        i += n;
+    }
+    out
 }
 
 fn compact_row(line: &str) -> String {

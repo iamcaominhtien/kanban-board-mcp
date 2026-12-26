@@ -1,0 +1,11 @@
+[
+  { "name": "a typed pipe stays typed above a row of dashes", "in": "Cost\\|tax\n| - | - |\n| 1 | 2 | 3 |", "out": "Cost\\|tax\n| --- | --- |\n| 1 | 2 | 3 |" },
+  { "name": "the same in a quote", "in": "> Cost\\|tax\n> | - | - |\n> | 1 | 2 | 3 |", "out": "> Cost\\|tax\n> | - | - |\n> | 1 | 2 | 3 |" },
+  { "name": "the same in a list item", "in": "- Cost\\|tax\n  | - | - |\n  | 1 | 2 | 3 |", "out": "- Cost\\|tax\n| --- | --- |\n| 1 | 2 | 3 |" },
+  { "name": "several typed pipes", "in": "a\\|b\\|c\n| - | - | - |\n| 1 | 2 | 3 | 4 |", "out": "a\\|b\\|c\n| --- | --- | --- |\n| 1 | 2 | 3 | 4 |" },
+  { "name": "a table that would start mid-line", "in": "x\\| a \\| b \\|\n|---|---|\n| 1 | 2 | 3 |", "out": "x\\| a \\| b \\|\n| --- | --- |\n| 1 | 2 | 3 |" },
+  { "name": "a processing instruction is words", "in": "<?php x ?>\n\nwords", "out": "&lt;?php x ?>\n\nwords" },
+  { "name": "an open processing instruction is words", "in": "<? abc\n\nnext words", "out": "&lt;? abc\n\nnext words" },
+  { "name": "an open declaration in a quote is words", "in": "> <!X abc\n\nwords", "out": "> &lt;!X abc\n\nwords" },
+  { "name": "a declaration inside a line is words", "in": "a <!DOCTYPE html> b", "out": "a &lt;!DOCTYPE html> b" }
+]

@@ -15,6 +15,7 @@ import {
   type Node,
 } from '@tiptap/core';
 import StarterKit, { type StarterKitOptions } from '@tiptap/starter-kit';
+import { keepPipeLines } from './table';
 
 /**
  * One node of a link's text that holds a picture. The picture takes the address, and the link's title where it has
@@ -58,13 +59,17 @@ export function richParagraph(): AnyExtension {
   const base = flattenExtensions([StarterKit]).find((e) => e.name === 'paragraph') as Node | undefined;
   const read = base?.config.parseMarkdown as
     ((token: MarkdownToken, helpers: MarkdownParseHelpers) => JSONContent | JSONContent[]) | undefined;
-  if (!base || !read) throw new Error('StarterKit has no paragraph extension');
+  const write = base?.config.renderMarkdown;
+  if (!base || !read || !write) throw new Error('StarterKit has no paragraph extension');
   return base.extend({
     parseMarkdown(token: MarkdownToken, helpers: MarkdownParseHelpers) {
       const [only, ...more] = token.tokens ?? [];
       const inside = only?.type === 'link' && !more.length ? (only.tokens ?? []) : [];
       if (inside.length === 1 && inside[0].type === 'image') return helpers.parseChildren([only]);
       return read(token, helpers);
+    },
+    renderMarkdown(node, helpers, context) {
+      return keepPipeLines(write(node, helpers, context));
     },
   });
 }

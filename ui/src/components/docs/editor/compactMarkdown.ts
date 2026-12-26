@@ -6,7 +6,8 @@
  */
 
 const FENCE = /^\s*(```|~~~)/;
-const ROW = /^\s*\|.*\|\s*$/;
+// the closing pipe of a row is not an escaped one: `\|` at the end of a line is a typed sign
+const ROW = /^\s*\|(?:.*[^\\])?\|\s*$/;
 const DELIM_CELL = /^:?-+:?$/;
 
 /** Cells of a table row: split on `|` that is not escaped (`\|`), as GFM does. */
