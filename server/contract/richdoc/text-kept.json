@@ -63,5 +63,8 @@
   {"name": "a lettered item in a quote with a line at the margin under it", "in": "> a) one\nx", "out": "> a. one\n>\n> x"},
   {"name": "the same with a roman number", "in": "> iv. one\nx\n\ny", "out": "> iv. one\n>\n> x\n\ny"},
   {"name": "the same over two items", "in": "> a) one\n> b) two\nx", "out": "> a. one\n> b. two\n>\n> x"},
-  {"name": "an empty number in a quote with a line at the margin under it", "in": "> 2. \nx", "out": "> 2. \n> x"}
+  {"name": "an empty number in a quote with a line at the margin under it", "in": "> 2. \nx", "out": "> 2. \n> x"},
+  {"name": "an emoji in a quote inside a quote, with a line at the margin under it", "in": "> > 😀\n > b\ncd", "out": "> > 😀\n> > b\n> > cd"},
+  {"name": "an emoji in a quoted bullet with a short quoted line under it", "in": ">- 😀\n > `\nb", "out": "> - 😀\n> \\`\n> b"},
+  {"name": "the same with letters past ASCII", "in": " > >中_\n > `\nbé", "out": "> > 中\\_\n> > \\`\n> > bé"}
 ]
