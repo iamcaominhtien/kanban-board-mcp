@@ -347,6 +347,16 @@ function markedText(node: Node, key: string): ReactNode {
   return out;
 }
 
+/**
+ * Whether an address can open. A scheme spelt with character references or blanks (`java&#x09;script:`) is none the
+ * browser knows: it would read the address as a path and open a tab on the app itself.
+ */
+function opens(href: string): boolean {
+  if (/^[^/?#:]*&(?:#x?[0-9a-f]+|colon);/i.test(href)) return false;
+  const scheme = /^([^/?#:]*(?:&#[^/?:]*)?):/.exec(href)?.[1] ?? '';
+  return !/[&\s]/.test(scheme);
+}
+
 /** A link around already rendered text, as DocsMarkdown draws each kind of address. */
 function LinkRun({ href, title, text, children }: { href: string; title?: string; text: string; children: ReactNode }) {
   const url = href.replace(/\/api\/uploads\//, '/uploads/');
@@ -380,6 +390,7 @@ function LinkRun({ href, title, text, children }: { href: string; title?: string
       />
     );
   }
+  if (!opens(url)) return <>{children}</>;
   return (
     <a className="dk-ext" href={url} title={title} target="_blank" rel="noopener noreferrer">
       {children}
@@ -502,7 +513,7 @@ function RichImage({ node, attrs, inline: isInline }: { node: Node; attrs?: Bloc
         ...(placement === 'floatLeft' ? { marginRight: gap } : placement === 'floatRight' ? { marginLeft: gap } : {}),
       }}
     >
-      {href ? (
+      {href && opens(href) ? (
         <a href={href} target="_blank" rel="noopener noreferrer">
           {img}
         </a>

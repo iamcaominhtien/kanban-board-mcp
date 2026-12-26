@@ -232,6 +232,64 @@ export default {
       if (again !== `${want}y`) throw new Error(`saved again as ${JSON.stringify(again)}`);
       await tab('Workspace').click();
     });
+    await s.step('a task with no words takes what is typed on its line, and its box ticks in the read view (gh-428)', async () => {
+      const base = new URL(s.server.base).origin;
+      const description = '- [ ] &nbsp;\n  ```js\n  const one = 1;\n  ```\n- [ ] next';
+      const set = await p.request.patch(`${base}/tickets/ALP-1`, { data: { description } });
+      if (!set.ok()) throw new Error(`could not write the description: ${set.status()}`);
+      await dlg().getByRole('button', { name: 'Close', exact: true }).click();
+      await openTicket(s, 'ALP-1');
+      const stored = async (start) => {
+        let saved = '';
+        for (let i = 0; i < 40 && !saved.includes(start); i += 1) {
+          await p.waitForTimeout(250);
+          saved = (await (await p.request.get(`${base}/tickets/ALP-1`)).json()).description;
+        }
+        if (!saved.includes(start)) throw new Error(`stored as ${JSON.stringify(saved)}`);
+      };
+      await dlg().getByRole('button', { name: 'Edit description' }).click();
+      const box = dlg().locator('[contenteditable="true"] li input').first();
+      const at = await box.boundingBox();
+      await p.mouse.click(at.x + at.width + 60, at.y + at.height / 2);
+      await p.keyboard.type('Zed');
+      await dlg().getByRole('heading', { level: 2 }).click();
+      await stored('- [ ] Zed\n  ```js\n  const one = 1;');
+      await dlg().getByRole('checkbox', { name: 'Task done' }).nth(1).click();
+      await stored('- [x] next');
+      // a title being typed is saved when a box is pressed, not dropped
+      const title = (await dlg().getByRole('heading', { level: 2 }).innerText()).trim();
+      await dlg().getByRole('heading', { level: 2 }).click();
+      await p.keyboard.press('End');
+      await p.keyboard.type(' typed');
+      await dlg().getByRole('checkbox', { name: 'Task done' }).nth(1).click();
+      await stored('- [ ] next');
+      let kept = '';
+      for (let i = 0; i < 40 && kept !== `${title} typed`; i += 1) {
+        await p.waitForTimeout(250);
+        kept = (await (await p.request.get(`${base}/tickets/ALP-1`)).json()).title;
+      }
+      if (kept !== `${title} typed`) throw new Error(`title is ${JSON.stringify(kept)}`);
+      await dlg().getByRole('heading', { level: 2, name: `${title} typed` }).waitFor();
+      // a viewer of the board ticks nothing
+      const project = (await (await p.request.get(`${base}/projects`)).json())[0].id;
+      const members = `${base}/projects/${project}/members`;
+      const viewer = await (await p.request.post(members, { data: { name: 'Vic Viewer' } })).json();
+      await p.request.patch(`${members}/${viewer.id}`, { data: { role: 'viewer' } });
+      const reopenAs = async (name) => {
+        await p.evaluate((who) => (who ? localStorage.setItem('kanbanActor', who) : localStorage.removeItem('kanbanActor')), name);
+        // the reload opens the ticket that was open
+        await p.reload();
+        await dlg().waitFor();
+      };
+      await reopenAs('Vic Viewer');
+      await p.waitForFunction(() => {
+        const box = document.querySelector('[role="dialog"] li input[type="checkbox"]');
+        return box && box.disabled;
+      });
+      await reopenAs(null);
+      await p.request.delete(`${members}/${viewer.id}`);
+      await tab('Workspace').click();
+    });
     await s.step('Copy path puts the folder path on the clipboard', async () => {
       await dlg().getByRole('button', { name: 'Copy path' }).click();
       await dlg().getByTitle('Copied!').waitFor();

@@ -1,4 +1,4 @@
-import { ensureProject, createTicket, card as card_ } from '../lib/ui.mjs';
+import { ensureProject, createTicket, card as card_, toIdeaList } from '../lib/ui.mjs';
 
 // Idea Space flows beyond 08 and 21: Quick idea (details, picture, sketch, canvas, duplicate), Triage with every
 // dialog and Undo, merge and undo-merge, park-many, Assign, Choose a project, the Stages board (drag), the Evidence
@@ -63,8 +63,7 @@ export default {
     const reload = async () => {
       await p.reload();
       await p.getByRole('complementary', { name: 'Project navigation' }).waitFor({ timeout: 20000 });
-      await p.getByRole('button', { name: 'Idea Space' }).click();
-      await p.getByTestId('idea-space').waitFor();
+      await toIdeaList(p);
     };
     const col = (stage) => p.getByTestId(`stage-col-${stage}`);
     const card = (id) => p.getByTestId(`idea-card-${id}`);
@@ -1303,6 +1302,30 @@ export default {
       await check.getByRole('button', { name: 'Create a test ticket' }).click();
       await check.getByText(/Test ALP-\d+ · Backlog/).waitFor();
       await m.getByTestId('idea-attachments').getByRole('button', { name: /Load flow.*Diagram/ }).waitFor();
+    });
+    await s.step('a reload comes back to the open idea, not to a closed one; an empty page says how to start (gh-428)', async () => {
+      const made = await mk('Nothing written yet');
+      must((await api('POST', `/api/idea-tickets/${made.id}/stage`, { to: 'exploring', via: 'Keep' })).status < 300, 'to Exploring');
+      await p.goto(s.server.base);
+      await toIdeaList(p);
+      await view('List').click();
+      await row(made.id).click();
+      const title = p.getByRole('textbox', { name: 'Idea title' });
+      await title.waitFor();
+      await p.getByRole('tab', { name: 'Page' }).click();
+      const hint = () => p.locator('.is-editor .ProseMirror > p').first()
+        .evaluate((el) => getComputedStyle(el, '::before').content);
+      await p.locator('.is-editor .ProseMirror').waitFor();
+      must((await hint()).includes('Nothing written yet. Click here and type'), `the empty page shows ${await hint()}`);
+      await p.reload();
+      await title.waitFor();
+      must((await title.inputValue()) === 'Nothing written yet', 'the reload should come back to the same idea');
+      await p.getByRole('button', { name: 'Back to Idea Space' }).click();
+      await p.getByTestId('idea-space').waitFor();
+      await p.reload();
+      await p.getByRole('complementary', { name: 'Project navigation' }).waitFor();
+      await p.waitForLoadState('networkidle').catch(() => {});
+      must((await title.count()) === 0, 'a closed idea is not opened again');
     });
   },
 };

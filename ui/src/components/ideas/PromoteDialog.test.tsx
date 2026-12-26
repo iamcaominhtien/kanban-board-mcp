@@ -139,6 +139,7 @@ describe('Promote dialog', () => {
     const failed = await screen.findByTestId('promote-failed');
     expect(failed.textContent).toContain('No answer from the server');
     expect(failed.textContent).not.toContain('Nothing was changed');
+    expect(failed.textContent).toContain('It may or may not have been done: look before trying again.');
   });
 
   it('says the idea already became a ticket, and opens it', async () => {

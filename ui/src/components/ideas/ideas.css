@@ -1953,6 +1953,11 @@ button.is-tcard:focus-visible {
 }
 
 /* Ask about ideas: the answer in its own tinted card, the starters staying above the box */
+.is-ask-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
 .is-ask-panel .is-turn {
   display: flex;
   flex-direction: column;
@@ -5975,4 +5980,29 @@ html[data-theme='bw'] .is-draft-card {
 .is-stages-waiting {
   margin: 0 0 12px;
   font-size: 13px;
+}
+
+/* an idea's page with nothing on it yet: how to start */
+.is-editor .ProseMirror[contenteditable='true'] > p:only-child:has(> br.ProseMirror-trailingBreak:only-child)::before {
+  content: 'Nothing written yet. Click here and type, or press / for blocks.';
+  float: left;
+  height: 0;
+  color: var(--color-text-muted, #5b6b60);
+  pointer-events: none;
+}
+
+/* a small window: the header gives up its spacing before it takes a second row */
+@media (max-width: 1180px) {
+  .is-page-head {
+    gap: 6px;
+    padding-inline: 12px;
+  }
+  .is-page-head > .is-page-head-title {
+    flex-basis: 80px;
+    min-width: 80px;
+  }
+  .is-page-head > .is-page-head-back {
+    font-size: 0;
+    gap: 0;
+  }
 }

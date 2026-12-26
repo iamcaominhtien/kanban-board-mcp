@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { markdownToHtml, htmlToMarkdown, diagramBlockElement, isSafeUrl } from '../utils/markdownWysiwyg';
 import type { EditorSurface } from '../api/editorAi';
@@ -38,6 +41,47 @@ function isForItsOwnTarget(target: Element, view: Element): boolean {
   return !!own && own !== view && view.contains(own);
 }
 
+/** The line of a task: what stands before its box's mark, the mark, and the rest. */
+/** A line that opens or closes fenced code, also on an item's own line. */
+
+interface ParsedNode {
+  type: string;
+  checked?: boolean | null;
+  position?: { start: { offset?: number } };
+  children?: ParsedNode[];
+}
+
+/** Where each task of `markdown` starts, in the order the read view draws their boxes; null when that is not known. */
+function taskStarts(markdown: string): number[] | null {
+  const starts: number[] = [];
+  let moved = false;
+  const walk = (node: ParsedNode, inNote: boolean) => {
+    if (node.type === 'listItem' && typeof node.checked === 'boolean') {
+      // a footnote's text is drawn at the end of the page, so the boxes are no longer in the order of the text
+      moved ||= inNote;
+      starts.push(node.position?.start.offset ?? -1);
+    }
+    node.children?.forEach((child) => walk(child, inNote || node.type === 'footnoteDefinition'));
+  };
+  // the parser the read view uses: react-markdown is a plain function, run here for its tree alone
+  ReactMarkdown({ children: markdown, remarkPlugins: [remarkGfm, remarkMath, () => (tree) => walk(tree, false)] });
+  return moved ? null : starts;
+}
+
+/**
+ * `markdown` with the box of its task number `at` (0 the first) ticked or unticked. Unchanged unless the text holds
+ * exactly `drawn` tasks: otherwise which one the pressed box stands for is not known.
+ */
+function toggleTask(markdown: string, at: number, drawn: number): string {
+  const starts = taskStarts(markdown);
+  const from = starts?.[at] ?? -1;
+  if (starts?.length !== drawn || from < 0) return markdown;
+  const mark = /\[([ \t\r\nxX])\]/.exec(markdown.slice(from));
+  if (!mark) return markdown;
+  const inside = from + mark.index + 1;
+  return `${markdown.slice(0, inside)}${/[xX]/.test(mark[1]) ? ' ' : 'x'}${markdown.slice(inside + 1)}`;
+}
+
 /** Normalise a URL (without double-encoding) so it is safe to assign to href/src. */
 function normalizeUrl(url: string): string | null {
   try {
@@ -66,6 +110,8 @@ interface Props {
   onUploadFile?: (file: File) => Promise<{ markdown: string; url?: string; name?: string }>;
   onUploadComplete?: (value: string) => void;
   readOnly?: boolean;
+  /** Task boxes of the rendered view can be ticked: the change is reported like typing. */
+  tickTasks?: boolean;
   startInEditMode?: boolean;
   /** With startInEditMode: false leaves the focus where it is when the editor first shows (a form's first field). */
   focusOnMount?: boolean;
@@ -128,6 +174,7 @@ export function MarkdownEditor({
   onUploadFile,
   onUploadComplete,
   readOnly = false,
+  tickTasks = false,
   startInEditMode = false,
   focusOnMount = true,
   disableClickOutside = false,
@@ -783,8 +830,8 @@ export function MarkdownEditor({
       const res = await uploadFn(file);
       wysiwygRef.current?.focus();
 
-      // Check if result is an image markdown ![alt](src)
-      const imgMatch = res.markdown?.match(/!\[(.*?)\]\((.*?)\)/);
+      // Check if result is an image markdown ![alt](src); the name may hold brackets, the address never holds "]("
+      const imgMatch = res.markdown?.trim().match(/^!\[([\s\S]*)\]\(([^\n]*)\)$/);
       // Check if result is a link markdown [label](href)
       const linkMatch = res.markdown?.match(/\[(.*?)\]\((.*?)\)/);
 
@@ -800,7 +847,8 @@ export function MarkdownEditor({
             : null;
         if (!safeSrc) return;
         img.src = safeSrc;
-        img.alt = alt;
+        // a bracket or a backslash in a picture's name would break its Markdown: a space stands for it
+        img.alt = alt.replace(/[[\]\\\n]+/g, ' ').trim();
         insertNode = img;
       } else {
         // the server's own address first: a file's name stands in the Markdown too, and can read like an address
@@ -977,7 +1025,27 @@ export function MarkdownEditor({
     return (
       <div
         className={`${styles.viewArea} ${compact ? styles.viewAreaCompact : ''} ${readOnly ? styles.viewAreaReadOnly : ''} ${viewClassName || ''}`}
+        onMouseDown={(e) => {
+          // pressing a box must not blur the field in use: its re-render would replace the box before the click
+          if (tickTasks && (e.target as Element).matches('li.task-list-item input')) e.preventDefault();
+        }}
         onClick={(e) => {
+          if (tickTasks && !readOnly && e.currentTarget.contains(e.target as Node)) {
+            const boxes = [...e.currentTarget.querySelectorAll('li.task-list-item input[type="checkbox"]')];
+            const at = boxes.indexOf(e.target as Element);
+            if (at >= 0) {
+              // the field in use kept the focus through the press (above): it is left now, so it saves what was typed
+              const field = document.activeElement as HTMLElement | null;
+              if (field?.matches('input:not([type="checkbox"]), textarea, select, [contenteditable="true"]'))
+                field.blur();
+              const next = toggleTask(value, at, boxes.length);
+              if (next === value) return;
+              latestValueRef.current = next;
+              onChange(next);
+              onBlur?.(next);
+              return;
+            }
+          }
           if (isForItsOwnTarget(e.target as Element, e.currentTarget)) return;
           // the end of a drag over the text: the highlight stays, to copy it or make an idea of it
           const sel = window.getSelection();
@@ -998,8 +1066,9 @@ export function MarkdownEditor({
           }
         }}
       >
-        {value ? (
-          <MarkdownRenderer>{value}</MarkdownRenderer>
+        {/* a quote with nothing in it draws nothing: it is as empty as no text */}
+        {value.replace(/^[\s>]*$/gm, '').trim() ? (
+          <MarkdownRenderer tickable={tickTasks && !readOnly}>{value}</MarkdownRenderer>
         ) : (
           <span className={styles.placeholder}>{placeholderText}</span>
         )}

@@ -65,6 +65,7 @@ import { AiHoverHost } from './components/ai/MentionPill';
 import type { BoardRun } from './types/ai';
 import type { DocsPage } from './types/docs';
 import type { IdeaSourceRef } from './types/idea';
+import { openIdeaBefore } from './components/ideas/openIdeaMemory';
 import { client } from './api/client';
 import { AssistProvider, useAssist, useAssistShortcut } from './components/assist/AssistContext';
 import { AssistDock } from './components/assist/AssistDock';
@@ -212,7 +213,14 @@ export default function App() {
   const openSettings = useCallback(() => setSettingsTarget({}), []);
   const [activeAssignee, setActiveAssignee] = useState<string | 'all'>('all');
   const [blockedDragPending, setBlockedDragPending] = useState<{ ticketId: string; newStatus: Status } | null>(null);
-  const [activeBoard, setActiveBoard] = useState<'main' | 'idea'>('main');
+  // a reload with an idea open comes back to it
+  const [reopen] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    // an address that asks for a page of its own wins
+    if (query.has('docs') || query.has('aiteam') || query.has('settings')) return null;
+    return openIdeaBefore(query.get('proj') ?? localStorage.getItem('activeProjectId') ?? '');
+  });
+  const [activeBoard, setActiveBoard] = useState<'main' | 'idea'>(reopen ? 'idea' : 'main');
   // a source of an Ask answer was opened: the way back stays on screen until it is taken or Idea Space is shown
   const [leftAsk, setLeftAsk] = useState(false);
   useEffect(() => {
@@ -224,7 +232,7 @@ export default function App() {
     if (activeBoard === 'idea') setLeftAsk(false);
   }, [activeBoard]);
   // An idea to open on its page (a link from a ticket or a toast)
-  const [ideaRequest, setIdeaRequest] = useState<{ id: string; tab?: string } | null>(null);
+  const [ideaRequest, setIdeaRequest] = useState<{ id: string; tab?: string } | null>(reopen ? { id: reopen } : null);
   const ideaInbox = useIdeaCounts().data?.totalInbox ?? 0;
   // The card of an AI's ticket was dropped on another column: a dialog asks before its run is cancelled
   const [dragConfirm, setDragConfirm] = useState<{
@@ -926,7 +934,8 @@ export default function App() {
   const noProjects = projectsQuery.isSuccess && apiProjects.length === 0;
   const projectsOk = !projectsPhase && !projectsError && !noProjects;
   const ticketsPhase = projectsOk && ticketsLoading;
-  const ticketsError = projectsOk && ticketsQuery.isError && tickets.length === 0 && !ticketsLoading;
+  // only when no list was ever read: a server that went away keeps what is on the screen, an empty board's Docs editor too
+  const ticketsError = projectsOk && ticketsQuery.isError && ticketsQuery.data === undefined && !ticketsLoading;
   const pillPhase = projectsPhase ? 'projects' : ticketsPhase && activeBoard === 'main' ? 'tickets' : null;
   const pillState = useLoadingPill(pillPhase);
   const boardLoadState: 'projects' | 'tickets' | undefined =

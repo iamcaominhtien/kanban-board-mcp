@@ -49,7 +49,7 @@ const WORKSPACE = [
 ] as const;
 
 /** Why Create did not make a ticket: the server refused or broke (`failed`), or nothing answered (`lost`). */
-type Failure = { kind: 'failed'; why: string | null } | { kind: 'lost' };
+type Failure = { kind: 'failed'; why: string | null } | { kind: 'lost'; late: boolean };
 
 type Subject = Pick<Idea, 'id' | 'title' | 'projectId' | 'stage'>;
 
@@ -308,7 +308,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
       // an error body keeps the server's own names: only answers are turned into camelCase
       if (rule.code === 'already_promoted') setBecame(String(rule.extra.ticket_id ?? ''));
       else if (rule.code === 'read_only') setRefused(true);
-      else if (!rule.status) setFailure({ kind: 'lost' });
+      else if (!rule.status) setFailure({ kind: 'lost', late: /^timeout of/.test((e as Error).message ?? '') });
       // a broken server says nothing a person can act on; a rule that stopped the request does
       else setFailure({ kind: 'failed', why: rule.status < 500 ? rule.message : null });
     }
@@ -764,7 +764,7 @@ export function PromoteDialog({ idea, projects, onClose, onOpenTicket, onPromote
               }
             >
               {failure.kind === 'lost' ? (
-                'Your edits in the dialog are kept. Try again: a second ticket is never made without asking.'
+                `The server did not answer${failure.late ? ' in time' : ''}. It may or may not have been done: look before trying again. Your edits in the dialog are kept, and a second ticket is never made without asking.`
               ) : (
                 <>
                   Nothing was changed. Your edits in the dialog are kept.

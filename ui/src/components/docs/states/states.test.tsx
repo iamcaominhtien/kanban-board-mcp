@@ -6,6 +6,7 @@ import { applyChoices, mergeBlocks } from '../../../richdoc/merge';
 import { blockLabel, changeChips, changeGroup } from './blockInfo';
 import { ConflictChooser, canKeepBoth, joinedSummary, KeepMineConfirm } from './ConflictChooser';
 import { joinedTitle } from './MergedDialog';
+import { BackOnlineBanner } from '../OfflineBanners';
 import { fmtSize, PAGE_SIZE_LIMIT, pageBytes, SizeWarningBar, whatTakesSpace } from './PageSize';
 import { pageHtmlFile } from './KeepCopyDialog';
 import { SaveStatus, saveAnnouncement } from './SaveStatus';
@@ -122,6 +123,29 @@ describe('joining and choosing (Docs states E)', () => {
     expect(apply).toHaveBeenCalledWith({ 'b-1': 'both', 'b-2': 'theirs' });
     const out = applyChoices(m, apply.mock.calls[0][0], () => 'b-new');
     expect(out.content?.map((n) => n.attrs?.blockId)).toEqual(['b-1', 'b-new', 'b-2', 'b-3']);
+  });
+
+  it('calls the other side of one’s own two windows “their” version, never “You’s” (gh-428)', () => {
+    render(
+      <ConflictChooser
+        conflicts={m.conflicts}
+        joined={m.joined}
+        theirs={{ version: 15, author: 'user', at: '2026-11-18T10:42:00Z' }}
+        baseVersion={14}
+        mineAt={new Date()}
+        me="An Nguyen"
+        doc={applyChoices(m, {})}
+        layout="desktop"
+        onApply={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText('Their version')).toBeTruthy();
+    expect(screen.getByText('Use theirs')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('You’s');
+    cleanup();
+    render(<BackOnlineBanner state="same" who="You" count={1} onDismiss={() => {}} />);
+    expect(screen.getByTestId('online-banner').textContent).toContain('by you here and in another window');
   });
 
   it('asks before Keep mine replaces her blocks', () => {

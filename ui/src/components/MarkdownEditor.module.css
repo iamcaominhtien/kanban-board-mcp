@@ -548,6 +548,11 @@
   cursor: pointer;
 }
 
+/* a task with no words over its code: keep the space after the box, so that line can take the caret */
+.wysiwygArea li[data-task]:has(> input + pre) {
+  white-space: pre-wrap;
+}
+
 .editorActions {
   display: flex;
   align-items: center;
@@ -760,7 +765,7 @@
   border-radius: 5px;
   background: none;
   color: #5b3aa6;
-  font: 700 12px var(--font-sans, inherit);
+  font: 700 12px var(--font-body);
   cursor: pointer;
 }
 

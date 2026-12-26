@@ -179,7 +179,7 @@ export function PublishDialog({
               {pageTitle} · v{fromVersion} → v{next}
             </div>
           </div>
-          <CloseButton onClick={onClose} />
+          <CloseButton onClick={onClose} disabled={publishing} />
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div
@@ -443,7 +443,7 @@ export function PublishDialog({
             background: '#FBFCFB',
           }}
         >
-          <button type="button" className="st-btn" onClick={onClose}>
+          <button type="button" className="st-btn" onClick={onClose} disabled={publishing}>
             Cancel
           </button>
           <button

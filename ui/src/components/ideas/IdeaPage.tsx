@@ -108,7 +108,7 @@ export function IdeaPage({
   onOpenWorkspaceSettings,
 }: Props) {
   const toast = useToast();
-  const { data: idea, isLoading, isError, refetch } = useIdea(ideaId);
+  const { data: idea, isLoading, isError, error, failureReason, refetch } = useIdea(ideaId);
   const edit = useEditIdeaPage();
   const vote = useVote();
   const outcome = useRecordOutcome();
@@ -156,6 +156,18 @@ export function IdeaPage({
     onAssumptionsShown?.();
   }, [showAssumptions, onAssumptionsShown, ideaId]);
 
+  // a deleted idea is said at once: asking again cannot bring it back
+  const why = (error ?? failureReason) as { response?: { status?: number } } | null;
+  if (why?.response?.status === 404)
+    return (
+      <div className="is-empty">
+        <h3>This idea is not here any more</h3>
+        <p>It may have been deleted.</p>
+        <button type="button" className="is-btn" onClick={onBack}>
+          Back
+        </button>
+      </div>
+    );
   if (isLoading) return <div className="is-empty">Loading the idea…</div>;
   if (isError || !idea) {
     return (
@@ -210,8 +222,9 @@ export function IdeaPage({
       <header className="is-page-head">
         <button
           type="button"
-          className="is-btn is-btn-sm"
+          className="is-btn is-btn-sm is-page-head-back"
           onClick={onBack}
+          title="Back to Idea Space"
           aria-label="Back to Idea Space"
           // opened from a ticket or the list, whose button is gone: the keyboard starts here, not on the page
           ref={(el) => {
