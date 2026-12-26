@@ -603,6 +603,88 @@ fn cut_tail(raw: &mut String, units: usize) {
     }
 }
 
+impl Read {
+    /// Whether the text has been read as far as asked, given the blocks so far.
+    fn done(self, tokens: &[Block]) -> bool {
+        // the first block is whole once another follows it: blank lines after it are still added to it
+        self == Read::FirstTable && (tokens.len() > 1 || !matches!(tokens.first(), None | Some(Block::Table { .. })))
+    }
+}
+
+/// Keeps the block a tokenizer read, when it read one, and returns the text after it.
+fn taken<'s>(src: &'s str, tokens: &mut Vec<Block>, tok: Option<Block>) -> Option<&'s str> {
+    let tok = tok?;
+    let rest = after(src, tok.raw());
+    tokens.push(tok);
+    Some(rest)
+}
+
+/// Adds a line that carries on the paragraph or text block before it: `raw` as it is written, `text` as it reads.
+fn carry_on(block_raw: &mut String, block_text: &mut String, raw: &str, text: &str) {
+    if !block_raw.ends_with('\n') {
+        block_raw.push('\n');
+    }
+    block_raw.push_str(raw);
+    block_text.push('\n');
+    block_text.push_str(text);
+}
+
+/// Blank lines: one newline alone ends the block before it, more are a block of their own.
+fn space_block<'s>(src: &'s str, tokens: &mut Vec<Block>) -> Option<&'s str> {
+    let n = space_rule(src)?;
+    if n == 1 && !tokens.is_empty() {
+        if let Some(last) = tokens.last_mut() {
+            last.raw_mut().push('\n');
+        }
+    } else {
+        tokens.push(Block::Space { raw: src[..n].to_string() });
+    }
+    Some(&src[n..])
+}
+
+/// Indented code; after a paragraph or a text block it is more of that block.
+fn indented_block<'s>(src: &'s str, tokens: &mut Vec<Block>) -> Option<&'s str> {
+    let n = indented_code(src)?;
+    let raw = &src[..n];
+    let text = strip_code_indent(raw);
+    let text = rtrim_char(&text, '\n');
+    match tokens.last_mut() {
+        Some(Block::Paragraph { raw: lraw, text: ltext } | Block::Text { raw: lraw, text: ltext }) => {
+            carry_on(lraw, ltext, raw, text);
+        }
+        _ => tokens.push(Block::Code { raw: raw.to_string(), text: text.to_string(), lang: None, set_in: false }),
+    }
+    Some(&src[n..])
+}
+
+/// A thematic break.
+fn rule_block<'s>(src: &'s str, tokens: &mut Vec<Block>) -> Option<&'s str> {
+    let n = hr_rule(src)?;
+    tokens.push(Block::Hr { raw: rtrim_char(&src[..n], '\n').to_string() });
+    Some(&src[n..])
+}
+
+/// A block of HTML, kept as written.
+fn html_lines<'s>(src: &'s str, tokens: &mut Vec<Block>) -> Option<&'s str> {
+    let n = html_block(src)?;
+    tokens.push(Block::Html { raw: src[..n].to_string() });
+    Some(&src[n..])
+}
+
+/// A line of text where no paragraph is read (inside a list item or a quote), joined to the text block before it.
+fn text_line<'s>(src: &'s str, tokens: &mut Vec<Block>) -> Option<&'s str> {
+    let n = line_end(src, 0);
+    if n == 0 {
+        return None;
+    }
+    let raw = &src[..n];
+    match tokens.last_mut() {
+        Some(Block::Text { raw: lraw, text: ltext }) => carry_on(lraw, ltext, raw, raw),
+        _ => tokens.push(Block::Text { raw: raw.to_string(), text: raw.to_string() }),
+    }
+    Some(&src[n..])
+}
+
 impl Lexer {
     /// A lexer for a new document.
     pub fn new() -> Self {
@@ -634,158 +716,70 @@ impl Lexer {
         self.depth += 1;
         let mut src = src;
         let mut starts = Starts::default();
-        while !src.is_empty() {
-            // the first block is whole once another follows it: blank lines after it are still added to it
-            if read == Read::FirstTable
-                && (tokens.len() > 1 || !matches!(tokens.first(), None | Some(Block::Table { .. })))
-            {
-                break;
-            }
-            if let Some(tok) = self.extension_block(src) {
-                src = after(src, tok.raw());
-                tokens.push(tok);
-                continue;
-            }
-            // space
-            if let Some(n) = space_rule(src) {
-                let raw = &src[..n];
-                src = &src[n..];
-                if n == 1 && !tokens.is_empty() {
-                    if let Some(last) = tokens.last_mut() {
-                        last.raw_mut().push('\n');
-                    }
-                } else {
-                    tokens.push(Block::Space { raw: raw.to_string() });
-                }
-                continue;
-            }
-            // indented code
-            if let Some(n) = indented_code(src) {
-                let raw = &src[..n];
-                src = &src[n..];
-                let text = strip_code_indent(raw);
-                let text = rtrim_char(&text, '\n').to_string();
-                match tokens.last_mut() {
-                    Some(Block::Paragraph { raw: lraw, text: ltext } | Block::Text { raw: lraw, text: ltext }) => {
-                        if !lraw.ends_with('\n') {
-                            lraw.push('\n');
-                        }
-                        lraw.push_str(raw);
-                        ltext.push('\n');
-                        ltext.push_str(&text);
-                    }
-                    _ => tokens.push(Block::Code { raw: raw.to_string(), text, lang: None, set_in: false }),
-                }
-                continue;
-            }
-            if let Some(tok) = fences(src) {
-                src = after(src, tok.raw());
-                tokens.push(tok);
-                continue;
-            }
-            if let Some(tok) = heading(src) {
-                src = after(src, tok.raw());
-                tokens.push(tok);
-                continue;
-            }
-            if let Some(n) = hr_rule(src) {
-                let raw = rtrim_char(&src[..n], '\n').to_string();
-                src = &src[n..];
-                tokens.push(Block::Hr { raw });
-                continue;
-            }
-            if let Some(tok) = self.blockquote(src) {
-                src = after(src, tok.raw());
-                tokens.push(tok);
-                continue;
-            }
-            if let Some(tok) = self.list(src) {
-                src = after(src, tok.raw());
-                tokens.push(tok);
-                continue;
-            }
-            if let Some(n) = html_block(src) {
-                tokens.push(Block::Html { raw: src[..n].to_string() });
-                src = &src[n..];
-                continue;
-            }
-            if let Some((n, tag, href, title)) = def_rule(src) {
-                let raw = src[..n].to_string();
-                src = &src[n..];
-                match tokens.last_mut() {
-                    Some(Block::Paragraph { raw: lraw, text: ltext } | Block::Text { raw: lraw, text: ltext }) => {
-                        if !lraw.ends_with('\n') {
-                            lraw.push('\n');
-                        }
-                        lraw.push_str(&raw);
-                        ltext.push('\n');
-                        ltext.push_str(&raw);
-                    }
-                    _ => {
-                        let order = self.links.len();
-                        if let std::collections::hash_map::Entry::Vacant(e) = self.links.entry(tag) {
-                            e.insert((href, title, order));
-                            tokens.push(Block::Def { raw });
-                        }
-                    }
-                }
-                continue;
-            }
-            if let Some(tok) = gfm_table(src) {
-                src = after(src, tok.raw());
-                tokens.push(tok);
-                continue;
-            }
-            if let Some(tok) = lheading(src) {
-                src = after(src, tok.raw());
-                tokens.push(tok);
-                continue;
-            }
-            // paragraph, clipped where a block extension could start
-            let cut = start_block(src, &mut starts).map_or(src, |i| &src[..i]);
-            if self.top {
-                if let Some(n) = paragraph_len(cut, paragraph_interrupt) {
-                    let raw = &cut[..n];
-                    let text = raw.strip_suffix('\n').unwrap_or(raw);
-                    match tokens.last_mut() {
-                        Some(Block::Paragraph { raw: lraw, text: ltext }) if last_paragraph_clipped => {
-                            if !lraw.ends_with('\n') {
-                                lraw.push('\n');
-                            }
-                            lraw.push_str(raw);
-                            ltext.push('\n');
-                            ltext.push_str(text);
-                        }
-                        _ => tokens.push(Block::Paragraph { raw: raw.to_string(), text: text.to_string() }),
-                    }
-                    last_paragraph_clipped = cut.len() != src.len();
-                    src = &src[n..];
-                    continue;
-                }
-            }
-            // text
-            let n = line_end(src, 0);
-            if n > 0 {
-                let raw = &src[..n];
-                match tokens.last_mut() {
-                    Some(Block::Text { raw: lraw, text: ltext }) => {
-                        if !lraw.ends_with('\n') {
-                            lraw.push('\n');
-                        }
-                        lraw.push_str(raw);
-                        ltext.push('\n');
-                        ltext.push_str(raw);
-                    }
-                    _ => tokens.push(Block::Text { raw: raw.to_string(), text: raw.to_string() }),
-                }
-                src = &src[n..];
-                continue;
-            }
-            // cannot happen (a "\n" is a space token); stop rather than loop
-            break;
+        while !src.is_empty() && !read.done(tokens) {
+            // marked's order: the first rule that takes something off the text wins
+            let rest = taken(src, tokens, self.extension_block(src))
+                .or_else(|| space_block(src, tokens))
+                .or_else(|| indented_block(src, tokens))
+                .or_else(|| taken(src, tokens, fences(src)))
+                .or_else(|| taken(src, tokens, heading(src)))
+                .or_else(|| rule_block(src, tokens))
+                .or_else(|| taken(src, tokens, self.blockquote(src)))
+                .or_else(|| taken(src, tokens, self.list(src)))
+                .or_else(|| html_lines(src, tokens))
+                .or_else(|| self.def_block(src, tokens))
+                .or_else(|| taken(src, tokens, gfm_table(src)))
+                .or_else(|| taken(src, tokens, lheading(src)))
+                .or_else(|| self.top_paragraph(src, tokens, &mut starts, &mut last_paragraph_clipped))
+                .or_else(|| text_line(src, tokens));
+            // none cannot happen (a "\n" is a space token); stop rather than loop
+            let Some(rest) = rest else { break };
+            src = rest;
         }
         self.depth -= 1;
         self.top = true;
+    }
+
+    /// A link reference definition; inside a paragraph or a text block it is one more line of it.
+    fn def_block<'s>(&mut self, src: &'s str, tokens: &mut Vec<Block>) -> Option<&'s str> {
+        let (n, tag, href, title) = def_rule(src)?;
+        let raw = &src[..n];
+        match tokens.last_mut() {
+            Some(Block::Paragraph { raw: lraw, text: ltext } | Block::Text { raw: lraw, text: ltext }) => {
+                carry_on(lraw, ltext, raw, raw);
+            }
+            _ => {
+                let order = self.links.len();
+                if let std::collections::hash_map::Entry::Vacant(e) = self.links.entry(tag) {
+                    e.insert((href, title, order));
+                    tokens.push(Block::Def { raw: raw.to_string() });
+                }
+            }
+        }
+        Some(&src[n..])
+    }
+
+    /// A paragraph, clipped where a block extension could start. Only at the top of a block context.
+    fn top_paragraph<'s>(
+        &mut self,
+        src: &'s str,
+        tokens: &mut Vec<Block>,
+        starts: &mut Starts,
+        last_clipped: &mut bool,
+    ) -> Option<&'s str> {
+        if !self.top {
+            return None;
+        }
+        let cut = start_block(src, starts).map_or(src, |i| &src[..i]);
+        let n = paragraph_len(cut, paragraph_interrupt)?;
+        let raw = &cut[..n];
+        let text = raw.strip_suffix('\n').unwrap_or(raw);
+        match tokens.last_mut() {
+            Some(Block::Paragraph { raw: lraw, text: ltext }) if *last_clipped => carry_on(lraw, ltext, raw, text),
+            _ => tokens.push(Block::Paragraph { raw: raw.to_string(), text: text.to_string() }),
+        }
+        *last_clipped = cut.len() != src.len();
+        Some(&src[n..])
     }
 
     /// The editor's block tokenizers, in the order marked tries them.

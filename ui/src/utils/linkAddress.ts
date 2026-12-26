@@ -23,7 +23,7 @@ export function markdownAddress(href: string): string {
  */
 export function markdownDestination(href: string): string {
   const t = href.trim();
-  return /[ \t]/.test(t) && !/[<>\r\n]|\\$/.test(t) ? `<${t}>` : href;
+  return /[ \t]/.test(t) && !/[<>\r\n]|(?:\\$)/.test(t) ? `<${t}>` : href;
 }
 
 /**

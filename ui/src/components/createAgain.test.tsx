@@ -96,6 +96,6 @@ describe('a sub-ticket, Enter pressed again', () => {
     http.post.mockReset();
     http.post.mockRejectedValue(used());
     open()();
-    await screen.findByText(/KAN-9 was already added/);
+    expect(await screen.findByText(/KAN-9 was already added/)).toBeDefined();
   });
 });

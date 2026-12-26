@@ -797,6 +797,25 @@ export function DocsEditScreen({
     }
   }
 
+  /** What the screen says, and does, when a publish on top of version `base` did not go through. */
+  function publishRefused(err: unknown, base: number) {
+    const d = docsErrorDetail(err);
+    if (d?.code === 'conflict') {
+      setPublishOpen(false);
+      const meta = { latestVersion: d.latestVersion ?? base + 1, latestAuthor: d.latestAuthor, latestAt: d.latestAt };
+      // shown at once; the block-by-block merge fills in when the versions are read
+      setConflict(meta);
+      void joinNewer(meta, 'publish');
+    } else if (isSessionEnded(err)) {
+      setPublishOpen(false);
+      setSessionEnded('open');
+    } else {
+      setError(d?.message ?? extractError(err));
+      errorOfReach.current = isNoConnection(err) || isGatewayError(err);
+      if (isNoConnection(err)) setOnline(false);
+    }
+  }
+
   async function doPublish(note: string, notify: boolean, base = baseVersion, override?: RichDoc) {
     setError(null);
     errorOfReach.current = false;
@@ -840,21 +859,7 @@ export function DocsEditScreen({
       toast.success(`Published v${updated.version}`, updated.title);
       onExit(updated);
     } catch (err) {
-      const d = docsErrorDetail(err);
-      if (d?.code === 'conflict') {
-        setPublishOpen(false);
-        const meta = { latestVersion: d.latestVersion ?? base + 1, latestAuthor: d.latestAuthor, latestAt: d.latestAt };
-        // shown at once; the block-by-block merge fills in when the versions are read
-        setConflict(meta);
-        void joinNewer(meta, 'publish');
-      } else if (isSessionEnded(err)) {
-        setPublishOpen(false);
-        setSessionEnded('open');
-      } else {
-        setError(d?.message ?? extractError(err));
-        errorOfReach.current = isNoConnection(err) || isGatewayError(err);
-        if (isNoConnection(err)) setOnline(false);
-      }
+      publishRefused(err, base);
     } finally {
       publishing.current = false;
       setSending(false);
