@@ -15,6 +15,8 @@ export interface CheckReason {
     | 'new_commit'
     | 'uncommitted'
     | 'switched_branch'
+    | 'unfinished'
+    | 'blocked'
     | 'team_started'
     | 'changed_files'
     | 'timeout'
@@ -28,10 +30,14 @@ export interface CheckReason {
   /** The git ref that holds a copy of the changed files. */
   kept?: string;
   /** The commit that appeared while a command ran, as short id and subject. */
-  new_head?: string;
-  /** `switched_branch`: the branch of the ticket, and whether the folder is on it again. */
+  newHead?: string;
+  /** `switched_branch`: the branch of the ticket, and where the folder is now. */
   branch?: string;
-  back?: boolean;
+  now?: string;
+  /** `unfinished`: what was opened in the folder while the command ran: a merge, a rebase and the like. */
+  what?: string;
+  /** `blocked`: the whole sentence that says why nothing could run in the folder. */
+  text?: string;
   minutes?: number;
 }
 
@@ -62,6 +68,8 @@ export interface CheckFolder {
   folder: 'off' | 'none' | 'gone' | 'ready';
   head: string | null;
   uncommitted: number;
+  /** Why no check can start on the folder as it is (an open merge, another branch), as a sentence. */
+  blocked: string | null;
   waits: 'run' | 'computer' | null;
   commands: Record<CheckKind, string>;
   off: string[];

@@ -218,6 +218,62 @@ async function releaseChecks(s) {
       await view.d.getByRole("button", { name: "Close", exact: true }).click();
     },
   );
+
+  await s.step(
+    "on a phone, the state of an older result stays inside its row and does not cover the name",
+    async () => {
+      await p.setViewportSize({ width: 390, height: 844 });
+      const { d, section } = await checks();
+      for (const kind of ["test", "lint", "build"]) {
+        const row = section.getByTestId(`check-${kind}`);
+        const [box, name, side] = await Promise.all([
+          row.boundingBox(),
+          row.locator("b").first().boundingBox(),
+          row.locator(".ck-side").first().boundingBox(),
+        ]);
+        if (side.x + side.width > box.x + box.width || box.x + box.width > 390)
+          throw new Error(`the state of ${kind} is outside its row`);
+        const apart =
+          side.x >= name.x + name.width || side.y >= name.y + name.height;
+        if (!apart) throw new Error(`the state of ${kind} covers its name`);
+      }
+      await shot(section, "checks-phone");
+      await d.getByRole("button", { name: "Close", exact: true }).click();
+      await p.setViewportSize({ width: 1440, height: 900 });
+    },
+  );
+
+  await s.step(
+    "a merge that is open in the folder: no check starts, the section says why, and the merge is untouched",
+    async () => {
+      const main = git(folder, "rev-parse", "--abbrev-ref", "HEAD");
+      git(folder, "checkout", "-q", "-b", "e2e-other", "HEAD~1");
+      commit("ok: another way\n");
+      git(folder, "checkout", "-q", main);
+      try {
+        git(folder, "merge", "e2e-other");
+      } catch {
+        /* the conflict is what this step needs */
+      }
+      const conflict = git(folder, "status", "--porcelain");
+      if (!conflict.startsWith("UU"))
+        throw new Error(`no conflict: ${conflict}`);
+      const { d, section } = await checks();
+      await section.getByText(/^A merge is open in this folder/).waitFor();
+      await shot(section, "checks-merge-open");
+      const refused = await call("POST", "/tickets/ALP-2/checks", {});
+      if (refused.status !== 409)
+        throw new Error(`started: ${refused.status} ${refused.text}`);
+      if (git(folder, "status", "--porcelain") !== conflict)
+        throw new Error("the open merge was changed");
+      git(folder, "merge", "--abort");
+      // the section reads the folder again by itself
+      await section
+        .getByText(/^A merge is open in this folder/)
+        .waitFor({ state: "detached", timeout: 20000 });
+      await d.getByRole("button", { name: "Close", exact: true }).click();
+    },
+  );
 }
 
 export default {
@@ -328,7 +384,7 @@ export default {
           .waitFor();
         await dlg()
           .getByRole("checkbox", { name: "An old link opens" })
-          .and(p.locator(':checked'))
+          .and(p.locator(":checked"))
           .waitFor();
         await p.keyboard.press("Escape");
       },
@@ -350,7 +406,7 @@ export default {
           .waitFor();
         await dlg()
           .getByRole("checkbox", { name: "An old link still opens" })
-          .and(p.locator(':not(:checked)'))
+          .and(p.locator(":not(:checked)"))
           .waitFor();
         await dlg()
           .getByRole("button", { name: "Passed", exact: true })

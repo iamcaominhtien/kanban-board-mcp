@@ -185,31 +185,32 @@ impl Forwarder {
     }
 }
 
-async fn dispatch(row: &ai_run_command::Model) {
+/// Runs a command the API left. `false` when a check works in the folder it is for: nothing was done or stored, and
+/// it is to be taken again later.
+async fn dispatch(row: &ai_run_command::Model) -> bool {
     let payload = match serde_json::from_str::<Value>(if row.payload.is_empty() { "{}" } else { &row.payload }) {
         Ok(Value::Object(map)) => map,
         Ok(_) => Map::new(),
         Err(err) => {
             tracing::error!(target: "kanban.runner", "Command {} on {} failed: {err}", row.command, row.run_id);
-            return;
+            return true;
         }
     };
-    match act(row, &payload).await {
-        // the board took the words before a check started: they are kept until the check lets go of the folder
-        Err(err) if err.to_string() == kb_ai_work::checks::BUSY_FOLDER => {
-            let row = row.clone();
-            tokio::spawn(async move {
-                loop {
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                    match act(&row, &payload).await {
-                        Err(err) if err.to_string() == kb_ai_work::checks::BUSY_FOLDER => {}
-                        done => break note(&row, done),
-                    }
-                }
-            });
-        }
-        done => note(row, done),
+    let done = act(row, &payload).await;
+    let busy = done.as_ref().is_err_and(|err| err.to_string() == kb_ai_work::checks::BUSY_FOLDER);
+    if !busy {
+        note(row, done);
     }
+    !busy
+}
+
+/// Leaves a taken command in the table again, for the next look.
+async fn put_back(row: ai_run_command::Model) -> Result<(), DbErr> {
+    let session = database::session();
+    let mut active = kb_db::edit(row);
+    active.taken_at = Set(None);
+    active.update(&session).await?;
+    session.commit().await
 }
 
 async fn act(row: &ai_run_command::Model, payload: &Map<String, Value>) -> Result<(), RunError> {
@@ -223,6 +224,9 @@ async fn act(row: &ai_run_command::Model, payload: &Map<String, Value>) -> Resul
             }
             "restart" => {
                 runs::restart_run(&row.run_id, by).await?;
+            }
+            "message" if payload.get("waiting").and_then(Value::as_bool) == Some(true) => {
+                runs::send_to_waiting(&row.run_id, text("text").unwrap_or(""), by, text("peer")).await?;
             }
             "message" => {
                 runs::send_message(&row.run_id, text("text").unwrap_or(""), by, text("peer"), true).await?;
@@ -275,11 +279,17 @@ pub async fn poll_commands(once: bool) -> Result<usize, DbErr> {
             session.commit().await?;
             taken
         };
-        for row in &taken {
-            dispatch(row).await;
+        let last = once || taken.is_empty();
+        let mut waits = false;
+        for row in taken {
+            if !dispatch(&row).await {
+                put_back(row).await?;
+                waits = true;
+            }
             n += 1;
         }
-        if once || taken.is_empty() {
+        // what was put back is looked at again after a pause, not at once
+        if last || waits {
             return Ok(n);
         }
     }

@@ -7,6 +7,9 @@
 //!   works in the folder, and a run waits while a check runs there ([`holds_folder`]).
 //! - A command runs only on a folder without changes that are not in a commit. One that changes files fails; the
 //!   files are kept in a ref (`refs/kanban/checks/<row>`) and then put back.
+//! - The board touches nothing else there. While a merge, rebase, cherry-pick, revert or bisect is open in the folder,
+//!   it is off the ticket's branch or git cannot read it, no command starts, nothing is put back and no branch is
+//!   switched; the row says why.
 //! - At start, what the last run of the board left running is stopped ([`recover`]).
 
 mod changes;
@@ -15,7 +18,7 @@ mod process;
 mod run;
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use kb_db::entities::{ai_project_settings, ai_run, ai_team, ai_worktree, project, ticket, ticket_check};
@@ -39,6 +42,7 @@ const NO_WORKTREE: &str = "There is no work on this ticket yet. Its folder comes
 const FOLDER_GONE: &str = "The folder of this ticket is gone, so nothing can be checked again.";
 const OFF: &str = "Turn on a folder per ticket first";
 const RUNNING: &str = "Checks are already running for this ticket.";
+const CLOSING: &str = "The board is closing. Start the checks when it is open again.";
 /// What an action on a ticket's folder is told while a check works in it ([`holds_folder`]).
 pub const BUSY_FOLDER: &str = "The checks are running in this ticket's folder. Stop them or let them end first.";
 /// What a person with the role viewer is told.
@@ -285,11 +289,20 @@ pub async fn folder_info(ticket_id: &str) -> Result<Value, Error> {
     let (folder, row) = folder_of(&session, &setup, ticket_id).await?;
     let mut head = None;
     let mut dirty = 0;
-    if folder == "ready" {
-        if let Some(row) = &row {
-            let dir = PathBuf::from(&row.path);
-            head = changes::head(&dir).await.ok().map(|h| short(&h).to_string());
-            dirty = changes::status(&dir).await.map_or(0, |list| list.len());
+    let mut blocked = None;
+    if let ("ready", Some(row)) = (folder, &row) {
+        let seen = changes::look_to_run(Path::new(&row.path), &row.branch).await;
+        // while a check runs, its own commands change the folder: that is not a person's doing
+        let busy = holds_folder(&session, ticket_id).await?;
+        match seen {
+            Ok(seen) => {
+                head = Some(short(&seen.head).to_string());
+                dirty = if busy { 0 } else { seen.files.len() };
+            }
+            Err(why) => {
+                head = changes::look(Path::new(&row.path)).await.ok().map(|seen| short(&seen.head).to_string());
+                blocked = (!busy).then(|| kb_base::secrets::redact(&why));
+            }
         }
     }
     let commands: Map<String, Value> =
@@ -299,8 +312,9 @@ pub async fn folder_info(ticket_id: &str) -> Result<Value, Error> {
         "available": row.is_some() || has_ai_and_repository(&session, &ticket.project_id, &setup).await?,
         "folder": folder,
         "head": head,
-        // while a check runs, its own commands change files: they are not a person's
-        "uncommitted": if holds_folder(&session, ticket_id).await? { 0 } else { dirty },
+        "uncommitted": dirty,
+        // an unfinished merge and the like, another branch, or a folder git cannot read: the whole sentence
+        "blocked": blocked,
         "waits": run::waits(ticket_id),
         "commands": commands,
         "off": setup.off,
@@ -338,6 +352,12 @@ pub(crate) async fn after_the_checks(ticket_id: &str, status: &str) -> Result<bo
     waited
 }
 
+/// Whether a move of the ticket to Review waits for its folder: a move to Done that overtakes it does its work too.
+pub(crate) fn review_waits(ticket_id: &str) -> bool {
+    let key = (ticket_id.to_string(), "review".to_string());
+    WAITING.lock().unwrap_or_else(|e| e.into_inner()).contains(&key)
+}
+
 async fn wait_for_folder(ticket_id: &str, status: &str) -> Result<bool, DbErr> {
     while holds_folder(&database::session(), ticket_id).await? {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
@@ -352,9 +372,12 @@ async fn wait_for_folder(ticket_id: &str, status: &str) -> Result<bool, DbErr> {
 /// rows.
 ///
 /// # Errors
-/// An unknown ticket, a person who may only read, no folder to run in, changes that are not in a commit, a check that
-/// is already on its way, or a database error.
+/// An unknown ticket, a person who may only read, no folder to run in, a folder with an unfinished merge or the like,
+/// changes that are not in a commit, a check that is already on its way, a board that is closing, or a database error.
 pub async fn start(ticket_id: &str, asked_by: &str) -> Result<(Option<String>, Vec<ticket_check::Model>), Error> {
+    if run::closing() {
+        return Err(Error::Refused(CLOSING.into()));
+    }
     let turn = turn_of(ticket_id);
     let _one = turn.lock().await;
     let session = database::session();
@@ -370,16 +393,16 @@ pub async fn start(ticket_id: &str, asked_by: &str) -> Result<(Option<String>, V
     if !unfinished(&session, ticket_id).await?.is_empty() {
         return Err(Error::Refused(RUNNING.into()));
     }
-    let dir = PathBuf::from(&row.path);
     // while the team works the folder changes by itself: the commit is noted when its run has ended
     let commit = if team_at_work(&session, ticket_id).await? {
         None
     } else {
-        let dirty = changes::status(&dir).await.map_err(Error::Other)?;
-        if !dirty.is_empty() {
-            return Err(Error::Refused(uncommitted(dirty.len())));
+        let seen = changes::look_to_run(Path::new(&row.path), &row.branch).await;
+        let seen = seen.map_err(|why| Error::Refused(kb_base::secrets::redact(&why)))?;
+        if !seen.files.is_empty() {
+            return Err(Error::Refused(uncommitted(seen.files.len())));
         }
-        Some(changes::head(&dir).await.map_err(Error::Other)?)
+        Some(seen.head)
     };
     let batch = uuid::Uuid::new_v4().simple().to_string();
     let now = kb_base::time::now_iso();

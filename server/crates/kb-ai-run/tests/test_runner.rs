@@ -19,7 +19,7 @@ use common::runs_env::{Env, assign, last_run, wait};
 use kb_ai::runner_link;
 use kb_ai_run::{runner, runs};
 use kb_db::database;
-use kb_db::entities::{ai_run, ai_run_command, ticket_check};
+use kb_db::entities::{ai_run, ai_run_command, ai_run_message, ticket_check};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, QueryOrder};
 use serde_json::{Value, json};
@@ -218,56 +218,104 @@ async fn test_the_api_defers_cancel_to_the_runner_in_process_mode() {
     leave(env).await;
 }
 
-#[tokio::test]
-async fn test_an_answer_taken_while_a_check_works_in_the_folder_is_given_when_the_check_ends() {
-    let _guard = common::init().await;
-    // this process is the runner: what it takes is done here
+/// A run that waits for an answer while a check works in its ticket's folder, and words for it that the runner takes.
+/// This process is the runner.
+struct Waiting {
+    env: Env,
+    run_id: String,
+    ticket_id: String,
+    check_id: String,
+}
+
+async fn words_during_a_check(command: &str, payload: Value) -> Waiting {
     let env = Env::prepare(&[("FAKE_CLAUDE_MODE", "v2")]).await;
     let (pid, _) = common::project().await;
     let team = common::team_of(&pid, "Claude Code · Backend", json!({})).await;
     let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
     let run = common::run(&pid, team["id"].as_str().expect("id"), Some(&tid), "needs_input", |_| {}).await;
-    let check_id = {
-        let session = database::session();
-        let mut row = ticket_check::new();
-        row.id = Set("chk_answer".into());
-        row.ticket_id = Set(tid.clone());
-        row.batch = Set("batch".into());
-        row.kind = Set("test".into());
-        row.command = Set("true".into());
-        row.state = Set("running".into());
-        row.asked_by = Set("An".into());
-        let row = row.insert(&session).await.expect("check");
-        let mut command = ai_run_command::new();
-        command.run_id = Set(run.id.clone());
-        command.command = Set("answer".into());
-        command.payload = Set(kb_base::pyjson::dumps(&json!({"by": "An", "text": "Use port 8000."})));
-        command.insert(&session).await.expect("command");
-        session.commit().await.expect("commit");
-        row.id
-    };
-    let state = || async {
-        let session = database::session();
-        ai_run::Entity::find_by_id(run.id.as_str()).one(&session).await.expect("query").expect("the run").state
-    };
+    let session = database::session();
+    let mut row = ticket_check::new();
+    row.id = Set(format!("chk_{}", run.id));
+    row.ticket_id = Set(tid.clone());
+    row.batch = Set("batch".into());
+    row.kind = Set("test".into());
+    row.command = Set("true".into());
+    row.state = Set("running".into());
+    row.asked_by = Set("An".into());
+    let check = row.insert(&session).await.expect("check");
+    let mut left = ai_run_command::new();
+    left.run_id = Set(run.id.clone());
+    left.command = Set(command.into());
+    left.payload = Set(kb_base::pyjson::dumps(&payload));
+    left.insert(&session).await.expect("command");
+    session.commit().await.expect("commit");
+    drop(session);
+    Waiting { env, run_id: run.id, ticket_id: tid, check_id: check.id }
+}
 
-    assert_eq!(runner::poll_commands(true).await.expect("poll"), 1);
-    // the command is taken and the run cannot be answered yet: the words are kept, not dropped
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    assert_eq!(state().await, "needs_input");
-
-    {
+impl Waiting {
+    async fn state(&self) -> String {
         let session = database::session();
-        let row = ticket_check::Entity::find_by_id(check_id).one(&session).await.expect("query").expect("the check");
-        let mut row = row.into_active_model();
+        ai_run::Entity::find_by_id(self.run_id.as_str()).one(&session).await.expect("query").expect("the run").state
+    }
+
+    async fn end_check(&self) {
+        let session = database::session();
+        let row = ticket_check::Entity::find_by_id(self.check_id.as_str()).one(&session).await.expect("query");
+        let mut row = row.expect("the check").into_active_model();
         row.state = Set("passed".into());
         row.update(&session).await.expect("end the check");
         session.commit().await.expect("commit");
     }
-    let end = std::time::Instant::now() + Duration::from_secs(20);
-    while state().await == "needs_input" {
-        assert!(std::time::Instant::now() < end, "the answer was never given");
-        tokio::time::sleep(Duration::from_millis(100)).await;
+
+    async fn stored(&self) -> Vec<String> {
+        let session = database::session();
+        let rows = ai_run_message::Entity::find().all(&session).await.expect("messages");
+        rows.into_iter().filter(|m| m.run_id == self.run_id).map(|m| m.text).collect()
     }
-    env.stop().await;
+
+    async fn runs(&self) -> usize {
+        let rows = ai_run::Entity::find().all(&database::session()).await.expect("runs");
+        rows.iter().filter(|run| run.ticket_id.as_deref() == Some(self.ticket_id.as_str())).count()
+    }
+}
+
+#[tokio::test]
+async fn test_words_for_a_waiting_run_are_kept_during_a_check_and_given_once() {
+    for (command, stored) in [("answer", 0), ("message", 1)] {
+        let _guard = common::init().await;
+        let payload = json!({"by": "An", "text": "Use port 8000.", "waiting": true});
+        let w = words_during_a_check(command, payload).await;
+        // looked at again and again: the words stay in the table and nothing is written
+        for _ in 0..3 {
+            assert_eq!(runner::poll_commands(false).await.expect("poll"), 1, "{command}");
+        }
+        assert_eq!((w.state().await.as_str(), w.stored().await.len()), ("needs_input", 0), "{command}");
+        assert!(
+            commands().await.last().expect("the command").taken_at.is_none(),
+            "a runner that starts anew still finds them"
+        );
+        w.end_check().await;
+        assert_eq!(runner::poll_commands(false).await.expect("poll"), 1);
+        assert_ne!(w.state().await, "needs_input", "{command}");
+        assert_eq!(w.stored().await.len(), stored, "{command}");
+        assert_eq!(runner::poll_commands(false).await.expect("poll"), 0);
+        assert_eq!((w.stored().await.len(), w.runs().await), (stored, 1), "{command}");
+        w.env.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn test_a_run_stopped_while_words_wait_for_a_check_starts_nothing() {
+    let _guard = common::init().await;
+    let payload = json!({"by": "An", "text": "Use port 8000.", "waiting": true});
+    let w = words_during_a_check("message", payload).await;
+    assert_eq!(runner::poll_commands(false).await.expect("poll"), 1);
+    runs::cancel(&w.run_id, "An", None, None, false).await.expect("cancel");
+    w.end_check().await;
+    assert_eq!(runner::poll_commands(false).await.expect("poll"), 1);
+    assert_eq!(w.state().await, "cancelled");
+    assert_eq!(w.runs().await, 1, "no new run");
+    assert_eq!(w.stored().await, ["Use port 8000."], "kept once");
+    w.env.stop().await;
 }

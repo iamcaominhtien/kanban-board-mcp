@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /** One test for each state and move of design/detail/states.json for `checks.panel` and `checks.row`. */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import camelcaseKeys from 'camelcase-keys';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Check, CheckFolder, CheckKind } from '../../../types/aiChecks';
+import type { Check, CheckFolder, CheckKind, CheckReason } from '../../../types/aiChecks';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../../api/client', () => ({ client: http }));
@@ -21,6 +22,7 @@ const folder = (over: Partial<CheckFolder> = {}): CheckFolder => ({
   folder: 'ready',
   head: HEAD,
   uncommitted: 0,
+  blocked: null,
   waits: null,
   commands: COMMANDS,
   off: [],
@@ -698,18 +700,21 @@ describe('what a command did to the folder', () => {
 
   it.each([
     [
-      { code: 'switched_branch' as const, back: true, branch: 'ai/kan-1' },
-      'The folder left its branch while this ran. The board switched it back to ai/kan-1.',
+      { code: 'switched_branch', branch: 'ai/kan-1', now: 'side' },
+      'The folder left its branch ai/kan-1 while this ran and is now on side. Nothing was put back.',
+    ],
+    [{ code: 'unfinished', what: 'merge' }, 'A merge was opened in this folder while this ran. Nothing was put back.'],
+    [
+      { code: 'blocked', text: 'A merge is open in this folder. Finish or abort it first.' },
+      'Not run. A merge is open in this folder. Finish or abort it first.',
     ],
     [
-      { code: 'switched_branch' as const, back: false, branch: 'ai/kan-1' },
-      'The folder left its branch while this ran. The board could not go back to ai/kan-1.',
-    ],
-    [
-      { code: 'new_commit' as const, new_head: '9f8e7d6 “by the command”' },
+      { code: 'new_commit', new_head: '9f8e7d6 “by the command”' },
       'The branch got a new commit while this ran: 9f8e7d6 “by the command”. Nothing was put back.',
     ],
-  ])('cancelled with %o says what happened', async (reason, words) => {
+  ])('cancelled with %o says what happened', async (sent, words) => {
+    // as the board sends it, through the same step as every answer of the API
+    const reason = camelcaseKeys(sent, { deep: true }) as CheckReason;
     show({ rows: [failed({ state: 'cancelled', exitCode: null, tail: '', reason })] });
     await shows(words);
   });
@@ -731,5 +736,20 @@ describe('what a command did to the folder', () => {
     await act(async () => event('done'));
     await shows('Passed');
     expect(words()).not.toContain('Do not edit this folder');
+  });
+
+  it('says why nothing can start with an open merge, and the button can be pressed again', async () => {
+    const blocked = 'A merge is open in this folder. Finish or abort it first.';
+    show({ rows: PASSED(), folder: folder({ blocked }) });
+    await shows(blocked);
+    expect(isOff(runButton())).toBe(false);
+    board.folder = folder();
+    await act(async () => event('done'));
+    await waitFor(() => expect(words()).not.toContain(blocked));
+  });
+
+  it('keeps the warning in the moment between two commands', async () => {
+    show({ rows: [row('test'), row('lint', { state: 'queued' }), row('build', { state: 'queued' })] });
+    await shows('Do not edit this folder');
   });
 });

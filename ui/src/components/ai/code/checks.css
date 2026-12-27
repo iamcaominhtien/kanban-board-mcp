@@ -373,6 +373,11 @@
     animation: ck-appear 180ms var(--ck-out);
   }
 
+  /* a move of its own name: a row that has appeared once appears again when a stop ends it */
+  .ck-row-stopped {
+    animation: ck-appear-again 180ms var(--ck-out);
+  }
+
   .ck-chip-in {
     animation: ck-appear 180ms var(--ck-out);
   }
@@ -413,6 +418,12 @@
 }
 
 @keyframes ck-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ck-appear-again {
   from {
     opacity: 0;
   }
@@ -474,7 +485,7 @@
 
   /* the name keeps its width; a long time and its chip go onto two lines instead of over it */
   .ck-row {
-    grid-template-columns: minmax(max-content, 1fr) auto;
+    grid-template-columns: max-content minmax(0, 1fr);
   }
 
   .ck-row > :nth-child(2) {

@@ -108,6 +108,7 @@ const NOTES: [string, (reason: CheckReason) => boolean][] = [
   ['The team started work in this folder', (reason) => reason.code === 'team_started'],
   ['The branch got a new commit', (reason) => reason.code === 'new_commit'],
   ['The folder left its branch', (reason) => reason.code === 'switched_branch'],
+  ['A ', (reason) => reason.code === 'unfinished'],
 ];
 
 /** The output without those lines: cut where the last of each begins. */
@@ -151,15 +152,18 @@ function changedWords(files: string[], { restored, count, kept }: CheckReason): 
   return `The command changed files: ${namesWords(files, count)}. ${fate}${copy}`;
 }
 
-function switchedWords({ back, branch }: CheckReason): string {
-  const left = 'The folder left its branch while this ran.';
-  return back
-    ? `${left} The board switched it back to ${branch}.`
-    : `${left} The board could not go back to ${branch}.`;
+/** What a person or a command did to the folder while the row ran: the board has left it all as it is. */
+function leftAloneWords({ code, branch, now, what }: CheckReason): string | null {
+  const alone = 'Nothing was put back.';
+  if (code === 'switched_branch')
+    return `The folder left its branch ${branch} while this ran and is now on ${now}. ${alone}`;
+  if (code === 'unfinished') return `A ${what} was opened in this folder while this ran. ${alone}`;
+  if (code === 'team_started') return `The team started work in this folder while this ran. ${alone}`;
+  return null;
 }
 
-function newCommitWords({ new_head: head }: CheckReason): string {
-  const named = head ? `: ${head}` : '';
+function newCommitWords({ newHead }: CheckReason): string {
+  const named = newHead ? `: ${newHead}` : '';
   return `The branch got a new commit while this ran${named}. Nothing was put back.`;
 }
 
@@ -183,19 +187,17 @@ function failedWords(row: Check): string | null {
 /** Only the row that ran says why it was cancelled; when none had started, the first one does. */
 function cancelledWords(row: Check, me: string, speaks: boolean): string | null {
   const reason = row.reason ?? {};
-  const { code, by, files } = reason;
-  if (code === 'switched_branch') {
-    const changed = files?.length ? ` ${changedWords(files, reason)}` : '';
-    return `${switchedWords(reason)}${changed}`;
-  }
+  const { code, by, files, text } = reason;
   if (files?.length) return changedWords(files, reason);
-  if (code === 'team_started') return 'The team started work in this folder while this ran. Nothing was put back.';
+  const alone = leftAloneWords(reason);
+  if (alone) return alone;
   if (!speaks) return null;
   if (code === 'stopped') return `Stopped by ${by === me ? 'you' : personWords(by ?? '')}`;
   if (code === 'closed') return 'The board was closed while this ran.';
   if (code === 'new_commit') return newCommitWords(reason);
   if (code === 'moved') return 'Not run: the branch has a new commit.';
   if (code === 'uncommitted') return 'Not run: the folder has changes that are not in a commit.';
+  if (code === 'blocked') return `Not run. ${text}`;
   return lastLine(row.tail);
 }
 
@@ -324,6 +326,11 @@ export function offReason(folder: CheckFolder, rows: Check[], offline: boolean):
   if (folder.folder === 'gone') return 'The folder of this ticket is gone';
   if (CHECK_KINDS.every((kind) => !folder.commands[kind])) return 'Set the commands first';
   return null;
+}
+
+/** A command works in the folder, or the next one of the same check is about to. */
+export function isWorking(rows: Check[]): boolean {
+  return rows.some(isUnfinished) && rows.some((r) => r.startedAt);
 }
 
 /** The line about changes that are not in a commit, as the server words it too. */

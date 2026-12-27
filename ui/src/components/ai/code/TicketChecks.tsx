@@ -23,6 +23,7 @@ import {
   headingCommit,
   hourWords,
   isOld,
+  isWorking,
   offReason,
   rowViews,
   startedByLine,
@@ -122,8 +123,9 @@ function Row({
   const toggle = output ? `${open ? 'Hide' : 'Show'} output` : null;
   const moved = useChanged(row.mark);
   // a row also appears anew when a stop has ended it
-  const appears = fresh || (moved && row.mark === 'cancelled');
-  const classes = ['ck-row', row.bad && 'ck-row-bad', appears && 'ck-row-new'].filter(Boolean).join(' ');
+  const stopped = moved && row.mark === 'cancelled';
+  const move = stopped ? 'ck-row-stopped' : fresh && 'ck-row-new';
+  const classes = ['ck-row', row.bad && 'ck-row-bad', move].filter(Boolean).join(' ');
   return (
     <div className={classes} data-testid={`check-${row.kind}`}>
       <b>{CHECK_NAME[row.kind]}</b>
@@ -273,6 +275,7 @@ function Notes(props: Readonly<NotesProps>) {
   const running = rows.some(isUnfinished);
   const waits = running && (rows.every((r) => !r.commit) ? 'run' : folder.waits);
   const dirty = !running && !runLive && folder.folder === 'ready' && folder.uncommitted > 0;
+  const blocked = !running && !runLive && folder.folder === 'ready' ? folder.blocked : null;
   const older = !running && folder.folder === 'ready' && isOld(rows, folder);
   const blocking = blockingNote(props);
   const retry = (again: () => void) => (
@@ -300,7 +303,7 @@ function Notes(props: Readonly<NotesProps>) {
       </Fold>
       <Fold show={!!blocking}>{blocking}</Fold>
       {/* what a person writes there meanwhile cannot be told from what a command writes */}
-      <Fold show={!offline && rows.some((r) => r.state === 'running')}>
+      <Fold show={!offline && isWorking(rows)}>
         <Note tone="plain" icon="warning" text={EDITS_ARE_PUT_BACK} />
       </Fold>
       <Fold show={!offline && waits === 'run'}>
@@ -308,6 +311,9 @@ function Notes(props: Readonly<NotesProps>) {
       </Fold>
       <Fold show={!offline && waits === 'computer'}>
         <Note tone="plain" icon="clock" text={COMPUTER_BUSY} />
+      </Fold>
+      <Fold show={!offline && !!blocked}>
+        <Note tone="warn" icon="warning" text={blocked ?? ''} />
       </Fold>
       <Fold show={!offline && dirty}>
         <Note tone="warn" icon="warning" text={uncommittedWords(folder.uncommitted)} />

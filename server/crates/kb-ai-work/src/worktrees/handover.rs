@@ -375,8 +375,14 @@ pub fn on_status(ticket_id: &str, status: &str, previous: &str, by_ai: bool) {
                 deferred_discard(&ticket_id);
                 call_on_review(&ticket_id, None).await?;
             } else {
+                // a move to Review that still waits for the checks gives up now that the ticket is Done: its push and
+                // its pull request are made here, before the merge that needs them
+                let review_waits = crate::checks::review_waits(&ticket_id);
                 // a check may start again between the wait and the merge: the merge then says so and waits once more
                 while crate::checks::after_the_checks(&ticket_id, "done").await? {
+                    if review_waits {
+                        call_on_review(&ticket_id, None).await?;
+                    }
                     let merged = call_merge(&ticket_id, "person").await?;
                     if merged["refused"] != json!(crate::checks::BUSY_FOLDER) {
                         break;

@@ -11,8 +11,18 @@ use tokio::process::Command;
 
 /// The most a git call of this module may take.
 const GIT_TIMEOUT_S: u64 = 120;
-/// How many copies of changed files a repository keeps.
-const MOST_COPIES: usize = 20;
+/// How long a repository keeps the copies of changed files, in seconds: 30 days.
+const KEEP_COPIES_S: f64 = 30.0 * 24.0 * 3600.0;
+/// What git leaves in its folder while a command of a person or a tool is not finished, and what to call it.
+const OPERATIONS: [(&str, &str); 7] = [
+    ("rebase-merge", "rebase"),
+    ("rebase-apply", "rebase"),
+    ("MERGE_HEAD", "merge"),
+    ("CHERRY_PICK_HEAD", "cherry-pick"),
+    ("REVERT_HEAD", "revert"),
+    ("sequencer", "cherry-pick or revert"),
+    ("BISECT_LOG", "bisect"),
+];
 
 /// One line of `git status --porcelain`: the two status letters and the path, as bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -29,6 +39,11 @@ impl Change {
 
     fn untracked(&self) -> bool {
         self.status == *b"??"
+    }
+
+    /// What is staged is not what the folder holds (or it is a conflict): the copy of the file is not all there is.
+    fn staged_apart(&self) -> bool {
+        !self.untracked() && self.status[0] != b' ' && self.status[1] != b' '
     }
 
     fn os_path(&self) -> OsString {
@@ -83,13 +98,69 @@ fn words(list: &[&str]) -> Vec<OsString> {
     list.iter().map(OsString::from).collect()
 }
 
-/// The full id of the folder's commit.
+/// How the folder of a ticket is, read in one look.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Look {
+    /// The merge, rebase, cherry-pick, revert or bisect that is not finished.
+    pub operation: Option<&'static str>,
+    /// The name of the branch, `None` when the folder is on a commit by itself.
+    pub branch: Option<String>,
+    /// The full id of the commit.
+    pub head: String,
+    /// Every file that differs from the commit.
+    pub files: Vec<Change>,
+}
+
+impl Look {
+    /// The branch, or the commit when there is none, for a person to read.
+    pub fn place(&self) -> String {
+        self.branch.clone().unwrap_or_else(|| format!("commit {} without a branch", super::short(&self.head)))
+    }
+
+    /// Why the board does nothing in this folder, which should be on `branch`; `None` when nothing stands in the way.
+    fn blocker(&self, branch: &str) -> Option<String> {
+        if let Some(operation) = self.operation {
+            return Some(format!("A {operation} is open in this folder. Finish or abort it first."));
+        }
+        let place = self.place();
+        (self.branch.as_deref() != Some(branch))
+            .then(|| format!("The folder is on {place}, not on the ticket's branch {branch}. Go back to it first."))
+    }
+}
+
+/// Looks at the folder.
 ///
 /// # Errors
-/// Git fails: the folder is not a repository or has no commit.
-pub async fn head(dir: &Path) -> Result<String, String> {
-    let out = git(dir, &words(&["rev-parse", "HEAD"])).await?;
-    Ok(String::from_utf8_lossy(&out).trim().to_string())
+/// Any part of it cannot be read: the folder is not a repository, has no commit, or git fails.
+pub async fn look(dir: &Path) -> Result<Look, String> {
+    let out = git(dir, &words(&["rev-parse", "--absolute-git-dir", "HEAD", "--symbolic-full-name", "HEAD"])).await?;
+    let out = String::from_utf8_lossy(&out).into_owned();
+    let mut lines = out.lines();
+    let (Some(git_dir), Some(head), Some(name)) = (lines.next(), lines.next(), lines.next()) else {
+        return Err("git does not say where the folder is".to_string());
+    };
+    let mut operation = None;
+    for (file, what) in OPERATIONS {
+        let there = tokio::fs::try_exists(Path::new(git_dir).join(file)).await;
+        if there.map_err(|err| format!("{file} cannot be read: {err}"))? {
+            operation = Some(what);
+            break;
+        }
+    }
+    let branch = name.strip_prefix("refs/heads/").map(str::to_string);
+    Ok(Look { operation, branch, head: head.to_string(), files: status(dir).await? })
+}
+
+/// [`look`] before a command, for a folder that should be on `branch`.
+///
+/// # Errors
+/// The sentence that says why nothing may run there, also when the folder cannot be read.
+pub async fn look_to_run(dir: &Path, branch: &str) -> Result<Look, String> {
+    let seen = look(dir).await.map_err(|err| format!("The board cannot read the git state of this folder: {err}"))?;
+    match seen.blocker(branch) {
+        Some(why) => Err(why),
+        None => Ok(seen),
+    }
 }
 
 /// Every file that differs from the folder's commit, each untracked file by itself.
@@ -120,23 +191,20 @@ pub fn was_ignored(change: &Change, ignored: &[Vec<u8>]) -> bool {
     ignored.iter().any(|kept| change.path == *kept || (kept.ends_with(b"/") && change.path.starts_with(kept)))
 }
 
-fn is_ignore_file(change: &Change) -> bool {
-    change.path == b".gitignore" || change.path.ends_with(b"/.gitignore")
-}
-
 /// Keeps the files of `list` as they are now in a commit under `refs/kanban/checks/<id>`, which no branch holds and no
-/// push sends, so that putting them back loses nothing. Returns the name of the ref.
+/// push sends, so that putting them back loses nothing. What was staged and is not the same goes into a second one,
+/// `<id>.staged`. Returns the names of the refs, the files first.
 ///
 /// # Errors
 /// Git fails.
-pub async fn backup(dir: &Path, id: &str, list: &[Change]) -> Result<String, String> {
+pub async fn backup(dir: &Path, id: &str, list: &[Change]) -> Result<Vec<String>, String> {
     let index = std::env::temp_dir().join(format!("kanban-check-{id}.index"));
     let kept = backup_through(dir, &index, id, list).await;
     let _ = tokio::fs::remove_file(&index).await;
     kept
 }
 
-async fn backup_through(dir: &Path, index: &Path, id: &str, list: &[Change]) -> Result<String, String> {
+async fn backup_through(dir: &Path, index: &Path, id: &str, list: &[Change]) -> Result<Vec<String>, String> {
     let board = OsStr::new("Kanban board");
     let mail = OsStr::new("board@kanban.invalid");
     let env = [
@@ -163,24 +231,37 @@ async fn backup_through(dir: &Path, index: &Path, id: &str, list: &[Change]) -> 
         git_fed(dir, &add, &env, &paths).await?;
     }
     let tree = git_fed(dir, &words(&["write-tree"]), &env, &[]).await?;
-    let tree = String::from_utf8_lossy(&tree).trim().to_string();
+    let mut kept = vec![keep(dir, &env, &tree, id).await?];
+    if list.iter().any(Change::staged_apart) {
+        // git refuses to write a tree while there is a conflict: then there is no copy, and nothing is put back
+        let staged = git(dir, &words(&["write-tree"])).await?;
+        kept.push(keep(dir, &env, &staged, &format!("{id}.staged")).await?);
+    }
+    prune(dir).await;
+    Ok(kept)
+}
+
+/// Keeps a tree in a commit under `refs/kanban/checks/<name>`; returns the ref.
+async fn keep(dir: &Path, env: &[(&str, &OsStr)], tree: &[u8], name: &str) -> Result<String, String> {
+    let tree = String::from_utf8_lossy(tree).trim().to_string();
     let message = "What a check found changed in the folder, kept before it was put back";
-    let args = words(&["commit-tree", &tree, "-p", "HEAD", "-m", message]);
-    let commit = git_fed(dir, &args, &env, &[]).await?;
+    let commit = git_fed(dir, &words(&["commit-tree", &tree, "-p", "HEAD", "-m", message]), env, &[]).await?;
     let commit = String::from_utf8_lossy(&commit).trim().to_string();
-    let name = format!("refs/kanban/checks/{id}");
+    let name = format!("refs/kanban/checks/{name}");
     git(dir, &words(&["update-ref", &name, &commit])).await?;
-    prune(dir, &name).await;
     Ok(name)
 }
 
-/// Deletes all but the newest [`MOST_COPIES`] copies; `just_made` stays. A copy that cannot be deleted stays too.
-async fn prune(dir: &Path, just_made: &str) {
-    let list = ["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/kanban/checks"];
+/// Deletes the copies older than [`KEEP_COPIES_S`]. One that cannot be deleted stays.
+async fn prune(dir: &Path) {
+    let list = ["for-each-ref", "--format=%(committerdate:unix) %(refname)", "refs/kanban/checks"];
     let Ok(out) = git(dir, &words(&list)).await else { return };
-    let out = String::from_utf8_lossy(&out);
-    for name in out.lines().filter(|name| *name != just_made).skip(MOST_COPIES - 1) {
-        let _ = git(dir, &words(&["update-ref", "-d", name])).await;
+    let oldest = kb_base::time::real_epoch() - KEEP_COPIES_S;
+    for line in String::from_utf8_lossy(&out).lines() {
+        let Some((at, name)) = line.split_once(' ') else { continue };
+        if at.parse::<f64>().is_ok_and(|at| at < oldest) {
+            let _ = git(dir, &words(&["update-ref", "-d", name])).await;
+        }
     }
 }
 
@@ -230,48 +311,23 @@ async fn remove(dir: &Path, change: &Change) {
     }
 }
 
-/// The branch the folder is on (`refs/heads/…`), `None` when it is on a commit by itself.
-pub async fn branch(dir: &Path) -> Option<String> {
-    let out = git(dir, &words(&["symbolic-ref", "-q", "HEAD"])).await.ok()?;
-    Some(String::from_utf8_lossy(&out).trim().to_string())
-}
-
-/// Puts the folder back on the branch `branch` (`refs/heads/…`). What is on another branch stays there.
-///
-/// # Errors
-/// Git fails: the branch is gone, or a change in the folder is in the way.
-pub async fn switch_back(dir: &Path, branch: &str) -> Result<(), String> {
-    let name = branch.strip_prefix("refs/heads/").unwrap_or(branch);
-    let mut args = quiet(&["checkout", "-q"]);
-    args.extend(words(&[name, "--"]));
-    git(dir, &args).await.map(drop)
-}
-
 /// The folder's commit as its short id and its subject, for a person to read.
 pub async fn last_commit(dir: &Path) -> Option<String> {
     let out = git(dir, &words(&["log", "-1", "--abbrev=7", "--format=%h “%s”"])).await.ok()?;
     Some(String::from_utf8_lossy(&out).trim().to_string())
 }
 
-/// Puts back or removes everything that differs from the folder's commit, except what is in `keep` (the files git
-/// ignored before the command ran); returns what still differs. The folder had no change before the command.
-///
-/// The order matters: tracked files first, then new ignore files, and only then the other new files, as git lists them
-/// after that. When an ignore file still differs after that, no new file is removed: the list cannot be trusted.
+/// Puts back or removes the files of `list`, of which there is a copy, and no other; returns what still differs from
+/// the folder's commit.
 ///
 /// # Errors
 /// Git cannot say what differs.
-pub async fn restore(dir: &Path, keep: &[Vec<u8>]) -> Result<Vec<Change>, String> {
-    for change in status(dir).await?.iter().filter(|c| !c.untracked()) {
-        put_back(dir, change).await;
-    }
-    for change in status(dir).await?.iter().filter(|c| c.untracked() && is_ignore_file(c) && !was_ignored(c, keep)) {
-        remove(dir, change).await;
-    }
-    let now = status(dir).await?;
-    if !now.iter().any(is_ignore_file) {
-        for change in now.iter().filter(|c| c.untracked() && !was_ignored(c, keep)) {
+pub async fn restore(dir: &Path, list: &[Change]) -> Result<Vec<Change>, String> {
+    for change in list {
+        if change.untracked() {
             remove(dir, change).await;
+        } else {
+            put_back(dir, change).await;
         }
     }
     status(dir).await
@@ -297,6 +353,98 @@ mod tests {
         dir
     }
 
+    async fn shown(dir: &Path, what: &str) -> String {
+        String::from_utf8_lossy(&git(dir, &words(&["show", what])).await.expect("show")).into_owned()
+    }
+
+    /// Everything that differs, put back as the board does it.
+    async fn restore_all(dir: &Path, keep: &[Vec<u8>]) -> Vec<Change> {
+        let list: Vec<Change> =
+            status(dir).await.expect("status").into_iter().filter(|c| !was_ignored(c, keep)).collect();
+        restore(dir, &list).await.expect("restore")
+    }
+
+    /// Runs git as a person does, whether it succeeds or not.
+    fn by_hand(dir: &Path, args: &[&str]) {
+        let who = ["-c", "user.email=t@t", "-c", "user.name=T", "-c", "commit.gpgsign=false"];
+        let mut command = std::process::Command::new("git");
+        command.args(who).args(args).current_dir(dir).env("GIT_EDITOR", "true").output().expect("git runs");
+    }
+
+    /// `main` and `other` with a change of the same line, so that joining them stops half way.
+    async fn two_branches() -> tempfile::TempDir {
+        let dir = repo().await;
+        let path = dir.path();
+        by_hand(path, &["checkout", "-qb", "other"]);
+        std::fs::write(path.join("a.txt"), "theirs\n").expect("edit");
+        by_hand(path, &["commit", "-qam", "theirs"]);
+        by_hand(path, &["checkout", "-q", "main"]);
+        std::fs::write(path.join("a.txt"), "ours\n").expect("edit");
+        by_hand(path, &["commit", "-qam", "ours"]);
+        dir
+    }
+
+    #[tokio::test]
+    async fn an_operation_that_is_not_finished_is_seen() {
+        for (args, what) in [
+            (&["merge", "other"][..], "merge"),
+            (&["merge", "--no-commit", "--no-ff", "-Xours", "other"], "merge"),
+            (&["rebase", "other"], "rebase"),
+            (&["rebase", "--apply", "other"], "rebase"),
+            (&["cherry-pick", "other"], "cherry-pick"),
+            (&["revert", "--no-edit", "HEAD~1"], "revert"),
+            (&["bisect", "start"], "bisect"),
+        ] {
+            let dir = two_branches().await;
+            assert_eq!(look_to_run(dir.path(), "main").await.expect("free").operation, None, "{args:?}");
+            by_hand(dir.path(), args);
+            let seen = look(dir.path()).await.expect("look");
+            assert_eq!(seen.operation, Some(what), "{args:?}");
+            let why = look_to_run(dir.path(), "main").await.expect_err("nothing runs there");
+            assert_eq!(why, format!("A {what} is open in this folder. Finish or abort it first."));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_folder_off_its_branch_or_that_git_cannot_read_is_said_so() {
+        let dir = repo().await;
+        let path = dir.path();
+        by_hand(path, &["checkout", "-qb", "side"]);
+        let why = look_to_run(path, "main").await.expect_err("another branch");
+        assert_eq!(why, "The folder is on side, not on the ticket's branch main. Go back to it first.");
+        by_hand(path, &["checkout", "-q", "--detach"]);
+        let why = look_to_run(path, "main").await.expect_err("no branch");
+        assert!(why.starts_with("The folder is on commit "), "{why}");
+        assert!(why.contains(" without a branch, not on the ticket's branch main."), "{why}");
+        std::fs::write(path.join(".git/index"), "broken").expect("break it");
+        let why = look_to_run(path, "main").await.expect_err("broken");
+        assert!(why.starts_with("The board cannot read the git state of this folder: "), "{why}");
+    }
+
+    #[tokio::test]
+    async fn a_conflict_that_only_the_index_knows_gets_no_copy() {
+        let dir = two_branches().await;
+        by_hand(dir.path(), &["merge", "--squash", "other"]);
+        let seen = look(dir.path()).await.expect("look");
+        assert_eq!((seen.operation, names(&seen.files)), (None, vec!["a.txt".to_string()]));
+        backup(dir.path(), "conflict", &seen.files).await.expect_err("no copy of a conflict");
+    }
+
+    #[tokio::test]
+    async fn only_the_files_that_were_copied_are_put_back() {
+        let dir = repo().await;
+        let path = dir.path();
+        std::fs::write(path.join("a.txt"), "by the command\n").expect("edit");
+        let list = status(path).await.expect("status");
+        std::fs::write(path.join("mine.txt"), "written a moment later\n").expect("new");
+
+        let left = restore(path, &list).await.expect("restore");
+
+        assert_eq!(names(&left), ["mine.txt"]);
+        assert_eq!(std::fs::read_to_string(path.join("mine.txt")).expect("kept"), "written a moment later\n");
+        assert_eq!(std::fs::read_to_string(path.join("a.txt")).expect("a.txt"), "one\n");
+    }
+
     fn names(list: &[Change]) -> Vec<String> {
         list.iter().map(Change::name).collect()
     }
@@ -311,7 +459,9 @@ mod tests {
         std::fs::write(path.join("a.txt"), "two\n").expect("edit");
         let changed = status(path).await.expect("status");
         backup(path, "staged", &changed).await.expect("copy");
-        assert!(restore(path, &ignored(path).await.expect("ignored")).await.expect("restore").is_empty());
+        assert!(restore(path, &changed).await.expect("restore").is_empty());
+        // what was staged was nowhere but in the index
+        assert_eq!(shown(path, "refs/kanban/checks/staged.staged:s").await, "x\n");
     }
 
     #[tokio::test]
@@ -320,24 +470,38 @@ mod tests {
         let path = dir.path();
         std::fs::create_dir_all(path.join("out/kết quả")).expect("folders");
         std::fs::write(path.join("out/kết quả/a b.txt"), "y\n").expect("new");
-        assert!(restore(path, &[]).await.expect("restore").is_empty());
+        assert!(restore_all(path, &[]).await.is_empty());
         assert!(!path.join("out").exists() && path.join("a.txt").exists());
     }
 
     #[tokio::test]
-    async fn only_the_newest_copies_are_kept() {
+    async fn a_copy_is_kept_for_thirty_days() {
         let dir = repo().await;
         let path = dir.path();
         std::fs::write(path.join("a.txt"), "two\n").expect("edit");
         let changed = status(path).await.expect("status");
-        for n in 0..MOST_COPIES + 3 {
+        for n in 0..25 {
             backup(path, &format!("copy{n}"), &changed).await.expect("copy");
         }
-        let out =
-            git(path, &words(&["for-each-ref", "--format=%(refname)", "refs/kanban/checks"])).await.expect("refs");
+        for (name, days) in [("young", 29.0), ("old", 31.0)] {
+            let at = format!("@{} +0000", (kb_base::time::real_epoch() - days * 24.0 * 3600.0) as i64);
+            let env = [
+                ("GIT_COMMITTER_DATE", OsStr::new(&at)),
+                ("GIT_COMMITTER_NAME", OsStr::new("T")),
+                ("GIT_COMMITTER_EMAIL", OsStr::new("t@t")),
+                ("GIT_AUTHOR_NAME", OsStr::new("T")),
+                ("GIT_AUTHOR_EMAIL", OsStr::new("t@t")),
+            ];
+            let tree = git(path, &words(&["rev-parse", "HEAD^{tree}"])).await.expect("tree");
+            keep(path, &env, &tree, name).await.expect("copy");
+        }
+        backup(path, "last", &changed).await.expect("copy");
+        let out = git(path, &words(&["for-each-ref", "--format=%(refname:lstrip=3)", "refs/kanban/checks"]))
+            .await
+            .expect("refs");
         let kept = String::from_utf8_lossy(&out);
-        assert_eq!(kept.lines().count(), MOST_COPIES);
-        assert!(kept.contains(&format!("refs/kanban/checks/copy{}\n", MOST_COPIES + 2)), "{kept}");
+        assert_eq!(kept.lines().count(), 27, "{kept}");
+        assert!(kept.contains("young") && !kept.contains("old"), "{kept}");
     }
 
     #[tokio::test]
@@ -350,7 +514,7 @@ mod tests {
         std::fs::write(path.join("staged.txt"), "new\n").expect("staged");
         git(path, &words(&["add", "staged.txt"])).await.expect("add");
 
-        let left = restore(path, &kept).await.expect("restore");
+        let left = restore_all(path, &kept).await;
 
         assert_eq!(names(&left), Vec::<String>::new());
         assert_eq!(names(&status(path).await.expect("status")), Vec::<String>::new());
@@ -365,15 +529,15 @@ mod tests {
         std::fs::write(path.join("notes *.txt"), "written meanwhile\n").expect("new");
         let index = status(path).await.expect("status");
 
-        let name = backup(path, "row1", &index).await.expect("backup");
-        restore(path, &[]).await.expect("restore");
+        let kept = backup(path, "row1", &index).await.expect("backup");
+        restore(path, &index).await.expect("restore");
 
-        assert_eq!(name, "refs/kanban/checks/row1");
+        assert_eq!(kept, ["refs/kanban/checks/row1"]);
+        let name = &kept[0];
         for (file, text) in [("a.txt", "mine\n"), ("notes *.txt", "written meanwhile\n")] {
-            let out = git(path, &words(&["show", &format!("{name}:{file}")])).await.expect("show");
-            assert_eq!(String::from_utf8_lossy(&out), text, "{file}");
+            assert_eq!(shown(path, &format!("{name}:{file}")).await, text, "{file}");
         }
-        let branches = git(path, &words(&["branch", "--contains", &name])).await.expect("branches");
+        let branches = git(path, &words(&["branch", "--contains", name])).await.expect("branches");
         assert_eq!(String::from_utf8_lossy(&branches), "");
     }
 
@@ -386,14 +550,14 @@ mod tests {
         std::fs::create_dir_all(path.join("sub")).expect("folder");
         std::fs::write(path.join("sub/.gitignore"), "x\n").expect("new ignore file");
 
-        restore(path, &kept).await.expect("restore");
+        restore_all(path, &kept).await;
 
         assert_eq!(std::fs::read_to_string(path.join("kept/env")).expect("kept"), "secret\n");
         assert_eq!(names(&status(path).await.expect("status")), Vec::<String>::new());
     }
 
     #[tokio::test]
-    async fn when_git_cannot_put_the_ignore_file_back_no_new_file_is_removed() {
+    async fn when_git_cannot_put_the_ignore_file_back_the_ignored_files_stay() {
         let dir = repo().await;
         let path = dir.path();
         let kept = ignored(path).await.expect("ignored");
@@ -401,7 +565,7 @@ mod tests {
         // what a git command killed half way leaves: nothing can be checked out
         std::fs::write(path.join(".git/index.lock"), "").expect("lock");
 
-        let left = restore(path, &kept).await.expect("restore");
+        let left = restore_all(path, &kept).await;
 
         assert_eq!(std::fs::read_to_string(path.join("kept/env")).expect("kept"), "secret\n");
         assert!(names(&left).contains(&".gitignore".to_string()), "{left:?}");
@@ -415,7 +579,7 @@ mod tests {
         git(&path.join("inner"), &words(&["init", "-q"])).await.expect("init");
         std::fs::write(path.join("inner/work.txt"), "w\n").expect("work");
 
-        let left = restore(path, &[]).await.expect("restore");
+        let left = restore_all(path, &[]).await;
 
         assert!(path.join("inner/work.txt").exists());
         assert_eq!(names(&left), ["inner/"]);

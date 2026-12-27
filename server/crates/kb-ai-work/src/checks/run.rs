@@ -277,32 +277,58 @@ async fn drive(ticket_id: &str, batch: &str) -> Result<(), super::Error> {
 }
 
 /// The commit the rows run on, noted now when a run of the team was at work when they were asked for; `None` when
-/// that run left changes, which takes the rows away again.
+/// what that run left cannot be checked.
 async fn commit_of(
     session: &Session,
-    ticket_id: &str,
     batch: &str,
     dir: &Path,
+    branch: &str,
     rows: &[ticket_check::Model],
-) -> Result<Option<String>, super::Error> {
+) -> Result<Option<String>, DbErr> {
     if let Some(commit) = rows.iter().find_map(|row| row.commit.clone()) {
         return Ok(Some(commit));
     }
     // the run has ended: what it left must be in a commit, or nothing is checked
-    if !changes::status(dir).await.map_err(super::Error::Other)?.is_empty() {
+    let seen = match changes::look_to_run(dir, branch).await {
+        Ok(seen) => seen,
+        Err(why) => {
+            for row in rows {
+                end_queued(session, &row.id, "cancelled", &blocked(&why)).await?;
+            }
+            return Ok(None);
+        }
+    };
+    if !seen.files.is_empty() {
         ticket_check::Entity::delete_many().filter(ticket_check::Column::Batch.eq(batch)).exec(session).await?;
         session.commit().await?;
         return Ok(None);
     }
-    let commit = changes::head(dir).await.map_err(super::Error::Other)?;
     ticket_check::Entity::update_many()
-        .col_expr(ticket_check::Column::Commit, Expr::value(commit.clone()))
+        .col_expr(ticket_check::Column::Commit, Expr::value(seen.head.clone()))
         .filter(ticket_check::Column::Batch.eq(batch))
         .exec(session)
         .await?;
     session.commit().await?;
-    publish(ticket_id, "queued").await;
-    Ok(Some(commit))
+    if let Some(row) = rows.first() {
+        publish(&row.ticket_id, "queued").await;
+    }
+    Ok(Some(seen.head))
+}
+
+/// The reason of a row that did not start because of how the folder is; `why` is the whole sentence.
+fn blocked(why: &str) -> Value {
+    json!({"code": "blocked", "text": kb_base::secrets::redact(why)})
+}
+
+/// Why a row whose turn it is does not start: the results of one check are of one commit, and of nothing that is not
+/// in it.
+async fn not_now(dir: &Path, branch: &str, commit: &str) -> Option<Value> {
+    match changes::look_to_run(dir, branch).await {
+        Err(why) => Some(blocked(&why)),
+        Ok(seen) if seen.head != commit => Some(json!({"code": "moved"})),
+        Ok(seen) if !seen.files.is_empty() => Some(json!({"code": "uncommitted"})),
+        Ok(_) => None,
+    }
 }
 
 /// Runs the rows of the batch that are still queued, one after the other.
@@ -314,7 +340,9 @@ async fn work(ticket_id: &str, batch: &str) -> Result<Turn, super::Error> {
     };
     let dir = PathBuf::from(&worktree.path);
     let mut rows = batch_rows(&session, batch).await?;
-    let Some(commit) = commit_of(&session, ticket_id, batch, &dir, &rows).await? else { return Ok(Turn::Done) };
+    let Some(commit) = commit_of(&session, batch, &dir, &worktree.branch, &rows).await? else {
+        return Ok(Turn::Done);
+    };
     rows.sort_by_key(|row| order_of(&row.kind));
     for row in rows.into_iter().filter(|row| row.state == "queued") {
         let Some(stop) = stop_of(ticket_id, &row.id) else { continue };
@@ -322,13 +350,8 @@ async fn work(ticket_id: &str, batch: &str) -> Result<Turn, super::Error> {
             end_queued(&session, &row.id, "cancelled", &stop.reason()).await?;
             continue;
         }
-        // the results of one check are of one commit, and of nothing that is not in it
-        if changes::head(&dir).await.map_err(super::Error::Other)? != commit {
-            end_queued(&session, &row.id, "cancelled", &json!({"code": "moved"})).await?;
-            continue;
-        }
-        if !changes::status(&dir).await.map_err(super::Error::Other)?.is_empty() {
-            end_queued(&session, &row.id, "cancelled", &json!({"code": "uncommitted"})).await?;
+        if let Some(reason) = not_now(&dir, &worktree.branch, &commit).await {
+            end_queued(&session, &row.id, "cancelled", &reason).await?;
             continue;
         }
         if let Turn::TeamFirst = run_row(&session, &setup, &worktree, &commit, row, &stop).await? {
@@ -467,16 +490,20 @@ async fn team_was_there(session: &Session, ticket_id: &str, since: &str) -> Resu
     }))
 }
 
-/// A row that did not pass or fail: nothing it did counts.
-fn set_aside(code: &str, note: &str) -> Outcome {
-    Outcome { state: "cancelled", exit_code: None, reason: json!({"code": code}), note: Some(note.to_string()) }
+/// The row did not pass or fail: nothing it did counts, and the folder is left as it is.
+fn set_aside(result: &mut Outcome, reason: Value, note: String) {
+    // a time limit that was reached is still told in the output
+    let note = match result.note.take() {
+        Some(earlier) => format!("{earlier}\n{note}"),
+        None => note,
+    };
+    *result = Outcome { state: "cancelled", exit_code: None, reason, note: Some(note) };
 }
 
-/// What the folder was like when the command of a row started.
+/// What the folder was like when the command of a row started: on its branch, with nothing that is not in a commit.
 struct Before {
     commit: String,
-    /// `refs/heads/…`, `None` when the folder was on a commit by itself
-    branch: Option<String>,
+    branch: String,
     at: String,
     /// what git ignored, which is never removed
     ignored: Vec<Vec<u8>>,
@@ -492,15 +519,8 @@ fn add_to_reason(reason: &mut Value, code: &str, key: &str, value: Value) {
     }
 }
 
-fn add_note(result: &mut Outcome, note: String) {
-    result.note = Some(match result.note.take() {
-        Some(earlier) => format!("{earlier}\n{note}"),
-        None => note,
-    });
-}
-
-/// Looks at the folder after a command: a branch the folder left is gone back to, and what the command changed is kept
-/// in a ref and then put back.
+/// Looks at the folder after a command and puts back the files it changed, of which a copy is kept. That is all the
+/// board ever does there: with an unfinished merge or the like, another branch or a new commit, nothing is touched.
 async fn tidy(
     session: &Session,
     row: &ticket_check::Model,
@@ -508,56 +528,87 @@ async fn tidy(
     before: &Before,
     result: &mut Outcome,
 ) -> Result<(), super::Error> {
-    let new = changes::status(dir).await.map_err(super::Error::Other)?;
-    let moved = changes::head(dir).await.map_err(super::Error::Other)? != before.commit;
-    let switched = changes::branch(dir).await != before.branch;
-    if new.is_empty() && !moved && !switched {
+    let seen = changes::look(dir).await.map_err(super::Error::Other)?;
+    let on_branch = seen.branch.as_deref() == Some(before.branch.as_str());
+    if seen.operation.is_none() && on_branch && seen.head == before.commit && seen.files.is_empty() {
         return Ok(());
     }
     // someone else is or was in the folder: what changed may be theirs, so nothing is touched
     if team_was_there(session, &row.ticket_id, &before.at).await? {
-        *result =
-            set_aside("team_started", "The team started work in this folder while this ran. Nothing was put back.");
+        let note = "The team started work in this folder while this ran. Nothing was put back.";
+        set_aside(result, json!({"code": "team_started"}), note.to_string());
         return Ok(());
     }
-    if moved && !switched {
-        *result = set_aside("new_commit", "The branch got a new commit while this ran. Nothing was put back.");
+    if let Some(operation) = seen.operation {
+        let note = format!("A {operation} was opened in this folder while this ran. Nothing was put back.");
+        set_aside(result, json!({"code": "unfinished", "what": operation}), note);
+        return Ok(());
+    }
+    if !on_branch {
+        let (branch, now) = (&before.branch, seen.place());
+        let note =
+            format!("The folder left its branch {branch} while this ran and is now on {now}. Nothing was put back.");
+        set_aside(result, json!({"code": "switched_branch", "branch": branch, "now": now}), note);
+        return Ok(());
+    }
+    if seen.head != before.commit {
+        let mut reason = json!({"code": "new_commit"});
         if let Some(commit) = changes::last_commit(dir).await {
-            add_to_reason(&mut result.reason, "new_commit", "new_head", json!(kb_base::secrets::redact(&commit)));
+            add_to_reason(&mut reason, "new_commit", "new_head", json!(kb_base::secrets::redact(&commit)));
         }
+        let note = "The branch got a new commit while this ran. Nothing was put back.";
+        set_aside(result, reason, note.to_string());
         return Ok(());
     }
-    let mine: Vec<changes::Change> = new.into_iter().filter(|c| !changes::was_ignored(c, &before.ignored)).collect();
-    if !mine.is_empty() {
-        put_back(row, dir, before, &mine, result).await?;
+    let mine: Vec<changes::Change> =
+        seen.files.iter().filter(|c| !changes::was_ignored(c, &before.ignored)).cloned().collect();
+    if mine.is_empty() {
+        return Ok(());
     }
-    if switched {
-        go_back(dir, before, result).await;
+    put_back(row, dir, &seen, &mine, result).await
+}
+
+/// Copies the files and takes them back; returns the refs of the copy and what still differs.
+///
+/// # Errors
+/// There is no copy, or the folder is not what was copied any more: nothing was put back.
+async fn copy_and_restore(
+    row: &ticket_check::Model,
+    dir: &Path,
+    seen: &changes::Look,
+    mine: &[changes::Change],
+) -> Result<(Vec<String>, Vec<changes::Change>), String> {
+    let kept = changes::backup(dir, &row.id, mine).await.map_err(|err| format!("No copy could be kept: {err}"))?;
+    if changes::look(dir).await.as_ref() != Ok(seen) {
+        return Err("Someone else is at work in this folder.".to_string());
     }
-    Ok(())
+    let left = changes::restore(dir, mine).await?;
+    Ok((kept, left))
 }
 
 /// Keeps the files in a ref and puts them back; the result says which, and where the copy is.
 async fn put_back(
     row: &ticket_check::Model,
     dir: &Path,
-    before: &Before,
+    seen: &changes::Look,
     mine: &[changes::Change],
     result: &mut Outcome,
 ) -> Result<(), super::Error> {
     let files: Vec<String> = mine.iter().map(changes::Change::name).collect();
     // no copy, no putting back: the files stay as they are
-    let (kept, restored, mut lines) = match changes::backup(dir, &row.id, mine).await {
-        Ok(kept) => {
-            let left = changes::restore(dir, &before.ignored).await.map_err(super::Error::Other)?;
-            let mut lines = vec![format!("The board kept a copy of the changed files: git show {kept}")];
+    let (kept, restored, mut lines) = match copy_and_restore(row, dir, seen, mine).await {
+        Ok((kept, left)) => {
+            let mut lines = vec![format!("The board kept a copy of the changed files: git show {}", kept[0])];
+            if let Some(staged) = kept.get(1) {
+                lines.push(format!("What was staged is kept too: git show {staged}"));
+            }
             if !left.is_empty() {
                 let names: Vec<String> = left.iter().map(changes::Change::name).collect();
                 lines.push(format!("These could not be put back: {}", some_of(&names)));
             }
-            (Some(kept), left.is_empty(), lines)
+            (kept.into_iter().next(), left.is_empty(), lines)
         }
-        Err(err) => (None, false, vec![format!("No copy could be kept: {err}")]),
+        Err(err) => (None, false, vec![err]),
     };
     // the lines only the output says come first: the screen cuts it where the lines it says itself begin
     if let Some(earlier) = result.note.take() {
@@ -583,25 +634,6 @@ async fn put_back(
         result.state = "failed";
     }
     Ok(())
-}
-
-/// The folder was taken off its branch: back to it, so that the work that follows lands where it is merged from.
-/// Nothing that ran elsewhere counts, whoever switched.
-async fn go_back(dir: &Path, before: &Before, result: &mut Outcome) {
-    let Some(branch) = &before.branch else { return };
-    let name = branch.strip_prefix("refs/heads/").unwrap_or(branch);
-    let (back, note) = match changes::switch_back(dir, branch).await {
-        Ok(()) => (true, format!("The folder left its branch while this ran. The board switched it back to {name}.")),
-        Err(err) => (
-            false,
-            format!("The folder left its branch while this ran, and the board could not go back to {name}: {err}"),
-        ),
-    };
-    add_note(result, note);
-    add_to_reason(&mut result.reason, "switched_branch", "code", json!("switched_branch"));
-    add_to_reason(&mut result.reason, "switched_branch", "back", json!(back));
-    add_to_reason(&mut result.reason, "switched_branch", "branch", json!(name));
-    result.state = "cancelled";
 }
 
 /// The first names, then how many more.
@@ -701,8 +733,8 @@ async fn run_row(
     }
     env.insert(process::MARK.to_string(), row.id.clone());
     let ignored = changes::ignored(&dir).await.map_err(super::Error::Other)?;
-    let branch = changes::branch(&dir).await;
-    let before = Before { commit: commit.to_string(), branch, at: kb_base::time::now_iso(), ignored };
+    let (commit, branch) = (commit.to_string(), worktree.branch.clone());
+    let before = Before { commit, branch, at: kb_base::time::now_iso(), ignored };
     let claimed = {
         // not while the folder is being removed
         let turn = super::turn_of(&row.ticket_id);

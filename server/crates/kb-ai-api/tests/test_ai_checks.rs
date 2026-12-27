@@ -574,18 +574,165 @@ async fn test_after_a_killed_board_a_command_is_found_by_its_mark_and_the_files_
 }
 
 #[tokio::test]
-async fn test_a_command_that_switches_branch_is_cancelled_and_the_folder_goes_back() {
+async fn test_a_command_that_switches_branch_is_cancelled_and_nothing_is_put_back() {
     let command = "git checkout -q -b side; echo x >> calc.py";
     let Some(b) = board("checks_switched", commands(command, "true", "")).await else { return };
     let branch = git(&b.folder, &["symbolic-ref", "--short", "HEAD"]).trim().to_string();
     let rows = checked(&b).await;
     assert_eq!(rows[0]["state"], "cancelled", "{}", rows[0]);
-    let reason = &rows[0]["reason"];
-    assert_eq!((reason["code"].as_str(), reason["back"].as_bool()), (Some("switched_branch"), Some(true)), "{reason}");
-    assert_eq!(reason["branch"], branch);
-    assert_eq!(git(&b.folder, &["symbolic-ref", "--short", "HEAD"]).trim(), branch);
-    assert_eq!(git(&b.folder, &["status", "--porcelain"]), "");
-    assert_eq!(rows[1]["state"], "passed", "the next command runs on the branch again");
+    assert_eq!(rows[0]["reason"], json!({"code": "switched_branch", "branch": branch, "now": "side"}));
+    assert_eq!(git(&b.folder, &["symbolic-ref", "--short", "HEAD"]).trim(), "side", "the board switches no branch");
+    assert_eq!(git(&b.folder, &["status", "--porcelain"]), " M calc.py\n");
+    let why = format!("The folder is on side, not on the ticket's branch {branch}. Go back to it first.");
+    assert_eq!(rows[1]["reason"], json!({"code": "blocked", "text": why}), "nothing runs off the branch");
+    let refused = b.f.c.post_empty(&url(&b.ticket)).await;
+    refused.assert_status(409);
+    assert_eq!(refused.detail(), why);
+}
+
+/// A branch `other` with a file of its own beside the folder's branch, whose last commit is another one.
+fn other_branch(folder: &Path) {
+    let own = git(folder, &["symbolic-ref", "--short", "HEAD"]);
+    git(folder, &["checkout", "-q", "-b", "other"]);
+    std::fs::write(folder.join("theirs.txt"), "theirs\n").expect("theirs");
+    git(folder, &["add", "."]);
+    git(folder, &["commit", "-q", "-m", "theirs"]);
+    git(folder, &["checkout", "-q", own.trim()]);
+    git(folder, &["commit", "-q", "--allow-empty", "-m", "ours"]);
+}
+
+const OPEN_MERGE: &str = "A merge is open in this folder. Finish or abort it first.";
+
+#[tokio::test]
+async fn test_with_an_open_merge_no_check_starts() {
+    let Some(b) = board("checks_open_merge", commands("true", "", "")).await else { return };
+    let info = format!("/tickets/{}/checks/folder", b.ticket);
+    assert_eq!(b.f.c.get(&info).await.json()["blocked"], Value::Null);
+    other_branch(&b.folder);
+    git(&b.folder, &["merge", "-q", "--no-commit", "--no-ff", "other"]);
+    let refused = b.f.c.post_empty(&url(&b.ticket)).await;
+    refused.assert_status(409);
+    assert_eq!(refused.detail(), OPEN_MERGE);
+    let seen = b.f.c.get(&info).await.json();
+    let head = git(&b.folder, &["rev-parse", "--short=7", "HEAD"]);
+    assert_eq!((seen["blocked"].as_str(), seen["head"].as_str()), (Some(OPEN_MERGE), Some(head.trim())), "{seen}");
+    assert_eq!(b.f.c.get(&url(&b.ticket)).await.json(), json!([]));
+    assert_eq!(git(&b.folder, &["status", "--porcelain"]), "A  theirs.txt\n");
+}
+
+#[tokio::test]
+async fn test_a_merge_opened_while_a_command_runs_is_not_touched() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (started, go) = (dir.path().join("started"), dir.path().join("go"));
+    let ops = commands(&waits_for(&started, &go), "true", "");
+    let Some(b) = board("checks_merge_meanwhile", ops).await else { return };
+    other_branch(&b.folder);
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    until(20, async || started.exists()).await;
+    git(&b.folder, &["merge", "-q", "--no-commit", "--no-ff", "other"]);
+    std::fs::write(&go, "").expect("go");
+
+    let rows = ended(&b.f.c, &b.ticket).await;
+
+    assert_eq!(rows[0]["state"], "cancelled", "{}", rows[0]);
+    assert_eq!(rows[0]["reason"], json!({"code": "unfinished", "what": "merge"}));
+    assert_eq!(rows[0]["tail"], "A merge was opened in this folder while this ran. Nothing was put back.");
+    assert_eq!(rows[1]["reason"], json!({"code": "blocked", "text": OPEN_MERGE}), "{}", rows[1]);
+    // the merge can be finished, with the work of the other branch
+    git(&b.folder, &["commit", "-q", "-m", "joined"]);
+    assert_eq!(git(&b.folder, &["show", "HEAD:theirs.txt"]), "theirs\n");
+    git(&b.folder, &["merge-base", "--is-ancestor", "other", "HEAD"]);
+}
+
+#[tokio::test]
+async fn test_a_folder_git_cannot_read_is_not_checked() {
+    let Some(b) = board("checks_unreadable", commands("true", "", "")).await else { return };
+    let index = git(&b.folder, &["rev-parse", "--absolute-git-dir"]).trim().to_string() + "/index";
+    std::fs::write(&index, "broken").expect("break it");
+    let refused = b.f.c.post_empty(&url(&b.ticket)).await;
+    refused.assert_status(409);
+    let detail = refused.detail().as_str().expect("detail").to_string();
+    assert!(detail.starts_with("The board cannot read the git state of this folder: "), "{detail}");
+}
+
+#[tokio::test]
+async fn test_a_merge_the_team_left_open_is_told_by_the_waiting_rows() {
+    let Some(b) = board("checks_run_left_merge", commands("true", "true", "")).await else { return };
+    let c = &b.f.c;
+    other_branch(&b.folder);
+    let team_id = team(&b.f.server, &b.pid, "Claude Code · Backend", json!({})).await;
+    let run_id = run(&b.f.server, &b.pid, &team_id, &b.ticket, "running", None).await;
+    c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    git(&b.folder, &["merge", "-q", "--no-commit", "--no-ff", "other"]);
+    exec(&b.f.server, "UPDATE ai_run SET state = 'finished' WHERE id = ?", &[json!(run_id)]).await;
+    let rows = ended(c, &b.ticket).await;
+    for row in &rows[..2] {
+        assert_eq!(row["reason"], json!({"code": "blocked", "text": OPEN_MERGE}), "{row}");
+        assert_eq!((row["state"].as_str(), row["started_at"].as_str()), (Some("cancelled"), None));
+    }
+}
+
+#[tokio::test]
+async fn test_a_message_that_would_answer_is_refused_during_a_check_and_not_stored() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (started, go) = (dir.path().join("started"), dir.path().join("go"));
+    let Some(b) = board("checks_message", commands(&waits_for(&started, &go), "", "")).await else { return };
+    let c = &b.f.c;
+    let team_id = team(&b.f.server, &b.pid, "Claude Code · Backend", json!({})).await;
+    let asking = run(&b.f.server, &b.pid, &team_id, &b.ticket, "needs_input", None).await;
+    c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    until(20, async || started.exists()).await;
+    let send = format!("/ai/runs/{asking}/message");
+    for _ in 0..2 {
+        let refused = c.post(&send, json!({"text": "Use port 8000."})).await;
+        refused.assert_status(422);
+        assert_eq!(
+            refused.detail(),
+            "The checks are running in this ticket's folder. Stop them or let them end first."
+        );
+    }
+    let stored = "SELECT COUNT(*) FROM ai_run_message WHERE run_id = ?";
+    assert_eq!(scalar(&b.f.server, stored, &[json!(asking)]).await, 0);
+    std::fs::write(&go, "").expect("go");
+    ended(c, &b.ticket).await;
+    let sent = c.post(&send, json!({"text": "Use port 8000."})).await;
+    sent.assert_status(200);
+    assert_eq!(sent.json()["delivered"], "answer");
+    assert_eq!(scalar(&b.f.server, stored, &[json!(asking)]).await, 1);
+}
+
+#[tokio::test]
+async fn test_review_and_then_done_during_a_check_still_opens_the_pull_request() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (started, go, said) = (dir.path().join("started"), dir.path().join("go"), dir.path().join("gh.log"));
+    let mut ops = commands(&waits_for(&started, &go), "", "");
+    ops["worktrees"] = json!({"on": true, "handover": "pr"});
+    let Some(b) = board("checks_review_then_done", ops).await else { return };
+    let origin = dir.path().join("origin.git");
+    std::fs::create_dir_all(&origin).expect("origin");
+    git(&origin, &["init", "-q", "--bare"]);
+    git(&b.folder, &["remote", "add", "origin", &origin.to_string_lossy()]);
+    git(&b.folder, &["commit", "-q", "--allow-empty", "-m", "work"]);
+    let gh = b.f.bin.join("gh");
+    let script = format!("#!/bin/sh\necho \"$1 $2 $3\" >> '{}'\necho https://github.com/o/r/pull/7\n", said.display());
+    std::fs::write(&gh, script).expect("gh");
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).expect("executable");
+
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    until(20, async || started.exists()).await;
+    for status in ["review", "done"] {
+        b.f.c.patch(&format!("/tickets/{}", b.ticket), json!({"status": status})).await.assert_status(200);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    assert!(!said.exists(), "nothing is handed over while the check runs");
+    std::fs::write(&go, "").expect("go");
+
+    let told = || std::fs::read_to_string(&said).unwrap_or_default();
+    until(20, async || told().lines().count() >= 2).await;
+    assert_eq!(told(), "pr create --draft\npr ready 7\n");
+    let branch = git(&b.folder, &["symbolic-ref", "--short", "HEAD"]);
+    assert_eq!(git(&origin, &["rev-parse", branch.trim()]), git(&b.folder, &["rev-parse", "HEAD"]));
 }
 
 #[tokio::test]

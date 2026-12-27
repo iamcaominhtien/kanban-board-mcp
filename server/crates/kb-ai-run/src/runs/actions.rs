@@ -7,9 +7,9 @@ use std::time::Duration;
 use kb_ai::store::{active_runs, loads, now_iso};
 use kb_ai::{audit, guard, runner_link, steps, transcripts};
 use kb_board::tickets as svc_tickets;
-use kb_db::database;
 use kb_db::entities::{ai_run, ai_run_message, ticket};
-use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
+use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbErr, EntityTrait, QueryFilter};
+use kb_db::{Session, database};
 use serde_json::{Map, Value, json};
 
 use super::describe::publish_run;
@@ -313,6 +313,40 @@ pub(crate) async fn restart_inside_run(
     execute_cli(run_id, token, None, Some(&why), generation).await
 }
 
+/// Whether a check works in the folder of the run's ticket.
+async fn folder_is_busy(session: &Session, run: &ai_run::Model) -> Result<bool, DbErr> {
+    match run.ticket_id.as_deref().filter(|t| !t.is_empty()) {
+        Some(ticket_id) => kb_ai_work::checks::holds_folder(session, ticket_id).await,
+        None => Ok(false),
+    }
+}
+
+/// Puts a run that was about to go on with an answer back to how it was when it waited for one.
+async fn wait_again(session: &Session, run: ai_run::Model, waiting: ai_run::Model) -> Result<(), DbErr> {
+    let mut row = kb_db::edit(run);
+    row.question = Set(waiting.question);
+    row.answer = Set(waiting.answer);
+    row.state = Set(waiting.state);
+    row.token_hash = Set(waiting.token_hash);
+    row.update(session).await?;
+    session.commit().await
+}
+
+/// Writes the answer on the run's ticket as a comment, and ends the ticket's Pending.
+async fn note_answer(session: &Session, run: &ai_run::Model, by: &str, text: &str) -> Result<(), RunError> {
+    let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) else { return Ok(()) };
+    let mut meta = Map::new();
+    meta.insert("answer_to_run".into(), json!(run.id));
+    svc_tickets::add_comment(session, ticket_id, &format!("**Answer:** {text}"), by, Some(&meta)).await?;
+    let ticket = ticket::Entity::find_by_id(ticket_id).one(session).await?;
+    if let Some(ticket) = ticket.filter(|t| t.pending) {
+        let why = Some("Answered the AI's question");
+        svc_tickets::reopen::clear_pending(session, &ticket.id, why, false, None).await?;
+    }
+    session.commit().await?;
+    Ok(())
+}
+
 /// Answer the lead's question: the answer is a comment on the ticket and the run resumes its conversation.
 pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run::Model>, RunError> {
     let text = kb_base::pytext::strip(text);
@@ -329,10 +363,8 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
                 return refuse("This run is not waiting for an answer.");
             }
             // said now, while the person still has their text
-            if let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) {
-                if kb_ai_work::checks::holds_folder(&session, ticket_id).await? {
-                    return refuse(kb_ai_work::checks::BUSY_FOLDER);
-                }
+            if folder_is_busy(&session, &run).await? {
+                return refuse(kb_ai_work::checks::BUSY_FOLDER);
             }
         }
         let mut payload = Map::new();
@@ -351,41 +383,20 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
             return refuse("This run is not waiting for an answer.");
         }
         // the answer sets the run to work at once: not while a check works in the same folder
-        if let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) {
-            if kb_ai_work::checks::holds_folder(&session, ticket_id).await? {
-                return refuse(kb_ai_work::checks::BUSY_FOLDER);
-            }
+        if folder_is_busy(&session, &run).await? {
+            return refuse(kb_ai_work::checks::BUSY_FOLDER);
         }
         let mut q = match loads(run.question.as_deref(), json!({})) {
             Value::Object(map) => map,
             _ => Map::new(),
         };
-        if let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) {
-            let mut meta = Map::new();
-            meta.insert("answer_to_run".into(), json!(run.id));
-            svc_tickets::add_comment(&session, ticket_id, &format!("**Answer:** {text}"), by, Some(&meta)).await?;
-            let ticket = ticket::Entity::find_by_id(ticket_id).one(&session).await?;
-            if let Some(ticket) = ticket.filter(|t| t.pending) {
-                svc_tickets::reopen::clear_pending(
-                    &session,
-                    &ticket.id,
-                    Some("Answered the AI's question"),
-                    false,
-                    None,
-                )
-                .await?;
-            }
-        }
-        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
-            return refuse("Run not found.");
-        };
-        q.insert("answered_at".into(), json!(now_iso()));
-        q.insert("answered_by".into(), json!(by));
         let asked = match q.get("text") {
             Some(Value::String(s)) => s.clone(),
             Some(other) => kb_base::pyjson::py_str(other),
             None => String::new(),
         };
+        q.insert("answered_at".into(), json!(now_iso()));
+        q.insert("answered_by".into(), json!(by));
         let token = guard::new_token();
         let waiting = run.clone();
         let mut row = kb_db::edit(run);
@@ -395,18 +406,16 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
         row.token_hash = Set(Some(guard::token_hash(&token)));
         let run = row.update(&session).await?;
         session.commit().await?;
-        // a check may have started since the look above: the run goes back to waiting for its answer
-        if let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) {
-            if kb_ai_work::checks::holds_folder(&session, ticket_id).await? {
-                let mut row = kb_db::edit(run);
-                row.question = Set(waiting.question);
-                row.answer = Set(waiting.answer);
-                row.state = Set(waiting.state);
-                row.token_hash = Set(waiting.token_hash);
-                row.update(&session).await?;
-                session.commit().await?;
-                return refuse(kb_ai_work::checks::BUSY_FOLDER);
-            }
+        // a check may have started since the look above: the run goes back to waiting for its answer, and as nothing
+        // was written on the ticket yet, the same answer can be given again
+        if folder_is_busy(&session, &run).await? {
+            wait_again(&session, run, waiting).await?;
+            return refuse(kb_ai_work::checks::BUSY_FOLDER);
+        }
+        if let Err(err) = note_answer(&session, &run, by, text).await {
+            session.rollback().await?;
+            wait_again(&session, run, waiting).await?;
+            return Err(err);
         }
         (run, token, asked)
     };
@@ -476,6 +485,45 @@ pub async fn send_message(
     peer: Option<&str>,
     answers: bool,
 ) -> Result<Map<String, Value>, RunError> {
+    deliver(run_id, text, by, peer, answers, IfEnded::StartNew).await
+}
+
+/// What a message does when its run has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IfEnded {
+    /// A new run on the same conversation takes it.
+    StartNew,
+    /// It is kept on the run and starts nothing.
+    Keep,
+}
+
+/// The runner's part of a message that was sent to a run that waited for an answer: it answers the run, or reaches it
+/// when it has gone on since. When the run was stopped meanwhile, the message is kept and starts nothing. Refused with
+/// nothing stored while a check works in the folder: it can be given again.
+pub async fn send_to_waiting(run_id: &str, text: &str, by: &str, peer: Option<&str>) -> Result<(), RunError> {
+    deliver(run_id, text, by, peer, true, IfEnded::Keep).await.map(drop)
+}
+
+async fn store_message(run_id: &str, from: &str, text: &str) -> Result<String, DbErr> {
+    let session = database::session();
+    let mut row = ai_run_message::new();
+    row.run_id = Set(run_id.to_string());
+    row.direction = Set("in".to_string());
+    row.peer = Set(clip(from, 200));
+    row.text = Set(clip(text, 8000));
+    let row = row.insert(&session).await?;
+    session.commit().await?;
+    Ok(row.id)
+}
+
+async fn deliver(
+    run_id: &str,
+    text: &str,
+    by: &str,
+    peer: Option<&str>,
+    answers: bool,
+    if_ended: IfEnded,
+) -> Result<Map<String, Value>, RunError> {
     let text = kb_base::pytext::strip(text);
     if text.is_empty() {
         return refuse("Write a message first.");
@@ -494,6 +542,10 @@ pub async fn send_message(
             let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
                 return refuse("Run not found.");
             };
+            // said now, while the person still has their text
+            if run.state == "needs_input" && folder_is_busy(&session, &run).await? {
+                return refuse(kb_ai_work::checks::BUSY_FOLDER);
+            }
             run.state
         };
         if matches!(state.as_str(), "starting" | "running" | "needs_input") {
@@ -501,29 +553,38 @@ pub async fn send_message(
             payload.insert("by".into(), json!(by));
             payload.insert("text".into(), json!(text));
             payload.insert("peer".into(), json!(peer));
+            if state == "needs_input" {
+                payload.insert("waiting".into(), json!(true));
+            }
             runner_link::command(run_id, "message", Some(&payload), true).await?;
             return Ok(delivered("runner", Some(run_id)));
         }
     }
     let from = peer.unwrap_or(by);
-    let (row_id, state, ticket_id, member_id, session_id) = {
+    let run = {
         let session = database::session();
         let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
             return refuse("Run not found.");
         };
-        let mut row = ai_run_message::new();
-        row.run_id = Set(run_id.to_string());
-        row.direction = Set("in".to_string());
-        row.peer = Set(clip(from, 200));
-        row.text = Set(clip(text, 8000));
-        let row = row.insert(&session).await?;
-        session.commit().await?;
-        (row.id, run.state, run.ticket_id, run.member_id, run.session_id)
+        run
     };
+    if run.state == "needs_input" {
+        // the answer first: when it is refused, nothing was stored and the same words can be sent again
+        let answered = answer(run_id, by, text).await;
+        let stopped = if_ended == IfEnded::Keep
+            && answered.as_ref().is_err_and(|e| e.is_run_error() && e.to_string() != kb_ai_work::checks::BUSY_FOLDER);
+        if !stopped {
+            answered?;
+        }
+        store_message(run_id, from, text).await?;
+        return Ok(delivered(if stopped { "kept" } else { "answer" }, Some(run_id)));
+    }
+    let row_id = store_message(run_id, from, text).await?;
+    let state = run.state.as_str();
     if let Some(proc) = RT.proc(run_id) {
         if proc.live
             && proc.input_open()
-            && matches!(state.as_str(), "starting" | "running")
+            && matches!(state, "starting" | "running")
             && proc.send(&format!("{from} says:\n{text}")).await
         {
             {
@@ -544,26 +605,25 @@ pub async fn send_message(
             return Ok(delivered("live", Some(run_id)));
         }
     }
-    if ENDED.contains(&state.as_str()) {
+    if ENDED.contains(&state) {
+        if if_ended == IfEnded::Keep {
+            return Ok(delivered("kept", Some(run_id)));
+        }
         let session = database::session();
         let new = create_run(
             &session,
             NewRun {
-                ticket_id: ticket_id.as_deref(),
-                member_id: &member_id,
+                ticket_id: run.ticket_id.as_deref(),
+                member_id: &run.member_id,
                 trigger: "message",
                 started_by: by,
                 instruction: &format!("{from} says:\n{text}"),
-                resume_session: session_id.as_deref(),
+                resume_session: run.session_id.as_deref(),
                 ..NewRun::default()
             },
         )
         .await?;
         return Ok(delivered("new_run", Some(&new.id)));
-    }
-    if state == "needs_input" {
-        answer(run_id, by, text).await?;
-        return Ok(delivered("answer", Some(run_id)));
     }
     Ok(delivered("queued", Some(run_id)))
 }
