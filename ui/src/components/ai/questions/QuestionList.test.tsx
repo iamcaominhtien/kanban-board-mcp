@@ -136,7 +136,7 @@ describe('Needs you', () => {
     await server([answering(numbered(1)), numbered(2)]);
     expect(await screen.findByText(/Sent in \d+ s/)).toBeTruthy();
     expect(heading()).toBe('Needs you · 2');
-    await server([numbered(1, { state: 'answered', answeredBy: 'user' }), numbered(2)]);
+    await server([numbered(1, { state: 'answered', answeredBy: 'Admin' }), numbered(2)]);
     expect(await screen.findByText('Sent')).toBeTruthy();
     await tick(3300);
     await waitFor(() => expect(cards()).toEqual(['Question number 2?']));

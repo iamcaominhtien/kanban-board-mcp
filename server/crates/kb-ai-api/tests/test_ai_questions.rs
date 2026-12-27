@@ -168,13 +168,13 @@ async fn an_ask_gives_the_row_of_the_example_and_an_answer_has_ten_seconds() {
     let r = answer(&b.f.c, &row, json!({"key": "leave"})).await;
     r.assert_status(200);
     let got = r.json();
-    assert_eq!((&got["state"], &got["answered_by"]), (&json!("answering"), &json!("user")));
+    assert_eq!((&got["state"], &got["answered_by"]), (&json!("answering"), &json!("Admin")));
     close_to(&got["undo_until"], b.now() + TimeDelta::seconds(10));
     assert!(b.questions("").await.is_empty(), "the list holds only open questions");
 
     let second = answer(&b.f.c, &row, json!({"key": "retry"})).await;
     second.assert_status(409);
-    assert_eq!(second.json()["detail"], "Answered by user");
+    assert_eq!(second.json()["detail"], "Answered by Admin");
 
     let undone = act(&b.f.c, &row, "undo").await;
     undone.assert_status(200);

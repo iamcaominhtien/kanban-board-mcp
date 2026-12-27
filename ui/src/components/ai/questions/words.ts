@@ -2,6 +2,8 @@
 import type { Question, QuestionAnswer } from '../../../types/questions';
 import { hhmm } from '../aiUi';
 
+/** The name of the board's own user, as the server gives it in `answeredBy`. */
+export const OWNER = 'Admin';
 export const RIGHT = 'You can read this project, not answer for it.';
 export const LOST = 'Not connected. Try again when the board answers.';
 export const ON_ITS_WAY = 'Your answer is on its way';

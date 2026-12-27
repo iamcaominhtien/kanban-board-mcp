@@ -359,6 +359,12 @@ const boards = (over: Partial<Question> = {}) =>
 describe('a member who may only read', () => {
   afterEach(() => localStorage.removeItem('kanbanActor'));
 
+  it("sees the board's own user by name, not as someone else than themselves", async () => {
+    localStorage.setItem('kanbanActor', 'Vy Tran');
+    await open(question({ state: 'answered', answer: { key: 'leave', label: 'Leave it' }, answeredBy: 'Admin' }));
+    expect(screen.getByText(/^Answered by Admin/)).toBeTruthy();
+  });
+
   it('sees the choices off with the reason, and no Later', async () => {
     localStorage.setItem('kanbanActor', 'Vy Tran');
     const members = [{ id: 'm1', name: 'Vy Tran', role: 'viewer', kind: 'human' }];
@@ -405,7 +411,7 @@ describe('the question of the board', () => {
     expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'accept', text: 'Good enough for now' });
     expect(await screen.findByText('Sent in 10 s')).toBeTruthy();
     await meanwhile(
-      boards({ state: 'answered', answer: { key: 'accept', label: 'Accept as it is' }, answeredBy: 'user' }),
+      boards({ state: 'answered', answer: { key: 'accept', label: 'Accept as it is' }, answeredBy: 'Admin' }),
     );
     expect(await screen.findByText('The board tries to put it into release 5.12.')).toBeTruthy();
   });

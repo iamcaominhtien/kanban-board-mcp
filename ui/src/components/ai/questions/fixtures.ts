@@ -53,7 +53,7 @@ export function answering(over: Partial<Question> = {}): Question {
     ...row,
     state,
     answer: row.answer ?? { key: 'retry', label: 'Try once more' },
-    answeredBy: row.answeredBy ?? 'user',
+    answeredBy: row.answeredBy ?? 'Admin',
     answeredAt: row.answeredAt ?? new Date().toISOString(),
     undoUntil: state === 'answering' ? (row.undoUntil ?? new Date(Date.now() + 10_000).toISOString()) : null,
   };

@@ -8,7 +8,7 @@ import css from './questionCard.module.css';
 import { ReasonDialog } from './ReasonDialog';
 import { useCardActions, type CardActions } from './useCardActions';
 import { useReadOnly } from './useReadOnly';
-import { answeredLine, answerWords, askerName, LOST, ON_ITS_WAY, RIGHT, sentLine } from './words';
+import { answeredLine, answerWords, askerName, LOST, ON_ITS_WAY, OWNER, RIGHT, sentLine } from './words';
 
 /** How long "Sent" stays before the card shows the answer as it is read later. */
 export const SENT_MS = 3000;
@@ -275,18 +275,18 @@ function DoneBody(props: BodyProps & { draft: Draft; left: number; watched: bool
     );
   }
   if (q.state === 'defaulted') return <Defaulted {...props} />;
-  const mine = q.answeredBy === (chosenActor() ?? 'user');
+  const mine = q.answeredBy === (chosenActor() ?? OWNER);
   if (actions.notice === 'late') {
     return (
       <>
         <Note tone="warn">Already sent. To change it, write in the ticket chat.</Note>
-        <Answered lead={answeredLine(q, chosenActor() ?? 'user')} words={answerWords(q.answer)} />
+        <Answered lead={answeredLine(q, chosenActor() ?? OWNER)} words={answerWords(q.answer)} />
       </>
     );
   }
   if (mine && (q.state === 'answering' || watched)) return <Counting {...props} />;
   if (q.changed) return <Answered lead="Changed to" words={answerWords(q.answer)} line={TEAM_GETS_IT} />;
-  return <Answered lead={answeredLine(q, chosenActor() ?? 'user')} words={answerWords(q.answer)} />;
+  return <Answered lead={answeredLine(q, chosenActor() ?? OWNER)} words={answerWords(q.answer)} />;
 }
 
 function QuestionText({ text, onFold }: { text: string; onFold?: () => void }) {

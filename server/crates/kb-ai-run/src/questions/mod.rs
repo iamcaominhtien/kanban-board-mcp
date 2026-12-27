@@ -317,9 +317,14 @@ async fn find(session: &Session, id: &str) -> Result<ai_question::Model, Error> 
     ai_question::Entity::find_by_id(id).one(session).await?.ok_or(Error::NotFound)
 }
 
+/// The name a person reads: the board's own user, stored as `user`, is called like the member every project starts with.
+pub(crate) fn person(stored: &str) -> &str {
+    if stored == "user" { "Admin" } else { stored }
+}
+
 fn answered_by_text(row: &ai_question::Model) -> String {
     match row.answered_by.as_deref() {
-        Some(name) if !name.is_empty() => format!("Answered by {name}"),
+        Some(name) if !name.is_empty() => format!("Answered by {}", person(name)),
         _ => "Answered by the board".to_string(),
     }
 }

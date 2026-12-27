@@ -96,7 +96,7 @@ fn json_of(row: &ai_question::Model, project: &Project, waits_for_other: bool) -
         "default_at": row.default_at.as_ref().filter(|_| project.wait_minutes > 0),
         "remind_at": row.remind_at,
         "answered_at": row.answered_at,
-        "answered_by": row.answered_by,
+        "answered_by": row.answered_by.as_deref().map(super::person),
         "undo_until": undo_until(row).map(iso),
         "waits_for_other": waits_for_other,
         "ticket_deleted": ticket_deleted,

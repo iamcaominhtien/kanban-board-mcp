@@ -7,7 +7,7 @@ import { AiAvatar, hhmm, useAiBoardState } from '../aiUi';
 import { EMPTY_MEMORY, leave, remember, showHeld } from './list';
 import { QuestionCard, SENT_MS } from './QuestionCard';
 import css from './questionCard.module.css';
-import { askerName } from './words';
+import { askerName, OWNER } from './words';
 
 /** How long a card another person answered stays, so it can be read. */
 const OTHERS_MS = 10_000;
@@ -19,7 +19,7 @@ const OPEN_CARDS = 3;
 
 /** After how long a card leaves Needs you; `null`: it stays. */
 function leavesAfter(q: Question): number | null {
-  if (q.state === 'answered') return q.answeredBy === (chosenActor() ?? 'user') ? SENT_MS : OTHERS_MS;
+  if (q.state === 'answered') return q.answeredBy === (chosenActor() ?? OWNER) ? SENT_MS : OTHERS_MS;
   if (q.state === 'withdrawn') return WITHDRAWN_MS;
   // the suggestion was taken, or the ticket of a question that could wait is done
   return q.state === 'defaulted' ? 0 : null;
