@@ -164,7 +164,9 @@ describe('a criterion', () => {
     let refuse = () => {};
     const onToggle = vi.fn(() => new Promise<void>((_, reject) => (refuse = () => reject(new Error('no')))));
     section({ onToggle });
-    fireEvent.click(screen.getByRole('checkbox', { name: crit().text }));
+    const box = screen.getByRole('checkbox', { name: crit().text });
+    box.focus(); // a real click or Space leaves the keyboard on the box
+    fireEvent.click(box);
     await screen.findByText('Saving');
     await act(async () => refuse());
     screen.getByText("Couldn't save. The criterion is as it was before.");
