@@ -22,7 +22,8 @@ function isNewerVersion(latest, current) {
 
 /**
  * Picks the installer for this OS/CPU from a GitHub release.
- *   macOS arm64 -> "*-arm64.dmg", macOS x64 -> "*.dmg" without "arm64", Windows -> "*Setup*.exe".
+ *   macOS arm64 -> "*-arm64.dmg", macOS x64 -> "*.dmg" without "arm64", Windows -> "*Setup*.exe", Linux x64 -> "*.AppImage"
+ *   or "*_amd64.deb" (only to know the release runs here: Linux never downloads it).
  */
 function pickAsset(release, platform, arch) {
   const assets = Array.isArray(release && release.assets) ? release.assets : [];
@@ -33,6 +34,9 @@ function pickAsset(release, platform, arch) {
   }
   if (platform === 'win32') {
     return usable.find((a) => /Setup.*\.exe$/i.test(a.name)) || null;
+  }
+  if (platform === 'linux' && arch === 'x64') {
+    return usable.find((a) => a.name.endsWith('.AppImage') || a.name.endsWith('_amd64.deb')) || null;
   }
   return null;
 }
@@ -65,6 +69,8 @@ function buildUpdateInfo(release, { currentVersion, platform, arch }) {
     assetUrl: asset.browser_download_url,
     assetSize: asset.size || 0,
     sha256: expectedSha256(asset),
+    // Linux: the app only says so and links to the release page; a package manager or the person installs it
+    linkOnly: platform === 'linux',
   };
 }
 

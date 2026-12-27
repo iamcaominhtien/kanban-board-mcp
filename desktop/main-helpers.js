@@ -84,10 +84,43 @@ function getBinaryExtension(platform) {
   return platform === 'win32' ? '.exe' : '';
 }
 
+/**
+ * Where the packaged server and stdio MCP programs are looked up: `<result>/kanban-mcp-stdio/`.
+ *
+ * Normally that is the app's Resources. An AppImage runs from a temporary mount that is gone once the app quits, while
+ * AI clients keep the program's path, so for an AppImage (`env.APPIMAGE`) the folder is first copied into the data folder.
+ * The copy is replaced when the app's version changes; each file is renamed into place, so a client that is running the
+ * old program is not disturbed. When the copy fails the mounted folder is used.
+ */
+function prepareProgramsPath({ env, isPackaged, resourcesPath, userDataPath, version, fsImpl = fs }) {
+  if (!isPackaged || !env || !env.APPIMAGE) return resourcesPath;
+  const source = path.join(resourcesPath, 'kanban-mcp-stdio');
+  const target = path.join(userDataPath, 'kanban-mcp-stdio');
+  const marker = path.join(userDataPath, 'kanban-mcp-stdio.version');
+  try {
+    const names = fsImpl.readdirSync(source);
+    const current = fsImpl.existsSync(marker) && fsImpl.readFileSync(marker, 'utf8') === version;
+    if (current && names.every((name) => fsImpl.existsSync(path.join(target, name)))) return userDataPath;
+    fsImpl.mkdirSync(target, { recursive: true });
+    for (const name of names) {
+      const tmp = path.join(target, `${name}.${process.pid}.tmp`);
+      fsImpl.copyFileSync(path.join(source, name), tmp);
+      fsImpl.chmodSync(tmp, 0o755);
+      fsImpl.renameSync(tmp, path.join(target, name));
+    }
+    fsImpl.writeFileSync(marker, version, 'utf8');
+    return userDataPath;
+  } catch (err) {
+    console.warn('[appimage] could not copy the programs to the data folder:', err.message);
+    return resourcesPath;
+  }
+}
+
 function buildBackendLaunchSpec({
   isPackaged,
   platform,
   resourcesPath,
+  programsPath = resourcesPath,
   userDataPath,
   desktopDir,
   baseEnv,
@@ -112,7 +145,7 @@ function buildBackendLaunchSpec({
     // The server sits next to kanban-mcp-stdio in one folder (built by desktop/scripts/build-server.sh):
     // Resources/kanban-mcp-stdio/kanban-server[.exe]. The folder keeps the stdio program's old name because MCP
     // clients outside the app store the path of Resources/kanban-mcp-stdio/kanban-mcp-stdio.
-    const binaryPath = path.join(resourcesPath, 'kanban-mcp-stdio', `kanban-server${getBinaryExtension(platform)}`);
+    const binaryPath = path.join(programsPath, 'kanban-mcp-stdio', `kanban-server${getBinaryExtension(platform)}`);
     return {
       command: binaryPath,
       args: [],
@@ -172,8 +205,10 @@ function getDevBinaryPath(name, { platform, desktopDir, env = {} }) {
  * The command the server runs (plus `--export-svg ...`) to draw a diagram with the editor: this app's own executable,
  * or, in development, Electron pointed at the desktop folder.
  */
-function buildExportCommand({ isPackaged, execPath, desktopDir }) {
-  return isPackaged ? [execPath] : [execPath, desktopDir];
+function buildExportCommand({ isPackaged, execPath, desktopDir, env = {} }) {
+  // inside an AppImage the running program sits in a temporary mount: the AppImage file is what stays
+  if (isPackaged) return [env.APPIMAGE || execPath];
+  return [execPath, desktopDir];
 }
 
 function parseReadyPort(output) {
@@ -520,6 +555,7 @@ module.exports = {
   writePreferences,
   StartupProfiler,
   buildBackendLaunchSpec,
+  prepareProgramsPath,
   buildExportCommand,
   getBinaryExtension,
   SERVER_DIR,

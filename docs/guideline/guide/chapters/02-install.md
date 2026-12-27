@@ -5,21 +5,24 @@ audience: [everyone, admin]
 summary: Install the desktop app, or run the board from source, and create your first project.
 reading: 5
 ---
-Kanban Board runs as a desktop app (Windows and macOS installers) or as a local web server you start yourself. Both keep your data on your computer. The macOS app needs macOS 13 (Ventura) or later.
+Kanban Board runs as a desktop app (Windows, macOS and Linux installers) or as a local web server you start yourself. Both keep your data on your computer. The macOS app needs macOS 13 (Ventura) or later, the Linux app a 64-bit system with glibc 2.35 or later (Ubuntu 22.04, Fedora 36 or later).
 
 ## Install the desktop app
 
 The installers are on the project’s Releases page, `github.com/iamcaominhtien/kanban-board-mcp/releases`. The app can also open that page for you: {menu:Help › Check for Updates…}.
 
-1. Download the installer for your system: a `.dmg` on macOS (one for Apple silicon, one for Intel) or a `Setup .exe` on Windows.
-2. **macOS:** open the disk image and drag **Kanban Board** to Applications. **Windows:** run the installer.
+1. Download the installer for your system: a `.dmg` on macOS (one for Apple silicon, one for Intel), a `Setup .exe` on Windows, a `.deb` or `.AppImage` on Linux.
+2. **macOS:** open the disk image and drag **Kanban Board** to Applications. **Windows:** run the installer. **Linux:** `sudo apt install ./kanban-board_<version>_amd64.deb`, or make the AppImage executable and start it (without FUSE: add `--appimage-extract-and-run`).
 3. Start **Kanban Board**. A splash screen shows while the local server starts.
 
-!!! note "macOS and Linux"
-    The macOS app is not notarized. The first time, right-click it and choose **Open**. There is no Linux installer yet; on Linux run the board from source (next section).
+!!! note "macOS"
+    The macOS app is not notarized. The first time, right-click it and choose **Open**.
+
+!!! note "Linux and the web version"
+    The app reads the same settings file, `~/.kanban-board/config.json`, so it shows the data folder or database server you chose in the web version. If you chose neither, choose a data folder in the web version’s Settings before you switch.
 
 !!! note "Updates"
-    The app checks for a newer release a few seconds after it starts and every 6 hours. A card appears in the corner only when a newer version exists. {Ch:desktop} describes the update flow.
+    The app checks for a newer release a few seconds after it starts and every 6 hours. A card appears in the corner only when a newer version exists. On Linux it only links to the release page. {Ch:desktop} describes the update flow.
 
 ## Run it from source
 

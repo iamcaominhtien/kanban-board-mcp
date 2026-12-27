@@ -89,7 +89,9 @@ jobs:
     strategy:
       fail-fast: false # a platform that fails does not stop the other
       matrix:
-        os: [macos-latest, windows-latest]
+        # ubuntu: the oldest hosted one, so the server also starts on older systems (glibc 2.35: Ubuntu 22.04, Debian 12,
+        # Fedora 36 and later). GitHub drops ubuntu-22.04 in April 2027; the next one raises that floor.
+        os: [macos-latest, windows-latest, ubuntu-22.04]
     steps:
       # the commit that started the run, also when a failed job is run again after main moved on
       - uses: actions/checkout@v4
@@ -130,6 +132,14 @@ jobs:
             codesign --display --verbose=2 "$app"
           done
 
+      # the AppImage must start and serve the board; a failure here keeps the Linux files out of the release
+      - name: Start the AppImage (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y xvfb; }
+          xvfb-run -a bash desktop/scripts/smoke-appimage.sh dist-desktop/*.AppImage
+
       - name: Keep the installers as files of the run
         if: inputs.installers_only
         uses: actions/upload-artifact@v4
@@ -138,6 +148,8 @@ jobs:
           path: |
             dist-desktop/*.dmg
             dist-desktop/*Setup*.exe
+            dist-desktop/*.AppImage
+            dist-desktop/*.deb
           if-no-files-found: error
 
       - name: Add the installers to the release
@@ -149,7 +161,7 @@ jobs:
           NOTES: ${{ needs.check-conditions.outputs.release_notes }}
         run: |
           shopt -s nullglob
-          bash .github/scripts/add-to-release.sh dist-desktop/*.dmg dist-desktop/*Setup*.exe
+          bash .github/scripts/add-to-release.sh dist-desktop/*.dmg dist-desktop/*Setup*.exe dist-desktop/*.AppImage dist-desktop/*.deb
 
   # The guide is attached to the release: the full PDF, and the stand-alone PDFs (quick start, shortcut sheet,
   # administration…) packed into one zip so the release page lists two guide files, not eight. A problem here never

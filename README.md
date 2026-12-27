@@ -116,7 +116,29 @@ The server needs the Rust toolchain (see `rust-version` in `server/Cargo.toml`),
 
 ## Desktop App
 
-Electron app with the UI, server and MCP stdio in one installer: macOS (x64 + arm64, DMG; not notarized, so right-click → Open the first time) and Windows (x64, NSIS). It needs macOS 13 or later, or 64-bit Windows 10 or later. Linux is not supported yet. Download it from the [latest release](https://github.com/iamcaominhtien/kanban-board-mcp/releases/latest), or build it with `./build-desktop.sh` (Node 22.12+ and Rust).
+Electron app with the UI, server and MCP stdio in one installer: macOS (x64 + arm64, DMG; not notarized, so right-click → Open the first time), Windows (x64, NSIS) and Linux (x64, AppImage and deb). It needs macOS 13 or later, 64-bit Windows 10 or later, or a 64-bit Linux with glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 or later). Download it from the [latest release](https://github.com/iamcaominhtien/kanban-board-mcp/releases/latest), or build it with `./build-desktop.sh` (Node 22.12+ and Rust).
+
+### Linux
+
+Ubuntu, Debian and others that use `.deb` (adds it to the app menu; the file name carries the version):
+
+```bash
+sudo apt install ./kanban-board_<version>_amd64.deb
+sudo dpkg -r kanban-board        # removes the app; your data stays
+```
+
+Any other distribution (Fedora and so on), with the AppImage:
+
+```bash
+chmod +x Kanban-Board-<version>.AppImage
+./Kanban-Board-<version>.AppImage
+```
+
+If it stops with a message about FUSE, start it with `./Kanban-Board-<version>.AppImage --appimage-extract-and-run`. It runs on X11 and Wayland. On Ubuntu 23.10 and later, an AppImage may stop with a message about the sandbox; use the deb there, or start it with `--no-sandbox`.
+
+When a new version is out, the app says so and links to the release page. It does not update itself: install the new file the same way.
+
+**Coming from the web version?** The app reads the same settings file, `~/.kanban-board/config.json`. A data folder you chose in the web version (Settings), or a PostgreSQL or MySQL database, is used by the app too, so you see the same board. If you chose neither, the app starts with an empty board in `~/.config/Kanban Board/`: in the web version, choose a data folder in Settings first (for example `~/.kanban-board/data`), stop the web version, then open the app. Removing the app keeps both folders.
 
 ## More Docs
 

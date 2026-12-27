@@ -4,6 +4,8 @@ interface UpdateInfo {
   releaseUrl: string | null;
   assetName: string;
   assetSize: number;
+  /** Linux: the app only links to the release page, it does not download or install. */
+  linkOnly?: boolean;
   /** Set when the info comes from a check the user started from Settings. */
   manual?: boolean;
 }

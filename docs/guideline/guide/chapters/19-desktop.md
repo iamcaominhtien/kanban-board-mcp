@@ -61,7 +61,7 @@ Shortcuts are in the list in {ch:shortcuts}. Items that need data (everything th
 
 ## Updates
 
-A few seconds after start, and every 6 hours after that, the app asks GitHub for the latest release. If a newer version has an installer for your system, a card appears in the corner with **Download**, **Later**, **Skip this version** and **What’s new**. The check is silent unless there is an update.
+A few seconds after start, and every 6 hours after that, the app asks GitHub for the latest release. If a newer version has an installer for your system, a card appears in the corner with **Download**, **Later**, **Skip this version** and **What’s new**. On Linux the card has **Open releases page**, **Later** and **Skip this version**: the app does not download or install anything there, and the Help menu item reads **Update <version> Available…**. The check is silent unless there is an update.
 
 You can also check by hand with {menu:Check for Updates…}. While it runs the item reads “Checking for Updates…” and is greyed. A toast then says **You’re up to date** or, if the check failed, **Couldn’t check for updates** with **Open releases page**. If a newer version exists the corner card comes back, even if you chose Later or Skip before.
 

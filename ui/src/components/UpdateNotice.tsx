@@ -22,7 +22,7 @@ function clearSkipped() {
   }
 }
 
-/** Desktop only: tells the user a newer release exists and downloads / launches its installer. */
+/** Desktop only: tells the user a newer release exists and downloads / launches its installer (Linux: links to it). */
 export function UpdateNotice() {
   const api = window.electronAPI;
   const [info, setInfo] = useState<UpdateInfo | null>(null);
@@ -105,7 +105,12 @@ export function UpdateNotice() {
       )}
       {phase === 'error' && <div className={styles.error}>{error}</div>}
       <div className={styles.actions}>
-        {(phase === 'idle' || phase === 'error') && (
+        {info.linkOnly && (
+          <button className={styles.primary} onClick={() => void api.openReleasesPage?.()}>
+            Open releases page
+          </button>
+        )}
+        {!info.linkOnly && (phase === 'idle' || phase === 'error') && (
           <button className={styles.primary} onClick={() => void download()}>
             {phase === 'error' ? 'Try again' : 'Download'}
           </button>
@@ -125,7 +130,7 @@ export function UpdateNotice() {
             </button>
           </>
         )}
-        {info.releaseUrl && (
+        {info.releaseUrl && !info.linkOnly && (
           <button className={styles.link} onClick={() => void api.openExternal?.(info.releaseUrl!)}>
             What's new
           </button>

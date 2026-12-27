@@ -24,6 +24,7 @@ const {
   openExternalSafely,
   openPathSafely,
   parseReadyPort,
+  prepareProgramsPath,
   readPreferences,
   shouldRunVscodeSetup,
   shouldWriteSetupFlag,
@@ -59,6 +60,25 @@ const keepAwakeOn = () => (preferences || (preferences = readPreferences(prefere
 // Polls the board while it is up and holds the computer awake while an AI runs; told when the computer wakes
 let powerKeeper = null;
 
+// Where the packaged programs are (an AppImage keeps a copy of them in the data folder)
+let programsPath = null;
+function packagedProgramsPath() {
+  if (!programsPath) {
+    programsPath = prepareProgramsPath({
+      env: process.env,
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      userDataPath: app.getPath('userData'),
+      version: app.getVersion(),
+    });
+  }
+  return programsPath;
+}
+
+function exportCommandForHere() {
+  return buildExportCommand({ isPackaged: app.isPackaged, execPath: process.execPath, desktopDir: __dirname, env: process.env });
+}
+
 function startBackend() {
   profiler.mark('backend-spawn-start');
   return new Promise((resolve, reject) => {
@@ -67,10 +87,11 @@ function startBackend() {
       isPackaged: app.isPackaged,
       platform: process.platform,
       resourcesPath: process.resourcesPath,
+      programsPath: packagedProgramsPath(),
       userDataPath: app.getPath('userData'),
       desktopDir: __dirname,
       baseEnv: process.env,
-      exportCommand: buildExportCommand({ isPackaged: app.isPackaged, execPath: process.execPath, desktopDir: __dirname }),
+      exportCommand: exportCommandForHere(),
       configPath,
       apiSecret,
     });
@@ -589,11 +610,11 @@ function launchBackend() {
       const setupFlag = path.join(app.getPath('userData'), '.vscode-mcp-setup-done');
       const setupFlagExists = fs.existsSync(setupFlag);
       const dbPath = path.join(app.getPath('userData'), 'kanban.db');
-      const exportCommand = buildExportCommand({ isPackaged: app.isPackaged, execPath: process.execPath, desktopDir: __dirname });
+      const exportCommand = exportCommandForHere();
       const binaryOptions = {
         isPackaged: app.isPackaged,
         platform: process.platform,
-        resourcesPath: process.resourcesPath,
+        resourcesPath: packagedProgramsPath(),
         desktopDir: __dirname,
       };
       if (shouldRunVscodeSetup({ isPackaged: app.isPackaged, setupFlagExists })) {

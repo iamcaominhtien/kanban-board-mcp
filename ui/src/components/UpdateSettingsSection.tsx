@@ -3,7 +3,9 @@ import { ICONS, SIcon, SettingsCard } from './settings/settingsUi';
 import styles from './settings/SettingsPage.module.css';
 
 type Result =
-  { kind: 'latest' } | { kind: 'available'; version: string } | { kind: 'error'; message: string; automatic: boolean };
+  | { kind: 'latest' }
+  | { kind: 'available'; version: string; linkOnly?: boolean }
+  | { kind: 'error'; message: string; automatic: boolean };
 
 function formatCheckedAt(at: string): string {
   return new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -23,7 +25,8 @@ export function UpdateSettingsSection() {
       setLastCheck(status.lastCheck);
       // Surface what the automatic check found, including a failure that would otherwise stay silent
       if (status.lastCheck?.error) setResult({ kind: 'error', message: status.lastCheck.error, automatic: true });
-      else if (status.info) setResult({ kind: 'available', version: status.info.version });
+      else if (status.info)
+        setResult({ kind: 'available', version: status.info.version, linkOnly: status.info.linkOnly });
     });
   }, [api]);
 
@@ -37,7 +40,8 @@ export function UpdateSettingsSection() {
     setChecking(false);
     setLastCheck(res.lastCheck);
     if (res.error) setResult({ kind: 'error', message: res.error, automatic: false });
-    else setResult(res.info ? { kind: 'available', version: res.info.version } : { kind: 'latest' });
+    else if (res.info) setResult({ kind: 'available', version: res.info.version, linkOnly: res.info.linkOnly });
+    else setResult({ kind: 'latest' });
   };
 
   const status =
@@ -87,7 +91,8 @@ export function UpdateSettingsSection() {
         <div className={`${styles.notice} ${styles.noticeWarn}`} role="status">
           <SIcon d={ICONS.updates} size={15} stroke="#B4791E" />
           <span>
-            <b>Version {result.version} is available.</b> Download it from the notice in the corner.
+            <b>Version {result.version} is available.</b>{' '}
+            {result.linkOnly ? 'Download it from the releases page.' : 'Download it from the notice in the corner.'}
           </span>
         </div>
       )}
@@ -97,7 +102,9 @@ export function UpdateSettingsSection() {
         </span>
       )}
       <div className={styles.hint}>
-        If the download in the app does not work, get the installer from the releases page.
+        {api.platform === 'linux'
+          ? 'On Linux, get new versions from the releases page and install them yourself.'
+          : 'If the download in the app does not work, get the installer from the releases page.'}
       </div>
     </SettingsCard>
   );
