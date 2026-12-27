@@ -15,13 +15,15 @@ How to read this page: open `rules.html` in a browser, no server or network need
 | “fails the Done check twice” | “Three tries, then aside” | #497 sets a ticket aside at the third failed try |
 | “A broken release branch … is taken out again” | Left out | No ticket of story A builds it; the page must not promise it |
 | “Your Claude limit” | Not on this page: the two limits and their bars are in Settings → AI (`drive.settings`) | Twice on two pages |
-| “Start small” and the lines on lessons | Not drawn: they say how it will be built, nothing to see or press | Text that goes stale |
+| “Start small” | Not drawn: it says how it will be built, nothing to see or press | Text that goes stale |
+| The lines on lessons | One part, “Lessons stay few”, with one sentence | All the board’s lines: they describe the building, not the page |
 | “Changing the goal or a criterion” | “… after approval” | Before approval it is the normal way of work |
 | The morning note | Written by the board from its tables, three lines | “The lead only writes the sentence” (`AutoRules`): #498 says no AI call |
 | The last column | Fixed, and says that it guards against mistakes only | Editable: the board enforces exactly these |
 | What the board enforces | A sentence under the last column says it: the push to main and a change of the goal or a criterion after approval. The rest is asked of the AI | The heading “Enforced by the board” alone (#498, `AutoRules`): it promises more than the code does. For the owner to confirm |
 | The first default sentence | Written from the setting “Wait for my answer”, with “Change the time”; at 0 the line “Then it goes on” is dropped | A number typed into a sentence: two places for one value |
 | Links and focus | Links are the text colour with an underline; focus is the app’s ring | The board’s blue links and orange rings: less contrast on the cream ground, and a second focus style |
+| “Add a sentence”, “Change the time”, the time of the note, “Back to Settings” | On the page; `AutoRules` draws none of them | A page that only reads: the sentences and the time could then not be changed here |
 
 ## Rules
 

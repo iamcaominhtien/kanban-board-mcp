@@ -2,7 +2,7 @@
 // from outside itself.
 
 /** Looks at the state on the stage. Returns its faults, the elements that can move, where clicks lead, and its markup. */
-export function audit({ width, words, touch }) {
+export function audit({ width, words, touch, typed }) {
   const stage = document.querySelector('.stage');
   const faults = [];
   const name = (el) => `${el.dataset?.v ? `“${el.dataset.v}”` : `<${el.tagName.toLowerCase()} class="${el.getAttribute('class') ?? ''}">`}${el.textContent.trim() ? ` with “${el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40)}”` : ''}`;
@@ -40,6 +40,8 @@ export function audit({ width, words, touch }) {
     const el = node.parentElement;
     if (!node.textContent.trim() || hidden(el) || behind(el)) continue;
     legible(el);
+    // text of a control that no rule gives a type is in the browser's own small one, which no table says
+    if (typed && style(el).fontSize === '13.3333px') faults.push(`${name(el)} is drawn in the browser’s own type size, not in one of tokens.css`);
     const range = document.createRange();
     range.selectNodeContents(node);
     const boxes = [...range.getClientRects()].filter((b) => b.width > 0);
@@ -106,6 +108,7 @@ export function audit({ width, words, touch }) {
   return {
     faults: [...new Set(faults)], parts: [...new Set([...stage.querySelectorAll('[data-el]')].map((el) => el.dataset.el))],
     goals: [...new Set([...stage.querySelectorAll('[data-to]')].map((el) => el.dataset.to))],
+    goOff: stage.querySelector('[data-el="go"] > [aria-disabled]') !== null,
     picture: stage.innerHTML.replace(/ data-(?:to|focus|el|f|v)(?:="[^"]*")?/g, ''),
   };
 }

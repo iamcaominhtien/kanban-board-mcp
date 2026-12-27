@@ -23,6 +23,7 @@ How to read this page: open `go.html` in a browser, no server or network needed;
 | “Not yet” | Whenever the release is running or ready | Only with all six ticked: the person cannot say what is missing before |
 | A picture | Cut to fill its tile, the ticket’s title under it; a click opens it large, with the next and the previous one, the arrow keys and Esc | Shrunk whole into the tile: unreadable |
 | A missing picture | A tile that cannot be clicked, and counts as seen | It blocks Go for ever |
+| “Go” turning on | It fades in over 180 ms as the last line is ticked; with reduced motion it is on at once | No motion: a button that changes under the eye is missed |
 
 ## Rules
 

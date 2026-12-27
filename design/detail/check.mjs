@@ -21,6 +21,8 @@ const read = (name) => fs.readFileSync(file(name), 'utf8');
 
 const SCREENS = { criteria: 'A2', question: 'A3', outside: 'A4', checks: 'A5', release: 'A6', goal: 'A7a', plan: 'A7b', drive: 'A8', rules: 'A9', go: 'A10a', releasepage: 'A10b' };
 const WIDTHS = [1280, 820, 390];
+/** The pages of A0b: some of their lists keep the browser's small type, which they shipped with. */
+const BEFORE_A0C = ['criteria', 'question', 'outside', 'checks', 'release'];
 const KINDS = ['empty', 'loading', 'normal', 'long text', 'Vietnamese text', 'many', 'too many', 'pointer over', 'pressed', 'keyboard focus', 'disabled with its reason', 'at work', 'done', 'failed', 'not connected', 'changed by somebody else meanwhile', 'no right to change'];
 const FIELDS = ['id', 'tickets', 'screen', 'part', 'state', 'enters_by', 'leaves_by', 'data', 'words', 'keyboard', 'motion', 'moves'];
 
@@ -255,7 +257,7 @@ async function drive(chromium, screen, rows, shots) {
   await page.goto(`${pathToFileURL(file(`${screen}.html`))}?bar=0&still=1`);
   await page.evaluate(() => document.fonts.ready);
   const mine = rows.filter((r) => r.screen === screen);
-  const parts = {}, seen = new Map();
+  const parts = {}, off = {}, seen = new Map();
   for (const width of WIDTHS) for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width, height: 480 });
     await page.evaluate((o) => window.KB.set(o), { theme, width: null });
@@ -265,9 +267,10 @@ async function drive(chromium, screen, rows, shots) {
       const before = faults.length;
       const drawn = await page.evaluate((id) => { try { window.KB.show(id); return null; } catch (e) { return e.message; } }, r.id);
       if (drawn !== null) { if (width === 1280 && theme === 'light') fault(r.id, `has no picture: ${screen}.html cannot draw it (${drawn})`); continue; }
-      const result = await page.evaluate(audit, { width, words: r.words.split(' | '), touch: width < 1100 });
+      const result = await page.evaluate(audit, { width, words: r.words.split(' | '), touch: width < 1100, typed: !BEFORE_A0C.includes(screen) });
       if (width === 1280 && theme === 'light') {
         parts[r.id] = result.parts;
+        off[r.id] = result.goOff;
         const goals = new Set(r.moves.map((m) => m.to));
         for (const to of result.goals) if (!goals.has(to)) fault(r.id, `a click leads to ${to}, which is not in states.json`);
       }
@@ -302,11 +305,13 @@ async function drive(chromium, screen, rows, shots) {
   await page.evaluate((o) => window.KB.set(o), { theme: 'light', width: null });
   const values = await page.evaluate(measure, { rows: mine.filter((r) => drawnToo.includes(r.id)).map((r) => ({ id: r.id, part: r.part })) });
   await context.close();
-  return { parts, values };
+  return { parts, off, values };
 }
 /** Every element that a move changes is drawn in the state it is changed in. */
-function checkParts(rows, parts) {
+function checkParts(rows, parts, off) {
   for (const r of rows) {
+    // the button Go that turns on does so in a move that says how
+    for (const m of r.moves ?? []) if (off[r.id] && off[m.to] === false && parts[m.to]?.includes('go') && !(m.changes ?? []).some((c) => ['go', 'gobar', 'page'].includes(c.part))) fault(`${r.id} → ${m.to}`, 'Go turns on, but no change of the move names it (go)');
     for (const m of r.moves ?? []) for (const c of m.changes ?? []) {
       const id = c.on === 'from' ? r.id : m.to;
       if (parts[id] && !parts[id].includes(c.part)) fault(`${r.id} → ${m.to}`, `the move changes “${c.part}”, but ${id} does not draw it`);
@@ -361,7 +366,7 @@ async function main() {
       fs.mkdirSync(shots, { recursive: true });
       for (const f of fs.readdirSync(shots)) if (screens.some((s) => f.startsWith(`${s}.`) || f === `before-${s}.png`)) fs.rmSync(path.join(shots, f));
       const results = await Promise.all(screens.map((s) => drive(chromium, s, rows, shots)));
-      checkParts(rows, Object.assign({}, ...results.map((r) => r.parts)));
+      checkParts(rows, Object.assign({}, ...results.map((r) => r.parts)), Object.assign({}, ...results.map((r) => r.off)));
       screens.forEach((s, i) => {
         const text = made(s, rows, kinds, results[i].values);
         const doc = fs.existsSync(file(`${s}.md`)) ? read(`${s}.md`) : `# ${s}\n\n${START}\n`;

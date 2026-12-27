@@ -27,6 +27,8 @@ Every state of the team's screens and every change from one state to the next, e
 
 **What is only of these pages:** the bar and the list under the state; the window around a part (only as much as is needed to see where it stands); the free room under a small window or a message. A control that leads on only in another state is drawn and does nothing here: the bar lists what the state plays (“More” in the rows of a whole release is played in `release.ticket.*`). The classes `is-hover`, `is-pressed` and `is-focus` stand for `:hover`, `:active` and `:focus-visible`, and `[data-w='390']` and `[data-w='820']` for media queries up to 600 px and up to 1100 px.
 
+The demo data of a screen is its own: the plan pages show a short release of four tickets so that every row can be read, the release page one of eleven.
+
 ## What holds on every screen
 
 | | Rule |

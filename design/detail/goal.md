@@ -25,6 +25,8 @@ How to read this page: open `goal.html` in a browser, no server or network neede
 | Goal, Plan and Release | Three links on top. A draft opens Goal, or Plan once it is planned; a running or later release opens Release | One long page |
 | “Plan it” | The full width of the column, the line under it, as “Approve” on the plan page | A small button with the line beside it (`AutoGoal`): two shapes for the same step |
 | Links and focus | Links are the text colour with an underline; focus is the app’s ring | The board’s blue links and orange rings: less contrast on the cream ground, and a second focus style |
+| “Add a line” and “Ask again” | Both are there; the board has neither | As `AutoGoal` draws it: a line can then only be changed, and a failed or changed goal cannot be asked about again |
+| A phone | The points that need you come before the goal | Under the goal: the person scrolls past all of it to find what is asked |
 
 ## Rules
 
@@ -33,6 +35,7 @@ How to read this page: open `goal.html` in a browser, no server or network neede
 - “Ask again” reads the goal again and changes none of the person’s lines.
 - A line that somebody else changed meanwhile is not overwritten: the person’s words are kept and they choose.
 - “Undo” and “Stop” put the page back as it was before the click. The player draws one target for each, the page with no open point.
+- After the last point is answered, an answer is changed by changing the goal’s own text: every text of it opens on a click.
 
 ## What the page needs from the server beyond the ticket
 
@@ -122,7 +125,7 @@ No screen of today changes: the goal page is new. A release ticket today opens t
 | Chip, needs you | min-height --size-24 | --space-2 --space-8 | --space-4 | --radius-round | text --need-ink; ground --need-bg; edge --edge solid transparent; edge colour --need-bg | --text-12, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | release.points[].answer, release.state | none |
 | A line of the goal | width 100%; min-height --size-30 | --space-4 --space-6 | --space-10 | --radius-8 | text --ink; ground transparent; edge 0 solid transparent | --text-16, --weight-400, --leading-text | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | release.done_when[] | pointer over: colours: text --ink; ground --tint; edge 0 solid transparent. pressed: colours: text --ink; ground --tint-pressed; edge 0 solid transparent. keyboard focus: outline: --edge-focus solid --focus. 820 px: size: width 100%; min-height --size-touch. 390 px: size: width 100%; min-height --size-touch |
 | Point card | – | --space-16 --space-20 | --space-12 | --radius-22 | text --ink; ground --surface; edge --edge-mark solid --warn-line | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
-| Point, question | – | 0 | – | – | text --ink | --text-17, --weight-700, --leading-text | – | default | not clickable | not reached | its words | release.points[].text | none |
+| Point, question | – | 0 | --space-10 | – | text --ink | --text-17, --weight-700, --leading-text | – | default | not clickable | not reached | its words | release.points[].text | none |
 | Options | – | 0 | --space-8 | – | text --ink | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
 | Option | width 100%; min-height --size-touch | --space-10 --space-12 | --space-12 | --radius-10 | text --ink; ground --surface; edge --edge solid --line | --text-15, --weight-400, --leading-text | – | pointer | at least 44 × 44 px, grows with its text | in reading order | its words | question.options[] | pointer over: colours: text --ink; ground --tint; edge --edge solid --line; edge colour --accent. pressed: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent. keyboard focus: outline: --edge-focus solid --focus. chosen: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent, cursor: default. off: colours: text --ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default |
 | Option, name | – | 0 | – | – | text --ink | --text-14, --weight-700, --leading-text | – | pointer | not clickable | not reached | its words | question.options[].label | none |
@@ -185,7 +188,7 @@ No screen of today changes: the goal page is new. A release ticket today opens t
 | Page of the team | width 100%; max-width --size-column | 0 | – | --radius-34 | text --ink; ground --page; edge --edge solid --line | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | 820 px: radius: --radius-22. 390 px: radius: --radius-22 |
 | Page, left column | – | --space-34 --space-40 | --space-24 | – | text --ink | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | 820 px: padding: --space-24 --space-28. 390 px: padding: --space-20 --space-14, gap: --space-16 |
 | Point card | – | --space-16 --space-20 | --space-12 | --radius-22 | text --ink; ground --surface; edge --edge-mark solid --warn-line | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
-| Point, question | – | 0 | – | – | text --ink | --text-17, --weight-700, --leading-text | – | default | not clickable | not reached | its words | release.points[].text | none |
+| Point, question | – | 0 | --space-10 | – | text --ink | --text-17, --weight-700, --leading-text | – | default | not clickable | not reached | its words | release.points[].text | none |
 | Options | – | 0 | --space-8 | – | text --ink | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
 | Option | width 100%; min-height --size-touch | --space-10 --space-12 | --space-12 | --radius-10 | text --ink; ground --surface; edge --edge solid --line | --text-15, --weight-400, --leading-text | – | pointer | at least 44 × 44 px, grows with its text | in reading order | its words | question.options[] | pointer over: colours: text --ink; ground --tint; edge --edge solid --line; edge colour --accent. pressed: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent. keyboard focus: outline: --edge-focus solid --focus. chosen: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent, cursor: default. off: colours: text --ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default |
 | Option, name | – | 0 | – | – | text --ink | --text-14, --weight-700, --leading-text | – | pointer | not clickable | not reached | its words | question.options[].label | none |
@@ -208,7 +211,7 @@ No screen of today changes: the goal page is new. A release ticket today opens t
 | `pressed` | the pointer presses a line (from view) | the pointer is let go → editing | release.done_when[] | Tab: each line, then “Add a line”; Enter opens a line, Esc closes it |
 | `focus` | Tab to a line (from view) | Enter on the line → editing; Tab goes on → view | release.done_when[] | the focus is on the first line |
 | `editing` | click on a line (from view) | Enter or click on “Save” → saving; Esc or click on “Cancel” → view | release.done_when[] | the focus goes into the field; Enter saves, Esc leaves it as it was |
-| `text_editing` | click on a text of the goal (from goal.page.two_open) | click on “Save” or “Cancel” → clear | release.for_whom | the focus goes into the field; Esc leaves the text as it was |
+| `text_editing` | click on a text of the goal (from goal.page.two_open) | Esc or click on “Save” or “Cancel” → clear | release.for_whom | the focus goes into the field; Esc leaves the text as it was |
 | `saving` | Enter or click on “Save” (from editing) | the board saves it → view; somebody saved it first → refused; saving fails → failed | release.done_when[] | Tab: each line, then “Add a line”; Enter opens a line, Esc closes it |
 | `refused` | somebody saved it first (from saving) | click on “Use theirs” → view; click on “Save mine” → saving | release.done_when[] | the focus goes to the field with your words |
 | `failed` | saving fails (from saving) | click on “Try again” → saving | release.done_when[] | the focus goes to “Try again” |

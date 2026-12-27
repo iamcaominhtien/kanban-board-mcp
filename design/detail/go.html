@@ -125,7 +125,7 @@ KB.start({
     'go.seen.open': () => seenPage(pictures(shots(), { after: seenBtn }), { ask: viewer(1, 'KAN-201 Remember the last filter', 'the board after a reload', btn('Close', { to: 'go.seen.some' }) + btn('Next picture', { primary: true, focus: true, to: 'go.seen.last' })) }),
     'go.seen.last': () => seenPage(pictures(shots({ seen: [0, 1] }), { after: seenBtn }), { ask: viewer(3, 'KAN-203 Filter by two people', '“1 filter no longer exists”', btn('Previous picture') + btn('Close', { primary: true, focus: true, to: 'go.seen.seen' })) }),
     'go.seen.some': () => seenPage(pictures(shots({ seen: [0] }), { after: `<p class="muted">1 of 3 opened</p>${seenBtn}` })),
-    'go.seen.seen': () => seenPage(pictures(shots({ seen: [0, 1, 2] }), { after: `<p data-el="done">${icon('check', 13)} You have seen the pictures.</p>` }), { all: true }),
+    'go.seen.seen': () => seenPage(pictures(shots({ seen: [0, 1, 2] }), { after: `<p class="row" data-el="done">${icon('check', 13)}<span>You have seen the pictures.</span></p>` }), { all: true }),
     'go.seen.missing': () => seenPage(pictures([...shots().slice(0, 2), { name: 'Same speed with 400 tickets', missing: true }], { after: `<p class="muted">0 of 2 opened</p>${seenBtn}` })),
     'go.seen.many': () => seenPage(pictures(Array.from({ length: 11 }, (_, i) => ({ name: i === 0 ? 'Old links still open' : `step ${i + 1} of the filters`, to: 'go.seen.open', el: i === 0 ? 'shot-1' : '' })), { title: '11 pictures', after: seenBtn })),
   },

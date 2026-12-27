@@ -72,7 +72,7 @@ const settings = (o = {}) => windowOf(plainHead('Settings', 'AI'), `<div class="
 KB.start({
   screen: 'drive',
   title: 'Driver (A8)',
-  before: () => windowOf(plainHead('Settings', 'AI'), `<div class="settings">${nav}<div><h2 class="home-h3">Claude accounts</h2><p>main · signed in</p><h2 class="home-h3">Models and effort</h2><p class="muted">There is no section for a team that works alone, and no button Pause or Stop on a release.</p></div></div>`, { wide: true }),
+  before: (id) => id?.startsWith('drive.start') ? windowOf(ticketHead('KAN-207', 'A link opens the same filters'), `<p>Today “Run” starts at once, also while KAN-205, which it waits for, is not done.</p><div class="row">${btn('Run', { primary: true, icon: 'play' })}</div>`) : windowOf(plainHead('Settings', 'AI'), `<div class="settings">${nav}<div><h2 class="home-h3">Claude accounts</h2><p>main · signed in</p><h2 class="home-h3">Models and effort</h2><p class="muted">There is no section for a team that works alone, and no button Pause or Stop on a release.</p></div></div>`, { wide: true }),
   render: {
     'drive.release.running': () => rel(),
     'drive.release.pausing': () => rel({ acts: pause({ busy: true, focus: true }) + stop({ why: 'The release is being paused' }) + more() }),

@@ -6,7 +6,8 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let root;
@@ -132,5 +133,31 @@ passes('small text at 4.54:1', PAGE, onWhite('color:var(--t-ok)'));
 passes('large text at 3.45:1', PAGE, onWhite('color:var(--t-large-ok);font-size:var(--t-size)'));
 
 passes('a rule for a longer name with a comma, which changes no value of the shorter one', PAGE, ({ edit }) => edit('parts.css', '.row {', "[data-v^='Comment, big'] { min-height: var(--size-56); }\n.row {"));
+
+finds('a text of a new screen in the browser’s own type size', ['--screen', 'goal'], ({ edit }) => edit('parts.css', '.goal-edit:not(.goal-text) { font-size: var(--text-15);', '.goal-edit:not(.goal-text) {'), /goal\.page\..*is drawn in the browser’s own type size/);
+finds('Go turning on in a move that does not say how', ['--screen', 'go'], ({ rows }) => rows((_, r) => { const m = r('go.list.pass_ok').moves.find((x) => x.to === 'go.list.ready'); m.changes = m.changes.filter((c) => c.part !== 'go'); }), /go\.list\.pass_ok → go\.list\.ready: Go turns on/);
+
+/** Opens a page of this folder in a browser and hands it to `use`. */
+async function onPage(address, use) {
+  const require = createRequire(import.meta.url);
+  const browser = await require('playwright').chromium.launch({ args: ['--allow-file-access-from-files'] });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${pathToFileURL(path.join(HERE, address.split('?')[0]))}?${address.split('?')[1]}`);
+    await use(page);
+  } finally {
+    await browser.close();
+  }
+}
+tests.push(['the settings of the bar go along to the page of another screen', () => onPage('releasepage.html?state=releasepage.page.ready&rate=0.1&motion=reduced&theme=dark', async (page) => {
+  await page.click('[data-to="go.send.confirm"]');
+  await page.waitForURL(/go\.html/);
+  const q = new URL(page.url()).searchParams;
+  assert.deepEqual([q.get('state'), q.get('rate'), q.get('motion'), q.get('theme')], ['go.send.confirm', '0.1', 'reduced', 'dark']);
+  assert.match(await page.textContent('.kb-info'), /Came fromreleasepage\.page\.ready/);
+})]);
+tests.push(['“Before” of the driver shows the ticket for the states of its Run button', () => onPage('drive.html?state=drive.start.asks&before=1', async (page) => {
+  assert.match(await page.textContent('.stage'), /Today “Run” starts at once/);
+})]);
 
 describe('check.mjs', { concurrency: 4 }, () => { for (const [name, body] of tests) it(name, body); });

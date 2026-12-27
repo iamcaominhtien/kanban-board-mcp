@@ -320,6 +320,7 @@
   --stone-aside: #f4a02c;
   --stone-todo: #5a688f;
   --stone-ink: #0e1a3a;
+  --road-band: #22366e;
   --picture-ink: #5a5338;
   --night-bg: #0b1533; /* AutoRules, the ground; the same in light and dark */
   --night-panel: #13224a;
@@ -383,6 +384,7 @@
   --stone-aside: #f4a02c;
   --stone-todo: #5a688f;
   --stone-ink: #0e1a3a;
+  --road-band: #22366e;
   --picture-ink: #c4d2f0;
 }
 

@@ -491,6 +491,7 @@ textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
 .q-sent { display: flex; align-items: center; gap: var(--space-10); font-size: var(--text-14); font-weight: var(--weight-600); }
 .ring { width: var(--size-22); height: var(--size-22); color: var(--accent); }
 .stack { display: flex; flex-direction: column; gap: var(--space-10); }
+.stack > .chip { align-self: flex-start; }
 
 /* ---- An AI from outside ---- */
 .comment { display: flex; align-items: flex-start; gap: var(--space-10); }
@@ -834,7 +835,7 @@ button.group-head:hover { text-decoration: underline; }
 [data-w='390'] .rp-row { grid-template-columns: var(--size-26) minmax(0, 1fr); }
 [data-w='390'] .rp-row > :nth-child(n + 3) { grid-column: 2; justify-self: start; }
 .aside-card { display: flex; flex-direction: column; gap: var(--space-10); padding: var(--space-20); border-radius: var(--radius-24); background-color: var(--need-bg); color: var(--need-ink); }
-.aside-card .btn { border-color: var(--stone-ink); background-color: var(--stone-aside); color: var(--stone-ink); }
+.aside-card .btn { border-color: var(--head-ink); background-color: var(--head-ink); color: var(--stone-ink); }
 .aside-card .btn-primary { background-color: var(--stone-ink); color: var(--head-ink); }
 .aside-card .btn[aria-disabled='true'] { border-color: var(--line); background-color: var(--off-bg); color: var(--off-ink); text-decoration: none; }
 .aside-card .btn:hover { text-decoration: underline; }
@@ -853,6 +854,7 @@ button.group-head:hover { text-decoration: underline; }
 
 /* a text of the goal is a button that looks like the text it holds */
 .goal-edit { width: calc(100% + var(--space-6) + var(--space-6)); margin-inline: calc(-1 * var(--space-6)); min-height: var(--size-30); padding: var(--space-4) var(--space-6); border: var(--space-0) solid transparent; border-radius: var(--radius-8); background-color: transparent; text-align: left; cursor: text; overflow-wrap: anywhere; }
+.goal-edit:not(.goal-text) { font-size: var(--text-15); font-weight: var(--weight-400); line-height: var(--leading-text); }
 .goal-edit.is-none { color: var(--muted); }
 .goal-edit:hover { background-color: var(--tint); }
 .goal-edit:active { background-color: var(--tint-pressed); }
@@ -891,6 +893,23 @@ button.group-head:hover { text-decoration: underline; }
 .road-box { display: flex; flex-direction: column; gap: var(--space-28); padding: var(--space-16) var(--space-20); border-radius: var(--radius-22); }
 .road > li { position: relative; }
 .road.is-long { row-gap: var(--space-28); }
+/* the road of the board: it winds, and every stone lies on its own piece of it */
+.rp-head .road { position: relative; isolation: isolate; row-gap: var(--space-28); padding-block: var(--space-10) var(--space-0); }
+.rp-head .road > li:not(.flag)::before { content: ""; position: absolute; z-index: -1; inset-inline: calc(-1 * var(--space-6)); top: calc(50% - var(--space-12)); height: var(--space-24); border-radius: var(--radius-round); background-color: var(--road-band); }
+.rp-head .road > li:nth-child(6n+2) { transform: translateY(calc(-1 * var(--space-4))); }
+.rp-head .road > li:nth-child(6n+3),
+.rp-head .road > li:nth-child(6n+4) { transform: translateY(calc(-1 * var(--space-8))); }
+.rp-head .road > li:nth-child(6n+5) { transform: translateY(calc(-1 * var(--space-4))); }
+.rp-head .road .stone { height: var(--size-20); }
+.rp-head .road > .flag { margin-inline-start: var(--space-8); transform: translateY(calc(-1 * var(--space-10))); }
+.stone-dot { width: var(--space-8); height: var(--space-8); border-radius: var(--radius-round); background-color: currentColor; }
+.aside-why { font-weight: var(--weight-700); }
+.home .notice { font-size: var(--text-14); }
+.home .point > h2 { display: flex; align-items: flex-start; gap: var(--space-10); }
+.home .point > h2::before { content: ""; flex: none; width: var(--size-16); height: var(--size-16); margin-top: var(--space-2); border: var(--edge-mark) solid var(--warn-line); border-radius: var(--radius-round); }
+/* on a phone the points that need the owner come first */
+[data-w='390'] .home-cols:has(.home-side .point) { display: flex; flex-direction: column; }
+[data-w='390'] .home-cols:has(.home-side .point) > .home-side { order: -1; }
 .road-lead { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); }
 .rp-head .road > .flag { color: var(--stone-aside); }
 .rp-head .rel-nav .link { align-self: center; }

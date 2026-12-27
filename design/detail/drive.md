@@ -15,7 +15,7 @@ How to read this page: open `drive.html` in a browser, no server or network need
 | Settings for two accounts | The two limits once for each account, the other two once for the project | One pair for all: the limit belongs to an account |
 | “Accept as it is” (#497) | “Accept anyway” | Two names for one action |
 | Buttons of a running release | Pause, Stop, Add ticket, Close; paused: Go on, Add ticket, Close. The same on the release page | Pause and Stop alone: the head of #494 has four |
-| The question of a set-aside ticket | One text and three answers here, in Needs you and on the release page. It waits the set time, then “Leave it for later” | A second wording for each place |
+| The question of a set-aside ticket | One question with the same three answers in Needs you and on the release page; Needs you names the ticket and asks, the card, under its heading, gives the reason as `release.md` words it. It waits the set time, then “Leave it for later” | A second wording for each place |
 | The question “the road is blocked” | It waits for the person; there is no time after which it answers itself | The suggestion “Pause” after 10 minutes: it already stands still |
 | A card of the board | No field for an own answer: its options are all the board can do | A free field the board could not read |
 | An answer by a person | Ten seconds with “Undo”, then it stands in the comments of the ticket | At once: every other answer has the ten seconds |
@@ -31,6 +31,7 @@ How to read this page: open `drive.html` in a browser, no server or network need
 - With more than one open question the line says “answer 2 questions”, and “Answer” opens Needs you.
 - A ticket in no release asks “Start anyway?” the same way; the line under it says only that the blocker is not Done.
 - “Save” stays on when nothing was changed; the line “Saved” goes with the next typed value.
+- “Stops the work” on the question of a set-aside ticket is the level of A3: the work of that ticket stands. The other tickets go on.
 
 ## What the page needs from the server beyond the ticket
 
