@@ -81,7 +81,7 @@ class Lock {
       process.kill(process.pid, 'SIGKILL');
     }
     this.onSeen({ removedAfterMs: Date.now() - this.lockedAt });
-    this.end('The page was shown and is gone. Please answer.');
+    this.end('The time is over and the page is gone. Please answer.');
   }
 
   end(text) {

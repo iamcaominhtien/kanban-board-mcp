@@ -56,6 +56,12 @@ has_desktop_window() {
   in_session xdotool search --class plasmashell
 }
 
+# Prints the window in which KWin shows its second Wayland display.
+second_display() {
+  # xdotool finds these windows by name in no way, so take the list of xwininfo, the topmost first
+  DISPLAY=$1 xwininfo -root -tree | awk '/KDE Wayland Compositor/ { seen += 1; if (seen == 1) top = $1 } END { if (seen < 2) exit 1; print top }'
+}
+
 displays() {
   local count=$1 line=(--output DUMMY0 --mode 1280x800 --pos 0x0 --primary)
   if [[ $count == 2 ]]; then
@@ -150,6 +156,11 @@ start() {
     wait_for 40 "the desktop" has_desktop_window
   else
     wait_for 40 "the desktop" sh -c "dbus-send --session --print-reply --dest=org.kde.plasmashell /PlasmaShell org.freedesktop.DBus.Peer.Ping"
+  fi
+  if [[ $mode == wayland && $count == 2 ]]; then
+    # KWin opens one window for each display, both at the same place
+    wait_for 20 "the second display" second_display "$outer"
+    DISPLAY=$outer xdotool windowmove "$(second_display "$outer")" 1280 0
   fi
   sleep 3 # the wallpaper and the icons are painted after the window is there
   trap - ERR EXIT

@@ -370,21 +370,11 @@ impl SkyLight {
             return Err("SLSSpaceCreate made no space".into());
         }
         let window = one_number(window.windowNumber() as i64);
-        let answers = [
-            ("SLSSpaceSetAbsoluteLevel", {
-                (self.set_level)(self.connection, space, ABOVE_LOCK)
-            }),
-            ("SLSShowSpaces", {
-                (self.show)(self.connection, &*one_number(space.into()))
-            }),
-            ("SLSSpaceAddWindowsAndRemoveFromSpaces", {
-                (self.add_windows)(self.connection, space, &*window, 7)
-            }),
-        ];
-        if let Some((name, code)) = answers.into_iter().find(|(_, code)| *code != 0) {
-            self.remove(space);
-            return Err(format!("{name} answered with error {code}"));
-        }
+        // No answer is checked: these calls return no error code. On macOS 26 `SLSShowSpaces` left a different number each
+        // time although the space was shown. The caller sees with `shown` whether it worked.
+        (self.set_level)(self.connection, space, ABOVE_LOCK);
+        (self.show)(self.connection, &*one_number(space.into()));
+        (self.add_windows)(self.connection, space, &*window, 7);
         Ok(space)
     }
 

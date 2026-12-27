@@ -11,7 +11,7 @@ lock screen, and a small window in the corner over other apps. B10, B12, B14, B1
 | System | Layer | Clicks with icons | Lock | Corner | CPU visible / covered | Chosen way |
 |---|---|---|---|---|---|---|
 | KDE Plasma 5.27, X11 | our own code works, over the icons; the library ends up under KDE's wallpaper, so nobody sees it | each click counts once; the icons are covered, so they get none | only a picture | ok | 5.9% / 0.9% | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
-| KDE Plasma 5.27, Wayland (the app through XWayland) | our own code and the library both work, over the icons | as on X11 | only a picture | ok, with a KWin script | WAY_CPU | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
+| KDE Plasma 5.27, Wayland (the app through XWayland) | our own code and the library both work, over the icons | as on X11 | only a picture | ok, with a KWin script | 6.5% / 0.8% | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
 | The owner's Mac | waiting | waiting | waiting | waiting | waiting | waiting for the owner's run |
 
 CPU is in % of one core, all processes of the app added, 2 minutes for each part, at 12 steps a second. **The KDE numbers come
@@ -45,13 +45,18 @@ What our own code does, with documented window properties only (`desktop/native/
 
 Tried: icons shown and hidden, one and two displays, a display unplugged and plugged in, Show Desktop, another workspace, a
 restart of `plasmashell`, all cores busy, the page crashed, the whole app killed. The painting stayed or came back, each time
-on the right displays; after a quit or a kill nothing was left. On Wayland only one display was tried.
+on the right displays; after a quit or a kill nothing was left. On Wayland the same was tried except the unplugging, Show Desktop
+and the restart of `plasmashell`.
 
 ### macOS
 
 The app tries three ways: our own code at the level of the wallpaper (under the icons; Finder takes the clicks, so a
 listener passes them on), our own code just over the icons, and the library `electron-as-wallpaper` 3.0.0.
-MAC_RUNNER
+
+**Not the owner's Mac, but a first sign:** GitHub's virtual Mac (macOS 26, one display, nobody at it) ran the same app. All
+three ways showed the painting in the right place, and one click counted once in each. With the library, that click on the
+desktop also moved the windows aside, as macOS does by default for a click on the wallpaper; our own way under the icons
+should do the same, and the trial asks the owner. While covered it painted 0 frames.
 
 If the layer fails on the owner's Mac, B10 does not start before the owner has decided whether a layer only for Linux is
 worth building.
@@ -110,7 +115,8 @@ What the search for an official way found:
 - A screen saver is official and ends where the password field begins. It is a bundle of its own, not a window of our app.
 - The picture behind the lock screen follows the wallpaper, so a still picture needs no private call.
 - The unofficial way is what the project SkyLightWindow (MIT) does: a private space above the lock screen (`SLSSpace…`).
-  Our addon looks the seven calls up at run time; when one is missing, the app says so and goes on.
+  Our addon looks the seven calls up at run time; when one is missing, the app says so and goes on. They return no error
+  code (what comes back is a leftover number), so B18 has to look whether the window is visible.
 
 The page removes itself after 9 seconds. If the app hangs, a clock of its own in the addon ends the whole app after 10, and
 macOS takes the window with it. The owner's run also ends the app on purpose while the Mac is locked.
