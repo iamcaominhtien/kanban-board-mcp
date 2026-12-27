@@ -146,14 +146,16 @@ Words on the boards use sample data; `…` stands for what changes.
 
 ## Words of each empty widget
 
+"Source only" means the picture shows the widget with data; the words are in the board's source and appear when the board is in that state.
+
 | Where | Words | Board |
 |---|---|---|
-| Your turn, no question waits | The widget becomes `Next up`, then `0` `to answer` (the 2 × 2 size also keeps `done today`) | `HaFull` |
+| Your turn, no question waits | The widget becomes `Next up`, then `0` `to answer` (the 2 × 2 size also keeps `done today`) | `HaFull`, source only |
 | Board, nothing in the period | `Nothing changed in 7 days`, `4 older tickets in Notes.`, buttons `Show all` and `New ticket`; `1 waits in Kanban Redesign` when another project waits | `HaEmpty` |
 | Widget gallery, search finds nothing | `No widget matches “calendar”`, `Try a word such as review, tokens or people.`, button `Show all again` | `WgNone` |
-| Suggested layout, nothing to answer | `Nothing is waiting for your answer.` | `HaMenu` |
+| Suggested layout, nothing to answer | `Nothing is waiting for your answer.` | `HaMenu`, source only |
 | Lock screen, nobody working | `Nobody is working`, `Nothing waits for you`, `next run at 08:00` | `LkRest` |
-| Placing a widget with no space | `No room there`, `No room for that size`, `No room left for 2 × 2 squares. Take a widget off first.` | `HaFull` |
+| Placing a widget with no space | `No room there`, `No room for that size`, `No room left for 2 × 2 squares. Take a widget off first.` | `HaFull`, source only |
 
 The boards draw no empty state for the other widgets. A ticket that needs one says so and asks, rather than inventing words.
 
