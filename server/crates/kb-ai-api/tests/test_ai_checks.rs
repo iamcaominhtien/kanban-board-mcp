@@ -572,3 +572,106 @@ async fn test_after_a_killed_board_a_command_is_found_by_its_mark_and_the_files_
     assert_eq!(rows[0]["tail"], "The stopped command may have left changes in the folder: left.txt");
     assert!(b.folder.join("left.txt").exists(), "nothing is removed when nobody can say whose it is");
 }
+
+#[tokio::test]
+async fn test_a_command_that_switches_branch_is_cancelled_and_the_folder_goes_back() {
+    let command = "git checkout -q -b side; echo x >> calc.py";
+    let Some(b) = board("checks_switched", commands(command, "true", "")).await else { return };
+    let branch = git(&b.folder, &["symbolic-ref", "--short", "HEAD"]).trim().to_string();
+    let rows = checked(&b).await;
+    assert_eq!(rows[0]["state"], "cancelled", "{}", rows[0]);
+    let reason = &rows[0]["reason"];
+    assert_eq!((reason["code"].as_str(), reason["back"].as_bool()), (Some("switched_branch"), Some(true)), "{reason}");
+    assert_eq!(reason["branch"], branch);
+    assert_eq!(git(&b.folder, &["symbolic-ref", "--short", "HEAD"]).trim(), branch);
+    assert_eq!(git(&b.folder, &["status", "--porcelain"]), "");
+    assert_eq!(rows[1]["state"], "passed", "the next command runs on the branch again");
+}
+
+#[tokio::test]
+async fn test_a_commit_of_the_command_is_named() {
+    let command = "echo c >> calc.py; git -c user.email=t@t -c user.name=T commit -qam by-command";
+    let Some(b) = board("checks_command_commit", commands(command, "", "")).await else { return };
+    let rows = checked(&b).await;
+    assert_eq!(rows[0]["reason"]["code"], "new_commit", "{}", rows[0]);
+    let head = git(&b.folder, &["rev-parse", "--short=7", "HEAD"]);
+    assert_eq!(rows[0]["reason"]["new_head"], format!("{} “by-command”", head.trim()));
+}
+
+#[tokio::test]
+async fn test_a_child_that_left_the_group_is_stopped_at_the_end_and_by_stop() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (ended_pid, stopped_pid) = (dir.path().join("ended.pid"), dir.path().join("stopped.pid"));
+    let apart = |pid_file: &Path| format!("setsid sleep 600 >/dev/null 2>&1 & echo $! > '{}'", pid_file.display());
+    let test = apart(&ended_pid);
+    let lint = format!("{}; sleep 600", apart(&stopped_pid));
+    let Some(b) = board("checks_apart", commands(&test, &lint, "")).await else { return };
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    let first = noted_pid(&ended_pid).await;
+    until(10, async || !alive(&first)).await;
+    let second = noted_pid(&stopped_pid).await;
+    let lint = b.f.c.get(&url(&b.ticket)).await.json()[1]["id"].as_str().expect("id").to_string();
+    b.f.c.post_empty(&format!("/checks/{lint}/cancel")).await.assert_status(200);
+    until(10, async || !alive(&second)).await;
+}
+
+#[tokio::test]
+async fn test_a_ticket_taken_out_of_done_during_a_check_is_not_merged() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (started, go) = (dir.path().join("started"), dir.path().join("go"));
+    let Some(b) = board("checks_done_and_back", commands(&waits_for(&started, &go), "", "")).await else { return };
+    let c = &b.f.c;
+    let repo = tmp(&b.f).join("repo");
+    git(&b.folder, &["commit", "-q", "--allow-empty", "-m", "work"]);
+    let main = git(&repo, &["rev-parse", "main"]);
+    c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    until(20, async || started.exists()).await;
+    let ticket = format!("/tickets/{}", b.ticket);
+    for status in ["done", "in-progress"] {
+        c.patch(&ticket, json!({"status": status})).await.assert_status(200);
+    }
+    std::fs::write(&go, "").expect("go");
+    assert_eq!(ended(c, &b.ticket).await[0]["state"], "passed");
+    // longer than the second the waiting move looks again in
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(git(&repo, &["rev-parse", "main"]), main);
+    assert!(b.folder.join(".git").exists());
+}
+
+#[tokio::test]
+async fn test_stopping_the_board_stops_the_command_while_a_page_still_listens() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let pid_file = dir.path().join("child.pid");
+    let Some(b) = board("checks_sigterm", commands(&sleeper(&pid_file), "", "")).await else { return };
+    let _page = b.f.server.events().await;
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    let child = noted_pid(&pid_file).await;
+    let status = Command::new("kill").args(["-TERM", &b.f.server.pid().to_string()]).status().expect("kill");
+    assert!(status.success());
+    until(10, async || !alive(&child)).await;
+}
+
+#[tokio::test]
+async fn test_an_answer_is_refused_during_a_check_also_with_a_separate_runner() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (started, go) = (dir.path().join("started"), dir.path().join("go"));
+    let name = "checks_runner_answer";
+    let Some(f) = common::start(name, true, &[("KANBAN_RUNNER", "process")]).await else { return };
+    let (pid, _) = project(&f.c).await;
+    let repo = tmp(&f).join("repo");
+    std::fs::create_dir_all(&repo).expect("repo folder");
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let tid = ticket(&f.c, &pid, "Ask", "todo").await;
+    add_worktree(&f, &repo, &pid, &tid).await;
+    set_ops(&f.c, &pid, commands(&waits_for(&started, &go), "", "")).await;
+    let team_id = team(&f.server, &pid, "Claude Code · Backend", json!({})).await;
+    let asking = run(&f.server, &pid, &team_id, &tid, "needs_input", None).await;
+    f.c.post_empty(&url(&tid)).await.assert_status(202);
+    until(20, async || started.exists()).await;
+    let answered = f.c.post(&format!("/ai/runs/{asking}/answer"), json!({"text": "Yes"})).await;
+    answered.assert_status(409);
+    let queued = "SELECT COUNT(*) FROM ai_run_command WHERE run_id = ? AND command = 'answer'";
+    assert_eq!(scalar(&f.server, queued, &[json!(asking)]).await, 0);
+    std::fs::write(&go, "").expect("go");
+}

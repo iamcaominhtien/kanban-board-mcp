@@ -633,6 +633,9 @@ pub async fn remove(session: &Session, ticket_id: &str, force: bool) -> Result<a
     let Some(read) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else {
         return fail("This ticket has no worktree.");
     };
+    // no check starts while the folder is being removed
+    let turn = crate::checks::turn_of(ticket_id);
+    let _one = turn.lock().await;
     if crate::checks::holds_folder(session, ticket_id).await? {
         return fail(crate::checks::BUSY_FOLDER);
     }

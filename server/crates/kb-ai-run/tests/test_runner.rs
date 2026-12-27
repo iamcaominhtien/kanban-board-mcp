@@ -19,9 +19,9 @@ use common::runs_env::{Env, assign, last_run, wait};
 use kb_ai::runner_link;
 use kb_ai_run::{runner, runs};
 use kb_db::database;
-use kb_db::entities::{ai_run, ai_run_command};
+use kb_db::entities::{ai_run, ai_run_command, ticket_check};
 use kb_db::sea_orm::ActiveValue::Set;
-use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, QueryOrder};
+use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, QueryOrder};
 use serde_json::{Value, json};
 
 /// The `process_mode` fixture: this process is the API of a board whose CLIs run in a runner process. Nothing here
@@ -216,4 +216,58 @@ async fn test_the_api_defers_cancel_to_the_runner_in_process_mode() {
     assert_eq!(row.state, "running");
     drop(session);
     leave(env).await;
+}
+
+#[tokio::test]
+async fn test_an_answer_taken_while_a_check_works_in_the_folder_is_given_when_the_check_ends() {
+    let _guard = common::init().await;
+    // this process is the runner: what it takes is done here
+    let env = Env::prepare(&[("FAKE_CLAUDE_MODE", "v2")]).await;
+    let (pid, _) = common::project().await;
+    let team = common::team_of(&pid, "Claude Code · Backend", json!({})).await;
+    let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
+    let run = common::run(&pid, team["id"].as_str().expect("id"), Some(&tid), "needs_input", |_| {}).await;
+    let check_id = {
+        let session = database::session();
+        let mut row = ticket_check::new();
+        row.id = Set("chk_answer".into());
+        row.ticket_id = Set(tid.clone());
+        row.batch = Set("batch".into());
+        row.kind = Set("test".into());
+        row.command = Set("true".into());
+        row.state = Set("running".into());
+        row.asked_by = Set("An".into());
+        let row = row.insert(&session).await.expect("check");
+        let mut command = ai_run_command::new();
+        command.run_id = Set(run.id.clone());
+        command.command = Set("answer".into());
+        command.payload = Set(kb_base::pyjson::dumps(&json!({"by": "An", "text": "Use port 8000."})));
+        command.insert(&session).await.expect("command");
+        session.commit().await.expect("commit");
+        row.id
+    };
+    let state = || async {
+        let session = database::session();
+        ai_run::Entity::find_by_id(run.id.as_str()).one(&session).await.expect("query").expect("the run").state
+    };
+
+    assert_eq!(runner::poll_commands(true).await.expect("poll"), 1);
+    // the command is taken and the run cannot be answered yet: the words are kept, not dropped
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(state().await, "needs_input");
+
+    {
+        let session = database::session();
+        let row = ticket_check::Entity::find_by_id(check_id).one(&session).await.expect("query").expect("the check");
+        let mut row = row.into_active_model();
+        row.state = Set("passed".into());
+        row.update(&session).await.expect("end the check");
+        session.commit().await.expect("commit");
+    }
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while state().await == "needs_input" {
+        assert!(std::time::Instant::now() < end, "the answer was never given");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    env.stop().await;
 }

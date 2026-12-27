@@ -14,7 +14,7 @@ mod output;
 mod process;
 mod run;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -310,21 +310,41 @@ pub async fn folder_info(ticket_id: &str) -> Result<Value, Error> {
 }
 
 /// The lock that keeps two starts of one ticket apart; another ticket's slow repository holds nobody up.
-fn turn_of(ticket_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+pub(crate) fn turn_of(ticket_id: &str) -> Arc<tokio::sync::Mutex<()>> {
     static TURNS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
     let mut turns = TURNS.lock().unwrap_or_else(|e| e.into_inner());
     turns.entry(ticket_id.to_string()).or_default().clone()
 }
 
-/// Waits until no check works in the ticket's folder: a hand-over of the folder does not happen in the middle of one.
+/// The moves that already wait for a folder: ticket and status.
+static WAITING: LazyLock<Mutex<HashSet<(String, String)>>> = LazyLock::new(Default::default);
+
+/// Waits until no check works in the ticket's folder: a hand-over that a move of the ticket to `status` asked for does
+/// not happen in the middle of one. `false` when it is not to happen any more: after a wait the ticket is no longer in
+/// that status, another move to it already waits, or the board is closing.
 ///
 /// # Errors
 /// A database error.
-pub(crate) async fn when_folder_is_free(ticket_id: &str) -> Result<(), DbErr> {
+pub(crate) async fn after_the_checks(ticket_id: &str, status: &str) -> Result<bool, DbErr> {
+    if !holds_folder(&database::session(), ticket_id).await? {
+        return Ok(true);
+    }
+    let key = (ticket_id.to_string(), status.to_string());
+    if !WAITING.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone()) {
+        return Ok(false);
+    }
+    let waited = wait_for_folder(ticket_id, status).await;
+    WAITING.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+    waited
+}
+
+async fn wait_for_folder(ticket_id: &str, status: &str) -> Result<bool, DbErr> {
     while holds_folder(&database::session(), ticket_id).await? {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     }
-    Ok(())
+    // the person may have moved the ticket since: what they asked for first is not what they want now
+    let now = ticket::Entity::find_by_id(ticket_id).one(&database::session()).await?;
+    Ok(!run::closing() && now.is_some_and(|ticket| ticket.status == status))
 }
 
 /// Starts a check of the ticket: three rows, queued (or skipped when there is nothing to run), and a task that works

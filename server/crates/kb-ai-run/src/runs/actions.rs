@@ -328,6 +328,12 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
             if run.state != "needs_input" {
                 return refuse("This run is not waiting for an answer.");
             }
+            // said now, while the person still has their text
+            if let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) {
+                if kb_ai_work::checks::holds_folder(&session, ticket_id).await? {
+                    return refuse(kb_ai_work::checks::BUSY_FOLDER);
+                }
+            }
         }
         let mut payload = Map::new();
         payload.insert("by".into(), json!(by));

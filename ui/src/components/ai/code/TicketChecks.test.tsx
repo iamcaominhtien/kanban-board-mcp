@@ -584,7 +584,8 @@ describe('the moves (design/detail/states.json)', () => {
     await shows('Failed');
     expect(chip('test').className).not.toContain('ck-chip-in');
     expect(fold()?.className).not.toContain('ck-fold-in');
-    expect(section().querySelector('.ck-row-new')).toBeNull();
+    // only the rows appear, after the skeleton they replace
+    expect(section().querySelectorAll('.ck-row-new')).toHaveLength(1);
   });
 
   it('the output opens, and stays until it has closed', async () => {
@@ -661,5 +662,74 @@ describe('the moves (design/detail/states.json)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(screen.getByTestId('checks-loading').className).toContain('ck-again');
     expect(section().querySelector('.ck-leaving')?.textContent).toContain("Couldn't load the checks.");
+  });
+});
+
+describe('what a command did to the folder', () => {
+  const KEPT = 'refs/kanban/checks/c-test';
+
+  it('names the copy of the changed files in the row', async () => {
+    const reason = { code: 'changed_files' as const, files: ['a.py'], restored: true, kept: KEPT };
+    show({ rows: [failed({ exitCode: 0, tail: '', reason })] });
+    await shows(`The command changed files: a.py. It was put back. A copy is kept in ${KEPT}.`);
+  });
+
+  it('keeps the lines about the copy in the output after a time limit, and what only looks like a note', async () => {
+    const tail = [
+      'Stopped after all, said the command',
+      `The board kept a copy of the changed files: git show ${KEPT}`,
+      'These could not be put back: b.py',
+      'Stopped after 30 minutes.',
+      'The command changed files: a.py, b.py',
+    ].join('\n');
+    const reason = { code: 'timeout' as const, minutes: 30, files: ['a.py', 'b.py'], restored: false };
+    show({ rows: [failed({ exitCode: null, tail, reason })] });
+    await shows('These could not be put back: b.py');
+    const text = output()?.textContent ?? '';
+    expect(text).toContain('Stopped after all, said the command');
+    expect(text).toContain(`git show ${KEPT}`);
+    expect(text).not.toContain('Stopped after 30 minutes.');
+  });
+
+  it('a command that only prints the words of a note keeps its output', async () => {
+    show({ rows: [failed({ tail: 'Stopped after 3 tries\nThe command changed files: none' })] });
+    await shows('Stopped after 3 tries', 'The command changed files: none');
+  });
+
+  it.each([
+    [
+      { code: 'switched_branch' as const, back: true, branch: 'ai/kan-1' },
+      'The folder left its branch while this ran. The board switched it back to ai/kan-1.',
+    ],
+    [
+      { code: 'switched_branch' as const, back: false, branch: 'ai/kan-1' },
+      'The folder left its branch while this ran. The board could not go back to ai/kan-1.',
+    ],
+    [
+      { code: 'new_commit' as const, new_head: '9f8e7d6 “by the command”' },
+      'The branch got a new commit while this ran: 9f8e7d6 “by the command”. Nothing was put back.',
+    ],
+  ])('cancelled with %o says what happened', async (reason, words) => {
+    show({ rows: [failed({ state: 'cancelled', exitCode: null, tail: '', reason })] });
+    await shows(words);
+  });
+
+  it('could_not_run has no time, and an older one sends nobody to the commands', async () => {
+    const couldNot = { state: 'could_not_run' as const, exitCode: 127, tail: 'npm: command not found' };
+    show({ rows: all(couldNot), folder: folder({ head: '5d6e7f8' }) });
+    await shows('For an older version', 'npm: command not found');
+    expect(words()).not.toContain('2 min 10 s');
+    expect(screen.queryByRole('button', { name: 'Open the commands' })).toBeNull();
+  });
+
+  it('warns not to edit the folder while a command runs, and only then', async () => {
+    show({
+      rows: [row('test', { state: 'running' }), row('lint', { state: 'queued' }), row('build', { state: 'queued' })],
+    });
+    await shows('Do not edit this folder while the checks run: what changes in it is put back.');
+    board.rows = PASSED();
+    await act(async () => event('done'));
+    await shows('Passed');
+    expect(words()).not.toContain('Do not edit this folder');
   });
 });

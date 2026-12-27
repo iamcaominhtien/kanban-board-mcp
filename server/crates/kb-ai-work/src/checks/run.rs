@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -31,6 +32,14 @@ const MOST_FILES: usize = 100;
 
 /// The places for checks that run at the same time on this computer; who asks first gets the next one.
 static PLACES: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(MAX_AT_ONCE)));
+
+/// Set while the board closes: nothing that waited for a folder goes on then.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
+/// Whether the board is closing.
+pub(super) fn closing() -> bool {
+    CLOSING.load(Ordering::Relaxed)
+}
 
 /// What a check waits for before it starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -251,7 +260,16 @@ enum Turn {
 async fn drive(ticket_id: &str, batch: &str) -> Result<(), super::Error> {
     // again from the top when a run of the team got in between: rows that have ended stay as they are
     loop {
-        let Some(_place) = take_place(ticket_id).await? else { return Ok(()) };
+        let Some(_place) = take_place(ticket_id).await? else {
+            // a row that was given back to wait while it was told to stop is still queued
+            let session = database::session();
+            for row in batch_rows(&session, batch).await? {
+                if let Some(stop) = stop_of(ticket_id, &row.id) {
+                    end_queued(&session, &row.id, "cancelled", &stop.reason()).await?;
+                }
+            }
+            return Ok(());
+        };
         if let Turn::Done = work(ticket_id, batch).await? {
             return Ok(());
         }
@@ -383,6 +401,9 @@ async fn wait_for(
     proc::kill_group(pid).await;
     let _ = child.kill().await;
     let _ = child.wait().await;
+    // what left the group (setsid, a daemon) is found by the mark in its environment
+    let marked = row_id.to_string();
+    let _ = tokio::task::spawn_blocking(move || process::kill_marked(&marked)).await;
     // what is still in the pipe; a child that left the group may keep it open for ever
     let _ = tokio::time::timeout(DRAIN, async {
         while open {
@@ -454,12 +475,32 @@ fn set_aside(code: &str, note: &str) -> Outcome {
 /// What the folder was like when the command of a row started.
 struct Before {
     commit: String,
+    /// `refs/heads/…`, `None` when the folder was on a commit by itself
+    branch: Option<String>,
     at: String,
     /// what git ignored, which is never removed
     ignored: Vec<Vec<u8>>,
 }
 
-/// Looks at the folder after a command: what the command changed is kept in a ref and then put back.
+/// Adds `key` to the reason of a result, which becomes an object with `code` when it had none.
+fn add_to_reason(reason: &mut Value, code: &str, key: &str, value: Value) {
+    if reason.is_null() {
+        *reason = json!({"code": code});
+    }
+    if let Some(map) = reason.as_object_mut() {
+        map.insert(key.to_string(), value);
+    }
+}
+
+fn add_note(result: &mut Outcome, note: String) {
+    result.note = Some(match result.note.take() {
+        Some(earlier) => format!("{earlier}\n{note}"),
+        None => note,
+    });
+}
+
+/// Looks at the folder after a command: a branch the folder left is gone back to, and what the command changed is kept
+/// in a ref and then put back.
 async fn tidy(
     session: &Session,
     row: &ticket_check::Model,
@@ -469,7 +510,8 @@ async fn tidy(
 ) -> Result<(), super::Error> {
     let new = changes::status(dir).await.map_err(super::Error::Other)?;
     let moved = changes::head(dir).await.map_err(super::Error::Other)? != before.commit;
-    if new.is_empty() && !moved {
+    let switched = changes::branch(dir).await != before.branch;
+    if new.is_empty() && !moved && !switched {
         return Ok(());
     }
     // someone else is or was in the folder: what changed may be theirs, so nothing is touched
@@ -478,48 +520,63 @@ async fn tidy(
             set_aside("team_started", "The team started work in this folder while this ran. Nothing was put back.");
         return Ok(());
     }
-    if moved {
+    if moved && !switched {
         *result = set_aside("new_commit", "The branch got a new commit while this ran. Nothing was put back.");
+        if let Some(commit) = changes::last_commit(dir).await {
+            add_to_reason(&mut result.reason, "new_commit", "new_head", json!(kb_base::secrets::redact(&commit)));
+        }
         return Ok(());
     }
     let mine: Vec<changes::Change> = new.into_iter().filter(|c| !changes::was_ignored(c, &before.ignored)).collect();
+    if !mine.is_empty() {
+        put_back(row, dir, before, &mine, result).await?;
+    }
+    if switched {
+        go_back(dir, before, result).await;
+    }
+    Ok(())
+}
+
+/// Keeps the files in a ref and puts them back; the result says which, and where the copy is.
+async fn put_back(
+    row: &ticket_check::Model,
+    dir: &Path,
+    before: &Before,
+    mine: &[changes::Change],
+    result: &mut Outcome,
+) -> Result<(), super::Error> {
     let files: Vec<String> = mine.iter().map(changes::Change::name).collect();
-    let mut note = String::new();
     // no copy, no putting back: the files stay as they are
-    let restored = match changes::backup(dir, &row.id, &mine).await {
+    let (kept, restored, mut lines) = match changes::backup(dir, &row.id, mine).await {
         Ok(kept) => {
             let left = changes::restore(dir, &before.ignored).await.map_err(super::Error::Other)?;
-            note = format!("The board kept a copy of the changed files: git show {kept}\n");
-            if left.is_empty() {
-                note.push_str(&changed_words(&files, if files.len() == 1 { "It was" } else { "They were" }));
-            } else {
+            let mut lines = vec![format!("The board kept a copy of the changed files: git show {kept}")];
+            if !left.is_empty() {
                 let names: Vec<String> = left.iter().map(changes::Change::name).collect();
-                note.push_str(&format!(
-                    "The command changed files: {}\nThese could not be put back: {}",
-                    some_of(&files),
-                    some_of(&names)
-                ));
+                lines.push(format!("These could not be put back: {}", some_of(&names)));
             }
-            left.is_empty()
+            (Some(kept), left.is_empty(), lines)
         }
-        Err(err) => {
-            note.push_str(&format!("The command changed files: {}\nNo copy could be kept: {err}", some_of(&files)));
-            false
-        }
+        Err(err) => (None, false, vec![format!("No copy could be kept: {err}")]),
     };
-    result.note = Some(match result.note.take() {
-        Some(earlier) => format!("{earlier}\n{note}"),
-        None => note,
-    });
-    // why it stopped (a time limit, a person) stays; the files are added to it
-    if result.reason.is_null() {
-        result.reason = json!({"code": "changed_files"});
+    // the lines only the output says come first: the screen cuts it where the lines it says itself begin
+    if let Some(earlier) = result.note.take() {
+        lines.push(earlier);
     }
-    if let Some(reason) = result.reason.as_object_mut() {
-        let shown: Vec<String> = files.iter().take(MOST_FILES).map(|f| kb_base::secrets::redact(f)).collect();
-        reason.insert("files".into(), json!(shown));
-        reason.insert("count".into(), json!(files.len()));
-        reason.insert("restored".into(), json!(restored));
+    let were = match (restored, files.len()) {
+        (false, _) => String::new(),
+        (true, 1) => "\nIt was put back.".to_string(),
+        (true, _) => "\nThey were put back.".to_string(),
+    };
+    lines.push(format!("The command changed files: {}{were}", some_of(&files)));
+    result.note = Some(lines.join("\n"));
+    // why it stopped (a time limit, a person) stays; the files are added to it
+    let shown: Vec<String> = files.iter().take(MOST_FILES).map(|f| kb_base::secrets::redact(f)).collect();
+    add_to_reason(&mut result.reason, "changed_files", "files", json!(shown));
+    add_to_reason(&mut result.reason, "changed_files", "count", json!(files.len()));
+    add_to_reason(&mut result.reason, "changed_files", "restored", json!(restored));
+    if let Some(kept) = kept {
+        add_to_reason(&mut result.reason, "changed_files", "kept", json!(kept));
     }
     // a stopped command stays stopped; anything else failed
     if result.state != "cancelled" {
@@ -528,15 +585,30 @@ async fn tidy(
     Ok(())
 }
 
+/// The folder was taken off its branch: back to it, so that the work that follows lands where it is merged from.
+/// Nothing that ran elsewhere counts, whoever switched.
+async fn go_back(dir: &Path, before: &Before, result: &mut Outcome) {
+    let Some(branch) = &before.branch else { return };
+    let name = branch.strip_prefix("refs/heads/").unwrap_or(branch);
+    let (back, note) = match changes::switch_back(dir, branch).await {
+        Ok(()) => (true, format!("The folder left its branch while this ran. The board switched it back to {name}.")),
+        Err(err) => (
+            false,
+            format!("The folder left its branch while this ran, and the board could not go back to {name}: {err}"),
+        ),
+    };
+    add_note(result, note);
+    add_to_reason(&mut result.reason, "switched_branch", "code", json!("switched_branch"));
+    add_to_reason(&mut result.reason, "switched_branch", "back", json!(back));
+    add_to_reason(&mut result.reason, "switched_branch", "branch", json!(name));
+    result.state = "cancelled";
+}
+
 /// The first names, then how many more.
 fn some_of(files: &[String]) -> String {
     let shown = files.iter().take(MOST_FILES).map(String::as_str).collect::<Vec<_>>().join(", ");
     let more = files.len().saturating_sub(MOST_FILES);
     if more == 0 { shown } else { format!("{shown} and {more} more") }
-}
-
-fn changed_words(files: &[String], were: &str) -> String {
-    format!("The command changed files: {}\n{were} put back.", some_of(files))
 }
 
 async fn finish(
@@ -629,8 +701,15 @@ async fn run_row(
     }
     env.insert(process::MARK.to_string(), row.id.clone());
     let ignored = changes::ignored(&dir).await.map_err(super::Error::Other)?;
-    let before = Before { commit: commit.to_string(), at: kb_base::time::now_iso(), ignored };
-    if !claim(session, &row.id, &before.at).await? {
+    let branch = changes::branch(&dir).await;
+    let before = Before { commit: commit.to_string(), branch, at: kb_base::time::now_iso(), ignored };
+    let claimed = {
+        // not while the folder is being removed
+        let turn = super::turn_of(&row.ticket_id);
+        let _one = turn.lock().await;
+        claim(session, &row.id, &before.at).await?
+    };
+    if !claimed {
         return Ok(Turn::Done);
     }
     // the row is written first and the runs are looked at second; a run does the same the other way round, so one of
@@ -738,6 +817,7 @@ pub async fn recover() -> Result<(), DbErr> {
 
 /// At shutdown: stops what runs and waits a short while for the rows to be written.
 pub async fn shutdown() {
+    CLOSING.store(true, Ordering::Relaxed);
     for batch in locked(&BATCHES).values() {
         for stop in batch.stops.values() {
             stop.now(Why::Closed);

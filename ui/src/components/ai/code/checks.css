@@ -6,7 +6,6 @@
   flex-direction: column;
   gap: 12px;
   width: 100%;
-  max-width: 720px;
   padding: 16px 20px;
   border: 1px solid #e3e8e5;
   border-radius: 12px;
@@ -142,6 +141,16 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+/* the gap before a part that opens, which it grows out of */
+.ck {
+  --ck-gap: 12px;
+}
+
+.ck-row,
+.ck-more {
+  --ck-gap: 6px;
 }
 
 .ck-fold {
@@ -285,6 +294,8 @@
 }
 
 .ck-output {
+  display: flex;
+  flex-direction: column-reverse;
   max-height: 200px;
   margin: 0;
   overflow: auto;
@@ -387,6 +398,7 @@
 
 @keyframes ck-open {
   from {
+    margin-top: calc(-1 * var(--ck-gap));
     grid-template-rows: 0fr;
     opacity: 0;
   }
@@ -394,6 +406,7 @@
 
 @keyframes ck-close {
   to {
+    margin-top: calc(-1 * var(--ck-gap));
     grid-template-rows: 0fr;
     opacity: 0;
   }
@@ -454,13 +467,23 @@
     padding: 14px 12px;
   }
 
+  .ck-leaving {
+    right: 12px;
+    left: 12px;
+  }
+
+  /* the name keeps its width; a long time and its chip go onto two lines instead of over it */
   .ck-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(max-content, 1fr) auto;
   }
 
   .ck-row > :nth-child(2) {
     grid-row: 2;
     grid-column: 1 / -1;
+  }
+
+  .ck-side {
+    min-width: 0;
   }
 
   .ck-by {

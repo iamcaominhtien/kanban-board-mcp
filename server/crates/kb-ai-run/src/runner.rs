@@ -194,9 +194,28 @@ async fn dispatch(row: &ai_run_command::Model) {
             return;
         }
     };
+    match act(row, &payload).await {
+        // the board took the words before a check started: they are kept until the check lets go of the folder
+        Err(err) if err.to_string() == kb_ai_work::checks::BUSY_FOLDER => {
+            let row = row.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    match act(&row, &payload).await {
+                        Err(err) if err.to_string() == kb_ai_work::checks::BUSY_FOLDER => {}
+                        done => break note(&row, done),
+                    }
+                }
+            });
+        }
+        done => note(row, done),
+    }
+}
+
+async fn act(row: &ai_run_command::Model, payload: &Map<String, Value>) -> Result<(), RunError> {
     let text = |key: &str| payload.get(key).and_then(Value::as_str).filter(|v| !v.is_empty());
     let by = text("by").unwrap_or("board");
-    let done: Result<(), RunError> = async {
+    async {
         match row.command.as_str() {
             "cancel" => {
                 let stop_code = payload.get("stop_code").and_then(Value::as_str);
@@ -220,7 +239,10 @@ async fn dispatch(row: &ai_run_command::Model) {
         }
         Ok(())
     }
-    .await;
+    .await
+}
+
+fn note(row: &ai_run_command::Model, done: Result<(), RunError>) {
     match done {
         Ok(()) => {}
         Err(err) if err.is_run_error() => {

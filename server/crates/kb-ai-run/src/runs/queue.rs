@@ -436,6 +436,7 @@ pub async fn recover_on_startup() -> Result<(), DbErr> {
 pub(crate) async fn start(session: &Session, run: ai_run::Model) -> Result<(), DbErr> {
     let token = guard::new_token();
     let started_at = run.started_at.clone().filter(|s| !s.is_empty()).unwrap_or_else(now_iso);
+    let (was_started, last_output) = (run.started_at.clone(), run.last_output_at.clone());
     let mut row = kb_db::edit(run);
     row.waiting_reason = Set(None);
     row.state = Set("starting".to_string());
@@ -450,6 +451,8 @@ pub(crate) async fn start(session: &Session, run: ai_run::Model) -> Result<(), D
             let mut row = kb_db::edit(run);
             row.state = Set("queued".to_string());
             row.token_hash = Set(None);
+            row.started_at = Set(was_started);
+            row.last_output_at = Set(last_output);
             row.update(session).await?;
             session.commit().await?;
             return Ok(());

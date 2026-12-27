@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTicketRuns } from '../../../api/ai';
 import { checkApi, checkKeys, isUnfinished, useCheckFolder, useChecks } from '../../../api/aiChecks';
@@ -12,6 +12,7 @@ import { useNow } from '../aiUi';
 import {
   CHECK_NAME,
   COMPUTER_BUSY,
+  EDITS_ARE_PUT_BACK,
   FOLDER_GONE,
   NO_COMMANDS,
   NO_FOLDER,
@@ -87,21 +88,20 @@ function Note({
 
 /** The end of what a command printed, scrolled to its end. */
 function Output({ output }: Readonly<{ output: OutputView }>) {
-  const ref = useRef<HTMLPreElement>(null);
-  useLayoutEffect(() => {
-    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, []);
   return (
-    // a long output scrolls: the keyboard has to reach it
-    <pre className="ck-output" tabIndex={0} aria-label="End of the output" ref={ref}>
-      {output.cut && <small>last 200 lines</small>}
-      {output.lines.map((line, i) => (
-        // the lines of one result never move
-        <span key={i}>
-          {line.red ? <em>{line.text}</em> : line.text}
-          {'\n'}
-        </span>
-      ))}
+    // a long output scrolls: the keyboard has to reach it. It is laid out from its end, so it opens there also when
+    // it is drawn before it is on the screen
+    <pre className="ck-output" tabIndex={0} aria-label="End of the output">
+      <div>
+        {output.cut && <small>last 200 lines</small>}
+        {output.lines.map((line, i) => (
+          // the lines of one result never move
+          <span key={i}>
+            {line.red ? <em>{line.text}</em> : line.text}
+            {'\n'}
+          </span>
+        ))}
+      </div>
     </pre>
   );
 }
@@ -121,7 +121,9 @@ function Row({
   const { chip, output } = row;
   const toggle = output ? `${open ? 'Hide' : 'Show'} output` : null;
   const moved = useChanged(row.mark);
-  const classes = ['ck-row', row.bad && 'ck-row-bad', fresh && 'ck-row-new'].filter(Boolean).join(' ');
+  // a row also appears anew when a stop has ended it
+  const appears = fresh || (moved && row.mark === 'cancelled');
+  const classes = ['ck-row', row.bad && 'ck-row-bad', appears && 'ck-row-new'].filter(Boolean).join(' ');
   return (
     <div className={classes} data-testid={`check-${row.kind}`}>
       <b>{CHECK_NAME[row.kind]}</b>
@@ -297,6 +299,10 @@ function Notes(props: Readonly<NotesProps>) {
         />
       </Fold>
       <Fold show={!!blocking}>{blocking}</Fold>
+      {/* what a person writes there meanwhile cannot be told from what a command writes */}
+      <Fold show={!offline && rows.some((r) => r.state === 'running')}>
+        <Note tone="plain" icon="warning" text={EDITS_ARE_PUT_BACK} />
+      </Fold>
       <Fold show={!offline && waits === 'run'}>
         <Note tone="plain" icon="clock" text={RUN_AT_WORK} />
       </Fold>
@@ -349,8 +355,8 @@ function ActionButton({
   );
 }
 
-/** The three rows. One that was not there when the section opened appears. */
-function Rows({ views, linked }: Readonly<{ views: RowView[]; linked: number }>) {
+/** The three rows. They appear after a skeleton, and so does one that was not there when the section opened. */
+function Rows({ views, linked, loaded }: Readonly<{ views: RowView[]; linked: number; loaded: boolean }>) {
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [opening] = useState(() => views.map((v) => v.key));
   return (
@@ -364,7 +370,7 @@ function Rows({ views, linked }: Readonly<{ views: RowView[]; linked: number }>)
             open={open}
             onToggle={() => setToggled((t) => ({ ...t, [row.key]: !open }))}
             commandsLink={i === linked}
-            fresh={!opening.includes(row.key)}
+            fresh={loaded || !opening.includes(row.key)}
           />
         );
       })}
@@ -466,7 +472,7 @@ export function TicketChecks({ ticketId }: Readonly<{ ticketId: string }>) {
         runLive={runLive}
         actions={actions}
       />
-      <Rows views={views} linked={linked} />
+      <Rows views={views} linked={linked} loaded={waited} />
       {waited && (
         <Leaving>
           <div className="ck-stack">{SKELETON}</div>

@@ -9,6 +9,7 @@ export const CHECK_KINDS: readonly CheckKind[] = ['test', 'lint', 'build'];
 export const CHECK_NAME: Record<CheckKind, string> = { test: 'Tests', lint: 'Lint', build: 'Build' };
 
 export const NO_RIGHT = 'You can read this project, not run its commands.';
+export const EDITS_ARE_PUT_BACK = 'Do not edit this folder while the checks run: what changes in it is put back.';
 export const RUN_AT_WORK = 'The team is at work in this folder. The checks start when its run has ended.';
 export const COMPUTER_BUSY = 'Two other checks run on this computer. This one waits its turn.';
 export const NO_WORKTREE = 'There is no work on this ticket yet. Its folder comes with the first run.';
@@ -97,21 +98,27 @@ export function clockWords(ms: number): string {
 }
 
 const RED = /^\s*(✗|✖|×|fail|error)/i;
-/** The lines the board itself puts after the output; the row says them beside the output, not in it. */
-const NOTES = [
-  'The command changed files: ',
-  'Stopped after ',
-  'The team started work in this folder',
-  'The branch got a new commit',
+/**
+ * How the lines begin that the board puts after the output and that the row says itself, each with whether this row's
+ * reason has one: a command may print the same words.
+ */
+const NOTES: [string, (reason: CheckReason) => boolean][] = [
+  ['The command changed files: ', (reason) => !!reason.files?.length],
+  ['Stopped after ', (reason) => reason.minutes !== undefined],
+  ['The team started work in this folder', (reason) => reason.code === 'team_started'],
+  ['The branch got a new commit', (reason) => reason.code === 'new_commit'],
+  ['The folder left its branch', (reason) => reason.code === 'switched_branch'],
 ];
 
+/** The output without those lines: cut where the last of each begins. */
 function outputText(row: Check): string {
+  const { reason } = row;
+  if (!reason) return row.tail;
   const lines = row.tail.split('\n');
-  if (row.reason?.code) {
-    const at = lines.findIndex((line) => NOTES.some((note) => line.startsWith(note)));
-    if (at >= 0) return lines.slice(0, at).join('\n');
-  }
-  return row.tail;
+  const starts = NOTES.filter(([, has]) => has(reason))
+    .map(([note]) => lines.map((line) => line.startsWith(note)).lastIndexOf(true))
+    .filter((at) => at >= 0);
+  return lines.slice(0, Math.min(lines.length, ...starts)).join('\n');
 }
 
 function outputOf(row: Check): OutputView | null {
@@ -136,10 +143,24 @@ export function namesWords(files: string[], count = files.length): string {
   return count > 5 ? `${shown} and ${count - 5} more` : shown;
 }
 
-function changedWords(files: string[], { restored, count }: CheckReason): string {
+function changedWords(files: string[], { restored, count, kept }: CheckReason): string {
   const back = files.length === 1 ? 'It was put back.' : 'They were put back.';
   const fate = restored === false ? 'Not all of them could be put back.' : back;
-  return `The command changed files: ${namesWords(files, count)}. ${fate}`;
+  // where to find them again: what a person wrote meanwhile is among them
+  const copy = kept ? ` A copy is kept in ${kept}.` : '';
+  return `The command changed files: ${namesWords(files, count)}. ${fate}${copy}`;
+}
+
+function switchedWords({ back, branch }: CheckReason): string {
+  const left = 'The folder left its branch while this ran.';
+  return back
+    ? `${left} The board switched it back to ${branch}.`
+    : `${left} The board could not go back to ${branch}.`;
+}
+
+function newCommitWords({ new_head: head }: CheckReason): string {
+  const named = head ? `: ${head}` : '';
+  return `The branch got a new commit while this ran${named}. Nothing was put back.`;
 }
 
 function lastLine(text: string): string | null {
@@ -163,12 +184,16 @@ function failedWords(row: Check): string | null {
 function cancelledWords(row: Check, me: string, speaks: boolean): string | null {
   const reason = row.reason ?? {};
   const { code, by, files } = reason;
+  if (code === 'switched_branch') {
+    const changed = files?.length ? ` ${changedWords(files, reason)}` : '';
+    return `${switchedWords(reason)}${changed}`;
+  }
   if (files?.length) return changedWords(files, reason);
   if (code === 'team_started') return 'The team started work in this folder while this ran. Nothing was put back.';
   if (!speaks) return null;
   if (code === 'stopped') return `Stopped by ${by === me ? 'you' : personWords(by ?? '')}`;
   if (code === 'closed') return 'The board was closed while this ran.';
-  if (code === 'new_commit') return 'The branch got a new commit while this ran. Nothing was put back.';
+  if (code === 'new_commit') return newCommitWords(reason);
   if (code === 'moved') return 'Not run: the branch has a new commit.';
   if (code === 'uncommitted') return 'Not run: the folder has changes that are not in a commit.';
   return lastLine(row.tail);
@@ -189,8 +214,9 @@ function sayOf(row: Check, me: string, speaks: boolean): string | null {
 }
 
 function timeOf(row: Check): string | null {
-  if (isUnfinished(row) || row.state === 'skipped' || !row.startedAt || !row.endedAt) return null;
-  if (row.reason?.code === 'closed') return null;
+  if (isUnfinished(row) || !row.startedAt || !row.endedAt) return null;
+  // nothing ran to its end: there is no time to tell
+  if (row.state === 'skipped' || row.state === 'could_not_run' || row.reason?.code === 'closed') return null;
   const took = durationWords(Date.parse(row.endedAt) - Date.parse(row.startedAt));
   const code = row.state === 'failed' && row.exitCode ? `, exit code ${row.exitCode}` : '';
   return `${took}${code}`;
@@ -258,7 +284,7 @@ export function rowViews(state: ChecksState): RowView[] {
     chip: chipOf(row, state, old && row.state !== 'queued' && row.state !== 'running'),
     time: timeOf(row),
     say: sayOf(row, me, row === speaker),
-    needsCommands: row.state === 'could_not_run' || row.reason?.code === 'no_command',
+    needsCommands: !old && (row.state === 'could_not_run' || row.reason?.code === 'no_command'),
     // an older result is opened by a person, never by itself
     output: old ? closed(outputOf(row)) : outputOf(row),
     bad: !old && (row.state === 'failed' || row.state === 'could_not_run'),

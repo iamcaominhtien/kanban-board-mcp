@@ -54,10 +54,16 @@ impl Tail {
         }
         self.bytes += line.len() + 1;
         self.lines.push_back(line);
-        while self.lines.len() > TAIL_LINES || (self.bytes > TAIL_BYTES + 1 && self.lines.len() > 1) {
-            if let Some(gone) = self.lines.pop_front() {
-                self.bytes -= gone.len() + 1;
-                self.cut = true;
+        while self.lines.len() > TAIL_LINES || self.bytes > TAIL_BYTES + 1 {
+            let Some(gone) = self.lines.pop_front() else { break };
+            self.bytes -= gone.len() + 1;
+            self.cut = true;
+            // the oldest line that does not fit whole still gives its end
+            if self.lines.len() < TAIL_LINES && self.bytes < TAIL_BYTES {
+                let end = end_of(&gone, TAIL_BYTES - self.bytes).to_string();
+                self.bytes += end.len() + 1;
+                self.lines.push_front(end);
+                break;
             }
         }
     }
@@ -130,6 +136,15 @@ mod tests {
         assert!(cut);
         assert_eq!(text.lines().count(), TAIL_LINES);
         assert!(text.starts_with("line 301\n") && text.ends_with("line 500"), "{text}");
+    }
+
+    #[test]
+    fn a_long_line_before_the_last_one_keeps_its_end() {
+        let long = format!("{}\nEND\n", "a".repeat(300_000));
+        let (text, cut) = tail(&[long.as_bytes()]);
+        assert!(cut);
+        assert_eq!(text.len(), TAIL_BYTES);
+        assert!(text.starts_with("aaaa") && text.ends_with("a\nEND"), "{}", &text[text.len() - 20..]);
     }
 
     #[test]

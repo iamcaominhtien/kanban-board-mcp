@@ -14,6 +14,7 @@ export interface CheckReason {
     | 'moved'
     | 'new_commit'
     | 'uncommitted'
+    | 'switched_branch'
     | 'team_started'
     | 'changed_files'
     | 'timeout'
@@ -24,6 +25,13 @@ export interface CheckReason {
   /** How many files it changed, when `files` does not name them all. */
   count?: number;
   restored?: boolean;
+  /** The git ref that holds a copy of the changed files. */
+  kept?: string;
+  /** The commit that appeared while a command ran, as short id and subject. */
+  new_head?: string;
+  /** `switched_branch`: the branch of the ticket, and whether the folder is on it again. */
+  branch?: string;
+  back?: boolean;
   minutes?: number;
 }
 

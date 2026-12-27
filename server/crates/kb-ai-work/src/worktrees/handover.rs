@@ -101,6 +101,10 @@ pub async fn on_review(ticket_id: &str) -> Result<Option<Value>, Error> {
 
 /// `on_review` at the end of the run `ended_run`, which the commit of what it left counts for.
 async fn on_review_ending(ticket_id: &str, ended_run: Option<&str>) -> Result<Option<Value>, Error> {
+    // a check in the folder changes files for a while: none of them belongs in a commit
+    if !crate::checks::after_the_checks(ticket_id, "review").await? {
+        return Ok(None);
+    }
     let (row, ticket, route) = {
         let session = kb_db::session();
         let row = ai_worktree::Entity::find_by_id(ticket_id).one(&session).await?;
@@ -117,8 +121,6 @@ async fn on_review_ending(ticket_id: &str, ended_run: Option<&str>) -> Result<Op
     if route == "local" {
         return Ok(Some(json!({"route": route})));
     }
-    // a check in the folder changes files for a while: none of them belongs in a commit
-    crate::checks::when_folder_is_free(ticket_id).await?;
     commit_leftovers(&row, &format!("{ticket_id}: work in progress handed over for review"), ended_run).await?;
     let push = git_with(&row.path, &["push", "-u", "origin", &row.branch], 180.0, false).await?;
     if push.returncode != 0 {
@@ -373,8 +375,13 @@ pub fn on_status(ticket_id: &str, status: &str, previous: &str, by_ai: bool) {
                 deferred_discard(&ticket_id);
                 call_on_review(&ticket_id, None).await?;
             } else {
-                crate::checks::when_folder_is_free(&ticket_id).await?;
-                call_merge(&ticket_id, "person").await?;
+                // a check may start again between the wait and the merge: the merge then says so and waits once more
+                while crate::checks::after_the_checks(&ticket_id, "done").await? {
+                    let merged = call_merge(&ticket_id, "person").await?;
+                    if merged["refused"] != json!(crate::checks::BUSY_FOLDER) {
+                        break;
+                    }
+                }
             }
             Ok(())
         }

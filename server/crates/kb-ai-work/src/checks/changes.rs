@@ -11,6 +11,8 @@ use tokio::process::Command;
 
 /// The most a git call of this module may take.
 const GIT_TIMEOUT_S: u64 = 120;
+/// How many copies of changed files a repository keeps.
+const MOST_COPIES: usize = 20;
 
 /// One line of `git status --porcelain`: the two status letters and the path, as bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -148,8 +150,9 @@ async fn backup_through(dir: &Path, index: &Path, id: &str, list: &[Change]) -> 
     let mut paths = Vec::new();
     // a folder that is a repository of its own cannot go into a commit; it is not removed either
     for change in list.iter().filter(|c| !c.path.ends_with(b"/")) {
-        // a file that is gone and was never committed has nothing to keep
-        if dir.join(change.os_path()).symlink_metadata().is_ok() || !change.untracked() {
+        // a file that is gone and was never committed (untracked, or only staged) has nothing to keep
+        let committed = !change.untracked() && change.status[0] != b'A';
+        if dir.join(change.os_path()).symlink_metadata().is_ok() || committed {
             paths.extend_from_slice(b":(literal)");
             paths.extend_from_slice(&change.path);
             paths.push(0);
@@ -167,7 +170,18 @@ async fn backup_through(dir: &Path, index: &Path, id: &str, list: &[Change]) -> 
     let commit = String::from_utf8_lossy(&commit).trim().to_string();
     let name = format!("refs/kanban/checks/{id}");
     git(dir, &words(&["update-ref", &name, &commit])).await?;
+    prune(dir, &name).await;
     Ok(name)
+}
+
+/// Deletes all but the newest [`MOST_COPIES`] copies; `just_made` stays. A copy that cannot be deleted stays too.
+async fn prune(dir: &Path, just_made: &str) {
+    let list = ["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/kanban/checks"];
+    let Ok(out) = git(dir, &words(&list)).await else { return };
+    let out = String::from_utf8_lossy(&out);
+    for name in out.lines().filter(|name| *name != just_made).skip(MOST_COPIES - 1) {
+        let _ = git(dir, &words(&["update-ref", "-d", name])).await;
+    }
 }
 
 /// Git without the project's hooks: putting a file back must not run them.
@@ -198,11 +212,45 @@ async fn put_back(dir: &Path, change: &Change) {
     }
 }
 
-/// Removes a new file. A folder is listed only when it is a repository of its own: it stays, nothing of it was kept.
+/// Removes a new file and the folders it leaves empty. A folder is listed only when it is a repository of its own: it
+/// stays, nothing of it was kept.
 async fn remove(dir: &Path, change: &Change) {
-    if !change.path.ends_with(b"/") {
-        let _ = tokio::fs::remove_file(dir.join(change.os_path())).await;
+    if change.path.ends_with(b"/") {
+        return;
     }
+    let path = dir.join(change.os_path());
+    if tokio::fs::remove_file(&path).await.is_err() {
+        return;
+    }
+    for folder in path.ancestors().skip(1).take_while(|folder| *folder != dir) {
+        // fails, and ends the walk, at the first folder that still holds something
+        if tokio::fs::remove_dir(folder).await.is_err() {
+            break;
+        }
+    }
+}
+
+/// The branch the folder is on (`refs/heads/…`), `None` when it is on a commit by itself.
+pub async fn branch(dir: &Path) -> Option<String> {
+    let out = git(dir, &words(&["symbolic-ref", "-q", "HEAD"])).await.ok()?;
+    Some(String::from_utf8_lossy(&out).trim().to_string())
+}
+
+/// Puts the folder back on the branch `branch` (`refs/heads/…`). What is on another branch stays there.
+///
+/// # Errors
+/// Git fails: the branch is gone, or a change in the folder is in the way.
+pub async fn switch_back(dir: &Path, branch: &str) -> Result<(), String> {
+    let name = branch.strip_prefix("refs/heads/").unwrap_or(branch);
+    let mut args = quiet(&["checkout", "-q"]);
+    args.extend(words(&[name, "--"]));
+    git(dir, &args).await.map(drop)
+}
+
+/// The folder's commit as its short id and its subject, for a person to read.
+pub async fn last_commit(dir: &Path) -> Option<String> {
+    let out = git(dir, &words(&["log", "-1", "--abbrev=7", "--format=%h “%s”"])).await.ok()?;
+    Some(String::from_utf8_lossy(&out).trim().to_string())
 }
 
 /// Puts back or removes everything that differs from the folder's commit, except what is in `keep` (the files git
@@ -251,6 +299,45 @@ mod tests {
 
     fn names(list: &[Change]) -> Vec<String> {
         list.iter().map(Change::name).collect()
+    }
+
+    #[tokio::test]
+    async fn a_file_staged_and_deleted_again_does_not_stop_the_copy() {
+        let dir = repo().await;
+        let path = dir.path();
+        std::fs::write(path.join("s"), "x\n").expect("new");
+        git(path, &words(&["add", "s"])).await.expect("add");
+        std::fs::remove_file(path.join("s")).expect("delete");
+        std::fs::write(path.join("a.txt"), "two\n").expect("edit");
+        let changed = status(path).await.expect("status");
+        backup(path, "staged", &changed).await.expect("copy");
+        assert!(restore(path, &ignored(path).await.expect("ignored")).await.expect("restore").is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_folders_a_new_file_leaves_empty_go_with_it() {
+        let dir = repo().await;
+        let path = dir.path();
+        std::fs::create_dir_all(path.join("out/kết quả")).expect("folders");
+        std::fs::write(path.join("out/kết quả/a b.txt"), "y\n").expect("new");
+        assert!(restore(path, &[]).await.expect("restore").is_empty());
+        assert!(!path.join("out").exists() && path.join("a.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn only_the_newest_copies_are_kept() {
+        let dir = repo().await;
+        let path = dir.path();
+        std::fs::write(path.join("a.txt"), "two\n").expect("edit");
+        let changed = status(path).await.expect("status");
+        for n in 0..MOST_COPIES + 3 {
+            backup(path, &format!("copy{n}"), &changed).await.expect("copy");
+        }
+        let out =
+            git(path, &words(&["for-each-ref", "--format=%(refname)", "refs/kanban/checks"])).await.expect("refs");
+        let kept = String::from_utf8_lossy(&out);
+        assert_eq!(kept.lines().count(), MOST_COPIES);
+        assert!(kept.contains(&format!("refs/kanban/checks/copy{}\n", MOST_COPIES + 2)), "{kept}");
     }
 
     #[tokio::test]

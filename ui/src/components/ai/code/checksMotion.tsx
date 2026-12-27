@@ -35,6 +35,8 @@ export function Fold({ show, children }: Readonly<{ show: boolean; children: Rea
     <div
       className={`ck-fold ck-fold-${phase}`}
       aria-hidden={show ? undefined : true}
+      // what is leaving takes no click and no focus (React 18 knows no `inert` property)
+      {...(show ? {} : ({ inert: '' } as object))}
       onAnimationEnd={(e) => {
         if (e.target === e.currentTarget) setPhase('still');
       }}
