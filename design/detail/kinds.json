@@ -1323,13 +1323,17 @@
   "pressed": "none: an answer pressed: question.card.pressed",
   "keyboard focus": "none: an answer with the keyboard: question.card.focus",
   "disabled with its reason": "none: see question.card.no_right",
-  "at work": "none: see question.card.answering",
+  "at work": [
+   "drive.ask.answering",
+   "drive.ask.blocked_answering"
+  ],
   "done": [
    "drive.ask.answered",
    "drive.ask.answered_try",
    "drive.ask.answered_accept",
    "drive.ask.answered_blocked",
-   "drive.ask.defaulted"
+   "drive.ask.defaulted",
+   "drive.ask.changed_try"
   ],
   "failed": "none: see question.card.send_failed",
   "not connected": "none: see question.card.offline",

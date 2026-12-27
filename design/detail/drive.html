@@ -14,7 +14,7 @@
 <script src="player.js"></script>
 <script>
 'use strict';
-const { releaseChip, ticketChip, icon, btn, link, chip, note, offline, failed, skeleton, windowOf, ticketHead, plainHead, dialog, question, options, own, usage, esc } = P;
+const { releaseChip, ticketChip, icon, btn, link, chip, note, offline, failed, skeleton, windowOf, ticketHead, plainHead, dialog, question, options, foot, later, clock, waitsForYou, result, ten, thread, usage, esc } = P;
 const RIGHT = 'You can read this project, not change it.';
 const working = (text) => `<p class="working" role="status"><span class="spin" data-el="spin"></span>${esc(text)}</p>`;
 
@@ -22,28 +22,36 @@ const working = (text) => `<p class="working" role="status"><span class="spin" d
 const pause = (o = {}) => btn('Pause', { icon: 'pause', to: o.busy || o.why ? '' : 'drive.release.pausing', ...o });
 const stop = (o = {}) => btn('Stop', { icon: 'stop', to: o.why || o.busy ? '' : 'drive.release.stop_ask', ...o });
 const goOn = (o = {}) => btn('Go on', { primary: true, to: o.busy ? '' : 'drive.release.running', ...o });
-const COUNT = '7 of 11 in, 3 at work, 1 set aside';
+// the two buttons A6 already has on a release
+const more = () => btn('Add ticket', { icon: 'plus' }) + btn('Close', { to: 'release.head.closed' });
+const PAUSED_BY = 'The tickets at work end their run; nothing joins and nothing new starts until you go on.';
+const COUNT = '7 of 11 in, 1 at work, 1 set aside';
+const RESTING = '7 of 11 in, 1 set aside';
 const head = (state, count, acts) => `<header class="window-head"><div class="rel-head"><span class="rel-flag" data-v="Flag of a release">${icon('flag', 16)}</span><div class="grow stack"><div><h1 class="rel-title" data-v="Title of a release" data-f="ticket.title">Filters that stay</h1><p class="muted" data-v="Release, second line" data-f="ticket.id, release.version, release.branch"><span class="mono">KAN-200</span> · Release 5.12, branch <span class="mono">release/5.12</span></p></div><div class="rel-line"><span data-el="state">${releaseChip(state, { el: '' })}</span><span class="muted" data-v="Release, count" data-f="release_ticket.state">${count}</span></div></div><div class="rel-acts" data-el="acts">${acts}</div></div></header>`;
 const line = (html) => `<div data-el="note">${html}</div>`;
-const AT_WORK = '<p data-v="Release, what goes on" data-f="release_ticket.state, ticket.blocked_by">KAN-207 is at work. KAN-208 waits for KAN-205.</p>';
-const rel = (o = {}) => windowOf(head(o.state ?? 'running', o.count ?? COUNT, o.acts ?? pause() + stop()), o.body ?? AT_WORK, { wide: true }) + (o.ask ?? '');
-const rests = (main, why, o = {}) => rel({ body: line(note(why, 'warn', { el: '', icon: 'pause', after: o.after ?? '' })) + `<p data-v="Release, what goes on" data-f="ai.usage.resets_at"><b>${esc(main)}</b></p>` });
+const AT_WORK = '<p data-v="Release, what goes on" data-f="release_ticket.state, ticket.blocked_by">KAN-209 is at work. KAN-207 and KAN-208 wait for KAN-211.</p>';
+const rel = (o = {}) => windowOf(head(o.state ?? 'running', o.count ?? COUNT, o.acts ?? pause() + stop() + more()), o.body ?? AT_WORK, { wide: true }) + (o.ask ?? '');
+const rests = (main, why, o = {}) => rel({ count: RESTING, body: line(note(why, 'warn', { el: '', icon: 'pause', after: o.after ?? '' })) + `<p data-v="Release, what goes on" data-f="ai.usage.resets_at"><b>${esc(main)}</b></p>` });
 
 // ---- a ticket started by hand
 const run = (o = {}) => btn('Run', { primary: true, icon: 'play', to: o.busy || o.why ? '' : 'drive.start.asks', ...o });
-const ticket = (o = {}) => windowOf(ticketHead('KAN-207', 'A link opens the same filters'), `${o.note ?? ''}<div class="rel-line"><span data-el="chip">${o.chip ?? ticketChip('waiting')}</span><span class="muted">Waits for KAN-205</span></div><div class="row" data-el="acts">${o.act ?? run()}</div>`) + (o.ask ?? '');
+const ticket = (o = {}) => windowOf(ticketHead('KAN-207', 'A link opens the same filters'), `${o.note ?? ''}<div class="rel-line"><span data-el="chip">${o.chip ?? ticketChip('waiting')}</span>${o.started ? '' : '<span class="muted">Waits for KAN-205</span>'}</div><div class="row" data-el="acts">${o.act ?? run()}</div>`) + (o.ask ?? '');
 
-// ---- the two questions of the board
-const Q1 = { asker: 'board', when: 'KAN-211 · asked at 14:18', text: 'KAN-211 did not pass in three tries. Still missing: Tests failed on 1a2b3c4. What now?', level: 'can_wait', options: [{ key: 'leave', label: 'Leave it for later', suggested: true, cost: 'It moves out of 5.12. Its branch stays.', to: 'drive.ask.answered' }, { key: 'once', label: 'Try once more', cost: 'One more try, in the same conversation.', to: 'drive.ask.answered_try' }, { key: 'accept', label: 'Accept anyway', cost: 'It joins with what is missing. You say why.', to: 'question.card.board_reason' }] };
-const Q2 = { asker: 'board', when: 'Release 5.12 · asked at 21:04', text: 'Every ticket that is left waits for KAN-211, which is set aside.', options: [{ key: 'pause', label: 'Pause', suggested: true, cost: 'Nothing new starts until you go on.', to: 'drive.release.paused' }, { key: 'without', label: 'Start them without it', cost: 'KAN-207 and KAN-208 start now.', to: 'drive.ask.answered_blocked' }, { key: 'out', label: 'Move the waiting tickets out too', cost: 'They leave 5.12 with KAN-211.', to: 'drive.release.all_in' }] };
-const needsYou = (body) => windowOf(plainHead('Needs you', 'Release 5.12'), body);
-const card = (q) => needsYou(question({ ...q, body: options(q) + own() }));
+// ---- the two questions of the board: the card of the question page, whose options are all it can do
+const to = (q, state) => q.map((x) => ({ to: state, ...x }));
+const Q1 = { asker: 'board', when: 'KAN-211 · asked at 14:18', text: 'KAN-211 did not pass in three tries. Still missing: the note does not say which filter hides the ticket. What now?', options: to([{ key: 'leave', label: 'Leave it for later', suggested: true, cost: 'It moves out of 5.12. Its branch stays.' }, { key: 'once', label: 'Try once more', cost: 'One more try, in the same conversation.' }, { key: 'accept', label: 'Accept anyway', cost: 'It joins with what is missing. You say why.', to: 'question.card.board_reason' }], 'drive.ask.answering') };
+const Q2 = { asker: 'board', when: 'Release 5.12 · asked at 21:04', text: 'Every ticket that is left waits for KAN-211, which is set aside.', options: to([{ key: 'pause', label: 'Pause', suggested: true, cost: 'Nothing new starts until you go on.' }, { key: 'without', label: 'Start them without it', cost: 'KAN-207 and KAN-208 start now.' }, { key: 'out', label: 'Move the waiting tickets out too', cost: 'They leave 5.12 with KAN-211.' }], 'drive.ask.blocked_answering') };
 const Q3 = { ...Q2, text: 'Every ticket that is left waits for KAN-211, which is moved out.' };
-const Q4 = { ...Q2, text: 'Every ticket that is left waits for your answer on KAN-209.' };
-/** The card once it is answered: what was chosen, what follows, and Change while that is possible. */
-const sent = (q, choice, then, change) => needsYou(question({ ...q, done: true, body: `<div class="q-sent">${icon('check', 16)}<span>${choice}</span></div><p>${then}</p>${change ? `<div class="row">${link('Change', { to: 'drive.ask.changing', focus: true })}</div>` : ''}` }));
+const Q4 = { ...Q2, text: 'Every ticket that is left waits for your answer on KAN-209.', options: Q2.options.map((x) => (x.key === 'out' ? { ...x, cost: 'KAN-207 and KAN-208 leave 5.12. KAN-209 stays and waits for you.' } : x)) };
+const needsYou = (body) => windowOf(plainHead('Needs you', 'Release 5.12'), body);
+/** A question that can be answered: the last line says when the suggestion is taken, or that it waits. */
+const card = (q, last = clock()) => needsYou(question({ ...q, body: options(q) + foot(`${last}<span class="grow"></span>${later('question.card.later')}`) }));
+const waiting = (q) => card(q, waitsForYou());
+/** What the comments of the ticket keep once the answer counts. */
+const kept = (q, choice, then, o = {}) => thread(result(q, choice, then, { lead: 'You answered, 14:26', ...o }));
 
 // ---- Settings, the section “AI”
+const RULES = `<div class="row">${link('What AI may do without you', { to: 'rules.page.normal' })}</div>`;
 const nav = `<nav aria-label="Settings"><span>General</span><span>Workspaces</span><span class="is-on">AI</span><span>Notifications</span><span>Data</span></nav>`;
 const num = (label, value, unit, o = {}) => `<label class="label">${label}<span class="row"><input class="field is-number" data-v="Field, number" data-f="${o.f}" inputmode="numeric" value="${value}"${o.bad ? ' aria-invalid="true"' : ''}${o.off ? ' readonly' : ''}${o.focus ? ' data-focus' : ''}><span class="muted">${unit}</span></span></label>`;
 const form = (o = {}) => `<div class="stack" data-el="form">
@@ -51,14 +59,14 @@ const form = (o = {}) => `<div class="stack" data-el="form">
   <p class="muted">The two limits count for the Claude account “main”; the other two for this project. A change counts from the next start.</p>
   <div class="setting">${num('Keep for me, of the 5 hours', o.five ?? 25, '%', { f: 'ai_account_state.keep_five_hour', off: o.off, bad: o.bad })}${o.bad ? `<p class="field-bad" data-el="problem" data-v="Line under a field, wrong" role="alert">Type a number from 0 to 90.</p>` : ''}${usage(o.used === undefined ? 62 : o.used, o.keep ?? 25, { el: 'bar-1' })}</div>
   <div class="setting">${num('Keep for me, of the week', 10, '%', { f: 'ai_account_state.keep_week', off: o.off })}${usage(o.used === null ? null : 41, 10, { el: 'bar-2' })}</div>
-  <div class="setting" data-el="wait">${num('Wait for my answer', o.wait ?? 10, 'minutes', { f: 'ops.wait_minutes', off: o.off, bad: o.badWait })}${o.badWait ? '<p class="field-bad" data-el="problem" data-v="Line under a field, wrong" role="alert">Type a number from 0 to 240.</p>' : ''}<p class="muted">${o.wait === 0 ? 'The team always waits for your answer.' : '0 means always wait.'}</p></div>
+  <div class="setting" data-el="wait">${num('Wait for my answer', o.wait ?? 10, 'minutes', { f: 'ops.question_wait_minutes', off: o.off, bad: o.badWait })}${o.badWait ? '<p class="field-bad" data-el="problem" data-v="Line under a field, wrong" role="alert">Type a number from 0 to 240.</p>' : ''}<p class="muted">${o.wait === 0 ? 'The team always waits for your answer.' : '0 means always wait.'}</p></div>
   <div class="setting">${num('Tickets at a time', 1, '1 or 2', { f: 'ops.max_tickets', off: o.off })}</div>
-  <div class="row" data-el="save">${btn('Save', { primary: true, busy: o.busy, to: o.save ?? '', why: o.why })}</div></div>`;
+  <div class="row" data-el="save">${btn('Save', { primary: true, busy: o.busy, to: o.save ?? '', why: o.why })}</div>${RULES}</div>`;
 const accounts = () => `<div class="stack" data-el="form">
   <h2 class="home-h3">When the team works alone</h2>
   ${[['main', 25, 62, 10, 41], ['work', 40, 12, 20, 8]].map(([name, keep, used, keepWeek, week], i) => `<section class="stack"><h3 class="home-h3">Claude account “${name}”</h3><div class="setting">${num('Keep for me, of the 5 hours', keep, '%', { f: 'ai_account_state.keep_five_hour' })}${usage(used, keep, { el: `bar-${i * 2 + 1}` })}</div><div class="setting">${num('Keep for me, of the week', keepWeek, '%', { f: 'ai_account_state.keep_week' })}${usage(week, keepWeek, { el: `bar-${i * 2 + 2}` })}</div></section>`).join('')}
-  <section class="stack" data-el="wait"><h3 class="home-h3">This project</h3><div class="setting">${num('Wait for my answer', 10, 'minutes', { f: 'ops.wait_minutes' })}<p class="muted">0 means always wait.</p></div><div class="setting">${num('Tickets at a time', 1, '1 or 2', { f: 'ops.max_tickets' })}</div></section>
-  <div class="row" data-el="save">${btn('Save', { primary: true, to: 'drive.settings.edited' })}</div></div>`;
+  <section class="stack" data-el="wait"><h3 class="home-h3">This project</h3><div class="setting">${num('Wait for my answer', 10, 'minutes', { f: 'ops.question_wait_minutes' })}<p class="muted">0 means always wait.</p></div><div class="setting">${num('Tickets at a time', 1, '1 or 2', { f: 'ops.max_tickets' })}</div></section>
+  <div class="row" data-el="save">${btn('Save', { primary: true, to: 'drive.settings.saving' })}</div>${RULES}</div>`;
 const settings = (o = {}) => windowOf(plainHead('Settings', 'AI'), `<div class="settings">${nav}<div>${o.note ? line(o.note) : ''}${o.body ?? form(o)}</div></div>`, { wide: true });
 
 KB.start({
@@ -67,53 +75,56 @@ KB.start({
   before: () => windowOf(plainHead('Settings', 'AI'), `<div class="settings">${nav}<div><h2 class="home-h3">Claude accounts</h2><p>main · signed in</p><h2 class="home-h3">Models and effort</h2><p class="muted">There is no section for a team that works alone, and no button Pause or Stop on a release.</p></div></div>`, { wide: true }),
   render: {
     'drive.release.running': () => rel(),
-    'drive.release.pausing': () => rel({ acts: pause({ busy: true, focus: true }) + stop({ why: 'The release is being paused' }) }),
-    'drive.release.paused': () => rel({ state: 'paused', acts: goOn({ to: 'drive.release.going_on' }), body: line(note('Paused by you. The ticket at work finishes its run; nothing new starts until you go on.', 'warn', { el: '', icon: 'pause' })) }),
+    'drive.release.pausing': () => rel({ acts: pause({ busy: true, focus: true }) + stop({ why: 'The release is being paused' }) + more() }),
+    'drive.release.paused': () => rel({ state: 'paused', acts: goOn({ to: 'drive.release.going_on' }) + more(), body: line(note(`Paused by you. ${PAUSED_BY}`, 'warn', { el: '', icon: 'pause' })) }),
     'drive.release.stop_ask': () => rel({ ask: dialog('Stop release 5.12?', '<p>1 run is at work: it is cancelled. Nothing is set aside, and the release is paused.</p>', btn('Keep going', { to: 'drive.release.running', focus: true }) + btn('Stop the run', { primary: true, to: 'drive.release.stopping' })) }),
-    'drive.release.going_on': () => rel({ state: 'paused', acts: goOn({ busy: true, focus: true }) }),
-    'drive.release.go_on_failed': () => rel({ state: 'paused', acts: goOn({ to: 'drive.release.going_on' }), body: line(note("Couldn't go on. Nothing was changed.", 'bad', { el: '', after: link('Try again', { to: 'drive.release.going_on', focus: true }) })) }),
-    'drive.release.stopping': () => rel({ acts: pause({ why: 'The run is being stopped' }) + stop({ busy: true, focus: true }) }),
+    'drive.release.going_on': () => rel({ state: 'paused', acts: goOn({ busy: true, focus: true }) + more() }),
+    'drive.release.go_on_failed': () => rel({ state: 'paused', acts: goOn({ to: 'drive.release.going_on' }) + more(), body: line(note("Couldn't go on. Nothing was changed.", 'bad', { el: '', after: link('Try again', { to: 'drive.release.going_on', focus: true }) })) }),
+    'drive.release.stopping': () => rel({ acts: pause({ why: 'The run is being stopped' }) + stop({ busy: true, focus: true }) + more() }),
     'drive.release.stop_failed': () => rel({ body: line(note("Couldn't stop. The run is still at work.", 'bad', { el: '', after: link('Try again', { to: 'drive.release.stopping', focus: true }) })) + AT_WORK }),
-    'drive.release.usage_finishing': () => rel({ body: line(note('KAN-207 finishes. No new ticket starts until 16:00.', 'warn', { el: '', icon: 'pause' })) + AT_WORK }),
-    'drive.release.team_unwell': () => rel({ state: 'paused', acts: goOn({ to: 'drive.release.going_on' }), body: line(note('The Frontend team cannot work: the Claude account “main” is signed out.', 'warn', { el: '', icon: 'pause', after: link('Open the teams') })) }),
-    'drive.release.stopped': () => rel({ state: 'paused', count: '7 of 11 in, 3 waiting, 1 set aside', acts: goOn(), body: line(note('Stopped by you. Its tickets wait and go on in the same conversation.', 'warn', { el: '', icon: 'pause' })) }),
-    'drive.release.waiting': () => rel({ body: line(note('Nothing else can start until you answer 1 question.', 'warn', { el: '' })) + `<div class="rel-line">${chip('Waits for your answer', 'warn', { f: 'ai_question.state' })}${btn('Answer', { sm: true, to: 'drive.ask.blocked' })}</div>` }),
+    'drive.release.usage_finishing': () => rel({ body: line(note('78% of the 5 hours is used. KAN-209 finishes; no new ticket starts until 16:00.', 'warn', { el: '', icon: 'pause', after: link('Change what you keep', { to: 'drive.settings.normal' }) })) + AT_WORK }),
+    'drive.release.team_unwell': () => rel({ state: 'paused', acts: goOn({ to: 'drive.release.going_on' }) + more(), body: line(note('The Frontend team is signed out. Sign in, then go on.', 'warn', { el: '', icon: 'pause', after: link('Sign in') })) }),
+    'drive.release.stopped': () => rel({ state: 'paused', count: '7 of 11 in, 3 waiting, 1 set aside', acts: goOn() + more(), body: line(note('Stopped by you. Its tickets wait and go on in the same conversation.', 'warn', { el: '', icon: 'pause' })) }),
+    'drive.release.waiting': () => rel({ count: '8 of 11 in, 1 set aside', body: line(note('Nothing else can start until you answer 1 question.', 'warn', { el: '' })) + `<div class="rel-line">${chip('Waits for your answer', 'warn', { f: 'ai_question.state' })}${btn('Answer', { sm: true, to: 'drive.ask.blocked' })}</div>` }),
     'drive.release.usage': () => rests('Rests until 16:00', '78% of the 5 hours is used. You keep 25%, so no new ticket starts above 75%.', { after: link('Change what you keep', { to: 'drive.settings.normal' }) }),
     'drive.release.week': () => rests('Rests until Monday, 9:00', '93% of the week is used. You keep 10%, so no new ticket starts above 90%.', { after: link('Change what you keep', { to: 'drive.settings.normal' }) }),
-    'drive.release.limit_hit': () => rel({ body: line(note('The usage limit is reached. It goes on by itself shortly after 16:00.', 'warn', { el: '', icon: 'pause' })) + '<p class="muted">KAN-207 keeps its place. This does not count as a try.</p>' }),
+    'drive.release.limit_hit': () => rel({ body: line(note('The usage limit is reached. It goes on by itself shortly after 16:00.', 'warn', { el: '', icon: 'pause' })) + '<p class="muted">KAN-209 keeps its place. This does not count as a try.</p>' }),
     'drive.release.no_reading': () => rel({ body: line(note('No reading of your Claude usage. The team goes on.', '', { el: '' })) + AT_WORK }),
     'drive.release.all_in': () => rel({ state: 'ready', count: '10 of 11 in, 1 moved out', acts: btn('Add ticket', { icon: 'plus' }) + btn('Close'), body: `<p>Every ticket is in. ${link('Before it goes out', { to: 'go.list.checks_ok' })}</p>` }),
-    'drive.release.team_gone': () => rel({ state: 'paused', acts: goOn(), body: line(note('The Frontend team is not there any more. Give its tickets to another team, then go on.', 'warn', { el: '', icon: 'pause' })) }),
+    'drive.release.team_gone': () => rel({ state: 'paused', acts: goOn() + more(), body: line(note('The Frontend team is not there any more. Give its tickets to another team, then go on.', 'warn', { el: '', icon: 'pause', after: link('Open the teams') })) }),
     'drive.release.failed': () => rel({ body: line(note("Couldn't pause. Nothing was changed.", 'bad', { el: '', after: link('Try again', { to: 'drive.release.pausing', focus: true }) })) + AT_WORK }),
-    'drive.release.offline': () => rel({ acts: pause({ why: 'Not connected' }) + stop({ why: 'Not connected' }), body: offline() + AT_WORK }),
-    'drive.release.changed': () => rel({ state: 'paused', acts: goOn({ to: '' }) + stop({ to: '' }), body: line(note('Ha Nguyen paused the release just now.', '', { el: '' })) }),
+    'drive.release.offline': () => rel({ acts: pause({ why: 'Not connected' }) + stop({ why: 'Not connected' }) + btn('Add ticket', { icon: 'plus', why: 'Not connected' }) + btn('Close', { why: 'Not connected' }), body: offline() + AT_WORK }),
+    'drive.release.changed': () => rel({ state: 'paused', acts: goOn({ to: '' }) + more(), body: line(note(`Paused by Ha Nguyen. ${PAUSED_BY}`, 'warn', { el: '', icon: 'pause' })) }),
     'drive.release.no_right': () => rel({ acts: '', body: note(RIGHT, '', { icon: 'lock' }) + AT_WORK }),
 
     'drive.start.button': () => ticket(),
-    'drive.start.asks': () => ticket({ ask: dialog('KAN-207 waits for KAN-205. Start anyway?', '<p class="muted">KAN-205 is not in the release and not Done yet.</p>', btn('Cancel', { to: 'drive.start.button', focus: true }) + btn('Start anyway', { primary: true, to: 'drive.start.starting' })) }),
+    'drive.start.asks': () => ticket({ ask: dialog('KAN-207 waits for KAN-205. Start anyway?', '<p class="muted">KAN-205 has not joined the release and is not Done yet.</p>', btn('Cancel', { to: 'drive.start.button', focus: true }) + btn('Start anyway', { primary: true, to: 'drive.start.starting' })) }),
     'drive.start.starting': () => ticket({ act: run({ busy: true, focus: true }) }),
-    'drive.start.started': () => ticket({ chip: ticketChip('at_work'), act: '<p class="muted">The run is in the AI panel.</p>' }),
+    'drive.start.started': () => ticket({ started: true, chip: ticketChip('at_work'), act: '<p class="muted">The run is in the AI panel.</p>' }),
     'drive.start.failed': () => ticket({ note: `<div data-el="note">${note("Couldn't start it. Nothing was changed.", 'bad', { el: '', after: link('Try again', { to: 'drive.start.starting', focus: true }) })}</div>` }),
     'drive.start.no_right': () => ticket({ note: note(RIGHT, '', { icon: 'lock' }), act: run({ why: RIGHT }) }),
 
     'drive.ask.set_aside': () => card(Q1),
-    'drive.ask.blocked': () => card(Q2),
-    'drive.ask.answered': () => sent(Q1, 'Leave it for later', 'KAN-211 moved out of 5.12.', true),
-    'drive.ask.changing': () => needsYou(question({ ...Q1, text: 'KAN-211 is moved out of 5.12.', body: options({ options: [{ key: 'once', label: 'Try once more', cost: 'It comes back and gets one more try.', to: 'drive.ask.answered_try', look: 'focus', focus: true }, { key: 'keep', label: 'Keep it out', cost: 'Nothing changes.', to: 'drive.ask.answered' }] }) })),
-    'drive.ask.answered_try': () => sent(Q1, 'Try once more', 'KAN-211 waits for its turn, one more try.'),
-    'drive.ask.answered_accept': () => sent(Q1, 'Accept anyway', 'KAN-211 joins 5.12 with what is missing.'),
-    'drive.ask.answered_blocked': () => sent(Q2, 'Start them without it', 'KAN-207 and KAN-208 start now.'),
-    'drive.ask.defaulted': () => sent(Q1, 'Leave it for later', 'Nobody answered: KAN-211 moved out of 5.12.', true),
-    'drive.ask.no_note': () => card({ ...Q1, text: 'KAN-211 did not say what it does differently, so it is set aside.' }),
-    'drive.ask.blocked_moved_out': () => card(Q3),
-    'drive.ask.blocked_question': () => card(Q4),
+    'drive.ask.blocked': () => waiting(Q2),
+    'drive.ask.answering': () => needsYou(ten(Q1, 'Leave it for later', 'count', 'drive.ask.set_aside')),
+    'drive.ask.blocked_answering': () => needsYou(ten(Q2, 'Pause', 'count', 'drive.ask.blocked')),
+    'drive.ask.answered': () => kept(Q1, 'Leave it for later', 'KAN-211 moved out of 5.12.'),
+    'drive.ask.answered_try': () => kept(Q1, 'Try once more', 'KAN-211 is at work, one more try.'),
+    'drive.ask.answered_accept': () => kept(Q1, 'Accept anyway', 'KAN-211 joins 5.12 with what is missing.'),
+    'drive.ask.answered_blocked': () => kept(Q2, 'Start them without it', 'KAN-207 and KAN-208 start now.'),
+    'drive.ask.defaulted': () => kept(Q1, 'Leave it for later', 'Nobody answered: KAN-211 moved out of 5.12.', { icon: 'clock', lead: 'Went on with the suggestion', after: btn('Change', { to: 'drive.ask.changing' }) }),
+    'drive.ask.changing': () => thread(question({ ...Q1, done: true, body: options({ options: [{ ...Q1.options[0], cost: 'It went on with this.', look: 'chosen', focus: true, to: '' }, { ...Q1.options[1], cost: 'It comes back and gets one more try.', to: 'drive.ask.changed_try' }, Q1.options[2]] }) + foot(link('Keep it', { to: 'drive.ask.defaulted' })) })),
+    'drive.ask.changed_try': () => kept(Q1, 'Try once more', 'KAN-211 waits for its turn, one more try.', { lead: 'Changed to' }),
+    'drive.ask.no_note': () => card({ ...Q1, text: 'KAN-211 did not say what it does differently, so it is set aside. What now?' }),
+    'drive.ask.blocked_moved_out': () => waiting(Q3),
+    'drive.ask.blocked_question': () => waiting(Q4),
 
     'drive.settings.normal': () => settings({ save: 'drive.settings.saving' }),
     'drive.settings.edited': () => settings({ five: 10, keep: 10, save: 'drive.settings.saving' }),
     'drive.settings.wrong': () => settings({ five: 95, bad: true, why: 'Correct the number first' }),
     'drive.settings.wrong_wait': () => settings({ badWait: true, wait: 600, why: 'Correct the number first' }),
     'drive.settings.accounts': () => settings({ body: accounts() }),
-    'drive.settings.no_account': () => settings({ body: `<div class="stack" data-el="form"><h2 class="home-h3">When the team works alone</h2><p class="muted">No Claude account is signed in. The two limits show once one is.</p><div class="setting">${num('Wait for my answer', 10, 'minutes', { f: 'ops.wait_minutes' })}<p class="muted">0 means always wait.</p></div><div class="setting">${num('Tickets at a time', 1, '1 or 2', { f: 'ops.max_tickets' })}</div></div>` }),
+    'drive.settings.no_account': () => settings({ body: `<div class="stack" data-el="form"><h2 class="home-h3">When the team works alone</h2><p class="muted">No Claude account is signed in. The two limits show once one is.</p><div class="setting">${num('Wait for my answer', 10, 'minutes', { f: 'ops.question_wait_minutes' })}<p class="muted">0 means always wait.</p></div><div class="setting">${num('Tickets at a time', 1, '1 or 2', { f: 'ops.max_tickets' })}</div><div class="row" data-el="save">${btn('Save', { primary: true, to: 'drive.settings.saving' })}</div>${RULES}</div>` }),
     'drive.settings.saving': () => settings({ five: 10, keep: 10, busy: true }),
     'drive.settings.saved': () => settings({ five: 10, keep: 10, note: note('Saved. It counts from the next start.', '', { el: '', icon: 'check' }) }),
     'drive.settings.failed': () => settings({ five: 10, note: note("Couldn't save. Nothing was changed.", 'bad', { el: '', after: link('Try again', { to: 'drive.settings.saving', focus: true }) }) }),

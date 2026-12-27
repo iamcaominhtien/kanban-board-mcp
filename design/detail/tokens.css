@@ -241,6 +241,7 @@
   --text-20: 20px;
   --text-27: 27px;
   --text-42: 42px;
+  --text-56: 56px; /* AutoRules, the title, rounded down from 72 to stay on one line at 1280 */
   --leading-head: 1.1;
   --tracking-head: -0.03em;
   --radius-16: 16px;
@@ -267,7 +268,9 @@
    their worth inside `.home`, so every shared part (button, chip, option, field, dialog) takes the board's colours
    without a second definition. Dark: the dark boards (AutoRules, AutoTicket: navy and cream). */
 .home,
-[data-look='light'] .home {
+[data-look='light'] .home,
+.home .is-paper,
+[data-look='dark'] .home .is-paper {
   --page: #fffbee; /* AutoGoal, the card */
   --surface: #ffffff; /* AutoGoal, the PM's bubble and the point cards */
   --surface-quiet: #f3e9c8; /* AutoGoal, the right column */
@@ -318,6 +321,17 @@
   --stone-todo: #5a688f;
   --stone-ink: #0e1a3a;
   --picture-ink: #5a5338;
+  --night-bg: #0b1533; /* AutoRules, the ground; the same in light and dark */
+  --night-panel: #13224a;
+  --night-ink: #fff6dc;
+  --night-sub: #c4d2f0;
+  --rule-blue: #d6e3f7; /* AutoRules, the three columns */
+  --rule-yellow: #f8d978;
+  --rule-orange: #ffc36b;
+  --note-paper: #fffbee; /* AutoRules, the morning note */
+  --board-ink: #0e1a3a;
+  --tick-bg: #1f7a46; /* AutoRelease, the tick of a ticket that is in */
+  --tick-ink: #ffffff;
 }
 [data-look='dark'] .home {
   --page: #0b1533; /* AutoRules, the ground */
@@ -440,4 +454,18 @@
   --scrim: rgba(0, 0, 0, 0.6);
   --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.55);
   --shimmer: #2c3a32;
+}
+
+/* The rules page is a night board whatever the look (AutoRules). What lies on it in a light colour is .is-paper. */
+.home.is-night {
+  --page: var(--night-bg);
+  --surface: var(--night-panel);
+  --surface-quiet: var(--night-panel);
+  --ink: var(--night-ink);
+  --body: var(--night-ink);
+  --muted: var(--night-sub);
+  --tint: var(--night-panel);
+  --accent: var(--night-ink);
+  --on-accent: var(--night-bg);
+  --focus: #f8d04a;
 }

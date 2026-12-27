@@ -727,14 +727,18 @@ textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
 [data-w='390'] .rules,
 [data-w='820'] .rules { grid-template-columns: minmax(0, 1fr); }
 .rule-card { display: flex; flex-direction: column; gap: var(--space-10); padding: var(--space-20) var(--space-24); border-radius: var(--radius-24); }
-.rule-decides { background-color: var(--work-bg); }
-.rule-default { background-color: var(--warn-bg); }
-.rule-waits { background-color: var(--surface-quiet); border: var(--edge-mark) solid var(--warn-line); }
+.rule-card { position: relative; color: var(--board-ink); }
+.home .rule-decides { background-color: var(--rule-blue); }
+.home .rule-default { background-color: var(--rule-yellow); }
+.home .rule-waits { background-color: var(--rule-orange); }
+.rule-face { position: absolute; top: var(--space-16); right: var(--space-16); }
+.rule-head { padding-right: var(--size-40); }
 .rule-head { display: flex; align-items: flex-start; gap: var(--space-8); font-family: var(--font-head); font-size: var(--text-22); font-weight: var(--weight-800); letter-spacing: var(--tracking-head); line-height: var(--leading-tight); }
 .rule-head svg { margin-top: var(--space-4); }
 .rule-who { font-size: var(--text-13); font-weight: var(--weight-700); }
 .rule-list { display: flex; flex-direction: column; list-style: none; }
 .rule-list > li { border-top: var(--edge) solid var(--line-dashed); }
+.rule-list > li.rule-guard { padding-top: var(--space-10); }
 .rule-line { display: flex; width: 100%; min-height: var(--size-34); padding: var(--space-8) var(--space-0); border: var(--space-0) solid transparent; background-color: transparent; font-size: var(--text-15); text-align: left; }
 button.rule-line { cursor: pointer; }
 button.rule-line:hover,
@@ -844,3 +848,55 @@ button.group-head:hover { text-decoration: underline; }
 .notice:hover { background-color: var(--tint); }
 .home-title h1 { font-size: var(--text-18); line-height: var(--leading-tight); }
 .home-title .chip-warn { border-color: var(--need-bg); background-color: var(--need-bg); color: var(--need-ink); }
+
+/* a text of the goal is a button that looks like the text it holds */
+.goal-edit { width: calc(100% + var(--space-6) + var(--space-6)); margin-inline: calc(-1 * var(--space-6)); min-height: var(--size-30); padding: var(--space-4) var(--space-6); border: var(--space-0) solid transparent; border-radius: var(--radius-8); background-color: transparent; text-align: left; cursor: text; overflow-wrap: anywhere; }
+.goal-edit.is-none { color: var(--muted); }
+.goal-edit:hover { background-color: var(--tint); }
+.goal-edit:active { background-color: var(--tint-pressed); }
+[data-w='390'] .goal-edit,
+[data-w='820'] .goal-edit { min-height: var(--size-touch); }
+.goal-line.is-read { cursor: default; }
+.goal-line.is-read:hover { background-color: transparent; }
+/* the answers of a point stand side by side, as on the board, where there is room */
+.home .point .q-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--size-menu), 1fr)); }
+.home .point { border: var(--edge-mark) solid var(--warn-line); }
+/* the three pages of a release */
+.rel-nav { display: flex; flex-wrap: wrap; gap: var(--space-16); align-items: center; font-weight: var(--weight-700); }
+.rel-nav .is-here { display: inline-flex; align-items: center; min-height: var(--size-34); border-bottom: var(--edge-focus) solid var(--ink); }
+[data-w='390'] .rel-nav > *,
+[data-w='820'] .rel-nav > * { min-height: var(--size-touch); }
+
+/* the rules page, as AutoRules draws it */
+.board-title { font-family: var(--font-head); font-size: var(--text-56); font-weight: var(--weight-800); letter-spacing: var(--tracking-head); line-height: var(--leading-head); }
+[data-w='390'] .board-title { font-size: var(--text-27); }
+.stuck { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-20); }
+[data-w='390'] .stuck,
+[data-w='820'] .stuck { grid-template-columns: minmax(0, 1fr); }
+.note-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-24); align-items: center; }
+[data-w='390'] .note-row,
+[data-w='820'] .note-row { grid-template-columns: minmax(0, 1fr); }
+.paper-card { display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-20) var(--space-24); border-radius: var(--radius-22); background-color: var(--note-paper); color: var(--board-ink); }
+.home .link-back { align-self: flex-start; }
+
+/* Go off: “Not yet” is the one thing to press, so it is the dark one (AutoRelease) */
+.gobar-go:has(> .btn[aria-disabled]) + .btn:not([aria-disabled]) { border-color: var(--accent); background-color: var(--accent); color: var(--on-accent); }
+/* the release page, as AutoRelease draws it: the words and the road side by side in the head */
+.rp-head { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); align-items: start; gap: var(--space-24); }
+[data-w='390'] .rp-head,
+[data-w='820'] .rp-head { grid-template-columns: minmax(0, 1fr); }
+.rp-head-words { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-12); }
+.road-box { display: flex; flex-direction: column; gap: var(--space-28); padding: var(--space-16) var(--space-20); border-radius: var(--radius-22); }
+.road > li { position: relative; }
+.road-lead { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); }
+.rp-head .road > .flag { color: var(--stone-aside); }
+.rp-head .rel-nav .link { align-self: center; }
+.rp-head .rel-nav .is-here { border-color: var(--head-ink); }
+.rp-head .btn-primary { border-color: var(--head-ink); background-color: var(--head-ink); color: var(--head-bg); }
+.rp-ticket .link-title { font-weight: var(--weight-700); text-align: left; }
+.rp-state { color: var(--muted); font-size: var(--text-13); }
+.home .rp-row > .stone-in { background-color: var(--tick-bg); color: var(--tick-ink); }
+.aside-card { position: relative; }
+.aside-card > .home-h3 { padding-right: var(--size-40); }
+.aside-face { position: absolute; top: var(--space-16); right: var(--space-16); }
+.aside-card.is-done { border: var(--edge) solid var(--line); background-color: var(--surface); color: var(--ink); }
