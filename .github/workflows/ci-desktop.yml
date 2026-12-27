@@ -44,7 +44,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      # the tests need no Electron binary; it is downloaded on first run, not here (ui/ and .github/workflows are
+      # the tests need no Electron binary (it is downloaded on first run) and no package's install script (ui/ and .github/workflows are
       # checked out because some tests read the UI's shortcuts and notification sound, and the release workflow)
       - run: npm ci --ignore-scripts
       - name: Tests

@@ -5,6 +5,9 @@
 // It starts the real app (main.js, which starts the real Rust server) with temporary folders, drives its window with
 // Playwright and reads what the main process hands to the OS through lib/app.mjs. Exit code 0 = every check passed.
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import http from 'node:http';
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -429,6 +432,22 @@ try {
     const port = app.base;
     await app.electron.close();
     await until(async () => fetch(`${port}/health`, { signal: AbortSignal.timeout(1000) }).then(() => false, () => true), 'the server to stop', 15000, 250);
+  });
+  await step('13. --export-png draws a picture larger than the screen whole (the run an AI asks the server for)', async () => {
+    const server = http.createServer((_req, res) => res.end('<body style="margin:0;background:#c33">Đăng nhập</body>'));
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const out = path.join(app.dirs.root, 'large.png');
+    const desktop = new URL('..', import.meta.url).pathname;
+    const electron = createRequire(import.meta.url)('electron');
+    const args = ['--no-sandbox', '--disable-gpu', `--user-data-dir=${path.join(app.dirs.root, 'export')}`, desktop,
+      '--export-png', `http://127.0.0.1:${server.address().port}/`, out, '--width', '2400', '--height', '1500'];
+    try {
+      await new Promise((resolve, reject) => execFile(electron, args, { timeout: 90000, env: { ...process.env, HOME: app.dirs.home, XDG_CONFIG_HOME: path.join(app.dirs.home, '.config') } }, (err, _out, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve())));
+    } finally {
+      server.close();
+    }
+    const head = fs.readFileSync(out).subarray(16, 24);
+    assert.deepEqual([head.readUInt32BE(0), head.readUInt32BE(4)], [2400, 1500]);
   });
 } finally {
   await closeApp(app);

@@ -32,6 +32,7 @@ starts the real app (Electron, which starts the real server) and checks:
 | 10 | The run sent exactly the notices above and left the person's own folders alone |
 | 11 | Copy Diagnostics Info puts Electron 45 on the clipboard; the data folder dialog starts where the person picked last |
 | 12 | Quitting the app stops the server |
+| 13 | `--export-png` draws a picture larger than the screen whole |
 
 ### Running it
 

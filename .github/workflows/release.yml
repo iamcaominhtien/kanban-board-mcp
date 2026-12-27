@@ -3,9 +3,9 @@ name: Auto Release on PR Merge
 # A push to main with a new version in desktop/package.json and its entry in CHANGELOG.md is a release.
 #
 # Each platform is released when its own build is done: the first one makes the GitHub release, the others add their
-# files. A run by hand on another branch releases nothing. One that fails, or for which GitHub has no machine, leaves
-# the others alone and the run red; "Re-run failed jobs" adds it later. The app offers an update only when the release
-# has a file for the computer it runs on.
+# files. One that fails, or for which GitHub has no machine, leaves the others alone and the run red; "Re-run failed
+# jobs" adds it later. The app offers an update only when the release has a file for the computer it runs on.
+# Only main releases: a run by hand on another branch publishes nothing.
 
 on:
   push:
@@ -64,6 +64,7 @@ jobs:
 
           # only main releases; a run by hand on another branch, or one that only builds the installers, publishes nothing
           if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$INSTALLERS_ONLY" = "true" ]; then
+            echo "Not a release run (branch $GITHUB_REF, installers only: ${INSTALLERS_ONLY:-false}): nothing is published"
             SHOULD_RELEASE=false
           fi
 
