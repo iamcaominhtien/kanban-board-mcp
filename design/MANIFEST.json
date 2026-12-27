@@ -1146,6 +1146,496 @@
       "page": "canvas_a2",
       "w": 2680,
       "h": 3497
+    },
+    "WidgetKit.dc.html": {
+      "title": "Every widget",
+      "page": "home_widgets",
+      "w": 1760,
+      "h": 3089,
+      "canvas_version": "1798314564-acae"
+    },
+    "LayoutShelf.dc.html": {
+      "title": "1. Shelf — widgets on the land, the whole sky open",
+      "page": "home_layouts",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "LayoutSide.dc.html": {
+      "title": "2. Column — widgets on the left, painting on the right",
+      "page": "home_layouts",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "LayoutQuiet.dc.html": {
+      "title": "3. One line — mostly the painting",
+      "page": "home_layouts",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "LayoutLock.dc.html": {
+      "title": "Lock screen — view only",
+      "page": "home_layouts",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "Shelf169.dc.html": {
+      "title": "16:9 — 12 squares wide",
+      "page": "home_layouts",
+      "w": 1920,
+      "h": 1080,
+      "canvas_version": "1798314564-acae"
+    },
+    "Shelf219.dc.html": {
+      "title": "21:9 — 16 squares wide",
+      "page": "home_layouts",
+      "w": 2560,
+      "h": 1080,
+      "canvas_version": "1798314564-acae"
+    },
+    "Shelf916.dc.html": {
+      "title": "Upright 9:16 — 6 squares wide",
+      "page": "home_layouts",
+      "w": 1080,
+      "h": 1920,
+      "canvas_version": "1798314564-acae"
+    },
+    "HomeActive.dc.html": {
+      "title": "Home, Board and shelf — try it",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "BoardRules.dc.html": {
+      "title": "How the board fills the screen",
+      "page": "home_board",
+      "w": 1760,
+      "h": 1498,
+      "canvas_version": "1798314564-acae"
+    },
+    "HaFull.dc.html": {
+      "title": "1. Board and shelf, the default",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "HaBoard.dc.html": {
+      "title": "2. Board",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "HaShelf.dc.html": {
+      "title": "3. Shelf",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "HaTurn.dc.html": {
+      "title": "4. Your turn",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "HaSide.dc.html": {
+      "title": "5. Side",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "HaPic.dc.html": {
+      "title": "6. Picture",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "HaMenu.dc.html": {
+      "title": "The Layouts menu",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "HaWish.dc.html": {
+      "title": "A wish to AI, as a preview",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "HaSet.dc.html": {
+      "title": "Settings, from the gear",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "Ha60.dc.html": {
+      "title": "A busy project: 60 tickets, 23 shown",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "HaEmpty.dc.html": {
+      "title": "Nothing changed in the period",
+      "page": "home_board",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "Ha169.dc.html": {
+      "title": "16:9, 60 tickets",
+      "page": "home_board",
+      "w": 1920,
+      "h": 1080,
+      "canvas_version": "1798314564-acae"
+    },
+    "Ha219.dc.html": {
+      "title": "21:9",
+      "page": "home_board",
+      "w": 2560,
+      "h": 1080,
+      "canvas_version": "1798314564-acae"
+    },
+    "Ha916.dc.html": {
+      "title": "Upright",
+      "page": "home_board",
+      "w": 1080,
+      "h": 1920,
+      "canvas_version": "1798314564-acae"
+    },
+    "WgTry.dc.html": {
+      "title": "The widget gallery — try it",
+      "page": "home_add",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "WgAll.dc.html": {
+      "title": "A category",
+      "page": "home_add",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "WgNone.dc.html": {
+      "title": "Nothing found",
+      "page": "home_add",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "WgFree.dc.html": {
+      "title": "Arrange: a widget was taken off",
+      "page": "home_add",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "WgRow.dc.html": {
+      "title": "A third row: the board makes room",
+      "page": "home_add",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "LkEdit.dc.html": {
+      "title": "Choose what the lock screen shows — try it",
+      "page": "home_lock",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "LkNames.dc.html": {
+      "title": "Board with ticket titles, the default",
+      "page": "home_lock",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "LkBoard.dc.html": {
+      "title": "Board, titles hidden",
+      "page": "home_lock",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "LkNums.dc.html": {
+      "title": "Numbers only",
+      "page": "home_lock",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "LkRest.dc.html": {
+      "title": "Nobody is working",
+      "page": "home_lock",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "Lk169.dc.html": {
+      "title": "16:9",
+      "page": "home_lock",
+      "w": 1920,
+      "h": 1080,
+      "canvas_version": "1798314564-acae"
+    },
+    "Lk219.dc.html": {
+      "title": "21:9",
+      "page": "home_lock",
+      "w": 2560,
+      "h": 1080,
+      "canvas_version": "1798314564-acae"
+    },
+    "Lk916.dc.html": {
+      "title": "Upright",
+      "page": "home_lock",
+      "w": 1080,
+      "h": 1920,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtSuHome.dc.html": {
+      "title": "Impression, Sunrise, Home",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtSuLock.dc.html": {
+      "title": "Impression, Sunrise, lock screen, Board",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtSuNums.dc.html": {
+      "title": "Impression, Sunrise, lock screen, Numbers",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtKit.dc.html": {
+      "title": "The same widgets in seven paintings",
+      "page": "home_paintings",
+      "w": 1654,
+      "h": 3419,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtLiHome.dc.html": {
+      "title": "Water Lilies, Home",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtLiLock.dc.html": {
+      "title": "Water Lilies, lock screen, Board",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtLiNums.dc.html": {
+      "title": "Water Lilies, lock screen, Numbers",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtMgHome.dc.html": {
+      "title": "The Magpie, Home",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtMgLock.dc.html": {
+      "title": "The Magpie, lock screen, Board",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtMgNums.dc.html": {
+      "title": "The Magpie, lock screen, Numbers",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtFlHome.dc.html": {
+      "title": "Sunflowers, Home",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtFlLock.dc.html": {
+      "title": "Sunflowers, lock screen, Board",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtFlNums.dc.html": {
+      "title": "Sunflowers, lock screen, Numbers",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtCiHome.dc.html": {
+      "title": "Snowy city, Home",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtCiLock.dc.html": {
+      "title": "Snowy city, lock screen, Board",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtCiNums.dc.html": {
+      "title": "Snowy city, lock screen, Numbers",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtGaHome.dc.html": {
+      "title": "Woman in the Garden, Home",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtGaLock.dc.html": {
+      "title": "Woman in the Garden, lock screen, Board",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "PtGaNums.dc.html": {
+      "title": "Woman in the Garden, lock screen, Numbers",
+      "page": "home_paintings",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "CastMeet.dc.html": {
+      "title": "Meet the team",
+      "page": "home_cast",
+      "w": 1760,
+      "h": 3871,
+      "canvas_version": "1798314564-acae"
+    },
+    "CallTry.dc.html": {
+      "title": "AI calls you: answer them one by one",
+      "page": "home_call",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "CallApps.dc.html": {
+      "title": "Over another app: it comes to the edge",
+      "page": "home_call",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "CallTab.dc.html": {
+      "title": "After 20 seconds: a small tab at the edge",
+      "page": "home_call",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "CallLock.dc.html": {
+      "title": "On the lock screen: who waits, and for what",
+      "page": "home_call",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "CallRules.dc.html": {
+      "title": "When AI wants you",
+      "page": "home_call",
+      "w": 1760,
+      "h": 2135,
+      "canvas_version": "1798314564-acae"
+    },
+    "AutoWhy.dc.html": {
+      "title": "Why the team is weak today",
+      "page": "home_auto",
+      "w": 1760,
+      "h": 1788,
+      "canvas_version": "1798314564-acae"
+    },
+    "AutoFlow.dc.html": {
+      "title": "How a team drives itself",
+      "page": "home_auto",
+      "w": 1760,
+      "h": 2189,
+      "canvas_version": "1798314564-acae"
+    },
+    "AutoTicket.dc.html": {
+      "title": "A ticket anyone can build from",
+      "page": "home_auto",
+      "w": 1760,
+      "h": 2391,
+      "canvas_version": "1798314564-acae"
+    },
+    "AutoRules.dc.html": {
+      "title": "What AI may do without you",
+      "page": "home_auto",
+      "w": 1760,
+      "h": 2002,
+      "canvas_version": "1798314564-acae"
+    },
+    "AutoGoal.dc.html": {
+      "title": "Make the goal clear, before anything is planned",
+      "page": "home_auto",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "AutoRelease.dc.html": {
+      "title": "The release ticket",
+      "page": "home_auto",
+      "w": 1600,
+      "h": 1240,
+      "canvas_version": "1798314564-acae"
+    },
+    "AutoHome.dc.html": {
+      "title": "Home while the team drives itself",
+      "page": "home_auto",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
+    },
+    "AutoLock.dc.html": {
+      "title": "The lock screen at the same moment",
+      "page": "home_auto",
+      "w": 1600,
+      "h": 1000,
+      "canvas_version": "1798314564-acae"
     }
   }
 }
