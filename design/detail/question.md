@@ -46,7 +46,8 @@ A page that is loaded again during the ten seconds does not find the card in Nee
 | a team, stops, the last open question of its run | The team goes on. |
 | a team, stops, another one is open | The team goes on when its other question has an answer too. |
 | a team, can wait or a change | The team gets it as a message. |
-| the board | no line: the row in the release shows it |
+| the board, “Accept as it is” | The board tries to put it into release 5.12. |
+| the board, any other option | no line: the row in the release shows it. The picture of `question.card.sent` has the line of a team |
 | an AI from outside | no line, or “Claude Code 2 is gone. Your answer is a comment on KAN-158.” |
 
 **Rules of the list**
@@ -68,7 +69,7 @@ A page that is loaded again during the ten seconds does not find the card in Nee
 
 **An answer in own words** behaves like one by a click in all that is not drawn again: withdrawn, answered by somebody else, Undo too late.
 
-**The question of the board, “Accept as it is”.** The words are those of #497; on the row of the release the button is “Accept anyway” (#494), and both windows look the same and ask the same. #491 (A3) builds only this: an option that needs a reason opens a window first, and nothing is sent before the reason is there. After the window the answer goes like every other: “Sent in 10 s” with Undo, then the ticket joins (`question.card.board_reason` to `question.card.board_sent`). #497 (A8), which asks the question, says which options need a reason and does what the answer says. Cancel and Undo leave the question open. When the question is answered while the window is open (by the clock or another person), the window closes, nothing is sent, and the card shows that answer.
+**The question of the board, “Accept as it is”.** The words are those of #497; on the row of the release the button is “Accept anyway” (#494), and both windows look the same and ask the same. #491 (A3) builds only this: an option that needs a reason opens a window first, and nothing is sent before the reason is there. After the window the answer goes like every other: “Sent in 10 s” with Undo, then the ticket joins (`question.card.board_reason` to `question.card.board_sent`). #497 (A8), which asks the question, says which options need a reason and does what the answer says. Cancel and Undo leave the question open; the reason that was typed stands in the field when the window is opened again. When the question is answered while the window is open (by the clock or another person), the window closes, nothing is sent, and the card shows that answer.
 
 **Two or more questions of one run or ticket** stand one below the other in the order they were asked, with the gap of the list and without folding; in the comments each is an entry of its own. A run that does not wait (only questions that can wait) has no “Waits for your answer”.
 
@@ -86,7 +87,7 @@ The ticket does not name these. They add to it and change nothing it says; whoev
 
 - The questions of one ticket in every state, for its comments and for a run: `GET /api/projects/{id}/questions?ticket=<key>`. The route of #491 names only the open ones.
 - In the answer to a click and in each row: `undo_until`, and `answered_by` as a name, so that the card can say “Answered by Ha Nguyen, 14:26”.
-- For an option that needs a reason (only “Accept as it is” of the board): `needs_reason` on the option, and `POST …/answer` with `key` and `text` together. After the ten seconds the handler of `action.kind` does the `join` with the reason. #491 says that an answer has a `key` or a `text`; that stays so for every option without `needs_reason`, so no answer it describes changes. The flag is there only once #497 asks its question, and #497 connects the two.
+- For an option that needs a reason (only “Accept as it is” of the board): `needs_reason` on the option, and `POST …/answer` with `key` and `text` together. After the ten seconds the handler of `action.kind` does the `join` with the reason. #491 says that an answer has a `key` or a `text`; that stays so for every option without `needs_reason`, so no answer it describes changes. The words of the window: its title is the option's name with the ticket; the version, the line above the list and what is missing come from `action` (`release`, `missing[]`), which #497 fills. Without them the window has only the title and the field, and so #491 can build and test it with the test handler of its step 5. The flag is there only once #497 asks its question, and #497 connects the two.
 - In each row whether its run waits for another question (for the second line of “Sent”).
 
 ## Before and after
@@ -145,7 +146,8 @@ Exists today (`QuestionCard` in the run panel and the comments): the options as 
 | `from_board` | the board itself asks (asker kind board) | click on an option → sending; click on Accept as it is: the reason comes first → board_reason | asker.kind = board, action.kind | Tab: each option, Later; there is no field, the board can only do what the options say |
 | `board_reason` | click on an option that needs a reason | a reason is typed → board_reason_ready; click on Cancel, or Esc → from_board | question.options[].needs_reason = true | the field has the focus; Esc closes |
 | `board_reason_ready` | a reason is typed | click on Accept as it is, and the board has the answer; until then the window is closed and the card looks as in sending → board_answering; click on Cancel, or Esc → from_board | answer.text | the field has the focus; Enter in it makes a new line; Tab, then Enter on Accept as it is; Esc closes |
-| `board_answering` | the board has the answer and its reason | 10 s pass → board_sent; click on Undo, and the board took it back; until it answers the card looks as in undoing, and then “Not sent. The question is open again.” stands above the options for 10 s, as in undone → from_board | state = answering, undo_until, answer.key, answer.text | Undo has the focus; Enter undoes |
+| `board_answering` | the board has the answer and its reason | 10 s pass → board_sent; click on Undo, and the board took it back; until it answers the card looks as in undoing → board_undone | state = answering, undo_until, answer.key, answer.text | Undo has the focus; Enter undoes |
+| `board_undone` | the answer of the board's question was taken back in time | click on an option without a reason → sending; click on Accept as it is: the window has the reason that was typed → board_reason_ready; 10 seconds pass → from_board | state = open; default_at moves to now + the waiting time; the reason stays in the window | the option chosen before has the focus |
 | `board_sent` | the ten seconds are over, and the board does it | 3 seconds pass in Needs you: the card goes and the count goes down; in the comments it stays, as answered → others_only | state = answered | Tab goes through the controls in reading order |
 | `from_outside` | an AI from outside asks with ask_person | click on an option → sending; the AI is gone when the answer goes out → outside_gone | asker.kind = outside, asker.label; run_id = null | Tab goes through the controls in reading order |
 | `outside_gone` | the AI from outside was gone when the answer went out | none: the question is answered; the comment carries it | state = answered; a comment on its ticket | Tab goes through the controls in reading order |

@@ -146,7 +146,7 @@ const KB = (() => {
     had = focused;
     const move = moveTo(to);
     from = S.id;
-    const now = held();
+    const now = held() ?? focused;
     if (now && came.get(from)?.state !== to) came.set(to, { state: from, held: now });
     if (!move) return show(to, true, by);
     if (S.reduced) return show(to, true, by);

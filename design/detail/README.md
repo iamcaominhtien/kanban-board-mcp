@@ -50,10 +50,11 @@ The parts are those of the app (`ui/src/components/ai/ai.css`). These values are
 
 | Part | The app | Here | Why |
 |---|---|---|---|
+| Button, padding | 8 px 14 px | 6 px 14 px, at least 34 px high | The height decides, also with an icon or a ring in it |
 | Button and field, type size | 12.5 px | 13 px (`--text-13`) | One size with the text beside it, and no half pixels |
 | Field, edge | `#c7d2cb` | `--line-strong` | The edge is what shows that it is a field: 3:1 on white, the app's has 1.6:1 |
 | Field, corner and padding | 7 px; 8 px 10 px | 8 px; 6 px 10 px | The corner of the button beside it, and its height of 34 px |
-| Dialog, corner and shadow | 16 px | 12 px (`--radius-12`), the shadow of the menu (`--shadow-pop`) | These windows are small and hold one question |
+| Dialog, corner and shadow | 16 px, a shadow of its own | 12 px (`--radius-12`), the shadow of the menu (`--shadow-pop`) | These windows are small and hold one question |
 | Chip, gap and side padding | 5 px; 9 px | 4 px; 8 px | The steps of the spacing in `tokens.css` |
 
 ## The files
@@ -81,7 +82,7 @@ A state that nothing leaves has `leaves_by: ["none: <the rule>"]` and `moves: []
 
 It needs Playwright with Chromium (`NODE_PATH=$(npm root -g)` when it is installed for the whole computer). It takes a picture of every state into `shots/`, which is not committed: `<id>.png` (1280 px, light), `<id>.390.png`, `<id>.dark.png`.
 
-It fails when an id is there twice or `tickets` is empty; a state has no picture, cannot be reached from a state that a page opens in, or cannot be left for another one; a move has no start, end, time or reduced form, or does not end in the state it names; `leaves_by` does not name the start and the state of each move; a ring turns that `runs` does not name; the release and its tickets are not those of the two tables of #494; a page uses a colour, size or time without a name (a share such as `width: 40%` needs none; what a script puts together, such as `style.setProperty`, is not read, and a text that looks like one, “500ms” or `'#812'` alone in quotes, is taken for one); a text is outside its box, on another text, cut to less than 60 px, broken in the middle of a word, or under 4.5:1 (3:1 from 24 px); after a click or a key nothing has the focus; a click area is under 44 px at 390 or 820 px; a word of `states.json` is not on the page; or a table of `<screen>.md` is not that of the page.
+It fails when an id is there twice or `tickets` is empty; a state has no picture, cannot be reached from a state that a page opens in, or cannot be left for another one; a move has no start, end, time or reduced form, or does not end in the state it names; `leaves_by` does not name the start and the state of each move; a ring turns that `runs` does not name; the release and its tickets are not those of the two tables of #494; a page uses a colour, size or time without a name (a share such as `width: 40%` needs none; what a script puts together, such as `style.setProperty`, is not read, and a text that looks like one, “500ms” or `'#812'` alone in quotes, is taken for one); a text is outside its box, on another text, cut to less than 60 px, broken in the middle of a word, or under 4.5:1 (3:1 from 24 px); after a click or a key nothing has the focus (a move whose control is not drawn in its state is played without this check, and of the keyboard text only the first part is read: that something is marked, not that it is the right thing); a click area is under 44 px at 390 or 820 px; a word of `states.json` is not on the page; or a table of `<screen>.md` is not that of the page.
 
 ## Add a screen
 
