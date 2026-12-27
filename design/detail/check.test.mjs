@@ -30,7 +30,7 @@ async function check(change, args) {
     f(list, (id) => list.find((r) => r.id === id));
     fs.writeFileSync(path.join(dir, 'states.json'), JSON.stringify(list));
   };
-  change({ edit, rows });
+  change({ edit, rows, dir });
   return run(dir, args);
 }
 // each test has a copy of its own, so four of them run side by side
@@ -110,6 +110,17 @@ finds('large text under 3:1', PAGE, line('color:var(--t-pale);font-size:var(--t-
 finds('a contrast that is too low in the dark look only', PAGE, ({ edit }) => { const css = fs.readFileSync(path.join(HERE, 'tokens.css'), 'utf8'); const dark = css.slice(css.indexOf("[data-look='dark'] {")); const muted = /--muted: [^;]+;/.exec(dark)[0]; edit('tokens.css', dark, dark.replace(muted, '--muted: #444444;')); }, /, dark\).*contrast/);
 finds('a contrast that is too low while the pointer is over a row', PAGE, ({ edit }) => edit('parts.css', '.link-title.is-hover { color: var(--ink);', '.link-title.is-hover { color: var(--line);'), /outside\.list\.hover .*contrast/);
 finds('a table that is not that of the page', PAGE, ({ edit }) => edit('parts.css', '.badge {\n  display: inline-flex;\n  align-items: center;\n  height: var(--size-16);', '.badge {\n  display: inline-flex;\n  align-items: center;\n  height: var(--size-20);'), /outside\.md: its tables are not those of the page/);
+
+tests.push(['a backslash and a “|” in a text keep the table whole', async () => {
+  let doc;
+  const { code, text } = await check(({ rows, dir }) => {
+    doc = path.join(dir, 'outside.md');
+    rows((_, r) => { r('outside.list.none').data = String.raw`a\|b, c\d`; });
+  }, ['--write', ...PAGE]);
+  assert.equal(code, 0, text);
+  // each of the two signs has a backslash of its own, so Markdown shows both and the column goes on
+  assert.ok(fs.readFileSync(doc, 'utf8').includes(String.raw`| a\\\|b, c\\d |`), 'the table does not escape the backslash');
+}]);
 
 // the two sides of the limit; on the dark look the same greys are checked too, so these stand on white
 const onWhite = (style) => ({ edit }) => {
