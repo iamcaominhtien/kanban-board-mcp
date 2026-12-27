@@ -3,7 +3,7 @@
 // a window of its own, and those go with the app.
 
 const path = require('node:path');
-const { app, BrowserWindow, clipboard, ipcMain, powerMonitor, screen, shell } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain, powerMonitor, screen, session, shell } = require('electron');
 const { clean, personOf } = require('./lib/clean');
 const { Corner } = require('./lib/corner');
 const { Cost } = require('./lib/cost');
@@ -25,8 +25,6 @@ const SIGNALS = ['suspend', 'resume', 'lock-screen', 'unlock-screen', 'on-ac', '
 const AWAY = { suspend: ['asleep', true], resume: ['asleep', false], 'lock-screen': ['locked', true], 'unlock-screen': ['locked', false] };
 
 if (process.env.HOME_TRIAL_DIR) app.setPath('userData', path.resolve(process.env.HOME_TRIAL_DIR));
-// an X11 window is what a desktop layer needs; in a Wayland session it runs through XWayland
-if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11');
 
 const auto = process.argv.includes('--auto');
 /** Set by the workflow on a Mac that nobody uses: also tries the calls of the lock screen, without a lock. */
@@ -52,8 +50,8 @@ class Trial {
     });
     this.running = null;
     this.text = '';
-    const { desktop, session } = this.result.data.system;
-    this.kwin = desktop === 'KDE' && session === 'wayland' ? new KWin(app.getPath('userData')) : null;
+    const { desktop, session: kind } = this.result.data.system;
+    this.kwin = desktop === 'KDE' && kind === 'wayland' ? new KWin(app.getPath('userData')) : null;
     this.scenes = new Scenes({
       native: this.native,
       kwin: this.kwin,
@@ -283,8 +281,7 @@ class Trial {
       minHeight: 480,
       title: 'Home Trial',
       backgroundColor: '#f6f4ef',
-      // the spell checker would fetch a dictionary from the internet
-      webPreferences: { preload: path.join(__dirname, 'preload.js'), spellcheck: false },
+      webPreferences: { preload: path.join(__dirname, 'preload.js') },
     });
     this.control.setMenuBarVisibility(false);
     this.control.on('closed', () => app.quit());
@@ -293,11 +290,20 @@ class Trial {
 }
 
 async function main() {
+  // The desktop layer needs an X11 window, also in a Wayland session. Electron chooses before this file runs.
+  if (process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') !== 'x11') {
+    console.error('Start the trial with "npm start": it needs the flag --ozone-platform=x11.');
+    app.exit(1);
+    return;
+  }
   if (!app.requestSingleInstanceLock()) {
     app.quit();
     return;
   }
   await app.whenReady();
+  // the spell checker would fetch a dictionary from the internet, and the trial needs none
+  session.defaultSession.setSpellCheckerLanguages([]);
+  session.defaultSession.setSpellCheckerEnabled(false);
   const trial = new Trial();
   app.on('second-instance', () => trial.control?.show());
   app.on('before-quit', () => trial.clear());
