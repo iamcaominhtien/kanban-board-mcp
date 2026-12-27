@@ -8,6 +8,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+### Changed
+
+- **macOS 13 (Ventura) or later is now needed. On macOS 12 (Monterey) do not install this version**: it will not open. Stay on [5.12.2](https://github.com/iamcaominhtien/kanban-board-mcp/releases/tag/v5.12.2).
+- **The desktop app runs on Electron 45.** Electron 39 has had no security fixes since May 2026. macOS may ask again to allow notifications.
+
 ## [5.12.2] - 2026-12-27
 
 ### Fixed

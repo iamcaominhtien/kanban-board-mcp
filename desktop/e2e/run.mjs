@@ -5,6 +5,9 @@
 // It starts the real app (main.js, which starts the real Rust server) with temporary folders, drives its window with
 // Playwright and reads what the main process hands to the OS through lib/app.mjs. Exit code 0 = every check passed.
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import http from 'node:http';
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -243,14 +246,14 @@ try {
     assert.equal(test.title, 'Kanban Board — Test notification');
     assert.equal(test.body, 'Notifications from Kanban Board will look like this.');
     assert.equal((await windowState(app)).focused, true, 'it was sent although the window is focused and a notice went out seconds ago');
-    await app.page.screenshot({ path: '/tmp/claude-0/-home-user-kanban-board-mcp/95853220-68bc-5f20-8e7b-fbb9fbce7a3a/scratchpad/settings.png' });
+    await app.page.screenshot({ path: path.join(REPORT, 'settings.png') });
     // the OS refuses it (no notification service, or the person blocked the app): Settings says so
     await setDaemon(app, 'refuse');
     await hint.getByRole('button', { name: 'Send a test' }).click();
     const refused = app.page.locator('[data-setting="notif-desktop"][role="alert"]');
     await refused.getByText('Your computer is blocking notifications').waitFor({ timeout: 10000 });
     await refused.getByText('The notification service refused it.').waitFor();
-    await app.page.screenshot({ path: '/tmp/claude-0/-home-user-kanban-board-mcp/95853220-68bc-5f20-8e7b-fbb9fbce7a3a/scratchpad/settings2.png' });
+    await app.page.screenshot({ path: path.join(REPORT, 'settings2.png') });
     assert.equal(await app.page.evaluate(() => window.electronAPI.notifications.status().then((st) => st.permission)), 'denied');
     // and it works again once the OS allows it
     await setDaemon(app, 'accept');
@@ -345,7 +348,7 @@ try {
     await corner().waitFor();
     await corner().getByText('Faster boards').waitFor(); // the release notes
     assert.equal((await updateState(app)).menuLabel, `Install Update ${UPDATE.version}…`);
-    await app.page.screenshot({ path: '/tmp/claude-0/-home-user-kanban-board-mcp/95853220-68bc-5f20-8e7b-fbb9fbce7a3a/scratchpad/update.png' });
+    await app.page.screenshot({ path: path.join(REPORT, 'update.png') });
     await corner().getByRole('button', { name: 'Download' }).click();
     await corner().getByText('Checksum mismatch — the download was discarded').waitFor({ timeout: 20000 });
     assert.equal(fs.existsSync(installerFile), false, 'the file that did not match was removed');
@@ -397,10 +400,54 @@ try {
     }
   });
 
-  await step('11. quitting the app stops the server it started', async () => {
+  await step('11. Help, Copy Diagnostics Info puts Electron 45 on the clipboard; the data folder dialog starts in home, then where the person picked', async () => {
+    await clickMenu(app, 'copy-diagnostics');
+    // the clipboard is asynchronous since Electron 44
+    const text = await until(() => app.electron.evaluate(async ({ clipboard }) => (await clipboard.readText()) || null), 'the clipboard');
+    assert.match(text, /Electron 45\./);
+    await app.page.getByText('Diagnostics info is on the clipboard.').waitFor({ timeout: 10000 });
+    // the system dialog cannot be answered here: a stand-in records where it was asked to start and picks a folder
+    const picked = path.join(app.dirs.workspace, 'picked');
+    await app.electron.evaluate(({ dialog }, folder) => {
+      globalThis.__dialogStarts = [];
+      dialog.showOpenDialog = async (_win, options) => { globalThis.__dialogStarts.push(options.defaultPath); return { canceled: false, filePaths: [folder] }; };
+    }, picked);
+    assert.equal(await app.page.evaluate(() => window.electronAPI.selectFolder()), picked);
+    assert.equal(await app.page.evaluate(() => window.electronAPI.selectFolder()), picked);
+    assert.deepEqual(await app.electron.evaluate(() => globalThis.__dialogStarts), [app.dirs.home, app.dirs.workspace]);
+    // a setting switched while the dialog is open stays switched
+    await app.electron.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = () => new Promise((resolve) => { globalThis.__pick = () => resolve({ canceled: false, filePaths: [folder] }); });
+    }, picked);
+    await app.page.evaluate(() => { window.__picking = window.electronAPI.selectFolder(); });
+    await until(() => app.electron.evaluate(() => Boolean(globalThis.__pick)), 'the dialog to open');
+    await app.page.evaluate(() => window.electronAPI.setKeepAwake(false));
+    await app.electron.evaluate(() => globalThis.__pick());
+    await app.page.evaluate(() => window.__picking);
+    assert.equal(await app.page.evaluate(() => window.electronAPI.getKeepAwake()), false);
+    await app.page.evaluate(() => window.electronAPI.setKeepAwake(true));
+  });
+
+  await step('12. quitting the app stops the server it started', async () => {
     const port = app.base;
     await app.electron.close();
     await until(async () => fetch(`${port}/health`, { signal: AbortSignal.timeout(1000) }).then(() => false, () => true), 'the server to stop', 15000, 250);
+  });
+  await step('13. --export-png draws a picture larger than the screen whole (the run an AI asks the server for)', async () => {
+    const server = http.createServer((_req, res) => res.end('<body style="margin:0;background:#c33">Đăng nhập</body>'));
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const out = path.join(app.dirs.root, 'large.png');
+    const desktop = new URL('..', import.meta.url).pathname;
+    const electron = createRequire(import.meta.url)('electron');
+    const args = ['--no-sandbox', '--disable-gpu', `--user-data-dir=${path.join(app.dirs.root, 'export')}`, desktop,
+      '--export-png', `http://127.0.0.1:${server.address().port}/`, out, '--width', '2400', '--height', '1500'];
+    try {
+      await new Promise((resolve, reject) => execFile(electron, args, { timeout: 90000, env: { ...process.env, HOME: app.dirs.home, XDG_CONFIG_HOME: path.join(app.dirs.home, '.config') } }, (err, _out, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve())));
+    } finally {
+      server.close();
+    }
+    const head = fs.readFileSync(out).subarray(16, 24);
+    assert.deepEqual([head.readUInt32BE(0), head.readUInt32BE(4)], [2400, 1500]);
   });
 } finally {
   await closeApp(app);

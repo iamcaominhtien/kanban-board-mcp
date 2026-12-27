@@ -30,6 +30,8 @@ const {
   terminateBackendProcess,
   writePreferences,
   askBeforeLosingDrafts,
+  copyText,
+  pickDataFolder,
 } = require('./main-helpers');
 
 // Profiler records timestamps for each startup milestone.
@@ -320,8 +322,8 @@ async function openLink(url) {
   try {
     await shell.openExternal(url);
   } catch {
-    clipboard.writeText(url);
-    toastInPage('warning', 'Could not open the browser', 'The address is copied instead. Paste it in a browser.');
+    const copied = await copyText(clipboard, url);
+    toastInPage('warning', 'Could not open the browser', copied ? 'The address is copied instead. Paste it in a browser.' : `Open this address yourself: ${url}`);
   }
 }
 
@@ -342,6 +344,11 @@ function collectDiagnostics() {
     chrome: process.versions.chrome,
     language: app.getSystemLocale(), // the OS locale: the app ships only a few Chromium locales (package.json electronLanguages)
   };
+}
+
+async function copyDiagnostics() {
+  if (await copyText(clipboard, buildDiagnosticsText(collectDiagnostics()))) toastInPage('success', 'Copied', 'Diagnostics info is on the clipboard.');
+  else toastInPage('error', 'Could not copy', 'The clipboard refused the diagnostics info. Try again.');
 }
 
 async function openFolder(dir) {
@@ -369,8 +376,7 @@ function handleMenuCommand(id, payload) {
     case 'open-data':
       return void openFolder(app.getPath('userData'));
     case 'copy-diagnostics':
-      clipboard.writeText(buildDiagnosticsText(collectDiagnostics()));
-      return toastInPage('success', 'Copied', 'Diagnostics info is on the clipboard.');
+      return void copyDiagnostics();
     case 'new-window':
       return void (mainWindow ? mainWindow.show() : createWindow());
     case 'maximize':
@@ -385,10 +391,14 @@ function handleMenuCommand(id, payload) {
   }
 }
 
+function savePreference(change) {
+  preferences = { ...(preferences || readPreferences(preferencesFile())), ...change };
+  writePreferences(preferencesFile(), preferences);
+}
+
 // View › Keep awake while AI runs, and the chip in the page that mirrors it (design ai-story-flow R2)
 function setKeepAwake(on) {
-  preferences = { ...(preferences || readPreferences(preferencesFile())), keepAwake: Boolean(on) };
-  writePreferences(preferencesFile(), preferences);
+  savePreference({ keepAwake: Boolean(on) });
   if (powerKeeper) powerKeeper.tick(); // switching it off releases the computer at once
   refreshMenu();
   return keepAwakeOn();
@@ -527,12 +537,10 @@ ipcMain.handle('retry-backend', async () => {
 });
 
 // IPC: renderer asks to open a folder picker dialog
-ipcMain.handle('select-folder', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
-    properties: ['openDirectory', 'createDirectory'],
-    title: 'Select Data Folder',
-  });
-  return result.canceled ? null : result.filePaths[0];
+ipcMain.handle('select-folder', () => {
+  const startIn = (preferences || readPreferences(preferencesFile())).lastFolderParent || app.getPath('home');
+  // the preferences are read again after the dialog: the person may have changed one while it was open
+  return pickDataFolder(dialog, mainWindow, startIn, (parent) => savePreference({ lastFolderParent: parent }));
 });
 
 // IPC: open a file with system default application

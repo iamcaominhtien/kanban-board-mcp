@@ -29,7 +29,10 @@ starts the real app (Electron, which starts the real server) and checks:
 | 7d | Quiet hours hold every notice; the badge still counts (the other steps run with quiet hours off, which are on from 22:00 to 08:00 by default) |
 | 8a–8d | The update flow: a failed check, up to date, a newer release (page, corner notice, Help menu), a download with a wrong checksum refused, a download that matches |
 | 9 | A notice is withdrawn from the OS when its row is resolved |
-| 10, 11 | The run sent exactly the notices above and left the person's own folders alone; quitting the app stops the server |
+| 10 | The run sent exactly the notices above and left the person's own folders alone |
+| 11 | Copy Diagnostics Info puts Electron 45 on the clipboard; the data folder dialog starts where the person picked last |
+| 12 | Quitting the app stops the server |
+| 13 | `--export-png` draws a picture larger than the screen whole |
 
 ### Running it
 

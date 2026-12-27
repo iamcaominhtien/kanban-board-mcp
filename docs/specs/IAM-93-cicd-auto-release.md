@@ -6,7 +6,7 @@ Implement a GitHub Actions workflow that automatically creates a GitHub Release 
 ## Trigger
 - **Event:** `push` to `main` branch (fires after PR squash merge)
 
-## Guard Conditions (both must pass)
+## Guard Conditions (all must pass; the branch is `main`)
 1. `desktop/package-lock.json` version does **not** already have a corresponding git tag (e.g., `v1.3.4` tag must not exist)
 2. `CHANGELOG.md` must contain an entry matching `## [X.Y.Z]` for the current version
 
@@ -30,14 +30,14 @@ If either condition fails → workflow exits early, no release created.
 
 ### Step 3 — Build macOS (`macos-latest`)
 - Depends on Steps 1 & 2
-- Setup: Node 20, the Rust toolchain (pinned to `rust-version` in `server-rs/Cargo.toml`), a cache of `~/.cargo` and `server-rs/target`
+- Setup: Node 22, the Rust toolchain (pinned to `rust-version` in `server-rs/Cargo.toml`), a cache of `~/.cargo` and `server-rs/target`
 - Run `bash build-desktop.sh` (it builds the Rust server through `desktop/scripts/build-server.sh`)
 - Disable code signing: `CSC_IDENTITY_AUTO_DISCOVERY=false`
 - Upload artifacts: `dist-desktop/*.dmg`
 
 ### Step 4 — Build Windows (`windows-latest`)
 - Depends on Steps 1 & 2
-- Setup: Node 20, the Rust toolchain and cache as on macOS
+- Setup: Node 22, the Rust toolchain and cache as on macOS
 - Run `bash build-desktop.sh` (Git Bash available on Windows runners)
 - Disable code signing: `CSC_IDENTITY_AUTO_DISCOVERY=false`
 - Upload artifacts: `dist-desktop/*.exe` (NSIS installer)
@@ -61,6 +61,6 @@ If either condition fails → workflow exits early, no release created.
 - [ ] Release title = `vX.Y.Z`, notes = CHANGELOG block for that version
 
 ## Known Risks
-- **macOS code signing**: Skipped in CI (`CSC_IDENTITY_AUTO_DISCOVERY=false`). Builds will succeed but produce unsigned DMGs.
+- **macOS code signing**: Skipped in CI (`CSC_IDENTITY_AUTO_DISCOVERY=false`). Builds will succeed but produce DMGs signed ad hoc (not notarized).
 - **Windows binary names**: the Rust programs are `kanban-server.exe` and `kanban-mcp-stdio.exe`; `build-server.sh` adds the extension under Git Bash.
 - **build-desktop.sh Windows compatibility**: Script uses bash — available via Git Bash on Windows runners; `shell: bash` required on Windows steps.

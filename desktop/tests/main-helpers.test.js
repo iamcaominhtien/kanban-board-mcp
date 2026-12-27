@@ -5,6 +5,8 @@ const path = require('node:path');
 const {
   askBeforeLosingDrafts,
   buildBackendLaunchSpec,
+  copyText,
+  pickDataFolder,
   getLegacyMcpStdioBinaryPath,
   getMcpStdioBinaryPath,
   isOpenablePath,
@@ -396,4 +398,23 @@ test('a window with unsaved words closes only when the person chooses Leave', ()
     askBeforeLosingDrafts(dialog, {})({ preventDefault: () => (overridden = true) });
     assert.equal(overridden, leaves);
   }
+});
+
+test('copyText waits for the clipboard and reports a refusal', async () => {
+  let held = null;
+  assert.equal(await copyText({ writeText: async (t) => { held = t; } }, 'Kanban Board — Tiếng Việt'), true);
+  assert.equal(held, 'Kanban Board — Tiếng Việt');
+  assert.equal(await copyText({ writeText: () => Promise.reject(new Error('denied')) }, 'x'), false);
+});
+
+test('the data folder dialog starts where the person picked last and remembers the parent', async () => {
+  const asked = [];
+  const remembered = [];
+  const answer = (result) => ({ showOpenDialog: async (win, options) => { asked.push([win, options.defaultPath]); return result; } });
+  const picked = await pickDataFolder(answer({ canceled: false, filePaths: [path.join('/data', 'boards', 'work')] }), 'win', '/home/me', (d) => remembered.push(d));
+  assert.equal(picked, path.join('/data', 'boards', 'work'));
+  assert.deepEqual(asked, [['win', '/home/me']]);
+  assert.deepEqual(remembered, [path.join('/data', 'boards')]);
+  assert.equal(await pickDataFolder(answer({ canceled: true, filePaths: [] }), 'win', '/home/me', (d) => remembered.push(d)), null);
+  assert.equal(remembered.length, 1);
 });

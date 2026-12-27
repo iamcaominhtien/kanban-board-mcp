@@ -5,17 +5,23 @@ name: Auto Release on PR Merge
 # Each platform is released when its own build is done: the first one makes the GitHub release, the others add their
 # files. One that fails, or for which GitHub has no machine, leaves the others alone and the run red; "Re-run failed
 # jobs" adds it later. The app offers an update only when the release has a file for the computer it runs on.
+# Only main releases: a run by hand on another branch publishes nothing.
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      installers_only:
+        description: 'Only build the installers, on any branch: no release, no npm, nothing published'
+        type: boolean
+        default: false
 
 permissions:
   contents: write  # needed to make the release and add files to it
 
 env:
-  NODE_VERSION: '20'
+  NODE_VERSION: '22'
   PYTHON_VERSION: '3.12' # the guide's build
   # The Rust workspace that holds the server (the cache path below). desktop/scripts/build-server.sh names it too.
   SERVER_DIR: server
@@ -36,6 +42,8 @@ jobs:
 
       - name: Check release conditions
         id: check
+        env:
+          INSTALLERS_ONLY: ${{ inputs.installers_only }}
         run: |
           VERSION=$(node -e "console.log(require('./desktop/package.json').version)")
           echo "Detected version: $VERSION"
@@ -51,6 +59,12 @@ jobs:
           # Guard 2: CHANGELOG must contain an entry for this version
           if ! grep -q "## \[$VERSION\]" CHANGELOG.md; then
             echo "No CHANGELOG entry for $VERSION — skipping release"
+            SHOULD_RELEASE=false
+          fi
+
+          # only main releases; a run by hand on another branch, or one that only builds the installers, publishes nothing
+          if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$INSTALLERS_ONLY" = "true" ]; then
+            echo "Not a release run (branch $GITHUB_REF, installers only: ${INSTALLERS_ONLY:-false}): nothing is published"
             SHOULD_RELEASE=false
           fi
 
@@ -70,7 +84,7 @@ jobs:
     name: Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     needs: [check-conditions]
-    if: needs.check-conditions.outputs.should_release == 'true'
+    if: needs.check-conditions.outputs.should_release == 'true' || inputs.installers_only
     timeout-minutes: 90
     strategy:
       fail-fast: false # a platform that fails does not stop the other
@@ -105,7 +119,29 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: bash build-desktop.sh
 
+      # how macOS will see the app: a notification needs a signature (Electron 42 on), ad hoc here
+      - name: Show the macOS signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          for app in dist-desktop/mac*/*.app; do
+            echo "== $app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign --display --verbose=2 "$app"
+          done
+
+      - name: Keep the installers as files of the run
+        if: inputs.installers_only
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ runner.os }}
+          path: |
+            dist-desktop/*.dmg
+            dist-desktop/*Setup*.exe
+          if-no-files-found: error
+
       - name: Add the installers to the release
+        if: needs.check-conditions.outputs.should_release == 'true' && !inputs.installers_only
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

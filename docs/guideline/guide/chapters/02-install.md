@@ -5,7 +5,7 @@ audience: [everyone, admin]
 summary: Install the desktop app, or run the board from source, and create your first project.
 reading: 5
 ---
-Kanban Board runs as a desktop app (Windows and macOS installers) or as a local web server you start yourself. Both keep your data on your computer.
+Kanban Board runs as a desktop app (Windows and macOS installers) or as a local web server you start yourself. Both keep your data on your computer. The macOS app needs macOS 13 (Ventura) or later.
 
 ## Install the desktop app
 

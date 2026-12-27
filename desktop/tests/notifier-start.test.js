@@ -244,6 +244,9 @@ test("darwin: action button opens with the action; unknown index opens plain; cl
   assert.strictEqual(h.opened[0].action, "approve");
   nt.emit("action", {}, 9);
   assert.strictEqual(h.opened[1].action, undefined);
+  // Electron 45 gives the number in `details`
+  nt.emit("action", { actionIndex: 0 });
+  assert.strictEqual(h.opened[2].action, "approve");
   nt.emit("close");
   nt.emit("failed");
 });
@@ -636,4 +639,18 @@ test("the test notice plays the chosen sound too", async (t) => {
   assert.deepStrictEqual(await p, { ok: true });
   assert.deepStrictEqual(h.sounds, ["drop"]);
   assert.strictEqual(nt.opts.silent, true);
+});
+
+test("a notice the OS refuses turns permission to denied, and one it shows turns it back", async (t) => {
+  const h = await setup(t);
+  await ready(h);
+  h.b.items = [row()];
+  h.b.invalidate();
+  await waitFor(() => h.Notification.all.length === 1);
+  const nt = h.Notification.all[0];
+  t.mock.method(console, "error", () => {});
+  nt.emit("failed", {}, "not signed");
+  assert.strictEqual(h.n.status().permission, "denied");
+  nt.emit("show");
+  assert.strictEqual(h.n.status().permission, "granted");
 });

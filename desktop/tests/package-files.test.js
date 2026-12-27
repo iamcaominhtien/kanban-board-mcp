@@ -19,3 +19,16 @@ test('every local module the shipped files require is packaged', () => {
   }
   assert.deepStrictEqual(missing, []);
 });
+
+// macOS shows a notification (Electron 42 on) only for a signed app. The release build has no certificate, so it signs
+// ad hoc; without `identity: "-"` electron-builder does that for arm64 only and leaves the Intel app unsigned.
+test('the mac app is signed ad hoc on both chips', () => {
+  assert.strictEqual(require('../package.json').build.mac.identity, '-');
+});
+
+test('the release workflow runs a Node that Electron can install under', () => {
+  const [major, minor] = require('../node_modules/electron/package.json').engines.node.match(/\d+/g).map(Number);
+  const release = fs.readFileSync(path.join(root, '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const node = Number(/NODE_VERSION: '(\d+)'/.exec(release)[1]);
+  assert.ok(node >= major, `release.yml has Node ${node}, Electron needs ${major}.${minor}`);
+});
