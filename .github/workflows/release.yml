@@ -4,8 +4,8 @@ name: Auto Release on PR Merge
 #
 # Each platform is released when its own build is done: the first one makes the GitHub release, the others add their
 # files. A run by hand on another branch releases nothing. One that fails, or for which GitHub has no machine, leaves
-# the others alone and the run red; "Re-run failed
-# jobs" adds it later. The app offers an update only when the release has a file for the computer it runs on.
+# the others alone and the run red; "Re-run failed jobs" adds it later. The app offers an update only when the release
+# has a file for the computer it runs on.
 
 on:
   push:
