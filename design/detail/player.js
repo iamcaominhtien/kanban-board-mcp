@@ -136,11 +136,11 @@ const KB = (() => {
   const change = (c) => `${c.part}: ${c.property} ${c.from} → ${c.to}, ${c.ms} ms${c.delay ? ` after ${c.delay} ms` : ''}, ${c.curve}`;
   function renderTools() {
     if (query.get('bar') === '0') return;
-    const row = byId.get(S.id);
-    const at = rows.indexOf(row);
+    const row = byId.get(S.id) ?? { moves: [] };
+    const at = Math.max(0, rows.indexOf(row));
     const toggle = (text, on, act, off) => el('button', { type: 'button', 'aria-pressed': String(on), disabled: off, onclick: act }, text);
-    const select = el('select', { 'aria-label': 'State', onchange: (e) => show(e.target.value) }, ...rows.map((r) => el('option', { value: r.id, selected: r.id === S.id }, r.id)));
-    tools.replaceChildren(
+    const select = el('select', { 'aria-label': 'State', onchange: (e) => show(e.target.value) }, S.id ? null : el('option', { selected: true, disabled: true }, 'Pick a state'), ...rows.map((r) => el('option', { value: r.id, selected: r.id === S.id }, r.id)));
+    tools.replaceChildren(...[
       el('b', {}, page.title),
       el('span', { class: 'kb-group' },
         el('button', { type: 'button', onclick: () => show(rows.at(at - 1).id) }, 'Previous'), select,
@@ -152,13 +152,15 @@ const KB = (() => {
         toggle('Light', S.theme === 'light', () => { S.theme = 'light'; fit(); show(S.id); }), toggle('Dark', S.theme === 'dark', () => { S.theme = 'dark'; fit(); show(S.id); }),
         ...['390', '820', '1280'].map((w) => toggle(w, stage.dataset.w === w, () => { S.width = w; fit(); show(S.id); })),
         toggle('Before', S.before, () => { S.before = !S.before; show(S.id); }, !page.before)),
-      el('span', { class: 'kb-group kb-moves' }, row.moves.length ? 'Play:' : 'No move leaves this state.',
+      S.id && el('span', { class: 'kb-group kb-moves' }, row.moves.length ? 'Play:' : 'No move leaves this state.',
         ...row.moves.map((m) => toggle(`${m.start} → ${m.to.split('.').slice(m.to.startsWith(`${row.screen}.${row.part}.`) ? 2 : 1).join('.')}`, busy === m.to, () => go(m.to), S.before))),
-    );
+    ].filter(Boolean));
+    if (!S.id) return;
     const list = (items) => el('ul', {}, ...items.map((x) => el('li', {}, x)));
     const line = (k, v) => [el('dt', {}, k), el('dd', {}, v)];
+    if (S.before) return info.replaceChildren(...line('State', `Before: the screen as it is in 5.12, without ${row.tickets.join(', ')}`), ...line('Next', 'Press “Before” again to go back to the new screen.'));
     info.replaceChildren(
-      ...line('State', S.before ? `Before: the screen as it is in 5.12, without ${row.tickets.join(', ')}` : row.id), ...line('Built by', row.tickets.join(', ')), ...line('Enters by', row.enters_by), ...line('Data', row.data),
+      ...line('State', row.id), ...line('Built by', row.tickets.join(', ')), ...line('Enters by', row.enters_by), ...line('Data', row.data),
       ...line('Words', row.words), ...line('Keyboard', row.keyboard),
       ...line('Goes on', row.runs?.length ? list(row.runs.map((c) => `${change(c)}${c.repeat ? ', again and again' : ''}`)) : 'nothing moves'),
       ...line('Moves', row.moves.length ? list(row.moves.map((m) => `${m.start} → ${m.to}. ${m.changes.map(change).join('; ')}. Meanwhile: ${m.meanwhile} Interrupted: ${m.interrupted} Reduced motion: ${m.reduced}`)) : row.leaves_by.join(', ')),
@@ -186,13 +188,12 @@ const KB = (() => {
     });
     const wanted = query.get('state') ?? rows[0].id;
     if (!byId.has(wanted)) {
-      S.id = rows[0].id;
       renderTools();
       info.remove();
       stage.replaceWith(el('p', { class: 'kb-message', role: 'alert' }, `There is no state ${wanted} on this page. Pick one from the list above.`));
       // the list has to bring the page back to life
       tools.addEventListener('change', (e) => { location.search = `?state=${e.target.value}`; }, true);
-      tools.addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') { e.stopPropagation(); location.search = `?state=${S.id}`; } }, true);
+      tools.addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') { e.stopPropagation(); location.search = `?state=${rows[0].id}`; } }, true);
       return;
     }
     show(wanted);

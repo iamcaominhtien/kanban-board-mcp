@@ -152,7 +152,18 @@ button.chip.is-hover { border-color: currentColor; }
 button.chip:active,
 button.chip.is-pressed { border-color: currentColor; text-decoration: underline; }
 [data-w='390'] button.chip,
-[data-w='820'] button.chip { min-height: var(--size-touch); padding: var(--space-2) var(--space-14); }
+[data-w='820'] button.chip {
+  /* the pill keeps its height; the clear edge above and below it only takes the finger */
+  min-height: var(--size-touch);
+  border-width: var(--size-11) var(--edge);
+  border-color: transparent;
+  border-radius: var(--radius-12) / var(--size-22);
+  background-clip: padding-box;
+}
+[data-w='390'] button.chip.chip-plain,
+[data-w='820'] button.chip.chip-plain { box-shadow: inset 0 0 0 var(--edge) var(--line); }
+[data-w='390'] button.chip:is(:hover, .is-hover, :active, .is-pressed),
+[data-w='820'] button.chip:is(:hover, .is-hover, :active, .is-pressed) { box-shadow: inset 0 0 0 var(--edge) currentColor; }
 
 /* ---- Ring that turns: .ai-spin ---- */
 .spin {
