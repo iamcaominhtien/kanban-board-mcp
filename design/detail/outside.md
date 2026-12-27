@@ -14,6 +14,7 @@ How to read this page: open `outside.html` in a browser, no server or network ne
 | A very long name | Cut with “…”, but its number is never cut; the small window has the whole name | Cut at the end: “… 2” would be lost and two would look the same |
 | Its avatar | The terminal glyph of the app in grey, with the AI mark | A letter like a person, or the star of a team: it would be taken for one of them |
 | Old entries | Keep “AI agent” | “Outside AI”: the board does not know who it was |
+| On the ticket itself | Its name stands at what it did: its comments, its line in the activity, its question. The list on the AI Team page names the ticket it is on | A chip on the card of the ticket: the board does not know who will go on with it |
 | Work log | The same name as in the activity, in the same line: `outside.label.activity` | A state of its own: it would be the same picture |
 | Its character (on `CastMeet`) | Not here, story B | - |
 | A refusal (more than five open questions, a run that calls `ask_person`) | No screen: the AI reads it, a person never sees it | - |

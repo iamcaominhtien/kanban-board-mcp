@@ -31,6 +31,10 @@ How to read this page: open `checks.html` in a browser, no server or network nee
 - **A new start** puts all three rows back to Queued. When the start fails, the rows of before are there again with the error above them.
 - **A row that is cancelled** says why: “Stopped by you”, “Stopped by Ha Nguyen” or “The board was closed while this ran.” Only the row that ran says it.
 - **The clock** of a running row counts on this computer from `started_at`; it says nothing to a screen reader.
+- **Changes that are not in a commit** are looked for when the ticket opens, when a run of this ticket ends and at each click on “Run the checks”. The line goes as soon as one of these finds none.
+- **A kind without a command**, or one that is off, says Skipped before the first run and while the others wait, not “Not run yet” or “Queued”.
+- **The limit of 30 minutes** is named as text. A field for it in the settings is not part of this ticket.
+- **“last 200 lines”** stands above the output only when the board cut it, by lines or by size.
 
 ## What the page needs from the server beyond the ticket
 

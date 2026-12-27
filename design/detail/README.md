@@ -32,6 +32,8 @@ Every state of the team's screens and every change from one state to the next, e
 | Something failed | “Couldn't <verb>.”, then what is true now (“Nothing was changed.”), then “Try again” with the focus on it |
 | Not connected | The page keeps what it shows, with “Not connected. This is what the board last said, at 14:25.” Buttons are off, typed text stays, clocks and rings stand still |
 | Back again, loaded, or the right is given | The page goes to whatever is true then. The list has one move for it, to the most common state |
+| A clicked button that waits for the server | From 120 ms on it shows a ring before its words, as `checks.panel.starting` and `release.list.approving`. It keeps the focus and its colour, and a second click does nothing. It is over with the answer: the next state, or “Couldn't …” |
+| A “·” between a text and a button in a ticket | Stands for the space between them; it is not shown |
 | No right to change | The state is shown, what changes it is off or not there, and one line says why |
 | Loading | Three grey lines until the answer is there |
 | Changed by somebody else | The new state is there at once with its move, and “Changed just now” for 10 s |

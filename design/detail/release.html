@@ -46,6 +46,8 @@ const page = (state, count, acts, rows, o = {}) => windowOf(
   `<header class="window-head"><div class="rel-head"><span class="rel-flag" data-v="Flag of a release">${icon('flag', 16)}</span><div class="grow stack"><div><h1 class="rel-title" data-v="Title of a release" data-f="ticket.title"${o.lang ? ` lang="${o.lang}"` : ''}>${esc(o.title ?? 'Filters that stay')}</h1><p class="muted" data-v="Release, second line" data-f="ticket.id, release.version, release.branch"><span class="mono">KAN-200</span> · Release ${o.version ?? '5.12'}, branch <span class="mono">release/${o.version ?? '5.12'}</span></p></div>
   <div class="rel-line"><span data-el="state">${chip(...CHIP[state], { f: 'release.state' })}</span><span class="muted" data-v="Release, count" data-f="release_ticket.state">${count}</span>${o.also ?? ''}</div></div><div class="rel-acts" data-el="acts">${acts}</div></div></header>`,
   `${o.note ?? ''}${o.body ?? tickets(rows)}`, { wide: true }) + (o.ask ?? '');
+/** Go on, on a paused release: A6 builds it, so that nobody is stuck. */
+const goOn = (o = {}) => btn('Go on', { primary: true, to: 'release.head.running', ...o });
 const with_ = (map, rest) => ALL.map((t, i) => ({ ...t, ...(map[201 + i] ?? rest) }));
 const THREE = `<div class="rel-acts">${btn('Try once more', { sm: true, icon: 'undo', to: 'release.row.once_more' })}${btn('Leave it', { sm: true, to: 'release.ticket.moved_out' })}${btn('Accept anyway', { sm: true, to: 'release.ask.accept' })}</div><p>Leave it moves it out of 5.12. Its branch stays.</p>`;
 const WHY = '<p>Three tries did not do it. The note does not say which filter hides the ticket.</p>';
@@ -66,15 +68,15 @@ const WAIT = with_({}, { s: 'waiting' });
 const DONE = with_({ 211: MOVED, 204: TAKEN }, { s: 'in' });
 const ENDED = '10 of 11 in, 1 moved out';
 const running = (o = {}) => page('running', o.count ?? RUNNING, o.acts ?? add({ to: 'release.ask.add' }) + close({ to: 'release.ask.close' }), o.rows ?? RUN, o);
-const draft = (o = {}) => page('draft', o.count ?? '11 tickets', o.acts ?? approve() + add() + close(), o.rows ?? WAIT, o);
-const paused = (text, o = {}) => page('paused', o.count ?? RUNNING, `${o.first ?? ''}${add()}${close()}`, o.rows ?? PAUSED, { note: note(text, 'warn', { icon: 'pause', after: o.after, f: 'release.pause_reason' }) });
+const draft = (o = {}) => page('draft', o.count ?? '11 tickets', o.acts ?? approve({ to: 'release.list.approving' }) + add() + close(), o.rows ?? WAIT, o);
+const paused = (text, o = {}) => page('paused', o.count ?? RUNNING, `${o.first ?? goOn()}${add()}${close()}`, o.rows ?? PAUSED, { note: note(text, 'warn', { icon: 'pause', after: o.after, f: 'release.pause_reason' }) });
 const cannot = (why, o = {}) => draft({ acts: approve({ why, to: '' }) + add() + close({ to: '' }), note: note(o.long ?? why, o.tone ?? '', { after: o.after }), ...o });
 const off = (why) => add({ why }) + close({ why, to: '' });
 
 // ---- one ticket: three neighbours are enough to see where it stands
 const one = (t, state = 'running') => {
   const rows = [RUN[5], { ...ALL[6], mine: true, ...t }, { ...ALL[8], s: 'in' }, { ...ALL[9], s: 'waiting' }];
-  return page(state, 'KAN-206, 207, 209 and 210 of 11', add() + close({ to: '' }), rows, {});
+  return page(state, 'KAN-206, 207, 209 and 210 of 11', (state === 'paused' ? goOn({ to: '' }) : '') + add() + close({ to: '' }), rows, {});
 };
 const ASIDE = { s: 'set_aside', more: `<p>Three tries did not do it. This is still missing:</p>${items(MISSING)}${THREE}` };
 const back = (more, o = {}) => one({ s: 'at_work', say: 'At work, try 2 of 3', more, ...o });
@@ -90,9 +92,9 @@ const FREE = (o = {}) => pickRow('KAN-215', 'Send a filter as a picture', { why:
 const addWindow = (value, rows, o = {}) => (o.under ?? running()) + dialog('Add a ticket to 5.12', `${o.line ?? ''}<label class="label">Find a ticket<input class="field" data-v="Field" data-focus value="${value}" placeholder="Name or number"></label>${found(rows)}`, cancel(o.back ?? 'release.head.running'));
 const TYPES = [['Task', 'task'], ['Bug', 'bug'], ['Feature', 'feature'], ['Chore', 'chore'], ['Story', 'story'], ['Release', 'release']];
 const newWindow = (o) => windowOf('<header class="window-head"><h1>New Ticket</h1></header>', `${o.bad ? `<div data-el="problem">${note(o.bad, 'bad', { el: '' })}</div>` : ''}
-  <div><label class="form-label" data-v="New Ticket, label" for="nt">Title</label><input id="nt" class="field form-title" data-v="New Ticket, title" data-f="ticket.title" placeholder="Ticket title…" value="${esc(o.title ?? 'Filters that stay')}"${o.at === 'title' ? ' data-focus' : ''}></div>
+  <div><label class="form-label" data-v="New Ticket, label" for="nt">Title</label><input id="nt" class="field form-title" data-v="New Ticket, title" data-f="ticket.title" placeholder="Ticket title…" value="${esc(o.title ?? 'Filters that stay')}"${o.at === 'title' ? ' data-focus aria-invalid="true"' : ''}></div>
   <div><span class="form-label">Type</span><div class="types" role="group" aria-label="Type">${TYPES.map(([text, type]) => `<button type="button" class="type${type === 'release' ? ' is-on' : ''}" data-v="${type === 'release' ? 'New Ticket, type that is picked' : 'New Ticket, type'}" data-f="ticket.type" aria-pressed="${type === 'release'}"><i class="type-${type}">${type === 'release' ? icon('flag', 13) : '<i class="type-dot"></i>'}</i>${text}</button>`).join('')}</div></div>
-  <div><label class="form-label" for="nv">Version</label><input id="nv" class="field" data-v="Field" data-f="release.version" value="${esc(o.version)}" placeholder="5.12"${o.at === 'title' ? '' : ' data-focus'}><p class="muted" data-el="hint" data-f="release.branch">${o.hint}</p></div>
+  <div><label class="form-label" for="nv">Version</label><input id="nv" class="field" data-v="Field" data-f="release.version" value="${esc(o.version)}" placeholder="5.12"${o.at === 'title' ? '' : ' data-focus'}${o.bad && o.at !== 'title' ? ' aria-invalid="true"' : ''}><p class="muted" data-el="hint" data-f="release.branch">${o.hint}</p></div>
   <div><label class="form-label" for="nd">Description</label><textarea id="nd" class="field" data-f="ticket.description" placeholder="Describe the ticket…"></textarea></div>
   <div class="row-end">${btn('Cancel')}${btn('Create Ticket', { primary: true, to: o.to })}</div>`).replace('class="window', 'data-el="scrim" class="window');
 const side = (label, value) => `<div><span class="form-label">${label}</span><p>${value}</p></div>`;
@@ -120,7 +122,7 @@ KB.start({
     'release.paused.team': () => paused('The Frontend team is not there any more. Give its tickets to another team, then go on.', { after: link('Open the teams') }),
     'release.paused.could_not_run': () => paused('Lint could not run: the command “npm run lint” does not exist. This does not count as a try.', { after: link('Open the commands') }),
     'release.paused.stopped': () => paused('Stopped by you. Its tickets wait and go on in the same conversation.', { count: '7 of 11 in, 3 waiting, 1 set aside', rows: PAUSED.map((t) => (t.s === 'at_work' ? { ...t, s: 'waiting', say: undefined } : t)) }),
-    'release.paused.nothing_left': () => paused('Nothing is left in this release. Add a ticket, or close it.', { count: '11 moved out', rows: with_({}, MOVED) }),
+    'release.paused.nothing_left': () => paused('Nothing is left in this release. Add a ticket, or close it.', { first: goOn({ why: 'Add a ticket first', to: '' }), count: '11 moved out', rows: with_({}, MOVED) }),
     'release.blocked.no_folder': () => cannot('Turn on a folder per ticket first', { after: link('Open the setting') }),
     'release.blocked.no_repository': () => cannot('The folder of this project is no git repository. You can plan the release, not approve it.'),
     'release.blocked.branch_exists': () => draft({ acts: approve() + add() + close({ to: '' }), note: note('The branch release/5.12 exists and is not of this release. Nothing was changed. Rename that branch, or close this release and make one with another version.', 'bad') }),
@@ -152,6 +154,7 @@ KB.start({
     'release.row.accepted': () => one({ s: 'in', say: 'In, you accepted it', more: '<p data-f="release_ticket.reason">“The third old link is from 2023, nobody uses it.”</p>' }),
     'release.row.deleted': () => one({ s: 'in', gone: 'Deleted. Its code is in the release.' }),
     'release.list.empty': () => draft({ count: 'No tickets', acts: approve({ why: 'Add a ticket first', to: '' }) + add({ to: 'release.ask.add' }) + close({ to: '' }), body: '<p class="empty" data-el="list" data-v="Empty line">No tickets yet. Add the ones that belong together.</p>' }),
+    'release.list.approving': () => draft({ acts: approve({ busy: true, to: '', focus: true }) + add({ why: 'The release is being approved' }) + close({ why: 'The release is being approved', to: '' }) }),
     'release.list.loading': () => windowOf('<header class="window-head"><h1>Filters that stay</h1></header>', skeleton(), { wide: true }),
     'release.list.load_failed': () => windowOf('<header class="window-head"><h1>Filters that stay</h1></header>', failed('the release', 'release.list.loading'), { wide: true }),
     'release.list.long': () => running({ acts: add() + close({ to: '' }), version: '5.12-filters-that-stay-after-a-reload-and-in-a-link', title: 'Filters that stay after a reload, in a link that is sent to a colleague, and when the person comes back tomorrow on another computer', count: '1 of 2 in, 1 set aside', rows: [{ ...ALL[0], s: 'in', say: 'In, you accepted it', title: 'Remember the last filter of each person for each project, also when the person signs out, the board is started again or the project gets a new name' }, { ...ALL[10], ...REASON, title: 'saveTheFilterOfThePersonForEachProjectAndForEachBoardWithoutAskingAgain' }] }),

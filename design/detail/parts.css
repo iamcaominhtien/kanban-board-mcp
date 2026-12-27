@@ -276,6 +276,7 @@ button.chip.is-pressed { border-color: currentColor; text-decoration: underline;
   font-size: var(--text-13);
   line-height: var(--leading-text);
 }
+.field[aria-invalid='true'] { border-color: var(--bad-ink); }
 .field::placeholder { color: var(--muted); opacity: 1; }
 textarea.field { min-height: var(--size-72); resize: none; display: block; }
 textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
@@ -301,6 +302,7 @@ textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
   font-size: var(--text-12);
   color: var(--body);
 }
+.note-long { max-height: var(--size-output); margin-bottom: var(--space-8); overflow-y: auto; }
 .pop-start { right: auto; left: var(--size-34); }
 .menu { width: var(--size-menu); padding: var(--space-4); }
 .menu button {
@@ -483,6 +485,7 @@ textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
 .q-own .label { margin-bottom: var(--space-0); }
 .q-own .label > .field { margin-top: var(--space-6); }
 .q-own { display: flex; align-items: flex-end; gap: var(--space-8); }
+.q-said { display: inline-flex; align-items: center; gap: var(--space-8); min-width: var(--space-0); }
 .q-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); color: var(--ask-muted); font-size: var(--text-12); }
 .q-sent { display: flex; align-items: center; gap: var(--space-10); font-size: var(--text-14); font-weight: var(--weight-600); }
 .ring { width: var(--size-22); height: var(--size-22); color: var(--accent); }
@@ -509,6 +512,13 @@ textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
 .ai-row.is-hover { background-color: var(--tint); }
 [data-w='390'] .name,
 [data-w='820'] .name { min-width: var(--size-touch); line-height: var(--size-touch); }
+/* the ring stays off the text under the name */
+.name:focus-visible,
+.name.is-focus { outline-offset: var(--space-0); }
+[data-w='390'] .name.is-focus,
+[data-w='390'] .name:focus-visible,
+[data-w='820'] .name.is-focus,
+[data-w='820'] .name:focus-visible { outline-offset: calc(-1 * var(--space-2)); }
 [data-w='390'] .ai-row { grid-template-columns: var(--size-30) minmax(0, 1fr); }
 [data-w='390'] .ai-row > :nth-child(n + 3) { grid-column: 2; justify-self: start; }
 [data-w='390'] .ai-row { row-gap: var(--space-0); }
@@ -577,7 +587,7 @@ textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
 .ticket-side { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-8); }
 .ticket-more { grid-column: 2 / -1; display: flex; flex-direction: column; gap: var(--space-8); color: var(--muted); font-size: var(--text-12); }
 [data-w='390'] .ticket { grid-template-columns: minmax(0, 1fr) auto; }
-[data-w='390'] .ticket > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+[data-w='390'] .ticket > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; margin-top: calc(-1 * var(--space-12)); }
 [data-w='390'] .ticket-more { grid-column: 1 / -1; }
 .tickets { list-style: none; }
 .ticket-gap { width: var(--size-28); }

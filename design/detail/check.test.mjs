@@ -75,6 +75,9 @@ finds('a change of state that A6 does not have', LISTS, ({ rows }) => rows((_, r
 finds('a row of A6 without a move', LISTS, ({ rows }) => rows((_, r) => { const x = r('release.head.ready'); x.moves = x.moves.filter((m) => m.event !== 'Go, local merge'); }), /no move for the row “ready \| Go, local merge \| released”/);
 finds('a colour without a name in a page', LISTS, ({ edit }) => edit('outside.html', '<body>', '<body style="color:#ff00ff">'), /outside\.html:\d+: #ff00ff/);
 finds('a colour by its word', LISTS, ({ edit }) => edit('parts.css', 'color: var(--muted);', 'color: red;'), /parts\.css:\d+: red/);
+finds('a rare colour by its word', LISTS, ({ edit }) => edit('parts.css', 'color: var(--muted);', 'color: rebeccapurple;'), /parts\.css:\d+: rebeccapurple/);
+finds('a time as a bare number', LISTS, ({ edit }) => edit('player.js', "'use strict';", "'use strict';\nconst F = (n) => n.animate([], 333);"), /player\.js:\d+: 333 ms/);
+finds('an icon in a size without a name', LISTS, ({ edit }) => edit('parts.js', 'icon(o.icon, 11)', "icon('check', 17)"), /parts\.js:\d+: the size 17 of an icon/);
 finds('a size without a name', LISTS, ({ edit }) => edit('outside.html', '<body>', '<body style="padding:13px">'), /outside\.html:\d+: 13px/);
 finds('a time without a name', LISTS, ({ edit }) => edit('outside.html', '</head>', '<style>.x { transition: opacity 333ms; }</style></head>'), /outside\.html:\d+: 333ms/);
 finds('a colour without a name in a shared file', LISTS, ({ edit }) => edit('parts.css', 'color: var(--muted);', 'color: #ff00ff;'), /parts\.css:\d+: #ff00ff/);

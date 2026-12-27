@@ -57,6 +57,19 @@ A page that is loaded again during the ten seconds does not find the card in Nee
 - After a sleep of the computer the server moves `default_at`; the card shows the new time, nothing else.
 - With `ops.question_wait_minutes` = 0 no card has a time: every one says “It waits for your answer.”
 
+- When one of the three open cards goes, the next folded one opens in its place (`question.list.nine`). A click on a folded line opens it, a second click folds it again; several can be open.
+- “New” is on a card that arrives among the open ones, for 10 s. One that arrives further down has none.
+
+**Other people, other windows.** An answer shows everywhere at once. Another person sees “Answered by Ha Nguyen” from the click on; when she takes it back within the ten seconds, the card is open again for everybody. A second window of the same person shows the seconds and Undo too.
+
+**Two or more questions of one run or ticket** stand one below the other in the order they were asked, with the gap of the list and without folding; in the comments each is an entry of its own. A run that does not wait (only questions that can wait) has no “Waits for your answer”.
+
+**Focus when a page opens.** No card takes it. It goes to a card only when the person came with “Answer” or a notification for that question.
+
+**Later or a change that fails** says “Couldn't set the reminder. Nothing was changed.” or “Couldn't send. Nothing went out.”, in the place and look of `question.card.send_failed`.
+
+**Gone from today's card:** the chip “To <person>” (everybody who may write can answer), “waiting 13 min” and “run #41 paused” (the time and “Stops the work” say it), “Answer sent” (now “Sent”).
+
 **Texts.** The question, an option, its cost and an own answer are plain text: Markdown is not drawn, a line break stays, a link is not clickable. The text wraps and is never cut.
 
 ## What the page needs from the server beyond the ticket

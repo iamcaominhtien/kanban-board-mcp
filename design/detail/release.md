@@ -12,13 +12,15 @@ How to read this page: open `release.html` in a browser, no server or network ne
 | Buttons of a ticket | Set aside and moved out: in the row. Waiting, at work and checking: behind More | All in the row: eleven rows with two buttons nobody needs |
 | Move out while it is at work | In the menu, off, with “Stop the run first” | Not in the menu: then nobody learns how |
 | Accept anyway | Asks for a reason first, and names what is missing | At once: the reason is kept and shown (#494, step 9) |
+| The line of a ticket that was tried three times | “Three tries did not do it. This is still missing:” | “Sent back twice…” (on `AutoRelease`): the third try failed too, so two is not what the person sees |
 | A ticket that was sent back | Shows the list until its run ends | Only the number: the person cannot see why |
 | Forty tickets | All in one list, the page scrolls | Pages: the count above already says how it stands |
 | The type “Release” | A flag, new; the other icons are those of the app | - |
 | “Leave it” | For a ticket that is set aside; it is the same as Move out, and the line under it says so. It works while the release is paused; Try once more and Accept anyway are off then, with “The release is paused” | “Leave it for 5.13” (on `AutoRelease`): the next version is not known here |
 | Words of a ticket | Waiting; At work, try 1 of 3; Checking; In; Set aside, needs you; Moved out; “In, you accepted it”; in a closed release “Not in it” for all that had not joined | The step of the team (“QA, 4 of 6”, on `AutoRelease`): only A10b has it |
 | Joining after Accept anyway | “Joining, you accepted it”: the checks may run for minutes. It is still `set_aside` or `checking` on the server; in a paused release “You accepted it. It joins when the release goes on.” | “In” at once: #494 calls “In” for a ticket whose code is not there misleading |
-| Buttons Pause, Stop and Go on | Their states are drawn here; the buttons come with #497 (A8), and Go with #499 (A10a). Until then a paused release goes on over the route; nobody can pause one from the page either | Drawn here: #494 names only the routes |
+| Button Go on | On every paused release, built with this list (A6): the table of #494 has “Go on, by a person”, and a release also pauses by itself. #497 (A8) finds it there. After a change of the goal it is Approve instead; with nothing left it is off, “Add a ticket first” | With #497: until then a release that paused itself would be stuck |
+| Buttons Pause, Stop and Go | Not here: Pause and Stop come with #497 (A8), Go with #499 (A10a). What they lead to is drawn here | Drawn here: #494 names only the routes |
 | Close | Asks first; the focus is on “Keep it”. Runs that are at work go on to their end and nothing is lost: their branches stay, they join nothing | Stop the runs too: work that was paid for would be cut off |
 | One more try after the third | “At work, one more try”; before that “try 2 of 3” | “try 4 of 3” |
 | The order of the tickets | That of `position`; a new one goes to the end; the list never sorts itself | By state: rows would jump at every change |
@@ -33,11 +35,27 @@ How to read this page: open `release.html` in a browser, no server or network ne
 - **Approve is off** for one reason at a time, the first that is true: no ticket; no git repository; no folder per ticket. The server says the others (a branch with this name) after the click.
 - **A conflict** names at most five files, then “and 3 more”. One file: “Both branches change this file: …”.
 - **The menu** of a row opens downwards, and upwards when there is no room below it.
+- **“Stop the run first”:** the run is stopped on the ticket itself; a click on its title opens it.
 - **Add ticket:** the list has the open tickets of the project that are no story and no release and not done, the newest first; it scrolls inside the window. One that is in another open release is there but off, with its version. Up and Down go through the list while the focus stays in the field, Enter adds the marked one, Esc closes. When none is left: “Every open ticket is in a release already.”
 - **New Ticket:** the title is needed, the version too. The version takes letters, digits, “.”, “-” and “_”; the name of the branch is shown while it is typed.
 - **Team gone or signed out:** the reason names the team and what to do; “The Frontend team is signed out. Sign in, then go on.” has the same look, with “Sign in”.
+- **Why a ticket is set aside**, the first line:
+
+  | What happened | Line |
+  |---|---|
+  | the third try left something missing | “Three tries did not do it. This is still missing:” and the list |
+  | the third run failed or was blocked | “Three tries did not do it.” and the reason of the run |
+  | the third try could not be brought together | “Three tries did not do it. Both branches change these files: …” |
+  | the try after that | the same three, with “One more try did not do it.” |
+  | a person cancelled the run | “Stopped by you”; Try once more then says “At work, one more try” as after three tries |
+
+- **A run that failed or was blocked** has the same line, “The run failed. A new one is at it.” The reason is in the run.
+- **The ring** turns while a run or a check works, and is a pause sign while it waits: for an answer, for the usage limit, for the release to go on.
+- **Close:** in a draft that was never approved there is no branch, so the window says “All tickets stay.” and the line afterwards only “Closed by you.” After hand-over the window has one more line: “Pull request #812 stays open. Close it on GitHub if you do not want it.”
+- **A window whose action fails** stays open, with the error above its buttons. The error in a row goes when Try again works or when anything else is done with that ticket.
+- **Version and branch** cannot be changed later. Title, goal and description are changed as on the page of a story today.
 - **Names:** “Paused by you” to the person who did it, “Paused by Ha Nguyen” to the others; the same for Stopped, Closed and “you accepted it”.
-- **Usage limit:** “shortly after 16:00”, because the server tries again within a few minutes after the limit ends.
+- **Usage limit:** “shortly after 16:00”, because the server tries again within a few minutes after the limit ends; “shortly after 28 Dec, 09:00” when it is not today.
 
 ## What the page needs from the server beyond the ticket
 
@@ -68,9 +86,9 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
-| `draft` | a ticket of the type Release was made | click on Approve → running; click on Approve when no check has a command → no_checks; click on Approve, and the branch exists already → branch_exists; click on Approve, and the server says no → failed; its tickets are deleted → empty; click on Close, confirmed in the window of release.ask.close → closed | release.state = draft, version, branch | Tab: Approve, Add ticket, Close, then the tickets |
+| `draft` | a ticket of the type Release was made | click on Approve → running; click on Approve: until the board answers → approving; click on Approve when no check has a command → no_checks; click on Approve, and the branch exists already → branch_exists; click on Approve, and the server says no → failed; its tickets are deleted → empty; click on Close, confirmed in the window of release.ask.close → closed | release.state = draft, version, branch | Tab: Approve, Add ticket, Close, then the tickets |
 | `running` | it was approved, or goes on | Pause (its button comes with #497, A8) → paused; the goal was changed → goal; a team is gone or not healthy → team; a command of the checks does not exist → could_not_run; Stop (its button comes with #497, A8): the runs of its tickets are cancelled → stopped; the last ticket is moved out → nothing_left; the last open ticket is in or moved out → ready; click on Close → close; click on Add ticket → add; the connection is lost → offline; somebody else moves a ticket out → changed; the release is dragged or set to Done → use_go; the page of the release is seen whole → page; click on Close, confirmed in the window of release.ask.close → closed | release.state = running, approved_by, approved_at | Tab goes through the controls in reading order |
-| `paused` | a person paused it | Go on (its button comes with #497, A8) → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = paused, release.pause_reason | Try once more and Accept anyway are reached and say why they are off; Leave it can be used |
+| `paused` | a person paused it | click on Go on → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = paused, release.pause_reason | Try once more and Accept anyway are reached and say why they are off; Leave it can be used |
 | `ready` | every ticket is in or moved out, and at least one is in | a ticket is added, or a moved-out one is tried once more → running; Go, with a pull request (its button comes with #499, A10a) → handed_over; Go, a merge on this computer (its button comes with #499, A10a) → released; click on Close, confirmed in the window of release.ask.close → closed | release.state = ready | Tab goes through the controls in reading order |
 | `handed_over` | Go opened the pull request | click on Add ticket → add_handed; the pull request is merged → released; the pull request is closed without a merge → ready; a moved-out ticket is tried once more → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = handed_over, pr_number, pr_url | Tab goes through the controls in reading order |
 | `released` | the release branch is in main | none: a released release never changes; what comes later is a new release | release.state = released | Tab goes to the tickets; there is no button |
@@ -91,7 +109,7 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 | pressed | none: its buttons are the button of the app: checks.panel.button_pressed |
 | keyboard focus | none: its buttons are the button of the app: checks.panel.button_focus |
 | disabled with its reason | `release.blocked.no_folder`, `release.list.empty`, `release.list.no_right` |
-| at work | `release.head.running` |
+| at work | `release.head.running`, `release.list.approving` |
 | done | `release.head.released`, `release.head.closed` |
 | failed | `release.blocked.branch_exists`, `release.blocked.failed` |
 | not connected | `release.list.offline` |
@@ -133,10 +151,10 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `goal` | the goal was changed while it was running | click on Approve → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = paused, release.pause_reason | Tab goes through the controls in reading order |
-| `team` | a team is gone or not healthy | Go on (its button comes with #497, A8) → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = paused, release.pause_reason | Tab goes through the controls in reading order |
-| `could_not_run` | a command of the checks does not exist | Go on (its button comes with #497, A8) → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = paused, release.pause_reason | Tab goes through the controls in reading order |
-| `stopped` | a person stopped it; the runs of its tickets were cancelled | Go on (its button comes with #497, A8) → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = paused, release.pause_reason | Tab goes through the controls in reading order |
-| `nothing_left` | the last ticket was moved out | Go on (its button comes with #497, A8) → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = paused, release.pause_reason | Tab goes through the controls in reading order |
+| `team` | a team is gone or not healthy | click on Go on → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = paused, release.pause_reason | Tab goes through the controls in reading order |
+| `could_not_run` | a command of the checks does not exist | click on Go on → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = paused, release.pause_reason | Tab goes through the controls in reading order |
+| `stopped` | a person stopped it; the runs of its tickets were cancelled | click on Go on → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = paused, release.pause_reason | Tab goes through the controls in reading order |
+| `nothing_left` | the last ticket was moved out | a ticket is added, then click on Go on → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = paused, release.pause_reason | Tab goes through the controls in reading order |
 
 ### The seventeen kinds
 
@@ -212,7 +230,7 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 | pressed | none: a line of text |
 | keyboard focus | `release.blocked.failed` |
 | disabled with its reason | `release.blocked.no_folder`, `release.blocked.no_repository`, `release.list.empty` |
-| at work | none: nothing runs in a draft |
+| at work | `release.list.approving` |
 | done | `release.head.running` |
 | failed | `release.blocked.failed`, `release.blocked.branch_exists` |
 | not connected | `release.list.offline` |
@@ -376,6 +394,7 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 | Chip, needs you | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --warn-ink; ground --warn-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | ai_question.state, release.state | none |
 | Button, small | min-height --size-28 | --space-4 --space-10 | --space-6 | --radius-8 | text --ink; ground --surface; edge --edge solid --line | --text-12, --weight-600, --leading-tight | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --ink; ground --tint; edge --edge solid --line. pressed: colours: text --ink; ground --tint-pressed; edge --edge solid --line. keyboard focus: outline: --edge-focus solid --focus. off: colours: text --off-ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default. 820 px: size: min-height --size-touch. 390 px: size: min-height --size-touch |
 | Missing list | – | 0 | – | – | text --body | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words | release_ticket.reason | none |
+| Button, main | min-height --size-34 | --space-6 --space-14 | --space-6 | --radius-8 | text --on-accent; ground --accent; edge --edge solid --line; edge colour --accent | --text-13, --weight-600, --leading-tight | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --on-accent; ground --accent-hover; edge --edge solid --line; edge colour --accent-hover. pressed: colours: text --on-accent; ground --accent-pressed; edge --edge solid --line; edge colour --accent-pressed. keyboard focus: outline: --edge-focus solid --focus. off: colours: text --off-ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default. 820 px: size: min-height --size-touch. 390 px: size: min-height --size-touch |
 
 ## Part: release.list
 
@@ -384,6 +403,7 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `empty` | the release has no ticket yet | click on Add ticket → add; a ticket is added → draft | release_ticket: 0 rows | Approve is reached and says why it is off: “Add a ticket first” |
+| `approving` | click on Approve; the board makes the branch and its folder | the board says yes → running; the branch exists already → branch_exists; the server says no, or no answer → failed | POST …/approve is on its way | Approve keeps the focus and does nothing while it waits; the other two say why they are off |
 | `loading` | the release opens on a slow connection | the release arrives → running; no answer → load_failed | no answer yet | Tab goes through the controls in reading order |
 | `load_failed` | the release could not be read | click on Try again → loading | error | Try again has the focus |
 | `long` | a release with very long names is open | the names are made shorter → running | release.version, ticket.title | Tab goes through the controls in reading order |
@@ -412,7 +432,7 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 | pressed | `release.row.pressed` |
 | keyboard focus | `release.row.focus` |
 | disabled with its reason | `release.list.no_right` |
-| at work | `release.head.running` |
+| at work | `release.head.running`, `release.list.approving` |
 | done | `release.head.ready`, `release.list.added` |
 | failed | `release.list.load_failed`, `release.list.use_go` |
 | not connected | `release.list.offline` |
@@ -433,20 +453,20 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 | Button | min-height --size-34 | --space-6 --space-14 | --space-6 | --radius-8 | text --ink; ground --surface; edge --edge solid --line | --text-13, --weight-600, --leading-tight | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --ink; ground --tint; edge --edge solid --line. pressed: colours: text --ink; ground --tint-pressed; edge --edge solid --line. keyboard focus: outline: --edge-focus solid --focus. off: colours: text --off-ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default. 820 px: size: min-height --size-touch. 390 px: size: min-height --size-touch |
 | Window, inside | – | --space-16 --space-20 | --space-12 | – | text --ink | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | 390 px: padding: --space-14 --space-12 |
 | Empty line | – | 0 | --space-8 | – | text --muted | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
-| Loading bar | width 80%; height --size-11 | 0 | – | --radius-6 | text --ink; ground --line-soft | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
-| Line, failed | – | --space-8 --space-10 | --space-8 | --radius-8 | text --bad-ink; ground --bad-bg; edge --edge solid --line; edge colour --bad-line | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words (alert) | fixed words | none |
-| Link | – | 0 | --space-4 | – | text --bad-ink; ground transparent; edge 0 solid --line | --text-12, --weight-600, --leading-text | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | release_ticket.release_id | keyboard focus: outline: --edge-focus solid --focus. 820 px: size: min-height --size-touch. 390 px: size: min-height --size-touch |
-| Chip, at work | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --work-ink; ground --work-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | release.state | none |
 | List of the tickets | – | 0 | – | --radius-10 | text --ink; edge --edge solid --line | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
 | Ticket in a release | – | --space-10 --space-12 | --space-4 --space-12 | – | text --ink | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | pointer over: colours: text --ink; ground --tint. pressed: colours: text --ink; ground --tint-pressed |
 | Ticket, key | – | 0 | – | – | text --muted | --text-11, --weight-400, --leading-text | – | default | not clickable | not reached | its words | ticket.id | none |
 | Ticket title | – | 0 | --space-4 | – | text --ink; ground transparent; edge 0 solid --line | --text-13, --weight-600, --leading-text | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | ticket.title | pointer over: underline: underline. pressed: colours: text --accent-pressed; ground transparent; edge 0 solid --line. keyboard focus: outline: --edge-focus solid --focus. 820 px: size: min-height --size-touch. 390 px: size: min-height --size-touch |
+| Chip, nothing yet | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --grey-ink; ground --grey-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
+| Icon button | width --size-28; height --size-28 | 0 | – | --radius-6 | text --muted; ground transparent; edge 0 solid --line | --text-13, --weight-400, --leading-text | – | pointer | at least 44 × 44 px, 44 px high | in reading order | “More for KAN-201” | fixed words | pointer over: colours: text --muted; ground --tint-pressed; edge 0 solid --line. keyboard focus: outline: --edge-focus solid --focus. 820 px: size: width --size-touch; height --size-touch. 390 px: size: width --size-touch; height --size-touch |
+| Loading bar | width 80%; height --size-11 | 0 | – | --radius-6 | text --ink; ground --line-soft | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
+| Line, failed | – | --space-8 --space-10 | --space-8 | --radius-8 | text --bad-ink; ground --bad-bg; edge --edge solid --line; edge colour --bad-line | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words (alert) | fixed words | none |
+| Link | – | 0 | --space-4 | – | text --bad-ink; ground transparent; edge 0 solid --line | --text-12, --weight-600, --leading-text | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | release_ticket.release_id | keyboard focus: outline: --edge-focus solid --focus. 820 px: size: min-height --size-touch. 390 px: size: min-height --size-touch |
+| Chip, at work | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --work-ink; ground --work-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | release.state | none |
 | Chip, done | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --ok-ink; ground --ok-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Chip, needs you | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --warn-ink; ground --warn-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Button, small | min-height --size-28 | --space-4 --space-10 | --space-6 | --radius-8 | text --ink; ground --surface; edge --edge solid --line | --text-12, --weight-600, --leading-tight | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --ink; ground --tint; edge --edge solid --line. pressed: colours: text --ink; ground --tint-pressed; edge --edge solid --line. keyboard focus: outline: --edge-focus solid --focus. off: colours: text --off-ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default. 820 px: size: min-height --size-touch. 390 px: size: min-height --size-touch |
-| Icon button | width --size-28; height --size-28 | 0 | – | --radius-6 | text --muted; ground transparent; edge 0 solid --line | --text-13, --weight-400, --leading-text | – | pointer | at least 44 × 44 px, 44 px high | in reading order | “More for KAN-208” | fixed words | pointer over: colours: text --muted; ground --tint-pressed; edge 0 solid --line. keyboard focus: outline: --edge-focus solid --focus. 820 px: size: width --size-touch; height --size-touch. 390 px: size: width --size-touch; height --size-touch |
 | Missing list | – | 0 | – | – | text --body | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words | release_ticket.reason | none |
-| Chip, nothing yet | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --grey-ink; ground --grey-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Line, needs you | – | --space-8 --space-10 | --space-8 | --radius-8 | text --warn-ink; ground --warn-bg; edge --edge solid --line; edge colour --warn-line | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words (status) | fixed words | none |
 | Title of a ticket | – | 0 | – | – | text --ink | --text-18, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | ticket.title | none |
 | Line, plain | – | --space-8 --space-10 | --space-8 | --radius-8 | text --body; ground --surface-quiet; edge --edge solid --line | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words (status) | fixed words | none |

@@ -6,7 +6,7 @@ const KB = (() => {
   const query = new URLSearchParams(location.search);
   const S = { rate: 1, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, theme: query.get('theme') === 'dark' ? 'dark' : 'light', width: query.get('width'), before: query.get('before') === '1', id: null };
   const still = query.get('still') === '1';
-  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null, had = null;
+  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null, had = null, clock = null;
 
   const el = (tag, attrs = {}, ...kids) => {
     const node = document.createElement(tag);
@@ -35,8 +35,8 @@ const KB = (() => {
     }[c.property];
     return [make(c.from), make(c.to)];
   }
-  function count(node, c, mine) {
-    const start = performance.now();
+  function count(node, c, mine, done) {
+    const start = performance.now() - done / S.rate;
     const tick = () => {
       if (mine !== turn) return;
       const part = Math.min(1, ((performance.now() - start) * S.rate) / c.ms);
@@ -45,11 +45,13 @@ const KB = (() => {
     };
     tick();
   }
-  function animate(c, mine, repeat) {
+  /** `done`: how many of its ms are over already. */
+  function animate(c, mine, repeat, done = 0) {
     return pick(c.part).map((node) => {
-      if (c.property === 'count') return count(node, c, mine);
+      if (c.property === 'count') return count(node, c, mine, done);
       const a = node.animate(frames(node, c), { duration: c.ms, delay: c.delay ?? 0, easing: token(`--curve-${c.curve}`), fill: 'both', iterations: repeat ? Infinity : 1 });
       a.playbackRate = S.rate;
+      if (done) a.currentTime = done;
       running.push(a);
       return a.finished.catch(() => {});
     });
@@ -60,13 +62,17 @@ const KB = (() => {
     for (const a of running) a.cancel();
     running = [];
   }
-  /** What goes on while a state is shown: the ring that turns, the ten seconds. Those start only when a move led here. */
-  function during(row, live) {
+  /** What goes on while a state is shown: the ring that turns, the ten seconds. Those start only when a move led here, or go on from `done`. */
+  function during(row, live, done) {
+    clock = null;
     if (still) return;
     for (const c of row.runs ?? []) {
-      if (c.then && !live) continue;
-      if (!S.reduced || c.property === 'count') animate(c, turn, c.repeat);
-      if (c.then) timer = setTimeout(() => go(c.then, false), c.ms / S.rate);
+      const limited = !c.repeat;
+      if (limited && !live && done === null) continue;
+      if (!S.reduced || c.property === 'count') animate(c, turn, c.repeat, limited ? done ?? 0 : 0);
+      if (!c.then) continue;
+      clock = { done: done ?? 0, since: performance.now(), rate: S.rate };
+      timer = setTimeout(() => go(c.then, false), (c.ms - clock.done) / S.rate);
     }
   }
   /** What has the focus on the stage, so that it can be found again after the state is drawn anew. */
@@ -87,15 +93,23 @@ const KB = (() => {
     for (const n of stage.querySelectorAll('[data-to]')) if (!goals.has(n.dataset.to) && window.STATES.some((r) => r.id === n.dataset.to)) n.removeAttribute('data-to');
   }
   /** `by` is false when a clock or the board started the move: then the focus only stays where it was, it never jumps. */
-  function show(id, live = false, by = true) {
+  function show(id, live = false, by = true, done = null) {
     stop();
     busy = null;
     draw(id);
-    if (!S.before) during(byId.get(id), live);
+    if (!S.before) during(byId.get(id), live, done);
     if (live) ((by || had ? stage.querySelector('[data-focus]') : null) ?? had?.())?.focus();
     had = null;
     renderTools();
     remember();
+  }
+  /** The same state after a change in the bar: a clock that runs goes on, and the button of the bar keeps the focus. */
+  function again() {
+    const name = tools.contains(document.activeElement) ? document.activeElement.textContent : null;
+    const done = clock && clock.done + (performance.now() - clock.since) * clock.rate;
+    show(S.id, false, true, done);
+    if (S.before && done !== null) clock = { done, since: performance.now(), rate: 0 };
+    if (name) [...tools.querySelectorAll('button')].find((b) => b.textContent === name)?.focus();
   }
   const moveTo = (to) => byId.get(S.id)?.moves.find((m) => m.to === to);
   /** Plays the move from the state on the stage to `to`. A move that is playing first lands where it was going. */
@@ -145,6 +159,8 @@ const KB = (() => {
     document.documentElement.dataset.look = S.theme;
   }
   const change = (c) => `${c.part}: ${c.property} ${c.from} → ${c.to}, ${c.ms} ms${c.delay ? ` after ${c.delay} ms` : ''}, ${c.curve}`;
+  /** Whether a person can leave the state on the screen itself. */
+  const byHand = (row) => row.moves.some((m) => /\b(?:click|Enter|Esc|Tab|arrow|pointer|typed|written|letter)/i.test(m.start));
   function renderTools() {
     if (query.get('bar') === '0') return;
     const row = byId.get(S.id) ?? { moves: [] };
@@ -157,13 +173,13 @@ const KB = (() => {
         el('button', { type: 'button', onclick: () => show(rows.at(at - 1).id) }, 'Previous'), select,
         el('button', { type: 'button', onclick: () => show(rows[(at + 1) % rows.length].id) }, 'Next')),
       el('span', { class: 'kb-group' },
-        toggle('Normal speed', S.rate === 1, () => { S.rate = 1; show(S.id); }), toggle('One tenth', S.rate !== 1, () => { S.rate = 0.1; show(S.id); }),
-        toggle('Reduced motion', S.reduced, () => { S.reduced = !S.reduced; show(S.id); })),
+        toggle('Normal speed', S.rate === 1, () => { S.rate = 1; again(); }), toggle('One tenth', S.rate !== 1, () => { S.rate = 0.1; again(); }),
+        toggle('Reduced motion', S.reduced, () => { S.reduced = !S.reduced; again(); })),
       el('span', { class: 'kb-group' },
-        toggle('Light', S.theme === 'light', () => { S.theme = 'light'; fit(); show(S.id); }), toggle('Dark', S.theme === 'dark', () => { S.theme = 'dark'; fit(); show(S.id); }),
-        ...['390', '820', '1280'].map((w) => toggle(w, stage.dataset.w === w, () => { S.width = w; fit(); show(S.id); })),
-        toggle('Before', S.before, () => { S.before = !S.before; show(S.id); }, !page.before)),
-      S.id && el('span', { class: 'kb-group kb-moves' }, row.moves.length ? 'Play:' : 'No move leaves this state.',
+        toggle('Light', S.theme === 'light', () => { S.theme = 'light'; fit(); again(); }), toggle('Dark', S.theme === 'dark', () => { S.theme = 'dark'; fit(); again(); }),
+        ...['390', '820', '1280'].map((w) => toggle(w, stage.dataset.w === w, () => { S.width = w; fit(); again(); })),
+        toggle('Before', S.before, () => { S.before = !S.before; again(); }, !page.before)),
+      S.id && el('span', { class: 'kb-group kb-moves' }, !row.moves.length ? 'No move leaves this state.' : byHand(row) ? 'Play:' : 'It waits for the board or a clock. Play what comes:',
         ...row.moves.map((m) => toggle(`${m.start} → ${m.to.split('.').slice(m.to.startsWith(`${row.screen}.${row.part}.`) ? 2 : 1).join('.')}`, busy === m.to, () => go(m.to), S.before))),
     ].filter(Boolean));
     if (!S.id) return;

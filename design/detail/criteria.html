@@ -42,7 +42,7 @@ const row = (c) => {
     : `<button type="button" class="tick${c.tickLook ? ` is-${c.tickLook}` : ''}" role="checkbox" aria-checked="${done}"${at({ v: 'Tick', el: c.el ? 'tick' : '', f: 'done', label: c.text, why: c.off, to: c.tickTo })}><i>${done ? icon('check', 11) : ''}</i></button>`;
   const show = c.actions || !c.off ? `<span class="rel-line${c.actions ? '' : ' crit-touch'}">${iconBtn('edit', 'Edit criterion', { to: c.still ? '' : c.editTo })}${iconBtn('close', 'Delete criterion', {})}</span>` : '';
   return `<li class="crit${done ? ' crit-done' : ''}${look(c)}" data-v="Criterion"${c.el ? ` data-el="${c.el}"` : ''}${c.lang ? ` lang="${c.lang}"` : ''}>${box}
-    <div class="crit-text grow"><span class="crit-name" data-v="Criterion, text" data-f="text">${esc(c.text)}</span><span class="crit-check" data-v="Criterion, check" data-f="check">${c.check ? esc(c.check) : 'No check written'}</span>${c.who ? `<span class="crit-check strong" data-el="who">${c.who}</span>` : ''}${c.problem ?? ''}</div>
+    <div class="crit-text grow"><span class="crit-name" data-v="Criterion, text" data-f="text">${esc(c.text)}</span>${c.check ? `<span class="crit-check" data-v="Criterion, check" data-f="check">${esc(c.check)}</span>` : ''}${c.who ? `<span class="crit-check strong" data-el="who">${c.who}</span>` : ''}${c.problem ?? ''}</div>
     ${show}${c.result ? `<div class="crit-result">${CHIP[c.result](c.chip)}${c.pop ?? ''}</div>` : ''}</li>`;
 };
 const list = (rows, o = {}) => `<div class="section-head"><h2 class="caps grow" data-v="Heading of a list">Acceptance criteria</h2>${rows.length ? `<span class="muted" data-el="count" data-v="Count" data-f="done">${rows.filter((r) => DONE.includes(r.result)).length} of ${rows.length} ticked</span>` : ''}</div>
@@ -60,7 +60,9 @@ const form = (o) => `<li class="crit" data-el="edit"><form class="crit-edit grow
   ${o.problem ? problem(o.problem, 'bad') : ''}${o.hint ? `<span class="muted">${o.hint}</span>` : ''}
   <div class="row-end">${btn('Cancel', { sm: true, to: o.cancel })}${btn(o.save, { sm: true, primary: true, to: o.saveTo, why: o.why })}</div></form></li>`;
 const withForm = (o, others) => ticket(`<div class="section-head"><h2 class="caps grow">Acceptance criteria</h2></div><ul class="crits">${form(o)}${others.map(row).join('')}</ul>`);
-const pop = (o) => `<div class="pop" role="dialog" aria-label="Result of the check" tabindex="-1" data-focus data-el="pop" data-v="Note" ${o.lang ? `lang="${o.lang}"` : ''}><p class="strong" data-v="Note, text" data-f="result.note">${esc(o.text)}</p>${o.by === false ? '' : `<p class="muted" data-v="Note, who and when" data-f="result.by, result.at">${o.who ?? 'Frontend team'}, 26 Dec, 14:20</p>${o.who ? '' : `<p class="muted" data-f="result.commit">${o.on ?? 'On 1a2b3c4'}</p><p>${link('Open the run', { f: 'result.run_id' })}</p>`}`}</div>`;
+/** As the server cuts it: 2,000 characters, the last one is “…”. */
+const LONG_NOTE = `${('Opened every filter the old address can hold. ' + Array.from({ length: 60 }, (_, i) => `Link ${i + 1} shows ${(i * 7) % 12 + 1} tickets, the same as in 5.11.`).join(' ')).slice(0, 1999)}…`;
+const pop = (o) => `<div class="pop" role="dialog" aria-label="Result of the check" tabindex="-1" data-focus data-el="pop" data-v="Note" ${o.lang ? `lang="${o.lang}"` : ''}><p class="strong${o.long ? ' note-long' : ''}" data-v="Note, text${o.long ? ', long' : ''}" data-f="result.note"${o.long ? ' tabindex="0"' : ''}>${esc(o.text)}</p>${o.by === false ? '' : `<p class="muted" data-v="Note, who and when" data-f="result.by, result.at">${o.who ?? 'Frontend team'}, 26 Dec, 14:20</p>${o.who ? '' : `<p class="muted" data-f="result.commit">${o.on ?? 'On 1a2b3c4'}</p><p>${link('Open the run', { f: 'result.run_id' })}</p>`}`}</div>`;
 
 // ---- findings
 const F = 'The skipped filter is not named in the bar';
@@ -123,7 +125,7 @@ KB.start({
     'criteria.note.none': () => first({ result: 'tick', chip: { to: 'criteria.item.ticked' }, pop: pop({ text: 'Nobody recorded how this was checked. The tick alone is no proof.', by: false }) }),
     'criteria.note.no_words': () => first({ result: 'pass', chip: { to: 'criteria.item.passed' }, pop: pop({ text: 'No note was written.' }) }),
     'criteria.note.by_person': () => first({ result: 'plain', chip: { to: 'criteria.item.passed_no_commit' }, pop: pop({ text: 'I opened six old links from my mail, all of them show the same tickets.', who: 'Ha Nguyen' }) }),
-    'criteria.note.long': () => first({ result: 'pass', chip: { to: 'criteria.item.passed' }, pop: pop({ text: 'Opened every filter the old address can hold: a tag, a person, both, the same one twice, one that was deleted, one with Vietnamese letters and one with a space in its name. The number of tickets is the same as in 5.11 each time, and the order too. With the deleted tag the bar says “1 filter no longer exists”.' }) }),
+    'criteria.note.long': () => first({ result: 'pass', chip: { to: 'criteria.item.passed' }, pop: pop({ long: true, text: LONG_NOTE }) }),
     'criteria.note.vietnamese': () => first({ result: 'pass', chip: { to: 'criteria.item.passed' }, pop: pop({ text: 'Thấy đủ 9 ticket, đúng thứ tự như trước khi tải lại', lang: 'vi' }) }),
     'criteria.finding.open_must': () => review(finding({ saveTo: SAVE }) + finding({ el: '', other: true, text: 'Two names for the same function' })),
     'criteria.finding.open_other': () => review(finding({ saveTo: SAVE, other: true, text: 'Two names for the same function' })),
