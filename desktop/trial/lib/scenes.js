@@ -7,12 +7,14 @@ const { bareWindow, page } = require('./window');
 const LOOK_EVERY_MS = 500;
 /** From this share on a window counts as covered: rounding at the edges leaves a sliver. */
 const COVERED = 0.98;
+/** Up to this share a painting still counts as seen whole. */
+const IN_VIEW = 0.1;
 
 const WAYS = {
   own: { place: 'overIcons', label: 'Our own code, over the icons' },
   ownBehind: { place: 'behindIcons', label: 'Our own code, under the icons' },
   ownOver: { place: 'overIcons', label: 'Our own code, over the icons' },
-  library: { label: 'The library electron-as-wallpaper' },
+  library: { label: `The library electron-as-wallpaper${process.platform === 'linux' ? ', over the icons' : ''}` },
 };
 
 /** Turns a rectangle of Electron into the unit of our addon and the library's window list: points on macOS, else pixels. */
@@ -55,12 +57,13 @@ class Scenes {
     this.again = this.again.bind(this);
   }
 
-  /** Opens the windows. `onlyMain` leaves out every display but the main one. Resolves with what the system did. */
-  async open(way, { onlyMain = false, smooth = false } = {}) {
+  /** Opens the windows. `onlyMain` leaves out every display but the main one, `note` is one more line on the
+   *  painting. Resolves with what the system did. */
+  async open(way, { onlyMain = false, smooth = false, note = '' } = {}) {
     this.close();
     this.way = way;
     this.made += 1;
-    this.options = { onlyMain, smooth };
+    this.options = { onlyMain, smooth, note };
     const displays = displaysInOrder().slice(0, onlyMain ? 1 : undefined);
     const attached = [];
     for (const [index, display] of displays.entries()) {
@@ -87,7 +90,8 @@ class Scenes {
     });
     await win.loadFile(page('scene.html'));
     if (win.isDestroyed()) throw new Error('the test window was closed while it opened');
-    win.webContents.send('scene', { label: WAYS[this.way].label, smooth: this.options.smooth, workArea: this.inWindow(display) });
+    const { smooth, note } = this.options;
+    win.webContents.send('scene', { label: WAYS[this.way].label, smooth, note, workArea: this.inWindow(display) });
     win.showInactive();
     return this.attach(scene, index);
   }
@@ -101,7 +105,8 @@ class Scenes {
     if (this.way === 'library') {
       const { attach } = require('electron-as-wallpaper');
       const { mode, icons, pending } = attach(win, { placement: { monitor: index }, forwardMouseInput: true });
-      return { how: mode, icons, pending };
+      // it says "absent" where it finds no window with icons: on Linux they are in the wallpaper's window, under ours
+      return { how: mode, icons: process.platform === 'linux' ? 'covered' : icons, pending };
     }
     if (this.native.error) throw new Error(this.native.error);
     const { place } = WAYS[this.way];
@@ -172,10 +177,11 @@ class Scenes {
     }
   }
 
-  /** True when nobody can see the main display's painting. */
-  hidden() {
+  /** True when all but a sliver of the main display's painting can be seen, or the system does not say. */
+  inView() {
     this.look();
-    return this.list[0]?.paused ?? true;
+    const [main] = this.list;
+    return Boolean(main) && this.away.size === 0 && (this.covered(main) ?? 0) <= IN_VIEW;
   }
 
   setAway(reason, away) {

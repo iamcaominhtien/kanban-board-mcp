@@ -21,6 +21,11 @@ class BrowserWindow {
   showInactive() {}
   getNativeWindowHandle = () => Buffer.alloc(8, 1);
   isDestroyed = () => !this.open;
+  on() {}
+  setBounds(bounds) {
+    this.bounds = bounds;
+  }
+
   destroy() {
     this.open = false;
   }
@@ -39,4 +44,4 @@ const electron = {
 const load = Module._load;
 Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
 
-module.exports = { blocker, powerMonitor, windows };
+module.exports = { blocker, display, powerMonitor, windows };

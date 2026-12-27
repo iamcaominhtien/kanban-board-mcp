@@ -6,7 +6,7 @@ const path = require('node:path');
 const { app, BrowserWindow, clipboard, ipcMain, powerMonitor, screen, session, shell } = require('electron');
 const { clean, personOf } = require('./lib/clean');
 const { Corner } = require('./lib/corner');
-const { Cost } = require('./lib/cost');
+const { Cost, PARTS } = require('./lib/cost');
 const { KWin } = require('./lib/kwin');
 const { Lock } = require('./lib/lock');
 const { Meter } = require('./lib/meter');
@@ -94,9 +94,16 @@ class Trial {
     this.push();
   }
 
+  /** Brings the control window up, also from the Dock or the task bar. */
+  showControl() {
+    if (this.control.isMinimized()) this.control.restore();
+    this.control.moveTop();
+  }
+
   /** Ends the try that runs and says how it went. */
   ended(text) {
     this.clear();
+    if (this.control?.isMinimized()) this.showControl(); // the cost test puts it away
     this.say(text);
   }
 
@@ -191,6 +198,9 @@ class Trial {
   }
 
   async beginCost() {
+    const { earlierRuns = [], ...before } = this.result.entry('cost', 'cost').measured;
+    if (Object.values(before).some(Boolean)) earlierRuns.push(before); // one run's numbers never stand beside another's
+    this.measured({ ...Object.fromEntries(PARTS.map(({ id }) => [id, null])), error: null, earlierRuns });
     this.cost = new Cost({
       scenes: this.scenes,
       metrics: () => app.getAppMetrics(),
@@ -199,7 +209,11 @@ class Trial {
       personMs: auto ? 0 : undefined,
       onPart: (id, measured) => this.measured({ [id]: measured }),
       onText: (text, canSkip) => this.say(text, canSkip),
-      raise: () => this.control.moveTop(),
+      control: {
+        show: () => this.showControl(),
+        hide: () => this.control.minimize(),
+        away: () => this.control.isMinimized(),
+      },
     });
     const { cost } = this;
     if (!(await cost.run())) return;

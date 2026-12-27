@@ -16,6 +16,7 @@ function setUp(context, options = {}) {
   const parts = {};
   const scenes = {
     made: 0,
+    away: new Set(),
     covered: false,
     opened: null,
     open: async (way) => {
@@ -25,15 +26,22 @@ function setUp(context, options = {}) {
     close: () => {
       scenes.opened = null;
     },
-    hidden: () => scenes.covered,
+    inView: () => !scenes.covered,
     counts: async () => ({ frames: 0, clicks: 0 }),
   };
+  const control = {
+    open: true,
+    show: () => { control.open = true; },
+    hide: () => { control.open = false; },
+    away: () => !control.open,
+  };
+  const texts = [];
   const cost = new Cost({
-    scenes, metrics: () => [], way: 'own', seconds: 3, personMs: 5000, raise() {}, onText() {},
+    scenes, control, metrics: () => [], way: 'own', seconds: 3, personMs: 5000, onText: (text) => texts.push(text),
     onPart: (id, measured) => { parts[id] = measured; },
     ...options,
   });
-  return { cost, parts, scenes };
+  return { control, cost, parts, scenes, texts };
 }
 
 test('all parts are measured, and the display stays awake only meanwhile', async (context) => {
@@ -55,24 +63,61 @@ test('a painting under other windows gives no number', async (context) => {
   const run = cost.run();
   await pass(context, 60_000);
   await run;
-  assert.deepEqual(parts.visible, { measured: false, reason: 'other windows covered the painting' });
+  assert.deepEqual(parts.visible, { measured: false, reason: 'a window covered part of the painting' });
   assert.equal(parts.covered.measured, true, 'the covered part is meant to be covered');
   assert.equal(cost.missing.length, 3);
 });
 
-test('a window that comes over the painting, or another display, ends the part without a number', async (context) => {
-  const { cost, parts, scenes } = setUp(context);
+test('the control window is away while the painting is measured, and back while it is covered', async (context) => {
+  const seen = {};
+  const { control, cost } = setUp(context, { onPart: (id) => { seen[id] = control.open; } });
+  powerMonitor.onBattery = true;
   const run = cost.run();
-  await pass(context, 3500);
-  scenes.covered = true;
-  await pass(context, 1500);
-  assert.match(parts.visible.reason, /covered the painting/);
-  scenes.covered = false;
-  await pass(context, 2700);
-  scenes.made += 1;
   await pass(context, 40_000);
   await run;
-  assert.match(parts.visibleSmooth.reason, /display came or went/);
+  powerMonitor.onBattery = false;
+  assert.deepEqual(seen, { visible: false, visibleSmooth: false, covered: true, battery: false });
+});
+
+test('a part is measured again from its start after the person opened the control window', async (context) => {
+  const { control, cost, parts, texts } = setUp(context);
+  const run = cost.run();
+  await pass(context, 2500);
+  control.open = true;
+  await pass(context, 4500);
+  assert.equal(parts.visible, undefined);
+  assert.match(texts.at(-1), /Nothing may lie over the painting/);
+  control.open = false;
+  await pass(context, 1500);
+  assert.equal(parts.visible, undefined, 'the seconds before do not count');
+  await pass(context, 40_000);
+  await run;
+  assert.equal(parts.visible.measured, true);
+});
+
+test('another display, a lock and a stop of the clock end the part without a number', async (context) => {
+  const spoil = {
+    'display came or went': ({ scenes }) => { scenes.made += 1; },
+    'locked or the computer slept': ({ scenes }) => { scenes.away.add('locked'); },
+    'stood still': ({ late }) => { late.by = 30_000; },
+  };
+  const late = { by: 0 };
+  for (const [reason, happen] of Object.entries(spoil)) {
+    const { cost, parts, scenes } = setUp(context);
+    const { now } = Date;
+    late.by = 0;
+    Date.now = () => now.call(Date) + late.by;
+    const run = cost.run();
+    await pass(context, 2500);
+    happen({ scenes, late });
+    await pass(context, 1500);
+    assert.ok(parts.visible?.reason.includes(reason), `${reason}: ${JSON.stringify(parts.visible)}`);
+    cost.stop();
+    await pass(context, 2000);
+    await run;
+    Date.now = now;
+    context.mock.timers.reset();
+  }
 });
 
 test('a stopped test leaves the windows of the next try alone', async (context) => {

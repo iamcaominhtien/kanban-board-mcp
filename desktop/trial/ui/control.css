@@ -189,12 +189,24 @@ dialog {
   color: var(--text);
 }
 
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog > :not(pre) {
+  flex: none;
+  margin: 0 0 10px;
+}
+
 dialog::backdrop {
   background: rgb(0 0 0 / 45%);
 }
 
 pre {
-  max-height: 45vh;
+  flex: 0 1 auto;
+  min-height: 60px;
+  margin: 0 0 10px;
   overflow: auto;
   padding: 12px;
   border-radius: 8px;

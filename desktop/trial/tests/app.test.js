@@ -1,10 +1,11 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { loadNative } = require('../lib/native');
 const { stepsFor } = require('../lib/steps');
-const { nameOf } = require('../lib/system');
+const { distribution, nameOf } = require('../lib/system');
 
 const read = (...parts) => fs.readFileSync(path.join(__dirname, '..', ...parts), 'utf8');
 
@@ -37,6 +38,15 @@ test('a missing addon is a sentence, not a crash', () => {
 test('the row of a system has the names of the ticket', () => {
   assert.equal(nameOf({ platform: 'darwin', version: '26.2', chip: 'Apple M3' }), 'macOS 26.2, Apple M3');
   assert.equal(nameOf({ platform: 'linux', desktop: 'KDE', session: 'wayland' }), 'KDE, wayland');
+});
+
+test('the name of a Linux system comes from its own file', (context) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'home-trial-'));
+  context.after(() => fs.rmSync(folder, { recursive: true }));
+  const file = path.join(folder, 'os-release');
+  fs.writeFileSync(file, 'NAME="Ubuntu"\nPRETTY_NAME="Ubuntu 24.04.1 LTS"\n');
+  assert.equal(distribution(file), 'Ubuntu 24.04.1 LTS');
+  assert.equal(distribution(path.join(folder, 'none')), '');
 });
 
 test('the installers of the real app hold nothing of the trial', () => {

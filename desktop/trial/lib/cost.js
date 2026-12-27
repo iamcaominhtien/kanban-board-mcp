@@ -9,6 +9,8 @@ const FIRST_SECOND_MS = 1000;
 const PERSON_MS = 15 * 60_000;
 /** A cable that also carries a display changes the displays; the windows are made again after that. */
 const SETTLE_MS = 2000;
+/** One second of the test that took longer than this means that the computer or the app stood still. */
+const STALL_MS = 4000;
 
 const PARTS = [
   { id: 'visible', text: 'Visible' },
@@ -17,14 +19,17 @@ const PARTS = [
   { id: 'battery', text: 'On battery', battery: true },
 ];
 
+const IN_THE_WAY = 'a window covered part of the painting';
+
 /** Thrown when the person stops the test. */
 class Stopped extends Error {}
 
 class Cost {
   /**
    * @param {{scenes: object, metrics: () => object[], way: string, seconds: number, onPart: (id: string, measured: object) => void,
-   *   onText: (text: string, canSkip?: boolean) => void, raise: () => void, personMs?: number}} parts `raise` brings the
-   *   control window up, `personMs` is how long to wait for the person (15 minutes)
+   *   onText: (text: string, canSkip?: boolean) => void, control: {show: () => void, hide: () => void, away: () => boolean},
+   *   personMs?: number}} parts `control` is the app's own window, which must not lie over the painting (`away` says that it
+   *   does not), `personMs` is how long to wait for the person (15 minutes)
    */
   constructor(parts) {
     Object.assign(this, parts);
@@ -59,20 +64,32 @@ class Cost {
       this.notMeasured(part, 'the computer was not on battery');
       return;
     }
-    await this.scenes.open(this.way, { onlyMain: true, smooth: part.smooth });
-    if (part.cover) await this.openCover();
-    this.raise();
-    if (!part.cover && !(await this.inSight(title))) {
-      this.notMeasured(part, 'other windows covered the painting');
-      return;
-    }
     const seconds = Math.max(2, Math.round(this.seconds * (part.share ?? 1)));
-    await this.wait(FIRST_SECOND_MS); // starting the page is not part of the cost
-    const { disturbed, ...measured } = await this.measure(seconds, title, part);
+    const note = `${title}: ${seconds} seconds. To stop, open the Home Trial window.`;
+    await this.scenes.open(this.way, { onlyMain: true, smooth: part.smooth, note });
+    if (part.cover) {
+      await this.openCover();
+      this.control.show();
+    } else {
+      this.control.hide();
+    }
+    const { disturbed, ...measured } = await this.measureInView(seconds, title, part);
     if (disturbed) this.notMeasured(part, disturbed);
     else this.onPart(part.id, { measured: true, reason: null, ...measured, onBattery: powerMonitor.isOnBatteryPower() });
     this.cover?.destroy();
     this.cover = null;
+  }
+
+  /** Measures a part, again from its start when the person opened a window over the painting and moved it away. */
+  async measureInView(seconds, title, part) {
+    await this.wait(FIRST_SECOND_MS); // starting the page is not part of the cost
+    // the system may need a moment more to put the control window away
+    for (let tries = 0; !part.cover && tries < 6 && !this.clear(); tries += 1) await this.wait(500);
+    for (;;) {
+      if (!part.cover && !(await this.inView(title))) return { disturbed: IN_THE_WAY };
+      const measured = await this.measure(seconds, title, part);
+      if (measured.disturbed !== IN_THE_WAY) return measured;
+    }
   }
 
   notMeasured({ id, text }, reason) {
@@ -83,8 +100,13 @@ class Cost {
   /** Says why a part that runs is worth nothing, or returns null. */
   disturbance({ cover }, made) {
     if (this.scenes.made !== made) return 'a display came or went meanwhile';
-    if (!cover && this.scenes.hidden()) return 'something covered the painting, or the screen was off or locked';
-    return null;
+    if (this.scenes.away.size > 0) return 'the screen was locked or the computer slept';
+    return cover || this.clear() ? null : IN_THE_WAY;
+  }
+
+  /** True when neither the control window nor another app lies over the painting. */
+  clear() {
+    return this.control.away() && this.scenes.inView();
   }
 
   async measure(seconds, title, part) {
@@ -95,8 +117,10 @@ class Cost {
     const afterFirst = await this.scenes.counts();
     for (let left = seconds - 1; left > 0; left -= 1) {
       this.onText(`${title}. ${left} ${left === 1 ? 'second' : 'seconds'} left.`);
+      const since = Date.now();
       await this.wait(1000);
-      const disturbed = this.disturbance(part, made);
+      const stood = Date.now() - since > STALL_MS;
+      const disturbed = stood ? 'the computer or the app stood still meanwhile' : this.disturbance(part, made);
       if (disturbed) return { disturbed };
     }
     const after = await this.scenes.counts();
@@ -112,7 +136,7 @@ class Cost {
   async ask(text, done) {
     if (done()) return true;
     this.skipped = false;
-    this.raise();
+    this.control.show();
     if (this.personMs !== 0) shell.beep();
     this.onText(text, true);
     for (let waited = 0; waited < (this.personMs ?? PERSON_MS) && !this.skipped; waited += 500) {
@@ -129,10 +153,10 @@ class Cost {
     return onBattery;
   }
 
-  /** Waits until the painting can be seen. */
-  async inSight(title) {
-    await this.wait(FIRST_SECOND_MS); // the first look at what covers it
-    return this.ask(`${title}. Other windows cover the painting: minimise them, or press Skip.`, () => !this.scenes.hidden());
+  /** Waits until all of the painting can be seen. */
+  inView(title) {
+    const text = `${title}. Nothing may lie over the painting: minimise the other windows, then this one. Or press Skip.`;
+    return this.ask(text, () => this.clear());
   }
 
   async openCover() {

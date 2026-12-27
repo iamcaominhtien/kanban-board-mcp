@@ -26,6 +26,12 @@ function doNotDisturb() {
   });
 }
 
+/** Returns where the window belongs: the bottom right of what the panel and the Dock leave free on the main display. */
+function place() {
+  const { x, y, width, height } = screen.getPrimaryDisplay().workArea;
+  return { ...SIZE, x: x + width - SIZE.width - GAP, y: y + height - SIZE.height - GAP };
+}
+
 class Corner {
   /** @param {{native: object, kwin?: object, onSeen: (measured: object) => void}} parts `onSeen` gets each change of what is known */
   constructor({ native, kwin, onSeen }) {
@@ -36,12 +42,10 @@ class Corner {
 
   async open() {
     this.close();
-    const { workArea } = screen.getPrimaryDisplay();
+    this.place = place();
     const mac = process.platform === 'darwin';
     const win = bareWindow({
-      ...SIZE,
-      x: workArea.x + workArea.width - SIZE.width - GAP,
-      y: workArea.y + workArea.height - SIZE.height - GAP,
+      ...this.place,
       alwaysOnTop: true,
       focusable: false,
       ...(mac && { type: 'panel' }),
@@ -70,8 +74,17 @@ class Corner {
     this.onSeen(this.seen);
   }
 
+  /** Moves the window when the display, the panel or the Dock changed its size. */
+  follow() {
+    const next = place();
+    if (next.x === this.place.x && next.y === this.place.y) return;
+    this.place = next;
+    this.win.setBounds(next);
+  }
+
   look() {
     if (this.win.isDestroyed()) return;
+    this.follow();
     if (this.native.error) return;
     const { bounds } = screen.getDisplayMatching(this.win.getBounds());
     const signs = this.native.signs(systemRect(bounds));

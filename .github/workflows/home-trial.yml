@@ -1,7 +1,7 @@
 name: Home trial
 
 # Builds the small test app of desktop/trial for the Mac (README.md there says how to use it). Started by hand: Actions >
-# Home trial > Run workflow. It publishes nothing: the two apps are files of the run, kept for 90 days. The app is signed
+# Home trial > Run workflow. It publishes nothing: the two apps are files of the run, kept for 30 days. The app is signed
 # "ad hoc", by no developer account, so macOS asks before it opens it the first time.
 
 on:
@@ -118,10 +118,10 @@ jobs:
             desktop/trial/smoke/*.png
             desktop/trial/smoke/log.txt
             desktop/trial/smoke/app/trial-result.json
-          retention-days: 90
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: home-trial-macos-${{ matrix.arch }}
           path: desktop/trial/dist/*.zip
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30

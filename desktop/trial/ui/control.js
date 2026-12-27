@@ -30,20 +30,23 @@ function noteField(step, attempt, state) {
     await trial.note(step, attempt, field.value);
     saved.textContent = ' Saved.';
   });
-  return make('label', {}, 'Anything else you noticed (optional).', saved, field);
+  return make('label', {}, 'Anything else you noticed (optional). It goes into the file you send.', saved, field);
 }
 
 /** One line under the title that says what the app saw. */
-function seenText(measured) {
+function seenText(measured, runs) {
   if (!measured || Object.keys(measured).length === 0) return '';
   if (measured.error) return `Did not work here: ${measured.error}`;
-  if (measured.visible) return costText(measured);
+  if ('visible' in measured) return costText(measured, runs);
   return 'Tried and saved.';
 }
 
-function costText(measured) {
-  const part = (name, { measured: done, cpuPercent, framesAfterFirstSecond } = {}) =>
-    done ? `${name} ${cpuPercent}% of one core, ${framesAfterFirstSecond} frames` : `${name} not measured`;
+/** The numbers of the cost test. A part without any is still to come while the test `runs`. */
+function costText(measured, runs) {
+  const part = (name, seen) => {
+    if (seen?.measured) return `${name} ${seen.cpuPercent}% of one core, ${seen.framesAfterFirstSecond} frames`;
+    return `${name} ${runs && !seen ? 'still to come' : 'not measured'}`;
+  };
   return ['visible', 'visibleSmooth', 'covered', 'battery']
     .map((id, index) => part(['Visible', 'Smoothest', 'Covered', 'On battery'][index], measured[id]))
     .join(' · ');
@@ -63,8 +66,9 @@ function tryBox(step, attempt, state) {
   box.append(seen, ...attempt.questions.map((question) => questionRow(step.id, attempt.id, question)));
   box.append(noteField(step.id, attempt.id, state));
   updates.push(({ running, results }) => {
-    box.classList.toggle('runs', running?.step === step.id && running.attempt === attempt.id);
-    seen.textContent = seenText(results[step.id]?.[attempt.id]?.measured);
+    const runs = running?.step === step.id && running.attempt === attempt.id;
+    box.classList.toggle('runs', runs);
+    seen.textContent = seenText(results[step.id]?.[attempt.id]?.measured, runs);
   });
   return box;
 }

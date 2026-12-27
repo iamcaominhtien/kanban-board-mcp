@@ -129,6 +129,7 @@ function place() {
   const panel = byId('panel').style;
   panel.left = `${area.x + Math.round(area.width * 0.56)}px`;
   panel.top = `${area.y + Math.round(area.height * 0.14)}px`;
+  panel.visibility = 'visible';
 }
 
 byId('count').addEventListener('click', () => {
@@ -136,8 +137,10 @@ byId('count').addEventListener('click', () => {
   now.dirty = true;
 });
 addEventListener('resize', paint);
-trial.on('scene', ({ label, smooth, workArea }) => {
+trial.on('scene', ({ label, smooth, note, workArea }) => {
   byId('way').textContent = label;
+  byId('note').textContent = note;
+  byId('note').hidden = !note;
   now.smooth = Boolean(smooth);
   area = workArea;
   place();
@@ -154,5 +157,4 @@ trial.on('pause', (paused) => {
 
 paint();
 makeCharacters();
-place();
 run();

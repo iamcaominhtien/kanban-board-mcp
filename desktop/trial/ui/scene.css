@@ -25,6 +25,7 @@ body {
 
 #panel {
   position: absolute;
+  visibility: hidden; /* until its place is known */
   display: grid;
   gap: 8px;
   justify-items: start;

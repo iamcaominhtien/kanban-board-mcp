@@ -43,7 +43,7 @@ const macDesktop = {
 const linuxDesktop = {
   look: [
     ...DESKTOP_LOOK,
-    'To hide the icons: right-click the desktop > Configure Desktop and Wallpaper > Layout: Desktop. Folder View brings them back.',
+    'To try it with your icons hidden: press Stop, right-click the desktop > Configure Desktop and Wallpaper > Layout: Desktop, and press Start again. Folder View brings them back.',
   ],
   tries: [
     {
@@ -52,7 +52,12 @@ const linuxDesktop = {
       hint: 'KDE draws its wallpaper and icons as one picture, so here the painting covers the icons. They come back when it stops.',
       questions: DESKTOP_QUESTIONS,
     },
-    { id: 'library', title: 'The finished library', questions: DESKTOP_QUESTIONS },
+    {
+      id: 'library',
+      title: 'The finished library',
+      hint: 'This one covers the icons too, or lands under the wallpaper, where nobody sees it. They come back when it stops.',
+      questions: DESKTOP_QUESTIONS,
+    },
   ],
 };
 
@@ -124,7 +129,8 @@ function stepsFor(platform) {
       look: [
         'The app measures by itself: visible, visible with the smoothest motion, covered, on battery.',
         'Before: plug the charger in, close heavy apps, minimise every other window. Then leave the computer alone.',
-        'After about 5 minutes it beeps and asks you to unplug the charger, then measures 2 more minutes. Without a battery press Skip.',
+        `This window puts itself away while the painting is measured. To stop, open it again from the ${mac ? 'Dock' : 'task bar'}.`,
+        'After about 5 minutes it beeps and asks you to unplug the charger, then measures 2 more minutes. It waits 15 minutes for that. Without a battery press Skip.',
       ],
       tries: [
         {
