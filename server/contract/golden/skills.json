@@ -9,9 +9,9 @@
      "bytes": 407
     },
     "body": {
-     "sha256": "ab1e11bc3a25bf9b188c8e196e723576c7239aaa21414f869a9077bddaa284e2",
-     "chars": 6198,
-     "bytes": 6226
+     "sha256": "18d1efc7bcf695a216b57705b4ce7157b8084cedbeac7227a6e327700e4c1633",
+     "chars": 6343,
+     "bytes": 6371
     }
    },
    {
@@ -173,9 +173,9 @@
   ],
   "skill_files": {
    "working-a-ticket": {
-    "sha256": "bcab6ee366f42b9ea9b813905f68c7e97bd20e0deb8931d943a9d42d62b79cb1",
-    "chars": 6651,
-    "bytes": 6679
+    "sha256": "3662e9e16a663b012792a30523614a504ec9b64574f7dad2b90a30b02925670c",
+    "chars": 6796,
+    "bytes": 6824
    },
    "working-with-tickets": {
     "sha256": "034f92edb2d30a19c9f89b42f9c3101372b938c49e4dfdedd141cb5a2e7eb594",
@@ -240,9 +240,9 @@
   },
   "guides": {
    "working-a-ticket": {
-    "sha256": "ab1e11bc3a25bf9b188c8e196e723576c7239aaa21414f869a9077bddaa284e2",
-    "chars": 6198,
-    "bytes": 6226
+    "sha256": "18d1efc7bcf695a216b57705b4ce7157b8084cedbeac7227a6e327700e4c1633",
+    "chars": 6343,
+    "bytes": 6371
    },
    "working-with-tickets": {
     "sha256": "9e016df6c3365c93683b49ed2c89dec2c7048ae6f2d2fb9e9afd68bc810f4fc2",

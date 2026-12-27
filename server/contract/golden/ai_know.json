@@ -1744,9 +1744,9 @@
    [
     "working-a-ticket",
     {
-     "sha256": "bcab6ee366f42b9ea9b813905f68c7e97bd20e0deb8931d943a9d42d62b79cb1",
-     "chars": 6651,
-     "bytes": 6679
+     "sha256": "3662e9e16a663b012792a30523614a504ec9b64574f7dad2b90a30b02925670c",
+     "chars": 6796,
+     "bytes": 6824
     }
    ],
    [
@@ -2829,8 +2829,8 @@
     ],
     [
      "skills/working-a-ticket/SKILL.md",
-     "bcab6ee366f42b9ea9b813905f68c7e97bd20e0deb8931d943a9d42d62b79cb1",
-     6679
+     "3662e9e16a663b012792a30523614a504ec9b64574f7dad2b90a30b02925670c",
+     6824
     ],
     [
      "skills/working-together/SKILL.md",
@@ -2889,8 +2889,8 @@
      ],
      [
       "skills/working-a-ticket/SKILL.md",
-      "bcab6ee366f42b9ea9b813905f68c7e97bd20e0deb8931d943a9d42d62b79cb1",
-      6679
+      "3662e9e16a663b012792a30523614a504ec9b64574f7dad2b90a30b02925670c",
+      6824
      ]
     ]
    },

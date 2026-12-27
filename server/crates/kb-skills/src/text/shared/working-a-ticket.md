@@ -63,8 +63,9 @@ longer exists" shows."
 ## Leave the ticket as a person finds it
 A person opens the ticket, not your run. When you finish, the ticket itself must show what happened:
 - **Status**: move it to `in-progress` when you start (if it is in `backlog` or `todo`), and to `review` when you hand
-  in (`manage_ticket` action `update`, `status`). An AI member stops at `review`: a person moves it to `done`. Work
-  that will not be done is `wont_do`, with the reason in a comment.
+  in (`manage_ticket` action `update`, `status`). Work with a must-fix point still open after two rounds of fixes is
+  not handed in: it stays `in-progress`, with the open points in your report. An AI member stops at `review`: a person
+  moves it to `done`. Work that will not be done is `wont_do`, with the reason in a comment.
 - **Criteria**: tick each acceptance criterion you checked yourself (`ticket_items item='criterion' action='toggle'`;
   run its `Check:` when it has one) and say how you checked it, in the closing comment. Leave the others open, with a
   word why. When your team has a QA role, QA ticks them from its test cases; when it has none, the lead does it.

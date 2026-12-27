@@ -75,3 +75,11 @@ fn the_ba_templates_ask_for_the_same_criterion_as_the_guide() {
     let spec = ba_templates::text("feature-spec").expect("the feature spec");
     assert!(spec.contains("Check: <what to do> → <exact result>"));
 }
+
+#[test]
+fn unfinished_work_is_not_handed_in() {
+    assert!(
+        flat(shared("working-a-ticket"))
+            .contains("still open after two rounds of fixes is not handed in: it stays `in-progress`")
+    );
+}
