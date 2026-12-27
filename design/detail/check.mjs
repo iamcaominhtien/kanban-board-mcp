@@ -85,6 +85,7 @@ function checkChange(where, c, names) {
   for (const k of ['part', 'property', 'curve']) if (!text(c[k])) fault(where, `a change has no ${k}`);
   if (!['from', 'to'].includes(c.on)) fault(where, `a change of ${c.part} does not say if it is drawn on the state it leaves or the one it reaches (on)`);
   for (const k of ['from', 'to']) if (c[k] === undefined || c[k] === null || c[k] === '') fault(where, `the change of ${c.part} has no ${k === 'from' ? 'start' : 'end'} value (${k})`);
+  if (c.from !== undefined && c.from === c.to) fault(where, `the change of ${c.part} ends where it starts (${c.from})`);
   if (!(typeof c.ms === 'number' && c.ms > 0)) fault(where, `the change of ${c.part} has no time (ms)`);
   else if (!names.has(`--ms-${c.ms}`)) fault(where, `the time ${c.ms} ms of ${c.part} is not in tokens.css (--ms-${c.ms})`);
   if (typeof c.delay !== 'number') fault(where, `the change of ${c.part} has no delay`);
@@ -93,6 +94,7 @@ function checkChange(where, c, names) {
     if (/^--/.test(v) && !names.has(v)) fault(where, `${v} is not in tokens.css`);
     const px = /^-?(\d+)px$/.exec(v);
     if (px && !names.has(`--space-${px[1]}`)) fault(where, `the size ${v} of ${c.part} is not in tokens.css`);
+    if (/%$/.test(v) && Number.parseFloat(v) % 50) fault(where, `the share ${v} of ${c.part} is not a half or a whole`);
     if (/^#|^rgb|^hsl/.test(v)) fault(where, `the colour ${v} of ${c.part} is not a name of tokens.css`);
   }
 }
@@ -100,6 +102,16 @@ function checkRows(rows, names) {
   const ids = new Set(rows.map((r) => r.id));
   const seen = new Set();
   const into = new Set(rows.flatMap((r) => [...(r.moves ?? []).filter((m) => m.to !== r.id).map((m) => m.to), ...(r.runs ?? []).map((c) => c.then)]));
+  // walks from every state a page can open in
+  const reached = new Set();
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const next = rows.filter((r) => r.opens);
+  while (next.length) {
+    const r = next.pop();
+    if (!r || reached.has(r.id)) continue;
+    reached.add(r.id);
+    next.push(...[...(r.moves ?? []).map((m) => m.to), ...(r.runs ?? []).map((c) => c.then)].map((to) => byId.get(to)));
+  }
   for (const r of rows) {
     const at = r.id ?? '(a row without an id)';
     if (seen.has(r.id)) fault(at, 'this id is there twice');
@@ -110,12 +122,13 @@ function checkRows(rows, names) {
     if (!SCREENS[r.screen]) fault(at, `there is no screen ${r.screen}`);
     if (!Array.isArray(r.tickets) || !r.tickets.length) fault(at, 'tickets is empty: name the ticket that builds it');
     else for (const t of r.tickets) if (!/^[ABC]\d+[a-z]?$/.test(t)) fault(at, `${t} is not the name of a ticket, such as A3`);
-    if (!into.has(r.id) && !r.opens) fault(at, 'cannot be reached: no move leads to it, and it is not marked with "opens" (the page can open in it)');
+    if (!reached.has(r.id)) fault(at, `cannot be reached: ${into.has(r.id) ? 'the moves that lead to it start in states that cannot be reached' : 'no move leads to it'}, and it is not marked with "opens" (the page can open in it)`);
     const moves = Array.isArray(r.moves) ? r.moves : [];
     const leaves = Array.isArray(r.leaves_by) ? r.leaves_by : [];
     const last = moves.length === 0 && leaves.length === 1 && /^none: \S/.test(leaves[0]);
     if (!last && (!moves.length || !leaves.length || leaves.some((l) => /^none/.test(l)))) fault(at, 'cannot be left: it has no move, and leaves_by is not exactly ["none: <the rule>"]');
-    if (moves.length && leaves.length !== moves.length) fault(at, 'leaves_by does not have one entry for each move');
+    if (moves.length && moves.every((m) => m.to === r.id)) fault(at, 'cannot be left: its moves lead back to itself');
+    if (moves.length && (leaves.length !== moves.length || leaves.some((l, i) => l !== `${moves[i].start} → ${String(moves[i].to).split('.').pop()}`))) fault(at, 'leaves_by does not have one entry for each move, as “<what starts it> → <state>”');
     if (new Set(moves.map((m) => m.to)).size !== moves.length) fault(at, 'two moves lead to the same state: write them as one');
     for (const m of moves) {
       const where = `${at} → ${m.to ?? '?'}`;
@@ -134,7 +147,7 @@ function checkRows(rows, names) {
 /** The states and the moves of the release and of its tickets are the tables of A6, no more and no less. */
 function checkTables(rows) {
   const lives = { head: RELEASE, ticket: TICKET };
-  const lifeOf = (r) => ({ head: 'head', paused: 'head', blocked: 'head', ticket: 'ticket', row: 'ticket' })[r?.part] ?? ({ 'ask.no_checks': 'head', 'ask.close': 'head', 'ask.accept_ready': 'ticket' })[`${r?.part}.${r?.state}`];
+  const lifeOf = (r) => ({ head: 'head', paused: 'head', blocked: 'head', ticket: 'ticket', row: 'ticket' })[r?.part] ?? ({ 'ask.no_checks': 'head', 'ask.close': 'head', 'ask.add_handed': 'head', 'ask.accept_ready': 'ticket', 'ask.accept_checking': 'ticket' })[`${r?.part}.${r?.state}`];
   const byId = new Map(rows.map((r) => [r.id, r]));
   for (const [part, table] of Object.entries(lives)) {
     const mine = rows.filter((r) => r.screen === 'release' && lifeOf(r) === part);
@@ -175,9 +188,12 @@ function checkKinds(kinds, rows) {
 
 // ---- values without a name in the source of the pages
 const COLOUR_WORDS = 'aqua|beige|black|blue|brown|coral|crimson|cyan|gold|gr[ae]y|green|indigo|ivory|khaki|lavender|lime|magenta|maroon|navy|olive|orange|orchid|pink|plum|purple|red|salmon|sienna|silver|tan|teal|tomato|turquoise|violet|wheat|white|yellow|(?:dark|light|medium|deep|dodger|royal|sky|steel|slate|hot)[a-z]+';
-const PROPS = 'color|background(?:-color)?|border(?:-[a-z]+)*|outline(?:-[a-z]+)?|box-shadow|text-shadow|fill|stroke|width|height|(?:min|max)-(?:width|height)|padding(?:-[a-z]+)*|margin(?:-[a-z]+)*|gap|row-gap|column-gap|font(?:-size|-weight)?|line-height|letter-spacing|inset|top|right|bottom|left|z-index|transition(?:-[a-z]+)?|animation(?:-[a-z]+)?|grid-template-columns|flex-basis';
-const DECLARATION = new RegExp(`(?<![\\w-])(${PROPS})\\s*:\\s*([^;}"\`]+)`, 'gi');
+const DECLARATION = /(?<![\w-])(-{0,2}[a-z][a-z-]*)\s*:\s*([^;{}"`]+)/gi;
 function rawValue(prop, value) {
+  const second = /var\(\s*--[\w-]+\s*,[^)]*\)?/.exec(value);
+  if (second) return second[0];
+  const times = /[*/]\s*(?!-?1\s*[)*/+-])-?\d*\.?\d+/.exec(/calc\(/.test(value) ? value : '');
+  if (times) return `calc(… ${times[0]})`;
   const rest = value.replace(/var\([^()]*\)/g, ' ').replace(/\$\{[^}]*\}/g, ' ');
   const colour = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\(/i.exec(rest) ?? new RegExp(`(?<![\\w-])(?:${COLOUR_WORDS})(?![\\w-])`, 'i').exec(rest);
   if (colour) return colour[0];
@@ -192,8 +208,10 @@ function checkSource(name, names) {
   const report = new Map();
   const say = (index, value) => report.set(`${lineOf(index)} ${value}`, [`design/detail/${name}:${lineOf(index)}`, `${value} is a colour, size or time that is not in tokens.css: give it a name there`]);
   const css = name.endsWith('.css');
+  // what stands between the braces of a rule; a font face only names its file and its weights
+  const blocks = [...plain.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter((m) => !/@font-face/.test(m[1])).map((m) => [m.index + m[1].length + 1, m[2]]);
   // in a script an object such as { left: '3 s' } is data; there only text that is CSS counts: a style="" or a <style>
-  const areas = css ? [[0, plain]] : [...plain.matchAll(/style\s*=\s*(["'])(.*?)\1|<style[^>]*>([\s\S]*?)<\/style>|cssText\s*=\s*(['"`])(.*?)\4/g)].map((m) => [m.index, m[2] ?? m[3] ?? m[5] ?? '', m[0]]);
+  const areas = css ? blocks : [...plain.matchAll(/style\s*=\s*(["'])(.*?)\1|<style[^>]*>([\s\S]*?)<\/style>|cssText\s*=\s*(['"`])(.*?)\4/g)].map((m) => [m.index, m[2] ?? m[3] ?? m[5] ?? '', m[0]]);
   for (const [start, area, whole] of areas) for (const m of area.matchAll(DECLARATION)) {
     const value = rawValue(m[1], m[2]);
     if (value) say(start + (whole ? whole.indexOf(area) : 0) + m.index, value);
@@ -286,6 +304,7 @@ function checkParts(rows, parts) {
       if (parts[id] && !parts[id].includes(c.part)) fault(`${r.id} → ${m.to}`, `the move changes “${c.part}”, but ${id} does not draw it`);
     }
     for (const c of r.runs ?? []) if (parts[r.id] && !parts[r.id].includes(c.part)) fault(r.id, `“${c.part}” goes on moving, but the state does not draw it`);
+    if (parts[r.id]?.includes('spin') && !(r.runs ?? []).some((c) => c.part === 'spin')) fault(r.id, 'a ring is drawn that turns, but “runs” does not say so');
   }
 }
 

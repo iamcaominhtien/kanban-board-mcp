@@ -278,8 +278,13 @@ button.chip.is-pressed { border-color: currentColor; text-decoration: underline;
 }
 .field::placeholder { color: var(--muted); opacity: 1; }
 textarea.field { min-height: var(--size-72); resize: none; display: block; }
+textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
 [data-w='390'] .field,
 [data-w='820'] .field { min-height: var(--size-touch); }
+[data-w='390'] textarea.field:not(.is-short),
+[data-w='820'] textarea.field:not(.is-short) { min-height: var(--size-72); }
+[data-w='390'] textarea.field.is-short,
+[data-w='820'] textarea.field.is-short { min-height: var(--size-touch); }
 .label { display: block; margin-bottom: var(--space-4); font-size: var(--text-12); font-weight: var(--weight-600); }
 .pop {
   position: absolute;
@@ -367,6 +372,7 @@ textarea.field { min-height: var(--size-72); resize: none; display: block; }
 [data-w='390'] .window-head,
 [data-w='390'] .window-body { padding: var(--space-14) var(--space-12); }
 .section-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); }
+[data-w='390'] .head-by { order: 1; width: 100%; }
 .section-head h2 { font-size: var(--text-14); font-weight: var(--weight-700); line-height: var(--leading-tight); }
 .empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-8); color: var(--muted); }
 
@@ -387,6 +393,10 @@ textarea.field { min-height: var(--size-72); resize: none; display: block; }
 .crit-text { display: flex; flex-direction: column; gap: var(--space-2); }
 .crit-name { color: var(--body); font-size: var(--text-13); }
 .crit-done .crit-name { color: var(--muted); }
+/* Edit and Delete of a row that is not under the pointer: there from 820 px down, where no pointer is */
+.crit-touch { display: none; }
+[data-w='390'] .crit-touch,
+[data-w='820'] .crit-touch { display: flex; }
 .crit-check { color: var(--muted); font-size: var(--text-12); }
 .crit-result { position: relative; flex-shrink: 0; max-width: 50%; display: flex; justify-content: flex-end; }
 .tick {
@@ -466,9 +476,12 @@ textarea.field { min-height: var(--size-72); resize: none; display: block; }
 .option.is-pressed { border-color: var(--accent); background-color: var(--accent-soft); }
 .option.is-chosen { border-color: var(--accent); background-color: var(--accent-soft); cursor: default; }
 .option[aria-disabled='true'] { background-color: var(--off-bg); border-color: var(--line); cursor: default; }
+/* The answer that was chosen stays green while it is on its way */
+.option.is-chosen[aria-disabled='true'] { background-color: var(--accent-soft); border-color: var(--accent); }
 .option-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); font-size: var(--text-14); font-weight: var(--weight-700); }
 .option-cost { display: block; color: var(--muted); font-size: var(--text-12); }
 .q-own .label { margin-bottom: var(--space-0); }
+.q-own .label > .field { margin-top: var(--space-6); }
 .q-own { display: flex; align-items: flex-end; gap: var(--space-8); }
 .q-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-8); color: var(--ask-muted); font-size: var(--text-12); }
 .q-sent { display: flex; align-items: center; gap: var(--space-10); font-size: var(--text-14); font-weight: var(--weight-600); }
@@ -498,6 +511,13 @@ textarea.field { min-height: var(--size-72); resize: none; display: block; }
 [data-w='820'] .name { min-width: var(--size-touch); line-height: var(--size-touch); }
 [data-w='390'] .ai-row { grid-template-columns: var(--size-30) minmax(0, 1fr); }
 [data-w='390'] .ai-row > :nth-child(n + 3) { grid-column: 2; justify-self: start; }
+[data-w='390'] .ai-row { row-gap: var(--space-0); }
+
+/* ---- The items Needs you has today: .at-need of the AI Team page ---- */
+.need { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-8); padding: var(--space-12) var(--space-14); border: var(--edge) solid var(--need-line); border-radius: var(--radius-12); background-color: var(--need-bg); }
+.need-head { display: flex; align-items: center; gap: var(--space-8); font-size: var(--text-13); font-weight: var(--weight-700); }
+.need-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: var(--size-26); height: var(--size-26); border: var(--edge) solid var(--need-ink); border-radius: var(--radius-round); background-color: var(--surface); color: var(--need-ink); }
+.need p { font-size: var(--text-12); }
 
 /* ---- A check: RepoCommands' row ---- */
 .check {
@@ -535,9 +555,8 @@ textarea.field { min-height: var(--size-72); resize: none; display: block; }
 .rel-head { display: flex; align-items: flex-start; gap: var(--space-14); }
 [data-w='390'] .rel-head { flex-wrap: wrap; }
 [data-w='390'] .rel-head > .rel-acts { width: 100%; }
-.rel-flag { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: var(--size-27); height: var(--size-27); border-radius: var(--radius-6); background-color: var(--accent-soft); color: var(--accent); }
+.rel-flag { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: var(--size-27); height: var(--size-27); border-radius: var(--radius-6); background-color: var(--type-release-bg); color: var(--type-release); }
 .rel-title { font-size: var(--text-22); font-weight: var(--weight-800); line-height: var(--leading-tight); }
-[data-w='390'] .rel-title { font-size: var(--text-18); }
 .rel-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 .rel-acts { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .tickets { border: var(--edge) solid var(--line); border-radius: var(--radius-10); }
@@ -582,3 +601,32 @@ textarea.field { min-height: var(--size-72); resize: none; display: block; }
 .icon-btn.is-hover { background-color: var(--tint-pressed); }
 [data-w='390'] .icon-btn,
 [data-w='820'] .icon-btn { width: var(--size-touch); height: var(--size-touch); }
+
+/* ---- The page of a release: StoryPage of the app ---- */
+.rel-page { display: grid; grid-template-columns: minmax(0, 1fr) var(--size-menu); gap: var(--space-24); }
+.rel-page section { gap: var(--space-8); }
+[data-w='390'] .rel-page,
+[data-w='820'] .rel-page { grid-template-columns: minmax(0, 1fr); }
+
+/* ---- New Ticket: .ntField, .ntLabel, .ntInput, .ntTypeBtn of the app ---- */
+.form-label { display: block; margin-bottom: var(--space-6); font-size: var(--text-11); font-weight: var(--weight-700); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--muted); }
+.form-title { font-size: var(--text-14); font-weight: var(--weight-600); }
+.types { display: flex; flex-wrap: wrap; gap: var(--space-6); }
+.type { display: inline-flex; align-items: center; justify-content: center; flex: 1; gap: var(--space-6); min-height: var(--size-34); padding: var(--space-6) var(--space-12); border: var(--edge) solid var(--line); border-radius: var(--radius-8); background-color: var(--surface); color: var(--muted); font-size: var(--text-12); font-weight: var(--weight-600); cursor: pointer; }
+.type:hover { background-color: var(--tint); }
+.type.is-on { border-color: var(--accent); background-color: var(--accent-soft); color: var(--ink); }
+[data-w='390'] .types { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+[data-w='390'] .type,
+[data-w='820'] .type { min-height: var(--size-touch); }
+.type > i { display: inline-flex; }
+.type-dot { width: var(--size-8); height: var(--size-8); border-radius: var(--radius-3); background-color: currentColor; }
+.type-task { color: var(--type-task); }
+.type-bug { color: var(--type-bug); }
+.type-feature { color: var(--type-feature); }
+.type-chore { color: var(--type-chore); }
+.type-story { color: var(--type-story); }
+.type-release { color: var(--type-release); }
+
+/* ---- A line that goes away by itself ---- */
+.toast { position: absolute; right: var(--space-24); bottom: var(--space-24); display: flex; align-items: flex-start; gap: var(--space-12); max-width: var(--size-chat); padding: var(--space-12) var(--space-14); border: var(--edge) solid var(--warn-line); border-radius: var(--radius-10); background-color: var(--surface); box-shadow: var(--shadow-pop); z-index: var(--layer-menu); }
+[data-w='390'] .toast { right: var(--space-12); left: var(--space-12); }

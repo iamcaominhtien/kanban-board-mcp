@@ -73,6 +73,9 @@
   --warn-bg: #fef3d9; /* .rc-pill-warn */
   --warn-ink: #7a5a06;
   --warn-line: #f0dfa8; /* .rc-row-fails */
+  --need-bg: #fffbef; /* today's items of Needs you: aiteam.css .at-need */
+  --need-line: #f0dba8;
+  --need-ink: #b8860b; /* .at-need-ico */
   --work-bg: #dcebf8; /* .rc-pill-work */
   --work-ink: #244e78;
   --work-dot: #2f6fb0; /* index.css --color-todo */
@@ -103,6 +106,15 @@
   --badge-ink: #ffffff;
   --person-bg: #e6e9f5; /* CommentsSection .commentAvatar */
   --person-ink: #4d519a;
+
+  /* Ticket types: LineIcon.tsx; the release is new */
+  --type-task: #2f6fb0;
+  --type-bug: #c4432a;
+  --type-feature: #2e6f40;
+  --type-chore: #5b6b60;
+  --type-story: #1b3a6b;
+  --type-release: #6d5dd3;
+  --type-release-bg: #ebe9f9;
 
   --scrim: rgba(30, 42, 34, 0.38); /* ai.css .ai-overlay */
   --shadow-pop: 0 12px 32px rgba(30, 42, 34, 0.16); /* StoryPage .menu */
@@ -157,6 +169,7 @@
   --size-20: 20px;
   --size-22: 22px;
   --size-24: 24px;
+  --size-26: 26px;
   --size-27: 27px;
   --size-28: 28px;
   --size-30: 30px;
@@ -211,6 +224,13 @@
 
 [data-look='dark'] {
   color-scheme: dark;
+  --type-task: #8fbdea;
+  --type-bug: #f09a86;
+  --type-feature: #8fd0a3;
+  --type-chore: #a3b6a9;
+  --type-story: #9fb6e6;
+  --type-release: #b9aef5;
+  --type-release-bg: #2b2748;
   --page: #101613;
   --surface: #18211c;
   --surface-quiet: #1c2621;
@@ -240,6 +260,9 @@
   --warn-bg: #3a3014;
   --warn-ink: #ffe29a;
   --warn-line: #5e4f22;
+  --need-bg: #262315;
+  --need-line: #5e4f22;
+  --need-ink: #d9a93a;
   --work-bg: #182a42;
   --work-ink: #b8d3ff;
   --work-dot: #8ab4ff;

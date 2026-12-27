@@ -34,6 +34,7 @@ const P = (() => {
     [
       o.el && `data-el="${o.el}"`, o.v && `data-v="${o.v}"`, o.f && `data-f="${o.f}"`, o.to && `data-to="${o.to}"`,
       o.label && `aria-label="${esc(o.label)}"`, o.title && `title="${esc(o.title)}"`, o.focus && 'data-focus',
+      o.open !== undefined && `aria-expanded="${o.open}"`,
       o.why && `aria-disabled="true" title="${esc(o.why)}"`,
     ].filter(Boolean).map((s) => ` ${s}`).join('');
   const look = (o = {}) => (o.look ? ` is-${o.look}` : '');
@@ -53,7 +54,7 @@ const P = (() => {
   /** One line that says what happened. tone: bad, warn or nothing. */
   const note = (text, tone, o = {}) =>
     `<div class="note-line${tone ? ` note-${tone}` : ''}" role="${tone === 'bad' ? 'alert' : 'status'}"${at({ v: `Line, ${{ bad: 'failed', warn: 'needs you' }[tone] ?? 'plain'}`, el: 'note', ...o })}>${icon(o.icon ?? (tone ? 'warning' : 'clock'))}<span class="grow">${esc(text)}</span>${o.after ?? ''}</div>`;
-  const offline = (to) => note('Not connected. This is what the board last said, at 14:31.', 'warn', { after: '', to });
+  const offline = (to) => note('Not connected. This is what the board last said, at 14:25.', 'warn', { after: '', to });
   const failed = (what, to) => note(`Couldn't load ${what}.`, 'bad', { after: link('Try again', { to, focus: true }) });
   const skeleton = (rows = 3) =>
     `<div class="stack" data-el="skeleton" aria-busy="true"><span class="sr">Loading</span>${['w-80', 'w-60', 'w-40'].slice(0, rows).map((w) => `<div class="skel ${w}" data-v="Loading bar"><i data-el="shimmer"></i></div>`).join('')}</div>`;
@@ -63,7 +64,7 @@ const P = (() => {
   const plainHead = (title, sub) => `<header class="window-head"><h1>${esc(title)}</h1>${sub ? `<span class="muted">${esc(sub)}</span>` : ''}</header>`;
   const dialog = (title, body, buttons, o = {}) =>
     `<div class="scrim" data-el="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-label="${esc(title)}" data-el="dialog" data-v="Dialog"><h2>${esc(title)}</h2>${body}<div class="row-end">${buttons}</div></div></div>`;
-  const output = (html, o = {}) => `<pre class="output" tabindex="0" aria-label="End of the output"${at({ v: 'Output', el: 'output', f: 'check.tail', ...o })}><small>last ${o.lines ?? 200} lines</small>${html}</pre>`;
+  const output = (html, o = {}) => `<pre class="output" tabindex="0" aria-label="End of the output"${at({ v: 'Output', el: 'output', f: 'check.tail', ...o })}>${o.cut ? `<small>last ${o.cut} lines</small>` : ''}${html}</pre>`;
 
   /**
    * The question card. Used in the run panel, the comment thread, the ticket chat and Needs you.
@@ -77,7 +78,7 @@ const P = (() => {
     board: { name: 'The board', look: 'board' },
   };
   const option = (q, x, o = {}) =>
-    `<button type="button" class="option${o.chosen ? ' is-chosen' : ''}${look(x)}"${at({ v: 'Option', el: `option-${x.key}`, f: 'question.options[]', to: o.off ? '' : (x.to ?? q.to), why: o.off, focus: x.focus })}><span class="grow"><span class="option-name"><span data-v="Option, name" data-f="question.options[].label">${esc(x.label)}</span>${x.suggested ? chip('Suggested', 'ok', { f: 'question.options[].suggested' }) : ''}</span>${x.cost ? `<span class="option-cost" data-v="Option, cost" data-f="question.options[].cost">${esc(x.cost)}</span>` : ''}</span></button>`;
+    `<button type="button" class="option${o.chosen ? ' is-chosen' : ''}${look(x)}"${at({ v: 'Option', el: `option-${x.key}`, f: 'question.options[]', to: o.off ? '' : (x.to ?? q.to), why: o.off || x.off, focus: x.focus })}><span class="grow"><span class="option-name"><span data-v="Option, name" data-f="question.options[].label">${esc(x.label)}</span>${x.suggested ? chip('Suggested', 'ok', { f: 'question.options[].suggested' }) : ''}</span>${x.cost ? `<span class="option-cost" data-v="Option, cost" data-f="question.options[].cost">${esc(x.cost)}</span>` : ''}</span></button>`;
   const question = (q) => {
     const who = ASKERS[q.asker ?? 'team'];
     const level = q.level === 'can_wait' ? chip('Can wait', 'plain', { f: 'question.level' }) : chip('Stops the work', 'warn', { f: 'question.level' });
@@ -88,7 +89,7 @@ const P = (() => {
   };
   const options = (q, o = {}) => `<div class="q-options" data-el="options" data-v="Options">${q.options.map((x) => option(q, x, o)).join('')}</div>`;
   const own = (o = {}) =>
-    `<div class="q-own" data-el="own"><div class="grow"><label class="label">${esc(o.label ?? 'Or answer in your own words')}<input class="field${look(o)}" data-v="Field" data-f="answer.text" placeholder="Type an answer…" value="${esc(o.value ?? '')}"${o.why ? ' readonly' : ''}${o.focus ? ' data-focus' : ''}></label></div>${btn('Send', { primary: true, to: o.value ? o.to : '', why: o.why ?? (o.value ? '' : 'Type an answer first') })}</div>`;
+    `<div class="q-own" data-el="own"><div class="grow"><label class="label">${esc(o.label ?? 'Or answer in your own words')}<input class="field${look(o)}" data-v="Field" data-f="answer.text" placeholder="Type an answer…" value="${esc(o.value ?? '')}"${o.why ? ' readonly' : ''}${o.focus ? ' data-focus' : ''}></label></div>${btn('Send', { primary: true, el: 'send', to: o.value ? o.to : '', why: o.why ?? (o.value ? '' : 'Type an answer first') })}</div>`;
   const foot = (html) => `<div class="q-foot" data-el="foot" data-v="Question, last line">${html}</div>`;
 
   return { esc, icon, btn, link, iconBtn, chip, avatar, person, note, offline, failed, skeleton, windowOf, ticketHead, plainHead, dialog, output, question, options, own, foot, at, look };

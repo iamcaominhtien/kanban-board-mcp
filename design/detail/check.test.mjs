@@ -1,6 +1,6 @@
 // Shows that check.mjs finds each kind of fault: every test changes a copy and expects the message.
 //   node --test design/detail/check.test.mjs
-import { after, before, test } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -33,17 +33,19 @@ async function check(change, args) {
   change({ edit, rows });
   return run(dir, args);
 }
+// each test has a copy of its own, so four of them run side by side
+const tests = [];
 const LISTS = ['--lists'];
 const PAGE = ['--screen', 'outside'];
-const finds = (name, args, change, expected) => test(name, { concurrency: true }, async () => {
+const finds = (name, args, change, expected) => tests.push([name, async () => {
   const { code, text } = await check(change, args);
   assert.equal(code, 1, text);
   assert.match(text, expected);
-});
-const passes = (name, args, change) => test(name, { concurrency: true }, async () => {
+}]);
+const passes = (name, args, change) => tests.push([name, async () => {
   const { code, text } = await check(change, args);
   assert.equal(code, 0, text);
-});
+}]);
 /** One more line of text on the page of the AIs from outside, in the state `none`. */
 const line = (style, text = 'Some words') => ({ edit }) => {
   edit('tokens.css', '--size-6: 6px;', '--size-6: 6px;\n  --t-colour: #777777;\n  --t-pale: #a0a0a0;\n  --t-ok: #767676;\n  --t-large-ok: #8a8a8a;\n  --t-size: 24px;\n  --t-w: 20px;\n  --t-wide: 380px;');
@@ -57,6 +59,10 @@ passes('a page as it is', PAGE, () => {});
 finds('an id that is there twice', LISTS, ({ rows }) => rows((l) => { l[1].id = l[0].id; }), /criteria\.list\.normal: this id is there twice/);
 finds('a state without a ticket', LISTS, ({ rows }) => rows((_, r) => { r(ID).tickets = []; }), /outside\.list\.one: tickets is empty/);
 finds('a state that nothing leads to', LISTS, ({ rows }) => rows((l) => { for (const r of l) r.moves = r.moves.filter((m) => m.to !== 'outside.list.quiet'); }), /outside\.list\.quiet: cannot be reached/);
+finds('two states that only lead to each other', LISTS, ({ rows }) => rows((l, r) => { const a = r('question.list.ten'); a.opens = false; for (const x of l) if (x.id !== 'question.list.unfolded') x.moves = x.moves.filter((m) => m.to !== a.id); }), /question\.list\.ten: cannot be reached: the moves that lead to it start in states/);
+finds('a state that only leads to itself', LISTS, ({ rows }) => rows((_, r) => { const x = r(ID); x.moves = [{ ...x.moves[0], to: ID }]; x.leaves_by = [`${x.moves[0].start} → one`]; }), /outside\.list\.one: cannot be left: its moves lead back to itself/);
+finds('a way out that names another state', LISTS, ({ rows }) => rows((_, r) => { r(ID).leaves_by[0] = 'a call → many'; }), /outside\.list\.one: leaves_by does not have one entry for each move/);
+finds('a change that ends where it starts', LISTS, ({ rows }) => rows((_, r) => { const c = r(ID).moves[0].changes[0]; c.to = c.from; }), /outside\.list\.one → .* ends where it starts/);
 finds('a state that nothing leaves', LISTS, ({ rows }) => rows((_, r) => { r(ID).moves = []; r(ID).leaves_by = []; }), /outside\.list\.one: cannot be left/);
 finds('a last state without its rule', LISTS, ({ rows }) => rows((_, r) => { r('release.head.closed').leaves_by = []; }), /release\.head\.closed: cannot be left/);
 finds('a move without a start', LISTS, ({ rows }) => rows((_, r) => { delete r(ID).moves[0].start; }), /outside\.list\.one → .*: the move has no start/);
@@ -74,6 +80,16 @@ finds('a time without a name', LISTS, ({ edit }) => edit('outside.html', '</head
 finds('a colour without a name in a shared file', LISTS, ({ edit }) => edit('parts.css', 'color: var(--muted);', 'color: #ff00ff;'), /parts\.css:\d+: #ff00ff/);
 finds('a colour without a name in a script', LISTS, ({ edit }) => edit('player.js', "'use strict';", "'use strict';\nconst C = '#ff00ff';"), /player\.js:\d+: #ff00ff/);
 
+for (const [what, css, said] of [
+  ['a size in flex', 'flex: 0 0 213px', '213px'], ['a colour of an underline', 'text-decoration-color: #ff00ff', '#ff00ff'], ['a colour word of a tick', 'accent-color: red', 'red'], ['a size in a filter', 'filter: drop-shadow(0 13px 7px var(--ink))', '13px'],
+  ['a size in the rows of a grid', 'grid-template-rows: 13px 1fr', '13px'], ['a colour as the second value of a name', 'color: var(--ink, #ff00ff)', 'var\\(--ink, #ff00ff\\)'], ['a size as the second value of a name', 'padding: var(--space-4, 13px)', 'var\\(--space-4, 13px\\)'], ['a size that is a name times a number', 'width: calc(var(--space-4) * 3.7)', '\\* 3\\.7'],
+]) finds(what, LISTS, ({ edit }) => edit('parts.css', 'color: var(--muted);', `color: var(--muted); ${css};`), new RegExp(`parts\\.css:\\d+: .*${said}`));
+
+finds('a ring that the list does not name', PAGE, ({ edit }) => edit('outside.html', '<p>None in the last 24 hours.', '<span class="spin" data-el="spin"></span><p>None in the last 24 hours.'), /outside\.list\.none: a ring is drawn that turns/);
+finds('a sentence cut to nothing', PAGE, line('width:var(--t-w);overflow:hidden;text-overflow:ellipsis;white-space:nowrap'), /outside\.list\.none .*is cut to 20 px/);
+finds('a sentence that scrolls in a box nobody can read', PAGE, line('height:var(--t-w);width:var(--size-84);overflow:auto', 'Some words that need three lines here'), /outside\.list\.none .*scrolls in a box of 20 px/);
+finds('a word that is broken in the middle', PAGE, line('width:var(--t-w);overflow-wrap:anywhere'), /outside\.list\.none .*the word “Some” .*is broken in the middle/);
+finds('a word that is there but cannot be seen', PAGE, ({ edit }) => edit('outside.html', "'<span class=\"muted\">No ticket yet</span>'", "'<span class=\"muted\" style=\"visibility:hidden\">No ticket yet</span> .'"), /outside\.list\.no_ticket .*“No ticket yet” are not on the page/);
 finds('a state that the page cannot draw', PAGE, ({ rows }) => rows((l, r) => { l.push({ ...r(ID), id: 'outside.list.lost', state: 'lost', opens: true }); }), /outside\.list\.lost: has no picture/);
 finds('a word that is not on the page', PAGE, ({ edit }) => edit('outside.html', 'No ticket yet', 'No ticket'), /outside\.list\.no_ticket .*“No ticket yet” are not on the page/);
 finds('a text outside its box', PAGE, line('width:var(--t-w);white-space:nowrap'), /outside\.list\.none .*outside its box/);
@@ -91,3 +107,5 @@ const onWhite = (style) => ({ edit }) => {
 };
 passes('small text at 4.54:1', PAGE, onWhite('color:var(--t-ok)'));
 passes('large text at 3.45:1', PAGE, onWhite('color:var(--t-large-ok);font-size:var(--t-size)'));
+
+describe('check.mjs', { concurrency: 4 }, () => { for (const [name, body] of tests) it(name, body); });

@@ -6,7 +6,7 @@ const KB = (() => {
   const query = new URLSearchParams(location.search);
   const S = { rate: 1, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, theme: query.get('theme') === 'dark' ? 'dark' : 'light', width: query.get('width'), before: query.get('before') === '1', id: null };
   const still = query.get('still') === '1';
-  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null;
+  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null, had = null;
 
   const el = (tag, attrs = {}, ...kids) => {
     const node = document.createElement(tag);
@@ -66,34 +66,45 @@ const KB = (() => {
     for (const c of row.runs ?? []) {
       if (c.then && !live) continue;
       if (!S.reduced || c.property === 'count') animate(c, turn, c.repeat);
-      if (c.then) timer = setTimeout(() => go(c.then), c.ms / S.rate);
+      if (c.then) timer = setTimeout(() => go(c.then, false), c.ms / S.rate);
     }
   }
+  /** What has the focus on the stage, so that it can be found again after the state is drawn anew. */
+  function held() {
+    const node = document.activeElement;
+    if (!stage.contains(node)) return null;
+    const same = (n) => (n.dataset.el ?? '') === (node.dataset.el ?? '') && (n.getAttribute('aria-label') ?? n.textContent) === (node.getAttribute('aria-label') ?? node.textContent);
+    return () => [...stage.querySelectorAll('button, input, textarea, [tabindex="0"]')].find(same);
+  }
   function draw(id) {
+    had = held() ?? had;
     S.id = id;
     stage.innerHTML = S.before && page.before ? page.before() : page.render[id]();
     stage.dataset.state = id;
     // a control that only stands beside the part of this page plays nothing here; an id that is not in the list stays, for check.mjs
     const goals = new Set(byId.get(id).moves.map((m) => m.to));
+    for (const n of stage.querySelectorAll('.output')) n.scrollTop = n.scrollHeight;
     for (const n of stage.querySelectorAll('[data-to]')) if (!goals.has(n.dataset.to) && window.STATES.some((r) => r.id === n.dataset.to)) n.removeAttribute('data-to');
   }
-  function show(id, live = false) {
+  /** `by` is false when a clock or the board started the move: then the focus only stays where it was, it never jumps. */
+  function show(id, live = false, by = true) {
     stop();
     busy = null;
     draw(id);
     if (!S.before) during(byId.get(id), live);
-    if (live) stage.querySelector('[data-focus]')?.focus();
+    if (live) ((by || had ? stage.querySelector('[data-focus]') : null) ?? had?.())?.focus();
+    had = null;
     renderTools();
     remember();
   }
   const moveTo = (to) => byId.get(S.id)?.moves.find((m) => m.to === to);
   /** Plays the move from the state on the stage to `to`. A move that is playing first lands where it was going. */
-  async function go(to) {
+  async function go(to, by = true) {
     if (!page.render[to]) return leave(to);
     if (busy) show(busy);
     const move = moveTo(to);
-    if (!move) return show(to, true);
-    if (S.reduced) return show(to, true);
+    if (!move) return show(to, true, by);
+    if (S.reduced) return show(to, true, by);
     stop();
     const mine = turn;
     busy = to;
@@ -104,7 +115,7 @@ const KB = (() => {
     const next = turn;
     draw(to);
     await Promise.all(move.changes.filter((c) => c.on === 'to').flatMap((c) => animate(c, next)));
-    if (next === turn) show(to, true);
+    if (next === turn) show(to, true, by);
   }
 
   /** The state is on the page of another screen: open that page. */

@@ -21,6 +21,26 @@ Every state of the team's screens and every change from one state to the next, e
 
 **What is only of these pages:** the bar and the list under the state; the window around a part (only as much as is needed to see where it stands); the free room under a small window. The classes `is-hover`, `is-pressed` and `is-focus` stand for `:hover`, `:active` and `:focus-visible`, and `[data-w='390']` and `[data-w='820']` for media queries up to 600 px and up to 1100 px.
 
+## What holds on every screen
+
+| | Rule |
+|---|---|
+| Names | “you” for the person who looks, the name for everybody else (“Stopped by you”, “Stopped by Ha Nguyen”) |
+| A time | “just now” in the first minute; “14:18” today; “yesterday, 14:18”; “24 Dec, 14:18”; with the year when it is another one. “3 min ago” only in the list of the AIs from outside |
+| A duration | “under 1 s”, “18 s”, “2 min 10 s”, “1 h 4 min”. A clock that runs: “0:42” |
+| A commit | Its first seven letters |
+| Something failed | “Couldn't <verb>.”, then what is true now (“Nothing was changed.”), then “Try again” with the focus on it |
+| Not connected | The page keeps what it shows, with “Not connected. This is what the board last said, at 14:25.” Buttons are off, typed text stays, clocks and rings stand still |
+| Back again, loaded, or the right is given | The page goes to whatever is true then. The list has one move for it, to the most common state |
+| No right to change | The state is shown, what changes it is off or not there, and one line says why |
+| Loading | Three grey lines until the answer is there |
+| Changed by somebody else | The new state is there at once with its move, and “Changed just now” for 10 s |
+| Focus | It moves only when the person caused the change. When the control that had it goes away, it goes to what took its place (`data-focus` in the page), or to the heading of the part. A change by somebody else, a clock or the server never moves it |
+| Esc | Closes the innermost thing first: menu, small window, window |
+| Screen reader | A result is said once, politely; an error at once. Clocks and rings say nothing |
+| Width | The width of the window decides, not that of the part. Below 600 px the values of `390`, up to 1100 px those of `820` |
+| Reduced motion | The new state shows at once and no ring turns. The words and the end are the same |
+
 ## The files
 
 | File | What it is |
@@ -34,19 +54,19 @@ Every state of the team's screens and every change from one state to the next, e
 | `states.js` | `states.json` for a page without a server. Made by the check |
 | `fonts/` | The two typefaces of the app, with their licences, so that a page measures the same on every computer |
 
-A row of `states.json`: `id` is `<screen>.<part>.<state>`; `tickets` who builds it; `enters_by`, `leaves_by`; `data` the fields it depends on; `words` the texts, separated by ` | `, which the check looks for on the page; `keyboard`; `moves`. A move has `to`, `start` (what starts it), `changes`, `meanwhile` (what can be done while it plays), `interrupted`, `reduced`. A change has the `part` (the element with this `data-el`), `on` (`from`: it plays on the state that is left; `to`: on the one that is reached), `property`, `from`, `to`, `ms`, `delay`, `curve`. A move plays first all its changes `on: from`, then those `on: to`. `runs` is what goes on moving while the state is shown. `opens: true` marks a state the page can open in, so no move has to lead there. `motion` is the text of the moves, made by the check.
+A row of `states.json`: `id` is `<screen>.<part>.<state>`; `tickets` who builds it; `enters_by`, `leaves_by`; `data` the fields it depends on; `words` the texts, separated by ` | `, which the check looks for on the page; `keyboard`; `moves`. A move has `to`, `start` (what starts it), `changes`, `meanwhile` (what can be done while it plays), `interrupted`, `reduced`. A change has the `part` (the element with this `data-el`), `on` (`from`: it plays on the state that is left; `to`: on the one that is reached), `property`, `from`, `to`, `ms`, `delay`, `curve`. A move plays first all its changes `on: from`, then those `on: to`. `runs` is what goes on moving while the state is shown. `opens: true` marks a state the page can open in (the board was already so when the person came), so no move has to lead there. `motion` is the text of the moves, made by the check.
 
 A state that nothing leaves has `leaves_by: ["none: <the rule>"]` and `moves: []`.
 
 ## Check it
 
-    node design/detail/check.mjs            # everything, about 20 seconds
+    node design/detail/check.mjs            # everything, about 30 seconds
     node design/detail/check.mjs --write    # after a change: makes states.js, the texts of the moves and the tables again
     node --test design/detail/check.test.mjs    # that the check finds each kind of fault
 
 It needs Playwright with Chromium (`NODE_PATH=$(npm root -g)` when it is installed for the whole computer). It takes a picture of every state into `shots/`, which is not committed: `<id>.png` (1280 px, light), `<id>.390.png`, `<id>.dark.png`.
 
-It fails when an id is there twice or `tickets` is empty; a state has no picture, cannot be reached or cannot be left; a move has no start, end, time or reduced form, or does not end in the state it names; the release and its tickets are not those of the two tables of #494; a page uses a colour, size or time without a name; a text is outside its box, on another text, or under 4.5:1 (3:1 from 24 px); a click area is under 44 px at 390 or 820 px; a word of `states.json` is not on the page; or a table of `<screen>.md` is not that of the page.
+It fails when an id is there twice or `tickets` is empty; a state has no picture, cannot be reached from a state that a page opens in, or cannot be left for another one; a move has no start, end, time or reduced form, or does not end in the state it names; `leaves_by` does not name the start and the state of each move; a ring turns that `runs` does not name; the release and its tickets are not those of the two tables of #494; a page uses a colour, size or time without a name; a text is outside its box, on another text, cut to less than 60 px, broken in the middle of a word, or under 4.5:1 (3:1 from 24 px); a click area is under 44 px at 390 or 820 px; a word of `states.json` is not on the page; or a table of `<screen>.md` is not that of the page.
 
 ## Add a screen
 

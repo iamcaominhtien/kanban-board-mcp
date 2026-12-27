@@ -17,6 +17,16 @@ How to read this page: open `outside.html` in a browser, no server or network ne
 | Work log | The same name as in the activity, in the same line: `outside.label.activity` | A state of its own: it would be the same picture |
 | Its character (on `CastMeet`) | Not here, story B | - |
 | A refusal (more than five open questions, a run that calls `ask_person`) | No screen: the AI reads it, a person never sees it | - |
+| The small window of a name | Its whole name, “An AI from outside, over MCP” and “The board did not start it, so it has no run.” | The last call or the ticket: a comment does not carry them |
+| No ticket yet | “It has only read so far, last call just now” | An empty line: it looks like a fault |
+| It has asked | “Waits for your answer” and “Answer”, which goes to the card in Needs you | The card in the list: the same question twice on one page |
+
+## What the page needs from the server beyond the ticket
+
+The ticket does not name these. They add to it and change nothing it says; whoever builds the ticket builds them with it.
+
+- In each row of the list: the title of the last ticket, and the last thing it did as one of the kinds of the activity (comment, picture, sub-task, …), so that the line can say “Wrote a comment, 1 min ago”.
+- Whether it has an open question (the list can read this from the open questions too).
 
 ## Before and after
 
@@ -31,9 +41,9 @@ Exists today: every AI from outside is “AI agent”. `outside.html?before=1` s
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `comment` | an AI from outside writes a comment | a second connection with the same name writes → second; the pointer rests on the name, or Tab reaches it → tip | comment.author = agent, comment.client_label | Tab goes through the controls in reading order |
-| `second` | a second connection with the same name was active in the same 30 minutes | its comment is deleted → comment | client_label = Claude Code 2 | Tab goes through the controls in reading order |
+| `second` | a second connection with the same name was active in the same 30 minutes | another ticket opens, where only the first one wrote → comment | client_label = Claude Code 2 | Tab goes through the controls in reading order |
 | `activity` | the activity of a ticket is open | the pointer rests on the name, or Tab reaches it → tip | activity.actor = agent, activity.client_label | Tab goes through the controls in reading order |
-| `tip` | the pointer rests on the name for 0.4 s, or Tab reaches it | the pointer leaves, Tab goes on, or Esc → comment | mcp_client: client_name, first_seen, last_seen, ticket_id | the name has the focus; Esc closes |
+| `tip` | the pointer rests on the name for 0.4 s, or Tab reaches it | the pointer leaves, Tab goes on, or Esc → comment | the whole client_label; the rest is fixed words | the name has the focus; Esc closes |
 | `unnamed` | a client without the two headers writes | it is started again with a name → comment | client_label = Outside AI | Tab goes through the controls in reading order |
 | `long` | a client with a very long name writes | the pointer rests on the name, or Tab reaches it → tip_long | client_label, cut by the server at 100 characters | Tab goes through the controls in reading order |
 | `tip_long` | the pointer rests on a name that was cut | the pointer leaves, Tab goes on, or Esc → long | the whole label | Tab goes through the controls in reading order |
@@ -90,8 +100,8 @@ Exists today: every AI from outside is “AI agent”. `outside.html?before=1` s
 | `many` | six AIs from outside were seen | 24 hours without a call of the others → two | 6 rows | Tab goes through the controls in reading order |
 | `long` | the list holds a very long name and a long title | 24 hours without a call → two | label, ticket.title | Tab goes through the controls in reading order |
 | `quiet` | 10 minutes without a call | it calls again → one | last_seen older than 10 minutes | Tab goes through the controls in reading order |
-| `asks` | it asks a question (question.card.from_outside) | it is answered → one; click on Answer → from_outside | an open ai_question of this client | Tab goes through the controls in reading order |
-| `no_ticket` | it has only read so far | it writes to a ticket → one | ticket_id = null | Tab goes through the controls in reading order |
+| `asks` | it asks a question (question.card.from_outside) | it is answered → one; click on Answer → from_outside | an open ai_question with asker.kind = outside and asker.label = this label | Tab goes through the controls in reading order |
+| `no_ticket` | it has only read so far | it writes to a ticket → one | ticket_id = null, last_action = null, last_seen | Tab goes through the controls in reading order |
 | `ticket_gone` | its ticket was deleted | it writes to another ticket → one | ticket_id of a deleted ticket | Tab goes through the controls in reading order |
 | `hover` | the pointer is over a row | the pointer leaves → two; the button goes down on the ticket → pressed | none: only what the pointer or the keyboard does | Tab goes through the controls in reading order |
 | `pressed` | the button is down on the ticket | the button comes up: the ticket opens over the page → two | none: only what the pointer or the keyboard does | Tab goes through the controls in reading order |
@@ -127,7 +137,7 @@ Exists today: every AI from outside is “AI agent”. `outside.html?before=1` s
 | Window | width 100%; max-width --size-panel | 0 | – | --radius-12 | text --ink; ground --surface; edge --edge solid --line | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
 | Window, inside | – | --space-16 --space-20 | --space-12 | – | text --ink | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | 390 px: padding: --space-14 --space-12 |
 | Empty line | – | 0 | --space-8 | – | text --muted | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
-| Link | – | 0 | --space-4 | – | text --muted; ground transparent; edge 0 solid --line | --text-12, --weight-600, --leading-text | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --accent-hover; ground transparent; edge 0 solid --line. pressed: colours: text --accent-pressed; ground transparent; edge 0 solid --line. keyboard focus: outline: --edge-focus solid --focus. 820 px: size: min-height --size-touch. 390 px: size: min-height --size-touch |
+| Link | – | 0 | --space-4 | – | text --accent; ground transparent; edge 0 solid --line | --text-12, --weight-600, --leading-text | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --accent-hover; ground transparent; edge 0 solid --line. pressed: colours: text --accent-pressed; ground transparent; edge 0 solid --line. keyboard focus: outline: --edge-focus solid --focus. 820 px: size: min-height --size-touch. 390 px: size: min-height --size-touch |
 | Loading bar | width 80%; height --size-11 | 0 | – | --radius-6 | text --ink; ground --line-soft | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
 | Line, failed | – | --space-8 --space-10 | --space-8 | --radius-8 | text --bad-ink; ground --bad-bg; edge --edge solid --line; edge colour --bad-line | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words (alert) | fixed words | none |
 | Row of an AI | – | --space-10 --space-12 | --space-12 | --radius-6 | text --ink | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | pointer over: colours: text --ink; ground --tint |

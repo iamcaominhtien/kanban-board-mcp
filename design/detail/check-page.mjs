@@ -43,11 +43,17 @@ export function audit({ width, words, touch }) {
     const range = document.createRange();
     range.selectNodeContents(node);
     const boxes = [...range.getClientRects()].filter((b) => b.width > 0);
+    if (boxes.length > 1) for (const { 0: word, index } of node.textContent.matchAll(/(?<![\p{L}\p{N}_./<>-])\p{L}{2,14}(?![\p{L}\p{N}_./<>-])/gu)) {
+      const letters = document.createRange();
+      letters.setStart(node, index);
+      letters.setEnd(node, index + word.length);
+      if (new Set([...letters.getClientRects()].map((b) => Math.round(b.top))).size > 1) { faults.push(`the word “${word}” of ${name(el)} is broken in the middle`); break; }
+    }
     let cut = false, floats = false;
     for (let n = el; n && n !== stage.parentElement; n = n.parentElement) {
       const s = style(n);
-      if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && s.display !== 'inline') { cut = true; break; }
-      if (/auto|scroll/.test(`${s.overflowY} ${s.overflowX}`) ) { if (n.scrollWidth > n.clientWidth + 1) faults.push(`${name(n)} scrolls sideways`); cut = true; break; }
+      if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && s.display !== 'inline') { if (n.scrollWidth > n.clientWidth + 1 && n.clientWidth < 60) faults.push(`the text ${name(el)} is cut to ${n.clientWidth} px, which nobody can read`); cut = true; break; }
+      if (/auto|scroll/.test(`${s.overflowY} ${s.overflowX}`) ) { if (n.scrollWidth > n.clientWidth + 1) faults.push(`${name(n)} scrolls sideways`); if (n.scrollHeight > n.clientHeight + 1 && n.clientHeight < 40) faults.push(`the text ${name(el)} scrolls in a box of ${n.clientHeight} px, which nobody can read`); cut = true; break; }
       if (s.display === 'inline' || s.display === 'contents') continue;
       const box = n.getBoundingClientRect();
       const bad = boxes.find((b) => b.left < box.left - 1 || b.right > box.right + 1 || b.top < box.top - 4 || b.bottom > box.bottom + 4);
@@ -55,7 +61,7 @@ export function audit({ width, words, touch }) {
       if (s.position === 'absolute') { floats = true; break; }
     }
     if (!cut && boxes.some((b) => b.left < 0 || b.right > width + 1)) faults.push(`the text ${name(el)} is outside the window`);
-    if (!cut) texts.push({ el, boxes, layer: el.closest('.pop, .dialog'), floats });
+    if (!cut) texts.push({ el, boxes, layer: el.closest('.pop, .dialog, .toast'), floats });
   }
   for (let i = 0; i < texts.length; i += 1) for (let j = i + 1; j < texts.length; j += 1) {
     const [a, b] = [texts[i], texts[j]];
@@ -71,7 +77,7 @@ export function audit({ width, words, touch }) {
 
   // ---- boxes that float stay on the stage, and the page never scrolls sideways
   const all = stage.getBoundingClientRect();
-  for (const el of stage.querySelectorAll('.pop, .dialog')) {
+  for (const el of stage.querySelectorAll('.pop, .dialog, .toast')) {
     const box = el.getBoundingClientRect();
     if (box.width < 200) faults.push(`${name(el)} is squeezed to ${Math.round(box.width)} px`);
     if (box.left < all.left - 1 || box.right > all.right + 1 || box.bottom > all.bottom + 1) faults.push(`${name(el)} goes over the edge of the window`);
@@ -88,7 +94,10 @@ export function audit({ width, words, touch }) {
   // ---- the words
   const squash = (s) => s.replace(/\s+/g, ' ').trim();
   const said = squash([...stage.querySelectorAll('*')].map((el) => [el.getAttribute('title'), el.getAttribute('aria-label'), el.getAttribute('placeholder'), el.value].filter((v) => typeof v === 'string').join(' ')).join(' '));
-  const shown = squash(stage.textContent);
+  const seen = [];
+  const nodes = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
+  for (let n = nodes.nextNode(); n; n = nodes.nextNode()) if (n.parentElement.closest('.sr') || (style(n.parentElement).visibility !== 'hidden' && n.parentElement.getClientRects().length)) seen.push(n.textContent);
+  const shown = squash(seen.join(''));
   const spaced = squash(stage.innerText);
   for (const w of words) if (![shown, spaced, said].some((t) => t.includes(squash(w)))) faults.push(`the words “${w}” are not on the page`);
   for (const el of stage.querySelectorAll('button, input, textarea, [role="dialog"]')) if (!squash(el.getAttribute('aria-label') ?? el.closest('label')?.textContent ?? (document.querySelector(`label[for="${el.id}"]`)?.textContent || el.textContent))) faults.push(`${name(el)} has no name for a screen reader`);
@@ -104,7 +113,8 @@ export function audit({ width, words, touch }) {
 export function measure({ rows }) {
   const stage = document.querySelector('.stage');
   const rules = [...document.styleSheets].flatMap((s) => [...s.cssRules]).filter((r) => r.selectorText);
-  const weight = (sel) => (sel.match(/#[\w-]+/g) ?? []).length * 1e4 + (sel.match(/\.[\w-]+|\[[^\]]+\]|:(?!:|not|is|where)[\w-]+/g) ?? []).length * 100 + (sel.replace(/[.#][\w-]+|\[[^\]]+\]|::?[\w-]+(?:\([^)]*\))?/g, ' ').match(/[a-z][\w-]*/gi) ?? []).length;
+  // :where() weighs nothing
+  const weight = (whole) => { const sel = whole.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, ''); return (sel.match(/#[\w-]+/g) ?? []).length * 1e4 + (sel.match(/\.[\w-]+|\[[^\]]+\]|:(?!:|not|is|where)[\w-]+/g) ?? []).length * 100 + (sel.replace(/[.#][\w-]+|\[[^\]]+\]|::?[\w-]+(?:\([^)]*\))?/g, ' ').match(/[a-z][\w-]*/gi) ?? []).length; };
   const given = (el, prop) => {
     let best = null;
     rules.forEach((r, order) => {
