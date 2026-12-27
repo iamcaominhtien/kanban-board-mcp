@@ -22,6 +22,7 @@ pub async fn startup() -> Result<Running, DatabaseError> {
     crate::hooks::install();
     database::setup().await?;
     database::init_db_or_wait().await?;
+    check_test_clock().await;
     let follow = tokio::spawn(database::follow_settings(Duration::from_secs(2)));
     tracing::info!(target: "kanban.http", "Server started (version {})", kb_base::version::APP_VERSION);
     let sweeper = tokio::spawn(kb_board::workspace::sweep_loop());
@@ -42,6 +43,14 @@ pub async fn startup() -> Result<Running, DatabaseError> {
     Ok(Running { follow, sweeper, db_watcher, rescans, docs_convert, idea_digests })
 }
 
+/// Refuses a test's clock on a board whose workspace folder the test did not name, before anything goes by it.
+pub(crate) async fn check_test_clock() {
+    if let Err(err) = kb_board::workspace::check_test_clock(&database::session()).await {
+        tracing::error!(target: "kanban.http", "The workspace settings could not be read: {err}");
+    }
+}
+
+// Neither this loop nor the rescan below waits for a time, so a test's clock does not wake them (`time::nap`)
 const DOCS_CONVERT_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// Convert the Docs pages still in Markdown to the rich format: at start, then now and then (a database switched to,

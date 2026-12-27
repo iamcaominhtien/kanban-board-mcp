@@ -110,7 +110,8 @@ pub fn job_view(raw: &str) -> Value {
             Some(kb_base::time::now().fixed_offset())
         };
         let elapsed = match (start, end) {
-            (Some(start), Some(end)) => (end - start).num_seconds(),
+            // not below 0: a clock set back ends a job before it started
+            (Some(start), Some(end)) => (end - start).num_seconds().max(0),
             _ => 0,
         };
         job.insert("elapsed_s".into(), json!(elapsed));

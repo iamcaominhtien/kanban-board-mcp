@@ -4,6 +4,8 @@
 use std::path::Path;
 use std::time::Duration;
 
+#[cfg(debug_assertions)]
+use kb_base::pypath;
 use kb_base::time;
 use kb_db::Session;
 use kb_db::entities::{idea_ticket, ticket};
@@ -27,6 +29,8 @@ pub async fn sweep_expired(session: &Session, dry_run: bool) -> Result<Vec<Value
     if !settings.enabled {
         return Ok(Vec::new());
     }
+    // before the time is read: a moved clock must not decide about folders the test did not name
+    keep_clock_to_own_root(&settings.root_path).await;
     let closed: Vec<&str> = CLOSED_STATUSES.to_vec();
     let tickets = ticket::Entity::find().filter(ticket::Column::Status.is_in(closed)).all(session).await?;
     let ideas = idea_ticket::Entity::find().all(session).await?;
@@ -69,6 +73,38 @@ pub async fn sweep_expired(session: &Session, dry_run: bool) -> Result<Vec<Value
         }));
     }
     Ok(removed)
+}
+
+/// Refuses the clock a test can move (`KANBAN_TEST_CLOCK`) when the workspace folder in use is not the one
+/// `KANBAN_WORKSPACE_ROOT` names, as with a copy of a person's database: by that clock their folders would be past
+/// their keeping time. The server calls it at its start, before anything reads the clock for long, and each sweep does.
+///
+/// # Errors
+/// The settings cannot be read; the clock is refused then too.
+pub async fn check_test_clock(session: &Session) -> Result<(), Error> {
+    if !time::clock_is_set() {
+        return Ok(());
+    }
+    let settings = get_workspace_settings(session).await;
+    keep_clock_to_own_root(settings.as_ref().map_or("", |s| s.root_path.as_str())).await;
+    settings.map(|_| ())
+}
+
+/// `check_test_clock` for the workspace folder `root`. A release build has no such clock.
+async fn keep_clock_to_own_root(root: &str) {
+    #[cfg(debug_assertions)]
+    if time::clock_is_set() {
+        let named = std::env::var("KANBAN_WORKSPACE_ROOT").unwrap_or_default();
+        let (used, own) =
+            (pypath::realpath(&pypath::expanduser(root)).await, pypath::realpath(&pypath::expanduser(&named)).await);
+        if root.is_empty() || named.is_empty() || used != own {
+            time::refuse_clock(&format!(
+                "the workspace folder in use is {root:?}, not KANBAN_WORKSPACE_ROOT ({named:?})"
+            ));
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = root;
 }
 
 /// Whether a preview lists the folder: not when the sweep would keep it, its ticket's files being impossible to save.

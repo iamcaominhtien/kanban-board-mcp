@@ -513,9 +513,10 @@ async fn reinstall(
     Ok(saved)
 }
 
-/// `int(datetime.now(UTC).timestamp())`.
+/// `int(datetime.now(UTC).timestamp())`, by the computer's own clock: it names a folder, and one whose name comes
+/// again (a test took its clock back) would be replaced.
 fn chrono_secs() -> u64 {
-    u64::try_from(kb_base::time::now().timestamp()).unwrap_or(0)
+    kb_base::time::real_epoch() as u64
 }
 
 /// The source's newest commit (on its ref, or the default branch), or None for a folder or when it cannot tell.

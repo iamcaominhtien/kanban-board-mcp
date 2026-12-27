@@ -68,7 +68,7 @@ async fn server_and_runner_store_the_same_moved_time() {
 }
 
 /// The server is given the database and the folder to its runner, so the runner alone cannot tell that it must not
-/// move the time: a server without a config folder of its own refuses the clock for both.
+/// move the time: a server that lacks one of the folders of its own refuses the clock for both.
 #[tokio::test]
 async fn a_server_that_refuses_the_clock_keeps_it_from_its_runner() {
     let name = "a_server_that_refuses_the_clock_keeps_it_from_its_runner";
@@ -87,6 +87,8 @@ async fn a_server_that_refuses_the_clock_keeps_it_from_its_runner() {
         let sql = format!("SELECT {column} FROM ai_run WHERE ticket_id = ?");
         assert_ahead(&stored(&f, &sql, &[json!(t)]).await, TimeDelta::zero(), from, column);
     }
+    let runner = f.c.get("/ai/runner").await.json();
+    assert_eq!((&runner["mode"], &runner["alive"]), (&json!("process"), &json!(true)), "{runner}");
 }
 
 async fn runs(f: &Fixture, ticket_id: &str) -> usize {
@@ -147,7 +149,10 @@ async fn each_server_has_its_own_clock_and_a_bad_file_adds_nothing() {
     assert_ahead(&made_at(&a, &pid_a).await, TimeDelta::hours(24), from, "A moved");
     assert_ahead(&made_at(&b, &pid_b).await, TimeDelta::zero(), from, "B did not");
 
-    for bad in [Some(""), Some("tomorrow"), None] {
+    // `echo 60 > clock` empties the file first: until the new number is there, the last one stays
+    std::fs::write(a.clock().path(), "").expect("empty the clock file");
+    assert_ahead(&made_at(&a, &pid_a).await, TimeDelta::hours(24), from, "an empty clock file");
+    for bad in [Some("tomorrow"), None] {
         match bad {
             Some(text) => std::fs::write(a.clock().path(), text).expect("write the clock file"),
             None => std::fs::remove_file(a.clock().path()).expect("remove the clock file"),
