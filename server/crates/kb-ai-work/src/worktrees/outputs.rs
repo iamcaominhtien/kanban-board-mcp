@@ -190,18 +190,17 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
         (row, (root, found))
     };
     let (root, found) = root;
-    let dest =
-        free_folder(&root.join("from-worktree"), &kb_base::time::local_now().format("%Y-%m-%d-%H%M%S").to_string());
+    let name = kb_base::time::local_now().format("%Y-%m-%d-%H%M%S").to_string();
     let base = std::fs::canonicalize(&row.path).unwrap_or_else(|_| PathBuf::from(&row.path));
-    let dest_move = dest.clone();
-    let moved = tokio::task::spawn_blocking(move || {
+    let (moved, dest) = tokio::task::spawn_blocking(move || {
+        let dest = free_folder(&root.join("from-worktree"), &name);
         let mut moved = Vec::new();
         for rel in found {
             let src = std::fs::canonicalize(base.join(&rel)).unwrap_or_else(|_| base.join(&rel));
             if !src.is_file() || !src.starts_with(&base) || src == base {
                 continue;
             }
-            let target = dest_move.join(&rel);
+            let target = dest.join(&rel);
             if let Some(parent) = target.parent() {
                 if std::fs::create_dir_all(parent).is_err() {
                     continue;
@@ -220,7 +219,7 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
                 parent = p.parent().map(Path::to_path_buf);
             }
         }
-        moved
+        (moved, dest)
     })
     .await
     .map_err(|e| Error::Other(e.to_string()))?;

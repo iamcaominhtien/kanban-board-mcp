@@ -381,14 +381,17 @@ async fn a_moved_clock_deletes_only_in_the_folder_the_test_named() {
         let made = common::new_ticket(&c, &id(&p), json!({"title": "now"})).await["created_at"].to_string();
         let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
         assert_eq!(made.contains(&today), !used, "{what}: {made}");
-        let log: String = std::fs::read_dir(s.log_dir())
-            .unwrap()
-            .flatten()
-            .map(|entry| std::fs::read_to_string(entry.path()).unwrap_or_default())
-            .collect();
+        let log = logs(&s);
         assert_eq!(log.contains("KANBAN_TEST_CLOCK is ignored"), !used, "{what}\n{log}");
         assert!(used || log.contains("KANBAN_WORKSPACE_ROOT"), "{what}: the line names the variable\n{log}");
     }
+}
+
+/// All the log files of a server.
+#[cfg(debug_assertions)]
+fn logs(s: &Server) -> String {
+    let entries = std::fs::read_dir(s.log_dir()).unwrap().flatten();
+    entries.map(|entry| std::fs::read_to_string(entry.path()).unwrap_or_default()).collect()
 }
 
 /// A copy of a person's database names their workspace folder: a board started on it with a moved clock is at the real
@@ -404,7 +407,6 @@ async fn a_board_started_on_a_copied_database_refuses_the_moved_clock() {
     std::fs::create_dir(&theirs).unwrap();
     let person = Server::start().await;
     let c = person.client();
-    // Workspace is off: no sweep looks at the folder, only the start does
     workspace_settings(&c, json!({"root_path": text(&theirs), "enabled": false})).await;
     let pid = id(&project(&c, "C", "CK").await);
     let copy = tmp.path().join("kanban.db");
@@ -416,6 +418,35 @@ async fn a_board_started_on_a_copied_database_refuses_the_moved_clock() {
     let env = vec![("KANBAN_DB_PATH".to_string(), text(&copy)), ("KANBAN_TEST_CLOCK".to_string(), text(&clock))];
     let s = Server::start_with(Options { env, ..Options::default() }).await;
     let made = common::new_ticket(&s.client(), &pid, json!({"title": "now"})).await["created_at"].to_string();
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    assert!(made.contains(&today), "{made} is not the real time\n{}", s.output());
+    // the start itself refused, before the loops that delete by age began
+    let log = logs(&s);
+    let refused = log.find("the workspace folder in use is").unwrap_or_else(|| panic!("no reason in the log\n{log}"));
+    assert!(refused < log.find("Server started").unwrap(), "{log}");
+}
+
+/// The folder and the switch changed in one request: with Workspace off nothing is swept, and the clock is refused all
+/// the same.
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn another_folder_with_workspace_off_ends_the_moved_clock() {
+    if !skip_unless_available("another_folder_with_workspace_off_ends_the_moved_clock") {
+        return;
+    }
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let s = Server::start_with(Options { clock: true, ..Options::default() }).await;
+    let c = s.client();
+    let pid = id(&project(&c, "C", "CK").await);
+    s.clock().forward(48);
+    workspace_settings(&c, json!({"root_path": text(tmp.path()), "enabled": false})).await;
+    for _ in 0..100 {
+        if logs(&s).contains("the workspace folder in use is") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let made = common::new_ticket(&c, &pid, json!({"title": "now"})).await["created_at"].to_string();
     let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
     assert!(made.contains(&today), "{made} is not the real time\n{}", s.output());
 }

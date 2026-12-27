@@ -115,6 +115,10 @@ fn resolve_target(db_path: &Path) -> Result<(Target, &'static str), TargetError>
 pub async fn setup() -> Result<(), DatabaseError> {
     let db_path = resolve_db_path();
     let (target, source) = resolve_target(&db_path)?;
+    #[cfg(debug_assertions)]
+    if target.engine == "sqlite" {
+        time::keep_clock_off_own_database(Path::new(&target.path));
+    }
     let conn = targets::make_engine(&target, None).await?;
     *STATE.write().unwrap_or_else(|e| e.into_inner()) = Some(State { db_path, target, source, conn });
     Ok(())
@@ -241,11 +245,6 @@ pub async fn init_db() -> Result<(), DatabaseError> {
 
 async fn set_target(target: Target, source: &'static str, db_path: PathBuf) -> Result<(), DbErr> {
     let conn = targets::make_engine(&target, None).await?;
-    // rows go by their age too: a clock that a test moved for one database must not reach another
-    #[cfg(debug_assertions)]
-    if target.url(false) != current_target().url(false) {
-        time::refuse_clock("the board changed to another database");
-    }
     *STATE.write().unwrap_or_else(|e| e.into_inner()) = Some(State { db_path, target, source, conn });
     Ok(())
 }
@@ -254,6 +253,11 @@ async fn set_target(target: Target, source: &'static str, db_path: PathBuf) -> R
 /// date. Every later `conn()` and `session()` uses the new database; a request that already holds a session goes on
 /// with the old pool until it ends.
 pub async fn reinit_db(new_db_path: Option<PathBuf>) -> Result<(), DatabaseError> {
+    // Rows are deleted by their age and schedules start by their time: a clock that a test moved for the data it made
+    // must not reach what comes now (an import opens the same database with other rows). Before the change, so that
+    // whoever gets a session on the new data and then reads the time gets the real one.
+    #[cfg(debug_assertions)]
+    time::refuse_clock("the board opened its database again (an import, or another data folder or database)");
     let old = conn();
     let db_path = new_db_path.unwrap_or_else(get_db_path);
     let (target, source) = resolve_target(&db_path)?;
@@ -435,6 +439,18 @@ pub async fn follow_settings(interval: Duration) {
             // keep following
             tracing::error!("Could not follow the database setting: {err}");
         }
+    }
+}
+
+/// Refuses a test's clock when the settings now name another database than the one this process has open: the AI runner
+/// stays on the one it was started with, while the server already moved on.
+#[cfg(debug_assertions)]
+pub fn keep_clock_to_this_database() {
+    if time::clock_is_set()
+        && let Ok((target, _)) = resolve_target(&resolve_db_path())
+        && target.url(false) != current_target().url(false)
+    {
+        time::refuse_clock("the board changed to another database");
     }
 }
 

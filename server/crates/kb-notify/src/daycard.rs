@@ -399,8 +399,9 @@ pub fn card_since(last: Option<&notification::Model>, local: &DateTime<FixedOffs
 /// Retention is the only thing that deletes: rows and log events older than the setting (90 days by default). The id
 /// of the newest deleted event is kept, so a cursor older than that gets "cursor too old".
 pub async fn prune(now: Option<DateTime<Utc>>) -> Result<i64> {
-    let now = now.unwrap_or_else(utcnow);
+    // the session first: the time read after it is never ahead by a test's clock on data that came in since
     let session = kb_db::session();
+    let now = now.unwrap_or_else(utcnow);
     let days = retention_days(&session).await?;
     let cutoff = Duration::try_days(days)
         .and_then(|d| now.checked_sub_signed(d))

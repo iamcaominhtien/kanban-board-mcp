@@ -63,10 +63,12 @@ fn slot_time(slot: &str) -> Result<DateTime<Utc>, Error> {
 /// Open due slots, retry waiting ones, follow running ones. (`now` None: now.)
 pub async fn tick(now: Option<DateTime<Utc>>) -> Result<(), Error> {
     let _one_at_a_time = RT.lock.lock().await;
+    // the session first: the time read after it is never ahead by a test's clock on data that came in since
+    let session = database::session();
     let now = now.unwrap_or_else(clock::now);
     let mut opened: Vec<String> = Vec::new();
     let follow_list: Vec<(String, String)> = {
-        let session = database::session();
+        let session = session;
         let due = ai_schedule::Entity::find()
             .filter(ai_schedule::Column::State.eq("active"))
             .filter(ai_schedule::Column::NextRunAt.is_not_null())

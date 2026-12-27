@@ -51,6 +51,14 @@ pub fn refuse_clock(why: &str) {
     test_clock::refuse(why);
 }
 
+/// [`refuse_clock`] when `file`, the SQLite database in use, is in a folder of the person's own board. Debug builds only.
+#[cfg(debug_assertions)]
+pub fn keep_clock_off_own_database(file: &std::path::Path) {
+    if clock_is_set() && test_clock::is_persons(file, &crate::config::home_dir()) {
+        test_clock::refuse(&format!("the database in use is one of your own board ({})", file.display()));
+    }
+}
+
 /// The clock a test can move (debug builds only).
 #[cfg(debug_assertions)]
 mod test_clock {
@@ -104,22 +112,10 @@ mod test_clock {
         if !missing.is_empty() {
             return Err(format!("set {} too, to folders of a board of its own", missing.join(" and ")));
         }
-        let database = set("KANBAN_DATABASE_URL");
-        let mut named: Vec<(&str, PathBuf)> = REQUIRED
-            .into_iter()
-            .chain(OPTIONAL)
-            .filter_map(|name| Some((name, config::expanduser(&set(name)?.to_string_lossy()))))
-            .collect();
-        // a file: `sqlite:///relative/path` or `sqlite:////absolute/path`
-        if let Some((kind, file)) =
-            database.as_ref().and_then(|url| url.to_str()).and_then(|url| url.split_once(":///"))
-            && kind.starts_with("sqlite")
-        {
-            named.push(("KANBAN_DATABASE_URL", PathBuf::from(file.split('?').next().unwrap_or(file))));
-        }
-        let persons = [home.join(".kanban-board"), home.join("kanban-workspace")].map(|folder| real(&folder));
-        for (name, path) in named {
-            let path = real(&path);
+        let persons = persons_folders(home);
+        for name in REQUIRED.into_iter().chain(OPTIONAL) {
+            let Some(value) = set(name) else { continue };
+            let path = real(&config::expanduser(&value.to_string_lossy()));
             // the sweep deletes folders right in the workspace folder, so that one may not hold a person's either
             let holds = |folder: &PathBuf| name == "KANBAN_WORKSPACE_ROOT" && folder.starts_with(&path);
             if persons.iter().any(|folder| path.starts_with(folder) || holds(folder)) {
@@ -130,10 +126,22 @@ mod test_clock {
             return Err(format!("config.json in KANBAN_CONFIG_DIR names a data folder ({})", folder.display()));
         }
         let engine = saved.database.get("engine").and_then(Value::as_str).unwrap_or("sqlite");
-        if engine != "sqlite" && database.is_none() {
+        // `keep_clock_off_own_database` looks at the file a KANBAN_DATABASE_URL names, once it is read
+        if engine != "sqlite" && set("KANBAN_DATABASE_URL").is_none() {
             return Err(format!("config.json in KANBAN_CONFIG_DIR names a {engine} database"));
         }
         Ok(())
+    }
+
+    /// Where a person's own board keeps its data and its ticket folders.
+    fn persons_folders(home: &Path) -> [PathBuf; 2] {
+        [home.join(".kanban-board"), home.join("kanban-workspace")].map(|folder| real(&folder))
+    }
+
+    /// Whether `path` is in a folder of the person's own board.
+    pub(super) fn is_persons(path: &Path, home: &Path) -> bool {
+        let path = real(path);
+        persons_folders(home).iter().any(|folder| path.starts_with(folder))
     }
 
     /// `path` without links and `..`, also when a part of it does not exist yet.
@@ -144,7 +152,8 @@ mod test_clock {
             let mut back = false;
             for part in rest.components() {
                 if part == Component::ParentDir {
-                    back = found.pop();
+                    found.pop();
+                    back = true;
                 } else {
                     found.push(part);
                 }
@@ -576,8 +585,8 @@ mod tests {
         let server = saved(None, Some("postgresql"));
         assert!(check(&good, &server).is_err(), "a server database wins over KANBAN_DB_PATH");
         assert_eq!(check(&with("KANBAN_DATABASE_URL", "sqlite:///x.db".into()), &server), Ok(()));
-        let theirs = format!("sqlite:///{}", home.path().join(".kanban-board/kanban.db").display());
-        assert!(check(&with("KANBAN_DATABASE_URL", theirs.into()), &nothing).is_err());
+        assert!(test_clock::is_persons(&home.path().join("x/../.kanban-board/kanban.db"), home.path()));
+        assert!(!test_clock::is_persons(&sandbox.path().join("kanban.db"), home.path()));
     }
 
     /// Without the variable (no test of this process sets it) the clock is the computer's and a loop sleeps its pause.

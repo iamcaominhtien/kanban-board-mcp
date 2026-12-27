@@ -1,5 +1,5 @@
-//! A clock that a test moves (`KANBAN_TEST_CLOCK`) is for the database it was started on: rows are deleted by their
-//! age, so a change to another database takes the process back to the real time.
+//! A clock that a test moves (`KANBAN_TEST_CLOCK`) is for the data it was started on: rows are deleted by their age, so
+//! opening the database again (an import, another data folder or database) takes the process back to the real time.
 
 // Debug only: a release build has no test clock.
 #![cfg(debug_assertions)]
@@ -10,7 +10,7 @@ use kb_db::database;
 /// The only test of this process: the variables are set before anything reads them.
 #[tokio::test]
 #[allow(unsafe_code)] // sets the environment, before any other thread reads it
-async fn another_database_ends_the_moved_clock() {
+async fn a_database_opened_again_ends_the_moved_clock() {
     let dir = tempfile::tempdir().unwrap();
     let clock = dir.path().join("clock");
     std::fs::write(&clock, "864000").unwrap();
@@ -27,9 +27,10 @@ async fn another_database_ends_the_moved_clock() {
     database::setup().await.unwrap();
     database::init_db().await.unwrap();
     assert!(ahead() > 863_000.0);
-    // the same database opened again, as an import does
-    database::reinit_db(None).await.unwrap();
+    // what the runner looks at: the same database, so nothing to refuse
+    database::keep_clock_to_this_database();
     assert!(ahead() > 863_000.0);
-    database::reinit_db(Some(dir.path().join("another.db"))).await.unwrap();
+    // the same file, as after an import
+    database::reinit_db(None).await.unwrap();
     assert!(!time::clock_is_set() && ahead().abs() < 5.0);
 }

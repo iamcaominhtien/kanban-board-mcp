@@ -119,6 +119,40 @@ async fn a_clock_refused_while_running_is_refused_by_the_runner_too() {
     }
 }
 
+/// The runner stays on the database it was started with: when the data folder changes, it goes back to the real time as
+/// the server does. Each says so in its log.
+#[tokio::test]
+async fn another_data_folder_ends_the_moved_time_of_the_runner_too() {
+    let name = "another_data_folder_ends_the_moved_time_of_the_runner_too";
+    let home = tempfile::tempdir().expect("a home folder");
+    let home_text = home.path().to_string_lossy().into_owned();
+    let env = [("KANBAN_RUNNER", "process"), ("HOME", home_text.as_str())];
+    let Some(f) = start_with_clock(name, &env).await else { return };
+    f.server.clock().set_seconds(28_800);
+    let has = |what: &str| {
+        let files = std::fs::read_dir(f.server.log_dir()).expect("log folder").flatten();
+        files.into_iter().any(|file| std::fs::read_to_string(file.path()).unwrap_or_default().contains(what))
+    };
+    for _ in 0..100 {
+        if f.c.get("/ai/runner").await.json()["alive"] == json!(true) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let (server, runner) = ("the board opened its database again", "the board changed to another database");
+    assert!(!has(server) && !has(runner));
+    let folder = home.path().join("moved");
+    f.c.post("/settings/data-path", json!({"path": folder.to_string_lossy()})).await.assert_status(200);
+    assert!(has(server), "{}", f.server.output());
+    for _ in 0..50 {
+        if has(runner) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the runner kept the moved time\n{}", f.server.output());
+}
+
 async fn runs(f: &Fixture, ticket_id: &str) -> usize {
     let r = f.c.get(&format!("/tickets/{ticket_id}/ai/runs")).await;
     r.assert_status(200);

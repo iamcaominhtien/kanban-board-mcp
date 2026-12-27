@@ -47,17 +47,22 @@ pub async fn startup() -> Result<Running, DatabaseError> {
 async fn check_test_clock() {
     if let Err(err) = kb_board::workspace::check_test_clock(&database::session()).await {
         tracing::error!(target: "kanban.http", "The workspace settings could not be read: {err}");
+        #[cfg(debug_assertions)]
+        kb_base::time::refuse_clock("the workspace folder in use is not known");
     }
 }
 
 /// `check_test_clock` at once and then every second in the task it returns, for the processes without a sweep loop: when
-/// the workspace folder changes in Settings, they go back to the real time as the server does.
+/// the workspace folder or the database changes in Settings, they go back to the real time as the server does.
 pub(crate) async fn follow_test_clock() -> JoinHandle<()> {
     check_test_clock().await;
     tokio::spawn(async {
         while kb_base::time::clock_is_set() {
             tokio::time::sleep(Duration::from_secs(1)).await;
-            check_test_clock().await;
+            #[cfg(debug_assertions)]
+            database::keep_clock_to_this_database();
+            // a look that fails (the database is away for a moment) is made again
+            let _ = kb_board::workspace::check_test_clock(&database::session()).await;
         }
     })
 }
