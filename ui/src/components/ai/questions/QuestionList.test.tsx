@@ -143,6 +143,34 @@ describe('Needs you', () => {
     expect(screen.queryByText('1 new question')).toBeNull();
   });
 
+  it('keeps the card while an Undo is on its way, and while it says it was too late', async () => {
+    open([numbered(1)]);
+    await screen.findByText('Question number 1?');
+    http.post.mockImplementationOnce(() => Promise.resolve({ data: answering(numbered(1)) }));
+    let tooLate = () => {};
+    http.post.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          tooLate = () => reject(Object.assign(new Error('late'), { response: { status: 409 } }));
+        }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Leave it/ }));
+    rows = [answering(numbered(1))];
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await server([answering({ ...numbered(1), state: 'answered' })]);
+    // the card has left the open list by now, and reads its row with its ticket
+    await server([answering({ ...numbered(1), state: 'answered' })]);
+    expect(await screen.findByText('Sent', { exact: true })).toBeTruthy();
+    await tick(6_000);
+    expect(cards()).toEqual(['Question number 1?']);
+    await act(async () => tooLate());
+    expect(await screen.findByText('Already sent. To change it, write in the ticket chat.')).toBeTruthy();
+    // the line stays ten seconds, then the card leaves like any answered one
+    await tick(10_100);
+    await tick(3_500);
+    expect(cards()).toEqual([]);
+  });
+
   it('keeps a card that was answered through "Sent", then lets it go and counts it out', async () => {
     open([numbered(1), numbered(2)]);
     await screen.findByText('Question number 1?');

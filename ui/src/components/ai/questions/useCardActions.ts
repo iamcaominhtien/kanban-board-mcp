@@ -24,6 +24,8 @@ export function useCardActions(question: Question) {
   const { keep, refresh } = useQuestionRows();
   const [sent, setSent] = useState<Sent | null>(null);
   const [undoing, setUndoing] = useState(false);
+  /** An Undo has no answer yet, whatever the row says meanwhile. */
+  const [undoSent, setUndoSent] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const { id, state } = question;
@@ -58,6 +60,7 @@ export function useCardActions(question: Question) {
   const undo = useCallback(async () => {
     setFailure(null);
     setUndoing(true);
+    setUndoSent(true);
     try {
       keep(await questionsApi.undo(id));
       setSent(null);
@@ -68,6 +71,8 @@ export function useCardActions(question: Question) {
         setNotice('late');
         refresh();
       } else setFailure({ kind: 'undo' });
+    } finally {
+      setUndoSent(false);
     }
   }, [id, keep, refresh]);
 
@@ -84,7 +89,9 @@ export function useCardActions(question: Question) {
   const pending = sent && !sent.landed ? sent.body : null;
   /** This card sent the answer it now shows. */
   const answeredHere = !!sent?.landed;
-  return { pending, answeredHere, undoing, failure, notice, send, undo, later };
+  /** The card still has something to tell: a list must not let it go. */
+  const holds = undoSent || notice === 'late';
+  return { pending, answeredHere, undoing, holds, failure, notice, send, undo, later };
 }
 
 export type CardActions = ReturnType<typeof useCardActions>;

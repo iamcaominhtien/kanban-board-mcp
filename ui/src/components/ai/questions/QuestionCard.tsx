@@ -24,6 +24,8 @@ export interface QuestionCardProps {
   onFold?: () => void;
   /** When the board last answered, shown while offline. A list says it once itself and leaves this out. */
   offlineSince?: string;
+  /** Told when the card has something left to say (`true`) and when it has not: a list must not let it go. */
+  onHold?: (holds: boolean) => void;
 }
 
 /** Why nothing on the card can be pressed; empty: it can. */
@@ -306,6 +308,8 @@ export function QuestionCard(props: QuestionCardProps) {
   const { question: q, justNow } = props;
   const noRight = useReadOnly(q.projectId);
   const actions = useCardActions(q);
+  const { onHold } = props;
+  useEffect(() => onHold?.(actions.holds), [actions.holds, onHold]);
   const draft = useDraft();
   const off = useOff(noRight);
   const left = useSecondsLeft(q);
