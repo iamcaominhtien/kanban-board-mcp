@@ -1,0 +1,53 @@
+{
+  "name": "home-trial",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A small test app: what works of Home behind the desktop icons, on the lock screen and in a corner, and what it costs",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "build:native": "node scripts/build-native.js",
+    "start": "electron . --ozone-platform=x11",
+    "test": "node --test tests/*.test.js",
+    "dist:mac": "electron-builder --mac --publish never"
+  },
+  "dependencies": {
+    "electron-as-wallpaper": "3.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.8.1"
+  },
+  "build": {
+    "appId": "com.kanbanboard.hometrial",
+    "productName": "Home Trial",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "ui/**"
+    ],
+    "extraResources": [
+      {
+        "from": "../native/dist",
+        "to": "native"
+      }
+    ],
+    "mac": {
+      "target": [
+        "zip"
+      ],
+      "icon": "../build/icon.icns",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "electronLanguages": [
+        "en"
+      ]
+    },
+    "artifactName": "home-trial-macos-${arch}.${ext}"
+  }
+}

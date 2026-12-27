@@ -1,0 +1,23 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  color: #2b2620;
+  font: 20px/1.4 system-ui, sans-serif;
+}
+
+section {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 12vh 40px 0;
+  background: #fdf6e7;
+}
+
+/* The whole page has a gap in the middle, where macOS shows the person and the password field. */
+.page section {
+  padding: 12vh 32% 0;
+  text-align: center;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 70% 100%, 70% 40%, 30% 40%, 30% 100%, 0 100%);
+}

@@ -1,0 +1,279 @@
+// Home Trial: a small test app that shows what works of Home behind the desktop icons, in a corner and on the lock
+// screen, and what it costs. README.md says how to use it. It changes no setting of the system: everything it does is
+// a window of its own, and those go with the app.
+
+const path = require('node:path');
+const { app, BrowserWindow, clipboard, ipcMain, powerMonitor, screen, shell } = require('electron');
+const { clean, personOf } = require('./lib/clean');
+const { Corner } = require('./lib/corner');
+const { Cost } = require('./lib/cost');
+const { Lock } = require('./lib/lock');
+const { Meter } = require('./lib/meter');
+const { loadNative } = require('./lib/native');
+const { Result } = require('./lib/result');
+const { Scenes } = require('./lib/scenes');
+const { stepsFor } = require('./lib/steps');
+const { describe } = require('./lib/system');
+
+const USAGE_EVERY_MS = 2000;
+/** The window manager needs a moment to put a window in its place. */
+const SETTLE_MS = 500;
+const SIGNALS = ['suspend', 'resume', 'lock-screen', 'unlock-screen', 'on-ac', 'on-battery', 'thermal-state-change'];
+/** Signals after which nobody can see the desktop, and the ones that end them. */
+const AWAY = { suspend: ['asleep', true], resume: ['asleep', false], 'lock-screen': ['locked', true], 'unlock-screen': ['locked', false] };
+
+if (process.env.HOME_TRIAL_DIR) app.setPath('userData', path.resolve(process.env.HOME_TRIAL_DIR));
+// an X11 window is what a desktop layer needs; in a Wayland session it runs through XWayland
+if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11');
+
+const auto = process.argv.includes('--auto');
+
+/** Returns the seconds of each part of the cost test, from `--cost-seconds=N` (2 to 3600). */
+function costSeconds() {
+  const given = Number(/^--cost-seconds=(\d+)$/.exec(process.argv.find((arg) => arg.startsWith('--cost-seconds=')) ?? '')?.[1]);
+  return given >= 2 && given <= 3600 ? given : 120;
+}
+
+class Trial {
+  constructor() {
+    this.person = personOf([app.getPath('userData'), app.getAppPath()]);
+    this.native = loadNative({ packaged: app.isPackaged, resources: process.resourcesPath });
+    this.steps = stepsFor(process.platform);
+    this.result = new Result(app.getPath('userData'), {
+      app: 'Home Trial',
+      version: app.getVersion(),
+      system: describe({ version: process.getSystemVersion(), displays: screen.getAllDisplays() }),
+    });
+    this.running = null;
+    this.text = '';
+    this.scenes = new Scenes({
+      native: this.native,
+      onGone: (reason) => this.failed(`The test window closed: ${reason}.`),
+      onDisplays: () => this.displaysChanged(),
+    });
+    this.corner = new Corner({ native: this.native, onSeen: (seen) => this.measured(seen) });
+    this.lock = new Lock({ native: this.native, onSeen: (seen) => this.measured(seen), onEnd: (text) => this.ended(text) });
+    if (process.platform === 'darwin' && !this.native.error) this.result.measured('lock', 'calls', this.lockCalls());
+  }
+
+  /** Which private calls of the lock screen this macOS has. */
+  lockCalls() {
+    return Object.fromEntries(this.native.lockCalls().map(({ name, found }) => [name, found]));
+  }
+
+  /** Writes what the app saw to the try that runs. Texts lose what names the person. */
+  measured(values) {
+    if (!this.running) return;
+    const written = { ...values };
+    if (typeof written.error === 'string') written.error = clean(written.error, this.person);
+    this.result.measured(this.running.step, this.running.attempt, written);
+    this.push();
+  }
+
+  /** What the control window shows. */
+  state() {
+    const { running, text, canSkip } = this;
+    const { notice, data } = this.result;
+    return { steps: this.steps, results: data.steps, system: data.system.name, notice, running, text, canSkip, file: this.result.file };
+  }
+
+  push() {
+    if (this.control && !this.control.isDestroyed()) this.control.webContents.send('state', this.state());
+  }
+
+  say(text, canSkip = false) {
+    this.text = text;
+    this.canSkip = canSkip;
+    this.push();
+  }
+
+  /** Ends the try that runs and says how it went. */
+  ended(text) {
+    this.clear();
+    this.say(text);
+  }
+
+  failed(reason) {
+    this.measured({ worked: false, error: reason });
+    this.ended(`This did not work here: ${reason} This is written down; go on with the next one.`);
+  }
+
+  displaysChanged() {
+    const { step, attempt } = this.running ?? {};
+    if (step !== 'desktop') return;
+    const before = this.result.entry(step, attempt).measured.displayChanges ?? 0;
+    this.measured({ displayChanges: before + 1, displays: screen.getAllDisplays().length });
+  }
+
+  /** Takes every test window away. */
+  clear() {
+    this.cost?.stop();
+    this.cost = null;
+    this.scenes.close();
+    this.corner.close();
+    this.lock.close();
+    this.running = null;
+    this.canSkip = false;
+  }
+
+  /** Starts a try of a step after ending the one before. */
+  async start(step, attempt) {
+    const known = this.steps.find(({ id }) => id === step)?.tries.some(({ id }) => id === attempt);
+    if (!known) return;
+    this.clear();
+    const running = { step, attempt };
+    this.running = running;
+    this.say('Starting…');
+    try {
+      await this.begin(step, attempt);
+    } catch (error) {
+      if (this.running === running) this.failed(error.message);
+    }
+  }
+
+  begin(step, attempt) {
+    switch (step) {
+      case 'desktop':
+        return this.beginDesktop(attempt);
+      case 'corner':
+        return this.beginCorner();
+      case 'lock':
+        return this.beginLock(attempt);
+      case 'cost':
+        return this.beginCost();
+      default:
+        return this.finish();
+    }
+  }
+
+  async beginDesktop(way) {
+    const attached = await this.scenes.open(way);
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    if (this.running?.attempt !== way) return; // stopped meanwhile
+    const displays = screen.getAllDisplays().length;
+    if (this.scenes.underDesktop()) {
+      this.measured({ ...attached, displays, icons: 'above' });
+      this.failed('the system draws its own wallpaper over the painting, so nobody can see it.');
+      return;
+    }
+    this.measured({ worked: true, error: null, ...attached, displays });
+    const place = attached.icons === 'above' ? 'It is under your icons.' : 'It covers your icons until it stops.';
+    this.say(`The painting is on your desktop. ${place} Move your windows aside, try it, then answer.`);
+  }
+
+  async beginCorner() {
+    await this.corner.open();
+    this.measured({ worked: true, error: null });
+    this.say('The small window is at the bottom right. Try it, then answer and press Stop.');
+  }
+
+  async beginLock(attempt) {
+    this.measured({ error: null });
+    await this.lock.arm(attempt);
+    this.say('Ready. Lock the Mac now: Control + Command + Q. Then unlock it and answer here.');
+  }
+
+  async beginCost() {
+    this.cost = new Cost({
+      scenes: this.scenes,
+      metrics: () => app.getAppMetrics(),
+      way: process.platform === 'darwin' ? 'ownBehind' : 'own',
+      seconds: costSeconds(),
+      unplugMs: auto ? 0 : undefined,
+      onPart: (id, measured) => this.measured({ [id]: measured }),
+      onText: (text, canSkip) => this.say(text, canSkip),
+      raise: () => this.control.moveTop(),
+    });
+    if (await this.cost.run()) this.ended('Measured and saved. Please answer the questions about the fan.');
+  }
+
+  finish() {
+    this.measured({ done: true });
+    this.ended('Every test window is gone. Look at your desktop, then answer.');
+  }
+
+  /** Runs every step that needs no person, then quits. */
+  async runAll() {
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    for (const { id: step, tries } of this.steps) {
+      if (step === 'lock') continue; // needs someone who locks and unlocks
+      for (const { id: attempt } of tries) {
+        console.log(`${step}: ${attempt}`);
+        await this.start(step, attempt);
+        if (this.running) await wait(5000);
+        if (this.running && step === 'desktop') this.measured(await this.scenes.counts());
+        this.ended('');
+      }
+    }
+    console.log('done: the result file is written');
+    app.quit();
+  }
+
+  watchSystem() {
+    for (const name of SIGNALS) {
+      powerMonitor.on(name, () => {
+        this.result.signal(name);
+        if (AWAY[name]) this.scenes.setAway(...AWAY[name]);
+      });
+    }
+    const usage = new Meter(() => app.getAppMetrics());
+    setInterval(() => {
+      const { cpuPercent, memoryMB } = usage.value();
+      usage.restart();
+      this.scenes.showUsage(`CPU ${cpuPercent.toFixed(1)}% of one core · ${memoryMB} MB`);
+    }, USAGE_EVERY_MS);
+  }
+
+  listen() {
+    ipcMain.handle('state', () => this.state());
+    ipcMain.handle('start', (_event, step, attempt) => this.start(String(step), String(attempt)));
+    ipcMain.handle('stop', () => this.ended('Stopped. The test windows are gone.'));
+    ipcMain.handle('skip', () => this.cost?.skip());
+    ipcMain.handle('answer', (_event, step, attempt, question, value) => {
+      this.result.answer(step, attempt, question, value === 'yes' ? 'yes' : 'no');
+      this.push();
+    });
+    ipcMain.handle('note', (_event, step, attempt, text) => this.result.note(step, attempt, String(text)));
+    ipcMain.handle('result', () => JSON.stringify(this.result.data, null, 2));
+    ipcMain.handle('copy', () => clipboard.writeText(JSON.stringify(this.result.data, null, 2)));
+    ipcMain.handle('folder', () => shell.showItemInFolder(this.result.file));
+    ipcMain.handle('quit', () => app.quit());
+  }
+
+  async openControl() {
+    this.control = new BrowserWindow({
+      width: 880,
+      height: 760,
+      minWidth: 560,
+      minHeight: 480,
+      title: 'Home Trial',
+      backgroundColor: '#f6f4ef',
+      // the spell checker would fetch a dictionary from the internet
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), spellcheck: false },
+    });
+    this.control.setMenuBarVisibility(false);
+    this.control.on('closed', () => app.quit());
+    await this.control.loadFile(path.join(__dirname, 'ui', 'control.html'));
+  }
+}
+
+async function main() {
+  if (!app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
+  await app.whenReady();
+  const trial = new Trial();
+  app.on('second-instance', () => trial.control?.show());
+  app.on('before-quit', () => trial.clear());
+  app.on('window-all-closed', () => app.quit());
+  trial.listen();
+  trial.watchSystem();
+  await trial.openControl();
+  if (auto) await trial.runAll();
+}
+
+main().catch((error) => {
+  console.error(error);
+  app.exit(1);
+});
