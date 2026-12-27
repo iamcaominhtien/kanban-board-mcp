@@ -17,8 +17,8 @@ lock screen, and a small window in the corner over other apps. B10, B12, B14, B1
 CPU is in % of one core, all processes of the app added, 2 minutes for each part, at 12 steps a second. **The KDE numbers come
 from a container that draws without a graphics card.** They show that painting stops, not what it costs or how warm a
 computer gets. Drawing at every refresh of the screen ("the smoothest motion") cost three times as much: 19.7% on X11, 22.1% on
-Wayland. If something has to be cut, cut that first and keep 12 steps a second. The numbers include the control window, which
-changes a text each second, and leave out what the system itself does to bring the windows together. "Frames" are the times
+Wayland. If something has to be cut, cut that first and keep 12 steps a second. The app's own window is minimised while the
+painting is measured. The numbers leave out what the system itself does to bring the windows together. "Frames" are the times
 the page drew.
 
 A change of user was not tried on any system.
@@ -65,7 +65,8 @@ listener passes them on), our own code just over the icons, and the library `ele
 **Not the owner's Mac, but a first sign:** GitHub's virtual Mac (macOS 26, one display, nobody at it) ran the same app. All
 three ways showed the painting in the right place, and one click counted once in each. Under the icons (our own way and the
 library) that click also moved all windows aside, as macOS does by default for a click on the wallpaper. While covered it
-painted 0 frames. In runs of 10 seconds it used 8.5% of one core visible, 27.3% with the smoothest motion and 2.4% covered;
+painted 0 frames. In runs of 10 seconds, with the app's own window over part of the
+painting, it used 7 to 9% of one core visible, 21 to 27% with the smoothest motion and 1 to 2% covered;
 a virtual Mac with three cores says little about a real one, but it is above the limit of 5%, so the owner's number decides.
 
 **For B17,** if the owner's Mac agrees: take `attach` with `BehindIcons` and `watch_mouse` from `desktop/native/src/macos.rs`
@@ -78,8 +79,8 @@ worth building.
 
 ## Painting stops when nobody can see it
 
-On KDE a covered window goes on painting: neither Chromium nor KWin stops it. The trial stops it on every system, and B10 does the same:
-twice a second it asks how much of the display's work area other windows hide together, and from 98% on the page paints
+On KDE a covered window goes on painting: neither Chromium nor KWin stops it. The trial stops it on every system, and B10
+does the same: twice a second it asks how much of the display's work area other windows hide together, and from 98% on the page paints
 nothing. It paints again within half a second after it can be seen. In the 2 minutes covered it painted **0 frames**, on X11
 and on Wayland.
 
@@ -89,8 +90,7 @@ and on Wayland.
   titles or names (`desktop/trial/lib/kwin.js`). With it painting stops there too. The script is in KWin's memory only. After a
   crash of the app it stays until the next login, so take an old one out at every start. Plasma 6 renamed parts of this
   interface: B10 has to look there.
-- **macOS:** our addon reads the window list, which needs no permission for places and sizes.
-  A see-through window of another app that fills the screen would count as covering.
+- **macOS:** our addon reads the window list, which needs no permission for places and sizes. A see-through window of another app that fills the screen would count as covering.
 - **Locked** counts as covered, tried on KDE Wayland. **Asleep** does too, but a container cannot sleep: not tried.
 
 ## The lock screen on KDE
@@ -134,8 +134,8 @@ What the search for an official way found:
   Our addon looks the seven calls up at run time; when one is missing, the app says so and goes on. They return no error
   code: what comes back is a leftover number.
 
-The page removes itself after 9 seconds, or at once when the Mac is unlocked or goes to sleep. If the app hangs, a clock of its own in the addon ends the whole app after 10, and
-macOS takes the window with it. The owner's run also ends the app on purpose while the Mac is locked.
+The page removes itself after 9 seconds, or at once when the Mac is unlocked or goes to sleep. If the app
+hangs, a clock of its own in the addon ends the whole app after 10, and macOS takes the window with it. The owner's run also ends the app on purpose while the Mac is locked.
 
 **For B18,** if the owner's Mac agrees: `lock_show` and `put_above_lock` in `desktop/native/src/macos.rs`. Start the clock first,
 then the space at level 400 (the lock screen is at 300), and take the window off before the clock is stopped. Whether macOS's own
@@ -145,7 +145,10 @@ then the space at level 400 (the lock screen is at 300), and take the window off
 
 Electron's own `showInactive`, `focusable: false` and always on top; on macOS also type `panel`. On KDE, X11 and Wayland, every
 letter typed into another app arrived there, also after a click on the corner window. It went away in full screen and came
-back once, without taking the keyboard.
+back once, without taking the keyboard. **For B14:** look regularly whether the free space of the display changed (another
+resolution, a moved panel) and move the window with it; no system does that for you. Once, with every other window minimised,
+KDE made the corner window the active one. No app was there to type into, so nothing was lost, but do not count on
+`focusable: false` alone.
 
 What each system tells about the moment, for B14 ("may I call now?"):
 
