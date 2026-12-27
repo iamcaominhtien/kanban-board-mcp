@@ -63,7 +63,7 @@ TODAY = (
 
 
 def cell(s):
-    return str(s).replace("|", "\\|")
+    return str(s).replace("\\", "\\\\").replace("|", "\\|")
 
 
 def copy_picture(src, dst):
