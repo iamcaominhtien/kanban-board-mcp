@@ -578,12 +578,19 @@ async fn copy_and_restore(
     seen: &changes::Look,
     mine: &[changes::Change],
 ) -> Result<(Vec<String>, Vec<changes::Change>), String> {
+    let marks = changes::mark(dir, mine).await?;
     let kept = changes::backup(dir, &row.id, mine).await.map_err(|err| format!("No copy could be kept: {err}"))?;
     if changes::look(dir).await.as_ref() != Ok(seen) {
-        return Err("Someone else is at work in this folder.".to_string());
+        return Err(changes::NOT_ALONE.to_string());
     }
-    let left = changes::restore(dir, mine).await?;
+    let left = changes::restore(dir, mine, &marks).await?;
     Ok((kept, left))
+}
+
+/// The lines of the output that say where the copies are.
+fn copy_lines(kept: &[String]) -> Vec<String> {
+    let says = ["The board kept a copy of the changed files", "What was staged is kept too"];
+    says.iter().zip(kept).map(|(says, name)| format!("{says}: git show {name}")).collect()
 }
 
 /// Keeps the files in a ref and puts them back; the result says which, and where the copy is.
@@ -594,17 +601,13 @@ async fn put_back(
     mine: &[changes::Change],
     result: &mut Outcome,
 ) -> Result<(), super::Error> {
-    let files: Vec<String> = mine.iter().map(changes::Change::name).collect();
+    let files = changes::names(mine);
     // no copy, no putting back: the files stay as they are
     let (kept, restored, mut lines) = match copy_and_restore(row, dir, seen, mine).await {
         Ok((kept, left)) => {
-            let mut lines = vec![format!("The board kept a copy of the changed files: git show {}", kept[0])];
-            if let Some(staged) = kept.get(1) {
-                lines.push(format!("What was staged is kept too: git show {staged}"));
-            }
+            let mut lines = copy_lines(&kept);
             if !left.is_empty() {
-                let names: Vec<String> = left.iter().map(changes::Change::name).collect();
-                lines.push(format!("These could not be put back: {}", some_of(&names)));
+                lines.push(format!("These could not be put back: {}", some_of(&changes::names(&left))));
             }
             (kept.into_iter().next(), left.is_empty(), lines)
         }
@@ -796,19 +799,21 @@ async fn kill_leftover(row: &ticket_check::Model) {
     let _ = tokio::task::spawn_blocking(move || process::kill_marked(&id)).await;
 }
 
-/// The line about the files a command that was cut off may have left; they are not put back, as nobody can say any
-/// more whose they are.
-async fn left_behind(session: &Session, ticket_id: &str) -> Result<Option<String>, DbErr> {
-    let Some(worktree) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(None) };
-    let files: Vec<String> = changes::status(Path::new(&worktree.path))
-        .await
-        .map_or_else(|_| Vec::new(), |list| list.iter().map(changes::Change::name).collect());
-    Ok((!files.is_empty()).then(|| {
-        format!(
-            "The stopped command may have left changes in the folder: {}",
-            kb_base::secrets::redact(&some_of(&files))
-        )
-    }))
+/// The lines about the files a command that was cut off may have left; they are not put back, as nobody can say any
+/// more whose they are. When the board was cut off while it put files back, the copy it had made is named.
+async fn left_behind(session: &Session, row: &ticket_check::Model) -> Result<Vec<String>, DbErr> {
+    let Some(worktree) = ai_worktree::Entity::find_by_id(&row.ticket_id).one(session).await? else {
+        return Ok(Vec::new());
+    };
+    let dir = Path::new(&worktree.path);
+    let mut lines = copy_lines(&changes::copies(dir, &row.id).await);
+    let files: Vec<String> =
+        changes::status(dir).await.map_or_else(|_| Vec::new(), |list| list.iter().map(changes::Change::name).collect());
+    if !files.is_empty() {
+        let names = kb_base::secrets::redact(&some_of(&files));
+        lines.push(format!("The stopped command may have left changes in the folder: {names}"));
+    }
+    Ok(lines)
 }
 
 /// At start: what the last run of the board left queued or running is stopped and marked as cancelled.
@@ -828,7 +833,7 @@ pub async fn recover() -> Result<(), DbErr> {
         let mut tail = row.tail.clone();
         if row.state == "running" {
             kill_leftover(&row).await;
-            if let Some(line) = left_behind(&session, &row.ticket_id).await? {
+            for line in left_behind(&session, &row).await? {
                 tail = if tail.is_empty() { line } else { format!("{tail}\n{line}") };
             }
         }

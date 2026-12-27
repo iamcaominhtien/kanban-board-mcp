@@ -564,12 +564,18 @@ async fn test_after_a_killed_board_a_command_is_found_by_its_mark_and_the_files_
     let Some(b) = board("checks_killed_marked", commands(&command, "", "")).await else { return };
     b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
     let child = noted_pid(&pid_file).await;
+    // as when the board is killed after it made the copy of a row's files
+    let id = b.f.c.get(&url(&b.ticket)).await.json()[0]["id"].as_str().expect("id").to_string();
+    let copy = format!("refs/kanban/checks/{id}");
+    git(&b.folder, &["update-ref", &copy, "HEAD"]);
     let next = restarted(&b).await;
 
     until(10, async || !alive(&child)).await;
     let rows = next.client().get(&url(&b.ticket)).await.json();
     assert_eq!(rows[0]["state"], "cancelled", "{rows}");
-    assert_eq!(rows[0]["tail"], "The stopped command may have left changes in the folder: left.txt");
+    let left = "The stopped command may have left changes in the folder: left.txt";
+    let kept = format!("The board kept a copy of the changed files: git show {copy}");
+    assert_eq!(rows[0]["tail"], format!("{kept}\n{left}"));
     assert!(b.folder.join("left.txt").exists(), "nothing is removed when nobody can say whose it is");
 }
 
@@ -653,6 +659,18 @@ async fn test_a_folder_git_cannot_read_is_not_checked() {
     refused.assert_status(409);
     let detail = refused.detail().as_str().expect("detail").to_string();
     assert!(detail.starts_with("The board cannot read the git state of this folder: "), "{detail}");
+}
+
+#[tokio::test]
+async fn test_a_folder_a_command_made_unreadable_is_left_as_it_is() {
+    let command = "echo n > new.txt; printf broken > \"$(git rev-parse --absolute-git-dir)/index\"";
+    let Some(b) = board("checks_made_unreadable", commands(command, "true", "")).await else { return };
+    let rows = checked(&b).await;
+    assert_eq!((&rows[0]["state"], &rows[0]["reason"]), (&json!("could_not_run"), &json!({"code": "error"})));
+    let tail = rows[0]["tail"].as_str().expect("tail");
+    assert!(tail.starts_with("The board could not look at the folder afterwards: "), "{tail}");
+    assert_eq!((&rows[1]["state"], &rows[1]["reason"]["code"]), (&json!("cancelled"), &json!("blocked")));
+    assert!(b.folder.join("new.txt").exists(), "nothing is put back in a folder that cannot be read");
 }
 
 #[tokio::test]

@@ -1,6 +1,7 @@
 //! What a command changed in a ticket's folder, keeping a copy of it and putting it back. Files that git ignores do
 //! not count.
 
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::Stdio;
@@ -11,6 +12,8 @@ use tokio::process::Command;
 
 /// The most a git call of this module may take.
 const GIT_TIMEOUT_S: u64 = 120;
+/// Why nothing is put back when the folder changed between the copy and that.
+pub const NOT_ALONE: &str = "Someone else is at work in this folder.";
 /// How long a repository keeps the copies of changed files, in seconds: 30 days.
 const KEEP_COPIES_S: f64 = 30.0 * 24.0 * 3600.0;
 /// What git leaves in its folder while a command of a person or a tool is not finished, and what to call it.
@@ -62,10 +65,16 @@ fn os_text(bytes: &[u8]) -> OsString {
     OsString::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
-fn prefixed(prefix: &str, path: &OsString) -> OsString {
-    let mut out = OsString::from(prefix);
-    out.push(path);
-    out
+/// The names for a person to read, each once: git lists a file twice that was taken out of the index and is there.
+pub fn names(list: &[Change]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for change in list {
+        let twin = change.untracked() && list.iter().any(|c| !c.untracked() && c.path == change.path);
+        if !twin {
+            names.push(change.name());
+        }
+    }
+    names
 }
 
 /// Runs git in `dir`; returns its standard output when it ends with 0.
@@ -272,38 +281,64 @@ fn quiet(list: &[&str]) -> Vec<OsString> {
     args
 }
 
-/// A tracked file goes back to the commit; one that was only staged is unstaged and removed. What git refuses stays
-/// as it is, and [`restore`] names it.
-async fn put_back(dir: &Path, change: &Change) {
-    let path = change.os_path();
-    let literal = prefixed(":(literal)", &path);
-    let mut reset = quiet(&["reset", "-q", "HEAD", "--"]);
-    reset.push(literal.clone());
-    if git(dir, &reset).await.is_err() {
-        return;
-    }
-    let mut known = words(&["cat-file", "-e"]);
-    known.push(prefixed("HEAD:", &path));
-    if git(dir, &known).await.is_ok() {
-        let mut checkout = quiet(&["checkout", "-q", "HEAD", "--"]);
-        checkout.push(literal);
-        let _ = git(dir, &checkout).await;
-    } else {
-        remove(dir, change).await;
-    }
+/// What tells that a file is still the one that was seen: a save, a rename over it or a new mode changes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Print {
+    size: u64,
+    modified: Option<std::time::SystemTime>,
+    /// its number on the disk, its mode and when either or its content changed
+    #[cfg(unix)]
+    node: (u64, u32, i64, i64),
 }
 
-/// Removes a new file and the folders it leaves empty. A folder is listed only when it is a repository of its own: it
-/// stays, nothing of it was kept.
-async fn remove(dir: &Path, change: &Change) {
-    if change.path.ends_with(b"/") {
-        return;
+/// `None` when there is no file (a folder is none either: it is never removed as a whole).
+async fn print_of(path: &Path) -> Option<Print> {
+    let seen = tokio::fs::symlink_metadata(path).await.ok().filter(|seen| !seen.is_dir())?;
+    Some(Print {
+        size: seen.len(),
+        modified: seen.modified().ok(),
+        #[cfg(unix)]
+        node: {
+            use std::os::unix::fs::MetadataExt;
+            (seen.ino(), seen.mode(), seen.ctime(), seen.ctime_nsec())
+        },
+    })
+}
+
+/// How the changed files and what is staged were just before they were copied. [`restore`] takes only a file that is
+/// still like that, as only then it is the one in the copy.
+#[derive(Debug)]
+pub struct Marks {
+    staged: Vec<u8>,
+    files: HashMap<Vec<u8>, Option<Print>>,
+}
+
+/// Every entry of the index, conflicts included.
+async fn staged(dir: &Path) -> Result<Vec<u8>, String> {
+    git(dir, &words(&["ls-files", "-s", "-z"])).await
+}
+
+/// Notes how the files of `list` are now; to be called before [`backup`].
+///
+/// # Errors
+/// Git cannot say what is staged.
+pub async fn mark(dir: &Path, list: &[Change]) -> Result<Marks, String> {
+    let mut files = HashMap::new();
+    for change in list {
+        files.insert(change.path.clone(), print_of(&dir.join(change.os_path())).await);
     }
+    Ok(Marks { staged: staged(dir).await?, files })
+}
+
+/// Removes a file when it is still the one of the copy, and with `folders` also the folders that leaves empty.
+/// A folder in `list` is a repository of its own: it stays, nothing of it was kept.
+async fn remove(dir: &Path, change: &Change, marks: &Marks, folders: bool) {
     let path = dir.join(change.os_path());
-    if tokio::fs::remove_file(&path).await.is_err() {
+    let now = print_of(&path).await;
+    if now.is_none() || marks.files.get(&change.path) != Some(&now) || tokio::fs::remove_file(&path).await.is_err() {
         return;
     }
-    for folder in path.ancestors().skip(1).take_while(|folder| *folder != dir) {
+    for folder in path.ancestors().skip(1).take_while(|folder| folders && *folder != dir) {
         // fails, and ends the walk, at the first folder that still holds something
         if tokio::fs::remove_dir(folder).await.is_err() {
             break;
@@ -317,18 +352,50 @@ pub async fn last_commit(dir: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&out).trim().to_string())
 }
 
-/// Puts back or removes the files of `list`, of which there is a copy, and no other; returns what still differs from
-/// the folder's commit.
+/// The refs of the copy that was made for a row, when there is one: the files first, then what was staged.
+pub async fn copies(dir: &Path, id: &str) -> Vec<String> {
+    let names = [format!("refs/kanban/checks/{id}"), format!("refs/kanban/checks/{id}.staged")];
+    let list = ["for-each-ref", "--format=%(refname)", &names[0], &names[1]];
+    let out = git(dir, &words(&list)).await.unwrap_or_default();
+    let found = String::from_utf8_lossy(&out).into_owned();
+    names.into_iter().filter(|name| found.lines().any(|line| line == name)).collect()
+}
+
+/// Puts back the files of `list`, of which there is a copy, and touches no other; returns what still differs from the
+/// folder's commit. Nothing is overwritten: a file goes only while it is the one of the copy (`marks`), and git then
+/// writes the commit's file only where there is none. A file that was saved again meanwhile stays and is returned.
 ///
 /// # Errors
-/// Git cannot say what differs.
-pub async fn restore(dir: &Path, list: &[Change]) -> Result<Vec<Change>, String> {
-    for change in list {
-        if change.untracked() {
-            remove(dir, change).await;
-        } else {
-            put_back(dir, change).await;
+/// Git cannot say what differs, or something else was staged since the copy: then nothing was touched.
+pub async fn restore(dir: &Path, list: &[Change], marks: &Marks) -> Result<Vec<Change>, String> {
+    if staged(dir).await? != marks.staged {
+        return Err(NOT_ALONE.to_string());
+    }
+    let mut tracked = Vec::new();
+    let mut literal = Vec::new();
+    for change in list.iter().filter(|c| !c.untracked()) {
+        tracked.extend_from_slice(&change.path);
+        tracked.push(0);
+        literal.extend_from_slice(b":(literal)");
+        literal.extend_from_slice(&change.path);
+        literal.push(0);
+    }
+    if !tracked.is_empty() {
+        let reset = quiet(&["reset", "-q", "HEAD", "--pathspec-from-file=-", "--pathspec-file-nul"]);
+        if git_fed(dir, &reset, &[], &literal).await.is_err() {
+            // git is locked or cannot write: what it cannot put back is not removed either
+            return status(dir).await;
         }
+    }
+    // git lists a file twice that was taken out of the index and is still there; it is removed once
+    let new = |change: &Change| change.untracked() || change.status[0] == b'A';
+    for change in list {
+        remove(dir, change, marks, new(change)).await;
+    }
+    if !tracked.is_empty() {
+        // without `-f` it leaves a file that is there alone; it also grumbles about files that were only staged
+        let write = quiet(&["checkout-index", "-q", "-u", "-z", "--stdin"]);
+        let _ = git_fed(dir, &write, &[], &tracked).await;
     }
     status(dir).await
 }
@@ -361,7 +428,13 @@ mod tests {
     async fn restore_all(dir: &Path, keep: &[Vec<u8>]) -> Vec<Change> {
         let list: Vec<Change> =
             status(dir).await.expect("status").into_iter().filter(|c| !was_ignored(c, keep)).collect();
-        restore(dir, &list).await.expect("restore")
+        take_back(dir, &list).await
+    }
+
+    /// `list` put back as it is now.
+    async fn take_back(dir: &Path, list: &[Change]) -> Vec<Change> {
+        let marks = mark(dir, list).await.expect("marks");
+        restore(dir, list, &marks).await.expect("restore")
     }
 
     /// Runs git as a person does, whether it succeeds or not.
@@ -438,15 +511,97 @@ mod tests {
         let list = status(path).await.expect("status");
         std::fs::write(path.join("mine.txt"), "written a moment later\n").expect("new");
 
-        let left = restore(path, &list).await.expect("restore");
+        let left = take_back(path, &list).await;
 
         assert_eq!(names(&left), ["mine.txt"]);
         assert_eq!(std::fs::read_to_string(path.join("mine.txt")).expect("kept"), "written a moment later\n");
         assert_eq!(std::fs::read_to_string(path.join("a.txt")).expect("a.txt"), "one\n");
     }
 
-    fn names(list: &[Change]) -> Vec<String> {
-        list.iter().map(Change::name).collect()
+    #[tokio::test]
+    async fn a_file_saved_after_the_copy_is_not_overwritten() {
+        let dir = repo().await;
+        let path = dir.path();
+        for file in ["a.txt", "new.txt", "other.txt"] {
+            std::fs::write(path.join(file), "by the command\n").expect("write");
+        }
+        let list = status(path).await.expect("status");
+        let marks = mark(path, &list).await.expect("marks");
+        backup(path, "late", &list).await.expect("copy");
+        for file in ["a.txt", "new.txt"] {
+            std::fs::write(path.join(file), "saved by hand\n").expect("save");
+        }
+        assert_eq!(status(path).await.expect("status"), list, "git's list does not tell the difference");
+
+        let left = restore(path, &list, &marks).await.expect("restore");
+
+        assert_eq!(names(&left), ["a.txt", "new.txt"]);
+        for file in ["a.txt", "new.txt"] {
+            assert_eq!(std::fs::read_to_string(path.join(file)).expect(file), "saved by hand\n");
+        }
+        assert!(!path.join("other.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn what_is_staged_after_the_copy_stops_the_putting_back() {
+        let dir = repo().await;
+        let path = dir.path();
+        std::fs::write(path.join("a.txt"), "first\n").expect("edit");
+        by_hand(path, &["add", "a.txt"]);
+        let list = status(path).await.expect("status");
+        let marks = mark(path, &list).await.expect("marks");
+        std::fs::write(path.join("a.txt"), "staged later\n").expect("edit");
+        by_hand(path, &["add", "a.txt"]);
+
+        assert_eq!(restore(path, &list, &marks).await, Err(NOT_ALONE.to_string()));
+        assert_eq!(shown(path, ":a.txt").await, "staged later\n");
+    }
+
+    #[tokio::test]
+    async fn a_file_taken_out_of_the_index_comes_back_whole() {
+        let dir = repo().await;
+        let path = dir.path();
+        by_hand(path, &["rm", "-q", "--cached", "a.txt"]);
+        let list = status(path).await.expect("status");
+        assert_eq!(list.len(), 2, "gone from the index, and there as a new file");
+        assert_eq!(names(&list), ["a.txt"]);
+        assert!(restore_all(path, &[]).await.is_empty());
+        assert_eq!(std::fs::read_to_string(path.join("a.txt")).expect("a.txt"), "one\n");
+    }
+
+    #[tokio::test]
+    async fn a_file_that_became_a_folder_comes_back_only_when_nothing_else_is_in_it() {
+        for late in [false, true] {
+            let dir = repo().await;
+            let path = dir.path();
+            std::fs::remove_file(path.join("a.txt")).expect("delete");
+            std::fs::create_dir(path.join("a.txt")).expect("folder");
+            std::fs::write(path.join("a.txt/x"), "by the command\n").expect("new");
+            let list = status(path).await.expect("status");
+            let marks = mark(path, &list).await.expect("marks");
+            if late {
+                std::fs::write(path.join("a.txt/mine"), "by hand\n").expect("late");
+            }
+            let left = restore(path, &list, &marks).await.expect("restore");
+            assert!(!path.join("a.txt/x").exists());
+            assert_eq!(left.is_empty(), !late, "{left:?}");
+            let kept = if late { "a.txt/mine" } else { "a.txt" };
+            let text = std::fs::read_to_string(path.join(kept)).expect(kept);
+            assert_eq!(text, if late { "by hand\n" } else { "one\n" });
+        }
+    }
+
+    #[tokio::test]
+    async fn the_copies_of_a_row_are_found_again() {
+        let dir = repo().await;
+        let path = dir.path();
+        std::fs::write(path.join("a.txt"), "staged\n").expect("edit");
+        by_hand(path, &["add", "a.txt"]);
+        std::fs::write(path.join("a.txt"), "file\n").expect("edit");
+        let list = status(path).await.expect("status");
+        let made = backup(path, "row", &list).await.expect("copy");
+        assert_eq!((copies(path, "row").await, made.len()), (made, 2));
+        assert!(copies(path, "ro").await.is_empty());
     }
 
     #[tokio::test]
@@ -459,7 +614,7 @@ mod tests {
         std::fs::write(path.join("a.txt"), "two\n").expect("edit");
         let changed = status(path).await.expect("status");
         backup(path, "staged", &changed).await.expect("copy");
-        assert!(restore(path, &changed).await.expect("restore").is_empty());
+        assert!(take_back(path, &changed).await.is_empty());
         // what was staged was nowhere but in the index
         assert_eq!(shown(path, "refs/kanban/checks/staged.staged:s").await, "x\n");
     }
@@ -530,7 +685,7 @@ mod tests {
         let index = status(path).await.expect("status");
 
         let kept = backup(path, "row1", &index).await.expect("backup");
-        restore(path, &index).await.expect("restore");
+        take_back(path, &index).await;
 
         assert_eq!(kept, ["refs/kanban/checks/row1"]);
         let name = &kept[0];

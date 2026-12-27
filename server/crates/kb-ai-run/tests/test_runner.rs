@@ -306,16 +306,39 @@ async fn test_words_for_a_waiting_run_are_kept_during_a_check_and_given_once() {
 }
 
 #[tokio::test]
-async fn test_a_run_stopped_while_words_wait_for_a_check_starts_nothing() {
+async fn test_a_message_says_whether_its_run_waits_for_an_answer() {
     let _guard = common::init().await;
-    let payload = json!({"by": "An", "text": "Use port 8000.", "waiting": true});
-    let w = words_during_a_check("message", payload).await;
-    assert_eq!(runner::poll_commands(false).await.expect("poll"), 1);
-    runs::cancel(&w.run_id, "An", None, None, false).await.expect("cancel");
-    w.end_check().await;
-    assert_eq!(runner::poll_commands(false).await.expect("poll"), 1);
-    assert_eq!(w.state().await, "cancelled");
-    assert_eq!(w.runs().await, 1, "no new run");
-    assert_eq!(w.stored().await, ["Use port 8000."], "kept once");
-    w.env.stop().await;
+    let env = process_mode().await;
+    runner_link::set_command_wait(0.1);
+    let (pid, _) = common::project().await;
+    let team = common::team_of(&pid, "Claude Code · Backend", json!({})).await;
+    for (state, waiting) in [("needs_input", json!(true)), ("running", Value::Null)] {
+        let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
+        let run = common::run(&pid, team["id"].as_str().expect("id"), Some(&tid), state, |_| {}).await;
+        runs::send_message(&run.id, "Use port 8000.", "An", None, true).await.expect("message");
+        let left = commands().await.pop().expect("the command");
+        assert_eq!(left.run_id, run.id);
+        let payload: Value = serde_json::from_str(&left.payload).expect("payload");
+        assert_eq!(payload["waiting"], waiting, "{state}");
+    }
+    leave(env).await;
+}
+
+#[tokio::test]
+async fn test_a_run_stopped_while_words_wait_for_a_check_starts_nothing() {
+    // the second as the API sends it when it saw the run still at work, before its question
+    for payload in
+        [json!({"by": "An", "text": "Use port 8000.", "waiting": true}), json!({"by": "An", "text": "Use port 8000."})]
+    {
+        let _guard = common::init().await;
+        let w = words_during_a_check("message", payload).await;
+        assert_eq!(runner::poll_commands(false).await.expect("poll"), 1);
+        runs::cancel(&w.run_id, "An", None, None, false).await.expect("cancel");
+        w.end_check().await;
+        assert_eq!(runner::poll_commands(false).await.expect("poll"), 1);
+        assert_eq!(w.state().await, "cancelled");
+        assert_eq!(w.runs().await, 1, "no new run");
+        assert_eq!(w.stored().await, ["Use port 8000."], "kept once");
+        w.env.stop().await;
+    }
 }

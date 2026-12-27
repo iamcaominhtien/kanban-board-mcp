@@ -719,6 +719,25 @@ describe('what a command did to the folder', () => {
     await shows(words);
   });
 
+  it.each([
+    ['one without a command after them', [row('build', { state: 'skipped', reason: { code: 'no_command' } })]],
+    ['a row before them that passed', []],
+  ])('says why rows did not start, with %s', async (_, skipped) => {
+    const reason = { code: 'blocked' as const, text: 'A merge is open in this folder. Finish or abort it first.' };
+    const kinds = skipped.length ? (['test', 'lint'] as const) : (['lint', 'build'] as const);
+    const waited = kinds.map((kind) => row(kind, { state: 'cancelled', startedAt: null, endedAt: null, reason }));
+    show({ rows: [...(skipped.length ? [] : [row('test')]), ...waited, ...skipped] });
+    await shows('Not run. A merge is open in this folder.');
+    expect(words().match(/Not run\./g)).toHaveLength(1);
+  });
+
+  it('with the folder on another branch says so, and not that the ticket has a newer commit', async () => {
+    const blocked = "The folder is on side, not on the ticket's branch ai/kan-1. Go back to it first.";
+    show({ rows: PASSED(), folder: folder({ blocked, head: '5d6e7f8' }) });
+    await shows(blocked);
+    expect(words()).not.toContain('The branch is now at');
+  });
+
   it('could_not_run has no time, and an older one sends nobody to the commands', async () => {
     const couldNot = { state: 'could_not_run' as const, exitCode: 127, tail: 'npm: command not found' };
     show({ rows: all(couldNot), folder: folder({ head: '5d6e7f8' }) });

@@ -184,7 +184,7 @@ function failedWords(row: Check): string | null {
   return changed;
 }
 
-/** Only the row that ran says why it was cancelled; when none had started, the first one does. */
+/** Only the row that ran says why it was cancelled; when none of the cancelled ones had started, their first does. */
 function cancelledWords(row: Check, me: string, speaks: boolean): string | null {
   const reason = row.reason ?? {};
   const { code, by, files, text } = reason;
@@ -277,7 +277,7 @@ export function rowViews(state: ChecksState): RowView[] {
   if (!rows.length) return CHECK_KINDS.map((kind) => neverRun(kind, folder));
   const old = isOld(rows, folder);
   const cancelled = rows.filter((r) => r.state === 'cancelled');
-  const speaker = cancelled.find((r) => r.startedAt) ?? (cancelled.length === rows.length ? cancelled[0] : undefined);
+  const speaker = cancelled.find((r) => r.startedAt) ?? cancelled[0];
   return rows.map((row) => ({
     kind: row.kind,
     key: row.id,

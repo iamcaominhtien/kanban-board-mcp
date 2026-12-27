@@ -276,7 +276,8 @@ function Notes(props: Readonly<NotesProps>) {
   const waits = running && (rows.every((r) => !r.commit) ? 'run' : folder.waits);
   const dirty = !running && !runLive && folder.folder === 'ready' && folder.uncommitted > 0;
   const blocked = !running && !runLive && folder.folder === 'ready' ? folder.blocked : null;
-  const older = !running && folder.folder === 'ready' && isOld(rows, folder);
+  // what stands in the way comes first: the commit seen may be another branch's
+  const older = !running && !blocked && folder.folder === 'ready' && isOld(rows, folder);
   const blocking = blockingNote(props);
   const retry = (again: () => void) => (
     <TextLink focus onClick={again}>

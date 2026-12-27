@@ -26,6 +26,8 @@ use crate::runs::{self, Event, RunError};
 
 /// Seconds between two looks at the command table.
 pub const POLL_S: f64 = 0.5;
+/// How often a command that has to wait is written back again after a database error.
+const PUT_BACK_AGAIN: usize = 5;
 /// Seconds between two looks at the API process.
 pub const PARENT_CHECK_S: f64 = 3.0;
 
@@ -204,13 +206,35 @@ async fn dispatch(row: &ai_run_command::Model) -> bool {
     !busy
 }
 
-/// Leaves a taken command in the table again, for the next look.
-async fn put_back(row: ai_run_command::Model) -> Result<(), DbErr> {
+/// Leaves a taken command in the table again, for the next look. A message that had to wait was for a run that asks
+/// something, also when the API had seen that run at work: it is marked so, and starts no run when this one is stopped.
+async fn put_back(row: &ai_run_command::Model) -> Result<(), DbErr> {
     let session = database::session();
-    let mut active = kb_db::edit(row);
+    let mut active = kb_db::edit(row.clone());
+    if let Ok(Value::Object(mut payload)) = serde_json::from_str(&row.payload)
+        && row.command == "message"
+    {
+        payload.insert("waiting".into(), json!(true));
+        active.payload = Set(kb_base::pyjson::dumps(&Value::Object(payload)));
+    }
     active.taken_at = Set(None);
     active.update(&session).await?;
     session.commit().await
+}
+
+/// [`put_back`], again when the database is busy: the other commands that were taken with this one go on either way.
+async fn keep_for_later(row: &ai_run_command::Model) {
+    let mut done = put_back(row).await;
+    for _ in 0..PUT_BACK_AGAIN {
+        if done.is_ok() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs_f64(POLL_S)).await;
+        done = put_back(row).await;
+    }
+    if let Err(err) = done {
+        tracing::error!(target: "kanban.runner", "Command {} on {} was lost: {err}", row.command, row.run_id);
+    }
 }
 
 async fn act(row: &ai_run_command::Model, payload: &Map<String, Value>) -> Result<(), RunError> {
@@ -283,7 +307,7 @@ pub async fn poll_commands(once: bool) -> Result<usize, DbErr> {
         let mut waits = false;
         for row in taken {
             if !dispatch(&row).await {
-                put_back(row).await?;
+                keep_for_later(&row).await;
                 waits = true;
             }
             n += 1;

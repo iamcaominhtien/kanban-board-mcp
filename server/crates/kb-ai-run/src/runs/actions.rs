@@ -8,6 +8,7 @@ use kb_ai::store::{active_runs, loads, now_iso};
 use kb_ai::{audit, guard, runner_link, steps, transcripts};
 use kb_board::tickets as svc_tickets;
 use kb_db::entities::{ai_run, ai_run_message, ticket};
+use kb_db::sea_orm::sea_query::Expr;
 use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
 use serde_json::{Map, Value, json};
@@ -321,18 +322,24 @@ async fn folder_is_busy(session: &Session, run: &ai_run::Model) -> Result<bool, 
     }
 }
 
-/// Puts a run that was about to go on with an answer back to how it was when it waited for one.
-async fn wait_again(session: &Session, run: ai_run::Model, waiting: ai_run::Model) -> Result<(), DbErr> {
-    let mut row = kb_db::edit(run);
-    row.question = Set(waiting.question);
-    row.answer = Set(waiting.answer);
-    row.state = Set(waiting.state);
-    row.token_hash = Set(waiting.token_hash);
-    row.update(session).await?;
-    session.commit().await
+/// Writes the parts of a run that its answer changes, only while it is still in state `from`: `false` when somebody
+/// else, a Stop say, was first.
+async fn swap_answer(session: &Session, from: &str, to: &ai_run::Model) -> Result<bool, DbErr> {
+    let done = ai_run::Entity::update_many()
+        .col_expr(ai_run::Column::Question, Expr::value(to.question.clone()))
+        .col_expr(ai_run::Column::Answer, Expr::value(to.answer.clone()))
+        .col_expr(ai_run::Column::State, Expr::value(to.state.clone()))
+        .col_expr(ai_run::Column::TokenHash, Expr::value(to.token_hash.clone()))
+        .filter(ai_run::Column::Id.eq(to.id.as_str()))
+        .filter(ai_run::Column::State.eq(from))
+        .exec(session)
+        .await?;
+    session.commit().await?;
+    Ok(done.rows_affected > 0)
 }
 
-/// Writes the answer on the run's ticket as a comment, and ends the ticket's Pending.
+/// Writes the answer on the run's ticket as a comment, and ends the ticket's Pending. An error means that there is no
+/// comment: once it is written the answer stands, so a Pending that cannot be ended is only logged.
 async fn note_answer(session: &Session, run: &ai_run::Model, by: &str, text: &str) -> Result<(), RunError> {
     let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) else { return Ok(()) };
     let mut meta = Map::new();
@@ -341,7 +348,10 @@ async fn note_answer(session: &Session, run: &ai_run::Model, by: &str, text: &st
     let ticket = ticket::Entity::find_by_id(ticket_id).one(session).await?;
     if let Some(ticket) = ticket.filter(|t| t.pending) {
         let why = Some("Answered the AI's question");
-        svc_tickets::reopen::clear_pending(session, &ticket.id, why, false, None).await?;
+        if let Err(err) = svc_tickets::reopen::clear_pending(session, &ticket.id, why, false, None).await {
+            tracing::error!(target: "kanban.ai", "Could not end the Pending of {ticket_id} after an answer: {err}");
+            return Ok(session.rollback().await?);
+        }
     }
     session.commit().await?;
     Ok(())
@@ -398,23 +408,26 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
         q.insert("answered_at".into(), json!(now_iso()));
         q.insert("answered_by".into(), json!(by));
         let token = guard::new_token();
-        let waiting = run.clone();
-        let mut row = kb_db::edit(run);
-        row.question = Set(Some(kb_base::pyjson::dumps(&Value::Object(q))));
-        row.answer = Set(Some(text.to_string()));
-        row.state = Set("starting".to_string());
-        row.token_hash = Set(Some(guard::token_hash(&token)));
-        let run = row.update(&session).await?;
-        session.commit().await?;
+        let waiting = run;
+        let run = ai_run::Model {
+            question: Some(kb_base::pyjson::dumps(&Value::Object(q))),
+            answer: Some(text.to_string()),
+            state: "starting".to_string(),
+            token_hash: Some(guard::token_hash(&token)),
+            ..waiting.clone()
+        };
+        if !swap_answer(&session, &waiting.state, &run).await? {
+            return refuse("This run is not waiting for an answer.");
+        }
         // a check may have started since the look above: the run goes back to waiting for its answer, and as nothing
         // was written on the ticket yet, the same answer can be given again
         if folder_is_busy(&session, &run).await? {
-            wait_again(&session, run, waiting).await?;
+            swap_answer(&session, &run.state, &waiting).await?;
             return refuse(kb_ai_work::checks::BUSY_FOLDER);
         }
         if let Err(err) = note_answer(&session, &run, by, text).await {
             session.rollback().await?;
-            wait_again(&session, run, waiting).await?;
+            swap_answer(&session, &run.state, &waiting).await?;
             return Err(err);
         }
         (run, token, asked)
