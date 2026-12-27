@@ -50,7 +50,7 @@
   --muted: #5b6b60; /* index.css --color-text-sec */
   --line: #e3e8e5; /* ai.css .ai-card */
   --line-soft: #eef3ef; /* StoryPage .row */
-  --line-strong: #7d8f84; /* new: 3:1 on white for the edge of an empty tick box and radio; the app's #c7d2cb has 1.6:1 */
+  --line-strong: #7d8f84; /* new: 3:1 on white for the edge of a field, an empty tick box and a radio; the app's #c7d2cb has 1.6:1 */
   --line-dashed: #c7d2cb; /* AcceptanceCriteriaSection .addDashedBtn, .textCompleted */
 
   /* Action */

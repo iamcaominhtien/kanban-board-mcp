@@ -53,7 +53,7 @@ const P = (() => {
   const person = (letters) => `<span class="person" data-v="Avatar of a person" aria-hidden="true">${letters}</span>`;
   /** One line that says what happened. tone: bad, warn or nothing. */
   const note = (text, tone, o = {}) =>
-    `<div class="note-line${tone ? ` note-${tone}` : ''}" role="${tone === 'bad' ? 'alert' : 'status'}"${at({ v: `Line, ${{ bad: 'failed', warn: 'needs you' }[tone] ?? 'plain'}`, el: 'note', ...o })}>${icon(o.icon ?? (tone ? 'warning' : 'clock'))}<span class="grow">${esc(text)}</span>${o.after ?? ''}</div>`;
+    `<div class="note-line${tone ? ` note-${tone}` : ''}" role="${tone === 'bad' ? 'alert' : 'status'}"${at({ v: `Line, ${{ bad: 'failed', warn: 'needs you' }[tone] ?? 'plain'}`, el: 'note', ...o })}>${icon(o.icon ?? (tone ? 'warning' : 'clock'))}<span class="grow">${esc(text)}</span>${(o.after ?? '').replace('data-v="Link"', `data-v="Link in a line, ${{ bad: 'failed', warn: 'needs you' }[tone] ?? 'plain'}"`)}</div>`;
   const offline = (to) => note('Not connected. This is what the board last said, at 14:25.', 'warn', { after: '', to });
   const failed = (what, to) => note(`Couldn't load ${what}.`, 'bad', { after: link('Try again', { to, focus: true }) });
   const skeleton = (rows = 3) =>

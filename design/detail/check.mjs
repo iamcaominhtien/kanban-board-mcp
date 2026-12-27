@@ -198,7 +198,7 @@ function rawValue(prop, value) {
   const times = /[*/]\s*(?!-?1\s*[)*/+-])-?\d*\.?\d+/.exec(/calc\(/.test(value) ? value : '');
   if (times) return `calc(… ${times[0]})`;
   const rest = value.replace(/var\([^()]*\)/g, ' ').replace(/\$\{[^}]*\}/g, ' ');
-  const colour = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\(/i.exec(rest) ?? new RegExp(`(?<![\\w-])(?:${COLOUR_WORDS})(?![\\w-])`, 'i').exec(rest);
+  const colour = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\(/i.exec(rest) ?? (/^(?:grid|animation|transition|font-family|will-change|--?webkit)/i.test(prop) ? null : new RegExp(`(?<![\\w-])(?:${COLOUR_WORDS})(?![\\w-])`, 'i').exec(rest));
   if (colour) return colour[0];
   const size = /(?<![\w.-])-?\d*\.?\d+(?:px|r?em|r?lh|pt|pc|ch|ex|[sld]?v(?:[hwib]|min|max)|cq(?:[whib]|min|max)|cm|mm|q|in|ms|s)\b/i.exec(rest);
   if (size && !/^-?0(?:px|m?s)?$/.test(size[0])) return size[0];
@@ -294,7 +294,7 @@ async function drive(chromium, screen, rows, shots) {
   await page.setViewportSize({ width: 1280, height: 480 });
   current = `${screen}.html, moves`;
   for (const f of await page.evaluate(play)) fault(f, 'after the move the page is not the state it leads to');
-  for (const f of await page.evaluate(focused)) fault(f, 'after the move nothing on the page has the focus: the keyboard starts again at the top');
+  for (const f of await page.evaluate(focused)) fault(f, 'nothing on the page has the focus: the keyboard starts again at the top');
   const drawnToo = await page.evaluate(() => window.KB.ids());
   for (const id of drawnToo) if (!mine.some((r) => r.id === id)) fault(id, `${screen}.html draws it, but it is not in states.json`);
   current = `${screen}.html`;

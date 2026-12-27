@@ -44,6 +44,18 @@ Every state of the team's screens and every change from one state to the next, e
 | Width | The width of the window decides, not that of the part. Below 600 px the values of `390`, up to 1100 px those of `820` |
 | Reduced motion | The new state shows at once and no ring turns. The words and the end are the same |
 
+## Where a part differs from the app's
+
+The parts are those of the app (`ui/src/components/ai/ai.css`). These values are new, on purpose; everything built from these pages uses them, and the app's other screens keep theirs.
+
+| Part | The app | Here | Why |
+|---|---|---|---|
+| Button and field, type size | 12.5 px | 13 px (`--text-13`) | One size with the text beside it, and no half pixels |
+| Field, edge | `#c7d2cb` | `--line-strong` | The edge is what shows that it is a field: 3:1 on white, the app's has 1.6:1 |
+| Field, corner and padding | 7 px; 8 px 10 px | 8 px; 6 px 10 px | The corner of the button beside it, and its height of 34 px |
+| Dialog, corner and shadow | 16 px | 12 px (`--radius-12`), the shadow of the menu (`--shadow-pop`) | These windows are small and hold one question |
+| Chip, gap and side padding | 5 px; 9 px | 4 px; 8 px | The steps of the spacing in `tokens.css` |
+
 ## The files
 
 | File | What it is |

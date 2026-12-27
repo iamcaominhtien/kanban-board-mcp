@@ -6,7 +6,7 @@ const KB = (() => {
   const query = new URLSearchParams(location.search);
   const S = { rate: 1, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, theme: query.get('theme') === 'dark' ? 'dark' : 'light', width: query.get('width'), before: query.get('before') === '1', id: null };
   const still = query.get('still') === '1';
-  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null, had = null, clock = null, from = null;
+  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null, had = null, clock = null, from = null, last = null; // last: what had the focus on the stage before the bar took it
   const came = new Map(); // state → the state it was opened from, and what had the focus there
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -105,7 +105,11 @@ const KB = (() => {
       if (node) node.tabIndex = -1;
       return node;
     };
-    const opener = () => (came.get(from)?.state === id ? came.get(from).held() : null) ?? stage.querySelector(`[data-to="${from}"]`);
+    const opener = () => {
+      // back through the steps of one window, to the state it was opened from
+      for (let at = from, n = 0; came.has(at) && n < 9; at = came.get(at).state, n += 1) if (came.get(at).state === id) return came.get(at).held();
+      return stage.querySelector(`[data-to="${from}"]`);
+    };
     // nothing on the stage had the focus: only what the state asks for takes it
     if (!had) return by ? goal?.focus() : undefined;
     const node = by ? goal ?? had() ?? opener() ?? title() : had() ?? goal ?? title();
@@ -118,7 +122,7 @@ const KB = (() => {
     clock = null;
     draw(id);
     if (!S.before) during(byId.get(id), live, done);
-    if (live) aim(id, by);
+    if (live) aim(id, by); else last = null;
     had = null;
     from = null;
     renderTools();
@@ -126,16 +130,20 @@ const KB = (() => {
   }
   /** The same state after a change in the bar: a clock that runs goes on, and a move that plays shows its end. */
   function again() {
-    if (busy) return show(busy, true, false);
+    if (busy) {
+      had = null; // the bar has the focus and keeps it
+      return show(busy, true, false);
+    }
     const done = clock && clock.done + (performance.now() - clock.since) * clock.rate;
     show(S.id, false, true, done);
     if (S.before && done !== null) clock = { done, since: performance.now(), rate: 0 };
   }
   const moveTo = (to) => byId.get(S.id)?.moves.find((m) => m.to === to);
-  /** Plays the move from the state on the stage to `to`. A move that is playing first lands where it was going. */
-  async function go(to, by = true) {
+  /** `focused` finds what had the focus on the stage, when something else has it now. Plays the move from the state on the stage to `to`. A move that is playing first lands where it was going. */
+  async function go(to, by = true, focused = null) {
     if (!page.render[to]) return leave(to);
-    if (busy) show(busy);
+    if (busy) show(busy, true, by);
+    had = focused;
     const move = moveTo(to);
     from = S.id;
     const now = held();
@@ -160,6 +168,7 @@ const KB = (() => {
     if (byId.has(to) || !window.STATES.some((r) => r.id === to)) return;
     const q = new URLSearchParams(location.search);
     q.set('state', to);
+    q.set('live', '1'); // the page that opens goes on as after a move
     location.href = `${to.split('.')[0]}.html?${q}`;
   }
   /** Changes the look or the width from outside: check.mjs uses it. */
@@ -205,10 +214,10 @@ const KB = (() => {
         ...['390', '820', '1280'].map((w) => toggle(w, stage.dataset.w === w, () => { S.width = w; fit(); again(); })),
         toggle('Before', S.before, () => { S.before = !S.before; again(); }, !page.before)),
       S.id && el('span', { class: 'kb-group kb-moves' }, !row.moves.length ? 'No move leaves this state.' : byHand(row) ? 'Play:' : 'It waits for the board or a clock. Play what comes:',
-        ...row.moves.map((m) => toggle(`${m.start} → ${m.to.split('.').slice(m.to.startsWith(`${row.screen}.${row.part}.`) ? 2 : 1).join('.')}`, busy === m.to, () => go(m.to, person(m)), S.before))),
+        ...row.moves.map((m) => toggle(`${m.start} → ${m.to.split('.').slice(m.to.startsWith(`${row.screen}.${row.part}.`) ? 2 : 1).join('.')}`, busy === m.to, () => go(m.to, person(m), last), S.before))),
     ].filter(Boolean));
     // the bar is made anew each time: what had the focus in it keeps it
-    if (kept) [...tools.querySelectorAll('button, select')].find((b) => b.tagName === kept.tagName && (b.tagName === 'SELECT' || b.textContent === kept.textContent))?.focus();
+    if (kept) ([...tools.querySelectorAll('button, select')].find((b) => b.tagName === kept.tagName && (b.tagName === 'SELECT' || b.textContent === kept.textContent)) ?? tools.querySelector('.kb-moves button') ?? tools.querySelector('select')).focus();
     if (!S.id) return;
     const list = (items) => el('ul', {}, ...items.map((x) => el('li', {}, x)));
     const line = (k, v) => [el('dt', {}, k), el('dd', {}, v)];
@@ -232,13 +241,14 @@ const KB = (() => {
     document.body.append(...(bar ? [tools] : []), el('div', { class: 'kb-hold' }, stage), ...(bar ? [info] : []));
     fit();
     addEventListener('resize', () => { if (!S.width) { fit(); renderTools(); } });
+    stage.addEventListener('focusin', () => { last = held(); });
     stage.addEventListener('click', (e) => {
       const to = e.target.closest('[data-to]')?.dataset.to;
       if (to && !S.before) go(to);
     });
     addEventListener('keydown', (e) => {
       const away = e.key === 'Escape' && byId.get(S.id)?.moves.find((m) => /\bEsc\b/.test(m.start));
-      if (away) go(away.to);
+      if (away) go(away.to, true, () => undefined); // also with the focus in the bar: the opener gets it
     });
     const wanted = query.get('state') ?? rows[0].id;
     if (!byId.has(wanted)) {
@@ -250,7 +260,8 @@ const KB = (() => {
       tools.addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') { e.stopPropagation(); location.search = `?state=${rows[0].id}`; } }, true);
       return;
     }
-    show(wanted);
+    if (query.get('live') === '1') had = () => undefined;
+    show(wanted, query.get('live') === '1');
   }
   return { start, show, go, set, ids: () => Object.keys(page.render), state: S };
 })();

@@ -137,7 +137,7 @@ export function measure({ rows }) {
     padding: short(given(el, 'padding')), gap: short(given(el, 'gap')), radius: short(given(el, 'border-radius')),
     colours: label([['text ', inherited(el, 'color')], ['ground ', given(el, 'background-color')], ['edge ', given(el, 'border')], ['edge colour ', given(el, 'border-color')], ['shadow ', given(el, 'box-shadow')]]),
     type: [inherited(el, 'font-size'), inherited(el, 'font-weight'), inherited(el, 'line-height')].map(short).join(', '),
-    layer: short(given(el, 'z-index')), cursor: given(el, 'cursor'), outline: given(el, 'outline') === '' ? '' : short(given(el, 'outline')), underline: given(el, 'text-decoration'),
+    layer: short(given(el, 'z-index')), cursor: inherited(el, 'cursor'), outline: given(el, 'outline') === '' ? '' : short(given(el, 'outline')), underline: given(el, 'text-decoration'),
   });
   const PLAIN = ['is-hover', 'is-pressed', 'is-focus', 'is-chosen'];
   const changes = (el, base) => {
@@ -213,10 +213,16 @@ export async function focused() {
   const stage = document.querySelector('.stage');
   const lost = [];
   const ids = new Set(KB.ids());
+  // what `keyboard` says has the focus is marked on the page
+  for (const row of STATES.filter((r) => ids.has(r.id) && /\bhas the focus|\bthe focus goes/.test(r.keyboard.split(';')[0]))) {
+    KB.show(row.id);
+    if (!stage.querySelector('[data-focus], .is-focus')) lost.push(`${row.id}, by its text “${row.keyboard}”`);
+  }
   KB.state.rate = 60;
   for (const row of STATES.filter((r) => ids.has(r.id))) for (const m of row.moves.filter((x) => ids.has(x.to) && /\b(?:click|Enter|Esc)\b/.test(x.start))) {
     KB.show(row.id);
-    const control = stage.querySelector(`[data-to="${m.to}"]`) ?? (/\bEsc\b/.test(m.start) ? stage.querySelector('[data-focus]') : null);
+    // what is behind an open window cannot be reached
+    const control = (stage.querySelector('.scrim') ?? stage).querySelector(`[data-to="${m.to}"]`) ?? (/\bEsc\b/.test(m.start) ? stage.querySelector('[data-focus]') : null);
     if (!control) continue;
     control.focus();
     if (document.activeElement !== control) continue;

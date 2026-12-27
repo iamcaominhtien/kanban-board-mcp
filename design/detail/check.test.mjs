@@ -82,6 +82,8 @@ finds('a size that follows the window', LISTS, ({ edit }) => edit('outside.html'
 finds('a colour of the system', LISTS, ({ edit }) => edit('parts.css', 'color: var(--muted);', 'color: Highlight;'), /parts\.css:\d+: Highlight/);
 finds('a drawing with a bare size', LISTS, ({ edit }) => edit('outside.html', '</body>', '<svg viewBox="0 0 9 9" width="37" height="37"></svg></body>'), /outside\.html:\d+: the size 37/);
 finds('a move that loses the focus', PAGE, ({ edit }) => edit('player.js', 'node?.focus();', ''), /nothing on the page has the focus/);
+finds('a focus that only the text names', PAGE, ({ rows }) => rows((_, r) => { r('outside.list.two').keyboard = 'the first ticket has the focus'; }), /outside\.list\.two, by its text/);
+passes('a name that is also the word of a colour', LISTS, ({ edit }) => edit('outside.html', '</head>', '<style>.x { grid-area: field; }</style></head>'));
 finds('a time as a bare number', LISTS, ({ edit }) => edit('player.js', "'use strict';", "'use strict';\nconst F = (n) => n.animate([], 333);"), /player\.js:\d+: 333 ms/);
 finds('an icon in a size without a name', LISTS, ({ edit }) => edit('parts.js', 'icon(o.icon, 11)', "icon('check', 17)"), /parts\.js:\d+: the size 17 of an icon/);
 finds('a size without a name', LISTS, ({ edit }) => edit('outside.html', '<body>', '<body style="padding:13px">'), /outside\.html:\d+: 13px/);

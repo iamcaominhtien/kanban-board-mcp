@@ -14,7 +14,7 @@
 <script src="player.js"></script>
 <script>
 'use strict';
-const { icon, btn, link, chip, avatar, note, offline, failed, skeleton, windowOf, plainHead, ticketHead, question, options, own, foot, esc } = P;
+const { icon, btn, link, chip, avatar, note, offline, failed, skeleton, windowOf, dialog, plainHead, ticketHead, question, options, own, foot, esc } = P;
 const SEND = 'question.card.sending';
 const RIGHT = 'You can read this project, not answer for it.';
 const LOST = 'Not connected. Try again when the board answers.';
@@ -58,6 +58,14 @@ const BACKEND = { asker: 'team', when: 'KAN-172 · asked at 14:28', text: REST[0
 const rest = (n, from) => `<div class="stack" data-el="more"><span class="muted">${n} more, in the order of what they hold up</span>${from.map((r) => folded(...r)).join('')}</div>`;
 const ten10 = (n) => needs(named(short(Q1), 'card') + named(short(Q2), 'card-2') + named(short(Q3), 'card-3') + (n ? named(open(BACKEND, { foot: waits }), 'card-4') : ''), { count: 10, more: rest(7 - n, REST.slice(n)) });
 
+// The question that could wait, and the one the board asks
+const WENT_ON = { asker: 'team', level: 'can_wait', when: 'KAN-205 · asked at 11:40', text: 'I used the short words in the address. All right?', options: [{ key: 'short', label: 'Short words', cost: 'It went on with this. KAN-206, 207 and 208 build on it.', suggested: true, look: 'chosen', to: '', off: 'It went on with this already' }, { key: 'codes', label: 'Codes', cost: 'About 40 minutes more. Three tickets change.' }], to: 'question.card.can_wait_answering' };
+const went = `<span class="q-said">${icon('play')}<span>It went on with the suggestion. You can change it until the ticket is done.</span></span>`;
+const BOARD = { asker: 'board', when: 'KAN-211 · asked at 14:18', text: 'Three tries did not finish KAN-211. What should happen with it?', to: SEND, options: [LEAVE, RETRY, { key: 'accept', label: 'Accept as it is', cost: 'The note does not say which filter hides the ticket. It asks you for a reason first.', to: 'question.card.board_reason' }] };
+/** The window of an option that needs a reason. It lies over the card. */
+const reasonWindow = (reason) => one(open(BOARD, { own: false })) + dialog('Accept KAN-211 as it is?', `<div><p>It joins release 5.12 although this is missing:</p><ul class="missing" data-v="Missing list, in a window"><li>The note does not say which filter hides the ticket</li></ul></div><label class="label">Why is it good enough?<textarea class="field" data-v="Field, long" data-f="release_ticket.reason" data-focus>${esc(reason)}</textarea></label>${reason ? '' : '<p class="muted">Write a reason first. It is kept with the ticket.</p>'}`,
+  btn('Cancel', { to: 'question.card.from_board' }) + `<span data-el="go">${btn('Accept as it is', { primary: true, why: reason ? '' : 'Write a reason first', to: reason ? 'question.card.board_answering' : '' })}</span>`);
+
 KB.start({
   screen: 'question',
   title: 'Questions (A3)',
@@ -65,7 +73,10 @@ KB.start({
   render: {
     'question.card.open': () => one(open(Q1)),
     'question.card.open_waits': () => one(open({ ...Q3, to: SEND }, { foot: waits })),
-    'question.card.can_wait': () => one(open({ asker: 'team', level: 'can_wait', when: 'KAN-205 · asked at 11:40', text: 'I used the short words in the address. All right?', options: [{ key: 'short', label: 'Short words', cost: 'It went on with this. KAN-206, 207 and 208 build on it.', suggested: true, look: 'chosen', to: '', off: 'It went on with this already' }, { key: 'codes', label: 'Codes', cost: 'About 40 minutes more. Three tickets change.', to: SEND }] }, { foot: `<span class="q-said">${icon('play')}<span>It went on with the suggestion. You can change it until the ticket is done.</span></span>` })),
+    'question.card.can_wait': () => one(open(WENT_ON, { foot: went })),
+    'question.card.can_wait_answering': () => one(ten(WENT_ON, 'Codes', 'count', 'question.card.can_wait_undone')),
+    'question.card.can_wait_sent': () => one(ten(WENT_ON, 'Codes', 'sent', '', 'The team gets it as a message.')),
+    'question.card.can_wait_undone': () => one(open(marked(WENT_ON, 'codes', { focus: true }), { before: problem('Not sent. It goes on with the suggestion, as before.'), foot: went })),
     'question.card.closed': () => threadOf(result({ asker: 'team', when: 'KAN-205 · asked at 11:40', text: 'I used the short words in the address. All right?' }, 'Short words', '', { lead: 'Went on with the suggestion' }), { key: 'KAN-205', title: 'Short words in the address', at: '11:40' }),
     'question.card.no_options': () => one(question({ asker: 'team', when: 'KAN-214 · asked at 14:29', text: 'Which address should the test mail go to?', body: own({ label: 'Your answer', focus: true }) + foot(waits + MORE) })),
     'question.card.typing_only': () => one(question({ asker: 'team', when: 'KAN-214 · asked at 14:29', text: 'Which address should the test mail go to?', body: own({ label: 'Your answer', value: 'test@example.com', to: 'question.card.typed_sending', look: 'focus' }) + foot(waits + MORE) })),
@@ -99,22 +110,26 @@ KB.start({
     'question.card.changing': () => threadOf(question({ ...Q1, done: true, body: options({ options: [{ ...LEAVE, cost: 'It went on with this', look: 'chosen', focus: true, to: '' }, { ...RETRY, to: 'question.card.change_sending' }] }) + own() + foot(link('Keep it', { to: 'question.card.defaulted' })) })),
     'question.card.change_sending': () => threadOf(ten(Q1, 'Try once more', 'count', 'question.card.undone')),
     'question.card.changed': () => threadOf(result(Q1, 'Try once more', 'The team gets it as a message.', { lead: 'Changed to' })),
-    'question.card.later': () => one(open(Q1, { reminded: true, foot: `${clock('You are reminded at 14:36.')}<span>At 14:46 it goes on with the suggestion.</span>` })),
+    'question.card.later': () => one(open(marked(Q1, 'leave', { focus: true }), { reminded: true, foot: `${clock('You are reminded at 14:36.')}<span>At 14:46 it goes on with the suggestion.</span>` })),
     'question.card.withdrawn': () => one(question({ ...Q1, done: true, body: foot(`${icon('close')}<span>No longer needed. The run was stopped.</span>`) })),
-    'question.card.from_board': () => one(open({ asker: 'board', when: 'KAN-211 · asked at 14:18', text: 'Three tries did not finish KAN-211. What should happen with it?', to: SEND, options: [{ ...LEAVE }, RETRY, { key: 'accept', label: 'Accept as it is', cost: 'The note does not say which filter hides the ticket. It asks you for a reason first.', to: 'release.ask.accept' }] }, { own: false })),
+    'question.card.from_board': () => one(open(marked(BOARD, 'accept', { focus: true }), { own: false })),
+    'question.card.board_reason': () => reasonWindow(''),
+    'question.card.board_reason_ready': () => reasonWindow('The word “hidden” is enough for this version.'),
+    'question.card.board_answering': () => one(ten(BOARD, 'Accept as it is', 'count', 'question.card.from_board')),
+    'question.card.board_sent': () => one(ten(BOARD, 'Accept as it is', 'sent', '', 'The board puts it into release 5.12.')),
     'question.card.from_outside': () => one(open({ ...Q4, to: SEND }, { foot: waits })),
     'question.card.outside_gone': () => threadOf(result(Q4, 'Yes, staging', 'Claude Code 2 is gone. Your answer is a comment on KAN-158.'), { key: 'KAN-158', title: 'Guide page for filters', look: 'outside', who: 'Claude Code 2', at: '14:27' }),
     'question.list.with_others': () => needs(short(Q1) + OTHERS, { count: 3 }),
     'question.list.others_only': () => needs(OTHERS, { count: 2 }),
     'question.list.held': () => needs(short(Q1) + named(short(Q2), 'card-2') + named(short(Q3), 'card-3'), { count: 4, note: HELD }),
-    'question.list.nine': () => needs(named(short(Q2), 'card-2') + named(short(Q3), 'card-3') + named(open(BACKEND, { foot: waits }), 'card-4'), { count: 9, more: rest(6, REST.slice(1)) }),
+    'question.list.nine': () => needs(named(short(Q2), 'card-2') + named(short(Q3), 'card-3') + named(open(marked(BACKEND, 'three', { focus: true }), { foot: waits }), 'card-4'), { count: 9, more: rest(6, REST.slice(1)) }),
     'question.list.empty': () => needs('<p class="empty" data-el="nothing" data-v="Empty line">Nothing waits for you.</p>'),
     'question.list.loading': () => needs(skeleton()),
     'question.list.load_failed': () => needs(failed('the questions', 'question.list.loading')),
     'question.list.one': () => needs(short(Q1), { count: 1 }),
     'question.list.two': () => needs(short(Q1) + named(short(Q2), 'card-2'), { count: 2 }),
     'question.list.three': () => needs(short(Q1) + named(short(Q2), 'card-2') + named(short(Q3), 'card-3'), { count: 3 }),
-    'question.list.arrives': () => needs(open({ asker: 'security', when: 'KAN-205 · asked just now · holds up 4 tickets', text: 'May the address carry the number of a project a person cannot open?', options: [{ key: 'no', label: 'No, say “not found”', cost: 'As every other page does.', suggested: true }, { key: 'yes', label: 'Yes', cost: 'A stranger learns that the project exists.' }] }, { before: `<div>${chip('New', 'work', { el: 'new' })}</div>`, foot: waits }) + named(short(Q1), 'card-1') + named(short(Q2), 'card-2'), { count: 4, more: rest(1, [['Reviewer, Frontend team', 'frontend', Q3.text]]) }),
+    'question.list.arrives': () => needs(open({ asker: 'security', when: 'KAN-205 · asked just now · holds up 4 tickets', text: 'May the address carry the number of a project a person cannot open?', options: [{ key: 'no', label: 'No, say “not found”', cost: 'As every other page does.', suggested: true, focus: true }, { key: 'yes', label: 'Yes', cost: 'A stranger learns that the project exists.' }] }, { before: `<div>${chip('New', 'work', { el: 'new' })}</div>`, foot: waits }) + named(short(Q1), 'card-1') + named(short(Q2), 'card-2'), { count: 4, more: rest(1, [['Reviewer, Frontend team', 'frontend', Q3.text]]) }),
     'question.list.ten': () => ten10(0),
     'question.list.unfolded': () => ten10(1),
     'question.list.offline': () => needs([Q1, Q2, Q3].map((q, i) => named(open(q, { off: LOST, foot: i ? waits : clock() }), `card-${i + 1}`)).join(''), { count: 3, note: offline() }),

@@ -547,6 +547,7 @@ textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
   border-radius: var(--radius-10);
   background-color: var(--surface);
 }
+.check > b { font-weight: var(--weight-700); }
 .check-bad { border-color: var(--bad-line); }
 .check-warn { border-color: var(--warn-line); }
 .check-more { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-6); }
@@ -599,7 +600,7 @@ textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
 .tickets { list-style: none; }
 .ticket-gap { width: var(--size-28); }
 [data-w='390'] .ticket-gap { display: none; }
-.missing { padding-left: var(--space-16); color: var(--body); }
+.missing { padding: var(--space-0) var(--space-0) var(--space-0) var(--space-16); color: var(--body); }
 .found { max-height: var(--size-chat); overflow-y: auto; }
 .icon-btn {
   display: inline-flex;
