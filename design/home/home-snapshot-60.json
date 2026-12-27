@@ -1,0 +1,993 @@
+{
+ "at": "2026-10-14T14:32:00Z",
+ "project": {
+  "id": "p2",
+  "name": "Cửa hàng trực tuyến",
+  "prefix": "SHP"
+ },
+ "projects": [
+  {
+   "id": "p1",
+   "name": "Kanban Redesign",
+   "prefix": "KAN",
+   "open": 9,
+   "waits": 1
+  },
+  {
+   "id": "p2",
+   "name": "Cửa hàng trực tuyến",
+   "prefix": "SHP",
+   "open": 41,
+   "waits": 0
+  },
+  {
+   "id": "p3",
+   "name": "Notes",
+   "prefix": "NOT",
+   "open": 2,
+   "waits": 0
+  }
+ ],
+ "days": 7,
+ "columns": [
+  {
+   "status": "backlog",
+   "name": "Backlog",
+   "total": 12,
+   "tickets": [
+    {
+     "key": "SHP-80",
+     "title": "Chương trình khách hàng thân thiết",
+     "status": "backlog",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-12T14:31:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "An Nguyen",
+      "initials": "AN"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-81",
+     "title": "Bán hàng theo gói",
+     "status": "backlog",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-11T14:30:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Tran Vu",
+      "initials": "TV"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-82",
+     "title": "Trò chuyện với cửa hàng",
+     "status": "backlog",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-10T14:29:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Ha My",
+      "initials": "HM"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    }
+   ]
+  },
+  {
+   "status": "todo",
+   "name": "To do",
+   "total": 18,
+   "tickets": [
+    {
+     "key": "SHP-70",
+     "title": "Mã giảm giá áp dụng cho nhiều danh mục cùng lúc",
+     "status": "todo",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-14T14:31:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "An Nguyen",
+      "initials": "AN"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-71",
+     "title": "Thông báo khi hàng về lại kho",
+     "status": "todo",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-14T14:30:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Ha My",
+      "initials": "HM"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-72",
+     "title": "Gộp hai tài khoản trùng số điện thoại",
+     "status": "todo",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-13T14:29:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": null,
+     "worker": {
+      "kind": "team",
+      "name": "Backend team",
+      "color": "#4A48B8",
+      "role": "qa",
+      "state": "rest"
+     },
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-73",
+     "title": "Hiển thị thời gian giao dự kiến",
+     "status": "todo",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-13T14:28:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": null,
+     "worker": {
+      "kind": "team",
+      "name": "Frontend team",
+      "color": "#2E6F40",
+      "role": "frontend",
+      "state": "rest"
+     },
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-74",
+     "title": "Xuất báo cáo doanh thu theo tuần",
+     "status": "todo",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-12T14:27:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Tran Vu",
+      "initials": "TV"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-75",
+     "title": "Nút mua lại đơn cũ",
+     "status": "todo",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-12T14:26:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "An Nguyen",
+      "initials": "AN"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-76",
+     "title": "Ghi chú cho người giao hàng",
+     "status": "todo",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-11T14:25:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Ha My",
+      "initials": "HM"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    }
+   ]
+  },
+  {
+   "status": "in-progress",
+   "name": "In progress",
+   "total": 6,
+   "tickets": [
+    {
+     "key": "SHP-61",
+     "title": "Giữ nguyên giỏ hàng khi khách đăng nhập ở thiết bị khác",
+     "status": "in-progress",
+     "priority": "medium",
+     "parent": null,
+     "why": "running",
+     "updated_at": "2026-10-14T14:31:00Z",
+     "tasks_done": 2,
+     "tasks_total": 4,
+     "person": null,
+     "worker": {
+      "kind": "team",
+      "name": "Frontend team",
+      "color": "#2E6F40",
+      "role": "frontend",
+      "state": "work"
+     },
+     "note": "Viết test cho giỏ hàng",
+     "run_id": "r-SHP-61",
+     "started_at": "2026-10-14T14:20:00Z",
+     "last_step_at": "2026-10-14T14:31:40Z"
+    },
+    {
+     "key": "SHP-58",
+     "title": "Tính phí vận chuyển theo quận huyện",
+     "status": "in-progress",
+     "priority": "medium",
+     "parent": null,
+     "why": "running",
+     "updated_at": "2026-10-14T14:30:00Z",
+     "tasks_done": 5,
+     "tasks_total": 7,
+     "person": null,
+     "worker": {
+      "kind": "team",
+      "name": "Backend team",
+      "color": "#4A48B8",
+      "role": "qa",
+      "state": "work"
+     },
+     "note": "Chạy cargo test",
+     "run_id": "r-SHP-58",
+     "started_at": "2026-10-14T13:52:00Z",
+     "last_step_at": "2026-10-14T14:31:40Z"
+    },
+    {
+     "key": "SHP-63",
+     "title": "Trang chi tiết sản phẩm tải ảnh chậm trên mạng yếu",
+     "status": "in-progress",
+     "priority": "medium",
+     "parent": null,
+     "why": "running",
+     "updated_at": "2026-10-14T14:29:00Z",
+     "tasks_done": 1,
+     "tasks_total": 3,
+     "person": null,
+     "worker": {
+      "kind": "outside",
+      "name": "Your Claude Code",
+      "color": null,
+      "role": "guest",
+      "state": "work"
+     },
+     "note": "Đọc ProductImage.tsx",
+     "run_id": null,
+     "started_at": "2026-10-14T14:26:00Z",
+     "last_step_at": "2026-10-14T14:31:40Z"
+    },
+    {
+     "key": "SHP-55",
+     "title": "Gửi lại email xác nhận đơn hàng",
+     "status": "in-progress",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-13T14:28:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Ha My",
+      "initials": "HM"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-52",
+     "title": "Bộ lọc giá nhớ khoảng đã chọn",
+     "status": "in-progress",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-12T14:27:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "An Nguyen",
+      "initials": "AN"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-50",
+     "title": "Đổi trả hàng trong vòng bảy ngày",
+     "status": "in-progress",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-05T14:26:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Tran Vu",
+      "initials": "TV"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    }
+   ]
+  },
+  {
+   "status": "review",
+   "name": "Review",
+   "total": 9,
+   "tickets": [
+    {
+     "key": "SHP-41",
+     "title": "Thanh toán bằng mã QR của ngân hàng",
+     "status": "review",
+     "priority": "medium",
+     "parent": null,
+     "why": "review",
+     "updated_at": "2026-10-14T14:31:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": null,
+     "worker": {
+      "kind": "team",
+      "name": "Backend team",
+      "color": "#4A48B8",
+      "role": "qa",
+      "state": "rest"
+     },
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-43",
+     "title": "Đánh giá sản phẩm kèm ảnh thật của người mua",
+     "status": "review",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-14T14:30:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": null,
+     "worker": {
+      "kind": "team",
+      "name": "Frontend team",
+      "color": "#2E6F40",
+      "role": "frontend",
+      "state": "rest"
+     },
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-44",
+     "title": "Sắp xếp theo bán chạy",
+     "status": "review",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-13T14:29:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "An Nguyen",
+      "initials": "AN"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-45",
+     "title": "Khoá tài khoản sau năm lần sai mật khẩu",
+     "status": "review",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-13T14:28:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": null,
+     "worker": {
+      "kind": "team",
+      "name": "Backend team",
+      "color": "#4A48B8",
+      "role": "qa",
+      "state": "rest"
+     },
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-46",
+     "title": "Trang trống khi không tìm thấy kết quả",
+     "status": "review",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-12T14:27:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Ha My",
+      "initials": "HM"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-47",
+     "title": "Chữ quá nhỏ trên điện thoại cũ",
+     "status": "review",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-12T14:26:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Tran Vu",
+      "initials": "TV"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-48",
+     "title": "Lưu địa chỉ giao hàng mặc định",
+     "status": "review",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-11T14:25:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "An Nguyen",
+      "initials": "AN"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    }
+   ]
+  },
+  {
+   "status": "testing",
+   "name": "Testing",
+   "total": 5,
+   "tickets": [
+    {
+     "key": "SHP-31",
+     "title": "Đồng bộ tồn kho giữa ba chi nhánh",
+     "status": "testing",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-14T14:31:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": null,
+     "worker": {
+      "kind": "team",
+      "name": "Backend team",
+      "color": "#4A48B8",
+      "role": "qa",
+      "state": "rest"
+     },
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-33",
+     "title": "Hoá đơn điện tử",
+     "status": "testing",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-13T14:30:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Tran Vu",
+      "initials": "TV"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-34",
+     "title": "Nhắc khách bỏ quên giỏ hàng",
+     "status": "testing",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-13T14:29:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Ha My",
+      "initials": "HM"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-35",
+     "title": "Tìm kiếm không dấu",
+     "status": "testing",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-12T14:28:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": null,
+     "worker": {
+      "kind": "team",
+      "name": "Frontend team",
+      "color": "#2E6F40",
+      "role": "frontend",
+      "state": "rest"
+     },
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-36",
+     "title": "Chặn đặt hàng trùng",
+     "status": "testing",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-10T14:27:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "An Nguyen",
+      "initials": "AN"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    }
+   ]
+  },
+  {
+   "status": "done",
+   "name": "Done",
+   "total": 22,
+   "tickets": [
+    {
+     "key": "SHP-20",
+     "title": "Đổi màu nút đặt hàng",
+     "status": "done",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-14T14:31:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Tran Vu",
+      "initials": "TV"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-21",
+     "title": "Sửa lỗi làm tròn tiền thuế",
+     "status": "done",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-14T14:30:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": null,
+     "worker": {
+      "kind": "team",
+      "name": "Backend team",
+      "color": "#4A48B8",
+      "role": "qa",
+      "state": "rest"
+     },
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    },
+    {
+     "key": "SHP-22",
+     "title": "Ảnh đại diện cho danh mục",
+     "status": "done",
+     "priority": "medium",
+     "parent": null,
+     "why": "changed",
+     "updated_at": "2026-10-13T14:29:00Z",
+     "tasks_done": 0,
+     "tasks_total": 0,
+     "person": {
+      "name": "Ha My",
+      "initials": "HM"
+     },
+     "worker": null,
+     "note": null,
+     "run_id": null,
+     "started_at": null,
+     "last_step_at": null
+    }
+   ]
+  }
+ ],
+ "questions": [
+  {
+   "id": "q7",
+   "ticket_id": "KAN-140",
+   "run_id": "r-KAN-140",
+   "asker": {
+    "kind": "team",
+    "team": "Frontend team",
+    "role": "pm"
+   },
+   "action": null,
+   "level": "stops",
+   "reversible": true,
+   "text": "Keep the filter state in the URL, or only in memory?",
+   "options": [
+    {
+     "key": "url",
+     "label": "In the URL",
+     "cost": "A shared link opens the same filters.",
+     "suggested": true
+    },
+    {
+     "key": "memory",
+     "label": "In memory",
+     "cost": "Filters are gone after a reload.",
+     "suggested": false
+    }
+   ],
+   "blocks": 1,
+   "state": "open",
+   "answer": null,
+   "asked_at": "2026-10-14T14:30:00Z",
+   "default_at": "2026-10-14T14:40:00Z",
+   "remind_at": null,
+   "undo_until": null
+  }
+ ],
+ "reviews": [
+  {
+   "key": "KAN-155",
+   "title": "Attach files to a test case",
+   "by": "An Nguyen",
+   "since": "2026-10-14T09:00:00Z"
+  },
+  {
+   "key": "KAN-156",
+   "title": "Keyboard reorder for columns",
+   "by": "Tran Vu",
+   "since": "2026-10-13T14:00:00Z"
+  }
+ ],
+ "overdue": [
+  {
+   "key": "KAN-120",
+   "title": "Print a board on one page",
+   "due": "2026-10-12"
+  }
+ ],
+ "next_up": {
+  "key": "KAN-160",
+  "title": "Shortcut to jump between columns",
+  "priority": "high",
+  "due": null
+ },
+ "ready_to_close": [
+  {
+   "key": "KAN-156",
+   "title": "Keyboard reorder for columns",
+   "criteria_done": 4,
+   "criteria_total": 4,
+   "tests_pass": true
+  }
+ ],
+ "waiting_on": [
+  {
+   "key": "SHP-172",
+   "title": "Store listing text",
+   "person": "Ha My",
+   "since": "2026-10-11T14:00:00Z"
+  },
+  {
+   "key": "SHP-173",
+   "title": "Payment test account",
+   "person": "Tran Vu",
+   "since": "2026-10-13T14:00:00Z"
+  }
+ ],
+ "queue": [
+  {
+   "key": "KAN-162",
+   "title": "Export with files",
+   "reason": "limit",
+   "after": null,
+   "at": "2026-10-14T16:40:00Z"
+  },
+  {
+   "key": "KAN-163",
+   "title": "Release notes",
+   "reason": "after",
+   "after": "KAN-158",
+   "at": null
+  }
+ ],
+ "pulls": [
+  {
+   "number": 212,
+   "key": "KAN-145",
+   "state": "failed",
+   "url": "https://github.com/o/r/pull/212"
+  },
+  {
+   "number": 214,
+   "key": "KAN-140",
+   "state": "running",
+   "url": "https://github.com/o/r/pull/214"
+  },
+  {
+   "number": 209,
+   "key": "KAN-138",
+   "state": "passed",
+   "url": "https://github.com/o/r/pull/209"
+  }
+ ],
+ "recent": [
+  {
+   "at": "2026-10-14T14:31:00Z",
+   "kind": "step",
+   "text": "Backend started its tests",
+   "key": "KAN-145"
+  },
+  {
+   "at": "2026-10-14T14:29:00Z",
+   "kind": "ready_to_read",
+   "text": "An asks for your review",
+   "key": "KAN-155"
+  },
+  {
+   "at": "2026-10-14T14:20:00Z",
+   "kind": "moved",
+   "text": "Your Claude Code took KAN-158",
+   "key": "KAN-158"
+  }
+ ],
+ "done_today": 2,
+ "people": [
+  {
+   "name": "Ha My",
+   "initials": "HM",
+   "key": "KAN-152",
+   "since": "2026-10-14T09:10:00Z"
+  },
+  {
+   "name": "An Nguyen",
+   "initials": "AN",
+   "key": "KAN-160",
+   "since": "2026-10-09T09:10:00Z"
+  }
+ ],
+ "day": {
+  "from": "2026-10-14T08:00:00Z",
+  "rows": [
+   {
+    "name": "Frontend",
+    "spans": [
+     {
+      "from": "2026-10-14T08:05:00Z",
+      "to": "2026-10-14T08:40:00Z",
+      "kind": "work"
+     },
+     {
+      "from": "2026-10-14T11:00:00Z",
+      "to": "2026-10-14T11:40:00Z",
+      "kind": "waited"
+     }
+    ]
+   }
+  ]
+ },
+ "usage": [
+  {
+   "account": "main",
+   "five_hour": {
+    "used": 62,
+    "resets_at": "2026-10-14T16:40:00Z"
+   },
+   "seven_day": {
+    "used": 41,
+    "resets_at": "2026-10-18T09:00:00Z"
+   },
+   "read_at": "2026-10-14T14:31:00Z"
+  }
+ ],
+ "tokens_by_day": [
+  {
+   "day": "2026-10-08",
+   "tokens": 61000
+  },
+  {
+   "day": "2026-10-09",
+   "tokens": 72000
+  },
+  {
+   "day": "2026-10-10",
+   "tokens": 83000
+  },
+  {
+   "day": "2026-10-11",
+   "tokens": 98000
+  },
+  {
+   "day": "2026-10-12",
+   "tokens": 109000
+  },
+  {
+   "day": "2026-10-13",
+   "tokens": 50000
+  },
+  {
+   "day": "2026-10-14",
+   "tokens": 62000
+  }
+ ],
+ "context": [
+  {
+   "key": "KAN-145",
+   "percent": 84
+  }
+ ],
+ "release": {
+  "key": "KAN-200",
+  "version": "5.12",
+  "name": "Filters that stay",
+  "state": "running",
+  "in": 7,
+  "at_work": 1,
+  "set_aside": 1,
+  "total": 11,
+  "stones": [
+   "in",
+   "in",
+   "in",
+   "in",
+   "in",
+   "in",
+   "in",
+   "at_work",
+   "waiting",
+   "waiting",
+   "set_aside"
+  ],
+  "team": "Frontend team",
+  "team_color": "#2FA866",
+  "waiting": 2
+ },
+ "away": {
+  "since": "2026-10-14T12:22:00Z",
+  "moved": 3,
+  "questions": 1,
+  "failed_runs": 1
+ },
+ "board_ai": {
+  "ready": true,
+  "account": "main"
+ }
+}
