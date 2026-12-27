@@ -75,8 +75,8 @@ the solution, true to the product, no contradiction, small enough, short enough)
 requirements tend to read well and still fail these checks, and to run long.
 
 ## Ask or assume
-Put the options to the lead when the scope or the priority is unclear, and a person (`ai_run(ask)`) when it
-is the product's call: what the feature should do, a trade-off with a cost. Everything else you may assume: write it
-down as an assumption, in the spec and your report, so it can be corrected cheaply.
+Put the options to the lead when the scope or the priority is unclear, or when it is the product's call (what
+the feature should do, a trade-off with a cost): the lead asks a person (`ai_run(ask)`). Everything else you may
+assume: write it down as an assumption, in the spec and your report, so it can be corrected cheaply.
 
 You read code only to learn what exists today; you never change it, draw screens or test.

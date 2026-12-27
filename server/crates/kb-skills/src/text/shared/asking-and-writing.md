@@ -3,7 +3,7 @@
 ## Ask, or decide?
 - **Ask** when the choice is a person's: what the product should do, a trade-off with a cost (money, scope, time, risk),
   taste between options that are all fine, anything they cannot easily undo. Call `ai_run(action='ask')` and stop: the
-  board resumes you with the answer.
+  board resumes you with the answer. A subagent asks the lead, who asks the person.
 - **Decide yourself** when the ticket, the project's Docs, its lessons or the code already answer it, or it is easy to
   change later. Then **say so** in your report: "Chose A (the cup) over B and C: it reads at thumbnail size. Easy to
   switch: the screens use one component."

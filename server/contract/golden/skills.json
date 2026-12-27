@@ -61,9 +61,9 @@
      "bytes": 282
     },
     "body": {
-     "sha256": "d34a6b108b65380adad87a87f5895433b44674ed9fc50ec2cb3f2bba3d0c2961",
-     "chars": 2251,
-     "bytes": 2253
+     "sha256": "e6dffcfd8b721679af4b4131989f099d4a6e2d6a45592f1f2b6de195426ada8e",
+     "chars": 2298,
+     "bytes": 2300
     }
    },
    {
@@ -74,9 +74,9 @@
      "bytes": 328
     },
     "body": {
-     "sha256": "248b3c072ebe90cc8f558bd49fd746f98a820c15f7faee4b112a9e191aee89e2",
-     "chars": 3686,
-     "bytes": 3686
+     "sha256": "f29eb5d0d3a5ef62e4c92b17039845e30a07d353e44699c0cfac594636fba991",
+     "chars": 3715,
+     "bytes": 3715
     }
    },
    {
@@ -193,14 +193,14 @@
     "bytes": 2220
    },
    "asking-and-writing": {
-    "sha256": "06c4b88b732c33a5dc7e8e18d3c69d6c81351004df3c8d27ddd44567c08f19ec",
-    "chars": 2581,
-    "bytes": 2583
+    "sha256": "6e1c94037569ec2ab8a33d4d03bef4736d3f5f2661fa9ec1133b417e682d2510",
+    "chars": 2628,
+    "bytes": 2630
    },
    "working-together": {
-    "sha256": "0161b0e133defd30e1c5e72d78c8aa46290ab601974a2f6e93c5283087c3c90e",
-    "chars": 4060,
-    "bytes": 4060
+    "sha256": "a3cb1174335aed4e61e38310cee641536c9768d6256239c06e009ce301277513",
+    "chars": 4089,
+    "bytes": 4089
    },
    "keeping-memory": {
     "sha256": "63304df92a9ce6dee9e2acd18aa898e9568f7c0758e4898480f6f4dcb09a7c3c",
@@ -260,14 +260,14 @@
     "bytes": 1829
    },
    "asking-and-writing": {
-    "sha256": "d34a6b108b65380adad87a87f5895433b44674ed9fc50ec2cb3f2bba3d0c2961",
-    "chars": 2251,
-    "bytes": 2253
+    "sha256": "e6dffcfd8b721679af4b4131989f099d4a6e2d6a45592f1f2b6de195426ada8e",
+    "chars": 2298,
+    "bytes": 2300
    },
    "working-together": {
-    "sha256": "248b3c072ebe90cc8f558bd49fd746f98a820c15f7faee4b112a9e191aee89e2",
-    "chars": 3686,
-    "bytes": 3686
+    "sha256": "f29eb5d0d3a5ef62e4c92b17039845e30a07d353e44699c0cfac594636fba991",
+    "chars": 3715,
+    "bytes": 3715
    },
    "keeping-memory": {
     "sha256": "6aef4c4bf3428876f7c6d11685352c3bcbb1df338dd34a64bb3cb80004301148",
@@ -837,9 +837,9 @@
      "bytes": 297
     },
     "body": {
-     "sha256": "aa0527df20f3bc35ef876b92963061e7e1ace75f225bf69431a1c0f02cad71d9",
-     "chars": 3590,
-     "bytes": 3592
+     "sha256": "d53e4bf3a90ba2ea6a4a22081073806c80a494bd1d2b034fc9a0715f6602a360",
+     "chars": 3584,
+     "bytes": 3586
     }
    },
    {
@@ -851,9 +851,9 @@
      "bytes": 367
     },
     "body": {
-     "sha256": "9bbf6820261aa9670f924d06ad797cd5995ee2a81a7965a5e032f44703ef077c",
-     "chars": 6594,
-     "bytes": 6643
+     "sha256": "8b1968089d9d5cf38d74694b510aebf807656b6318639dd97e8b62dbe9b86167",
+     "chars": 6609,
+     "bytes": 6658
     }
    },
    {
@@ -976,14 +976,14 @@
     "bytes": 2169
    },
    "role-pm": {
-    "sha256": "a96800d19b21d44aa2d977e40a193940314a097b6a383b727b79a23a48093a26",
-    "chars": 3924,
-    "bytes": 3926
+    "sha256": "61f4b861d8a60b3289d97bf0af78d631718099caa5c55ed1e3ff3549b44a1dad",
+    "chars": 3918,
+    "bytes": 3920
    },
    "role-ba": {
-    "sha256": "f90f40d0d63f9ecce9ac6d15c74275423d0eebaa1e23f86f4b9c583328d718ee",
-    "chars": 6998,
-    "bytes": 7047
+    "sha256": "3739a8c6471cf800b564457241c3e0958843422fa53b0f02953eac3e29f8e0a0",
+    "chars": 7013,
+    "bytes": 7062
    },
    "role-dev": {
     "sha256": "a24f85d2a2a2c8ce1a285df9089ab1e51dbe2a6d3a6bfee285678bd65f985415",
@@ -1132,14 +1132,14 @@
     "bytes": 1922
    },
    "pm": {
-    "sha256": "aa0527df20f3bc35ef876b92963061e7e1ace75f225bf69431a1c0f02cad71d9",
-    "chars": 3590,
-    "bytes": 3592
+    "sha256": "d53e4bf3a90ba2ea6a4a22081073806c80a494bd1d2b034fc9a0715f6602a360",
+    "chars": 3584,
+    "bytes": 3586
    },
    "ba": {
-    "sha256": "9bbf6820261aa9670f924d06ad797cd5995ee2a81a7965a5e032f44703ef077c",
-    "chars": 6594,
-    "bytes": 6643
+    "sha256": "8b1968089d9d5cf38d74694b510aebf807656b6318639dd97e8b62dbe9b86167",
+    "chars": 6609,
+    "bytes": 6658
    },
    "dev": {
     "sha256": "acaafc078b6137df16b6c47082b533f7f31c99a409cc457c19789bccc2b4ce9d",

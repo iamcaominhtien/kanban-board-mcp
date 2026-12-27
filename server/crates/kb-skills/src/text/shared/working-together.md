@@ -36,7 +36,7 @@ Docs pages it links before asking anyone. A comment written for a role carries `
 
 ## Ask, do not guess
 - A question for a person (money, a deadline, a public promise, taste between good options, something irreversible,
-  or anything the ticket does not answer): `ai_run(action='ask')` and stop; the board resumes the lead with the answer.
+  or another call that is theirs): `ai_run(action='ask')` and stop; the board resumes the lead with the answer.
 - A subagent asks the lead in its answer; the lead decides, or asks the person.
 - Asking ends the run: before you ask, do what does not depend on the answer and write down your assumption.
 - Never "nobody answered, so I chose": if the work cannot go on without the answer, you are blocked (below).
@@ -51,5 +51,6 @@ criteria that contradict each other, a refused tool.
 
 ## When you disagree
 Say it once, with the reason and a concrete case, on the thing (the line, the criterion, the frame). If the other
-role keeps its view, the lead rules (or a person, when the lead cannot); then follow the ruling. Do not raise the
+role keeps its view, the lead rules, asking the PM when the team has one (or a person, when the lead cannot); then
+follow the ruling. Do not raise the
 same point again once it was answered.

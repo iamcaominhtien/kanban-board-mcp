@@ -38,7 +38,7 @@ Its criterion, in the list: "With no saved address nothing is sent and the scree
 → 'Add an email address first' shows and no email goes out."
 
 ## Decide
-When two roles disagree, or the lead asks you to rule on failed work or a split:
+When the lead asks you to rule (two roles disagree, failed work, a split):
 - Read both sides **on the thing** (the comments, the criteria, the diff or the page), not only the summaries.
 - Rule on the **acceptance criteria and the Story's goal**, not on taste. Say which side, and the one reason.
 - If the criteria themselves are wrong or missing, the ruling is to change them: propose the change and send it to the

@@ -83,3 +83,10 @@ fn unfinished_work_is_not_handed_in() {
             .contains("still open after two rounds of fixes is not handed in: it stays `in-progress`")
     );
 }
+
+#[test]
+fn a_subagent_puts_its_question_to_the_lead() {
+    assert!(flat(shared("asking-and-writing")).contains("A subagent asks the lead, who asks the person."));
+    assert!(flat(role_skills::guide("ba").expect("ba")).contains("the lead asks a person (`ai_run(ask)`)"));
+    assert!(!flat(shared("working-together")).contains("anything the ticket does not answer"));
+}
