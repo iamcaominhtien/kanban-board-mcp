@@ -207,9 +207,9 @@ fn seconds(a: DateTime<Utc>, b: DateTime<Utc>) -> f64 {
 pub async fn try_start(srun_id: &str, opts: StartOpts<'_>) -> Result<(), Error> {
     let StartOpts { now, manual, member_id } = opts;
     let member_id = member_id.filter(|m| !m.is_empty());
-    let now = now.unwrap_or_else(clock::now);
-    let (s, slot, ticket) = {
+    let (s, slot, ticket, now) = {
         let session = database::session();
+        let now = now.unwrap_or_else(clock::now); // after the session, as in `tick`
         let Some(srun) = ai_schedule_run::Entity::find_by_id(srun_id).one(&session).await? else { return Ok(()) };
         if !matches!(srun.state.as_str(), "waiting" | "ask") {
             return Ok(());
@@ -219,7 +219,7 @@ pub async fn try_start(srun_id: &str, opts: StartOpts<'_>) -> Result<(), Error> 
         };
         let slot = parse_iso(Some(&srun.slot_at)).map_or(now, |at| at.to_utc());
         let ticket = ticket::Entity::find_by_id(s.ticket_id.as_str()).one(&session).await?;
-        (s, slot, ticket)
+        (s, slot, ticket, now)
     };
     let Some(ticket) = ticket else {
         let opts = CloseOpts { end_schedule: true, ..Default::default() };

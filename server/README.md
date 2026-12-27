@@ -135,7 +135,8 @@ The clock is ignored, with a line in the log that says why, unless `KANBAN_CONFI
 `KANBAN_DATABASE_URL` name nothing in `~/.kanban-board` or `~/kanban-workspace`, and the workspace root does not hold those
 two), `config.json` there names no other data, and the workspace folder in Settings is `KANBAN_WORKSPACE_ROOT`. When that
 folder, the data folder or the database changes while the board runs, or a backup is imported, every process of the board
-ignores the clock, a few seconds later at most, until the server is started again (`<clock file>.refused` holds the reason).
+ignores the clock, a few seconds later at most, until the server is started again (`<clock file>.refused` holds the
+reason; a stdio server that was running then needs a new start too).
 A process that runs keeps the last number while the file is empty: write `0` to go back.
 In a test: `Options { clock: true, .. }` and `server.clock().forward(24)`; in `e2e/`: `clock: true` on the scenario and
 `await s.clock.forward(2)`, which moves the browser too. The crates that `scripts/check_clock.py` names read their time

@@ -77,8 +77,8 @@ pub async fn sweep_expired(session: &Session, dry_run: bool) -> Result<Vec<Value
 
 /// Refuses the clock a test can move (`KANBAN_TEST_CLOCK`) when the workspace folder in use is not the one
 /// `KANBAN_WORKSPACE_ROOT` names, as with a copy of a person's database: by that clock their folders would be past
-/// their keeping time. Every process calls it at its start; then each sweep looks again in the server, and
-/// `kb_app::lifespan` in the others.
+/// their keeping time. The server calls it at its start and each sweep looks again; the stdio MCP
+/// server looks every second.
 ///
 /// # Errors
 /// The settings cannot be read (a sweep cannot either then, and deletes nothing).

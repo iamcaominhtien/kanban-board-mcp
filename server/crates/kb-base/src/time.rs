@@ -43,15 +43,17 @@ pub fn clock_is_set() -> bool {
     false
 }
 
-/// Back to the computer's clock for every process of the board until its server starts again, with `why` in the log: the caller found that a moved
-/// clock would reach what belongs to a person (a clean-up that goes by age deletes real folders). Debug builds only,
-/// as the clock itself; nothing happens when no clock is set.
+/// Back to the computer's clock for every process of the board until its server starts again, with `why` in the log.
+///
+/// The caller found that a moved clock would reach what belongs to a person (a clean-up that goes by age deletes real
+/// folders). Debug builds only, as the clock itself; nothing happens when no clock is set.
 #[cfg(debug_assertions)]
 pub fn refuse_clock(why: &str) {
     test_clock::refuse(why);
 }
 
-/// Called by the server before anything else: ends what [`refuse_clock`] said for the board's processes last time.
+/// Called by the server once it has its port: ends what [`refuse_clock`] told the board's processes last time. When
+/// they could not be told, the clock is refused from the start.
 #[cfg(debug_assertions)]
 pub fn start_clock() {
     test_clock::start();
@@ -204,17 +206,25 @@ mod test_clock {
     }
 
     pub(super) fn start() {
-        if let Some(Ok(path)) = CLOCK.as_ref() {
-            let _ = std::fs::remove_file(refusal(path)); // usually not there
+        if let Some(Ok(path)) = CLOCK.as_ref()
+            && let Err(err) = try_telling(path)
+        {
+            stop(&format!("a refusal could not be told to the other processes, beside {}: {err}", path.display()));
         }
+    }
+
+    /// Writes the file of a refusal and removes it, also one of the last start.
+    pub(super) fn try_telling(path: &Path) -> std::io::Result<()> {
+        std::fs::write(refusal(path), "")?;
+        std::fs::remove_file(refusal(path))
     }
 
     pub(super) fn refuse(why: &str) {
         let Some(path) = file() else { return };
+        stop(why);
         if let Err(err) = std::fs::write(refusal(path), why) {
             tracing::error!("{VARIABLE}: the other processes of the board could not be told: {err}");
         }
-        stop(why);
     }
 
     fn stop(why: &str) {
@@ -623,6 +633,16 @@ mod tests {
         assert_eq!(check(&with("KANBAN_DATABASE_URL", "sqlite:///x.db".into()), &server), Ok(()));
         assert!(test_clock::is_persons(&home.path().join("x/../.kanban-board/kanban.db"), home.path()));
         assert!(!test_clock::is_persons(&sandbox.path().join("kanban.db"), home.path()));
+    }
+
+    #[test]
+    fn a_refusal_needs_a_folder_it_can_be_written_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = dir.path().join("clock");
+        std::fs::write(dir.path().join("clock.refused"), "the last start").unwrap();
+        test_clock::try_telling(&clock).unwrap();
+        assert!(!dir.path().join("clock.refused").exists());
+        assert!(test_clock::try_telling(&dir.path().join("missing/clock")).is_err());
     }
 
     /// Without the variable (no test of this process sets it) the clock is the computer's and a loop sleeps its pause.
