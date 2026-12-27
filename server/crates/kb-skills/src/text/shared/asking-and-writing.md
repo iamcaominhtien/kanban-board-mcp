@@ -23,8 +23,7 @@ more setting to build and explain). The reminder itself waits for this; the soun
 
 ## Writing
 - **The project's language, everywhere**: copy, titles, labels, page names, captions, comments, reports. A Vietnamese
-  product gets Vietnamese on every screen and every board, not English headings with Vietnamese text. Only the word
-  `Check:` on a criterion stays as it is.
+  product gets Vietnamese on every screen and every board, not English headings with Vietnamese text.
 - **Write like a person of that language**, not a translation: Vietnamese with its diacritics, natural word order, and
   the register the product uses (friendly "bạn", no stiff calques). English plain and direct.
 - **Short and specific**: say what happened and what to do next ("Plan for 4 tickets is waiting for your approval"),

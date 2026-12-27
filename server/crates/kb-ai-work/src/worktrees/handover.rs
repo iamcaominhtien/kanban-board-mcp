@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use async_trait::async_trait;
 use kb_base::{pytext, time};
 use kb_db::entities::{ai_run, ai_worktree, ticket};
-use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
@@ -37,10 +37,10 @@ fn handover() -> Option<Arc<dyn Handover>> {
     HANDOVER.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-async fn call_on_review(ticket_id: &str) -> Result<Option<Value>, Error> {
+async fn call_on_review(ticket_id: &str, ended_run: Option<&str>) -> Result<Option<Value>, Error> {
     match handover() {
         Some(h) => h.on_review(ticket_id).await,
-        None => on_review(ticket_id).await,
+        None => on_review_ending(ticket_id, ended_run).await,
     }
 }
 
@@ -96,6 +96,11 @@ static PULL_NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/pull/(\d+)"
 
 /// The ticket reached Review: push the branch, and open a draft pull request when the route says so.
 pub async fn on_review(ticket_id: &str) -> Result<Option<Value>, Error> {
+    on_review_ending(ticket_id, None).await
+}
+
+/// `on_review` at the end of the run `ended_run`, which the commit of what it left counts for.
+async fn on_review_ending(ticket_id: &str, ended_run: Option<&str>) -> Result<Option<Value>, Error> {
     let (row, ticket, route) = {
         let session = kb_db::session();
         let row = ai_worktree::Entity::find_by_id(ticket_id).one(&session).await?;
@@ -112,7 +117,7 @@ pub async fn on_review(ticket_id: &str) -> Result<Option<Value>, Error> {
     if route == "local" {
         return Ok(Some(json!({"route": route})));
     }
-    commit_leftovers(&row, &format!("{ticket_id}: work in progress handed over for review")).await?;
+    commit_leftovers(&row, &format!("{ticket_id}: work in progress handed over for review"), ended_run).await?;
     let push = git_with(&row.path, &["push", "-u", "origin", &row.branch], 180.0, false).await?;
     if push.returncode != 0 {
         let text: String = pytext::strip(&push.stderr).chars().take(200).collect();
@@ -197,7 +202,7 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
         return Ok(json!({"merged": false, "pr_ready": row.pr_number.is_some_and(|n| n != 0), "pr_url": row.pr_url}));
     }
     if route == "branch" {
-        commit_leftovers(&row, &format!("{ticket_id}: done")).await?;
+        commit_leftovers(&row, &format!("{ticket_id}: done"), None).await?;
         git_with(&row.path, &["push", "-u", "origin", &row.branch], 180.0, false).await?;
         return Ok(json!({"merged": false, "pushed": true}));
     }
@@ -216,7 +221,7 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
             "refused": format!("The main checkout has uncommitted changes: {}", shown.join(", ")),
         }));
     }
-    commit_leftovers(&row, &format!("{ticket_id}: done")).await?;
+    commit_leftovers(&row, &format!("{ticket_id}: done"), None).await?;
     let current = pytext::strip(&git(&row.repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await?.stdout).to_string();
     if current != row.base {
         return Ok(json!({
@@ -361,7 +366,7 @@ pub fn on_status(ticket_id: &str, status: &str, previous: &str, by_ai: bool) {
                     return Ok(());
                 }
                 deferred_discard(&ticket_id);
-                call_on_review(&ticket_id).await?;
+                call_on_review(&ticket_id, None).await?;
             } else {
                 call_merge(&ticket_id, "person").await?;
             }
@@ -386,6 +391,18 @@ pub(crate) async fn run_is_working(ticket_id: &str) -> Result<bool, Error> {
     Ok(row.is_some())
 }
 
+/// The id of the run of the ticket that ended last.
+async fn last_run(ticket_id: &str) -> Result<Option<String>, Error> {
+    let session = kb_db::session();
+    let row = ai_run::Entity::find()
+        .filter(ai_run::Column::TicketId.eq(ticket_id))
+        .filter(ai_run::Column::EndedAt.is_not_null())
+        .order_by_desc(ai_run::Column::EndedAt)
+        .one(&session)
+        .await?;
+    Ok(row.map(|r| r.id))
+}
+
 /// A run of the ticket stopped (its CLI exited): a Review hand-over that waited for it goes now, if the ticket is
 /// still in Review and nothing else works in its worktree.
 pub fn after_run(ticket_id: &str) {
@@ -405,7 +422,8 @@ pub fn after_run(ticket_id: &str) {
                 ticket::Entity::find_by_id(ticket_id.as_str()).one(&session).await?.map(|t| t.status)
             };
             if status.as_deref() == Some("review") {
-                call_on_review(&ticket_id).await?;
+                let ended = last_run(&ticket_id).await?;
+                call_on_review(&ticket_id, ended.as_deref()).await?;
             }
             Ok(())
         }

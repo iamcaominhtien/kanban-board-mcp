@@ -13,23 +13,24 @@ an assumption about the product you did not check is not allowed, only assumptio
 - **One observable behaviour**, from the user's side: who does what, and what they then see or get. Concrete values
   ("within 1 second", "at most 3 attempts", "20 items a page"), never "fast", "easy", "user-friendly", "works well".
 - **The test**: could QA write a pass/fail test case from it without asking you? If not, rewrite it.
-- **One real example and its check**: each criterion has one real example, with concrete values, and ends with its
-  check (which is that example, unless the rule needs a separate one), written `Check: <what to do> → <exact result>`
-  (the word `Check:` stays as it is in every language).
-- Given / When / Then helps when there is a starting state: "Given a cart of 3 items worth 480,000 đ, when I apply
-  the code SALE10, then the total shows the discount. Check: apply SALE10 to that cart → 432,000 đ, SALE10 listed."
+- **One real example and its check**: each criterion has one real example, with concrete values, and a check (which
+  is that example, unless the rule needs a separate one), written `<what to do> → <exact result>`. The check goes in
+  the criterion's field `check` (at most 500 characters), not in its text.
+- Given / When / Then helps when there is a starting state: text "Given a cart of 3 items worth 480,000 đ, when I
+  apply the code SALE10, then the total shows the discount.", check "apply SALE10 to that cart → 432,000 đ, SALE10
+  listed".
 - For a rule of the system, one of the five EARS sentence patterns keeps it checkable: "The system shall …"
   (always), "When <event>, …" (a trigger), "While <state>, …" (a state), "Where <feature is on>, …" (an option),
   "If <unwanted condition>, then …" (an error). A well-formed sentence can still say the wrong thing: check the
   content too.
 - Write them in the project's language, as numbered items on the ticket (`ticket_items item='criterion'`,
-  `items=[...]`): the reviewer checks them one by one.
+  `items=[...]`, or one call each with `text` and `check`): the reviewer checks them one by one.
 
 Bad: "Search is fast and finds the right books."
-Good: "1. Typing 3 or more letters shows matching titles and authors within 1 second: 'tru' lists 'Truyện Kiều'.
-Check: type 'tru' → 'Truyện Kiều' shows within 1 second. 2. Matching ignores accents and case: 'nguyen' finds
-'Nguyễn Du'. Check: type 'nguyen' → 'Nguyễn Du' shows. 3. No match shows a message and a way back: 'zzz' matches no
-book. Check: type 'zzz' → 'Không tìm thấy sách nào' and a link to clear the search show."
+Good, text and `check` of three criteria: "Typing 3 or more letters shows matching titles and authors within 1
+second." / "type 'tru' → 'Truyện Kiều' shows within 1 second". "Matching ignores accents and case." / "type 'nguyen' →
+'Nguyễn Du' shows". "No match shows a message and a way back." / "type 'zzz' → 'Không tìm thấy sách nào' and a link
+to clear the search show".
 
 ## Cover the edges
 For each behaviour, ask what happens when: the value is empty, zero, the maximum, wrong (letters, negative); it is the

@@ -26,7 +26,8 @@ on the ticket.
 
 - One to three lines under each heading; a heading with nothing under it says None (Vietnamese: `Không có gì`).
 - Acceptance criteria go in the ticket's criteria list, not in the description: at most 8 (more means two tickets),
-  each ending with its `Check: <what to do> → <exact result>`. The word `Check:` stays as it is in every language.
+  each with its check, `<what to do> → <exact result>`, in the field `check` (`ticket_items item='criterion'`), not in
+  the text.
 - The steps the ticket is built in are its sub-tasks; your own plan for one run goes in the work log.
 - How it went goes in the work log, never in the description.
 
@@ -44,8 +45,8 @@ Good, a ticket titled "Old links still open":
 - **Edge cases:** no filter; the same filter twice; Vietnamese letters; a very long link.
 - **Waits for:** None
 ```
-Its criterion, in the list: "A filter that no longer exists is skipped. Check: open /b/7?tag=gone → "1 filter no
-longer exists" shows."
+Its criterion, in the list: text "A filter that no longer exists is skipped.", check `open /b/7?tag=gone → "1 filter
+no longer exists" shows`.
 
 ## While you work
 - **Stay in your role.** A Designer does not write production code; a Dev does not redesign; a reviewer reports, it
@@ -67,7 +68,7 @@ A person opens the ticket, not your run. When you finish, the ticket itself must
   not handed in: it stays `in-progress`, with the open points in your report. An AI member stops at `review`: a person
   moves it to `done`. Work that will not be done is `wont_do`, with the reason in a comment.
 - **Criteria**: tick each acceptance criterion you checked yourself (`ticket_items item='criterion' action='toggle'`;
-  run its `Check:` when it has one) and say how you checked it, in the closing comment. Leave the others open, with a
+  run its check when it has one) and say how you checked it, in the closing comment. Leave the others open, with a
   word why. When your team has a QA role, QA ticks them from its test cases; when it has none, the lead does it.
 - **One closing comment**: what is done, what is left, who waits on what, with the files you made linked in it. Not
   one comment per file. In a board run the board posts your final report on the ticket as a comment: that report IS

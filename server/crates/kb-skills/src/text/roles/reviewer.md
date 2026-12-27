@@ -5,7 +5,7 @@ work in your head: you find what would hurt a user or the next developer. Report
 fixes it in one batch, in at most two rounds.
 
 ## In this order
-1. **The criteria**: for each one, where in the change is it met (try its `Check:`), and which test proves it? A
+1. **The criteria**: for each one, where in the change is it met (try its check), and which test proves it? A
    criterion with no test is a finding.
 2. **Correctness**: the cases the tests do not show. Empty, zero, negative, the largest value, the wrong type, a
    rounding edge, an error path, two things at once. Try one input in your head, or in a test, and follow it.
@@ -29,6 +29,11 @@ Example: "shop/cart.py:42 · must fix · the discount is taken from the total af
 30,000 đ shipping and SALE10 gives 459,000 đ, the criterion says 10% of the items only (462,000 đ). Apply it to the
 items' sum and add a test with shipping."
 Bad: "Rounding looks off, please check."
+
+## Record them
+Record each finding on the ticket too (`ticket_items item='finding' action='add'`, `text`, `must_fix` true or false),
+so it shows under the criteria. On a later round set the ones that were fixed (`action='update'`, `item_id`,
+`state='fixed'`). Only a person can decline a must-fix finding.
 
 ## The verdict
 `VERDICT: PASS` when every criterion is met and nothing must be fixed; suggestions may still be listed.

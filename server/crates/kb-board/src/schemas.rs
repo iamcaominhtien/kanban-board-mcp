@@ -144,6 +144,16 @@ pub struct WorkspaceSettingsUpdate {
     pub default_retention_days: Option<i32>,
 }
 
+/// Every criterion reads with `check` and `result`; one written before 5.13 has them null.
+fn with_check_and_result(mut criteria: Vec<Value>) -> Vec<Value> {
+    for item in criteria.iter_mut().filter_map(Value::as_object_mut) {
+        for key in ["check", "result"] {
+            item.entry(key).or_insert(Value::Null);
+        }
+    }
+    criteria
+}
+
 /// `_parse_json_list`: the list a JSON column holds (`[]` for an empty column or JSON that is not a list).
 pub fn parse_json_list(text: &str) -> Result<Vec<Value>, serde_json::Error> {
     if text.is_empty() {
@@ -240,7 +250,7 @@ impl TicketRead {
         Ok(Self {
             tags: parse_json_list(&t.tags)?,
             comments,
-            acceptance_criteria: parse_json_list(&t.acceptance_criteria)?,
+            acceptance_criteria: with_check_and_result(parse_json_list(&t.acceptance_criteria)?),
             sub_tasks: parse_json_list(&t.sub_tasks)?,
             work_log: parse_json_list(&t.work_log)?,
             test_cases: parse_json_list(&t.test_cases)?,
