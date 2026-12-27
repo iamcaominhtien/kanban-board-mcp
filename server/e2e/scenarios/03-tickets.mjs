@@ -192,7 +192,7 @@ export default {
       await dlg().getByText('Version is tagged').waitFor();
       await p.keyboard.press('Escape');
       await dlg().getByRole('checkbox', { name: 'Release notes are written' }).click();
-      await dlg().getByRole('checkbox', { name: 'Release notes are written' }).and(p.locator('[aria-checked="true"]')).waitFor();
+      await dlg().getByRole('checkbox', { name: 'Release notes are written' }).and(p.locator(':checked')).waitFor();
     });
     await s.step('add sub-tasks and tick one', async () => {
       await dlg().getByRole('button', { name: 'Add sub-task' }).click();

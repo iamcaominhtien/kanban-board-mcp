@@ -112,7 +112,7 @@ export default {
       await dlg().getByText('Release notes written').waitFor();
       await p.keyboard.press('Escape');
       await dlg().getByRole('checkbox', { name: 'Release notes written' }).click();
-      await dlg().getByRole('checkbox', { name: 'Release notes written' }).and(p.locator('[aria-checked="true"]')).waitFor();
+      await dlg().getByRole('checkbox', { name: 'Release notes written' }).and(p.locator(':checked')).waitFor();
       await dlg().getByRole('button', { name: 'Test Cases' }).click();
       await dlg().getByRole('button', { name: 'Add test case' }).click();
       await p.getByPlaceholder('Test case title…').fill('Smoke test passes');
@@ -137,7 +137,7 @@ export default {
     });
     await s.step('the reopened ticket is in To Do with a clean slate and a history', async () => {
       await dlg().getByRole('button', { name: 'To Do', exact: true }).first().waitFor();
-      await dlg().getByRole('checkbox', { name: 'Release notes written' }).and(p.locator('[aria-checked="false"]')).waitFor();
+      await dlg().getByRole('checkbox', { name: 'Release notes written' }).and(p.locator(':not(:checked)')).waitFor();
       await dlg().getByRole('button', { name: 'Unassigned' }).waitFor();
       await dlg().getByRole('region', { name: 'Reopen History' }).or(dlg().getByLabel('Reopen History')).first().waitFor();
       await dlg().getByText('Regression found in the smoke test').first().waitFor();
