@@ -84,19 +84,28 @@ jobs:
             lipo -archs "$part" | grep -qx '${{ matrix.file }}' || { echo "$part is not for ${{ matrix.arch }}"; exit 1; }
           done
           test "$(find "$app" -name '*.node' | wc -l | tr -d ' ')" = 2
-      # the runner has a desktop: shows that the app starts, that both ways attach and that the result file is written
+      # the runner has a desktop: shows that the app starts, that both ways attach, that a click arrives, that the calls of
+      # the lock screen (which stays open) do not crash, and that the result file is written
       - name: Try it on this Mac
         if: matrix.arch == 'arm64'
         timeout-minutes: 5
         run: |
           mkdir -p smoke
+          echo "a file on the desktop" > "$HOME/Desktop/notes.txt"
+          swiftc -o smoke-click scripts/click.swift
           app=$(find dist -maxdepth 2 -name '*.app')
-          HOME_TRIAL_DIR="$PWD/smoke/app" "$app/Contents/MacOS/Home Trial" --auto --cost-seconds=10 > smoke/log.txt 2>&1 &
+          HOME_TRIAL_DIR="$PWD/smoke/app" "$app/Contents/MacOS/Home Trial" --auto --check-mac --cost-seconds=10 > smoke/log.txt 2>&1 &
           pid=$!
-          for shot in $(seq 1 60); do
+          clicked=0
+          for shot in $(seq 1 99); do
             kill -0 "$pid" 2>/dev/null || break
+            places=$(grep -c '^click at' smoke/log.txt || true)
+            if [ "$places" -gt "$clicked" ]; then
+              clicked=$places
+              ./smoke-click $(grep '^click at' smoke/log.txt | tail -1 | cut -d' ' -f3-)
+            fi
             screencapture -x "smoke/$(printf %02d "$shot").png" || true
-            sleep 2
+            sleep 1
           done
           wait "$pid"
           cat smoke/log.txt smoke/app/trial-result.json

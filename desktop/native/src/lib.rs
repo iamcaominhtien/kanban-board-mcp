@@ -134,6 +134,13 @@ pub fn covered(window: Buffer, area: Rect) -> Result<f64> {
     Ok(geometry::covered(area.into(), &covers))
 }
 
+/// Returns how much of `area` these rectangles hide together, from 0 to 1. For a system that lists its windows elsewhere.
+#[napi]
+pub fn covered_by(area: Rect, windows: Vec<Rect>) -> f64 {
+    let covers: Vec<_> = windows.into_iter().map(geometry::Area::from).collect();
+    geometry::covered(area.into(), &covers)
+}
+
 /// Returns whether the desktop itself hides this window: KDE Plasma draws its wallpaper in an opaque window, and one that
 /// lies under it is never seen.
 ///

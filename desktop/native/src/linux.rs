@@ -4,6 +4,7 @@
 //! `DESKTOP`). Nothing fits between the two, so a window under the icons is asked for but the one above them is given.
 
 use std::cell::RefCell;
+use std::time::Duration;
 
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
@@ -20,6 +21,7 @@ x11rb::atom_manager! {
     Atoms: AtomsCookie {
         _NET_CLIENT_LIST_STACKING,
         _NET_CURRENT_DESKTOP,
+        _NET_FRAME_EXTENTS,
         _NET_WM_DESKTOP,
         _NET_WM_STATE,
         _NET_WM_STATE_BELOW,
@@ -125,11 +127,19 @@ impl Screen {
             .ok()?
             .reply()
             .ok()?;
+        // the title bar and the borders the window manager draws around it
+        let frame = self
+            .numbers(window, self.atoms._NET_FRAME_EXTENTS)
+            .ok()?
+            .into_iter()
+            .map(f64::from)
+            .collect::<Vec<_>>();
+        let [left, right, top, bottom] = frame[..].try_into().unwrap_or([0.0; 4]);
         Some(Area::new(
-            at.dst_x.into(),
-            at.dst_y.into(),
-            size.width.into(),
-            size.height.into(),
+            f64::from(at.dst_x) - left,
+            f64::from(at.dst_y) - top,
+            f64::from(size.width) + left + right,
+            f64::from(size.height) + top + bottom,
         ))
     }
 
@@ -138,6 +148,17 @@ impl Screen {
             .ok()?
             .first()
             .copied()
+    }
+
+    /// Waits until the window manager lists the window, or no longer does, half a second at most.
+    fn wait_listed(&self, window: Window, listed: bool) -> Answer<()> {
+        for _ in 0..50 {
+            if self.stack()?.contains(&window) == listed {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(())
     }
 
     /// Asks the window manager to add a state to a window that is already on the screen.
@@ -167,6 +188,7 @@ impl Screen {
             .map_err(said)?
             .check()
             .map_err(|_| "this window does not exist on the X11 display".to_string())?;
+        self.wait_listed(window, false)?;
         let set = |property, kind, values: &[u32]| {
             self.connection
                 .change_property32(PropMode::REPLACE, window, property, kind, values)
@@ -200,6 +222,8 @@ impl Screen {
             .delete_property(window, AtomEnum::WM_NORMAL_HINTS.into())
             .map_err(said)?;
         self.connection.map_window(window).map_err(said)?;
+        self.connection.sync().map_err(said)?;
+        self.wait_listed(window, true)?;
         self.add_states(window, states[0], states[1])?;
         self.add_states(window, states[2], states[3])?;
         let place = ConfigureWindowAux::new()

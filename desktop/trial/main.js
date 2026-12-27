@@ -7,6 +7,7 @@ const { app, BrowserWindow, clipboard, ipcMain, powerMonitor, screen, shell } = 
 const { clean, personOf } = require('./lib/clean');
 const { Corner } = require('./lib/corner');
 const { Cost } = require('./lib/cost');
+const { KWin } = require('./lib/kwin');
 const { Lock } = require('./lib/lock');
 const { Meter } = require('./lib/meter');
 const { loadNative } = require('./lib/native');
@@ -16,6 +17,7 @@ const { stepsFor } = require('./lib/steps');
 const { describe } = require('./lib/system');
 
 const USAGE_EVERY_MS = 2000;
+const LOCK_EVERY_MS = 1000;
 /** The window manager needs a moment to put a window in its place. */
 const SETTLE_MS = 500;
 const SIGNALS = ['suspend', 'resume', 'lock-screen', 'unlock-screen', 'on-ac', 'on-battery', 'thermal-state-change'];
@@ -27,12 +29,16 @@ if (process.env.HOME_TRIAL_DIR) app.setPath('userData', path.resolve(process.env
 if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11');
 
 const auto = process.argv.includes('--auto');
+/** Set by the workflow on a Mac that nobody uses: also tries the calls of the lock screen, without a lock. */
+const checkMac = auto && process.platform === 'darwin' && process.argv.includes('--check-mac');
 
 /** Returns the seconds of each part of the cost test, from `--cost-seconds=N` (2 to 3600). */
 function costSeconds() {
   const given = Number(/^--cost-seconds=(\d+)$/.exec(process.argv.find((arg) => arg.startsWith('--cost-seconds=')) ?? '')?.[1]);
   return given >= 2 && given <= 3600 ? given : 120;
 }
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class Trial {
   constructor() {
@@ -46,12 +52,15 @@ class Trial {
     });
     this.running = null;
     this.text = '';
+    const { desktop, session } = this.result.data.system;
+    this.kwin = desktop === 'KDE' && session === 'wayland' ? new KWin(app.getPath('userData')) : null;
     this.scenes = new Scenes({
       native: this.native,
+      kwin: this.kwin,
       onGone: (reason) => this.failed(`The test window closed: ${reason}.`),
       onDisplays: () => this.displaysChanged(),
     });
-    this.corner = new Corner({ native: this.native, onSeen: (seen) => this.measured(seen) });
+    this.corner = new Corner({ native: this.native, kwin: this.kwin, onSeen: (seen) => this.measured(seen) });
     this.lock = new Lock({ native: this.native, onSeen: (seen) => this.measured(seen), onEnd: (text) => this.ended(text) });
     if (process.platform === 'darwin' && !this.native.error) this.result.measured('lock', 'calls', this.lockCalls());
   }
@@ -148,7 +157,7 @@ class Trial {
 
   async beginDesktop(way) {
     const attached = await this.scenes.open(way);
-    await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    await wait(SETTLE_MS);
     if (this.running?.attempt !== way) return; // stopped meanwhile
     const displays = screen.getAllDisplays().length;
     if (this.scenes.underDesktop()) {
@@ -194,19 +203,43 @@ class Trial {
 
   /** Runs every step that needs no person, then quits. */
   async runAll() {
-    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     for (const { id: step, tries } of this.steps) {
-      if (step === 'lock') continue; // needs someone who locks and unlocks
       for (const { id: attempt } of tries) {
+        if (step === 'lock' && !(checkMac && attempt !== 'crash')) continue; // needs someone who locks and unlocks
         console.log(`${step}: ${attempt}`);
-        await this.start(step, attempt);
-        if (this.running) await wait(5000);
-        if (this.running && step === 'desktop') this.measured(await this.scenes.counts());
+        await this.runAlone(step, attempt);
         this.ended('');
       }
     }
     console.log('done: the result file is written');
     app.quit();
+  }
+
+  /** Runs one try for a few seconds, without a person. */
+  async runAlone(step, attempt) {
+    if (step === 'desktop') this.control.hide(); // leaves the painting free for a picture and a click
+    await this.start(step, attempt);
+    if (!this.running) return;
+    if (step === 'lock') {
+      this.lock.locked('nobody locked, only the calls were tried');
+      while (this.running) await wait(200); // the page ends itself
+      return;
+    }
+    if (step === 'desktop') {
+      const { x, y } = await this.scenes.button();
+      console.log(`click at ${x} ${y}`);
+    }
+    await wait(5000);
+    if (this.running && step === 'desktop') this.measured(await this.scenes.counts());
+    this.control.show();
+  }
+
+  lookAtLock() {
+    const locked = powerMonitor.getSystemIdleState(60) === 'locked';
+    if (locked === Boolean(this.locked)) return;
+    this.locked = locked;
+    this.result.signal(locked ? 'idle state locked' : 'idle state unlocked');
+    this.scenes.setAway('locked', locked);
   }
 
   watchSystem() {
@@ -216,6 +249,8 @@ class Trial {
         if (AWAY[name]) this.scenes.setAway(...AWAY[name]);
       });
     }
+    // KDE locks without Electron's `lock-screen` event, but Electron's idle state knows
+    if (process.platform === 'linux') setInterval(() => this.lookAtLock(), LOCK_EVERY_MS);
     const usage = new Meter(() => app.getAppMetrics());
     setInterval(() => {
       const { cpuPercent, memoryMB } = usage.value();
@@ -266,9 +301,17 @@ async function main() {
   const trial = new Trial();
   app.on('second-instance', () => trial.control?.show());
   app.on('before-quit', () => trial.clear());
+  app.on('will-quit', (event) => {
+    if (!trial.kwin) return;
+    event.preventDefault(); // KWin forgets our script first
+    const { kwin } = trial;
+    trial.kwin = null;
+    kwin.stop().finally(() => app.quit());
+  });
   app.on('window-all-closed', () => app.quit());
   trial.listen();
   trial.watchSystem();
+  await trial.kwin?.start();
   await trial.openControl();
   if (auto) await trial.runAll();
 }

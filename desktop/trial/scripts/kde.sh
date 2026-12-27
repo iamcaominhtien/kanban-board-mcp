@@ -128,7 +128,7 @@ start() {
     # the installed program carries a capability that a container may not give, and then does not start: a copy has none
     cp "$(command -v kwin_wayland)" "$dir/kwin_wayland"
     QT_QPA_PLATFORM='' setsid "$dir/kwin_wayland" --x11-display "$outer" --width 1280 --height 800 --output-count "$count" \
-      --socket wayland-trial --xwayland --no-lockscreen >"$dir/kwin.log" 2>&1 &
+      --socket wayland-trial --xwayland >"$dir/kwin.log" 2>&1 &
     remember $!
     wait_for 20 "KWin" test -S "$dir/run/wayland-trial"
     wait_for 20 "XWayland" sh -c "ls /tmp/.X11-unix | grep -v X$number | grep -q ."

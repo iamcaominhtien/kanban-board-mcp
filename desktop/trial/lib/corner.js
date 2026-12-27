@@ -2,6 +2,7 @@
 
 const { execFile } = require('node:child_process');
 const { screen } = require('electron');
+const { fills } = require('./kwin');
 const { systemRect } = require('./scenes');
 const { bareWindow, page } = require('./window');
 
@@ -26,8 +27,9 @@ function doNotDisturb() {
 }
 
 class Corner {
-  /** @param {{native: object, onSeen: (measured: object) => void}} parts `onSeen` gets each change of what is known */
-  constructor({ native, onSeen }) {
+  /** @param {{native: object, kwin?: object, onSeen: (measured: object) => void}} parts `onSeen` gets each change of what is known */
+  constructor({ native, kwin, onSeen }) {
+    this.kwin = kwin;
     this.native = native;
     this.onSeen = onSeen;
   }
@@ -71,10 +73,12 @@ class Corner {
   look() {
     if (this.win.isDestroyed()) return;
     if (this.native.error) return;
-    const signs = this.native.signs(systemRect(screen.getDisplayMatching(this.win.getBounds()).bounds));
+    const { bounds } = screen.getDisplayMatching(this.win.getBounds());
+    const signs = this.native.signs(systemRect(bounds));
     this.remember('sharing', signs.sharing ?? null);
-    if (signs.fullScreen === !this.win.isVisible()) return;
-    if (signs.fullScreen) {
+    const fullScreen = this.kwin?.windows ? fills(this.kwin.windows, bounds) : signs.fullScreen;
+    if (fullScreen === !this.win.isVisible()) return;
+    if (fullScreen) {
       this.win.hide();
       this.seen.hiddenForFullScreen += 1;
     } else {

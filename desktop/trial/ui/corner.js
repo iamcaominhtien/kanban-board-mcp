@@ -2,5 +2,6 @@
 
 const started = Date.now();
 setInterval(() => {
-  document.getElementById('seconds').textContent = `Here for ${Math.round((Date.now() - started) / 1000)} seconds`;
+  const seconds = Math.round((Date.now() - started) / 1000);
+  document.getElementById('seconds').textContent = `Here for ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
 }, 1000);

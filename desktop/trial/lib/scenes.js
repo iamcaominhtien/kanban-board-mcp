@@ -36,10 +36,12 @@ function displaysInOrder() {
 
 class Scenes {
   /**
-   * @param {{native: object, onGone: (reason: string) => void, onDisplays: () => void}} parts `onGone` is told when a
-   *   window's page crashed, `onDisplays` when the windows were made again for other displays
+   * @param {{native: object, kwin?: object, onGone: (reason: string) => void, onDisplays: () => void}} parts `onGone` is told when a
+   *   window's page crashed, `onDisplays` when the windows were made again for other displays; `kwin` is there in a
+   *   Wayland session of KDE
    */
-  constructor({ native, onGone, onDisplays }) {
+  constructor({ native, kwin, onGone, onDisplays }) {
+    this.kwin = kwin;
     this.native = native;
     this.onGone = onGone;
     this.onDisplays = onDisplays;
@@ -147,6 +149,7 @@ class Scenes {
   covered({ win, display }) {
     if (this.native.error) return null;
     try {
+      if (this.kwin?.windows) return this.native.coveredBy(display.workArea, this.kwin.windows);
       return this.native.covered(win.getNativeWindowHandle(), systemRect(display.workArea));
     } catch {
       return null;
@@ -179,6 +182,13 @@ class Scenes {
   /** Resolves with the frames the main display's page painted and the clicks it counted so far. */
   counts() {
     return this.list[0].win.webContents.executeJavaScript('globalThis.homeTrialCounts()');
+  }
+
+  /** Resolves with the middle of the main display's button, on the screen. */
+  async button() {
+    const { win, display: { bounds } } = this.list[0];
+    const at = await win.webContents.executeJavaScript('globalThis.homeTrialButton()');
+    return { x: bounds.x + at.x, y: bounds.y + at.y };
   }
 
   close() {

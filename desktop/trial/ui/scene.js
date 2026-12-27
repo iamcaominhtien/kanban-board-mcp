@@ -16,6 +16,11 @@ let asked = 0;
 
 globalThis.homeTrialCounts = () => ({ frames: now.frames, clicks: now.clicks });
 
+globalThis.homeTrialButton = () => {
+  const { left, top, width, height } = byId('count').getBoundingClientRect();
+  return { x: Math.round(left + width / 2), y: Math.round(top + height / 2) };
+};
+
 /** Repeats the same numbers for the same seed, so every painting is the same. */
 function numbers(seed) {
   let state = seed;

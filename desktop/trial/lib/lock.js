@@ -45,17 +45,18 @@ class Lock {
     powerMonitor.on('lock-screen', this.locked);
     // the second sign, in case the first does not come
     this.poll = setInterval(() => {
-      if (this.native.signs(screen.getPrimaryDisplay().bounds).locked) this.locked('session');
+      if (this.native.signs(screen.getPrimaryDisplay().bounds).locked) this.locked('CGSSessionScreenIsLocked');
     }, 250);
     this.waiting = setTimeout(() => this.end('Nobody locked the screen in 3 minutes. Press Start again when you are ready.'), WAIT_MS);
   }
 
+  /** Shows the page. `sign` is what told that the screen is locked; Electron's event brings none. */
   locked(sign) {
     if (this.lockedAt) return;
     this.lockedAt = Date.now();
     clearInterval(this.poll);
     clearTimeout(this.waiting);
-    this.onSeen({ lockSign: sign === 'session' ? 'CGSSessionScreenIsLocked' : 'powerMonitor lock-screen', shownAfterMs: null, error: null });
+    this.onSeen({ lockSign: typeof sign === 'string' ? sign : 'powerMonitor lock-screen', shownAfterMs: null, error: null });
     try {
       this.native.lockShow(this.win.getNativeWindowHandle(), this.attempt.way, CLOCK_S);
     } catch (error) {
