@@ -7,9 +7,11 @@ import type {
   BranchGraphData,
   DebugAttachment,
   CommitDetail,
+  FindingState,
   IssueType,
   Priority,
   RelationType,
+  ReviewFinding,
   Status,
   TestCase,
   TestCaseRunRole,
@@ -301,8 +303,60 @@ export async function restoreComment(ticketId: string, commentId: string): Promi
  * @param ticketId - Ticket to add the criterion to.
  * @param text - Criterion text.
  */
-export async function addAcceptanceCriterion(ticketId: string, text: string): Promise<Ticket> {
-  const res = await client.post<Ticket>(`/tickets/${ticketId}/acceptance-criteria`, { text });
+export async function addAcceptanceCriterion(ticketId: string, text: string, check?: string): Promise<Ticket> {
+  const res = await client.post<Ticket>(`/tickets/${ticketId}/acceptance-criteria`, { text, check });
+  return res.data;
+}
+
+/**
+ * Change the words or the check of a criterion. A change takes its result and tick away.
+ * @param ticketId - Ticket owning the criterion.
+ * @param criterionId - Criterion to change.
+ * @param change - The new text and check; an empty check removes it.
+ */
+export async function updateAcceptanceCriterion(
+  ticketId: string,
+  criterionId: string,
+  change: { text: string; check: string },
+): Promise<Ticket> {
+  const res = await client.patch<Ticket>(`/tickets/${ticketId}/acceptance-criteria/${criterionId}`, change);
+  return res.data;
+}
+
+/** Whether a criterion's result is still about the newest commit of the ticket's branch. */
+export type Freshness = 'fresh' | 'older' | 'none';
+
+/**
+ * How old each criterion's result is, by criterion id. Fails when git cannot say.
+ * @param ticketId - Ticket whose branch is asked.
+ */
+export async function getCriteriaState(ticketId: string): Promise<Record<string, Freshness>> {
+  // the keys are criterion ids: they stay as sent
+  const res = await client.get<Record<string, Freshness>>(`/tickets/${ticketId}/criteria-state`, { keepKeys: true });
+  return res.data;
+}
+
+/**
+ * The review findings of a ticket, open ones first.
+ * @param ticketId - Ticket to list the findings of.
+ */
+export async function getFindings(ticketId: string): Promise<ReviewFinding[]> {
+  const res = await client.get<ReviewFinding[]>(`/tickets/${ticketId}/findings`);
+  return res.data;
+}
+
+/**
+ * Mark a finding as fixed, declined or open again.
+ * @param ticketId - Ticket owning the finding.
+ * @param findingId - Finding to change.
+ * @param state - Where it stands now.
+ */
+export async function setFindingState(
+  ticketId: string,
+  findingId: string,
+  state: FindingState,
+): Promise<ReviewFinding> {
+  const res = await client.patch<ReviewFinding>(`/tickets/${ticketId}/findings/${findingId}`, { state });
   return res.data;
 }
 
@@ -948,8 +1002,16 @@ export function useDeleteComment() {
 
 /** Mutation: add an acceptance criterion. */
 export function useAddAcceptanceCriterion() {
-  return useTicketSubMutation(({ ticketId, text }: { ticketId: string; text: string }) =>
-    addAcceptanceCriterion(ticketId, text),
+  return useTicketSubMutation(({ ticketId, text, check }: { ticketId: string; text: string; check?: string }) =>
+    addAcceptanceCriterion(ticketId, text, check),
+  );
+}
+
+/** Mutation: change the words or the check of an acceptance criterion. */
+export function useUpdateAcceptanceCriterion() {
+  return useTicketSubMutation(
+    ({ ticketId, criterionId, text, check }: { ticketId: string; criterionId: string; text: string; check: string }) =>
+      updateAcceptanceCriterion(ticketId, criterionId, { text, check }),
   );
 }
 
