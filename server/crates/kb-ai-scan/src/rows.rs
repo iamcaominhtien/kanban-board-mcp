@@ -17,7 +17,7 @@ use crate::run::{ScanOptions, run_scan};
 
 /// The newest scan of the project that was not applied, from the last day (the wizard picks it up again).
 pub async fn latest(session: &Session, project_id: &str) -> Result<Option<ai_repo_scan::Model>, Error> {
-    let since = time::iso(&(chrono::Utc::now() - chrono::Duration::days(1)));
+    let since = time::iso(&(kb_base::time::now() - chrono::Duration::days(1)));
     Ok(ai_repo_scan::Entity::find()
         .filter(ai_repo_scan::Column::ProjectId.eq(project_id))
         .filter(ai_repo_scan::Column::AppliedAt.is_null())
@@ -107,7 +107,7 @@ pub fn job_view(raw: &str) -> Value {
         let end = if job.get("ended_at").is_some_and(pyjson::truthy) {
             at("ended_at")
         } else {
-            Some(chrono::Utc::now().fixed_offset())
+            Some(kb_base::time::now().fixed_offset())
         };
         let elapsed = match (start, end) {
             (Some(start), Some(end)) => (end - start).num_seconds(),

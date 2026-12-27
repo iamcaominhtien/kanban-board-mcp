@@ -11,11 +11,14 @@ import re
 import sys
 from pathlib import Path
 
-CRATES = ("kb-ai", "kb-ai-api", "kb-ai-run", "kb-ai-work", "kb-assist", "kb-base", "kb-board", "kb-notify")
+CRATES = (
+    "kb-ai", "kb-ai-api", "kb-ai-know", "kb-ai-run", "kb-ai-scan", "kb-ai-work", "kb-assist", "kb-base", "kb-board",
+    "kb-docs", "kb-doctext", "kb-draw", "kb-ideas", "kb-mcp", "kb-notify",
+)
 ALLOWED_FILE = "kb-base/src/time.rs"
 # `now` with or without its brackets: `unwrap_or_else(Utc::now)` reads the clock too
-READ = re.compile(r"\b(?:Utc|Local)::now\b")
-REASON = re.compile(r"//.*\breal time:\s*\S")
+READ = re.compile(r"\b(?:Utc|Local|SystemTime)::now\b")
+REASON = re.compile(r"//\s*real time:\s*\S")
 
 
 def offenders(crates: Path) -> list[str]:

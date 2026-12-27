@@ -133,7 +133,8 @@ export async function startServer(target, { uiDist = process.env.E2E_UI_DIST || 
     // now added to the real time.
     forwardClock(hours) {
       if (!clock) throw new Error('set `clock: true` on the scenario to move its clock');
-      const seconds = Number(fs.readFileSync(clockFile, 'utf8')) + hours * 3600;
+      // whole seconds: the server takes no other number (1.1 * 3600 is not one)
+      const seconds = Number(fs.readFileSync(clockFile, 'utf8')) + Math.round(hours * 3600);
       // written beside the file and moved over it, so the server never reads half a number
       fs.writeFileSync(`${clockFile}.next`, String(seconds));
       fs.renameSync(`${clockFile}.next`, clockFile);

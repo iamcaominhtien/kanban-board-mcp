@@ -44,7 +44,10 @@ async def main(a):
         b = await p.chromium.launch(executable_path=common.chromium_exe())
         ctx = await b.new_context(viewport={"width": W, "height": H}, device_scale_factor=1.5)
         # a board whose time moves: the browser's clock is installed before any page loads, and runs by itself
-        if a.clock: await ctx.clock.install()
+        if a.clock:
+            await ctx.clock.install()
+            # the time the board says now: an earlier `forward` stays in its file
+            await ctx.clock.set_system_time(board_clock.forward(a.clock, 0))
         pg = await ctx.new_page()
         cdp = await ctx.new_cdp_session(pg)
         def on_frame(e):

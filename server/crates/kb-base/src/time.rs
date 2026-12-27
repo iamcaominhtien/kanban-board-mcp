@@ -11,7 +11,8 @@ use crate::isoformat;
 
 /// The time now. The one place of the server that reads the computer's clock for what a person or a timer sees.
 ///
-/// In a debug build, when `KANBAN_TEST_CLOCK` names a file, the whole seconds in that file are added, so a test lets a
+/// In a debug build, when `KANBAN_TEST_CLOCK` names a file (and `KANBAN_CONFIG_DIR` and `KANBAN_DB_PATH` or
+/// `KANBAN_DATABASE_URL` name a board of its own), the whole seconds in that file are added, so a test lets a
 /// night pass in a second. The file is read at every call: the server and the runner process read the same one and
 /// agree. A file that is missing, empty or no number adds nothing (one line in the log). A release build only reads the
 /// computer's clock. What measures how long something took asks the computer itself ([`real_epoch`], `Instant`).
@@ -30,11 +31,15 @@ pub fn local_now() -> DateTime<Local> {
 /// How long a loop that waits for a time may sleep: `pause`, and at most a second while the test clock is set, so the
 /// loop notices soon that the clock moved.
 pub fn nap(pause: std::time::Duration) -> std::time::Duration {
+    if clock_is_set() { pause.min(std::time::Duration::from_secs(1)) } else { pause }
+}
+
+/// Whether a test can move [`now`]: a debug build, with `KANBAN_TEST_CLOCK` on a board of its own.
+pub fn clock_is_set() -> bool {
     #[cfg(debug_assertions)]
-    if test_clock::file().is_some() {
-        return pause.min(std::time::Duration::from_secs(1));
-    }
-    pause
+    return test_clock::file().is_some();
+    #[cfg(not(debug_assertions))]
+    false
 }
 
 /// The clock a test can move (debug builds only).
@@ -52,8 +57,24 @@ mod test_clock {
     /// Whether the last reading failed, so that a bad file is logged once and not at every call.
     static BAD: AtomicBool = AtomicBool::new(false);
 
+    /// Whether the clock in use was said, and whether refusing one was.
+    static SAID: AtomicBool = AtomicBool::new(false);
+
+    /// The clock file, unless the process would open the person's own board: a moved clock deletes what is past its
+    /// keeping time and dates new rows in the future, and setting it back undoes neither.
     pub(super) fn file() -> Option<PathBuf> {
-        std::env::var_os(VARIABLE).filter(|v| !v.is_empty()).map(PathBuf::from)
+        let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+        let path = PathBuf::from(set(VARIABLE)?);
+        let own = set("KANBAN_CONFIG_DIR").is_some()
+            && (set("KANBAN_DB_PATH").is_some() || set("KANBAN_DATABASE_URL").is_some());
+        if !SAID.swap(true, Ordering::Relaxed) {
+            if own {
+                tracing::warn!("{VARIABLE}: the server's time is moved by the seconds in {}", path.display());
+            } else {
+                tracing::error!("{VARIABLE} is ignored: set KANBAN_CONFIG_DIR and KANBAN_DB_PATH, a board of its own");
+            }
+        }
+        own.then_some(path)
     }
 
     pub(super) fn shift(real: DateTime<Utc>) -> DateTime<Utc> {

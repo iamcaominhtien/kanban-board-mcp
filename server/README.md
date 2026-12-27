@@ -126,10 +126,13 @@ removes them.
 
 **Letting time pass.** In a debug build, when `KANBAN_TEST_CLOCK` names a file, the server and its runner process add the
 whole seconds in that file to the real time (`echo 28800 > clock` is eight hours later; a release build has no such code).
+The clock is ignored unless `KANBAN_CONFIG_DIR` and `KANBAN_DB_PATH` name a board of its own: moving your own board's time
+would delete what is past its keeping time and date new rows in the future.
 In a test: `Options { clock: true, .. }` and `server.clock().forward(24)`; in `e2e/`: `clock: true` on the scenario and
-`await s.clock.forward(2)`, which moves the browser too. Only the crates that `scripts/check_clock.py` names read their
-time this way (`kb_base::time::now()`); CI refuses a direct `Utc::now()` in them. Docs, ideas, drawings and the repository
-scan still compute some ages from the real time.
+`await s.clock.forward(2)`, which moves the browser too. The crates that `scripts/check_clock.py` names read their time
+through `kb_base::time::now()`; CI refuses a direct `Utc::now()` in them. Files on disk keep the real time, so a workspace
+folder looks as old as the hours moved. A schedule more than two hours late (its catch-up time) is skipped, so go forward
+to just after the slot. Going back, what was checked in the skipped hours is not checked again until real time passes it.
 
 Format and lint before you finish a crate: `cargo fmt -p <crate>` and `cargo clippy -p <crate> --all-targets -- -D warnings`.
 
@@ -155,7 +158,7 @@ make a test pass; change one only when the behavior was meant to change.
 ## `e2e/`
 
 A Playwright check of the real UI against the server: headless Chromium, one server per scenario on its own temporary
-folders, 50 scenarios and over 1,000 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
+folders, 51 scenarios and over 1,000 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
 `PATH`, a signed-in account, a sample git repository), so the AI screens run without tokens. It needs the built server
 and stand-in (`cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude`), the built UI (`cd ui && npm ci &&
 npm run build`) and Playwright installed globally (`NODE_PATH`).
@@ -186,6 +189,7 @@ npm run build`) and Playwright installed globally (`NODE_PATH`).
 | 47c | components and shared styles: a selection saved as a component, copies from the panel and the Insert list, hover in another frame, "Update copies" keeping each copy's words with one Undo; a shared colour and its Undo; an AI changing the styles meanwhile (Keep mine, Use theirs); deleting a component; one from another canvas; the panel's widths |
 | 47d | links between frames: set in the editor, followed in Present (also to another page, with Back), kept after a reload, in the download and after an AI wrote the frame again; a link to a deleted frame says so and the frame is brought back; the same links on a phone |
 | 48 | text kept: a word typed just before a reload (description, unsent comment), HTML comments in a page made from Markdown, numbered tasks as boxes |
+| 52 | the test clock: two hours pass for the server and the browser, and a ticket says "2 hours ago" |
 
 Not covered: the real draw.io editor (not in the checkout), a real Claude sign-in. The desktop-only parts (OS
 notifications, the dock/taskbar badge, the update flow) have their own check in `desktop/e2e`, run with

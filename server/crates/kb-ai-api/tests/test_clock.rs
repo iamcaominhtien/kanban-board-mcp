@@ -63,12 +63,8 @@ async fn server_and_runner_store_the_same_moved_time() {
     assert_ahead(&stored(&f, &of_run("queued_at"), &[json!(t)]).await, ahead, from, "queued_at (server)");
     assert_ahead(&stored(&f, &of_run("started_at"), &[json!(t)]).await, ahead, from, "started_at (runner)");
     assert_ahead(&stored(&f, &of_run("ended_at"), &[json!(t)]).await, ahead, from, "ended_at (runner)");
-    let children = std::process::Command::new("ps")
-        .args(["-o", "args=", "--ppid", &f.server.pid().to_string()])
-        .output()
-        .expect("ps");
-    let children = String::from_utf8_lossy(&children.stdout);
-    assert!(children.contains("--runner"), "no runner process beside the server: {children}");
+    let runner = f.c.get("/ai/runner").await.json();
+    assert_eq!((&runner["mode"], &runner["alive"]), (&json!("process"), &json!(true)), "{runner}");
 }
 
 async fn runs(f: &Fixture, ticket_id: &str) -> usize {
@@ -117,7 +113,9 @@ async fn each_server_has_its_own_clock_and_a_bad_file_adds_nothing() {
     if !skip_unless_available("each_server_has_its_own_clock") {
         return;
     }
-    let options = Options { clock: true, ..Options::default() };
+    // in the server's own process: a runner beside it would log its own line about the bad file
+    let env = vec![("KANBAN_RUNNER".to_string(), "inprocess".to_string())];
+    let options = Options { env, clock: true, ..Options::default() };
     let (a, b) = (Server::start_with(options.clone()).await, Server::start_with(options).await);
     let (pid_a, _) = project(&a.client()).await;
     let (pid_b, _) = project(&b.client()).await;

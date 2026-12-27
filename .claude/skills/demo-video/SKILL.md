@@ -43,7 +43,7 @@ The same scenario always gives the same video, so changing a sentence or a step 
    screen, the spotlight sits on its target, and the zoom shows what the voice talks about. You cannot hear the video, so say so.
    To show that time passes: start the board with `--clock`, build with `--clock <folder>/clock` (the path `start` prints) and
    put a `forward` step in a scene. By hand: `start_board.py forward --dir <folder> --hours 8`. A release server has no
-   such clock.
+   such clock. A `forward` leaves the board moved: for a second build that must look the same, start a fresh board.
 6. **Stop the board**: `python3 "${CLAUDE_SKILL_DIR}/scripts/start_board.py" stop --dir <folder>`.
 7. **Hand it over**: attach the MP4 to the ticket with `ticket_items(item='attachment', path=<the mp4>, post=false)` and link the markdown it
    returns in your report (one comment, not one for the file and one for the report); the board plays a video right in the comment. Never give only a path on your disk.
@@ -79,7 +79,7 @@ and the scene waits for the voice to finish.
 | `until` | `frac` | waits until that fraction of the narration has played |
 | `wait` | `seconds` | pauses |
 | `key` | `key` | presses a key (`Escape` closes a ticket) |
-| `forward` | `hours` | lets hours pass for the board and its browser (needs `--clock`, below) |
+| `forward` | `hours` | lets hours pass for the board and its browser (needs `--clock`, step 5) |
 | `drag` | `target`, `dx`, `dy` (px), `ms` | presses on the target and moves by dx, dy (turns a 3D view) |
 | `select` | `target`, `value` | picks an option of a `<select>` |
 

@@ -280,7 +280,9 @@ pub async fn restore_page(session: &Session, page_id: &str) -> Result<Map<String
 /// no time is a `ValueError` and a time without an offset a `TypeError`; nothing catches either.
 fn days_since(deleted_at: &str) -> Result<i64> {
     match time::parse_iso(deleted_at) {
-        Some(time::Parsed::Aware(at)) => Ok((Utc::now() - at.with_timezone(&Utc)).num_seconds().div_euclid(86_400)),
+        Some(time::Parsed::Aware(at)) => {
+            Ok((kb_base::time::now() - at.with_timezone(&Utc)).num_seconds().div_euclid(86_400))
+        }
         Some(time::Parsed::Naive(_)) => {
             Err(Error::Other("can't subtract offset-naive and offset-aware datetimes".to_string()))
         }
@@ -419,7 +421,7 @@ pub async fn empty_recycle_bin(session: &Session, project_id: &str) -> Result<Ma
 
 /// Permanently delete pages past the retention period; return how many.
 pub async fn purge_expired(session: &Session, project_id: &str) -> Result<usize> {
-    let cutoff = time::iso(&(Utc::now() - Duration::days(RECYCLE_DAYS)));
+    let cutoff = time::iso(&(kb_base::time::now() - Duration::days(RECYCLE_DAYS)));
     let pages: Vec<docs_page::Model> = all_pages(session, project_id, true)
         .await?
         .into_iter()

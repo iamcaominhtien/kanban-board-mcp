@@ -186,7 +186,9 @@ fn due(last: Option<Instant>, now: Instant, every_s: f64) -> bool {
 
 async fn round(state: &mut Schedule, dirty: &Event) -> Result<()> {
     // many changes at once are one check: wait for a change, but look at the clock every second
-    let _ = tokio::time::timeout(Duration::from_secs(1), dirty.wait()).await;
+    // with the pause below, a round a second while a test clock is set
+    let wait = if kb_base::time::clock_is_set() { 750 } else { 1000 };
+    let _ = tokio::time::timeout(Duration::from_millis(wait), dirty.wait()).await;
     let t = Instant::now();
     let mut pause = 0.25; // many changes at once are one check
     if dirty.is_set() || due(state.last_full, t, RECONCILE_EVERY_S) {
@@ -207,6 +209,9 @@ async fn round(state: &mut Schedule, dirty: &Event) -> Result<()> {
         state.last_hour = Some(t);
         write_day_cards(None, None).await?;
         prune(None).await?;
+    }
+    if kb_base::time::clock_is_set() {
+        pause = f64::min(pause, 0.25);
     }
     tokio::time::sleep(Duration::from_secs_f64(pause)).await;
     Ok(())

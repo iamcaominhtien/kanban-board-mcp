@@ -7,7 +7,6 @@
 //! Limits: 200 per person and 500 per page. Switches: the project default (`highlights`) and the page's
 //! (`settings.highlights`).
 
-use chrono::Utc;
 use kb_base::{activity, events, time};
 use kb_db::Session;
 use kb_db::entities::{docs_highlight, docs_page, docs_version};
@@ -139,7 +138,7 @@ const REMOVED_WINDOW_MINUTES: i64 = 15;
 /// The highlights of a page removed in the last minutes: `{id, author, by}` (who made it, who removed it), so a
 /// reader who was looking at one can be told who removed it.
 async fn recently_removed(session: &Session, page_id: &str) -> Result<Vec<Value>> {
-    let now = Utc::now();
+    let now = kb_base::time::now();
     let rows = docs_highlight::Entity::find()
         .filter(docs_highlight::Column::PageId.eq(page_id))
         .filter(docs_highlight::Column::DeletedAt.is_not_null())

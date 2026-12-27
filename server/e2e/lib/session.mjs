@@ -61,7 +61,7 @@ export class Session {
     return this;
   }
 
-  // Lets hours pass for the server and for every page of this scenario (`clock: true` on the scenario): the pages'
+  // Lets hours pass for the server and for every page of this context (`clock: true` on the scenario): the pages'
   // time is set and goes on running. No timer of a page fires for the hours skipped; what a page shows changes when
   // it next draws it.
   get clock() {

@@ -655,7 +655,7 @@ async fn finish(session: &Session, id: &str, outcome: std::result::Result<Output
                     active.size = Set(Some(i32::try_from(bytes.len()).unwrap_or(i32::MAX)));
                     active.file_path = Set(Some(dir.join(&name).to_string_lossy().into_owned()));
                     active.expires_at =
-                        Set(Some((chrono::Utc::now() + chrono::Duration::days(KEEP_DAYS)).to_rfc3339()));
+                        Set(Some((kb_base::time::now() + chrono::Duration::days(KEEP_DAYS)).to_rfc3339()));
                 }
                 Err(e) => {
                     active.state = Set("failed".into());

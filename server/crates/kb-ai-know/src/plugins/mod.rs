@@ -515,7 +515,7 @@ async fn reinstall(
 
 /// `int(datetime.now(UTC).timestamp())`.
 fn chrono_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    u64::try_from(kb_base::time::now().timestamp()).unwrap_or(0)
 }
 
 /// The source's newest commit (on its ref, or the default branch), or None for a folder or when it cannot tell.

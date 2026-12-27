@@ -484,7 +484,7 @@ pub async fn close(srun_id: &str, state: &str, note: Option<String>, opts: Close
         srun.note = note.clone();
         srun.ended_at = Some(now_iso());
         let started = parse_iso(srun.started_at.as_deref());
-        srun.duration_s = started.map_or(0, |started| seconds(started.to_utc(), clock::now()).trunc() as i32);
+        srun.duration_s = started.map_or(0, |started| seconds(started.to_utc(), clock::now()).max(0.0).trunc() as i32);
         srun.cost_usd = cost.into();
         srun.updated_at = now_iso();
         let srun_member = srun.member_id.clone();
