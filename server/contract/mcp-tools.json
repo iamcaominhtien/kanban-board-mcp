@@ -2914,7 +2914,31 @@
        }
       ],
       "default": null,
-      "description": "ask: up to 6 choices, strings or {label, description, recommended}."
+      "description": "ask: up to 6, strings or {label, cost, suggested}."
+     },
+     "level": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "ask: stops (default) or can_wait: go on with the suggested option."
+     },
+     "reversible": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "ask: can be undone, so the suggestion may be taken after a wait."
      },
      "to": {
       "anyOf": [

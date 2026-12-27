@@ -689,6 +689,7 @@
         "knowledge_shared": false,
         "lessons_in_prompt": 20,
         "live_messages": true,
+        "question_wait_minutes": 10,
         "worktrees": {
           "base_branch": null,
           "base_port": 5200,
@@ -737,6 +738,7 @@
         "knowledge_shared": false,
         "lessons_in_prompt": 20,
         "live_messages": true,
+        "question_wait_minutes": 10,
         "worktrees": {
           "base_branch": null,
           "base_port": 5180,

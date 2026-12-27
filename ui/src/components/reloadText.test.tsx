@@ -3,6 +3,9 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('./ai/questions/TicketQuestions', () => ({
+  useTicketCards: () => ({ query: { dataUpdatedAt: 0 }, rows: [] }),
+}));
 vi.mock('../api/tickets', () => ({ uploadAnyFile: vi.fn() }));
 vi.mock('./MarkdownRenderer', () => ({ MarkdownRenderer: ({ children }: { children: string }) => <p>{children}</p> }));
 vi.mock('./docs/RefSuggester', () => ({ RefSuggester: () => null }));

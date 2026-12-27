@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiRunFull } from '../../types/ai';
+import type { Question } from '../../types/questions';
 import { ToastProvider } from '../Toast';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
@@ -10,6 +11,7 @@ vi.mock('../../api/client', () => ({ client: http }));
 
 import { RunView } from './RunView';
 import { AiBoardContext } from './aiUi';
+import { option, question } from './questions/fixtures';
 
 const run = (over: Partial<AiRunFull> = {}): AiRunFull =>
   ({
@@ -45,11 +47,12 @@ const run = (over: Partial<AiRunFull> = {}): AiRunFull =>
     ...over,
   }) as unknown as AiRunFull;
 
-function setup(current: AiRunFull, older: AiRunFull[] = []) {
+function setup(current: AiRunFull, older: AiRunFull[] = [], questions: Question[] = []) {
   http.get.mockImplementation((url: string) => {
     if (url === '/tickets/KAN-1/ai/runs') return Promise.resolve({ data: [current, ...older] });
     if (url === `/ai/runs/${current.id}`) return Promise.resolve({ data: current });
     if (url.endsWith('/messages')) return Promise.resolve({ data: [] });
+    if (url === '/projects/p1/questions') return Promise.resolve({ data: questions });
     return Promise.resolve({ data: [] });
   });
   http.post.mockResolvedValue({ data: {} });
@@ -115,11 +118,19 @@ describe('the run on a ticket', () => {
         live: false,
         question: { text: 'Which database?', options: ['Postgres', 'SQLite'], to: 'An' },
       }),
+      [],
+      [
+        question({
+          ticketId: 'KAN-1',
+          runId: 'r2',
+          text: 'Which database?',
+          options: [option('pg', 'Postgres'), option('lite', 'SQLite')],
+        }),
+      ],
     );
     expect(await screen.findByText('Which database?')).toBeTruthy();
-    fireEvent.click(screen.getAllByTestId('question-option')[1]);
-    fireEvent.click(screen.getByTestId('ai-answer-send'));
-    await waitFor(() => expect(http.post).toHaveBeenCalledWith('/ai/runs/r2/answer', { text: 'SQLite' }));
+    fireEvent.click(screen.getByRole('button', { name: 'SQLite' }));
+    await waitFor(() => expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'lite' }));
   });
 
   it('shows the report: summary, branch, pull request and what is still open', async () => {

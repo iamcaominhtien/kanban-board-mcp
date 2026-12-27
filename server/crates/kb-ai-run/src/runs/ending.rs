@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 
 use super::describe::publish_run;
 use super::{ENDED, RT, RunError, clip, ctx_for, thousands};
+use crate::questions::{self, Ask, Level};
 use crate::{compact, teams, touches};
 
 /// The keyword arguments of `_end` besides the state and the reason.
@@ -183,45 +184,22 @@ pub(crate) async fn finish(run_id: &str, result: &Value) -> Result<(), RunError>
         _ => Vec::new(),
     };
     if status == "question" && !asks_given.is_empty() {
-        let asks: Vec<String> = asks_given
-            .iter()
-            .filter_map(Value::as_str)
-            .filter(|a| !pytext::strip(a).is_empty())
-            .map(str::to_string)
-            .collect();
+        let asks: Vec<Ask> = asks_given.iter().filter_map(questions::ask_of).take(6).collect();
         // (`asks[0]` of a list with no text in it: Python's IndexError ends the run as failed)
-        let Some(first) = asks.first() else { return Err(RunError::Other("list index out of range".to_string())) };
-        let more: Vec<&String> = asks.iter().skip(1).take(5).collect();
-        {
-            let session = database::session();
-            let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
-                return Err(RunError::Other("'NoneType' object has no attribute 'question'".to_string()));
-            };
-            let question = json!({
-                "text": clip(first, 1000),
-                "options": [],
-                "to": run.started_by,
-                "asked_at": now_iso(),
-                "more": more,
-                "previous": touches::carry_answer(run.question.as_deref(), run.answer.as_deref()),
-            });
-            let mut row = kb_db::edit(run);
-            row.question = Set(Some(pyjson::dumps(&question)));
-            row.update(&session).await?;
-            session.commit().await?;
+        if asks.is_empty() {
+            return Err(RunError::Other("list index out of range".to_string()));
         }
-        let mut text = format!("**{name} asks:** {first}");
-        if asks.len() > 1 {
-            text += "\n\n";
-            text += &more.iter().map(|a| format!("- {a}")).collect::<Vec<_>>().join("\n");
+        let first = asks.iter().position(|a| a.level == Level::Stops);
+        let session = database::session();
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
+            return Err(RunError::Other("'NoneType' object has no attribute 'question'".to_string()));
+        };
+        questions::add_for_run(&session, &run, &asks).await?;
+        // questions that can all wait leave the run to finish: their answers reach the team as messages
+        if let Some(first) = first {
+            park_on(run_id, ticket_id.as_deref(), &name, number, &asks, first).await?;
+            return Ok(());
         }
-        let mut meta = Map::new();
-        meta.insert("kind".into(), json!("question"));
-        meta.insert("run_id".into(), json!(run_id));
-        meta.insert("run_number".into(), json!(number));
-        post_comment(ticket_id.as_deref(), &name, &text, meta).await?;
-        needs_input(run_id).await?;
-        return Ok(());
     }
     let mut lines = vec![summary];
     if let Some(open) = truthy("open_items") {
@@ -272,6 +250,57 @@ pub(crate) async fn finish(run_id: &str, result: &Value) -> Result<(), RunError>
     let opts = EndOpts { reply_comment_id: Some(reply_id), ..EndOpts::default() };
     end(run_id, "finished", reason.as_deref(), opts).await?;
     Ok(())
+}
+
+/// The report asks and at least one question stops the work: keep them on the run, say them on the ticket and wait.
+async fn park_on(
+    run_id: &str,
+    ticket_id: Option<&str>,
+    name: &str,
+    number: i32,
+    asks: &[Ask],
+    first: usize,
+) -> Result<(), RunError> {
+    let asked = &asks[first];
+    let more: Vec<&str> =
+        asks.iter().enumerate().filter(|(at, _)| *at != first).map(|(_, a)| a.text.as_str()).collect();
+    {
+        let session = database::session();
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(()) };
+        let labels: Vec<&str> = asked.options.iter().map(|o| o.label.as_str()).collect();
+        let details: Vec<Value> = asked
+            .options
+            .iter()
+            .map(|o| json!({"label": o.label, "description": o.cost, "recommended": o.suggested}))
+            .collect();
+        let mut question = json!({
+            "text": asked.text,
+            "options": labels,
+            "to": run.started_by,
+            "asked_at": now_iso(),
+            "more": more,
+            "previous": touches::carry_answer(run.question.as_deref(), run.answer.as_deref()),
+        });
+        // a question without choices keeps the shape it had before choices
+        if !details.is_empty() {
+            question["option_details"] = json!(details);
+        }
+        let mut row = kb_db::edit(run);
+        row.question = Set(Some(pyjson::dumps(&question)));
+        row.update(&session).await?;
+        session.commit().await?;
+    }
+    let mut text = format!("**{name} asks:** {}", asked.text);
+    if !more.is_empty() {
+        text += "\n\n";
+        text += &more.iter().map(|a| format!("- {a}")).collect::<Vec<_>>().join("\n");
+    }
+    let mut meta = Map::new();
+    meta.insert("kind".into(), json!("question"));
+    meta.insert("run_id".into(), json!(run_id));
+    meta.insert("run_number".into(), json!(number));
+    post_comment(ticket_id, name, &text, meta).await?;
+    needs_input(run_id).await
 }
 
 /// `_needs_input`: the lead asked a person; the run parks until the answer.
@@ -503,6 +532,9 @@ pub async fn end(
         }
         (run, member)
     };
+    if state == "cancelled" {
+        questions::withdraw_for_run(run_id).await?;
+    }
     let writer = RT.inner().writers.remove(run_id);
     if let Some(writer) = writer {
         writer.close().await;

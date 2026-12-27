@@ -777,7 +777,8 @@
    "on": false,
    "poll_min": 5,
    "auto": true
-  }
+  },
+  "question_wait_minutes": 10
  },
  "ops_get": [
   {
@@ -809,7 +810,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -841,7 +843,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -873,7 +876,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -905,7 +909,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -937,7 +942,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -969,7 +975,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1001,7 +1008,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1026,7 +1034,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1059,6 +1068,7 @@
      "poll_min": 1,
      "auto": true
     },
+    "question_wait_minutes": 10,
     "bogus": 1
    }
   },
@@ -1093,7 +1103,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1125,7 +1136,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1162,7 +1174,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1187,7 +1200,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1221,7 +1235,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   }
  ],
@@ -1259,7 +1274,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"worktrees\": {\"on\": true}}"
   },
@@ -1298,7 +1314,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"env_path\": [\"/opt/bin\"]}"
   },
@@ -1336,7 +1353,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"worktrees\": {\"on\": true, \"prepare\": \"uv sync\", \"base_port\": 6000}, \"live_messages\": false}"
   },
@@ -1374,7 +1392,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"commands\": {\"test\": \"x\"}}"
   },
@@ -1413,7 +1432,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"checks_off\": [\"test\"]}"
   },
@@ -1450,7 +1470,8 @@
      "on": true,
      "poll_min": 9,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"github\": {\"on\": true, \"poll_min\": 9}}"
   },
@@ -1483,7 +1504,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{}"
   },
@@ -1516,7 +1538,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{}"
   },
@@ -1544,7 +1567,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"worktrees\": null}"
   },
@@ -1572,7 +1596,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"worktrees\": \"x\"}"
   },
@@ -1617,7 +1642,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"board_skills\": [{\"skill\": \"\\u00e9\", \"on\": false}]}"
   }

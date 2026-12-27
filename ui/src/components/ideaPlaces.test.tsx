@@ -5,6 +5,9 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const http = vi.hoisted(() => ({ get: vi.fn(async () => ({ data: [] })), post: vi.fn() }));
+vi.mock('./ai/questions/TicketQuestions', () => ({
+  useTicketCards: () => ({ query: { dataUpdatedAt: 0 }, rows: [] }),
+}));
 vi.mock('../api/client', async (original) => ({
   ...(await original<typeof import('../api/client')>()),
   client: http,

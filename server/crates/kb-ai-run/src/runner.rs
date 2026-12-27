@@ -214,6 +214,7 @@ async fn dispatch(row: &ai_run_command::Model) {
             "wake" => {
                 let session = database::session();
                 power::after_wake(&session).await?;
+                crate::questions::after_wake().await?;
             }
             "start" => runs::RT.wake.set(),
             other => tracing::warn!(target: "kanban.runner", "Unknown runner command {other}"),

@@ -17,6 +17,7 @@ mod common;
 
 use common::runs_env::{Env, assign, last_run, steps_of, wait};
 use kb_ai::guard;
+use kb_ai_run::questions::{Ask, choices_of};
 use kb_ai_run::runs;
 use kb_db::database;
 use kb_db::entities::{ai_run, ai_run_message, ticket};
@@ -238,7 +239,8 @@ async fn test_the_lead_can_ask_through_the_tool_and_message_another_ticket() {
     .await;
     let ctx = guard::context_for_token(&token).await.expect("the run's context");
     let options = [json!("Red"), json!({"label": "Blue", "recommended": true})];
-    let out = runs::record_question(&ctx, "Which colour?", Some(&options)).await.expect("asked");
+    let ask = Ask { text: "Which colour?".into(), options: choices_of(&options), ..Ask::default() };
+    let out = runs::record_question(&ctx, ask).await.expect("asked");
     assert!(out["posted"] == true && out["next"].as_str().expect("next").contains("Stop now"));
     let session = database::session();
     let stored = ai_run::Entity::find_by_id(run.id.as_str()).one(&session).await.expect("query").expect("the run");

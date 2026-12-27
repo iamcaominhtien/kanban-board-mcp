@@ -81,7 +81,7 @@ const POST_PYTHON: [(&str, &str, &str); 5] = [
 
 /// Tables a migration after the Python server made: asserted, then stripped like the request keys' table.
 fn strip_post_python_tables(dump: &mut Value) {
-    for table in ["board_commit", "review_finding"] {
+    for table in ["board_commit", "review_finding", "ai_question"] {
         let data = dump["data"].as_object_mut().expect("data by table");
         assert!(data.remove(table).is_some(), "{table} missing");
         for rows in dump["schema"].as_object_mut().expect("schema by kind").values_mut() {
@@ -89,7 +89,7 @@ fn strip_post_python_tables(dump: &mut Value) {
                 rows.retain(|r| {
                     r.get(0)
                         .and_then(Value::as_str)
-                        .is_none_or(|n| n != table && !n.ends_with(&format!("{table}_ticket_id")))
+                        .is_none_or(|n| n != table && !n.starts_with(&format!("ix_{table}_")))
                 });
             }
         }

@@ -124,10 +124,14 @@ pub async fn send(
         Some((team, scope_id)) => {
             let note = team_note(by, &ai.id, text);
             let sent = match seams::runs() {
-                Some(runs) => runs.deliver_to_ticket(&scope_id, &note, by).await.map_err(|err| match err {
-                    seams::DeliverError::Run(message) => Error::Value(message),
-                    seams::DeliverError::Other(message) => Error::Other(message),
-                })?,
+                Some(runs) => {
+                    let failed = |err| match err {
+                        seams::DeliverError::Run(message) => Error::Value(message),
+                        seams::DeliverError::Other(message) => Error::Other(message),
+                    };
+                    runs.answered_in_chat(&scope_id, by, text).await.map_err(failed)?;
+                    runs.deliver_to_ticket(&scope_id, &note, by).await.map_err(failed)?
+                }
                 None => {
                     return Err(Error::Other(
                         "The AI team's runs are not connected (kb_assist::seams::Runs): the note was not delivered."

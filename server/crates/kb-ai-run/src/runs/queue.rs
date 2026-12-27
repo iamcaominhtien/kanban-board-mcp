@@ -336,6 +336,9 @@ pub async fn tick() -> Result<(), DbErr> {
 async fn run_loop() {
     loop {
         RT.wake.clear();
+        if let Err(err) = crate::questions::tick().await {
+            tracing::error!(target: "kanban.ai.runs", "The pass over the questions failed: {err}");
+        }
         match tick().await {
             Ok(()) => {
                 let due =
@@ -362,6 +365,9 @@ pub async fn start_scheduler() -> Result<(), DbErr> {
         return Ok(());
     }
     recover_on_startup().await?;
+    if let Err(err) = crate::questions::recover().await {
+        tracing::error!(target: "kanban.ai.runs", "The questions were not recovered: {err}");
+    }
     let mut inner = RT.inner();
     if inner.scheduler.as_ref().is_none_or(|t| t.is_finished()) {
         inner.scheduler = Some(ctx::spawn(run_loop()));

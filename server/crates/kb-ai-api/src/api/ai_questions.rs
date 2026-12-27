@@ -1,0 +1,88 @@
+//! The questions the AI (and the board) asks a person: the lists, an answer with ten seconds to take it back, and
+//! "later". The rules are in `kb_ai_run::questions`.
+
+use axum::Json;
+use kb_ai_run::questions::{self, Error};
+use kb_base::error::{Body, Path, Query};
+use kb_base::{ApiError, ApiResult, Routes, activity};
+use kb_db::entities::{ai_question, project};
+use kb_db::sea_orm::EntityTrait;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+/// The routes of this file.
+pub fn routes() -> Routes {
+    Routes::new()
+        .get("/projects/{project_id}/questions", get_project_questions)
+        .get("/questions", get_questions)
+        .post("/questions/{question_id}/answer", post_answer)
+        .post("/questions/{question_id}/undo", post_undo)
+        .post("/questions/{question_id}/later", post_later)
+}
+
+/// `state` is one state (default: the open ones); `ticket` narrows to one ticket, then in every state unless `state`
+/// is given.
+#[derive(Debug, Deserialize)]
+struct ListQuery {
+    state: Option<String>,
+    ticket: Option<String>,
+}
+
+/// An option's `key`, own words as `text`, or both when the option needs a reason.
+#[derive(Debug, Deserialize)]
+struct AnswerBody {
+    key: Option<String>,
+    text: Option<String>,
+}
+
+fn by() -> String {
+    let actor = activity::current_actor();
+    if actor.is_empty() { "user".to_string() } else { actor }
+}
+
+fn failure(err: Error) -> ApiError {
+    match err {
+        Error::NotFound => ApiError::not_found("Question not found"),
+        Error::Conflict(detail) => ApiError::conflict(detail),
+        Error::Invalid(detail) => ApiError::unprocessable(detail),
+        Error::Db(err) => err.into(),
+    }
+}
+
+async fn view(row: ai_question::Model) -> ApiResult<Json<Value>> {
+    Ok(Json(questions::view_of(&row).await?))
+}
+
+async fn listed(project: Option<&str>, query: ListQuery) -> ApiResult<Json<Value>> {
+    let list = questions::list(project, query.state.as_deref(), query.ticket.as_deref()).await?;
+    Ok(Json(json!(list)))
+}
+
+async fn get_project_questions(
+    Path(project_id): Path<String>,
+    Query(query): Query<ListQuery>,
+) -> ApiResult<Json<Value>> {
+    let session = kb_db::session();
+    if project::Entity::find_by_id(project_id.as_str()).one(&session).await?.is_none() {
+        return Err(ApiError::not_found("Project not found"));
+    }
+    listed(Some(&project_id), query).await
+}
+
+/// The questions of every project.
+async fn get_questions(Query(query): Query<ListQuery>) -> ApiResult<Json<Value>> {
+    listed(None, query).await
+}
+
+async fn post_answer(Path(question_id): Path<String>, Body(body): Body<AnswerBody>) -> ApiResult<Json<Value>> {
+    let row = questions::answer(&question_id, &by(), body.key.as_deref(), body.text.as_deref()).await;
+    view(row.map_err(failure)?).await
+}
+
+async fn post_undo(Path(question_id): Path<String>) -> ApiResult<Json<Value>> {
+    view(questions::undo(&question_id).await.map_err(failure)?).await
+}
+
+async fn post_later(Path(question_id): Path<String>) -> ApiResult<Json<Value>> {
+    view(questions::later(&question_id).await.map_err(failure)?).await
+}

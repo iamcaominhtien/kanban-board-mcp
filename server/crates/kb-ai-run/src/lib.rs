@@ -25,6 +25,7 @@ pub mod health;
 pub mod launch;
 pub mod messaging;
 pub(crate) mod pynum;
+pub mod questions;
 pub mod resources;
 pub mod runner;
 pub mod runs;

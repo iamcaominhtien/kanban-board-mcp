@@ -1,0 +1,241 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { chosenActor } from '../../../api/actorHeader';
+import { useOpenQuestions, useTicketQuestions } from '../../../api/questions';
+import { useOnline } from '../../../hooks/useOnline';
+import type { Question } from '../../../types/questions';
+import { AiAvatar, hhmm, useAiBoardState } from '../aiUi';
+import { EMPTY_MEMORY, leave, remember, showHeld } from './list';
+import { QuestionCard, SENT_MS } from './QuestionCard';
+import css from './questionCard.module.css';
+import { askerName } from './words';
+
+/** How long a card another person answered stays, so it can be read. */
+const OTHERS_MS = 10_000;
+const WITHDRAWN_MS = 3000;
+const FOLD_MS = 180;
+const NEW_MS = 10_000;
+/** How many cards stand open; the others are one line each. */
+const OPEN_CARDS = 3;
+
+/** After how long a card leaves Needs you; `null`: it stays. */
+function leavesAfter(q: Question): number | null {
+  if (q.state === 'answered') return q.answeredBy === (chosenActor() ?? 'user') ? SENT_MS : OTHERS_MS;
+  if (q.state === 'withdrawn') return WITHDRAWN_MS;
+  // the suggestion was taken, or the ticket of a question that could wait is done
+  return q.state === 'defaulted' ? 0 : null;
+}
+
+interface ListCardProps {
+  projectId: string;
+  row: Question;
+  /** The server still lists it as open; else its row is read with its ticket. */
+  listed: boolean;
+  folded: boolean;
+  fresh: boolean;
+  noRight?: boolean;
+  onLeave: (id: string) => void;
+  onToggle: (id: string) => void;
+  /** A card the person opened by hand can be folded again. */
+  foldable: boolean;
+}
+
+/** One place in the list: the card, or its one line while it is folded. */
+function ListCard(props: ListCardProps) {
+  const { projectId, row, listed, folded, fresh, onLeave, onToggle } = props;
+  const { members } = useAiBoardState();
+  const ticket = useTicketQuestions(projectId, listed ? null : row.ticketId);
+  const question = (listed ? row : ticket.data?.find((q) => q.id === row.id)) ?? row;
+  const lost = !listed && (!row.ticketId || (!!ticket.data && !ticket.data.some((q) => q.id === row.id)));
+  const delay = lost ? 0 : leavesAfter(question);
+  const [folding, setFolding] = useState(false);
+
+  useEffect(() => {
+    if (delay === null) {
+      setFolding(false);
+      return undefined;
+    }
+    const fade = window.setTimeout(() => setFolding(true), delay);
+    const end = window.setTimeout(() => onLeave(row.id), delay + (delay ? FOLD_MS : 0));
+    return () => {
+      window.clearTimeout(fade);
+      window.clearTimeout(end);
+    };
+  }, [delay, onLeave, row.id]);
+
+  const line = folded && question.state === 'open';
+  return (
+    <>
+      {line && (
+        <button
+          type="button"
+          className={`${css.scope} ${css.folded}`}
+          aria-expanded={false}
+          onClick={() => onToggle(row.id)}
+        >
+          <span aria-hidden="true">
+            <AiAvatar color={members.get(question.asker.memberId ?? '')?.color} size={24} />
+          </span>
+          <span className={css.grow}>
+            <span className={css.strong}>{askerName(question)}</span>
+            <br />
+            <span className={css.muted}>{question.text}</span>
+          </span>
+        </button>
+      )}
+      {/* kept while folded, so what was typed stays */}
+      <div className={folding ? css.leaving : fresh ? css.arrives : undefined} hidden={line} data-row={row.id}>
+        <QuestionCard
+          question={question}
+          justNow={fresh}
+          noRight={props.noRight}
+          onFold={props.foldable ? () => onToggle(row.id) : undefined}
+        />
+      </div>
+    </>
+  );
+}
+
+/** Whether the pointer or the focus is in the list. */
+function useReading() {
+  const [pointer, setPointer] = useState(false);
+  const [focus, setFocus] = useState(false);
+  return {
+    reading: pointer || focus,
+    handlers: {
+      onPointerEnter: () => setPointer(true),
+      onPointerLeave: () => setPointer(false),
+      onFocus: () => setFocus(true),
+      onBlur: (e: React.FocusEvent<HTMLElement>) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false);
+      },
+    },
+  };
+}
+
+export interface QuestionListProps {
+  projectId: string;
+  /** What else waits for the person, shown under the questions, and how many there are. */
+  children?: ReactNode;
+  others?: number;
+  noRight?: boolean;
+}
+
+/** Needs you: the open questions in the order of the server, then everything else that waits (question.list). */
+export function QuestionList({ projectId, children, others = 0, noRight }: QuestionListProps) {
+  const query = useOpenQuestions(projectId);
+  const online = useOnline();
+  const { reading, handlers } = useReading();
+  const [memory, setMemory] = useState(EMPTY_MEMORY);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const rows = query.data;
+
+  if (rows) {
+    const next = remember(memory, rows, reading);
+    const settled = !reading && next.held.size ? showHeld(next, rows) : next;
+    if (settled !== memory) setMemory(settled);
+  }
+
+  useEffect(() => {
+    if (!memory.fresh.size) return undefined;
+    const timer = window.setTimeout(() => setMemory((m) => ({ ...m, fresh: new Set() })), NEW_MS);
+    return () => window.clearTimeout(timer);
+  }, [memory.fresh]);
+
+  // the card that takes a free place gets the focus, when the person was on the card that left
+  const list = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
+  const onLeave = useCallback((id: string) => {
+    const card = list.current?.querySelector(`[data-row="${id}"]`);
+    moved.current = !!card?.contains(document.activeElement);
+    setMemory((m) => leave(m, id));
+  }, []);
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    const cards = list.current?.querySelectorAll<HTMLElement>('[data-row]:not([hidden])');
+    const card = cards?.[Math.min(OPEN_CARDS, cards.length) - 1];
+    card?.querySelector<HTMLElement>('[data-option], input')?.focus();
+  }, [memory.shown]);
+
+  const toggle = useCallback((id: string) => {
+    setOpened((old) => {
+      const next = new Set(old);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }, []);
+
+  const count = memory.shown.length + memory.held.size + others;
+  const listed = new Set(rows?.map((q) => q.id));
+  const folded = memory.shown.filter((q, i) => i >= OPEN_CARDS && !opened.has(q.id) && q.state === 'open').length;
+  const nothing = !!rows && !count;
+  return (
+    <section
+      data-testid={nothing ? 'at-needs-you-empty' : 'at-needs-you'}
+      style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+    >
+      <h2 className="at-h">Needs you {count > 0 && <span>· {count}</span>}</h2>
+      {query.isPending && (
+        <div className={css.scope} aria-busy="true" aria-label="Loading the questions">
+          <div className={css.skeleton}>
+            <i />
+          </div>
+        </div>
+      )}
+      {query.isError && !rows && (
+        <div className={`${css.scope} ${css.note} ${css.bad}`} role="alert">
+          <span className={css.grow}>Couldn't load the questions.</span>
+          <button type="button" className={css.link} onClick={() => void query.refetch()}>
+            Try again
+          </button>
+        </div>
+      )}
+      {!online && memory.shown.length > 0 && (
+        <output className={`${css.scope} ${css.note} ${css.warn}`}>
+          Not connected. This is what the board last said, at {hhmm(new Date(query.dataUpdatedAt).toISOString())}.
+        </output>
+      )}
+      {memory.held.size > 0 && (
+        <output className={`${css.scope} ${css.note}`}>
+          <span className={css.grow}>
+            {memory.held.size} new question{memory.held.size === 1 ? '' : 's'}
+          </span>
+          <button type="button" className={css.link} onClick={() => setMemory((m) => showHeld(m, rows ?? []))}>
+            Show it
+          </button>
+        </output>
+      )}
+      {memory.shown.length > 0 && (
+        <div ref={list} className={`${css.scope} ${css.stack}`} {...handlers}>
+          {memory.shown.map((row, i) => (
+            <FoldedHeading key={row.id} show={i === OPEN_CARDS && folded > 0} folded={folded}>
+              <ListCard
+                projectId={projectId}
+                row={row}
+                listed={listed.has(row.id)}
+                folded={i >= OPEN_CARDS && !opened.has(row.id)}
+                foldable={i >= OPEN_CARDS && opened.has(row.id)}
+                fresh={memory.fresh.has(row.id)}
+                noRight={noRight}
+                onLeave={onLeave}
+                onToggle={toggle}
+              />
+            </FoldedHeading>
+          ))}
+        </div>
+      )}
+      {nothing && <div className="at-plain">Nothing waits for you.</div>}
+      {children}
+    </section>
+  );
+}
+
+/** The line over the folded questions, before the first of them. */
+function FoldedHeading({ show, folded, children }: { show: boolean; folded: number; children: ReactNode }) {
+  return (
+    <>
+      {show && <span className={css.muted}>{folded} more, in the order of what they hold up</span>}
+      {children}
+    </>
+  );
+}

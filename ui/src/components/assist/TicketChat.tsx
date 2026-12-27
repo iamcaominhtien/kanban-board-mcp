@@ -1,8 +1,8 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTicketRuns } from '../../api/ai';
 import type { Ticket } from '../../types/ticket';
-import { QuestionCard } from '../ai/QuestionCard';
 import { useAnswerFocus } from '../ai/answerFocus';
+import { TicketCards, useTicketCards } from '../ai/questions/TicketQuestions';
 import { RunStateChip, fmtElapsed, money, useAiBoardState } from '../ai/aiUi';
 import { ScopedChat } from './ScopedChat';
 import { ContextMeter } from './ContextMeter';
@@ -48,15 +48,20 @@ function TicketRunsList({ ticketId, onOpenRun }: { ticketId: string; onOpenRun: 
 }
 
 /** A team's question waiting for this person on this ticket: answered here, in the chat the person is using. */
-function AskBanner({ ticketId }: { ticketId: string }) {
-  const runs = useTicketRuns(ticketId).data ?? [];
-  const asking = runs.find((r) => r.state === 'needs_input' && r.question);
+function AskBanner({ projectId, ticketId }: { projectId: string; ticketId: string }) {
+  const { query, rows } = useTicketCards(projectId, ticketId);
+  const live = rows.filter((q) => q.state === 'open' || q.state === 'answering');
+  // a card answered here stays, so it can say what became of the answer
+  const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
+  const added = live.filter((q) => !seen.has(q.id));
+  if (added.length) setSeen(new Set([...seen, ...added.map((q) => q.id)]));
+  const shown = rows.filter((q) => seen.has(q.id));
   const ref = useRef<HTMLDivElement>(null);
-  useAnswerFocus(asking ? ticketId : null, ref);
-  if (!asking) return null;
+  useAnswerFocus(live.length ? ticketId : null, ref);
+  if (!shown.length) return null;
   return (
     <div ref={ref} style={{ padding: '10px 12px 0' }} data-testid="chat-ask-banner">
-      <QuestionCard run={asking} />
+      <TicketCards rows={shown} readAt={query.dataUpdatedAt} />
     </div>
   );
 }
@@ -83,7 +88,7 @@ export function TicketChat({
   return (
     <ScopedChat
       scope={scope}
-      banner={<AskBanner ticketId={ticket.id} />}
+      banner={<AskBanner projectId={ticket.projectId} ticketId={ticket.id} />}
       onClose={onClose}
       onOpenAiMembers={() => openAiPage?.()}
       runsTab={{

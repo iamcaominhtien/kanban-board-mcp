@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use kb_ai::store::{active_runs, loads, now_iso};
+use kb_ai::store::{active_runs, now_iso};
 use kb_ai::{audit, guard, runner_link, steps, transcripts};
 use kb_board::tickets as svc_tickets;
 use kb_db::database;
@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use super::describe::publish_run;
 use super::execute::{Failure, execute_cli, in_task_of};
 use super::{ENDED, EndOpts, NewRun, RT, RunError, clip, create_run, defers_to_runner, end, refuse, spawn_execute};
-use crate::resources;
+use crate::{questions, resources};
 
 /// Stop a run from any active state; files stay as they are.
 pub async fn cancel(
@@ -336,7 +336,8 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
         let session = database::session();
         return Ok(ai_run::Entity::find_by_id(run_id).one(&session).await?);
     }
-    let (run, token, asked) = {
+    let _one = questions::RESUME.lock().await;
+    let asked = {
         let session = database::session();
         let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
             return refuse("Run not found.");
@@ -344,14 +345,49 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
         if run.state != "needs_input" {
             return refuse("This run is not waiting for an answer.");
         }
-        let mut q = match loads(run.question.as_deref(), json!({})) {
-            Value::Object(map) => map,
-            _ => Map::new(),
+        match questions::object(run.question.as_deref()).get("text") {
+            Some(Value::String(s)) => s.clone(),
+            Some(other) => kb_base::pyjson::py_str(other),
+            None => String::new(),
+        }
+    };
+    questions::close_for_run(run_id, by, text).await?;
+    // answers already given by a click and not yet sent go with this one
+    let earlier: Vec<String> = questions::take_answers(run_id)
+        .await?
+        .iter()
+        .filter_map(|q| questions::answer_of(q).map(|a| format!("\n“{}”:\n{}", q.text, a.words())))
+        .collect();
+    let note = format!(
+        "{by} answered your question “{asked}”:\n{text}{}\n\nContinue the work with this answer and finish as \
+         instructed.",
+        earlier.concat()
+    );
+    resume_run(run_id, by, &format!("**Answer:** {text}"), text, note).await
+}
+
+/// Resume a run that waits: the answer is a comment on its ticket, and `note` is what its conversation hears. The
+/// caller holds `questions::RESUME`.
+pub(crate) async fn resume_run(
+    run_id: &str,
+    by: &str,
+    comment: &str,
+    answer: &str,
+    note: String,
+) -> Result<Option<ai_run::Model>, RunError> {
+    let (run, token) = {
+        let session = database::session();
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
+            return refuse("Run not found.");
         };
+        if run.state != "needs_input" {
+            return refuse("This run is not waiting for an answer.");
+        }
+        let mut q = questions::object(run.question.as_deref());
         if let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) {
             let mut meta = Map::new();
             meta.insert("answer_to_run".into(), json!(run.id));
-            svc_tickets::add_comment(&session, ticket_id, &format!("**Answer:** {text}"), by, Some(&meta)).await?;
+            svc_tickets::add_comment(&session, ticket_id, comment, by, Some(&meta)).await?;
             let ticket = ticket::Entity::find_by_id(ticket_id).one(&session).await?;
             if let Some(ticket) = ticket.filter(|t| t.pending) {
                 svc_tickets::reopen::clear_pending(
@@ -369,24 +405,16 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
         };
         q.insert("answered_at".into(), json!(now_iso()));
         q.insert("answered_by".into(), json!(by));
-        let asked = match q.get("text") {
-            Some(Value::String(s)) => s.clone(),
-            Some(other) => kb_base::pyjson::py_str(other),
-            None => String::new(),
-        };
         let token = guard::new_token();
         let mut row = kb_db::edit(run);
         row.question = Set(Some(kb_base::pyjson::dumps(&Value::Object(q))));
-        row.answer = Set(Some(text.to_string()));
+        row.answer = Set(Some(answer.to_string()));
         row.state = Set("starting".to_string());
         row.token_hash = Set(Some(guard::token_hash(&token)));
         let run = row.update(&session).await?;
         session.commit().await?;
-        (run, token, asked)
+        (run, token)
     };
-    let note = format!(
-        "{by} answered your question “{asked}”:\n{text}\n\nContinue the work with this answer and finish as instructed."
-    );
     spawn_execute(run_id, token, Some(note));
     publish_run(run_id).await?;
     Ok(Some(run))

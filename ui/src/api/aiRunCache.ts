@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import camelcaseKeys from 'camelcase-keys';
 import type { AiMessageEvent, AiRun, AiRunEvent, AiRunFull, AiStepEvent, BoardRun, RunStep } from '../types/ai';
 import { aiKeys, type AiBoardData } from './ai';
+import { questionKeys } from './questions';
 import { resetRunCounters, setRunCounter } from './runCounters';
 
 /** Steps by seq, oldest first, each seq once (a later copy replaces an earlier one: its output may have arrived). */
@@ -217,6 +218,7 @@ export function applyMessageEvent(qc: QueryClient, ev: AiMessageEvent): void {
 
 // `{"type": "ai.…"` at the start: how the server writes a typed AI event (events.publish_typed)
 const AI_TYPED = /^\{\s*"type"\s*:\s*"ai\./;
+const AI_QUESTION = /^\{\s*"type"\s*:\s*"ai\.question"/;
 
 /**
  * Route one SSE message. Returns true when it was an AI event (so the generic invalidation is skipped). A typed AI
@@ -224,6 +226,12 @@ const AI_TYPED = /^\{\s*"type"\s*:\s*"ai\./;
  * reason to refetch: taken for "anything changed", it made the whole app refetch everything while an AI ran.
  */
 export function applyAiEvent(qc: QueryClient, data: string): boolean {
+  // a question changed: the lists are read again, with the ticket and the board that show its run waiting
+  if (AI_QUESTION.test(data)) {
+    void qc.invalidateQueries({ queryKey: questionKeys.all });
+    void qc.invalidateQueries({ queryKey: ['notifications'] });
+    return true;
+  }
   const ev = parseAiEvent(data);
   if (!ev) return AI_TYPED.test(data);
   if (ev.type === 'ai.step') applyStepEvent(qc, ev);
