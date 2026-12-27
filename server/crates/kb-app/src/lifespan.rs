@@ -44,10 +44,22 @@ pub async fn startup() -> Result<Running, DatabaseError> {
 }
 
 /// Refuses a test's clock on a board whose workspace folder the test did not name, before anything goes by it.
-pub(crate) async fn check_test_clock() {
+async fn check_test_clock() {
     if let Err(err) = kb_board::workspace::check_test_clock(&database::session()).await {
         tracing::error!(target: "kanban.http", "The workspace settings could not be read: {err}");
     }
+}
+
+/// `check_test_clock` at once and then every second in the task it returns, for the processes without a sweep loop: when
+/// the workspace folder changes in Settings, they go back to the real time as the server does.
+pub(crate) async fn follow_test_clock() -> JoinHandle<()> {
+    check_test_clock().await;
+    tokio::spawn(async {
+        while kb_base::time::clock_is_set() {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            check_test_clock().await;
+        }
+    })
 }
 
 // Neither this loop nor the rescan below waits for a time, so a test's clock does not wake them (`time::nap`)
@@ -138,5 +150,8 @@ pub async fn runner() -> i32 {
         tracing::error!(target: "kanban.runner", "The AI runner cannot open the database: {err}");
         return 1;
     }
-    kb_ai_run::runner::main().await
+    let clock = follow_test_clock().await;
+    let code = kb_ai_run::runner::main().await;
+    clock.abort();
+    code
 }

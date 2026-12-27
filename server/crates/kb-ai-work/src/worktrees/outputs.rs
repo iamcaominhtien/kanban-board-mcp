@@ -144,6 +144,18 @@ impl MoveOutcome {
     }
 }
 
+/// `parent/name`, with a number behind it when that folder is there: the same second can come twice (a clock set back),
+/// and files moved into the first one would replace those of the same name.
+fn free_folder(parent: &Path, name: &str) -> PathBuf {
+    let mut folder = parent.join(name);
+    let mut n = 1;
+    while folder.exists() {
+        n += 1;
+        folder = parent.join(format!("{name}-{n}"));
+    }
+    folder
+}
+
 fn move_file(src: &Path, target: &Path) -> std::io::Result<()> {
     // `shutil.move`: a rename, or a copy and a delete across file systems
     if std::fs::rename(src, target).is_ok() {
@@ -178,8 +190,8 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
         (row, (root, found))
     };
     let (root, found) = root;
-    let dest: PathBuf =
-        root.join("from-worktree").join(kb_base::time::local_now().format("%Y-%m-%d-%H%M%S").to_string());
+    let dest =
+        free_folder(&root.join("from-worktree"), &kb_base::time::local_now().format("%Y-%m-%d-%H%M%S").to_string());
     let base = std::fs::canonicalize(&row.path).unwrap_or_else(|_| PathBuf::from(&row.path));
     let dest_move = dest.clone();
     let moved = tokio::task::spawn_blocking(move || {
@@ -349,4 +361,19 @@ pub(crate) async fn commit_leftovers(row: &ai_worktree::Model, message: &str) ->
     git(&row.path, &["add", "-A"]).await?;
     git_try(&row.path, &["commit", "-m", message, "--no-verify"]).await?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_that_comes_twice_gets_its_own_folder() {
+        let parent = tempfile::tempdir().unwrap();
+        for wanted in ["t", "t-2", "t-3"] {
+            let folder = free_folder(parent.path(), "t");
+            assert_eq!(folder, parent.path().join(wanted));
+            std::fs::create_dir(folder).unwrap();
+        }
+    }
 }

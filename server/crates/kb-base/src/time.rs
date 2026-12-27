@@ -55,10 +55,10 @@ pub fn refuse_clock(why: &str) {
 #[cfg(debug_assertions)]
 mod test_clock {
     use std::ffi::OsString;
-    use std::path::{Path, PathBuf};
+    use std::path::{Component, Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{LazyLock, Mutex};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use chrono::{DateTime, TimeDelta, Utc};
     use serde_json::Value;
@@ -73,8 +73,6 @@ mod test_clock {
     const OPTIONAL: [&str; 2] = ["KANBAN_UPLOADS_DIR", "KANBAN_AI_RUNS_DIR"];
     /// A hundred years: more is taken for a mistake, as a time past the year 9999 cannot be stored.
     const MOST_S: i64 = 100 * 366 * 86_400;
-    /// An empty file is a write under way for this long; after it, the log says that the last number stays.
-    const EMPTY_FOR: Duration = Duration::from_secs(2);
 
     /// The clock file, or why this process does not use it; `None` when the variable is not set.
     static CLOCK: LazyLock<Option<Result<PathBuf, String>>> = LazyLock::new(|| {
@@ -91,7 +89,7 @@ mod test_clock {
     static SAID: AtomicBool = AtomicBool::new(false);
     /// Whether [`refuse`] was called.
     static REFUSED: AtomicBool = AtomicBool::new(false);
-    static READING: Mutex<Reading> = Mutex::new(Reading { last: None, empty_since: None, said: false });
+    static READING: Mutex<Reading> = Mutex::new(Reading { last: None, said: false });
 
     /// What `config.json` says of where the board's data is.
     pub(super) struct Saved {
@@ -106,32 +104,53 @@ mod test_clock {
         if !missing.is_empty() {
             return Err(format!("set {} too, to folders of a board of its own", missing.join(" and ")));
         }
+        let database = set("KANBAN_DATABASE_URL");
+        let mut named: Vec<(&str, PathBuf)> = REQUIRED
+            .into_iter()
+            .chain(OPTIONAL)
+            .filter_map(|name| Some((name, config::expanduser(&set(name)?.to_string_lossy()))))
+            .collect();
+        // a file: `sqlite:///relative/path` or `sqlite:////absolute/path`
+        if let Some((kind, file)) =
+            database.as_ref().and_then(|url| url.to_str()).and_then(|url| url.split_once(":///"))
+            && kind.starts_with("sqlite")
+        {
+            named.push(("KANBAN_DATABASE_URL", PathBuf::from(file.split('?').next().unwrap_or(file))));
+        }
         let persons = [home.join(".kanban-board"), home.join("kanban-workspace")].map(|folder| real(&folder));
-        for name in REQUIRED.into_iter().chain(OPTIONAL) {
-            let Some(value) = set(name) else { continue };
-            let path = real(&config::expanduser(&value.to_string_lossy()));
-            if persons.iter().any(|folder| path.starts_with(folder)) {
-                return Err(format!("{name} is in the folders of your own board ({})", path.display()));
+        for (name, path) in named {
+            let path = real(&path);
+            // the sweep deletes folders right in the workspace folder, so that one may not hold a person's either
+            let holds = |folder: &PathBuf| name == "KANBAN_WORKSPACE_ROOT" && folder.starts_with(&path);
+            if persons.iter().any(|folder| path.starts_with(folder) || holds(folder)) {
+                return Err(format!("{name} is in the folders of your own board or holds them ({})", path.display()));
             }
         }
         if let Some(folder) = &saved.data_folder {
             return Err(format!("config.json in KANBAN_CONFIG_DIR names a data folder ({})", folder.display()));
         }
         let engine = saved.database.get("engine").and_then(Value::as_str).unwrap_or("sqlite");
-        if engine != "sqlite" && set("KANBAN_DATABASE_URL").is_none() {
+        if engine != "sqlite" && database.is_none() {
             return Err(format!("config.json in KANBAN_CONFIG_DIR names a {engine} database"));
         }
         Ok(())
     }
 
-    /// `path` without links and `..`; the part that does not exist yet is kept as written.
+    /// `path` without links and `..`, also when a part of it does not exist yet.
     fn real(path: &Path) -> PathBuf {
         let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
         for known in absolute.ancestors() {
-            if let (Ok(found), Ok(rest)) = (known.canonicalize(), absolute.strip_prefix(known)) {
-                // joining an empty rest would add a slash
-                return if rest.as_os_str().is_empty() { found } else { found.join(rest) };
+            let (Ok(mut found), Ok(rest)) = (known.canonicalize(), absolute.strip_prefix(known)) else { continue };
+            let mut back = false;
+            for part in rest.components() {
+                if part == Component::ParentDir {
+                    back = found.pop();
+                } else {
+                    found.push(part);
+                }
             }
+            // after a `..` the path may be one that exists, behind a link
+            return if back { real(&found) } else { found };
         }
         absolute
     }
@@ -155,7 +174,7 @@ mod test_clock {
 
     pub(super) fn refuse(why: &str) {
         if file().is_some() && !REFUSED.swap(true, Ordering::Relaxed) {
-            tracing::error!("{VARIABLE} is ignored from now on: {why}");
+            tracing::error!("{VARIABLE} is ignored until the board is started again: {why}");
         }
     }
 
@@ -169,8 +188,6 @@ mod test_clock {
     pub(super) struct Reading {
         /// The last number read, until the file is found missing or without one.
         last: Option<TimeDelta>,
-        /// Since when the file is empty.
-        empty_since: Option<Instant>,
         /// Whether the log says what is wrong with the file, so that it does so once and not at every call.
         said: bool,
     }
@@ -189,15 +206,10 @@ mod test_clock {
             }
             match (read, self.last) {
                 (Ok(Some(added)), _) => {
-                    *self = Reading { last: Some(added), ..Reading::default() };
+                    *self = Reading { last: Some(added), said: false };
                     added
                 }
-                (Ok(None), Some(last)) => {
-                    if self.empty_since.get_or_insert_with(Instant::now).elapsed() >= EMPTY_FOR {
-                        self.say(path, &format!("is empty; still adding {} seconds", last.num_seconds()));
-                    }
-                    last
-                }
+                (Ok(None), Some(last)) => last,
                 (Ok(None), None) => {
                     self.say(path, "is empty; adding nothing");
                     TimeDelta::zero()
@@ -543,7 +555,9 @@ mod tests {
             ("KANBAN_CONFIG_DIR", persons(".kanban-board")),
             ("KANBAN_DB_PATH", persons(".kanban-board/kanban.db")),
             ("KANBAN_DB_PATH", persons("x/../.kanban-board/kanban.db")),
+            ("KANBAN_DB_PATH", persons("missing/../.kanban-board/kanban.db")),
             ("KANBAN_WORKSPACE_ROOT", persons("kanban-workspace")),
+            ("KANBAN_WORKSPACE_ROOT", persons("")),
             ("KANBAN_UPLOADS_DIR", persons(".kanban-board/uploads")),
         ] {
             // `..` leaves a folder that is there
@@ -562,6 +576,8 @@ mod tests {
         let server = saved(None, Some("postgresql"));
         assert!(check(&good, &server).is_err(), "a server database wins over KANBAN_DB_PATH");
         assert_eq!(check(&with("KANBAN_DATABASE_URL", "sqlite:///x.db".into()), &server), Ok(()));
+        let theirs = format!("sqlite:///{}", home.path().join(".kanban-board/kanban.db").display());
+        assert!(check(&with("KANBAN_DATABASE_URL", theirs.into()), &nothing).is_err());
     }
 
     /// Without the variable (no test of this process sets it) the clock is the computer's and a loop sleeps its pause.

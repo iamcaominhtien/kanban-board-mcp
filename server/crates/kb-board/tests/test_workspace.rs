@@ -15,6 +15,8 @@ use std::time::Duration;
 
 use common::{age, id, idea, project, scalar, set_mtime, ticket, workspace_settings};
 use serde_json::{Value, json};
+#[cfg(debug_assertions)]
+use sqlx::Connection;
 use testkit::{Client, Options, Server, skip_unless_available};
 
 /// A query string with the values percent-encoded.
@@ -374,6 +376,7 @@ async fn a_moved_clock_deletes_only_in_the_folder_the_test_named() {
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+        c.post("/workspace/sweep", json!({})).await.assert_status(200);
         assert_eq!(folder.exists(), !used, "{what}\n{}", s.output());
         let made = common::new_ticket(&c, &id(&p), json!({"title": "now"})).await["created_at"].to_string();
         let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
@@ -386,6 +389,35 @@ async fn a_moved_clock_deletes_only_in_the_folder_the_test_named() {
         assert_eq!(log.contains("KANBAN_TEST_CLOCK is ignored"), !used, "{what}\n{log}");
         assert!(used || log.contains("KANBAN_WORKSPACE_ROOT"), "{what}: the line names the variable\n{log}");
     }
+}
+
+/// A copy of a person's database names their workspace folder: a board started on it with a moved clock is at the real
+/// time from its first ticket on.
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn a_board_started_on_a_copied_database_refuses_the_moved_clock() {
+    if !skip_unless_available("a_board_started_on_a_copied_database_refuses_the_moved_clock") {
+        return;
+    }
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let theirs = tmp.path().join("theirs");
+    std::fs::create_dir(&theirs).unwrap();
+    let person = Server::start().await;
+    let c = person.client();
+    // Workspace is off: no sweep looks at the folder, only the start does
+    workspace_settings(&c, json!({"root_path": text(&theirs), "enabled": false})).await;
+    let pid = id(&project(&c, "C", "CK").await);
+    let copy = tmp.path().join("kanban.db");
+    let mut db = sqlx::SqliteConnection::connect(&format!("sqlite://{}", text(&person.db_path()))).await.unwrap();
+    sqlx::query("VACUUM INTO ?").bind(text(&copy)).execute(&mut db).await.unwrap();
+
+    let clock = tmp.path().join("clock");
+    std::fs::write(&clock, (31 * 86_400).to_string()).unwrap();
+    let env = vec![("KANBAN_DB_PATH".to_string(), text(&copy)), ("KANBAN_TEST_CLOCK".to_string(), text(&clock))];
+    let s = Server::start_with(Options { env, ..Options::default() }).await;
+    let made = common::new_ticket(&s.client(), &pid, json!({"title": "now"})).await["created_at"].to_string();
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    assert!(made.contains(&today), "{made} is not the real time\n{}", s.output());
 }
 
 #[tokio::test]

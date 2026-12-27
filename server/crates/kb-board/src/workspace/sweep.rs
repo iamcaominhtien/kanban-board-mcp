@@ -26,11 +26,11 @@ pub const SWEEP_INTERVAL_SECONDS: u64 = 3600;
 /// are skipped. With `dry_run` nothing is deleted. Returns `{ticket_id, path, bytes}` of every folder removed.
 pub async fn sweep_expired(session: &Session, dry_run: bool) -> Result<Vec<Value>, Error> {
     let settings = get_workspace_settings(session).await?;
+    // before the time is read: a moved clock must not decide about folders the test did not name
+    keep_clock_to_own_root(&settings.root_path).await;
     if !settings.enabled {
         return Ok(Vec::new());
     }
-    // before the time is read: a moved clock must not decide about folders the test did not name
-    keep_clock_to_own_root(&settings.root_path).await;
     let closed: Vec<&str> = CLOSED_STATUSES.to_vec();
     let tickets = ticket::Entity::find().filter(ticket::Column::Status.is_in(closed)).all(session).await?;
     let ideas = idea_ticket::Entity::find().all(session).await?;
@@ -77,17 +77,17 @@ pub async fn sweep_expired(session: &Session, dry_run: bool) -> Result<Vec<Value
 
 /// Refuses the clock a test can move (`KANBAN_TEST_CLOCK`) when the workspace folder in use is not the one
 /// `KANBAN_WORKSPACE_ROOT` names, as with a copy of a person's database: by that clock their folders would be past
-/// their keeping time. The server calls it at its start, before anything reads the clock for long, and each sweep does.
+/// their keeping time. Every process calls it at its start; then each sweep looks again in the server, and
+/// `kb_app::lifespan` in the others.
 ///
 /// # Errors
-/// The settings cannot be read; the clock is refused then too.
+/// The settings cannot be read (a sweep cannot either then, and deletes nothing).
 pub async fn check_test_clock(session: &Session) -> Result<(), Error> {
     if !time::clock_is_set() {
         return Ok(());
     }
-    let settings = get_workspace_settings(session).await;
-    keep_clock_to_own_root(settings.as_ref().map_or("", |s| s.root_path.as_str())).await;
-    settings.map(|_| ())
+    keep_clock_to_own_root(&get_workspace_settings(session).await?.root_path).await;
+    Ok(())
 }
 
 /// `check_test_clock` for the workspace folder `root`. A release build has no such clock.
@@ -97,7 +97,7 @@ async fn keep_clock_to_own_root(root: &str) {
         let named = std::env::var("KANBAN_WORKSPACE_ROOT").unwrap_or_default();
         let (used, own) =
             (pypath::realpath(&pypath::expanduser(root)).await, pypath::realpath(&pypath::expanduser(&named)).await);
-        if root.is_empty() || named.is_empty() || used != own {
+        if named.is_empty() || used != own {
             time::refuse_clock(&format!(
                 "the workspace folder in use is {root:?}, not KANBAN_WORKSPACE_ROOT ({named:?})"
             ));

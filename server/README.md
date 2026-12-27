@@ -127,11 +127,13 @@ removes them.
 **Letting time pass.** In a debug build, when `KANBAN_TEST_CLOCK` names a file, the server and its runner process add the
 whole seconds in that file to the real time (`echo 28800 > clock` is eight hours later; a release build has no such code).
 A reminder that falls in the quiet hours (22:00 to 08:00 by default) waits for their end, also with a moved clock.
-Moving a board's time deletes what is then past its keeping time: ticket folders of closed tickets, Docs exports,
-the Recycle Bin. So the clock is ignored, with a line in the log that says why, unless `KANBAN_CONFIG_DIR`, `KANBAN_DB_PATH`
-and `KANBAN_WORKSPACE_ROOT` all name folders of a board of its own (outside `~/.kanban-board` and `~/kanban-workspace`),
-`config.json` there names no other data, and the workspace folder in Settings is `KANBAN_WORKSPACE_ROOT`. Never point one
-of them at a folder whose files you want to keep. An emptied file keeps the last number: write `0` to go back.
+Moving a board's time deletes what is then past its keeping time, by itself or when a page is opened: ticket folders of
+closed tickets, notifications, Docs exports, the Recycle Bin. So the clock is ignored, with a line in the log that says
+why, unless `KANBAN_CONFIG_DIR`, `KANBAN_DB_PATH` and `KANBAN_WORKSPACE_ROOT` all name folders of a board of its own
+(outside `~/.kanban-board` and `~/kanban-workspace`), `config.json` there names no other data, and the workspace folder in
+Settings is `KANBAN_WORKSPACE_ROOT`. When that folder or the database is changed while the board runs, the clock is ignored
+until the board is started again. Never point one of these variables, or `KANBAN_DATABASE_URL`, at data you want to keep.
+A process that runs keeps the last number while the file is empty: write `0` to go back.
 In a test: `Options { clock: true, .. }` and `server.clock().forward(24)`; in `e2e/`: `clock: true` on the scenario and
 `await s.clock.forward(2)`, which moves the browser too. The crates that `scripts/check_clock.py` names read their time
 through `kb_base::time::now()`; CI refuses a direct `Utc::now()` in them. Files on disk keep the real time, so a workspace

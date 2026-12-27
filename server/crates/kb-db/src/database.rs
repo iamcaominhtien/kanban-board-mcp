@@ -241,6 +241,11 @@ pub async fn init_db() -> Result<(), DatabaseError> {
 
 async fn set_target(target: Target, source: &'static str, db_path: PathBuf) -> Result<(), DbErr> {
     let conn = targets::make_engine(&target, None).await?;
+    // rows go by their age too: a clock that a test moved for one database must not reach another
+    #[cfg(debug_assertions)]
+    if target.url(false) != current_target().url(false) {
+        time::refuse_clock("the board changed to another database");
+    }
     *STATE.write().unwrap_or_else(|e| e.into_inner()) = Some(State { db_path, target, source, conn });
     Ok(())
 }
