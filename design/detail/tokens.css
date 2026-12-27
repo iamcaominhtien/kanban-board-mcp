@@ -35,6 +35,25 @@
   unicode-range: U+0-FF, U+131, U+152-153, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212;
 }
 
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-weight: 200 800;
+  src: url(fonts/bricolage-grotesque-latin-ext-wght-normal.woff2) format('woff2');
+  unicode-range: U+100-101, U+104-10F, U+112-127, U+12A-130, U+132-148, U+14A-151, U+154-17E, U+1CD-1CE, U+1E80-1E85, U+1E9E, U+1EF2-1EF9;
+}
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-weight: 200 800;
+  src: url(fonts/bricolage-grotesque-vietnamese-wght-normal.woff2) format('woff2');
+  unicode-range: U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+300-301, U+303-304, U+308-309, U+323, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-weight: 200 800;
+  src: url(fonts/bricolage-grotesque-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212;
+}
+
 :root,
 [data-look='light'] {
   color-scheme: light;
@@ -214,12 +233,159 @@
   --curve-settle: cubic-bezier(0.2, 0.9, 0.3, 1); /* a card comes to rest */
   --curve-even: linear; /* time itself: the ring of ten seconds */
 
+  /* The team's own pages: the type and sizes of the boards in design/source/Auto*.dc.html (whole pixels) */
+  --font-head: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --text-16: 16px;
+  --text-17: 17px;
+  --text-19: 19px;
+  --text-20: 20px;
+  --text-27: 27px;
+  --text-42: 42px;
+  --text-56: 56px; /* AutoRules, the title, rounded down from 72 to stay on one line at 1280 */
+  --leading-head: 1.1;
+  --tracking-head: -0.03em;
+  --radius-16: 16px;
+  --radius-22: 22px;
+  --radius-24: 24px;
+  --radius-34: 34px;
+  --space-34: 34px;
+  --space-40: 40px;
+  --size-40: 40px;
+  --size-56: 56px;
+  --size-128: 128px;
+  --size-board: 1600px; /* AutoRelease and AutoGoal are 1600 wide */
+  --size-picture: 440px; /* a demo picture opened large */
+
   /* What lies over what */
   --layer-base: 0;
   --layer-raised: 1;
   --layer-menu: 30;
   --layer-dialog: 1000;
   --layer-bar: 2000; /* the bar of these pages, not part of the app */
+}
+
+/* The look of the team's own pages (goal, plan, rules, release page), taken from the boards. Only the names change
+   their worth inside `.home`, so every shared part (button, chip, option, field, dialog) takes the board's colours
+   without a second definition. Dark: the dark boards (AutoRules, AutoTicket: navy and cream). */
+.home,
+[data-look='light'] .home,
+.home .is-paper,
+[data-look='dark'] .home .is-paper {
+  --page: #fffbee; /* AutoGoal, the card */
+  --surface: #ffffff; /* AutoGoal, the PM's bubble and the point cards */
+  --surface-quiet: #f3e9c8; /* AutoGoal, the right column */
+  --tint: #fbf3da; /* new: the pointer is over a row, between the card and the right column */
+  --tint-pressed: #efe3bc; /* AutoTicket, the address in the example */
+  --ink: #0e1a3a;
+  --body: #25304f; /* new: between the ink and the label colour */
+  --muted: #45506b; /* AutoGoal, the labels */
+  --line: #eadfbc; /* AutoRelease, between two rows */
+  --line-soft: #f1e8cb;
+  --line-strong: #7a7258; /* new: 3:1 for the edge of a field; the board's #a89c72 has 2.6:1 */
+  --line-dashed: #a89c72; /* AutoRelease, the picture boxes */
+  --accent: #0e1a3a; /* the main button of the boards is the ink itself */
+  --accent-hover: #1c2b55;
+  --accent-pressed: #2a3b6b;
+  --on-accent: #fff6dc;
+  --accent-soft: #e4ebf9; /* AutoRules, the light blue card, one step lighter */
+  --accent-line: #2f55b0;
+  --focus: #2f55b0;
+  --off-bg: #e9e1c2; /* AutoGoal, “Plan it” while it is off */
+  --off-ink: #545a6b;
+  --ok-bg: #cfe4cb; /* AutoGoal #a5cba0, lighter so 11 px text stays readable */
+  --ok-ink: #14361c;
+  --bad-bg: #f9d3cc;
+  --bad-ink: #7d1f10;
+  --bad-line: #e59a8a;
+  --warn-bg: #ffe9bf; /* AutoRelease, the accept button of a set-aside ticket */
+  --warn-ink: #5a3a00;
+  --warn-line: #f4a02c;
+  --need-bg: #f4a02c; /* AutoRelease, the card of the ticket set aside */
+  --need-line: #f4a02c;
+  --need-ink: #0e1a3a;
+  --work-bg: #d6e3f7; /* AutoRules, the blue card */
+  --work-ink: #14305e;
+  --work-dot: #2f55b0;
+  --grey-bg: #ede6cc;
+  --grey-ink: #454b5e;
+  --ask-bg: #ffffff;
+  --ask-line: #eadfbc;
+  --ask-muted: #45506b;
+  --head-bg: #13224a; /* AutoRelease, the head */
+  --head-ink: #fff6dc;
+  --head-sub: #c4d2f0;
+  --head-line: #2f4178;
+  --stone-in: #a5cba0; /* the road: in, at work, set aside, not started */
+  --stone-work: #8fb0ea;
+  --stone-aside: #f4a02c;
+  --stone-todo: #5a688f;
+  --stone-ink: #0e1a3a;
+  --road-band: #22366e;
+  --picture-ink: #5a5338;
+  --night-bg: #0b1533; /* AutoRules, the ground; the same in light and dark */
+  --night-panel: #13224a;
+  --night-ink: #fff6dc;
+  --night-sub: #c4d2f0;
+  --rule-blue: #d6e3f7; /* AutoRules, the three columns */
+  --rule-yellow: #f8d978;
+  --rule-orange: #ffc36b;
+  --note-paper: #fffbee; /* AutoRules, the morning note */
+  --board-ink: #0e1a3a;
+  --tick-bg: #1f7a46; /* AutoRelease, the tick of a ticket that is in */
+  --tick-ink: #ffffff;
+}
+[data-look='dark'] .home {
+  --page: #0b1533; /* AutoRules, the ground */
+  --surface: #17244d;
+  --surface-quiet: #111d42;
+  --tint: #1d2c5a;
+  --tint-pressed: #26376b;
+  --ink: #fff6dc;
+  --body: #e5e0cc;
+  --muted: #c4d2f0;
+  --line: #2f4178;
+  --line-soft: #243464;
+  --line-strong: #8092c4;
+  --line-dashed: #8092c4;
+  --accent: #fff6dc;
+  --accent-hover: #ffffff;
+  --accent-pressed: #e6dcbc;
+  --on-accent: #0b1533;
+  --accent-soft: #26376b;
+  --accent-line: #8fb0ea;
+  --focus: #8fb0ea;
+  --off-bg: #243464;
+  --off-ink: #b3c0e0;
+  --ok-bg: #1f4531;
+  --ok-ink: #c4e8bf;
+  --bad-bg: #4a2320;
+  --bad-ink: #ffc3b6;
+  --bad-line: #8a4438;
+  --warn-bg: #4a3812;
+  --warn-ink: #ffdf9e;
+  --warn-line: #f4a02c;
+  --need-bg: #f4a02c;
+  --need-line: #f4a02c;
+  --need-ink: #0e1a3a;
+  --work-bg: #213a70;
+  --work-ink: #d6e3f7;
+  --work-dot: #8fb0ea;
+  --grey-bg: #243464;
+  --grey-ink: #d3dbf0;
+  --ask-bg: #17244d;
+  --ask-line: #2f4178;
+  --ask-muted: #c4d2f0;
+  --head-bg: #070e25;
+  --head-ink: #fff6dc;
+  --head-sub: #c4d2f0;
+  --head-line: #2f4178;
+  --stone-in: #a5cba0;
+  --stone-work: #8fb0ea;
+  --stone-aside: #f4a02c;
+  --stone-todo: #5a688f;
+  --stone-ink: #0e1a3a;
+  --road-band: #22366e;
+  --picture-ink: #c4d2f0;
 }
 
 [data-look='dark'] {
@@ -290,4 +456,18 @@
   --scrim: rgba(0, 0, 0, 0.6);
   --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.55);
   --shimmer: #2c3a32;
+}
+
+/* The rules page is a night board whatever the look (AutoRules). What lies on it in a light colour is .is-paper. */
+.home.is-night {
+  --page: var(--night-bg);
+  --surface: var(--night-panel);
+  --surface-quiet: var(--night-panel);
+  --ink: var(--night-ink);
+  --body: var(--night-ink);
+  --muted: var(--night-sub);
+  --tint: var(--night-panel);
+  --accent: var(--night-ink);
+  --on-accent: var(--night-bg);
+  --focus: #f8d04a;
 }

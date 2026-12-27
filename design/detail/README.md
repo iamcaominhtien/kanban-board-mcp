@@ -9,6 +9,12 @@ Every state of the team's screens and every change from one state to the next, e
 | [`outside.html`](outside.html), [`outside.md`](outside.md) | #492 (A4) | The name of an AI from outside, and the list of them |
 | [`checks.html`](checks.html), [`checks.md`](checks.md) | #493 (A5) | Tests, lint and build in the AI panel of a ticket |
 | [`release.html`](release.html), [`release.md`](release.md) | #494 (A6) | A release and its tickets as a plain list |
+| [`goal.html`](goal.html), [`goal.md`](goal.md) | #495 (A7a) | The goal of a release and what the PM asks |
+| [`plan.html`](plan.html), [`plan.md`](plan.md) | #496 (A7b) | The plan and the Ready check |
+| [`drive.html`](drive.html), [`drive.md`](drive.md) | #497 (A8) | Pause, Stop, “Start anyway?”, the board’s questions, Settings “When the team works alone” |
+| [`rules.html`](rules.html), [`rules.md`](rules.md) | #498 (A9) | What AI may do without you, “Chosen for you”, the morning note |
+| [`go.html`](go.html), [`go.md`](go.md) | #499 (A10a) | “Before it goes out”, Go, “Not yet”, the pictures |
+| [`releasepage.html`](releasepage.html), [`releasepage.md`](releasepage.md) | #500 (A10b) | The release page |
 
 ## Build a ticket from it
 
@@ -20,6 +26,8 @@ Every state of the team's screens and every change from one state to the next, e
 **What wins.** For look, words and motion the pages win over the general boards. For server times, limits, states, rights and data the ticket wins over the pages. A difference that somebody chose stands under "Decided here" in `<screen>.md`.
 
 **What is only of these pages:** the bar and the list under the state; the window around a part (only as much as is needed to see where it stands); the free room under a small window or a message. A control that leads on only in another state is drawn and does nothing here: the bar lists what the state plays (“More” in the rows of a whole release is played in `release.ticket.*`). The classes `is-hover`, `is-pressed` and `is-focus` stand for `:hover`, `:active` and `:focus-visible`, and `[data-w='390']` and `[data-w='820']` for media queries up to 600 px and up to 1100 px.
+
+The demo data of a screen is its own: the plan pages show a short release of four tickets so that every row can be read, the release page one of eleven.
 
 ## What holds on every screen
 
@@ -43,6 +51,10 @@ Every state of the team's screens and every change from one state to the next, e
 | Screen reader | A result is said once, politely; an error at once. Clocks and rings say nothing |
 | Width | The width of the window decides, not that of the part. Below 600 px the values of `390`, up to 1100 px those of `820` |
 | Reduced motion | The new state shows at once and no ring turns. The words and the end are the same |
+
+## The team’s own pages
+
+The goal, the plan, the rules, Go and the release page are drawn as their boards show them: `.home` gives them the board’s colours, light and dark, and Bricolage Grotesque for headings. Buttons, fields and chips are the app’s, with the board’s colours. Their parts are in `parts.js` and, at the end, in `parts.css`.
 
 ## Where a part differs from the app's
 
@@ -68,7 +80,7 @@ The parts are those of the app (`ui/src/components/ai/ai.css`). These values are
 | `player.css`, `player.js` | The bar, and what plays a move |
 | `check.mjs`, `check-page.mjs` | The check, and what it runs inside the page |
 | `states.js` | `states.json` for a page without a server. Made by the check |
-| `fonts/` | The two typefaces of the app, with their licences, so that a page measures the same on every computer |
+| `fonts/` | The two typefaces of the app and the heading type of the team’s pages (Bricolage Grotesque), with their licences, so that a page measures the same on every computer |
 
 A row of `states.json`: `id` is `<screen>.<part>.<state>`; `tickets` who builds it; `enters_by`, `leaves_by`; `data` the fields it depends on; `words` the texts, separated by ` | `, which the check looks for on the page; `keyboard`; `moves`. A move has `to`, `start` (what starts it), `changes`, `meanwhile` (what can be done while it plays), `interrupted`, `reduced`. A change has the `part` (the element with this `data-el`), `on` (`from`: it plays on the state that is left; `to`: on the one that is reached), `property`, `from`, `to`, `ms`, `delay`, `curve`. A move plays first all its changes `on: from`, then those `on: to`. `runs` is what goes on moving while the state is shown. `opens: true` marks a state the page can open in (the board was already so when the person came), so no move has to lead there. `motion` is the text of the moves, made by the check.
 
