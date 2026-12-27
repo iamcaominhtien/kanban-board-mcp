@@ -140,7 +140,7 @@ async fn what_is_refused_and_what_is_cut() {
     );
     // a cut never leaves a letter without its marks
     let decomposed = "e\u{323}\u{302}".repeat(900);
-    let url = format!("/tickets/{tid}/criteria/{cid}/result");
+    let url = format!("/tickets/{tid}/criteria/old/result");
     let got = s.client().post(&url, json!({"status": "pass", "note": decomposed})).await.json();
     let note = got["result"]["note"].as_str().expect("note");
     assert!(note.ends_with("e\u{323}\u{302}…"), "{:?}", note.chars().rev().take(5).collect::<Vec<_>>());
