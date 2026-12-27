@@ -16,7 +16,7 @@ pub fn now_iso() -> String {
 
 /// The current instant (`datetime.now(UTC)`).
 pub fn utcnow() -> DateTime<Utc> {
-    Utc::now()
+    kb_base::time::now()
 }
 
 /// `dt.isoformat()` of an aware time.

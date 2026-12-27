@@ -51,7 +51,7 @@ async fn run_loop() {
         if let Err(err) = tick(None).await {
             tracing::error!(target: "kanban.ai.schedules", "Schedule tick failed: {err}");
         }
-        tokio::time::sleep(StdDuration::from_secs_f64(tick_s())).await;
+        tokio::time::sleep(kb_base::time::nap(StdDuration::from_secs_f64(tick_s()))).await;
     }
 }
 

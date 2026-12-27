@@ -76,7 +76,7 @@ fn in_python_range(when: &NaiveDateTime) -> bool {
 /// Seconds until the time a plan-limit message says the limit resets, or None when it names none. `now` is the
 /// moment to count from (None: now). A message without a zone means this computer's own.
 pub fn reset_wait(text: &str, now: Option<DateTime<Utc>>) -> Option<f64> {
-    reset_wait_in(text, now.unwrap_or_else(Utc::now), &chrono::Local)
+    reset_wait_in(text, now.unwrap_or_else(kb_base::time::now), &chrono::Local)
 }
 
 /// `reset_wait` with the zone to use when the message names none or one that does not exist (`_reset_wait`).
@@ -129,7 +129,7 @@ pub fn rate_limit_line(text: Option<&str>) -> Option<String> {
 /// message names the time it resets (`...limit reached|1760000000` or "resets Nov 2 at 4pm (Asia/Saigon)");
 /// "retry after N" is honoured too.
 pub fn rate_limit_wait(text: Option<&str>) -> Option<f64> {
-    rate_limit_wait_at(text, kb_base::time::epoch(), Utc::now(), &chrono::Local)
+    rate_limit_wait_at(text, kb_base::time::epoch(), kb_base::time::now(), &chrono::Local)
 }
 
 /// `rate_limit_wait` with the clock (`time.time()`, `datetime.now(UTC)`) and the computer's zone given.

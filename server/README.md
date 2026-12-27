@@ -124,6 +124,13 @@ programs installed) and prints the two URLs; give them to the tests as `KANBAN_T
 `KANBAN_TEST_MYSQL_URL`. The tests that need them are skipped when the variables are not set. `scripts/dev-databases.sh stop`
 removes them.
 
+**Letting time pass.** In a debug build, when `KANBAN_TEST_CLOCK` names a file, the server and its runner process add the
+whole seconds in that file to the real time (`echo 28800 > clock` is eight hours later; a release build has no such code).
+In a test: `Options { clock: true, .. }` and `server.clock().forward(24)`; in `e2e/`: `clock: true` on the scenario and
+`await s.clock.forward(2)`, which moves the browser too. Only the crates that `scripts/check_clock.py` names read their
+time this way (`kb_base::time::now()`); CI refuses a direct `Utc::now()` in them. Docs, ideas, drawings and the repository
+scan still compute some ages from the real time.
+
 Format and lint before you finish a crate: `cargo fmt -p <crate>` and `cargo clippy -p <crate> --all-targets -- -D warnings`.
 
 ## `contract/`

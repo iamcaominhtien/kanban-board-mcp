@@ -614,7 +614,7 @@ pub async fn pin(run_id: &str, on: bool, by: &str) -> Result<Option<ai_run_trans
 /// Delete the transcripts of runs that ended more than `retention_days` ago and are not pinned. The run itself (its
 /// summary, steps, files and cost) stays.
 pub async fn prune(retention_days: i64, now_at: Option<DateTime<Utc>>) -> Result<u64, DbErr> {
-    let cutoff = time::iso(&(now_at.unwrap_or_else(Utc::now) - Duration::days(retention_days)));
+    let cutoff = time::iso(&(now_at.unwrap_or_else(kb_base::time::now) - Duration::days(retention_days)));
     let session = database::session();
     let rows = ai_run_transcript::Entity::find()
         .filter(ai_run_transcript::Column::EndedAt.is_not_null())

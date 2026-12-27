@@ -178,7 +178,8 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
         (row, (root, found))
     };
     let (root, found) = root;
-    let dest: PathBuf = root.join("from-worktree").join(chrono::Local::now().format("%Y-%m-%d-%H%M%S").to_string());
+    let dest: PathBuf =
+        root.join("from-worktree").join(kb_base::time::local_now().format("%Y-%m-%d-%H%M%S").to_string());
     let base = std::fs::canonicalize(&row.path).unwrap_or_else(|_| PathBuf::from(&row.path));
     let dest_move = dest.clone();
     let moved = tokio::task::spawn_blocking(move || {

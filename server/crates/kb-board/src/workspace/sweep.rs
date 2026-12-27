@@ -116,6 +116,6 @@ pub async fn sweep_loop() {
             Err(err) => tracing::error!(target: "services.workspace", "Workspace sweep failed: {err}"),
         }
         drop(session);
-        tokio::time::sleep(Duration::from_secs(SWEEP_INTERVAL_SECONDS)).await;
+        tokio::time::sleep(time::nap(Duration::from_secs(SWEEP_INTERVAL_SECONDS))).await;
     }
 }

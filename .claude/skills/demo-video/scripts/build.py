@@ -7,6 +7,7 @@ the voice, clicks, typing, whoosh and music are made by code and mixed; ffmpeg m
 import argparse, asyncio, base64, json, os, re, subprocess, sys, time
 from pathlib import Path
 import common
+import board_clock
 common.ensure_deps()
 import numpy as np
 from playwright.async_api import async_playwright
@@ -42,6 +43,8 @@ async def main(a):
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path=common.chromium_exe())
         ctx = await b.new_context(viewport={"width": W, "height": H}, device_scale_factor=1.5)
+        # a board whose time moves: the browser's clock is installed before any page loads, and runs by itself
+        if a.clock: await ctx.clock.install()
         pg = await ctx.new_page()
         cdp = await ctx.new_cdp_session(pg)
         def on_frame(e):
@@ -143,6 +146,9 @@ async def main(a):
                 await vis(st["target"]); await move(await rect(st["target"]))
                 await loc(st["target"]).select_option(st["value"]); await pg.wait_for_timeout(int(st.get("settle", 0.8) * 1000))
             elif do == "key": await pg.keyboard.press(st["key"])
+            elif do == "forward":
+                if not a.clock: raise SystemExit("the step `forward` needs --clock <the board's clock file>")
+                await ctx.clock.set_system_time(board_clock.forward(a.clock, st["hours"]))
             elif do == "wait": await pg.wait_for_timeout(int(st["seconds"] * 1000))
             elif do == "until": await until(t_scene + 0.25 + d_scene * st["frac"])
             else: raise SystemExit(f"unknown step {do!r}")
@@ -199,4 +205,5 @@ async def main(a):
 
 ap = argparse.ArgumentParser()
 ap.add_argument("scenario"); ap.add_argument("--url", required=True); ap.add_argument("--out", required=True)
+ap.add_argument("--clock", help="the clock file of a board started with `start_board.py start --clock`; the step `forward` moves it")
 asyncio.run(main(ap.parse_args()))

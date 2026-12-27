@@ -180,7 +180,8 @@ struct Schedule {
 }
 
 fn due(last: Option<Instant>, now: Instant, every_s: f64) -> bool {
-    last.is_none_or(|l| now.duration_since(l).as_secs_f64() >= every_s)
+    let every = kb_base::time::nap(Duration::from_secs_f64(every_s));
+    last.is_none_or(|l| now.duration_since(l) >= every)
 }
 
 async fn round(state: &mut Schedule, dirty: &Event) -> Result<()> {

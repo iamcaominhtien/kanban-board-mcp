@@ -4,14 +4,81 @@
 //! `2026-11-11T14:30:43.123456+00:00`, and no fraction at all when the microseconds are zero.
 
 use chrono::{
-    DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Timelike, Utc,
+    DateTime, Datelike, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Timelike, Utc,
 };
 
 use crate::isoformat;
 
+/// The time now. The one place of the server that reads the computer's clock for what a person or a timer sees.
+///
+/// In a debug build, when `KANBAN_TEST_CLOCK` names a file, the whole seconds in that file are added, so a test lets a
+/// night pass in a second. The file is read at every call: the server and the runner process read the same one and
+/// agree. A file that is missing, empty or no number adds nothing (one line in the log). A release build only reads the
+/// computer's clock. What measures how long something took asks the computer itself ([`real_epoch`], `Instant`).
+pub fn now() -> DateTime<Utc> {
+    let real = Utc::now(); // real time: the clock every other time of the server is made from
+    #[cfg(debug_assertions)]
+    let real = test_clock::shift(real);
+    real
+}
+
+/// [`now`] in the time zone of this computer.
+pub fn local_now() -> DateTime<Local> {
+    now().with_timezone(&Local)
+}
+
+/// How long a loop that waits for a time may sleep: `pause`, and at most a second while the test clock is set, so the
+/// loop notices soon that the clock moved.
+pub fn nap(pause: std::time::Duration) -> std::time::Duration {
+    #[cfg(debug_assertions)]
+    if test_clock::file().is_some() {
+        return pause.min(std::time::Duration::from_secs(1));
+    }
+    pause
+}
+
+/// The clock a test can move (debug builds only).
+#[cfg(debug_assertions)]
+mod test_clock {
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use chrono::{DateTime, TimeDelta, Utc};
+
+    /// Names the file that holds the seconds to add.
+    const VARIABLE: &str = "KANBAN_TEST_CLOCK";
+    /// A hundred years: more is taken for a mistake, as a time past the year 9999 cannot be stored.
+    const MOST_S: i64 = 100 * 366 * 86_400;
+    /// Whether the last reading failed, so that a bad file is logged once and not at every call.
+    static BAD: AtomicBool = AtomicBool::new(false);
+
+    pub(super) fn file() -> Option<PathBuf> {
+        std::env::var_os(VARIABLE).filter(|v| !v.is_empty()).map(PathBuf::from)
+    }
+
+    pub(super) fn shift(real: DateTime<Utc>) -> DateTime<Utc> {
+        let Some(path) = file() else { return real };
+        let added = seconds_in(&path);
+        if added.is_none() {
+            if !BAD.swap(true, Ordering::Relaxed) {
+                tracing::warn!("{VARIABLE}: {} holds no whole number of seconds; adding nothing", path.display());
+            }
+        } else {
+            BAD.store(false, Ordering::Relaxed);
+        }
+        real + added.unwrap_or_else(TimeDelta::zero)
+    }
+
+    /// The whole seconds the file holds; `None` when it cannot be read, holds no number, or one past `MOST_S`.
+    pub(super) fn seconds_in(path: &Path) -> Option<TimeDelta> {
+        let seconds: i64 = std::fs::read_to_string(path).ok()?.trim().parse().ok()?;
+        (seconds.unsigned_abs() <= MOST_S.unsigned_abs()).then(|| TimeDelta::seconds(seconds))
+    }
+}
+
 /// `datetime.now(timezone.utc).isoformat()`.
 pub fn now_iso() -> String {
-    iso(&Utc::now())
+    iso(&now())
 }
 
 /// `dt.isoformat()` for an aware datetime: microseconds only when they are not zero, offset as `+HH:MM`.
@@ -209,10 +276,18 @@ fn unix_time(text: &str) -> Option<DateTime<Utc>> {
     DateTime::<Utc>::from_timestamp(seconds, u32::try_from(micros.rem_euclid(1_000_000)).ok()? * 1000)
 }
 
-/// `time.time()`: seconds since the epoch as a float.
+/// `time.time()`: seconds since the epoch as a float, on the clock of [`now`].
 pub fn epoch() -> f64 {
-    let now = Utc::now();
-    now.timestamp() as f64 + f64::from(now.timestamp_subsec_micros()) / 1e6
+    seconds_since_epoch(now())
+}
+
+/// [`epoch`] on the computer's own clock, which a test cannot move: for measuring how long something took.
+pub fn real_epoch() -> f64 {
+    seconds_since_epoch(Utc::now()) // real time: measures how long something took
+}
+
+fn seconds_since_epoch(at: DateTime<Utc>) -> f64 {
+    at.timestamp() as f64 + f64::from(at.timestamp_subsec_micros()) / 1e6
 }
 
 /// `str(uuid.uuid4())`.
@@ -234,6 +309,32 @@ pub fn prefixed_id(prefix: &str, n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn the_test_clock_file_holds_whole_seconds_or_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("clock");
+        let read = || test_clock::seconds_in(&file).map(|d| d.num_seconds());
+        assert_eq!(read(), None, "a missing file");
+        for (text, seconds) in [("28800\n", Some(28_800)), (" -60 ", Some(-60)), ("0", Some(0))] {
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(read(), seconds, "{text:?}");
+        }
+        for text in ["", "   ", "soon", "1.5", "8h", "99999999999999999999", "9999999999999"] {
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(read(), None, "{text:?}");
+        }
+    }
+
+    /// Without the variable (no test of this process sets it) the clock is the computer's and a loop sleeps its pause.
+    #[test]
+    fn without_the_variable_the_clock_is_the_computers() {
+        let before = Utc::now(); // real time: compared with the clock under test
+        let at = now();
+        assert!(before <= at && at <= Utc::now()); // real time: compared with the clock under test
+        assert_eq!(nap(std::time::Duration::from_secs(3600)).as_secs(), 3600);
+    }
 
     #[test]
     fn iso_matches_python() {

@@ -83,6 +83,8 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
       - run: cargo fmt --all --check
+      - name: The server's time is read in one place
+        run: python3 scripts/check_clock.py
       - uses: actions/cache/restore@v4
         id: cache
         with:

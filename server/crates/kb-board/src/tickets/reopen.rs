@@ -388,7 +388,9 @@ pub async fn clear_pending(
     let mut duration_days = 0;
     if let Some(pending_since) = ticket.pending_since.as_deref().filter(|since| !since.is_empty()) {
         match time::parse_iso(pending_since) {
-            Some(Parsed::Aware(since)) => duration_days = (Utc::now() - since.with_timezone(&Utc)).num_days().max(0),
+            Some(Parsed::Aware(since)) => {
+                duration_days = (kb_base::time::now() - since.with_timezone(&Utc)).num_days().max(0)
+            }
             // `datetime.now(UTC) - since` with a time that has no offset is a `TypeError`, which nothing catches
             Some(Parsed::Naive(_)) => {
                 let message = "can't subtract offset-naive and offset-aware datetimes";

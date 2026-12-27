@@ -7,10 +7,13 @@ key file; never the user's real board), puts demo data in it and leaves it runni
 
   python3 start_board.py start --dir /tmp/demo-board [--seed rich-docs] [--ui-dist <built ui>] [--run --account-folder ~/.kanban-board/ai-accounts/<name>]
   python3 start_board.py stop  --dir /tmp/demo-board
+
+With `start --clock`, `forward --dir <folder> --hours 8` lets hours pass for the board; the recorder moves its browser
+with it (`build.py --clock <folder>/clock` and the step {"do": "forward", "hours": 8}).
 """
 import argparse, json, os, re, signal, sqlite3, subprocess, sys, time, urllib.request, urllib.error
 from pathlib import Path
-import common
+import board_clock, common
 
 def repo_root(given=None) -> Path:
     """The board's repository: --repo, or KANBAN_REPO, or the git repository of the folder you run this from."""
@@ -156,6 +159,9 @@ def start(a):
                KANBAN_UPLOADS_DIR=str(T / "uploads"), KANBAN_WORKSPACE_ROOT=str(T / "workspace"), KANBAN_UI_DIST=str(ui),
                HOME=str(T / "home"), KANBAN_AI_KEY_FILE=str(T / "ai.key"), KANBAN_AI_ACCOUNTS_HOME=str(T / "accounts"),
                KANBAN_AI_ROOTS=str(T), KANBAN_RUNNER="inprocess", KANBAN_DIAGRAM_EXPORT="off", PYTHONUNBUFFERED="1")
+    if a.clock:
+        (T / "clock").write_text("0")
+        env["KANBAN_TEST_CLOCK"] = str(T / "clock")
     if a.run: env["CLAUDE_CONFIG_DIR"] = str(Path(a.account_folder).expanduser())
     out = open(T / "server.out", "w"); err = open(T / "server.err", "w")
     srv = subprocess.Popen([str(binary)], cwd=T, env=env, stdout=out, stderr=err, start_new_session=True)
@@ -174,7 +180,7 @@ def start(a):
         db.execute("insert into ai_account (id,name,cli,folder,status,created_by,created_at,updated_at) values ('acct_demo',?,'claude',?,'signed_in','demo',datetime('now'),datetime('now'))", (folder.name, str(folder)))
         db.commit(); db.close()
     seeded = seed_rich_docs(c) if a.seed == "rich-docs" else seed_tour(c, T, a.run, a.timeout)
-    info = {"url": base + "/", "dir": str(T), "pid": srv.pid, **seeded}
+    info = {"url": base + "/", "dir": str(T), "pid": srv.pid, **seeded, **({"clock": str(T / "clock")} if a.clock else {})}
     (T / "info.json").write_text(json.dumps(info))
     print(json.dumps(info))
 
@@ -184,10 +190,17 @@ def stop(a):
     except (FileNotFoundError, ProcessLookupError, ValueError): pass
     print("stopped")
 
+def forward(a):
+    clock = Path(a.dir).expanduser().resolve() / "clock"
+    if not clock.exists(): sys.exit("this board has no clock to move: start it with --clock")
+    print(board_clock.forward(clock, a.hours).isoformat())
+
 ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest="cmd", required=True)
 s = sp.add_parser("start"); s.add_argument("--dir", required=True); s.add_argument("--seed", choices=["tour", "rich-docs"], default="tour")
 s.add_argument("--run", action="store_true", help="tour only: let the AI team do a real (paid) run"); s.add_argument("--account-folder"); s.add_argument("--ui-dist", help="a built UI to serve; default: build one into <dir>/ui-dist")
 s.add_argument("--timeout", type=int, default=420); s.add_argument("--repo")
+s.add_argument("--clock", action="store_true", help="a board whose time can be moved with `forward` (a debug build of the server)")
 t = sp.add_parser("stop"); t.add_argument("--dir", required=True)
+f = sp.add_parser("forward"); f.add_argument("--dir", required=True); f.add_argument("--hours", type=float, required=True)
 a = ap.parse_args()
-{"start": start, "stop": stop}[a.cmd](a)
+{"start": start, "stop": stop, "forward": forward}[a.cmd](a)

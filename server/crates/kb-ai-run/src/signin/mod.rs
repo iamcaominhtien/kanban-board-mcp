@@ -489,7 +489,7 @@ async fn poll(session: Arc<SignIn>) {
         if !current.is_some_and(|s| Arc::ptr_eq(&s, &session)) || session.ended().is_some() {
             return;
         }
-        if kb_base::time::epoch() - session.started > timing().max_s {
+        if kb_base::time::real_epoch() - session.started > timing().max_s {
             // this task ends here: `stop` must not cancel it half-way
             session.lock().poller = None;
             stop(&session, "cancelled").await;

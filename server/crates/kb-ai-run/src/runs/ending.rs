@@ -360,7 +360,7 @@ async fn log_work(run: &ai_run::Model, state: &str, reason: Option<&str>) {
             _ => Map::new(),
         };
         let seconds = if run.started_at.as_deref().is_some_and(|s| !s.is_empty()) {
-            let now = Utc::now();
+            let now = kb_base::time::now();
             let at = |text: Option<&str>| parse_iso(text).map_or(now, |t| t.with_timezone(&Utc));
             (at(run.ended_at.as_deref()) - at(run.started_at.as_deref())).num_seconds()
         } else {
