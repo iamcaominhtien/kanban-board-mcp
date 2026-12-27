@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import styles from './criteria.module.css';
 import { Icon } from './Icon';
 
@@ -16,12 +16,17 @@ export function Line({
   children: ReactNode;
   onRetry?: () => void;
 }) {
+  const retry = useRef<HTMLButtonElement>(null);
+  // the focus goes to "Try again", but never out of a field somebody is writing in
+  useEffect(() => {
+    if (!document.activeElement?.matches('input, textarea, [contenteditable="true"]')) retry.current?.focus();
+  }, []);
   const inside = (
     <>
       <Icon name={icon ?? (tone === 'plain' ? 'clock' : 'warning')} />
       <span className={styles.grow}>{children}</span>
       {onRetry && (
-        <button type="button" className={styles.lineLink} onClick={onRetry} autoFocus>
+        <button ref={retry} type="button" className={styles.lineLink} onClick={onRetry}>
           Try again
         </button>
       )}

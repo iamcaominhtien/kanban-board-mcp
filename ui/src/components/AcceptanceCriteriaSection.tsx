@@ -1,10 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AcceptanceCriterion } from '../types';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { textareaAdapter } from './ai/editor/adapters';
 import { EditorAiSelectionBar, useEditorAi } from './ai/editor/useEditorAi';
 import styles from './criteria/criteria.module.css';
-import { CriterionForm, type FormAi } from './criteria/CriterionForm';
+import { CriterionForm, type CriterionChange, type FormAi } from './criteria/CriterionForm';
 import { Icon } from './criteria/Icon';
 import { Line, Skeleton, Spinner } from './criteria/Lines';
 import { ResultChip } from './criteria/ResultChip';
@@ -15,14 +15,14 @@ import { LineIcon } from './ui/LineIcon';
 
 const NO_RIGHT = 'You can read this project, not change it.';
 const LOST = 'Not connected. Try again when the board answers.';
-const NEW = 'new';
 
 export interface AcceptanceCriteriaSectionProps {
   acceptanceCriteria: AcceptanceCriterion[];
   /** Each change returns a promise that fails when the board did not take it. */
   onAdd: (text: string, check: string) => unknown;
-  onUpdate: (id: string, text: string, check: string) => unknown;
-  onToggle: (id: string) => unknown;
+  onUpdate: (id: string, change: CriterionChange) => unknown;
+  /** `done` is the tick wanted, so that trying again never undoes it. */
+  onToggle: (id: string, done: boolean) => unknown;
   onDelete: (id: string) => unknown;
   /** How old the result of a criterion is; `undefined` while the board asks git. */
   stateOf?: (criterion: AcceptanceCriterion) => KnownState;
@@ -71,21 +71,25 @@ export function AcceptanceCriteriaSection(props: AcceptanceCriteriaSectionProps)
     onAccepted: (action) => {
       // a split criterion is replaced by the smaller ones
       if (action === 'split' && editingRef.current) {
-        onDelete(editingRef.current);
+        const id = editingRef.current;
+        saves.run(id, 'delete', () => onDelete(id));
         setEditingId(null);
       }
     },
   });
   const formAi: FormAi | undefined = aiProp && { textRef, onInput: editorAi.onInput, onKeyDown: editorAi.onKeyDown };
 
-  function save(item: AcceptanceCriterion, text: string, check: string) {
-    setEditingId(null);
-    if (text === item.text && check === (item.check ?? '')) return;
-    saves.run(item.id, 'saving', async () => {
-      await props.onUpdate(item.id, text, check);
-      if (item.result) gone.mark(item.id);
-    });
-  }
+  // a result that went away because the words or the check changed, in this window or another
+  const before = useRef(new Map<string, AcceptanceCriterion>());
+  const { mark } = gone;
+  useEffect(() => {
+    for (const item of criteria) {
+      const was = before.current.get(item.id);
+      before.current.set(item.id, item);
+      const reworded = was && (was.text !== item.text || (was.check ?? '') !== (item.check ?? ''));
+      if (reworded && was.result && !item.result) mark(item.id);
+    }
+  }, [criteria, mark]);
 
   const ticked = criteria.filter((c) => c.done).length;
   const ready = !loading && !loadFailed;
@@ -139,7 +143,7 @@ export function AcceptanceCriteriaSection(props: AcceptanceCriteriaSectionProps)
                   initialText={item.text}
                   initialCheck={item.check ?? ''}
                   ai={formAi}
-                  onSave={(text, check) => save(item, text, check)}
+                  onSave={(change) => props.onUpdate(item.id, change)}
                   onCancel={() => setEditingId(null)}
                 />
               </li>
@@ -165,9 +169,7 @@ export function AcceptanceCriteriaSection(props: AcceptanceCriteriaSectionProps)
         <CriterionForm
           isNew
           ai={formAi}
-          failed={saves.failed.has(NEW) ? "Couldn't save. The criterion was not added." : undefined}
-          onRetry={saves.retries.get(NEW)}
-          onSave={(text, check) => saves.run(NEW, 'saving', () => props.onAdd(text, check))}
+          onSave={({ text = '', check = '' }) => props.onAdd(text, check)}
           onCancel={() => setIsAdding(false)}
         />
       )}
@@ -197,11 +199,11 @@ function Criterion({ item, section, off, busy, failed, retry, resultGone, run, o
   const kind = chipKind(item, section.stateOf?.(item));
   const changed = section.changed?.has(item.id);
   const toggle = () => {
-    if (!off && !busy) run('toggle', () => section.onToggle(item.id));
+    if (!off && !busy) run('toggle', () => section.onToggle(item.id, !item.done));
   };
   return (
     <li className={`${styles.crit} ${item.done ? styles.done : ''} ${changed ? styles.flash : ''}`}>
-      {busy === 'toggle' || busy === 'saving' ? (
+      {busy === 'toggle' ? (
         <output className={styles.tick}>
           <Spinner />
           <span className={styles.sr}>Saving</span>

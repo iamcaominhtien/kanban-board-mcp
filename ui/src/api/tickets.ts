@@ -312,12 +312,12 @@ export async function addAcceptanceCriterion(ticketId: string, text: string, che
  * Change the words or the check of a criterion. A change takes its result and tick away.
  * @param ticketId - Ticket owning the criterion.
  * @param criterionId - Criterion to change.
- * @param change - The new text and check; an empty check removes it.
+ * @param change - Only what changes: text, check (empty removes it) or the tick.
  */
 export async function updateAcceptanceCriterion(
   ticketId: string,
   criterionId: string,
-  change: { text: string; check: string },
+  change: { text?: string; check?: string; done?: boolean },
 ): Promise<Ticket> {
   const res = await client.patch<Ticket>(`/tickets/${ticketId}/acceptance-criteria/${criterionId}`, change);
   return res.data;
@@ -1010,8 +1010,17 @@ export function useAddAcceptanceCriterion() {
 /** Mutation: change the words or the check of an acceptance criterion. */
 export function useUpdateAcceptanceCriterion() {
   return useTicketSubMutation(
-    ({ ticketId, criterionId, text, check }: { ticketId: string; criterionId: string; text: string; check: string }) =>
-      updateAcceptanceCriterion(ticketId, criterionId, { text, check }),
+    ({
+      ticketId,
+      criterionId,
+      ...change
+    }: {
+      ticketId: string;
+      criterionId: string;
+      text?: string;
+      check?: string;
+      done?: boolean;
+    }) => updateAcceptanceCriterion(ticketId, criterionId, change),
   );
 }
 

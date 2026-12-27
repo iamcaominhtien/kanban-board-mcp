@@ -67,8 +67,8 @@ A person opens the ticket, not your run. When you finish, the ticket itself must
   in (`manage_ticket` action `update`, `status`). Work with a must-fix point still open after two rounds of fixes is
   not handed in: it stays `in-progress`, with the open points in your report. An AI member stops at `review`: a person
   moves it to `done`. Work that will not be done is `wont_do`, with the reason in a comment.
-- **Criteria**: tick each acceptance criterion you checked yourself (`ticket_items item='criterion' action='toggle'`;
-  run its check when it has one) and say how you checked it, in the closing comment. Leave the others open, with a
+- **Criteria**: tick each acceptance criterion you checked yourself (`ticket_items item='criterion' action='record_result'`,
+  after running its check) and say how you checked it, in the closing comment. Leave the others open, with a
   word why. When your team has a QA role, QA ticks them from its test cases; when it has none, the lead does it.
 - **One closing comment**: what is done, what is left, who waits on what, with the files you made linked in it. Not
   one comment per file. In a board run the board posts your final report on the ticket as a comment: that report IS

@@ -220,6 +220,17 @@ async fn the_tool_records_results_and_findings_and_a_run_cannot_decline_a_must_f
     assert_eq!(states, ["open", "declined"]);
     assert_eq!(c.get(&format!("/tickets/{tid}/findings")).await.json(), listed["findings"]);
 
+    // the run's token says who it is on the REST routes as well
+    let as_run = s.client().header("authorization", &format!("Bearer {token}"));
+    let url = format!("/tickets/{tid}/findings/{must}");
+    as_run.patch(&url, json!({"state": "declined"})).await.assert_status(403);
+    let recorded = as_run.post(&format!("/tickets/{tid}/criteria/{cid}/result"), json!({"status": "fail"})).await;
+    recorded.assert_status(200);
+    let result = &recorded.json()["result"];
+    assert_eq!((&result["by"], &result["run_id"]), (&json!("Frontend team"), &json!("r41")));
+    let dead = s.client().header("authorization", "Bearer kbr_gone");
+    dead.patch(&url, json!({"state": "fixed"})).await.assert_status(403);
+
     // deleting the ticket takes its findings with it
     c.delete(&format!("/tickets/{tid}")).await.assert_status(204);
     c.get(&format!("/tickets/{tid}/findings")).await.assert_status(404);

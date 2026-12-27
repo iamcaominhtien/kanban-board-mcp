@@ -91,16 +91,14 @@ pub async fn list_findings(session: &Session, ticket_id: &str) -> Result<Option<
     Ok(Some(rows.iter().map(view).collect()))
 }
 
-/// Writes the ticket's activity entry and its time, so that open windows read it again.
-async fn touch(session: &Session, ticket_id: &str, from: Value, to: Value, text: &str) -> Result<bool, Error> {
-    let Some(stored) = for_edit(session, ticket_id).await? else {
-        return Ok(false);
-    };
+/// Writes the ticket's activity entry and its time, so that open windows read it again. `stored` is the ticket as
+/// `for_edit` returned it: its lock is held, so what was read under it cannot change before the commit.
+async fn touch(session: &Session, stored: &ticket::Model, from: Value, to: Value, text: &str) -> Result<(), Error> {
     let mut ticket = stored.clone();
     act::record(&mut ticket.activity_log, "review_finding", from, to, Some(text), None);
     ticket.updated_at = time::now_iso();
-    save(session, &stored, ticket).await?;
-    Ok(true)
+    save(session, stored, ticket).await?;
+    Ok(())
 }
 
 /// Record a finding. None when the ticket does not exist.
@@ -111,9 +109,10 @@ pub async fn add_finding(
     must_fix: bool,
 ) -> Result<Option<Value>, Error> {
     let text = clean_text(Some(text), "Finding", MAX_AC_NOTE)?;
-    if !touch(session, ticket_id, Value::Null, json!("open"), &text).await? {
+    let Some(stored) = for_edit(session, ticket_id).await? else {
         return Ok(None);
-    }
+    };
+    touch(session, &stored, Value::Null, json!("open"), &text).await?;
     let row = review_finding::Model {
         id: time::uuid4(),
         ticket_id: ticket_id.to_string(),
@@ -136,6 +135,10 @@ pub async fn update_finding(
     finding_id: &str,
     state: FindingState,
 ) -> Result<FindingChange, Error> {
+    // the ticket first: a person's decline must not land between reading the finding and writing it
+    let Some(stored) = for_edit(session, ticket_id).await? else {
+        return Ok(FindingChange::Missing);
+    };
     let found = review_finding::Entity::find_by_id(finding_id).one(session).await?;
     let Some(row) = found.filter(|r| r.ticket_id == ticket_id) else {
         return Ok(FindingChange::Missing);
@@ -146,9 +149,7 @@ pub async fn update_finding(
     if by_run && row.must_fix && declines {
         return Ok(FindingChange::Forbidden);
     }
-    if !touch(session, ticket_id, json!(row.state), json!(state.name()), &row.text).await? {
-        return Ok(FindingChange::Missing);
-    }
+    touch(session, &stored, json!(row.state), json!(state.name()), &row.text).await?;
     let mut active = row.clone().into_active_model();
     active.state = kb_db::sea_orm::Set(state.name().to_string());
     active.by_name = kb_db::sea_orm::Set(act::current_actor());

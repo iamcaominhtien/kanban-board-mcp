@@ -24,7 +24,6 @@ vi.mock('../../api/tickets', () => {
     ticketKeys: { detail: (id: string) => ['tickets', id] },
     useAddAcceptanceCriterion: mutation,
     useUpdateAcceptanceCriterion: mutation,
-    useToggleAcceptanceCriterion: mutation,
     useDeleteAcceptanceCriterion: mutation,
   };
 });
@@ -191,7 +190,7 @@ describe('a criterion', () => {
     await act(async () => {
       fireEvent.keyDown(field(/How to check it/), { key: 'Enter' });
     });
-    expect(view.handlers.onUpdate).toHaveBeenCalledWith('c1', old.text, 'new check');
+    expect(view.handlers.onUpdate).toHaveBeenCalledWith('c1', { check: 'new check' });
     view.rerender(
       <AcceptanceCriteriaSection
         onAdd={vi.fn()}
@@ -251,6 +250,83 @@ describe('a criterion', () => {
     });
     expect(onAdd).toHaveBeenLastCalledWith('kept', '');
     expect(screen.queryByText("Couldn't save. The criterion was not added.")).toBeNull();
+  });
+});
+
+describe('words that are being typed', () => {
+  const edit = (onUpdate = vi.fn()) => {
+    const view = section({ acceptanceCriteria: [crit({ check: 'old check' })], onUpdate });
+    fireEvent.click(button('Edit criterion'));
+    const rerender = (item: AcceptanceCriterion) =>
+      view.rerender(
+        <AcceptanceCriteriaSection
+          onAdd={vi.fn()}
+          onUpdate={onUpdate}
+          onToggle={vi.fn()}
+          onDelete={vi.fn()}
+          acceptanceCriteria={[item]}
+        />,
+      );
+    return { onUpdate, rerender };
+  };
+
+  it('sends nothing over another window when nothing was typed', async () => {
+    const { onUpdate, rerender } = edit();
+    rerender(crit({ text: 'changed elsewhere', check: 'old check' }));
+    await act(async () => {
+      fireEvent.click(button('Save'));
+    });
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('sends only the field that was changed', async () => {
+    const { onUpdate, rerender } = edit();
+    rerender(crit({ text: 'changed elsewhere', check: 'old check' }));
+    type(/How to check it/, 'new check');
+    await act(async () => {
+      fireEvent.click(button('Save'));
+    });
+    expect(onUpdate).toHaveBeenCalledWith('c1', { check: 'new check' });
+  });
+
+  it('stay in the form when the board does not take them', async () => {
+    const { onUpdate } = edit(vi.fn().mockRejectedValueOnce(new Error('no')).mockResolvedValue(undefined));
+    type(/What must be true/, 'typed words');
+    await act(async () => {
+      fireEvent.click(button('Save'));
+    });
+    screen.getByText("Couldn't save. The criterion is as it was before.");
+    expect(field(/What must be true/).value).toBe('typed words');
+    await act(async () => {
+      fireEvent.click(button('Try again'));
+    });
+    expect(onUpdate).toHaveBeenLastCalledWith('c1', { text: 'typed words' });
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('takes no typing while a save is on its way', () => {
+    edit(vi.fn(() => new Promise<void>(() => {})));
+    type(/What must be true/, 'typed words');
+    fireEvent.click(button('Save'));
+    expect(field(/What must be true/).readOnly).toBe(true);
+    expect(field(/How to check it/).readOnly).toBe(true);
+    screen.getByText('Saving');
+  });
+
+  it('keeps the focus when something else fails to load', () => {
+    const view = section({ acceptanceCriteria: [] });
+    fireEvent.click(button('Add criterion'));
+    view.rerender(
+      <AcceptanceCriteriaSection
+        onAdd={vi.fn()}
+        onUpdate={vi.fn()}
+        onToggle={vi.fn()}
+        onDelete={vi.fn()}
+        acceptanceCriteria={[]}
+        loadFailed
+      />,
+    );
+    expect(document.activeElement).toBe(field(/What must be true/));
   });
 });
 
@@ -441,7 +517,7 @@ describe('the criteria of a ticket, wired to the board', () => {
   it('sends a tick, and says since when the board is gone', async () => {
     panel([crit()]);
     fireEvent.click(screen.getByRole('checkbox'));
-    await waitFor(() => expect(api.mutate).toHaveBeenCalledWith({ ticketId: 't1', criterionId: 'c1' }));
+    await waitFor(() => expect(api.mutate).toHaveBeenCalledWith({ ticketId: 't1', criterionId: 'c1', done: true }));
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     act(() => {
       window.dispatchEvent(new Event('offline'));

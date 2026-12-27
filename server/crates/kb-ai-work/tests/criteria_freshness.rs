@@ -101,6 +101,22 @@ async fn a_result_is_fresh_while_only_the_board_committed_after_it() {
 }
 
 #[tokio::test]
+async fn the_commit_a_result_names_counts_more_than_the_clock() {
+    let _g = common::init().await;
+    let (t, path) = setup("fresh-named").await;
+    let checked = common::git(Path::new(&path), &["rev-parse", "HEAD"]).trim().to_string();
+    let named = |commit: &str| json!({"id": "c1", "result": {"status": "pass", "at": RECORDED, "commit": commit}});
+    assert_eq!(state(&t.id, &named(&checked[..7])).await, Freshness::Fresh);
+    // a commit dated before the result, which reached the branch after it was checked
+    let later = commit_at(&path, "later.py", EARLIER);
+    assert_eq!(state(&t.id, &named(&checked)).await, Freshness::Older);
+    assert_eq!(state(&t.id, &named(&later)).await, Freshness::Fresh);
+    // the branch no longer holds what was checked
+    common::git(Path::new(&path), &["reset", "-q", "--hard", &checked]);
+    assert_eq!(state(&t.id, &named(&later)).await, Freshness::Older);
+}
+
+#[tokio::test]
 async fn a_branch_git_cannot_read_is_an_error() {
     let _g = common::init().await;
     let (t, path) = setup("fresh-gone").await;

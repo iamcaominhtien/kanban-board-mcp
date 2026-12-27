@@ -7,7 +7,6 @@ import {
   ticketKeys,
   useAddAcceptanceCriterion,
   useDeleteAcceptanceCriterion,
-  useToggleAcceptanceCriterion,
   useUpdateAcceptanceCriterion,
 } from '../../api/tickets';
 import { useOnline } from '../../hooks/useOnline';
@@ -39,7 +38,16 @@ function useChangedByOthers<T extends { id: string }>(rows: T[], own: (id: strin
 function useOwn() {
   const [own] = useState(() => new Set<string>());
   const [isOwn] = useState(() => (id: string) => own.delete(id));
-  return { note: (id: string) => own.add(id), isOwn };
+  async function send<T>(id: string, change: () => Promise<T>): Promise<T> {
+    own.add(id);
+    try {
+      return await change();
+    } catch (refused) {
+      own.delete(id); // nothing changed: the next change to it is somebody else's
+      throw refused;
+    }
+  }
+  return { send, isOwn };
 }
 
 function useLateTrue(value: boolean) {
@@ -62,7 +70,6 @@ export function CriteriaPanel({ ticket, onOpenRun }: { ticket: Ticket; onOpenRun
   const client = useQueryClient();
   const add = useAddAcceptanceCriterion();
   const update = useUpdateAcceptanceCriterion();
-  const toggle = useToggleAcceptanceCriterion();
   const remove = useDeleteAcceptanceCriterion();
   const online = useOnline();
   const [lastOnline, setLastOnline] = useState('');
@@ -103,14 +110,12 @@ export function CriteriaPanel({ ticket, onOpenRun }: { ticket: Ticket; onOpenRun
         key={ticketId}
         acceptanceCriteria={criteria}
         onAdd={(text, check) => add.mutateAsync({ ticketId, text, check: check || undefined })}
-        onUpdate={(criterionId, text, check) => {
-          own.note(criterionId);
-          return update.mutateAsync({ ticketId, criterionId, text, check });
-        }}
-        onToggle={(criterionId) => {
-          own.note(criterionId);
-          return toggle.mutateAsync({ ticketId, criterionId });
-        }}
+        onUpdate={(criterionId, change) =>
+          own.send(criterionId, () => update.mutateAsync({ ticketId, criterionId, ...change }))
+        }
+        onToggle={(criterionId, done) =>
+          own.send(criterionId, () => update.mutateAsync({ ticketId, criterionId, done }))
+        }
         onDelete={(criterionId) => remove.mutateAsync({ ticketId, criterionId })}
         stateOf={stateOf}
         onOpenRun={onOpenRun}
@@ -127,8 +132,7 @@ export function CriteriaPanel({ ticket, onOpenRun }: { ticket: Ticket; onOpenRun
         changed={changedFindings}
         offlineSince={offlineSince}
         onSet={async (id, state) => {
-          ownFindings.note(id);
-          await setFindingState(ticketId, id, state);
+          await ownFindings.send(id, () => setFindingState(ticketId, id, state));
           await client.invalidateQueries({ queryKey: findingsKey });
         }}
       />
