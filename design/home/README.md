@@ -133,7 +133,7 @@ The boards also use these, here in The Starry Night:
 | Yellow, a second warm colour | A lighter "needs you": a review asked of you, a question that can wait, something ready to read (`CallRules`, `CallLock`). In "Day so far" it is time a team waited for you. Water Lilies uses pink for review cards, Impression, Sunrise apricot |
 | Lavender | A running ticket of your own Claude Code (`HaFull`). `AutoHome` also paints "Review round 1" lavender; no board says why |
 | Pink-red | A failed ticket (`WidgetKit`) |
-| Pale blue | A quiet ticket (`WidgetKit`) |
+| Pale blue | A ticket that is not moving: quiet, or waiting for you (with an orange line) (`WidgetKit`). Also the widgets Waiting on someone and Tokens this week |
 
 ## Words of each state
 
@@ -150,7 +150,7 @@ Words on the boards use sample data; `…` stands for what changes.
 | Failed | the reason: `Tests did not start` |
 | Finished | `Finished, now in Review` |
 
-**A card on the board** (`BoardRules`): `KAN-140, Waits for your answer`; `KAN-145, Running cargo test`; `KAN-156, asks for your review`. The key is shown only on a half-square card whose title is short (at most 27 characters, `HaFull`). A column heading with more tickets than fit says `5 of 18`.
+**A card on the board** (`BoardRules`): `KAN-140, Waits for your answer`; `KAN-145, Running cargo test`; `KAN-156, asks for your review`. The key is shown only on a half-square card whose title is short (at most 27 characters); with all projects shown, every half-square card says the key and the project instead (`HaFull`). A column heading with more tickets than fit says `5 of 18`.
 
 **Other words on some boards:** the lock screen says `Working` instead of the step, and `Changed yesterday`, `Finished today` or `KAN-131, finished 2 days ago` (`LkBoard`, `LkNames`). Cards with characters say `Step 4 of 6`, `Review round 1`, `In the release` (`AutoHome`). `CallLock` says `Waits for you`.
 
