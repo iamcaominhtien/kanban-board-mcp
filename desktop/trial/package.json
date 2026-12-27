@@ -1,5 +1,6 @@
 {
   "name": "home-trial",
+  "productName": "Home Trial",
   "version": "1.0.0",
   "private": true,
   "description": "A small test app: what works of Home behind the desktop icons, on the lock screen and in a corner, and what it costs",
