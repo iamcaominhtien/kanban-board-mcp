@@ -22,6 +22,7 @@ class BrowserWindow {
   getNativeWindowHandle = () => Buffer.alloc(8, 1);
   isDestroyed = () => !this.open;
   on() {}
+  setVisibleOnAllWorkspaces() {}
   setBounds(bounds) {
     this.bounds = bounds;
   }
