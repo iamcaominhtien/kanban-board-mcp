@@ -90,6 +90,24 @@ fn strip_request_keys(dump: &mut Value) {
     }
 }
 
+/// Tables of this app that the 4.x schema never had.
+const POST_PYTHON_TABLES: [&str; 1] = ["ticket_check"];
+
+/// Asserts that each of those tables is there, then strips it and its indexes.
+fn strip_post_python_tables(dump: &mut Value) {
+    for table in POST_PYTHON_TABLES {
+        let data = dump["data"].as_object_mut().expect("data by table");
+        assert!(data.remove(table).is_some(), "{table} missing");
+        let schema = dump["schema"].as_object_mut().expect("schema by kind");
+        schema.remove(table);
+        for rows in schema.values_mut() {
+            if let Some(rows) = rows.as_array_mut() {
+                rows.retain(|r| r.get(0).and_then(Value::as_str) != Some(table));
+            }
+        }
+    }
+}
+
 /// Asserts that each post-Python column is present on `actual`, then strips it before the 4.x baseline is compared.
 fn strip_post_python_columns(dump: &mut Value) {
     for (table, col_name, sql) in POST_PYTHON {
@@ -230,6 +248,7 @@ async fn every_revision_upgrades_to_what_the_python_server_made_of_it() {
         assert_eq!(schema::current_revisions(&conn).await.unwrap(), [schema::head_revision()], "{name}");
         let mut actual = differential::dump(&conn, "sqlite").await;
         strip_request_keys(&mut actual);
+        strip_post_python_tables(&mut actual);
         strip_post_python_columns(&mut actual);
         let mut expected =
             if from_python { expected_from_python(&packed) } else { differential::expected("sqlite", name) };

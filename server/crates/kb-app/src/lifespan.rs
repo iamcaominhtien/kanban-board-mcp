@@ -36,6 +36,8 @@ pub async fn startup() -> Result<Running, DatabaseError> {
     kb_assist::assistant::chat::recover().await.map_err(DatabaseError::from)?;
     kb_ai_run::schedules::start_scheduler();
     kb_notify::start();
+    // what the last run of the board left checking is stopped and marked as cancelled
+    kb_ai_work::checks::recover().await.map_err(DatabaseError::from)?;
     kb_ai_work::github::start();
     let rescans = tokio::spawn(rescan_loop());
     let docs_convert = tokio::spawn(docs_convert_loop());
@@ -105,6 +107,7 @@ async fn rescan_loop() {
 
 /// Stop the background work, in the reverse order of `startup`.
 pub async fn shutdown(running: Running) {
+    kb_ai_work::checks::shutdown().await;
     kb_ai_work::github::stop().await;
     running.rescans.abort();
     running.docs_convert.abort();

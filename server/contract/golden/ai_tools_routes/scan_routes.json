@@ -670,6 +670,7 @@
         "ai_notes": true,
         "auto_compact_pct": null,
         "board_skills": [],
+        "check_minutes": 30,
         "checks_off": [
           "lint"
         ],
@@ -722,6 +723,7 @@
         "ai_notes": true,
         "auto_compact_pct": null,
         "board_skills": [],
+        "check_minutes": 30,
         "checks_off": [],
         "commands": {
           "build": "",

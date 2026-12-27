@@ -1,0 +1,62 @@
+/** The checks the board runs itself (issue #493), as the API gives them with its keys camel-cased. */
+
+export type CheckKind = 'test' | 'lint' | 'build';
+
+export type CheckState = 'queued' | 'running' | 'passed' | 'failed' | 'could_not_run' | 'skipped' | 'cancelled';
+
+/** Why a row is skipped, cancelled or failed beyond its exit code. */
+export interface CheckReason {
+  code?:
+    | 'no_command'
+    | 'switched_off'
+    | 'stopped'
+    | 'closed'
+    | 'moved'
+    | 'team_started'
+    | 'changed_files'
+    | 'timeout'
+    | 'error';
+  by?: string;
+  files?: string[];
+  restored?: boolean;
+  minutes?: number;
+}
+
+/** One command of one check of a ticket. */
+export interface Check {
+  id: string;
+  ticketId: string;
+  kind: CheckKind;
+  command: string;
+  state: CheckState;
+  exitCode: number | null;
+  /** The first seven letters; null while the check waits for a run of the team. */
+  commit: string | null;
+  tail: string;
+  /** The output is only the end of what the command printed. */
+  cut: boolean;
+  startedAt: string | null;
+  endedAt: string | null;
+  askedAt: string;
+  askedBy: string;
+  reason: CheckReason | null;
+}
+
+/** `GET /tickets/{id}/checks/folder`: what stops a check, and what a check would run. */
+export interface CheckFolder {
+  /** False when the project has no AI team or no repository: the ticket then shows no checks. */
+  available: boolean;
+  folder: 'off' | 'none' | 'gone' | 'ready';
+  head: string | null;
+  uncommitted: number;
+  waits: 'run' | 'computer' | null;
+  commands: Record<CheckKind, string>;
+  off: string[];
+  minutes: number;
+  canRun: boolean;
+}
+
+export interface CheckStart {
+  commit: string | null;
+  checks: Check[];
+}

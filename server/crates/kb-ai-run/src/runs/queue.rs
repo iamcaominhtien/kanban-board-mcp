@@ -241,6 +241,12 @@ async fn blocking_reason(
         "runner_missing" => return Ok(Some("Runner not detected".to_string())),
         _ => {}
     }
+    // the checks' commands change files and put them back: an AI in the same folder would be mixed with them
+    if let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) {
+        if kb_ai_work::checks::holds_folder(session, ticket_id).await? {
+            return Ok(Some("Waiting for the checks in this ticket's folder to end".to_string()));
+        }
+    }
     if let Some(own_retry) = parse_iso(run.retry_at.as_deref()) {
         let now = kb_base::time::now();
         if own_retry > now {

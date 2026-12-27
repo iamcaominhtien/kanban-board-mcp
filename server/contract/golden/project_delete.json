@@ -1,6 +1,10 @@
 {
  "tables": [
   {
+   "table": "ticket_check",
+   "where": "ticket_check.ticket_id IN (SELECT ticket.id FROM ticket WHERE ticket.project_id = 'P')"
+  },
+  {
    "table": "story",
    "where": "story.project_id = 'P'"
   },

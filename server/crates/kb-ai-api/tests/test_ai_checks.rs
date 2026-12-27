@@ -1,0 +1,434 @@
+//! The checks the board runs itself (issue #493), through the routes of `api/ai_checks.rs` over a real git repository
+//! and a worktree the test makes with `git`: one test for each step and edge case of the ticket.
+
+// Unix only: it starts shell commands and kills processes (Windows CI only compiles the tests).
+#![cfg(unix)]
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use common::{Fixture, exec, insert, project, run, scalar, start_without_file_manager, team, ticket, tmp, until};
+use serde_json::{Value, json};
+use testkit::{Client, Options, Server};
+
+/// `git` in a folder, which must succeed; its output.
+fn git(folder: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(["-c", "user.email=t@t", "-c", "user.name=T"])
+        .args(args)
+        .current_dir(folder)
+        .output()
+        .expect("git runs");
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// A project with a folder per ticket, and one ticket whose folder is there with one commit.
+struct Board {
+    f: Fixture,
+    pid: String,
+    ticket: String,
+    folder: PathBuf,
+}
+
+/// A repository with one commit, a worktree of it for a new ticket, and the project's commands set to `ops`.
+async fn board(name: &str, ops: Value) -> Option<Board> {
+    let f = start_without_file_manager(name).await?;
+    let (pid, _) = project(&f.c).await;
+    let repo = tmp(&f).join("repo");
+    std::fs::create_dir_all(&repo).expect("repo folder");
+    git(&repo, &["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("calc.py"), "def add(a, b):\n    return a - b\n").expect("calc.py");
+    std::fs::write(repo.join(".gitignore"), "cache/\n").expect(".gitignore");
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    let tid = ticket(&f.c, &pid, "Fix add()", "todo").await;
+    let folder = add_worktree(&f, &repo, &pid, &tid).await;
+    set_ops(&f.c, &pid, ops).await;
+    Some(Board { f, pid, ticket: tid, folder })
+}
+
+/// A worktree of the repository for a ticket, and its row (state `active`).
+async fn add_worktree(f: &Fixture, repo: &Path, pid: &str, tid: &str) -> PathBuf {
+    let path = tmp(f).join("repo.worktrees").join(tid);
+    let branch = format!("ai/{tid}-work");
+    git(repo, &["worktree", "add", "-q", "-b", &branch, &path.to_string_lossy(), "main"]);
+    insert(
+        &f.server,
+        "ai_worktree",
+        &json!({"ticket_id": tid, "project_id": pid, "repo": repo.to_string_lossy(), "path": path.to_string_lossy(),
+                "branch": branch, "base": "main", "port": 3101, "state": "active", "conflict_files": "[]",
+                "created_at": common::NOW}),
+    )
+    .await;
+    path
+}
+
+/// `ops` of the project: a folder per ticket on, and whatever `extra` holds.
+async fn set_ops(c: &Client, pid: &str, extra: Value) {
+    let mut ops = json!({"worktrees": {"on": true, "handover": "local"}});
+    for (key, value) in extra.as_object().expect("ops") {
+        ops[key] = value.clone();
+    }
+    c.patch(&format!("/projects/{pid}/ai/settings"), json!({"ops": ops})).await.assert_status(200);
+}
+
+fn commands(test: &str, lint: &str, build: &str) -> Value {
+    json!({"commands": {"test": test, "lint": lint, "build": build}})
+}
+
+fn url(ticket: &str) -> String {
+    format!("/tickets/{ticket}/checks")
+}
+
+/// The ticket's rows once none of them is queued or running.
+async fn ended(c: &Client, ticket: &str) -> Vec<Value> {
+    let mut rows = Vec::new();
+    until(30, async || {
+        rows = c.get(&url(ticket)).await.json().as_array().cloned().unwrap_or_default();
+        !rows.is_empty() && rows.iter().all(|row| row["state"] != "queued" && row["state"] != "running")
+    })
+    .await;
+    rows
+}
+
+/// Starts a check, which must be accepted, and returns its rows once it is over.
+async fn checked(b: &Board) -> Vec<Value> {
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    ended(&b.f.c, &b.ticket).await
+}
+
+async fn row_state(c: &Client, ticket: &str, index: usize) -> String {
+    c.get(&url(ticket)).await.json()[index]["state"].as_str().unwrap_or("").to_string()
+}
+
+fn alive(pid: &str) -> bool {
+    Path::new(&format!("/proc/{pid}/status")).exists()
+        && !std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default().contains("State:\tZ")
+}
+
+/// A command that starts a child which outlives it unless the whole group is stopped, and notes the child's id.
+fn sleeper(pid_file: &Path) -> String {
+    format!("sleep 600 & echo $! > '{}'; wait", pid_file.display())
+}
+
+async fn noted_pid(pid_file: &Path) -> String {
+    until(20, async || std::fs::read_to_string(pid_file).is_ok_and(|text| text.ends_with('\n'))).await;
+    std::fs::read_to_string(pid_file).expect("the child's id").trim().to_string()
+}
+
+#[tokio::test]
+async fn test_the_commands_run_on_the_folders_commit_and_say_what_came_out() {
+    let ops = commands("echo '214 passed'", "echo '1 failed, 213 passed'; false", "");
+    let Some(b) = board("checks_example", ops).await else { return };
+    let head = git(&b.folder, &["rev-parse", "--short=7", "HEAD"]).trim().to_string();
+
+    let r = b.f.c.post_empty(&url(&b.ticket)).await;
+    r.assert_status(202);
+    let body = r.json();
+    assert_eq!(body["commit"], head);
+    let started: Vec<(&str, &str)> = body["checks"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .map(|row| (row["kind"].as_str().expect("kind"), row["state"].as_str().expect("state")))
+        .collect();
+    assert_eq!(started, [("test", "queued"), ("lint", "queued"), ("build", "skipped")]);
+
+    let rows = ended(&b.f.c, &b.ticket).await;
+    let test = &rows[0];
+    assert_eq!((test["state"].as_str(), test["exit_code"].as_i64()), (Some("passed"), Some(0)), "{test}");
+    assert_eq!(test["commit"], head);
+    assert_eq!(test["command"], "echo '214 passed'");
+    assert_eq!(test["tail"], "214 passed");
+    assert!(test["started_at"].is_string() && test["ended_at"].is_string(), "{test}");
+    assert_eq!(test["asked_by"], "user");
+    let lint = &rows[1];
+    assert_eq!((lint["state"].as_str(), lint["exit_code"].as_i64()), (Some("failed"), Some(1)), "{lint}");
+    assert_eq!(lint["tail"], "1 failed, 213 passed");
+}
+
+#[tokio::test]
+async fn test_a_command_that_is_not_set_or_is_switched_off_is_skipped_never_passed() {
+    let mut ops = commands("", "exit 9", "true");
+    ops["checks_off"] = json!(["lint"]);
+    let Some(b) = board("checks_skipped", ops).await else { return };
+    let rows = checked(&b).await;
+    assert_eq!(rows[0]["state"], "skipped");
+    assert_eq!(rows[0]["tail"], "No command set");
+    assert_eq!(rows[0]["reason"]["code"], "no_command");
+    assert_eq!(rows[1]["state"], "skipped");
+    assert_eq!(rows[1]["reason"]["code"], "switched_off");
+    assert_eq!(rows[2]["state"], "passed");
+
+    // nothing at all to run is still an answer, three times skipped
+    set_ops(&b.f.c, &b.pid, commands("", "", "")).await;
+    let r = b.f.c.post_empty(&url(&b.ticket)).await;
+    r.assert_status(202);
+    assert!(r.json()["checks"].as_array().expect("rows").iter().all(|row| row["state"] == "skipped"));
+}
+
+#[tokio::test]
+async fn test_a_command_that_does_not_exist_could_not_run_with_the_systems_words() {
+    let Some(b) = board("checks_missing", commands("no-such-tool-493 --all", "", "")).await else { return };
+    let rows = checked(&b).await;
+    assert_eq!(rows[0]["state"], "could_not_run", "{}", rows[0]);
+    assert_eq!(rows[0]["exit_code"], 127);
+    assert!(rows[0]["tail"].as_str().expect("tail").contains("no-such-tool-493"), "{}", rows[0]);
+}
+
+#[tokio::test]
+async fn test_without_a_folder_with_a_commit_there_is_nothing_to_check() {
+    let Some(b) = board("checks_refused", commands("true", "", "")).await else { return };
+    let c = &b.f.c;
+    let refused = async |ticket: &str| {
+        let r = c.post_empty(&url(ticket)).await;
+        r.assert_status(409);
+        r.detail().as_str().expect("detail").to_string()
+    };
+    c.get("/tickets/nope/checks").await.assert_status(404);
+    c.post_empty("/tickets/nope/checks").await.assert_status(404);
+    c.post_empty("/checks/nope/cancel").await.assert_status(404);
+
+    let other = ticket(c, &b.pid, "No work yet", "todo").await;
+    // no AI team yet: the ticket shows no checks
+    let available = format!("/tickets/{other}/checks/folder");
+    assert_eq!(c.get(&available).await.json()["available"], false);
+    team(&b.f.server, &b.pid, "Claude Code · Backend", json!({"working_dir": b.folder.to_string_lossy()})).await;
+    assert_eq!(c.get(&available).await.json()["available"], true);
+    assert_eq!(c.get(&url(&other)).await.json(), json!([]));
+    assert_eq!(refused(&other).await, "There is no work on this ticket yet. Its folder comes with the first run.");
+
+    std::fs::write(b.folder.join("calc.py"), "changed\n").expect("edit");
+    std::fs::write(b.folder.join("new.txt"), "new\n").expect("new file");
+    assert_eq!(
+        refused(&b.ticket).await,
+        "The folder has changes that are not in a commit: 2 files. Commit them first."
+    );
+    let info = c.get(&format!("/tickets/{}/checks/folder", b.ticket)).await.json();
+    assert_eq!((info["folder"].as_str(), info["uncommitted"].as_i64()), (Some("ready"), Some(2)), "{info}");
+    assert_eq!(info["commands"]["test"], "true");
+    assert_eq!(c.get(&url(&b.ticket)).await.json(), json!([]), "a refused check leaves no rows");
+
+    exec(&b.f.server, "UPDATE ai_worktree SET state = 'removed' WHERE ticket_id = ?", &[json!(b.ticket)]).await;
+    assert_eq!(refused(&b.ticket).await, "The folder of this ticket is gone, so nothing can be checked again.");
+
+    c.patch(&format!("/projects/{}/ai/settings", b.pid), json!({"ops": {"worktrees": {"on": false}}}))
+        .await
+        .assert_status(200);
+    assert_eq!(refused(&b.ticket).await, "Turn on a folder per ticket first");
+}
+
+#[tokio::test]
+async fn test_one_check_at_a_time_and_a_cancel_stops_the_command_and_its_children() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let pid_file = dir.path().join("child.pid");
+    let Some(b) = board("checks_cancel", commands(&sleeper(&pid_file), "true", "")).await else { return };
+    let c = &b.f.c;
+    c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    let child = noted_pid(&pid_file).await;
+
+    let again = c.post_empty(&url(&b.ticket)).await;
+    again.assert_status(409);
+    assert_eq!(again.detail(), "Checks are already running for this ticket.");
+
+    let rows = c.get(&url(&b.ticket)).await.json();
+    assert_eq!(rows[0]["state"], "running", "{rows}");
+    for row in [&rows[1], &rows[0]] {
+        c.post_empty(&format!("/checks/{}/cancel", row["id"].as_str().expect("id"))).await.assert_status(200);
+    }
+    let rows = ended(c, &b.ticket).await;
+    for row in &rows[..2] {
+        assert_eq!(row["state"], "cancelled", "{row}");
+        assert_eq!(row["reason"], json!({"code": "stopped", "by": "user"}), "{row}");
+    }
+    until(10, async || !alive(&child)).await;
+    let late = c.post_empty(&format!("/checks/{}/cancel", rows[0]["id"].as_str().expect("id"))).await;
+    late.assert_status(409);
+}
+
+#[tokio::test]
+async fn test_the_time_limit_stops_the_whole_process_group() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let pid_file = dir.path().join("child.pid");
+    let mut ops = commands(&sleeper(&pid_file), "true", "");
+    ops["check_minutes"] = json!(0.02);
+    let Some(b) = board("checks_limit", ops).await else { return };
+    let rows = checked(&b).await;
+    assert_eq!(rows[0]["state"], "failed", "{}", rows[0]);
+    assert_eq!(rows[0]["exit_code"], Value::Null);
+    assert_eq!(rows[0]["reason"]["code"], "timeout");
+    assert_eq!(rows[0]["tail"], "Stopped after 0.02 minutes.");
+    assert_eq!(rows[1]["state"], "passed", "the next command still runs");
+    let child = noted_pid(&pid_file).await;
+    until(10, async || !alive(&child)).await;
+}
+
+#[tokio::test]
+async fn test_two_checks_run_at_once_on_this_computer_and_the_third_waits_its_turn() {
+    let Some(b) = board("checks_two_places", commands("sleep 600", "", "")).await else { return };
+    let c = &b.f.c;
+    let repo = tmp(&b.f).join("repo");
+    let second = ticket(c, &b.pid, "Second", "todo").await;
+    let third = ticket(c, &b.pid, "Third", "todo").await;
+    add_worktree(&b.f, &repo, &b.pid, &second).await;
+    add_worktree(&b.f, &repo, &b.pid, &third).await;
+    for tid in [&b.ticket, &second] {
+        c.post_empty(&url(tid)).await.assert_status(202);
+        until(20, async || row_state(c, tid, 0).await == "running").await;
+    }
+    c.post_empty(&url(&third)).await.assert_status(202);
+    let info = format!("/tickets/{third}/checks/folder");
+    until(20, async || c.get(&info).await.json()["waits"] == "computer").await;
+    assert_eq!(row_state(c, &third, 0).await, "queued");
+
+    // a place comes free: the third one starts
+    let first = c.get(&url(&b.ticket)).await.json()[0]["id"].as_str().expect("id").to_string();
+    c.post_empty(&format!("/checks/{first}/cancel")).await.assert_status(200);
+    until(20, async || row_state(c, &third, 0).await == "running").await;
+}
+
+#[tokio::test]
+async fn test_a_command_that_changes_files_fails_and_exactly_those_files_are_put_back() {
+    // it changes a file, makes one and writes into a folder git ignores
+    let change = "echo x >> calc.py; echo snap > snapshot.txt; mkdir -p cache; echo c > cache/c; true";
+    let Some(b) = board("checks_changes", commands(change, "true", "")).await else { return };
+    let rows = checked(&b).await;
+    assert_eq!(rows[0]["state"], "failed", "{}", rows[0]);
+    assert_eq!(rows[0]["exit_code"], 0);
+    assert_eq!(rows[0]["reason"]["code"], "changed_files");
+    assert_eq!(rows[0]["reason"]["files"], json!(["calc.py", "snapshot.txt"]));
+    assert_eq!(rows[0]["tail"], "The command changed files: calc.py, snapshot.txt\nThey were put back.");
+    assert_eq!(rows[1]["state"], "passed");
+    assert_eq!(git(&b.folder, &["status", "--porcelain"]), "");
+    assert!(!b.folder.join("snapshot.txt").exists());
+    assert!(b.folder.join("cache/c").exists(), "what git ignores is left alone");
+}
+
+#[tokio::test]
+async fn test_the_output_is_cleaned_and_secrets_are_not_kept() {
+    let print = "printf '\\033[31mred\\033[0m \\377\\n'; echo key ghp_abcdefghijklmnop0123";
+    let Some(b) = board("checks_output", commands(print, "seq 1 1000", "")).await else { return };
+    let rows = checked(&b).await;
+    assert_eq!(rows[0]["state"], "passed", "{}", rows[0]);
+    assert_eq!(rows[0]["tail"], "red \u{fffd}\nkey gh_••••");
+    let long = rows[1]["tail"].as_str().expect("tail");
+    assert_eq!(long.lines().count(), 200);
+    assert!(long.starts_with("801\n") && long.ends_with("\n1000"), "{long}");
+    assert_eq!(rows[1]["cut"], true);
+    assert_eq!(rows[1]["reason"], Value::Null);
+}
+
+#[tokio::test]
+async fn test_a_check_left_by_a_killed_board_is_stopped_and_cancelled_at_the_next_start() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let pid_file = dir.path().join("child.pid");
+    let Some(b) = board("checks_killed", commands(&sleeper(&pid_file), "true", "")).await else { return };
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    let child = noted_pid(&pid_file).await;
+    let noted = "SELECT pid_started_at FROM ticket_check WHERE ticket_id = ? AND kind = 'test'";
+    until(20, async || !scalar(&b.f.server, noted, &[json!(b.ticket)]).await.is_null()).await;
+
+    let status = Command::new("kill").args(["-9", &b.f.server.pid().to_string()]).status().expect("kill");
+    assert!(status.success());
+    assert!(alive(&child), "the command outlives the killed board");
+    let env = [
+        ("KANBAN_DB_PATH", b.f.server.db_path()),
+        ("KANBAN_CONFIG_DIR", b.f.server.config_dir()),
+        ("KANBAN_WORKSPACE_ROOT", b.f.server.workspace_root()),
+        ("HOME", tmp(&b.f)),
+    ];
+    let env = env.into_iter().map(|(k, v)| (k.to_string(), v.to_string_lossy().into_owned())).collect();
+    let next = Server::start_with(Options { env, ..Options::default() }).await;
+
+    until(10, async || !alive(&child)).await;
+    let rows = next.client().get(&url(&b.ticket)).await.json();
+    assert_eq!(rows[0]["state"], "cancelled", "{rows}");
+    assert_eq!(rows[0]["reason"], json!({"code": "closed"}));
+    assert_eq!(rows[1]["state"], "cancelled", "{rows}");
+}
+
+#[tokio::test]
+async fn test_a_check_waits_until_the_run_of_the_team_has_ended_and_takes_its_commit() {
+    let Some(b) = board("checks_waits_run", commands("cat calc.py", "", "")).await else { return };
+    let c = &b.f.c;
+    let team_id = team(&b.f.server, &b.pid, "Claude Code · Backend", json!({})).await;
+    let run_id = run(&b.f.server, &b.pid, &team_id, &b.ticket, "running", None).await;
+    // the team is at work: the folder is not clean, and the check is accepted all the same
+    std::fs::write(b.folder.join("calc.py"), "half done\n").expect("edit");
+    let r = c.post_empty(&url(&b.ticket)).await;
+    r.assert_status(202);
+    assert_eq!(r.json()["commit"], Value::Null);
+    let info = format!("/tickets/{}/checks/folder", b.ticket);
+    until(20, async || c.get(&info).await.json()["waits"] == "run").await;
+    assert_eq!(row_state(c, &b.ticket, 0).await, "queued");
+
+    std::fs::write(b.folder.join("calc.py"), "done\n").expect("edit");
+    git(&b.folder, &["commit", "-q", "-am", "second"]);
+    exec(&b.f.server, "UPDATE ai_run SET state = 'finished' WHERE id = ?", &[json!(run_id)]).await;
+    let rows = ended(c, &b.ticket).await;
+    assert_eq!(rows[0]["state"], "passed", "{}", rows[0]);
+    assert_eq!(rows[0]["commit"], git(&b.folder, &["rev-parse", "--short=7", "HEAD"]).trim());
+    assert_eq!(rows[0]["tail"], "done");
+}
+
+#[tokio::test]
+async fn test_a_run_of_the_team_does_not_start_while_the_checks_run() {
+    let Some(b) = board("checks_hold_run", commands("sleep 600", "", "")).await else { return };
+    let c = &b.f.c;
+    c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    until(20, async || row_state(c, &b.ticket, 0).await == "running").await;
+    let team_id = team(&b.f.server, &b.pid, "Claude Code · Backend", json!({})).await;
+    c.patch(&format!("/tickets/{}", b.ticket), json!({"assignee": team_id})).await.assert_status(200);
+    let runs = format!("/tickets/{}/ai/runs", b.ticket);
+    until(30, async || {
+        c.get(&runs).await.json()[0]["waiting_reason"] == "Waiting for the checks in this ticket's folder to end"
+    })
+    .await;
+    assert_eq!(c.get(&runs).await.json()[0]["state"], "queued");
+}
+
+#[tokio::test]
+async fn test_a_check_tells_open_pages_with_an_event() {
+    let Some(b) = board("checks_events", commands("true", "", "")).await else { return };
+    let mut events = b.f.server.events().await;
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    let mut states = Vec::new();
+    while states.last().is_none_or(|last| last != "done") {
+        let data = events.next(Duration::from_secs(20)).await.expect("an event");
+        let event: Value = serde_json::from_str(&data).expect("JSON");
+        if event["type"] == "ai.check" {
+            assert_eq!(event["ticket_id"], b.ticket);
+            states.push(event["state"].as_str().expect("state").to_string());
+        }
+    }
+    assert_eq!(states, ["queued", "running", "passed", "done"]);
+}
+
+#[tokio::test]
+async fn test_a_viewer_reads_the_checks_but_does_not_run_them() {
+    let Some(b) = board("checks_viewer", commands("true", "", "")).await else { return };
+    let c = &b.f.c;
+    let r = c.post(&format!("/projects/{}/members", b.pid), json!({"name": "Vi Le", "role": "viewer"})).await;
+    r.assert_status(201);
+    let viewer = b.f.server.client().header("x-actor", "Vi Le");
+    let refused = viewer.post_empty(&url(&b.ticket)).await;
+    refused.assert_status(403);
+    assert_eq!(refused.detail(), "You can read this project, not run its commands.");
+    viewer.get(&url(&b.ticket)).await.assert_status(200);
+    assert_eq!(viewer.get(&format!("/tickets/{}/checks/folder", b.ticket)).await.json()["can_run"], false);
+    assert_eq!(c.get(&format!("/tickets/{}/checks/folder", b.ticket)).await.json()["can_run"], true);
+}
+
+#[tokio::test]
+async fn test_a_deleted_ticket_takes_its_checks_with_it() {
+    let Some(b) = board("checks_deleted", commands("true", "", "")).await else { return };
+    checked(&b).await;
+    let count = "SELECT COUNT(*) FROM ticket_check WHERE ticket_id = ?";
+    assert_eq!(scalar(&b.f.server, count, &[json!(b.ticket)]).await, 3);
+    b.f.c.delete(&format!("/tickets/{}", b.ticket)).await.assert_status(204);
+    assert_eq!(scalar(&b.f.server, count, &[json!(b.ticket)]).await, 0);
+}

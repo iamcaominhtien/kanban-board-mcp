@@ -1,0 +1,419 @@
+//! The checks the board runs itself (issue #493): a project's test, lint and build commands, run on the commit of a
+//! ticket's folder, and what came out of them (table `ticket_check`).
+//!
+//! - A check is three rows, one for each command, sharing a `batch`. They run one after the other in the ticket's
+//!   worktree, each in a process group of its own and with a time limit (`ops.check_minutes`).
+//! - One check at a time for a ticket and [`MAX_AT_ONCE`] on this computer. A check waits while a run of the team
+//!   works in the folder, and a run waits while a check runs there ([`holds_folder`]).
+//! - A command that changed files fails, and exactly those files are put back.
+//! - At start, what the last run of the board left running is stopped ([`recover`]).
+
+mod changes;
+mod output;
+mod process;
+mod run;
+
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use kb_db::entities::{ai_project_settings, ai_run, ai_team, ai_worktree, project, ticket, ticket_check};
+use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
+use kb_db::{Session, database};
+use serde_json::{Map, Value, json};
+
+pub use output::{TAIL_BYTES, TAIL_LINES, Tail};
+pub use process::started_at;
+pub use run::{recover, shutdown};
+
+/// The commands of a check, in the order they run.
+pub const KINDS: [&str; 3] = ["test", "lint", "build"];
+/// How many checks run at the same time on this computer.
+pub const MAX_AT_ONCE: usize = 2;
+/// The time limit of one command when the project sets none, in minutes.
+pub const DEFAULT_MINUTES: f64 = 30.0;
+
+const UNCOMMITTED: &str = "The folder has changes that are not in a commit";
+const NO_WORKTREE: &str = "There is no work on this ticket yet. Its folder comes with the first run.";
+const FOLDER_GONE: &str = "The folder of this ticket is gone, so nothing can be checked again.";
+const OFF: &str = "Turn on a folder per ticket first";
+const RUNNING: &str = "Checks are already running for this ticket.";
+/// What a person with the role viewer is told.
+pub const NO_RIGHT: &str = "You can read this project, not run its commands.";
+
+/// Why a request about checks is refused.
+#[derive(Debug)]
+pub enum Error {
+    /// No ticket or check with that id.
+    NotFound(&'static str),
+    /// The person may only read.
+    Forbidden(&'static str),
+    /// It cannot be done as things are; the text says what to do.
+    Refused(String),
+    /// The database call failed.
+    Db(DbErr),
+    /// Git or the file system failed.
+    Other(String),
+}
+
+impl From<DbErr> for Error {
+    fn from(err: DbErr) -> Self {
+        Error::Db(err)
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::NotFound(text) | Error::Forbidden(text) => f.write_str(text),
+            Error::Refused(text) | Error::Other(text) => f.write_str(text),
+            Error::Db(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// What the project says about checks: its commands, the ones switched off and the time limit.
+#[derive(Debug, Clone)]
+struct Setup {
+    worktrees_on: bool,
+    commands: Map<String, Value>,
+    off: Vec<String>,
+    minutes: f64,
+    env_path: Vec<String>,
+    /// the repository the project's settings name for the folders
+    repo: bool,
+}
+
+impl Setup {
+    fn of(settings: &ai_project_settings::Model) -> Setup {
+        let cfg = kb_ai::ops::get(Some(settings));
+        let worktrees_on = cfg
+            .get("worktrees")
+            .and_then(Value::as_object)
+            .and_then(|w| w.get("on"))
+            .is_some_and(kb_base::pyjson::truthy);
+        let commands = cfg.get("commands").and_then(Value::as_object).cloned().unwrap_or_default();
+        let off = cfg
+            .get("checks_off")
+            .and_then(Value::as_array)
+            .map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
+        let repo = cfg
+            .get("worktrees")
+            .and_then(Value::as_object)
+            .and_then(|w| w.get("repo"))
+            .and_then(Value::as_str)
+            .is_some_and(|path| !path.trim().is_empty());
+        let minutes = cfg.get("check_minutes").and_then(minutes_of).unwrap_or(DEFAULT_MINUTES);
+        Setup { worktrees_on, commands, off, minutes, env_path: crate::project_env::extra(Some(settings)), repo }
+    }
+
+    fn command(&self, kind: &str) -> String {
+        self.commands.get(kind).and_then(Value::as_str).unwrap_or("").trim().to_string()
+    }
+}
+
+/// `ops.check_minutes` as a number of minutes: a number (or its text) above zero, at most a day.
+fn minutes_of(value: &Value) -> Option<f64> {
+    let minutes = match value {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    }?;
+    (minutes.is_finite() && minutes > 0.0).then(|| minutes.min(24.0 * 60.0))
+}
+
+/// The first seven letters of a commit, as the screen names it.
+pub fn short(commit: &str) -> &str {
+    commit.get(..7).unwrap_or(commit)
+}
+
+/// A row as the API gives it: the commit shortened, the reason as an object, `cut` for an output that is only
+/// the end of what was printed, and nothing about the process.
+pub fn to_dict(row: &ticket_check::Model) -> Value {
+    let mut reason = serde_json::from_str::<Value>(&row.reason).unwrap_or(Value::Null);
+    // Kept with the reason in the table, given beside it: a passed row has an output to cut and no reason.
+    let cut = reason.as_object_mut().and_then(|map| map.remove("cut")).is_some();
+    if reason.as_object().is_some_and(serde_json::Map::is_empty) {
+        reason = Value::Null;
+    }
+    json!({
+        "id": row.id,
+        "ticket_id": row.ticket_id,
+        "kind": row.kind,
+        "command": row.command,
+        "state": row.state,
+        "exit_code": row.exit_code,
+        "commit": row.commit.as_deref().map(short),
+        "tail": row.tail,
+        "cut": cut,
+        "asked_at": row.created_at,
+        "started_at": row.started_at,
+        "ended_at": row.ended_at,
+        "asked_by": row.asked_by,
+        "reason": reason,
+    })
+}
+
+fn order_of(kind: &str) -> usize {
+    KINDS.iter().position(|k| *k == kind).unwrap_or(KINDS.len())
+}
+
+/// The rows of the ticket's newest check, in the order test, lint, build; empty before the first one.
+///
+/// # Errors
+/// A database error.
+pub async fn latest(session: &Session, ticket_id: &str) -> Result<Vec<ticket_check::Model>, DbErr> {
+    let newest = ticket_check::Entity::find()
+        .filter(ticket_check::Column::TicketId.eq(ticket_id))
+        .order_by_desc(ticket_check::Column::CreatedAt)
+        .order_by_desc(ticket_check::Column::Batch)
+        .one(session)
+        .await?;
+    let Some(newest) = newest else { return Ok(Vec::new()) };
+    let mut rows = batch_rows(session, &newest.batch).await?;
+    rows.sort_by_key(|row| order_of(&row.kind));
+    Ok(rows)
+}
+
+async fn batch_rows(session: &Session, batch: &str) -> Result<Vec<ticket_check::Model>, DbErr> {
+    let mut rows = ticket_check::Entity::find().filter(ticket_check::Column::Batch.eq(batch)).all(session).await?;
+    rows.sort_by_key(|row| order_of(&row.kind));
+    Ok(rows)
+}
+
+async fn unfinished(session: &Session, ticket_id: &str) -> Result<Vec<ticket_check::Model>, DbErr> {
+    ticket_check::Entity::find()
+        .filter(ticket_check::Column::TicketId.eq(ticket_id))
+        .filter(ticket_check::Column::State.is_in(["queued", "running"]))
+        .all(session)
+        .await
+}
+
+/// Whether a check is working in the ticket's folder: a command of it runs, or one has run and another is to come.
+/// A run of the team does not start then, or the command's changes would be mixed with the AI's work.
+///
+/// # Errors
+/// A database error.
+pub async fn holds_folder(session: &Session, ticket_id: &str) -> Result<bool, DbErr> {
+    let waiting = unfinished(session, ticket_id).await?;
+    if waiting.iter().any(|row| row.state == "running") {
+        return Ok(true);
+    }
+    let Some(queued) = waiting.first() else { return Ok(false) };
+    Ok(batch_rows(session, &queued.batch).await?.iter().any(|row| row.started_at.is_some()))
+}
+
+/// Whether a run of the team is at work in the ticket's folder now.
+async fn team_at_work(session: &Session, ticket_id: &str) -> Result<bool, DbErr> {
+    let run = ai_run::Entity::find()
+        .filter(ai_run::Column::TicketId.eq(ticket_id))
+        .filter(ai_run::Column::State.is_in(["starting", "running"]))
+        .one(session)
+        .await?;
+    Ok(run.is_some())
+}
+
+/// The ticket and what its project says about checks.
+async fn ticket_setup(session: &Session, ticket_id: &str) -> Result<(ticket::Model, Setup), Error> {
+    let Some(ticket) = ticket::Entity::find_by_id(ticket_id).one(session).await? else {
+        return Err(Error::NotFound("Ticket not found"));
+    };
+    let settings = kb_ai::store::get_settings(session, &ticket.project_id).await?;
+    Ok((ticket, Setup::of(&settings)))
+}
+
+/// The ticket's worktree: `"off"`, `"none"`, `"gone"` or `"ready"`, and the row when there is one.
+async fn folder_of(
+    session: &Session,
+    setup: &Setup,
+    ticket_id: &str,
+) -> Result<(&'static str, Option<ai_worktree::Model>), DbErr> {
+    if !setup.worktrees_on {
+        return Ok(("off", None));
+    }
+    let Some(row) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else {
+        return Ok(("none", None));
+    };
+    let there = row.state != "removed" && Path::new(&row.path).join(".git").exists();
+    Ok((if there { "ready" } else { "gone" }, Some(row)))
+}
+
+/// Refuses a member of the project whose role is viewer. Everybody else may, as they may change the ticket.
+async fn may_run(session: &Session, project_id: &str) -> Result<(), Error> {
+    let members = kb_doctext::docs_access::members_of(session, project_id).await?;
+    let actor = kb_base::activity::current_actor();
+    if kb_doctext::docs_access::has_access(&members, &actor)
+        && kb_doctext::docs_access::role_in(&members, &actor) == "viewer"
+    {
+        return Err(Error::Forbidden(NO_RIGHT));
+    }
+    Ok(())
+}
+
+fn uncommitted(count: usize) -> String {
+    let files = if count == 1 { "file" } else { "files" };
+    format!("{UNCOMMITTED}: {count} {files}. Commit them first.")
+}
+
+/// Whether the project has an AI team and a repository for it to work in: without both, the ticket shows no checks.
+async fn has_ai_and_repository(session: &Session, project_id: &str, setup: &Setup) -> Result<bool, DbErr> {
+    let teams = ai_team::Entity::find().filter(ai_team::Column::ProjectId.eq(project_id)).all(session).await?;
+    if teams.is_empty() {
+        return Ok(false);
+    }
+    if setup.repo || teams.iter().any(|team| team.working_dir.as_deref().is_some_and(|dir| !dir.is_empty())) {
+        return Ok(true);
+    }
+    let found = project::Entity::find_by_id(project_id).one(session).await?;
+    Ok(found.and_then(|p| p.repo_path).is_some_and(|path| !path.is_empty()))
+}
+
+/// What `GET /api/tickets/{id}/checks/folder` answers: where the ticket's folder is, what stops a check, and what a
+/// check would run.
+///
+/// # Errors
+/// An unknown ticket, or a database error.
+pub async fn folder_info(ticket_id: &str) -> Result<Value, Error> {
+    let session = database::session();
+    let (ticket, setup) = ticket_setup(&session, ticket_id).await?;
+    let (folder, row) = folder_of(&session, &setup, ticket_id).await?;
+    let mut head = None;
+    let mut dirty = 0;
+    if folder == "ready" {
+        if let Some(row) = &row {
+            let dir = PathBuf::from(&row.path);
+            head = changes::head(&dir).await.ok().map(|h| short(&h).to_string());
+            dirty = changes::status(&dir).await.map_or(0, |list| list.len());
+        }
+    }
+    let commands: Map<String, Value> =
+        KINDS.iter().map(|kind| ((*kind).to_string(), json!(setup.command(kind)))).collect();
+    Ok(json!({
+        // a folder that was made once shows its results, whatever the team list says now
+        "available": row.is_some() || has_ai_and_repository(&session, &ticket.project_id, &setup).await?,
+        "folder": folder,
+        "head": head,
+        // while a check runs, its own commands change files: they are not a person's
+        "uncommitted": if holds_folder(&session, ticket_id).await? { 0 } else { dirty },
+        "waits": run::waits(ticket_id),
+        "commands": commands,
+        "off": setup.off,
+        "minutes": setup.minutes,
+        "can_run": may_run(&session, &ticket.project_id).await.is_ok(),
+    }))
+}
+
+/// Starts a check of the ticket: three rows, queued (or skipped when there is nothing to run), and a task that works
+/// through them. Returns the commit they run on, `None` while a run of the team is at work in the folder, and the
+/// rows.
+///
+/// # Errors
+/// An unknown ticket, a person who may only read, no folder to run in, changes that are not in a commit, a check that
+/// is already on its way, or a database error.
+pub async fn start(ticket_id: &str, asked_by: &str) -> Result<(Option<String>, Vec<ticket_check::Model>), Error> {
+    static ONE_AT_A_TIME: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
+    let _one = ONE_AT_A_TIME.lock().await;
+    let session = database::session();
+    let (ticket, setup) = ticket_setup(&session, ticket_id).await?;
+    may_run(&session, &ticket.project_id).await?;
+    let (folder, row) = folder_of(&session, &setup, ticket_id).await?;
+    let row = match (folder, row) {
+        ("ready", Some(row)) => row,
+        ("off", _) => return Err(Error::Refused(OFF.into())),
+        ("none", _) => return Err(Error::Refused(NO_WORKTREE.into())),
+        _ => return Err(Error::Refused(FOLDER_GONE.into())),
+    };
+    if !unfinished(&session, ticket_id).await?.is_empty() {
+        return Err(Error::Refused(RUNNING.into()));
+    }
+    let dir = PathBuf::from(&row.path);
+    // while the team works the folder changes by itself: the commit is noted when its run has ended
+    let commit = if team_at_work(&session, ticket_id).await? {
+        None
+    } else {
+        let dirty = changes::status(&dir).await.map_err(Error::Other)?;
+        if !dirty.is_empty() {
+            return Err(Error::Refused(uncommitted(dirty.len())));
+        }
+        Some(changes::head(&dir).await.map_err(Error::Other)?)
+    };
+    let batch = uuid::Uuid::new_v4().simple().to_string();
+    let now = kb_base::time::now_iso();
+    let mut rows = Vec::new();
+    for kind in KINDS {
+        let command = setup.command(kind);
+        let mut new = ticket_check::new();
+        let skipped = if command.is_empty() {
+            Some(("no_command", "No command set"))
+        } else if setup.off.iter().any(|off| off == kind) {
+            Some(("switched_off", "Known to fail already, so it is off"))
+        } else {
+            None
+        };
+        use kb_db::sea_orm::ActiveValue::Set;
+        new.id = Set(uuid::Uuid::new_v4().simple().to_string());
+        new.ticket_id = Set(ticket_id.to_string());
+        new.batch = Set(batch.clone());
+        new.commit = Set(commit.clone());
+        new.kind = Set(kind.to_string());
+        new.command = Set(command);
+        new.asked_by = Set(asked_by.to_string());
+        new.created_at = Set(now.clone());
+        if let Some((code, text)) = skipped {
+            new.state = Set("skipped".to_string());
+            new.tail = Set(text.to_string());
+            new.reason = Set(kb_base::pyjson::dumps(&json!({"code": code})));
+            new.ended_at = Set(Some(now.clone()));
+        }
+        rows.push(kb_db::sea_orm::ActiveModelTrait::insert(new, &session).await?);
+    }
+    session.commit().await?;
+    run::spawn(ticket_id, &batch, &rows);
+    run::publish(ticket_id, "queued").await;
+    Ok((commit, rows))
+}
+
+/// Stops the check row `id` (and its command, when it runs); returns the row.
+///
+/// # Errors
+/// An unknown check, a person who may only read, a check that has ended, or a database error.
+pub async fn cancel(id: &str, by: &str) -> Result<ticket_check::Model, Error> {
+    let session = database::session();
+    let Some(row) = ticket_check::Entity::find_by_id(id).one(&session).await? else {
+        return Err(Error::NotFound("Check not found"));
+    };
+    if let Some(ticket) = ticket::Entity::find_by_id(row.ticket_id.as_str()).one(&session).await? {
+        may_run(&session, &ticket.project_id).await?;
+    }
+    if !matches!(row.state.as_str(), "queued" | "running") {
+        return Err(Error::Refused("This check has already ended.".into()));
+    }
+    run::stop(&session, &row, by).await?;
+    let row = ticket_check::Entity::find_by_id(id).one(&session).await?.unwrap_or(row);
+    Ok(row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_time_limit_is_a_number_above_zero_and_at_most_a_day() {
+        assert_eq!(minutes_of(&json!(30)), Some(30.0));
+        assert_eq!(minutes_of(&json!("0.5")), Some(0.5));
+        assert_eq!(minutes_of(&json!(100_000)), Some(1440.0));
+        for bad in [json!(0), json!(-1), json!("soon"), json!(null), json!(true)] {
+            assert_eq!(minutes_of(&bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_commit_is_named_by_its_first_seven_letters() {
+        assert_eq!(short("1a2b3c4d5e6f"), "1a2b3c4");
+        assert_eq!(short("1a"), "1a");
+        assert_eq!(uncommitted(1), "The folder has changes that are not in a commit: 1 file. Commit them first.");
+        assert_eq!(uncommitted(2), "The folder has changes that are not in a commit: 2 files. Commit them first.");
+    }
+}

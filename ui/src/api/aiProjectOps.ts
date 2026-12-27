@@ -10,6 +10,8 @@ export interface ProjectOps {
   aiNotes?: boolean;
   worktrees?: Record<string, unknown>;
   commands?: { test?: string; lint?: string; build?: string };
+  /** The most minutes one command of a ticket's checks may run. */
+  checkMinutes?: number;
   /** Commands saved but not run as checks: names out of test, lint, build. */
   checksOff?: string[];
   /** Extra folders put in front of the PATH for everything this project runs. */
@@ -39,6 +41,7 @@ export const OPS_DEFAULTS: ProjectOps = {
   aiNotes: true,
   worktrees: { on: false, repo: null, prepare: '', basePort: 5180, handover: 'auto', baseBranch: null },
   commands: { test: '', lint: '', build: '' },
+  checkMinutes: 30,
   checksOff: [],
   envPath: [],
   liveMessages: true,

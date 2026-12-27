@@ -4,6 +4,8 @@
 //!
 //! - `project_env`: the PATH and the setup commands of a project.
 //! - `worktrees`: one git worktree per ticket and the hand-over of its code (`git`, `gh`).
+//! - `checks`: the project's test, lint and build commands run on a ticket's commit (issue #493).
+//! - `shell`: a command line run through the shell, for the checks and the scan's trial.
 //! - `github`: the watcher of the pull requests the board opened (`start`, `stop`, the poll round).
 //! - `timeline`, `flow`, `activity`: the read-only views built from the rows of runs.
 //! - `seams`: the calls into `runs`, which a later task fills.
@@ -18,11 +20,13 @@ use kb_ai::seams::TicketRuns;
 use kb_board::hooks::NewAssignee;
 
 pub mod activity;
+pub mod checks;
 pub mod flow;
 pub mod github;
 pub mod proc;
 pub mod project_env;
 pub mod seams;
+pub mod shell;
 pub mod timeline;
 pub mod worktrees;
 
