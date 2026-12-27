@@ -65,8 +65,8 @@ listener passes them on), our own code just over the icons, and the library `ele
 **Not the owner's Mac, but a first sign:** GitHub's virtual Mac (macOS 26, one display, nobody at it) ran the same app. All
 three ways showed the painting in the right place, and one click counted once in each. Under the icons (our own way and the
 library) that click also moved all windows aside, as macOS does by default for a click on the wallpaper. While covered it
-painted 0 frames. In runs of 10 seconds it used 8.3% of one core visible, 26.3% with the smoothest motion and
-2.6% covered; a virtual Mac with three cores says little about a real one, but it is above the limit of 5%, so the owner's
+painted 0 frames. In two runs of 10 seconds it used 6.8 and 8.3% of one core visible, 25 and 26% with the
+smoothest motion and 2.7 and 2.6% covered; a virtual Mac with three cores says little about a real one, but it is above the limit of 5%, so the owner's
 number decides. The app for Intel Macs is built and checked, but nobody has started it yet.
 
 **For B17,** if the owner's Mac agrees: take `attach` with `BehindIcons` and `watch_mouse` from `desktop/native/src/macos.rs`
