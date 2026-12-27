@@ -81,7 +81,12 @@ async fn may_answer(question_id: &str) -> Result<(), ApiError> {
     let Some(row) = ai_question::Entity::find_by_id(question_id).one(&session).await? else {
         return Err(ApiError::not_found("Question not found"));
     };
-    if role_of(&session, &row.project_id, &by()).await? == "viewer" {
+    may_answer_in(&session, &row.project_id).await
+}
+
+/// 403 for a viewer of the project: they read it, they do not answer for it.
+pub(super) async fn may_answer_in(session: &kb_db::Session, project_id: &str) -> Result<(), ApiError> {
+    if role_of(session, project_id, &by()).await? == "viewer" {
         return Err(ApiError::forbidden("You can read this project, not answer for it."));
     }
     Ok(())
@@ -95,7 +100,7 @@ async fn post_answer(Path(question_id): Path<String>, Body(body): Body<AnswerBod
 
 async fn post_undo(Path(question_id): Path<String>) -> ApiResult<Json<Value>> {
     may_answer(&question_id).await?;
-    view(questions::undo(&question_id).await.map_err(failure)?).await
+    view(questions::undo(&question_id, &by()).await.map_err(failure)?).await
 }
 
 async fn post_later(Path(question_id): Path<String>) -> ApiResult<Json<Value>> {

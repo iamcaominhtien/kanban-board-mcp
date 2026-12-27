@@ -268,10 +268,13 @@ export function TenSeconds({
   onUndo,
   focus,
   line,
+  onItsWay,
 }: {
   words: string;
-  /** Seconds left; 0: sent. */
+  /** Seconds left; 0: the ten seconds are over. */
   left: number;
+  /** The ten seconds are over and the board has not sent it yet. */
+  onItsWay?: boolean;
   undoing: boolean;
   onUndo: () => void;
   /** The person has just answered here: Undo takes the focus. */
@@ -279,15 +282,17 @@ export function TenSeconds({
   line?: string;
 }) {
   const counting = left > 0 && !undoing;
+  const sending = !counting && !undoing && !!onItsWay;
   let status = 'Sent';
   if (undoing) status = 'Taking it back';
   else if (counting) status = `Sent in ${left} s`;
+  else if (sending) status = 'Sending';
   return (
     <>
       <div className={css.sent}>
         {counting && <Ring left={left} />}
-        {undoing && <span className={css.spin} aria-hidden="true" />}
-        {!counting && !undoing && <LineIcon name="check" size={16} />}
+        {(undoing || sending) && <span className={css.spin} aria-hidden="true" />}
+        {!counting && !undoing && !sending && <LineIcon name="check" size={16} />}
         <span className={css.grow}>
           <span>{words}</span>
           <output className={css.line}>{status}</output>

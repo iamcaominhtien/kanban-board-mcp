@@ -9,6 +9,7 @@ use kb_ai::{audit, guard, runner_link, steps, transcripts};
 use kb_board::tickets as svc_tickets;
 use kb_db::database;
 use kb_db::entities::{ai_run, ai_run_message, ticket};
+use kb_db::sea_orm::sea_query::Expr;
 use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Map, Value, json};
 
@@ -351,10 +352,10 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
             None => String::new(),
         }
     };
-    questions::close_for_run(run_id, by, text).await?;
+    let outbox = questions::outbox_for_words(run_id, text).await?;
     // answers already given by a click and not yet sent go with this one
-    let earlier: Vec<String> = questions::take_answers(run_id)
-        .await?
+    let earlier: Vec<String> = outbox
+        .send
         .iter()
         .filter_map(|q| questions::answer_of(q).map(|a| format!("\n“{}”:\n{}", q.text, a.words())))
         .collect();
@@ -363,61 +364,72 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
          instructed.",
         earlier.concat()
     );
-    resume_run(run_id, by, &format!("**Answer:** {text}"), text, note).await
+    resume_run(run_id, by, &format!("**Answer:** {text}"), text, note, outbox).await
 }
 
-/// Resume a run that waits: the answer is a comment on its ticket, and `note` is what its conversation hears. The
-/// caller holds `questions::RESUME`.
+/// Resume a run that waits: `note` is what its conversation hears, and the answer is a comment on its ticket. The
+/// run starts again and `outbox` is written in one transaction. The caller holds `questions::RESUME`.
 pub(crate) async fn resume_run(
     run_id: &str,
     by: &str,
     comment: &str,
     answer: &str,
     note: String,
+    outbox: questions::Outbox,
 ) -> Result<Option<ai_run::Model>, RunError> {
     let (run, token) = {
         let session = database::session();
         let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
             return refuse("Run not found.");
         };
-        if run.state != "needs_input" {
-            return refuse("This run is not waiting for an answer.");
-        }
         let mut q = questions::object(run.question.as_deref());
-        if let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) {
-            let mut meta = Map::new();
-            meta.insert("answer_to_run".into(), json!(run.id));
-            svc_tickets::add_comment(&session, ticket_id, comment, by, Some(&meta)).await?;
-            let ticket = ticket::Entity::find_by_id(ticket_id).one(&session).await?;
-            if let Some(ticket) = ticket.filter(|t| t.pending) {
-                svc_tickets::reopen::clear_pending(
-                    &session,
-                    &ticket.id,
-                    Some("Answered the AI's question"),
-                    false,
-                    None,
-                )
-                .await?;
-            }
-        }
-        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
-            return refuse("Run not found.");
-        };
         q.insert("answered_at".into(), json!(now_iso()));
         q.insert("answered_by".into(), json!(by));
         let token = guard::new_token();
-        let mut row = kb_db::edit(run);
-        row.question = Set(Some(kb_base::pyjson::dumps(&Value::Object(q))));
-        row.answer = Set(Some(answer.to_string()));
-        row.state = Set("starting".to_string());
-        row.token_hash = Set(Some(guard::token_hash(&token)));
-        let run = row.update(&session).await?;
+        // only a run that still waits: one cancelled a moment ago stays cancelled
+        let started = ai_run::Entity::update_many()
+            .col_expr(ai_run::Column::Question, Expr::value(Some(kb_base::pyjson::dumps(&Value::Object(q)))))
+            .col_expr(ai_run::Column::Answer, Expr::value(Some(answer.to_string())))
+            .col_expr(ai_run::Column::State, Expr::value("starting"))
+            .col_expr(ai_run::Column::TokenHash, Expr::value(Some(guard::token_hash(&token))))
+            .filter(ai_run::Column::Id.eq(run_id))
+            .filter(ai_run::Column::State.eq("needs_input"))
+            .exec(&session)
+            .await?;
+        if started.rows_affected == 0 {
+            return refuse("This run is not waiting for an answer.");
+        }
+        outbox.write(&session, by).await?;
         session.commit().await?;
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
+            return refuse("Run not found.");
+        };
         (run, token)
     };
+    outbox.publish().await;
+    // the run is on its way: a failure to write the note on the ticket must not take that back
+    if let Err(err) = note_on_ticket(&run, by, comment).await {
+        tracing::error!(target: "kanban.ai.runs", "The answer of run {run_id} was not written on its ticket: {err}");
+    }
     spawn_execute(run_id, token, Some(note));
     publish_run(run_id).await?;
     Ok(Some(run))
+}
+
+/// The answer as a comment on the run's ticket, which no longer waits for a person.
+async fn note_on_ticket(run: &ai_run::Model, by: &str, comment: &str) -> Result<(), RunError> {
+    let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) else { return Ok(()) };
+    let session = database::session();
+    let mut meta = Map::new();
+    meta.insert("answer_to_run".into(), json!(run.id));
+    svc_tickets::add_comment(&session, ticket_id, comment, by, Some(&meta)).await?;
+    let ticket = ticket::Entity::find_by_id(ticket_id).one(&session).await?;
+    if let Some(ticket) = ticket.filter(|t| t.pending) {
+        svc_tickets::reopen::clear_pending(&session, &ticket.id, Some("Answered the AI's question"), false, None)
+            .await?;
+    }
+    session.commit().await?;
+    Ok(())
 }
 
 /// A new run on the same ticket and team, continuing the conversation.

@@ -267,6 +267,13 @@ describe('answering', () => {
     expect(text()).toContain(line);
   });
 
+  it('says "Sending", not "Sent", when the seconds are over and the board has not sent it', async () => {
+    await open(answering({ undoUntil: new Date(Date.now() - 1000).toISOString() }));
+    expect(screen.getByText('Sending')).toBeTruthy();
+    expect(screen.queryByText('Sent')).toBeNull();
+    expect(text()).not.toContain('The team goes on.');
+  });
+
   it('shows who answered when it was someone else', async () => {
     await open(question());
     await meanwhile(answering({ answeredBy: 'Ha Nguyen' }));
@@ -311,6 +318,23 @@ describe('after the answer', () => {
     fireEvent.click(button(OTHER));
     expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'retry' });
     expect(await screen.findByText('Sent in 10 s')).toBeTruthy();
+  });
+
+  it('a change that did not go out says so and can be tried again', async () => {
+    await open(taken());
+    fireEvent.click(button('Change'));
+    http.post.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(button(OTHER));
+    expect(await screen.findByText("Couldn't send. Nothing went out.")).toBeTruthy();
+    fireEvent.click(button('Try again'));
+    expect(await screen.findByText('Sent in 10 s')).toBeTruthy();
+  });
+
+  it('a suggestion taken while another question is open does not say the work went on', async () => {
+    await open(taken({ waitsForOther: true }));
+    expect(text()).toContain('Took the suggestion');
+    expect(text()).not.toContain('Went on');
+    expect(text()).toContain('The team goes on when its other question has an answer too.');
   });
 
   it('a change that was sent says so', async () => {

@@ -16,8 +16,8 @@ use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbErr, Ent
 use serde_json::{Map, Value, json};
 
 use super::{
-    Answer, Ask, Level, UNDO_SECONDS, WAKE_GRACE_MINUTES, add_for_run, answer_of, at, choices, choices_of, iso, object,
-    publish, ticket_of, wait_minutes, withdraw_for_run, withdraw_for_ticket,
+    Answer, Ask, Level, UNDO_SECONDS, WAKE_GRACE_MINUTES, add_for_run, answer_of, at, choices, choices_of, clip, iso,
+    object, publish, ticket_of, wait_minutes, waiting, withdraw_for_run, withdraw_for_ticket,
 };
 use crate::runs::{self, ENDED, RunError};
 
@@ -59,7 +59,7 @@ fn handler_of(kind: &str) -> Option<ActionHandler> {
     }))
 }
 
-/// One pass, in the process that owns the runs.
+/// One pass, in the process that owns the runs. A step that fails is logged and does not hold the others back.
 pub async fn tick() -> Result<(), RunError> {
     let slept = {
         let mut last = LAST_TICK.lock().unwrap_or_else(|e| e.into_inner());
@@ -68,15 +68,22 @@ pub async fn tick() -> Result<(), RunError> {
         *last = Some(real);
         slept
     };
+    logged("send", send_answering(Some(kb_base::time::now() - Duration::seconds(UNDO_SECONDS))).await);
+    logged("remind", remind().await);
+    // before any suggestion is taken: one whose time passed while the computer was away waits
     if slept {
         after_wake().await?;
     }
-    send_answering(Some(kb_base::time::now() - Duration::seconds(UNDO_SECONDS))).await?;
-    remind().await?;
-    take_suggestions().await?;
-    close_done().await?;
-    withdraw_gone().await?;
+    logged("suggestion", take_suggestions().await);
+    logged("done tickets", close_done().await);
+    logged("withdraw", withdraw_gone().await);
     deliver().await
+}
+
+fn logged<E: std::fmt::Display>(what: &str, result: Result<(), E>) {
+    if let Err(err) = result {
+        tracing::error!(target: "kanban.ai.runs", "The pass over the questions, step “{what}”, failed: {err}");
+    }
 }
 
 /// The computer woke (or the board started): a suggestion whose time passed meanwhile waits five more minutes.
@@ -85,15 +92,7 @@ pub async fn after_wake() -> Result<(), DbErr> {
     let now = kb_base::time::now();
     for row in open_rows(&session).await? {
         if row.default_at.as_deref().and_then(at).is_some_and(|t| t <= now) {
-            let later = iso(now + Duration::minutes(WAKE_GRACE_MINUTES));
-            ai_question::Entity::update_many()
-                .col_expr(ai_question::Column::DefaultAt, Expr::value(Some(later)))
-                .filter(ai_question::Column::Id.eq(row.id.as_str()))
-                .filter(ai_question::Column::State.eq("open"))
-                .exec(&session)
-                .await?;
-            session.commit().await?;
-            publish(&row.id, "open").await;
+            postpone(&session, &row.id, now + Duration::minutes(WAKE_GRACE_MINUTES)).await?;
         }
     }
     Ok(())
@@ -187,7 +186,7 @@ async fn remind() -> Result<(), DbErr> {
         session.commit().await?;
         publish(&row.id, "open").await;
         if let Some(run_id) = row.run_id.as_deref() {
-            kb_notify::on_run_question(run_id, true, None, None).await;
+            kb_notify::on_question_reminder(run_id, &row.text).await;
         }
     }
     Ok(())
@@ -206,8 +205,33 @@ async fn take_suggestions() -> Result<(), DbErr> {
         if wait_minutes(&session, &row.project_id).await? == 0 {
             continue;
         }
+        // nothing goes on by itself while a pause, a limit or a full team would keep the run queued
+        if held(&session, row.run_id.as_deref()).await? {
+            postpone(&session, &row.id, now + Duration::minutes(WAKE_GRACE_MINUTES)).await?;
+            continue;
+        }
         take_suggestion(&session, &row, false).await?;
     }
+    Ok(())
+}
+
+/// Whether the run of a question would be kept from starting now.
+async fn held(session: &Session, run_id: Option<&str>) -> Result<bool, DbErr> {
+    let Some(run_id) = run_id else { return Ok(false) };
+    let Some(run) = ai_run::Entity::find_by_id(run_id).one(session).await? else { return Ok(false) };
+    Ok(runs::held(session, &run).await?.is_some())
+}
+
+/// Move the time an open question takes its suggestion.
+async fn postpone(session: &Session, id: &str, to: DateTime<Utc>) -> Result<(), DbErr> {
+    ai_question::Entity::update_many()
+        .col_expr(ai_question::Column::DefaultAt, Expr::value(Some(iso(to))))
+        .filter(ai_question::Column::Id.eq(id))
+        .filter(ai_question::Column::State.eq("open"))
+        .exec(session)
+        .await?;
+    session.commit().await?;
+    publish(id, "open").await;
     Ok(())
 }
 
@@ -270,11 +294,15 @@ async fn withdraw_gone() -> Result<(), DbErr> {
     Ok(())
 }
 
-/// Mark a row as sent, unless someone else did. True: the caller sends it.
-async fn claim(session: &Session, id: &str) -> Result<bool, DbErr> {
+/// Mark a row as sent, unless someone else did or its answer changed since it was read. True: the caller sends it.
+async fn claim(session: &Session, row: &ai_question::Model) -> Result<bool, DbErr> {
+    let state = if row.state == "answering" { "answered" } else { row.state.as_str() };
     let updated = ai_question::Entity::update_many()
+        .col_expr(ai_question::Column::State, Expr::value(state))
         .col_expr(ai_question::Column::DeliveredAt, Expr::value(Some(kb_base::time::now_iso())))
-        .filter(ai_question::Column::Id.eq(id))
+        .filter(ai_question::Column::Id.eq(row.id.as_str()))
+        .filter(ai_question::Column::State.eq(row.state.as_str()))
+        .filter(ai_question::Column::AnsweredAt.eq(row.answered_at.clone()))
         .filter(ai_question::Column::DeliveredAt.is_null())
         .exec(session)
         .await?;
@@ -282,15 +310,13 @@ async fn claim(session: &Session, id: &str) -> Result<bool, DbErr> {
     Ok(updated.rows_affected > 0)
 }
 
-async fn unclaim(rows: &[ai_question::Model]) -> Result<(), DbErr> {
+async fn unclaim(row: &ai_question::Model) -> Result<(), DbErr> {
     let session = database::session();
-    for row in rows {
-        ai_question::Entity::update_many()
-            .col_expr(ai_question::Column::DeliveredAt, Expr::value(None::<String>))
-            .filter(ai_question::Column::Id.eq(row.id.as_str()))
-            .exec(&session)
-            .await?;
-    }
+    ai_question::Entity::update_many()
+        .col_expr(ai_question::Column::DeliveredAt, Expr::value(None::<String>))
+        .filter(ai_question::Column::Id.eq(row.id.as_str()))
+        .exec(&session)
+        .await?;
     session.commit().await
 }
 
@@ -305,45 +331,126 @@ async fn unsent(run_id: Option<&str>) -> Result<Vec<ai_question::Model>, DbErr> 
     query.order_by_asc(ai_question::Column::AskedAt).all(&session).await
 }
 
-/// The unsent answers of a run, now the caller's to send.
-pub(crate) async fn take_answers(run_id: &str) -> Result<Vec<ai_question::Model>, DbErr> {
-    let session = database::session();
-    let mut taken = Vec::new();
-    for row in unsent(Some(run_id)).await? {
-        if claim(&session, &row.id).await? {
-            taken.push(row);
-        }
-    }
-    Ok(taken)
+/// The answers a resume carries. It is written in the transaction that starts the run again, so a stop of the board
+/// or an error between the two can neither lose them nor send them twice.
+#[derive(Debug, Default)]
+pub(crate) struct Outbox {
+    /// rows whose answers are in the note
+    pub send: Vec<ai_question::Model>,
+    /// open rows that close with the person's own words
+    pub close: Vec<ai_question::Model>,
+    /// those words
+    pub words: String,
 }
 
-/// Send what has an answer and has not arrived.
+impl Outbox {
+    /// Write it in the caller's transaction, which commits.
+    pub(crate) async fn write(&self, session: &Session, by: &str) -> Result<(), DbErr> {
+        for row in &self.send {
+            let state = if row.state == "answering" { "answered" } else { row.state.as_str() };
+            ai_question::Entity::update_many()
+                .col_expr(ai_question::Column::State, Expr::value(state))
+                .col_expr(ai_question::Column::DeliveredAt, Expr::value(Some(kb_base::time::now_iso())))
+                .filter(ai_question::Column::Id.eq(row.id.as_str()))
+                .filter(ai_question::Column::State.eq(row.state.as_str()))
+                .filter(ai_question::Column::AnsweredAt.eq(row.answered_at.clone()))
+                .exec(session)
+                .await?;
+        }
+        let answer = Answer { text: Some(self.words.clone()), ..Answer::default() };
+        for row in &self.close {
+            let now = kb_base::time::now_iso();
+            ai_question::Entity::update_many()
+                .col_expr(ai_question::Column::State, Expr::value("answered"))
+                .col_expr(ai_question::Column::Answer, Expr::value(serde_json::to_string(&answer).ok()))
+                .col_expr(ai_question::Column::AnsweredAt, Expr::value(Some(now.clone())))
+                .col_expr(ai_question::Column::AnsweredBy, Expr::value(Some(by.to_string())))
+                .col_expr(ai_question::Column::DeliveredAt, Expr::value(Some(now)))
+                .col_expr(ai_question::Column::RemindAt, Expr::value(None::<String>))
+                .filter(ai_question::Column::Id.eq(row.id.as_str()))
+                .filter(ai_question::Column::State.eq("open"))
+                .exec(session)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Tell the screens, after the commit.
+    pub(crate) async fn publish(&self) {
+        for row in self.send.iter().chain(&self.close) {
+            let state = if row.state == "defaulted" { "defaulted" } else { "answered" };
+            publish(&row.id, state).await;
+        }
+    }
+}
+
+/// What the words a person typed to a waiting run settle: the open questions that stop its work, and every answer it
+/// has not been given, one still in its ten seconds included.
+pub(crate) async fn outbox_for_words(run_id: &str, text: &str) -> Result<Outbox, DbErr> {
+    let mut outbox = Outbox {
+        send: unsent(Some(run_id)).await?,
+        close: Vec::new(),
+        words: clip(kb_base::pytext::strip(text), 8000),
+    };
+    let session = database::session();
+    for row in waiting(&session, ai_question::Column::RunId, run_id).await? {
+        match row.state.as_str() {
+            _ if row.level != "stops" => {}
+            "open" => outbox.close.push(row),
+            _ => outbox.send.push(row),
+        }
+    }
+    Ok(outbox)
+}
+
+/// The suggestion the work already goes on with, picked again: there is nothing to say.
+fn says_nothing_new(row: &ai_question::Model) -> bool {
+    let Some(answer) = answer_of(row) else { return false };
+    (answer.change || row.level == "can_wait")
+        && answer.text.is_none()
+        && answer.key.is_some_and(|key| choices(row).iter().any(|c| c.suggested && c.key == key))
+}
+
+/// Send what has an answer and has not arrived. What fails for one run is logged and tried again on the next pass.
 async fn deliver() -> Result<(), RunError> {
     let mut by_run: BTreeMap<String, Vec<ai_question::Model>> = BTreeMap::new();
     for row in unsent(None).await? {
+        if row.state == "answered" && says_nothing_new(&row) {
+            claim(&database::session(), &row).await?;
+            continue;
+        }
         match row.run_id.clone().filter(|_| row.action.is_none()) {
             Some(run_id) => by_run.entry(run_id).or_default().push(row),
-            None => deliver_alone(row).await?,
+            None => logged("answer of the board", deliver_alone(row).await),
         }
     }
     for (run_id, rows) in by_run {
-        let run = {
-            let session = database::session();
-            ai_run::Entity::find_by_id(run_id.as_str()).one(&session).await?
-        };
-        match run.as_ref().map(|r| r.state.as_str()) {
-            Some("needs_input") => resume_waiting(&run_id).await?,
-            // still going: a question that stops it waits until it parks; a changed one is said at once
-            Some(state) if !ENDED.contains(&state) => {
-                for row in rows.iter().filter(|r| r.level == "can_wait") {
-                    tell_running(&run_id, row).await?;
+        logged("answers of a run", deliver_run(&run_id, rows).await);
+    }
+    Ok(())
+}
+
+async fn deliver_run(run_id: &str, rows: Vec<ai_question::Model>) -> Result<(), RunError> {
+    let run = {
+        let session = database::session();
+        ai_run::Entity::find_by_id(run_id).one(&session).await?
+    };
+    match run.as_ref().map(|r| r.state.as_str()) {
+        Some("needs_input") => resume_waiting(run_id).await?,
+        // stopped by a person: nothing may start it again
+        Some("cancelled") => withdraw_for_run(run_id).await?,
+        // still going: a question that stops it waits until it parks; a changed one is said at once
+        Some(state) if !ENDED.contains(&state) => {
+            for row in &rows {
+                if row.level == "can_wait" || answer_of(row).is_some_and(|a| a.change) {
+                    tell_running(run_id, row).await?;
                 }
             }
-            // over: a suggestion nobody waits for is not news, an answer goes to the ticket's team
-            _ => {
-                for row in &rows {
-                    tell_ticket(row).await?;
-                }
+        }
+        // over: a suggestion nobody waits for is not news, an answer goes to the ticket's team
+        _ => {
+            for row in &rows {
+                tell_ticket(row).await?;
             }
         }
     }
@@ -354,7 +461,7 @@ async fn deliver() -> Result<(), RunError> {
 async fn deliver_alone(row: ai_question::Model) -> Result<(), RunError> {
     let Some(action) = row.action.as_deref() else { return tell_ticket(&row).await };
     let session = database::session();
-    if !claim(&session, &row.id).await? {
+    if !claim(&session, &row).await? {
         return Ok(());
     }
     let kind = object(Some(action)).get("kind").and_then(Value::as_str).unwrap_or("").to_string();
@@ -362,9 +469,12 @@ async fn deliver_alone(row: ai_question::Model) -> Result<(), RunError> {
         tracing::warn!(target: "kanban.ai.runs", "No handler for the answer of question {}", row.id);
         return Ok(());
     };
-    let id = row.id.clone();
+    let (id, ticket_id, words) = (row.id.clone(), row.ticket_id.clone(), answer.words());
     if let Err(err) = handler(row, answer).await {
         tracing::error!(target: "kanban.ai.runs", "The answer of question {id} could not be carried out: {err}");
+        // the card says "Sent": say on the ticket that nothing came of it
+        let text = format!("The answer “{words}” could not be carried out: {err}");
+        comment(ticket_id.as_deref(), "board", &text, &id).await?;
     }
     Ok(())
 }
@@ -372,33 +482,29 @@ async fn deliver_alone(row: ai_question::Model) -> Result<(), RunError> {
 /// Resume a waiting run with all its answers, once every question that stops it has one.
 async fn resume_waiting(run_id: &str) -> Result<(), RunError> {
     let _one = RESUME.lock().await;
-    let still_open = {
+    let rows = {
         let session = database::session();
-        let waits = ai_run::Entity::find_by_id(run_id).one(&session).await?.is_some_and(|r| r.state == "needs_input");
-        if !waits {
+        let run = ai_run::Entity::find_by_id(run_id).one(&session).await?;
+        let Some(run) = run.filter(|r| r.state == "needs_input") else { return Ok(()) };
+        let still_open =
+            waiting(&session, ai_question::Column::RunId, run_id).await?.iter().any(|r| r.level == "stops");
+        if still_open {
             return Ok(());
         }
-        ai_question::Entity::find()
-            .filter(ai_question::Column::RunId.eq(run_id))
-            .filter(ai_question::Column::Level.eq("stops"))
-            .filter(ai_question::Column::State.is_in(["open", "answering"]))
-            .one(&session)
-            .await?
-            .is_some()
+        let rows = unsent(Some(run_id)).await?;
+        if !rows.iter().any(|r| r.level == "stops") {
+            return Ok(());
+        }
+        // only the clock answered: that does not go past a pause, a limit or a full team
+        if rows.iter().all(|r| r.state == "defaulted") && runs::held(&session, &run).await?.is_some() {
+            return Ok(());
+        }
+        rows
     };
-    if still_open {
-        return Ok(());
-    }
-    let rows = take_answers(run_id).await?;
-    if !rows.iter().any(|r| r.level == "stops") {
-        return Ok(unclaim(&rows).await?);
-    }
     let by = rows.iter().filter_map(|r| r.answered_by.clone()).next_back().unwrap_or_else(|| "board".to_string());
     let said = compose(&rows);
-    if let Err(err) = runs::resume_run(run_id, &by, &said.comment, &said.answer, said.note).await {
-        unclaim(&rows).await?;
-        return Err(err);
-    }
+    let outbox = Outbox { send: rows, ..Outbox::default() };
+    runs::resume_run(run_id, &by, &said.comment, &said.answer, said.note, outbox).await?;
     Ok(())
 }
 
@@ -513,13 +619,13 @@ async fn write_in_chat(session: &Session, ticket_id: &str, by: &str, text: &str)
 /// A changed answer while the run goes on: a message into the run.
 async fn tell_running(run_id: &str, row: &ai_question::Model) -> Result<(), RunError> {
     let session = database::session();
-    if !claim(&session, &row.id).await? {
+    if !claim(&session, row).await? {
         return Ok(());
     }
     let Some((by, text)) = message_of(row).filter(|_| row.state == "answered") else { return Ok(()) };
     if let Err(err) = runs::send_message(run_id, &text, &by, None, false).await {
         // it asked something else meanwhile: this goes with that resume
-        unclaim(std::slice::from_ref(row)).await?;
+        unclaim(row).await?;
         return if err.is_run_error() { Ok(()) } else { Err(err) };
     }
     if let Some(ticket_id) = row.ticket_id.as_deref() {
@@ -531,21 +637,21 @@ async fn tell_running(run_id: &str, row: &ai_question::Model) -> Result<(), RunE
 /// An answer to a run that is over, or to nobody's run: it goes to the ticket's team as a chat message would.
 async fn tell_ticket(row: &ai_question::Model) -> Result<(), RunError> {
     let session = database::session();
-    let Some((by, text)) = message_of(row).filter(|_| row.state == "answered") else {
-        claim(&session, &row.id).await?;
-        return Ok(());
-    };
-    let Some(ticket_id) = row.ticket_id.as_deref() else {
-        claim(&session, &row.id).await?;
+    let said = message_of(row).filter(|_| row.state == "answered");
+    let (Some((by, text)), Some(ticket_id)) = (said, row.ticket_id.as_deref()) else {
+        claim(&session, row).await?;
         return Ok(());
     };
     // another run of the ticket waits for its own answer: a message would be taken as that
     let waits =
         kb_ai::store::active_runs(&session, None, Some(ticket_id)).await?.iter().any(|r| r.state == "needs_input");
-    if waits || !claim(&session, &row.id).await? {
+    if waits || !claim(&session, row).await? {
         return Ok(());
     }
-    write_in_chat(&session, ticket_id, &by, &text).await?;
+    if let Err(err) = write_in_chat(&session, ticket_id, &by, &text).await {
+        unclaim(row).await?;
+        return Err(err.into());
+    }
     match runs::deliver_to_ticket(ticket_id, &text, &by, "message", 0).await {
         // with no team the note is the comment already
         Ok(out) if out.get("delivered").and_then(Value::as_str) == Some("comment") => Ok(()),

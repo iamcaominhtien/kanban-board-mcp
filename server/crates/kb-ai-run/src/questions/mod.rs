@@ -17,11 +17,13 @@ use kb_db::Session;
 use kb_db::database;
 use kb_db::entities::{ai_question, ai_run, member, ticket};
 use kb_db::sea_orm::sea_query::Expr;
-use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
+use kb_db::sea_orm::{
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter, QueryOrder,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-pub(crate) use delivery::{RESUME, take_answers};
+pub(crate) use delivery::{Outbox, RESUME, outbox_for_words};
 pub use delivery::{after_wake, recover, register_action, tick};
 pub use view::{list, view_of};
 
@@ -379,8 +381,10 @@ pub async fn answer(id: &str, by: &str, key: Option<&str>, text: Option<&str>) -
         return Err(refusal(&row));
     }
     let mut answer = read_answer(&row, key, text)?;
-    // an open row keeps an answer only to say that the work had already gone on (see `undo`)
-    answer.change = row.state == "defaulted" || answer_of(&row).is_some_and(|a| a.change);
+    // A change is of a suggestion the work has really gone on with: one still waiting to be sent is simply replaced.
+    // An open row keeps an answer only to say that the work had already gone on (see `undo`).
+    let went_on = row.state == "defaulted" && row.delivered_at.is_some();
+    answer.change = went_on || answer_of(&row).is_some_and(|a| a.change);
     // only the row as it was read: of two answers at once one wins
     let updated = ai_question::Entity::update_many()
         .col_expr(ai_question::Column::State, Expr::value("answering"))
@@ -429,15 +433,15 @@ pub fn undo_until(row: &ai_question::Model) -> Option<DateTime<Utc>> {
 /// Take an answer back within its ten seconds: the question is open again and its default moves on.
 ///
 /// # Errors
-/// `NotFound`; `Conflict` "Already sent" after the ten seconds.
-pub async fn undo(id: &str) -> Result<ai_question::Model, Error> {
+/// `NotFound`; `Conflict` "Answered by …" for someone else's answer, "Already sent" after the ten seconds.
+pub async fn undo(id: &str, by: &str) -> Result<ai_question::Model, Error> {
     let session = database::session();
     let row = find(&session, id).await?;
     if row.state == "open" {
         return Ok(row);
     }
     let now = kb_base::time::now();
-    if row.state == "withdrawn" {
+    if row.state == "withdrawn" || row.answered_by.as_deref().is_some_and(|name| name != by) {
         return Err(refusal(&row));
     }
     if undo_until(&row).is_none_or(|until| now > until) {
@@ -527,10 +531,18 @@ async fn waiting(
         .await
 }
 
-/// The run was cancelled: its open questions are withdrawn.
+/// The run was cancelled: its open questions are withdrawn, and so are the answers it has not been given. A stopped
+/// run must not be started again by them.
 pub async fn withdraw_for_run(run_id: &str) -> Result<(), DbErr> {
     let session = database::session();
-    let rows = waiting(&session, ai_question::Column::RunId, run_id).await?;
+    let not_sent = Condition::all()
+        .add(ai_question::Column::State.is_in(["answered", "defaulted"]))
+        .add(ai_question::Column::DeliveredAt.is_null());
+    let rows = ai_question::Entity::find()
+        .filter(ai_question::Column::RunId.eq(run_id))
+        .filter(Condition::any().add(ai_question::Column::State.is_in(["open", "answering"])).add(not_sent))
+        .all(&session)
+        .await?;
     set_withdrawn(&session, rows).await
 }
 
@@ -541,25 +553,27 @@ pub async fn withdraw_for_ticket(ticket_id: &str) -> Result<(), DbErr> {
     set_withdrawn(&session, rows).await
 }
 
-/// A person wrote the answer in words to a run that waits (the ticket chat or `/ai/runs/{id}/answer`): every open
-/// question of the run that stops its work closes with it, without the ten seconds.
+/// A person wrote the answer in words in the ticket chat: every open question of the run that stops its work closes
+/// with those words, without the ten seconds. A question already answered by a click keeps that answer, which goes
+/// with the resume.
 pub(crate) async fn close_for_run(run_id: &str, by: &str, text: &str) -> Result<(), DbErr> {
+    let outbox = outbox_for_words(run_id, text).await?;
     let session = database::session();
-    let rows = waiting(&session, ai_question::Column::RunId, run_id).await?;
-    let answer = Answer { text: Some(clip(pytext::strip(text), 8000)), ..Answer::default() };
-    for row in rows.into_iter().filter(|r| r.level == "stops") {
-        let now = kb_base::time::now_iso();
+    Outbox { send: Vec::new(), ..outbox }.write(&session, by).await?;
+    for row in waiting(&session, ai_question::Column::RunId, run_id).await? {
+        if row.level != "stops" || row.state != "answering" {
+            continue;
+        }
         ai_question::Entity::update_many()
             .col_expr(ai_question::Column::State, Expr::value("answered"))
-            .col_expr(ai_question::Column::Answer, Expr::value(serde_json::to_string(&answer).ok()))
-            .col_expr(ai_question::Column::AnsweredAt, Expr::value(Some(now.clone())))
-            .col_expr(ai_question::Column::AnsweredBy, Expr::value(Some(by.to_string())))
-            .col_expr(ai_question::Column::DeliveredAt, Expr::value(Some(now)))
             .filter(ai_question::Column::Id.eq(row.id.as_str()))
+            .filter(ai_question::Column::State.eq("answering"))
             .exec(&session)
             .await?;
-        session.commit().await?;
-        publish(&row.id, "answered").await;
+    }
+    session.commit().await?;
+    for row in ai_question::Entity::find().filter(ai_question::Column::RunId.eq(run_id)).all(&session).await? {
+        publish(&row.id, &row.state).await;
     }
     Ok(())
 }

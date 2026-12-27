@@ -28,7 +28,8 @@ describe('a question among the comments', () => {
 
   it('takes the place of the board’s note of it, and only of that note', () => {
     const rows = [question()];
-    const note = (at: string, runId = 'r1', kind = 'question') => ({ at, ai: { kind, runId } });
+    // as the API gives the note: `kind` and `run_id` on the comment itself
+    const note = (at: string, runId = 'r1', kind = 'question') => ({ at, kind, runId });
     expect(isCardedNote(note('2026-11-05T14:18:02Z'), rows)).toBe(true);
     // an earlier note of the same run is from before questions had rows
     expect(isCardedNote(note('2026-11-05T09:00:00Z'), rows)).toBe(false);

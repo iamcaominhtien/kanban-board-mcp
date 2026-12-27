@@ -206,7 +206,7 @@ export function QuestionList({ projectId, children, others = 0 }: QuestionListPr
             {memory.held.size} new question{memory.held.size === 1 ? '' : 's'}
           </span>
           <button type="button" className={css.link} onClick={() => setMemory((m) => showHeld(m, rows ?? []))}>
-            Show it
+            {memory.held.size === 1 ? 'Show it' : 'Show them'}
           </button>
         </output>
       )}

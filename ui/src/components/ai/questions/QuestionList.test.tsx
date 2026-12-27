@@ -119,6 +119,14 @@ describe('Needs you', () => {
     expect(screen.queryByText('New')).toBeNull();
   });
 
+  it('offers to show "them" when more than one is held back', async () => {
+    open([numbered(1)]);
+    await screen.findByText('Question number 1?');
+    fireEvent.pointerEnter(list());
+    await server([numbered(1), numbered(2), numbered(3)]);
+    expect(await screen.findByRole('button', { name: 'Show them' })).toBeTruthy();
+  });
+
   it('shows the held question once the pointer has left', async () => {
     open([numbered(1)]);
     await screen.findByText('Question number 1?');

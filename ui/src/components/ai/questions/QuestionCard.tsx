@@ -1,14 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { chosenActor } from '../../../api/actorHeader';
 import { useOnline } from '../../../hooks/useOnline';
-import type { Question, QuestionOption } from '../../../types/questions';
+import type { AnswerBody, Question, QuestionOption } from '../../../types/questions';
 import { hhmm, useNow } from '../aiUi';
 import { Answered, Head, Note, OwnWords, Options, Said, Sending, TenSeconds, TryAgain } from './parts';
 import css from './questionCard.module.css';
 import { ReasonDialog } from './ReasonDialog';
 import { useCardActions, type CardActions } from './useCardActions';
 import { useReadOnly } from './useReadOnly';
-import { answeredLine, answerWords, askerName, LOST, ON_ITS_WAY, OWNER, RIGHT, sentLine } from './words';
+import {
+  answeredLine,
+  answerWords,
+  askerName,
+  LOST,
+  ON_ITS_WAY,
+  OWNER,
+  RIGHT,
+  saysNothingNew,
+  sentLine,
+} from './words';
 
 /** How long "Sent" stays before the card shows the answer as it is read later. */
 export const SENT_MS = 3000;
@@ -88,6 +98,14 @@ function pick(option: QuestionOption, actions: CardActions, draft: Draft) {
 
 const sendWords = (actions: CardActions, draft: Draft) => () => void actions.send({ text: draft.text.trim() });
 
+function SendFailed({ actions, body }: { actions: CardActions; body: AnswerBody }) {
+  return (
+    <Note tone="bad" action={<TryAgain onClick={() => void actions.send(body)} />}>
+      Couldn't send. Nothing went out.
+    </Note>
+  );
+}
+
 /** The line that says what failed or changed, above the options. */
 function Before({ question, actions, noRight, offlineSince }: BodyProps & QuestionCardProps & { noRight?: boolean }) {
   const { failure, notice } = actions;
@@ -98,14 +116,7 @@ function Before({ question, actions, noRight, offlineSince }: BodyProps & Questi
       <Note tone="warn">Not connected. This is what the board last said, at {offlineSince}.</Note>
     ) : null;
   }
-  if (failure?.kind === 'send') {
-    const retry = <TryAgain onClick={() => void actions.send(failure.body)} />;
-    return (
-      <Note tone="bad" action={retry}>
-        Couldn't send. Nothing went out.
-      </Note>
-    );
-  }
+  if (failure?.kind === 'send') return <SendFailed actions={actions} body={failure.body} />;
   if (failure?.kind === 'later') return <Note tone="bad">Couldn't set the reminder. Nothing was changed.</Note>;
   if (notice !== 'undone') return null;
   return (
@@ -205,14 +216,17 @@ function Counting({ question: q, actions, left }: BodyProps & { left: number }) 
       </>
     );
   }
+  // "Sent" only when the board says so: the seconds here are counted on this computer's clock
+  const onItsWay = q.state === 'answering';
   return (
     <TenSeconds
       words={words}
       left={left}
+      onItsWay={onItsWay}
       undoing={actions.undoing}
       focus={actions.answeredHere}
       onUndo={() => void actions.undo()}
-      line={left > 0 || actions.undoing ? undefined : sentLine(q)}
+      line={left > 0 || actions.undoing || onItsWay ? undefined : sentLine(q)}
     />
   );
 }
@@ -233,6 +247,7 @@ function Defaulted({ question: q, actions, off, draft }: BodyProps & { draft: Dr
           keepIt();
         }}
       >
+        {actions.failure?.kind === 'send' && <SendFailed actions={actions} body={actions.failure.body} />}
         <Options
           options={q.options.map((o) => (o.key === current ? { ...o, cost: 'It went on with this' } : o))}
           taken={current}
@@ -261,8 +276,14 @@ function Defaulted({ question: q, actions, off, draft }: BodyProps & { draft: Dr
   );
   return (
     <>
-      {actions.failure?.kind === 'send' && <Note tone="bad">Couldn't send. Nothing went out.</Note>}
-      <Answered lead="Went on with the suggestion" words={answerWords(q.answer)} icon="clock" action={change} />
+      {actions.failure?.kind === 'send' && <SendFailed actions={actions} body={actions.failure.body} />}
+      <Answered
+        lead={q.waitsForOther ? 'Took the suggestion' : 'Went on with the suggestion'}
+        words={answerWords(q.answer)}
+        icon="clock"
+        action={change}
+        line={q.waitsForOther ? sentLine(q) : undefined}
+      />
     </>
   );
 }
@@ -290,7 +311,9 @@ function DoneBody(props: BodyProps & { draft: Draft; left: number; watched: bool
     );
   }
   if (mine && (q.state === 'answering' || watched)) return <Counting {...props} />;
-  if (q.changed) return <Answered lead="Changed to" words={answerWords(q.answer)} line={TEAM_GETS_IT} />;
+  if (q.changed && !saysNothingNew(q)) {
+    return <Answered lead="Changed to" words={answerWords(q.answer)} line={TEAM_GETS_IT} />;
+  }
   return <Answered lead={answeredLine(q, chosenActor() ?? OWNER)} words={answerWords(q.answer)} />;
 }
 

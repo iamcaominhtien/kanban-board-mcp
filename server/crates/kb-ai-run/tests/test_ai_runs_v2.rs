@@ -354,6 +354,37 @@ async fn two_tickets_of_a_team_with_one_slot_run_one_after_the_other() {
 }
 
 #[tokio::test]
+async fn a_run_stopped_while_starting_is_told_the_answer_it_was_started_with() {
+    let _guard = common::init().await;
+    let env =
+        Env::start(&[("FAKE_CLAUDE_MODE", "v2"), ("FAKE_CLAUDE_V2_WAIT_MESSAGE", "1"), ("FAKE_CLAUDE_WAIT", "30")])
+            .await;
+    let (pid, _) = common::project().await;
+    let team = common::team_of(&pid, "Claude Code · Backend", json!({})).await;
+    let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
+    assign(&tid, team["id"].as_str().expect("id")).await;
+    let run = wait(&tid, &["running"], 20.0).await;
+    let run_id = run["id"].as_str().expect("id").to_string();
+    env.crash();
+    // the board stopped between starting the run with an answer and the CLI hearing it
+    let session = database::session();
+    let row = ai_run::Entity::find_by_id(run_id.as_str()).one(&session).await.expect("query").expect("the run");
+    let mut row = kb_db::edit(row);
+    row.state = Set("starting".to_string());
+    row.answer = Set(Some("SQLite".to_string()));
+    row.update(&session).await.expect("update");
+    session.commit().await.expect("commit");
+    drop(session);
+    env.setenv(&[("FAKE_CLAUDE_MODE", "v2")]);
+    runs::recover_on_startup().await.expect("recover");
+    let session = database::session();
+    let row = ai_run::Entity::find_by_id(run_id.as_str()).one(&session).await.expect("query").expect("the run");
+    drop(session);
+    assert!(row.instruction.ends_with("The answer to your question: SQLite"), "{}", row.instruction);
+    env.stop().await;
+}
+
+#[tokio::test]
 async fn a_restart_of_the_board_puts_a_run_in_flight_back_in_the_queue_with_its_conversation() {
     let _guard = common::init().await;
     let env =

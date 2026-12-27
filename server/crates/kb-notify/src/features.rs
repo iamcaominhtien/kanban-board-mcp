@@ -71,13 +71,26 @@ async fn member_name(session: &Session, member_id: &str) -> Result<String> {
 /// its recipients sees their row close ("Passed to Hoa Mai").
 pub async fn on_run_question(run_id: &str, reminder: bool, passed_to: Option<&str>, by: Option<&str>) {
     // a notification never breaks a run
-    if let Err(e) = run_question(run_id, reminder, passed_to, by).await {
+    if let Err(e) = run_question(run_id, reminder, passed_to, by, None).await {
         // the run id can come from a request: it is not written to the log (log injection)
         tracing::error!("Could not write a question notification: {e}");
     }
 }
 
-async fn run_question(run_id: &str, reminder: bool, passed_to: Option<&str>, by: Option<&str>) -> Result<()> {
+/// The reminder of one question put off with "Later": `asked` is its text, which need not be the run's first one.
+pub async fn on_question_reminder(run_id: &str, asked: &str) {
+    if let Err(e) = run_question(run_id, true, None, None, Some(asked)).await {
+        tracing::error!("Could not write a question reminder: {e}");
+    }
+}
+
+async fn run_question(
+    run_id: &str,
+    reminder: bool,
+    passed_to: Option<&str>,
+    by: Option<&str>,
+    asked: Option<&str>,
+) -> Result<()> {
     let session = kb_db::session();
     let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
         return Ok(());
@@ -89,10 +102,16 @@ async fn run_question(run_id: &str, reminder: bool, passed_to: Option<&str>, by:
     if !keys.iter().any(|k| !k.starts_with("ai:")) {
         keys.extend(owners_and_admins(&session, Some(&run.project_id)).await?);
     }
-    let text = as_str(q.get("text").filter(|v| truthy(Some(v)))).unwrap_or("").trim().to_string();
+    let first = as_str(q.get("text").filter(|v| truthy(Some(v)))).unwrap_or("").trim().to_string();
+    // the run's options are those of its first question, and an answer by the bell closes every question of the run:
+    // they are offered only when there is one question
+    let several = q.get("more").and_then(Value::as_array).is_some_and(|more| !more.is_empty());
+    let another = asked.is_some_and(|asked| asked.trim() != first);
+    let text = asked.map_or(first, |asked| asked.trim().to_string());
     let mut data = Map::new();
     data.insert("to".into(), q.get("to").cloned().unwrap_or(Value::Null));
-    let options = q.get("options").filter(|v| truthy(Some(v))).cloned().unwrap_or_else(|| json!([]));
+    let options = q.get("options").filter(|v| truthy(Some(v)) && !several && !another).cloned();
+    let options = options.unwrap_or_else(|| json!([]));
     data.insert("options".into(), options);
     data.insert("run_number".into(), json!(run.number));
     if reminder {

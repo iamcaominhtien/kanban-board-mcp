@@ -11,7 +11,7 @@ mod common;
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use common::{Fixture, id, insert, project, runner, scalar, sign_in, start_with_clock, ticket, wait_run};
+use common::{Fixture, exec, id, insert, project, runner, scalar, sign_in, start_with_clock, ticket, wait_run};
 use serde_json::{Value, json};
 use testkit::{Client, Resp};
 
@@ -176,6 +176,10 @@ async fn an_ask_gives_the_row_of_the_example_and_an_answer_has_ten_seconds() {
     second.assert_status(409);
     assert_eq!(second.json()["detail"], "Answered by Admin");
 
+    let other = b.f.c.clone().header("X-Actor", "Ha Nguyen");
+    let not_theirs = act(&other, &row, "undo").await;
+    not_theirs.assert_status(409);
+    assert_eq!(not_theirs.json()["detail"], "Answered by Admin");
     let undone = act(&b.f.c, &row, "undo").await;
     undone.assert_status(200);
     assert_eq!(undone.json()["state"], "open");
@@ -227,12 +231,22 @@ async fn the_clock_takes_the_suggestion_only_of_a_question_that_can_be_undone() 
     b.ask("run_b", leave_or_retry(false)).await.expect("asked");
     assert_eq!(b.question(&t2).await["default_at"], Value::Null);
 
+    // the first run is over: the suggestion is then what the work went on with, not an answer still to be sent
+    exec(&b.f.server, "UPDATE ai_run SET state = 'finished' WHERE id = ?", &[json!("run_a")]).await;
     b.forward(9 * 60);
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(b.question(&t1).await["state"], "open", "not before ten minutes");
     b.forward(61);
     let row = b.state_becomes(&t1, "defaulted").await;
     assert_eq!((&row["answer"]["key"], &row["answered_by"]), (&json!("leave"), &Value::Null));
+    for _ in 0..50 {
+        let sent =
+            scalar(&b.f.server, "SELECT COUNT(delivered_at) FROM ai_question WHERE id = ?", &[json!(id(&row))]).await;
+        if sent == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 
     // changed, taken back and answered again: the work went on with the suggestion, so it is still a change
     let changed = answer(&b.f.c, &row, json!({"key": "retry"})).await;
@@ -480,4 +494,117 @@ async fn a_member_who_may_only_read_cannot_answer_for_the_project() {
     viewer.post_empty(&format!("/questions/{id}/undo")).await.assert_status(403);
     assert_eq!(b.question(&ticket).await["state"], "open");
     viewer.post_empty("/questions/q_none/undo").await.assert_status(404);
+    // the routes the bell and the run panel use answer too
+    let refused = viewer.post("/ai/runs/run_a/answer", json!({"text": "Yes"})).await;
+    refused.assert_status(403);
+    exec(&b.f.server, "UPDATE ai_run SET state = 'needs_input' WHERE id = ?", &[json!("run_a")]).await;
+    let refused = viewer.post("/ai/runs/run_a/message", json!({"text": "Yes"})).await;
+    refused.assert_status(403);
+    assert_eq!(b.question(&ticket).await["state"], "open");
+}
+
+/// A run that asks two things through its report, and the two rows.
+async fn two_asks(name: &str) -> Option<(Board, String, Value, Vec<Value>)> {
+    let asks = json!([{"text": "Leave the note for 5.13?", "options": two_options()}, "What should it say?"]);
+    let asks = asks.to_string();
+    let env = [("FAKE_CLAUDE_MODE", "v2"), ("FAKE_CLAUDE_V2_ASKS", asks.as_str())];
+    let b = board(name, &env).await?;
+    let t = b.ticket("Release notes").await;
+    b.f.c.patch(&format!("/tickets/{t}"), json!({"assignee": b.team})).await.assert_status(200);
+    let run = wait_run(&b.f.c, &t, &["needs_input"]).await;
+    let rows = b.questions("").await;
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    Some((b, t, run, rows))
+}
+
+#[tokio::test]
+async fn a_stopped_run_is_not_started_again_by_an_answer_it_never_got() {
+    let Some((b, t, run, rows)) = two_asks("a_stopped_run_is_not_started_again").await else { return };
+    answer(&b.f.c, &rows[0], json!({"key": "leave"})).await.assert_status(200);
+    b.forward(11);
+    for _ in 0..30 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    b.f.c.post_empty(&format!("/ai/runs/{}/cancel", id(&run))).await.assert_status(200);
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let runs = scalar(&b.f.server, "SELECT COUNT(*) FROM ai_run WHERE ticket_id = ?", &[json!(t)]).await;
+    assert_eq!(runs, 1, "{}", b.f.server.output());
+    let all = b.questions(&format!("?ticket={t}")).await;
+    assert!(all.iter().all(|q| q["state"] == "withdrawn"), "{all:?}");
+}
+
+#[tokio::test]
+async fn words_typed_to_the_run_do_not_overwrite_an_answer_on_its_way() {
+    let Some((b, t, run, rows)) = two_asks("words_do_not_overwrite_an_answer").await else { return };
+    answer(&b.f.c, &rows[0], json!({"key": "leave"})).await.assert_status(200);
+    let path = format!("/ai/runs/{}/answer", id(&run));
+    b.f.c.post(&path, json!({"text": "Keep it short."})).await.assert_status(200);
+    let all = b.questions(&format!("?ticket={t}")).await;
+    let of = |text: &str| all.iter().find(|q| q["text"] == text).unwrap_or_else(|| panic!("{all:?}")).clone();
+    let first = of("Leave the note for 5.13?");
+    assert_eq!((&first["state"], &first["answer"]["key"]), (&json!("answered"), &json!("leave")));
+    assert_eq!(of("What should it say?")["answer"], json!({"text": "Keep it short."}));
+    // sent with the words, so it cannot be taken back
+    act(&b.f.c, &rows[0], "undo").await.assert_status(409);
+    wait_run(&b.f.c, &t, &["finished"]).await;
+}
+
+#[tokio::test]
+async fn a_suggestion_not_yet_sent_is_replaced_not_changed() {
+    let Some(b) = board("a_suggestion_not_yet_sent", &[]).await else { return };
+    let t = b.ticket("Release notes").await;
+    b.run(&t, "run_a").await;
+    b.ask("run_a", leave_or_retry(true)).await.expect("asked");
+    b.ask("run_a", json!({"question": "What else?"})).await.expect("asked");
+    b.forward(10 * 60 + 5);
+    let mut taken = Value::Null;
+    for _ in 0..100 {
+        let all = b.questions(&format!("?ticket={t}")).await;
+        if let Some(row) = all.iter().find(|q| q["state"] == "defaulted") {
+            taken = row.clone();
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(taken["waits_for_other"], true, "{taken}");
+    let r = answer(&b.f.c, &taken, json!({"key": "retry"})).await;
+    r.assert_status(200);
+    assert_eq!(r.json()["changed"], false, "the run has not gone on with the suggestion yet");
+}
+
+#[tokio::test]
+async fn the_clock_takes_no_suggestion_while_ai_is_paused() {
+    let Some(b) = board("the_clock_takes_no_suggestion_while_paused", &[]).await else { return };
+    let t = b.ticket("Release notes").await;
+    b.run(&t, "run_a").await;
+    b.ask("run_a", leave_or_retry(true)).await.expect("asked");
+    let pause = format!("/projects/{}/ai/pause-all", b.pid);
+    b.f.c.post(&pause, json!({"cancel_running": false})).await.assert_status(200);
+    b.forward(10 * 60 + 5);
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let held = b.question(&t).await;
+    assert_eq!(held["state"], "open");
+    assert!(time(&held["default_at"]) > b.now(), "it is put off, not left in the past: {held}");
+    b.f.c.post_empty(&format!("/projects/{}/ai/resume-all", b.pid)).await.assert_status(200);
+    b.forward(5 * 60 + 5);
+    b.state_becomes(&t, "defaulted").await;
+}
+
+#[tokio::test]
+async fn the_bell_offers_no_one_click_answer_when_there_are_two_questions() {
+    let Some((b, ..)) = two_asks("the_bell_offers_no_one_click_answer").await else { return };
+    for _ in 0..100 {
+        let data = scalar(&b.f.server, "SELECT MAX(data) FROM notification WHERE kind = ?", &[json!("question")]).await;
+        if let Some(data) = data.as_str() {
+            let data: Value = serde_json::from_str(data).expect("json");
+            assert_eq!(data["options"], json!([]), "{data}");
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("no notification\n{}", b.f.server.output());
 }

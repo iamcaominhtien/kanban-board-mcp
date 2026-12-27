@@ -40,9 +40,15 @@ export function answeredLine(q: Question, me: string): string {
   return by === me ? `You answered${at}` : `Answered by ${by}${at}`;
 }
 
+/** The answer is the suggestion the team already goes on with: there is nothing new to tell it. */
+export function saysNothingNew(q: Question): boolean {
+  if (!q.changed && q.level !== 'can_wait') return false;
+  return !q.answer?.text && q.options.some((o) => o.suggested && o.key === q.answer?.key);
+}
+
 /** The line under "Sent": what happens next, when there is something to say. */
 export function sentLine(q: Question): string {
-  if (q.asker.kind === 'outside') return '';
+  if (q.asker.kind === 'outside' || saysNothingNew(q)) return '';
   if (q.asker.kind === 'board') {
     const reasoned = q.options.some((o) => o.needsReason && o.key === q.answer?.key);
     if (!reasoned) return '';

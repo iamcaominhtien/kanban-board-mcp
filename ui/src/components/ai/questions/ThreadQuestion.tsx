@@ -28,11 +28,8 @@ export function ThreadQuestion({ question, readAt }: { question: Question; readA
  * Whether a comment is the board's note of a question that now has a card of its own: the card takes its place.
  * Older notes, from before questions had rows, stay.
  */
-export function isCardedNote(
-  comment: { at: string; ai?: { kind?: string; runId?: string } | null },
-  questions: Question[],
-): boolean {
-  if (comment.ai?.kind !== 'question') return false;
+export function isCardedNote(comment: { at: string; kind?: string; runId?: string }, questions: Question[]): boolean {
+  if (comment.kind !== 'question') return false;
   const noted = Date.parse(comment.at) + 5000;
-  return questions.some((q) => q.runId === comment.ai?.runId && Date.parse(q.askedAt) <= noted);
+  return questions.some((q) => q.runId === comment.runId && Date.parse(q.askedAt) <= noted);
 }

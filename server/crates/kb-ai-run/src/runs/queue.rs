@@ -289,6 +289,14 @@ async fn blocking_reason(
     Ok(None)
 }
 
+/// Why a run that waits could not start now: what would keep it in the queue (a pause, a limit, a signed-out account,
+/// no free slot). For what goes on without a person saying so.
+pub(crate) async fn held(session: &Session, run: &ai_run::Model) -> Result<Option<String>, DbErr> {
+    let (Some(member), Some(profile)) = get_profile(session, &run.member_id).await? else { return Ok(None) };
+    let settings = get_settings(session, &run.project_id).await?;
+    Ok(blocking_reason(session, run, &profile, &member, &settings).await?.filter(|r| !r.is_empty()))
+}
+
 /// Start what can start.
 pub async fn tick() -> Result<(), DbErr> {
     let session = database::session();
@@ -419,8 +427,12 @@ pub async fn recover_on_startup() -> Result<(), DbErr> {
                 cli::kill_tree(Some(pid));
             }
         }
-        let instruction =
-            join_notes(&run.instruction, "The board restarted while you were working: continue from where you were.");
+        let mut said = "The board restarted while you were working: continue from where you were.".to_string();
+        // a run stopped while starting may not have heard the answer it was started with
+        if let Some(answer) = run.answer.as_deref().filter(|a| !a.is_empty() && run.state == "starting") {
+            said = format!("{said}\nThe answer to your question: {answer}");
+        }
+        let instruction = join_notes(&run.instruction, &said);
         let mut row = kb_db::edit(run);
         row.state = Set("queued".to_string());
         row.token_hash = Set(None);
