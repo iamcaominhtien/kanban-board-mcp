@@ -3,6 +3,7 @@
 
 use axum::Json;
 use kb_ai_run::questions::{self, Error};
+use kb_ai_run::schedules::role_of;
 use kb_base::error::{Body, Path, Query};
 use kb_base::{ApiError, ApiResult, Routes, activity};
 use kb_db::entities::{ai_question, project};
@@ -74,15 +75,30 @@ async fn get_questions(Query(query): Query<ListQuery>) -> ApiResult<Json<Value>>
     listed(None, query).await
 }
 
+/// Refuses a person who may only read the question's project (`403`).
+async fn may_answer(question_id: &str) -> Result<(), ApiError> {
+    let session = kb_db::session();
+    let Some(row) = ai_question::Entity::find_by_id(question_id).one(&session).await? else {
+        return Err(ApiError::not_found("Question not found"));
+    };
+    if role_of(&session, &row.project_id, &by()).await? == "viewer" {
+        return Err(ApiError::forbidden("You can read this project, not answer for it."));
+    }
+    Ok(())
+}
+
 async fn post_answer(Path(question_id): Path<String>, Body(body): Body<AnswerBody>) -> ApiResult<Json<Value>> {
+    may_answer(&question_id).await?;
     let row = questions::answer(&question_id, &by(), body.key.as_deref(), body.text.as_deref()).await;
     view(row.map_err(failure)?).await
 }
 
 async fn post_undo(Path(question_id): Path<String>) -> ApiResult<Json<Value>> {
+    may_answer(&question_id).await?;
     view(questions::undo(&question_id).await.map_err(failure)?).await
 }
 
 async fn post_later(Path(question_id): Path<String>) -> ApiResult<Json<Value>> {
+    may_answer(&question_id).await?;
     view(questions::later(&question_id).await.map_err(failure)?).await
 }

@@ -7,6 +7,7 @@ import { Answered, Head, Note, OwnWords, Options, Said, Sending, TenSeconds, Try
 import css from './questionCard.module.css';
 import { ReasonDialog } from './ReasonDialog';
 import { useCardActions, type CardActions } from './useCardActions';
+import { useReadOnly } from './useReadOnly';
 import { answeredLine, answerWords, askerName, LOST, ON_ITS_WAY, RIGHT, sentLine } from './words';
 
 /** How long "Sent" stays before the card shows the answer as it is read later. */
@@ -17,8 +18,6 @@ const TEAM_GETS_IT = 'The team gets it as a message.';
 
 export interface QuestionCardProps {
   question: Question;
-  /** The person may read the project and not answer for it. */
-  noRight?: boolean;
   /** It arrived while the list was open. */
   justNow?: boolean;
   /** Set on a card that was opened by hand in a list: a click on its text folds it again. */
@@ -28,7 +27,7 @@ export interface QuestionCardProps {
 }
 
 /** Why nothing on the card can be pressed; empty: it can. */
-function useOff(noRight?: boolean) {
+function useOff(noRight: boolean) {
   const online = useOnline();
   if (noRight) return RIGHT;
   return online ? '' : LOST;
@@ -88,7 +87,7 @@ function pick(option: QuestionOption, actions: CardActions, draft: Draft) {
 const sendWords = (actions: CardActions, draft: Draft) => () => void actions.send({ text: draft.text.trim() });
 
 /** The line that says what failed or changed, above the options. */
-function Before({ question, actions, noRight, offlineSince }: BodyProps & QuestionCardProps) {
+function Before({ question, actions, noRight, offlineSince }: BodyProps & QuestionCardProps & { noRight?: boolean }) {
   const { failure, notice } = actions;
   const online = useOnline();
   if (noRight) return <Note icon="lock">{RIGHT}</Note>;
@@ -149,7 +148,7 @@ function Foot({ question, actions, off }: BodyProps) {
   );
 }
 
-function OpenBody(props: BodyProps & QuestionCardProps & { draft: Draft }) {
+function OpenBody(props: BodyProps & QuestionCardProps & { draft: Draft; noRight: boolean }) {
   const { question: q, actions, off, draft } = props;
   const failed = actions.failure?.kind === 'send' ? actions.failure.body.key : undefined;
   const taken = q.level === 'can_wait' ? q.options.find((o) => o.suggested)?.key : undefined;
@@ -301,7 +300,8 @@ function QuestionText({ text, onFold }: { text: string; onFold?: () => void }) {
 
 /** One question of an AI or of the board, the same wherever it stands (design/detail/question.md). */
 export function QuestionCard(props: QuestionCardProps) {
-  const { question: q, noRight, justNow } = props;
+  const { question: q, justNow } = props;
+  const noRight = useReadOnly(q.projectId);
   const actions = useCardActions(q);
   const draft = useDraft();
   const off = useOff(noRight);
@@ -330,7 +330,7 @@ export function QuestionCard(props: QuestionCardProps) {
   };
 
   const body = () => {
-    const common = { ...props, actions: { ...actions, undo }, off, draft };
+    const common = { ...props, noRight, actions: { ...actions, undo }, off, draft };
     if (actions.pending) return <SendingBody {...common} />;
     if (q.state === 'open') return <OpenBody {...common} />;
     return <DoneBody {...common} left={left} watched={watched} />;

@@ -32,7 +32,6 @@ interface ListCardProps {
   listed: boolean;
   folded: boolean;
   fresh: boolean;
-  noRight?: boolean;
   onLeave: (id: string) => void;
   onToggle: (id: string) => void;
   /** A card the person opened by hand can be folded again. */
@@ -87,7 +86,6 @@ function ListCard(props: ListCardProps) {
         <QuestionCard
           question={question}
           justNow={fresh}
-          noRight={props.noRight}
           onFold={props.foldable ? () => onToggle(row.id) : undefined}
         />
       </div>
@@ -117,11 +115,10 @@ export interface QuestionListProps {
   /** What else waits for the person, shown under the questions, and how many there are. */
   children?: ReactNode;
   others?: number;
-  noRight?: boolean;
 }
 
 /** Needs you: the open questions in the order of the server, then everything else that waits (question.list). */
-export function QuestionList({ projectId, children, others = 0, noRight }: QuestionListProps) {
+export function QuestionList({ projectId, children, others = 0 }: QuestionListProps) {
   const query = useOpenQuestions(projectId);
   const online = useOnline();
   const { reading, handlers } = useReading();
@@ -216,7 +213,6 @@ export function QuestionList({ projectId, children, others = 0, noRight }: Quest
                 folded={i >= OPEN_CARDS && !opened.has(row.id)}
                 foldable={i >= OPEN_CARDS && opened.has(row.id)}
                 fresh={memory.fresh.has(row.id)}
-                noRight={noRight}
                 onLeave={onLeave}
                 onToggle={toggle}
               />

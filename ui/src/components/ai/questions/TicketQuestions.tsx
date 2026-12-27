@@ -25,14 +25,14 @@ export function useTicketCards(
 }
 
 /** The cards themselves, with the line that says how old they are while the board does not answer. */
-export function TicketCards({ rows, readAt, noRight }: { rows: Question[]; readAt: number; noRight?: boolean }) {
+export function TicketCards({ rows, readAt }: { rows: Question[]; readAt: number }) {
   const online = useOnline();
   if (!rows.length) return null;
   const offlineSince = online || !readAt ? undefined : hhmm(new Date(readAt).toISOString());
   return (
     <div className={`${css.scope} ${css.stack}`} data-testid="ticket-questions">
       {rows.map((q) => (
-        <QuestionCard key={q.id} question={q} offlineSince={offlineSince} noRight={noRight} />
+        <QuestionCard key={q.id} question={q} offlineSince={offlineSince} />
       ))}
     </div>
   );

@@ -356,6 +356,24 @@ const boards = (over: Partial<Question> = {}) =>
     ...over,
   });
 
+describe('a member who may only read', () => {
+  afterEach(() => localStorage.removeItem('kanbanActor'));
+
+  it('sees the choices off with the reason, and no Later', async () => {
+    localStorage.setItem('kanbanActor', 'Vy Tran');
+    const members = [{ id: 'm1', name: 'Vy Tran', role: 'viewer', kind: 'human' }];
+    await open(question());
+    http.get.mockImplementation((url: string) => Promise.resolve({ data: url.endsWith('/members') ? members : rows }));
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(off(SUGGESTED)).toBe(true));
+    expect(text()).toContain('You can read this project, not answer for it.');
+    expect(button(SUGGESTED).getAttribute('title')).toBe('You can read this project, not answer for it.');
+    expect(screen.queryByRole('button', { name: /^Later/ })).toBeNull();
+    fireEvent.click(button(SUGGESTED));
+    expect(http.post).not.toHaveBeenCalled();
+  });
+});
+
 describe('the question of the board', () => {
   it('has no field: the board does only what the choices say', async () => {
     await open(boards());

@@ -447,3 +447,24 @@ async fn an_answer_given_just_before_a_stop_goes_out_at_the_next_start() {
     }
     panic!("the board never did what the answer says\n{}", b.f.server.output());
 }
+
+#[tokio::test]
+async fn a_member_who_may_only_read_cannot_answer_for_the_project() {
+    let Some(b) = board("a_member_who_may_only_read", &[]).await else { return };
+    let ticket = b.ticket("Read only").await;
+    b.run(&ticket, "run_a").await;
+    b.ask("run_a", leave_or_retry(true)).await.expect("asked");
+    let id = b.question(&ticket).await["id"].as_str().expect("id").to_string();
+    let members = format!("/projects/{}/members", b.pid);
+    let vy = b.f.c.post(&members, json!({"name": "Vy Tran"})).await.json();
+    let role = format!("{members}/{}", vy["id"].as_str().expect("id"));
+    b.f.c.patch(&role, json!({"role": "viewer"})).await.assert_status(200);
+    let viewer = b.f.c.clone().header("X-Actor", "Vy Tran");
+    let answer = viewer.post(&format!("/questions/{id}/answer"), json!({"key": "1"})).await;
+    answer.assert_status(403);
+    assert_eq!(answer.json()["detail"], json!("You can read this project, not answer for it."));
+    viewer.post_empty(&format!("/questions/{id}/later")).await.assert_status(403);
+    viewer.post_empty(&format!("/questions/{id}/undo")).await.assert_status(403);
+    assert_eq!(b.question(&ticket).await["state"], "open");
+    viewer.post_empty("/questions/q_none/undo").await.assert_status(404);
+}
