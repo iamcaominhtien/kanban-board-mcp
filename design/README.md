@@ -7,6 +7,8 @@ Redesign reference for the Kanban Board app (React UI in `ui/`), exported from t
 
 > The **Canvas redo** page (gh-376, version `1797981347-e0c9`) is a proposal waiting for approval: [screens and states](screens/canvas-redesign.md), [named values](foundations/canvas-redesign-values.md), [clickable prototype](prototype/canvas/index.html), made by [`scripts/canvas-redesign/`](scripts/canvas-redesign/README.md).
 
+> **Home, lock screen and AI characters** (gh-486, approved): 70 boards with their sources and pictures, listed in [`home/README.md`](home/README.md). The widget gallery is the board `WgTry`, and every widget is on `WidgetKit`.
+
 > The canvas also has a **Mobile** page (iOS-first designs for every screen). Those artboards are not exported to this folder yet.
 
 ## Implementing from these docs
