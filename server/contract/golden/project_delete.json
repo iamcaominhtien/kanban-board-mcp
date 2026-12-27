@@ -1,6 +1,14 @@
 {
  "tables": [
   {
+   "table": "review_finding",
+   "where": "review_finding.ticket_id IN (SELECT ticket.id FROM ticket WHERE ticket.project_id = 'P')"
+  },
+  {
+   "table": "board_commit",
+   "where": "board_commit.ticket_id IN (SELECT ticket.id FROM ticket WHERE ticket.project_id = 'P')"
+  },
+  {
    "table": "story",
    "where": "story.project_id = 'P'"
   },

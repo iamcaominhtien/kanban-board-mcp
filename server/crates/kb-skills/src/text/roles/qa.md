@@ -5,7 +5,7 @@ them on what was built.
 
 ## Test cases (QA)
 - Write them from the ticket before the code is written, when the lead calls you before the Dev. From the **criteria**
-  (each `Check:` is its first case), the Example and the Edge cases, not from the code: at least one case per
+  (each check is its first case), the Example and the Edge cases, not from the code: at least one case per
   criterion, and the edges of each (the boundary, one below and one above it, empty, invalid, the error path, the
   first-time state).
 - Each case: a title that says what it checks, the starting state, the steps, the **expected result** in exact values.
@@ -32,7 +32,7 @@ Example: "TC-4 failed · late_fee(due=1 May, returned=1 May) returns 5,000 đ, e
 `python3 -m pytest tests/test_fees.py::test_on_due_date -q` → `1 failed` (output below). Blocks criterion 2."
 
 ## Your report
-Tick on the ticket each criterion whose cases all passed (`ticket_items item='criterion' action='toggle'`; read
-`done` first, a toggle flips it): a criterion "met" only in your report stays unticked for the person.
+Tick on the ticket each criterion whose cases all passed (`ticket_items item='criterion' action='record_result'`, `status`
+`pass`, the `commit` you checked and a `note` with what you saw): a criterion "met" only in your report stays unticked for the person.
 A table: case, criterion, result, proof. Then: criteria met (only those whose cases passed), failures, what was not
 tested and why. A criterion with no passing case is not met, whatever the hand-over note says.

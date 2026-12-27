@@ -37,10 +37,22 @@ fn the_pm_guide_names_the_ticket_form() {
 }
 
 #[test]
-fn every_criterion_ends_with_its_check() {
-    assert!(flat(role_skills::guide("ba").expect("ba")).contains("`Check: <what to do> → <exact result>`"));
-    assert!(flat(shared("working-a-ticket")).contains("`Check: <what to do> → <exact result>`"));
-    assert!(shared_skills::TICKETS.2.contains("`Check: <what to do> → <exact result>`"));
+fn every_criterion_has_its_check_in_the_field() {
+    for guide in [role_skills::guide("ba").expect("ba"), shared("working-a-ticket"), &shared_skills::TICKETS.2] {
+        let guide = flat(guide);
+        assert!(guide.contains("`<what to do> → <exact result>`"), "the form of a check");
+        assert!(guide.contains("field `check`"));
+        assert!(!guide.contains("`Check: <what to do>"), "the check is not part of the text");
+    }
+}
+
+#[test]
+fn the_dev_and_the_reviewer_record_what_they_checked() {
+    let dev = flat(role_skills::guide("dev").expect("dev"));
+    assert!(dev.contains("commit, then check, then record"));
+    assert!(dev.contains("record every criterion again"));
+    assert!(flat(shared("evidence-and-handover")).contains("commit, then check, then record"));
+    assert!(flat(role_skills::guide("reviewer").expect("reviewer")).contains("item='finding' action='add'"));
 }
 
 #[test]
@@ -68,7 +80,7 @@ fn the_dev_guide_promises_no_check_by_the_board() {
 #[test]
 fn the_ba_templates_ask_for_the_same_criterion_as_the_guide() {
     let checklist = flat(&ba_templates::text("quality-checklist").expect("the checklist"));
-    assert!(checklist.contains("`Check: <what to do> → <exact result>`"));
+    assert!(checklist.contains("`<what to do> → <exact result>`, in the criterion's field `check`"));
     assert!(checklist.contains("more than 8 criteria, or about 4 rules"));
     let bugfix = ba_templates::text("bugfix-spec").expect("the bugfix spec");
     assert!(bugfix.contains("Check: <what to do> → <exact result>"));

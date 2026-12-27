@@ -2,6 +2,7 @@
 //! K): worktrees, merge, the hand-over route, a merge conflict, and leaving the synced folder (wave 2 B3).
 
 use axum::Json;
+use kb_ai_work::freshness;
 use kb_ai_work::worktrees::{self as svc_worktrees, Error as WorktreeError};
 use kb_base::error::{Body, Path};
 use kb_base::{ApiError, ApiResult, Routes, activity};
@@ -24,6 +25,24 @@ pub fn routes() -> Routes {
         .post("/tickets/{ticket_id}/ai/merge", post_merge)
         .patch("/tickets/{ticket_id}/ai/handover", patch_handover)
         .post("/tickets/{ticket_id}/ai/worktree/open", post_open_worktree)
+        .get("/tickets/{ticket_id}/criteria-state", get_criteria_state)
+}
+
+/// Whether each criterion's result still speaks for the ticket's branch: `{criterion_id: "fresh"|"older"|"none"}`. An
+/// error when git cannot say.
+async fn get_criteria_state(Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
+    let session = kb_db::session();
+    let Some(row) = ticket::Entity::find_by_id(ticket_id.as_str()).one(&session).await? else {
+        return Err(ApiError::not_found("Ticket not found"));
+    };
+    let criteria: Vec<Value> = serde_json::from_str(&row.acceptance_criteria).unwrap_or_default();
+    let mut states = Map::new();
+    for criterion in &criteria {
+        let Some(id) = criterion.get("id").and_then(Value::as_str) else { continue };
+        let state = freshness::fresh(&session, criterion, &ticket_id).await.map_err(ApiError::conflict)?;
+        states.insert(id.to_string(), json!(state.name()));
+    }
+    Ok(Json(Value::Object(states)))
 }
 
 /// `svc_activity.current_actor() or "user"`.

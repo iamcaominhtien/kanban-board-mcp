@@ -5,6 +5,7 @@
 //! - `project_env`: the PATH and the setup commands of a project.
 //! - `worktrees`: one git worktree per ticket and the hand-over of its code (`git`, `gh`).
 //! - `github`: the watcher of the pull requests the board opened (`start`, `stop`, the poll round).
+//! - `freshness`: whether a criterion's result still speaks for its branch.
 //! - `timeline`, `flow`, `activity`: the read-only views built from the rows of runs.
 //! - `seams`: the calls into `runs`, which a later task fills.
 //!
@@ -19,6 +20,7 @@ use kb_board::hooks::NewAssignee;
 
 pub mod activity;
 pub mod flow;
+pub mod freshness;
 pub mod github;
 pub mod proc;
 pub mod project_env;

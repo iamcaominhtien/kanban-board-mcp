@@ -1739,3 +1739,29 @@ CREATE INDEX ix_ticket_parent_id ON ticket (parent_id);
 CREATE INDEX ix_ticket_project_status ON ticket (project_id, status);
 
 CREATE INDEX ix_ticket_tests_assumption_id ON ticket (tests_assumption_id);
+
+CREATE TABLE board_commit (
+	id VARCHAR NOT NULL, 
+	ticket_id VARCHAR NOT NULL, 
+	sha VARCHAR NOT NULL, 
+	kind VARCHAR NOT NULL, 
+	at VARCHAR NOT NULL, 
+	run_id VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_board_commit_ticket_id ON board_commit (ticket_id);
+
+CREATE TABLE review_finding (
+	id VARCHAR NOT NULL, 
+	ticket_id VARCHAR NOT NULL, 
+	text VARCHAR NOT NULL, 
+	must_fix BOOLEAN NOT NULL, 
+	state VARCHAR NOT NULL, 
+	by_name VARCHAR NOT NULL, 
+	run_id VARCHAR, 
+	at VARCHAR NOT NULL, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_review_finding_ticket_id ON review_finding (ticket_id);

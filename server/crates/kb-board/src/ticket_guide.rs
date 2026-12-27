@@ -25,7 +25,7 @@ pub const ON_TICKET: [(&str, &str); 12] = [
     ),
     (
         "ba",
-        "acceptance criteria a tester can check (one per condition, each ending with its `Check:`), a spec page linked with link_doc when design, build or test work from it, and the open questions in a comment",
+        "acceptance criteria a tester can check (one per condition, each with its check in the field `check`), a spec page linked with link_doc when design, build or test work from it, and the open questions in a comment",
     ),
     (
         "designer",
@@ -105,10 +105,11 @@ every part for that glance. The tools: `manage_ticket` (the ticket, its relation
   lines; an empty one says None (`Không có gì`). A person's own ticket stays as written unless they ask. For a bug, Example holds the steps, what
   happens and what should. Links to pages and tickets. No build steps (sub-tasks) and no history (work log).
 - **Acceptance criteria**: one condition each that a tester can check from outside, with the exact number or text
-  when it matters, ending with `Check: <what to do> → <exact result>`. Good: "A wrong password keeps the email. Check:
-  log in with a wrong password → «Sai mật khẩu» shows under the field". Bad: "Login works well". Give them when you
-  create the ticket (`acceptance_criteria=[...]`): the AI team may take a new ticket at once. At most 8; more means two
-  tickets.
+  when it matters, with its check, `<what to do> → <exact result>`, in the field `check`, not in the text. Good: text
+  "A wrong password keeps the email.", check "log in with a wrong password → «Sai mật khẩu» shows under the field".
+  Bad: "Login works well". Give the texts when you create the ticket (`acceptance_criteria=[...]`): the AI team may
+  take a new ticket at once; then set each check (`ticket_items item='criterion' action='update'`). At most 8; more
+  means two tickets.
 - **Type and priority** say what it is (bug, feature, task, chore) and how urgent; tags only from the project's own.
 
 ## Sub-task, sub-ticket, Story, block or link?

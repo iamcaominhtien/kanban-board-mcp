@@ -27,7 +27,7 @@ As a <who>, I want <what>, so that <why>.
 
 ## Functional requirements
 
-Numbered, one behaviour each, observable. The ticket's acceptance criteria carry the same numbers, each with its `Check:`.
+Numbered, one behaviour each, observable. The ticket's acceptance criteria carry the same numbers, each with its check in the field `check`.
 
 - **FR-001** The system shall <behaviour>.
 - **FR-002** When <event>, the system shall <response>.

@@ -18,6 +18,10 @@ pub const MAX_TAG_LEN: usize = 50;
 pub const MAX_ESTIMATE: f64 = 100_000.0;
 pub const MAX_COMMENT: usize = 50_000;
 pub const MAX_AC_TEXT: usize = 1_000;
+/// The most characters of the check of a criterion.
+pub(crate) const MAX_AC_CHECK: usize = 500;
+/// The most characters of the note of a criterion's result.
+pub(crate) const MAX_AC_NOTE: usize = 2000;
 pub const MAX_SUB_TASK_TEXT: usize = 500;
 
 /// Ordered, unique `Page` / `Page#Section` keys of the [[references]] in a text.
