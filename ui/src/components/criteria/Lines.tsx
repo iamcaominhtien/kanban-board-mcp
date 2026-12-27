@@ -32,7 +32,8 @@ export function Line({
       )}
     </>
   );
-  const className = `${styles.line} ${styles[`line_${tone}`]}`;
+  const toneClass = styles[`line_${tone}`];
+  const className = `${styles.line} ${toneClass}`;
   if (tone === 'bad') {
     return (
       <div role="alert" className={className}>
