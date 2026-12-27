@@ -2,7 +2,7 @@
 
 use kb_base::time;
 use kb_db::Session;
-use kb_db::entities::{ticket, ticket_check};
+use kb_db::entities::{board_commit, review_finding, ticket, ticket_check};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, ModelTrait, QueryFilter};
 use serde_json::Value;
 
@@ -56,6 +56,8 @@ pub async fn delete_ticket(session: &Session, ticket_id: &str) -> Result<bool, E
             save(session, &other, cleaned).await?;
         }
     }
+    review_finding::Entity::delete_many().filter(review_finding::Column::TicketId.eq(ticket_id)).exec(session).await?;
+    board_commit::Entity::delete_many().filter(board_commit::Column::TicketId.eq(ticket_id)).exec(session).await?;
     // the results of its checks go with it: a key that is used again must not show them
     ticket_check::Entity::delete_many().filter(ticket_check::Column::TicketId.eq(ticket_id)).exec(session).await?;
     ticket.delete(session).await?;

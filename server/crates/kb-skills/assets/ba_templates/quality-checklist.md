@@ -8,8 +8,8 @@ and longer. Go through this list; fix what fails.
 - [ ] **Observable.** A tester sees it on the screen, in the data or in the output.
 - [ ] **Concrete.** Numbers, names and exact words, not "fast", "easy", "appropriate", "user-friendly", "etc.".
 - [ ] **Testable without asking you.** QA could write the pass/fail test from it alone.
-- [ ] **One example and its check.** A real example with concrete values, ending
-      `Check: <what to do> → <exact result>`.
+- [ ] **One example and its check.** A real example with concrete values, and a
+      check, `<what to do> → <exact result>`, in the criterion's field `check`.
 - [ ] **Free of the solution.** What the user gets, not which table, endpoint or library.
 - [ ] **Fits the product as it is.** The screen, platform and data it talks about exist (or are part of this work).
 - [ ] **No contradiction** with another criterion, the design or an earlier decision.

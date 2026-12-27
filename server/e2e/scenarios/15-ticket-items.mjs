@@ -25,7 +25,7 @@ export default {
     await s.step('add three acceptance criteria', async () => {
       await dlg().getByRole('button', { name: 'Add criterion' }).click();
       for (const t of ['Notes written', 'Version tagged', 'Docs updated']) {
-        await p.getByPlaceholder('New criterion…').fill(t);
+        await dlg().getByRole('textbox', { name: 'What must be true' }).fill(t);
         await p.keyboard.press('Enter');
         await dlg().getByText(t, { exact: true }).waitFor();
       }
@@ -33,7 +33,7 @@ export default {
     });
     await s.step('edit a criterion', async () => {
       await dlg().getByRole('button', { name: 'Edit criterion' }).nth(1).click({ force: true });
-      const input = dlg().locator('input[class*="inputField"]');
+      const input = dlg().getByRole('textbox', { name: 'What must be true' });
       await input.fill('Version tagged v2');
       await input.press('Enter');
       await dlg().getByText('Version tagged v2', { exact: true }).waitFor();
@@ -41,14 +41,15 @@ export default {
     });
     await s.step('cancel an edit and tick a criterion', async () => {
       await dlg().getByRole('button', { name: 'Edit criterion' }).first().click({ force: true });
-      await dlg().getByRole('button', { name: 'Cancel edit' }).click();
+      await dlg().getByRole('button', { name: 'Cancel', exact: true }).click();
       await dlg().getByText('Notes written', { exact: true }).waitFor();
-      await dlg().getByRole('button', { name: 'Mark complete' }).first().click();
-      await dlg().getByRole('button', { name: 'Mark incomplete' }).waitFor();
+      await dlg().getByRole('checkbox', { name: 'Notes written' }).click();
+      await dlg().getByRole('checkbox', { name: 'Notes written' }).and(p.locator('[aria-checked="true"]')).waitFor();
+      await dlg().getByText('Ticked without a check').waitFor();
     });
     await s.step('delete a criterion', async () => {
-      // an edit re-adds the criterion at the end of the list (the old server deletes and creates it), so 'Docs updated' is second
-      await dlg().getByRole('button', { name: 'Delete criterion' }).nth(1).click({ force: true });
+      // an edit keeps the criterion in its place, so 'Docs updated' is third
+      await dlg().getByRole('button', { name: 'Delete criterion' }).nth(2).click({ force: true });
       await dlg().getByText('Docs updated', { exact: true }).waitFor({ state: 'detached' });
       await dlg().getByText('Version tagged v2', { exact: true }).waitFor();
     });
@@ -63,7 +64,7 @@ export default {
       }
       await p.keyboard.press('Escape');
       await dlg().getByRole('button', { name: 'Mark complete' }).last().click();
-      await dlg().getByRole('button', { name: 'Mark incomplete' }).nth(1).waitFor();
+      await dlg().getByRole('button', { name: 'Mark incomplete' }).waitFor();
       await dlg().getByRole('button', { name: 'Delete sub-task' }).first().click({ force: true });
       await dlg().getByText('Write changelog', { exact: true }).waitFor({ state: 'detached' });
       await dlg().getByText('Bump version', { exact: true }).waitFor();

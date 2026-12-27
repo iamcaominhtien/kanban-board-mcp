@@ -199,7 +199,7 @@ npm run build`) and Playwright installed globally (`NODE_PATH`).
 | 47c | components and shared styles: a selection saved as a component, copies from the panel and the Insert list, hover in another frame, "Update copies" keeping each copy's words with one Undo; a shared colour and its Undo; an AI changing the styles meanwhile (Keep mine, Use theirs); deleting a component; one from another canvas; the panel's widths |
 | 47d | links between frames: set in the editor, followed in Present (also to another page, with Back), kept after a reload, in the download and after an AI wrote the frame again; a link to a deleted frame says so and the frame is brought back; the same links on a phone |
 | 48 | text kept: a word typed just before a reload (description, unsent comment), HTML comments in a page made from Markdown, numbered tasks as boxes |
-| 49 (`ai`) | the checks the board runs itself in a ticket's folder: passed on the commit shown, a failing line to read, an older result after a new commit |
+| 49 (`ai`) | AI release: a criterion with its check, a recorded pass and fail, the old result gone after new words, review findings, the note at 390 px; the checks the board runs in a ticket's folder: passed on the commit shown, a failing line to read, an older result after a new commit |
 | 52 | the test clock: two hours pass for the server and the browser, and a ticket says "2 hours ago" |
 
 Not covered: the real draw.io editor (not in the checkout), a real Claude sign-in. The desktop-only parts (OS

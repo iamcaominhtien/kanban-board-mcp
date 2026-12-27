@@ -1,6 +1,6 @@
 {
  "packs": {
-  "builtin_version": 12,
+  "builtin_version": 13,
   "format": "kanban-role-pack/1",
   "builtin": [
    {
@@ -94,9 +94,9 @@
      "persona"
     ],
     "persona": {
-     "sha256": "9a442a6d238355e5a2d1b87652faaa9d0bbb2d5c2958b4f474b4d4117416577a",
-     "chars": 908,
-     "bytes": 910
+     "sha256": "1cba18cce911614a9395d3e19959d9b155826a384e95403896b4fdcb98ce19c5",
+     "chars": 934,
+     "bytes": 936
     },
     "rules": {
      "sha256": "5c9ee97589dca98c69a8461083827312c8aae0f4b0f1e9307e539b8a16b18c2c",
@@ -104,9 +104,9 @@
      "bytes": 158
     },
     "whole": {
-     "sha256": "13a7b506f46ddcfcb4b0b15f5b73976baf3ffa0f5ce31bf6cc34121027cb40e8",
-     "chars": 1181,
-     "bytes": 1183
+     "sha256": "5c3c9ae5221fe64422fbd1df38e6059a8055aa393d46fc53856dd310acd912f4",
+     "chars": 1207,
+     "bytes": 1209
     },
     "rest": {
      "sha256": "ffea96ea882aa3d5f6632071d3dbfc1f93e164f8469ec3797bb25b68afedfe9a",
@@ -533,9 +533,9 @@
     "bytes": 1172
    },
    "ba": {
-    "sha256": "dcc64af6b9e1d74445dd61cb9b311e9082871b57c09fa248ee29566884c90a5e",
-    "chars": 1238,
-    "bytes": 1240
+    "sha256": "8aa13dc78855630a905fe2569763ebf64fb84c949319169f6e0c9fdddb7009b8",
+    "chars": 1264,
+    "bytes": 1266
    },
    "designer": {
     "sha256": "d1af55621d06e1897477d90cb205abd4c8119f64d935dd257287fda724b0c827",
@@ -733,9 +733,9 @@
     "bytes": 989
    },
    "ba": {
-    "sha256": "008f0bac5932a74ff6126d71209aca1907f5dc9c23145d7d24ea5b77911e5725",
-    "chars": 1068,
-    "bytes": 1070
+    "sha256": "c77000e47b6842c08dcba81fbb5f36ede8ce09e8d16daab5f7f841a786f3e82f",
+    "chars": 1094,
+    "bytes": 1096
    },
    "designer": {
     "sha256": "0257f4b89151966ee3636b117be417b9b77d0cc7876733b444f48923300c166c",
@@ -784,9 +784,9 @@
    }
   },
   "catalogue": {
-   "sha256": "8692d73fa37b0c9dd7e9954009fd85c8a20a0f9179e45f2b1d3d0f57b853176d",
-   "chars": 10527,
-   "bytes": 10529
+   "sha256": "75ca89d32f764edb1d6700bbbd983a4320c4d79b663bfcddfe3d13780706da86",
+   "chars": 10553,
+   "bytes": 10555
   },
   "team_packs": {
    "sha256": "ae825249463a7afdd4e5526e1a1d5694f8423f23e661f96785bb04306d2beb9a",
@@ -1070,19 +1070,19 @@
     "dev"
    ],
    "roles": {
-    "sha256": "4c2a3091ce723d2a6f85c28536582a7ef0a1655582a2f0efea80965fc384911f",
-    "chars": 3172,
-    "bytes": 3174
+    "sha256": "9f69e8b1927ebd733018ede5ec9869d720711a7c3df1ae1b79869fe5f312c258",
+    "chars": 3198,
+    "bytes": 3200
    },
    "agents": {
-    "sha256": "49f1777f1ed7f6a82db3177adc8b802b36a5c2047b83857a713929e85919b1f7",
-    "chars": 3321,
-    "bytes": 3323
+    "sha256": "7ec05f2ccd4d679e1c3c29bf523e8b1f6840845fd4d1edf7098ae3d9f9aacfbb",
+    "chars": 3347,
+    "bytes": 3349
    },
    "agents_plain": {
-    "sha256": "6dd3f9c9d53d57b90ad7eacdc85c40a467c5aafde3bc79aa800d1221f65a2508",
-    "chars": 3249,
-    "bytes": 3251
+    "sha256": "f03b78c3af4340a36ddba81e85b8e91025afcd0f0ba9a3017e4bcd1dddc1fced",
+    "chars": 3275,
+    "bytes": 3277
    },
    "markdown": [
     {
@@ -1092,9 +1092,9 @@
      "key": "pm"
     },
     {
-     "sha256": "e663f91818ba6f018accee6d0ead7f2aedd333d18a88b7b0293abccb897db4e3",
-     "chars": 983,
-     "bytes": 985,
+     "sha256": "63d36fefc052ea7c2fb0acfa3c2167f047b79946400f898356dfc589a6a61d25",
+     "chars": 1009,
+     "bytes": 1011,
      "key": "ba"
     },
     {
@@ -1112,9 +1112,9 @@
      "key": "pm"
     },
     {
-     "sha256": "46e54c3fe633a08233b3146ac4a5e51bbbd3e74c42f11680222607e84c671ddc",
-     "chars": 991,
-     "bytes": 993,
+     "sha256": "85716fc769ceaf73ba7644cd1a5bb9632166b62603c4421158f9136810bed858",
+     "chars": 1017,
+     "bytes": 1019,
      "key": "ba"
     },
     {
@@ -1125,9 +1125,9 @@
     }
    ],
    "public": {
-    "sha256": "4c2a3091ce723d2a6f85c28536582a7ef0a1655582a2f0efea80965fc384911f",
-    "chars": 3172,
-    "bytes": 3174
+    "sha256": "9f69e8b1927ebd733018ede5ec9869d720711a7c3df1ae1b79869fe5f312c258",
+    "chars": 3198,
+    "bytes": 3200
    }
   },
   "docs": {
@@ -1199,19 +1199,19 @@
     "data_analyst"
    ],
    "roles": {
-    "sha256": "6ea4d46ce367658dd984b5e661bc941f0816f2d5171bf3c9ac96a4dd1cbb1b9f",
-    "chars": 9827,
-    "bytes": 9829
+    "sha256": "75aa2e63000b294ad16030587c4feaca7414b9d5d0f557b29fbf36515b0c7487",
+    "chars": 9853,
+    "bytes": 9855
    },
    "agents": {
-    "sha256": "b84ebfa6f5588a0f5f209258cac82530da2ef5d6e5169693aa3814394966b3cd",
-    "chars": 10278,
-    "bytes": 10280
+    "sha256": "f3c311213e05b1d23f131726051da3643a24185be3ffabac21d18c5ab42fd8a0",
+    "chars": 10304,
+    "bytes": 10306
    },
    "agents_plain": {
-    "sha256": "31c7353e6a0efe3f3bba4b536c8d460f1b39ad24347dabe2cdc2591f12e4f5ff",
-    "chars": 10014,
-    "bytes": 10016
+    "sha256": "25bc010136e4747913c61e9b975bb26c2a3bc421b53ff88bb8fa5a48753e4663",
+    "chars": 10040,
+    "bytes": 10042
    },
    "markdown": [
     {
@@ -1221,9 +1221,9 @@
      "key": "pm"
     },
     {
-     "sha256": "e663f91818ba6f018accee6d0ead7f2aedd333d18a88b7b0293abccb897db4e3",
-     "chars": 983,
-     "bytes": 985,
+     "sha256": "63d36fefc052ea7c2fb0acfa3c2167f047b79946400f898356dfc589a6a61d25",
+     "chars": 1009,
+     "bytes": 1011,
      "key": "ba"
     },
     {
@@ -1289,9 +1289,9 @@
      "key": "pm"
     },
     {
-     "sha256": "46e54c3fe633a08233b3146ac4a5e51bbbd3e74c42f11680222607e84c671ddc",
-     "chars": 991,
-     "bytes": 993,
+     "sha256": "85716fc769ceaf73ba7644cd1a5bb9632166b62603c4421158f9136810bed858",
+     "chars": 1017,
+     "bytes": 1019,
      "key": "ba"
     },
     {
@@ -1350,9 +1350,9 @@
     }
    ],
    "public": {
-    "sha256": "6ea4d46ce367658dd984b5e661bc941f0816f2d5171bf3c9ac96a4dd1cbb1b9f",
-    "chars": 9827,
-    "bytes": 9829
+    "sha256": "75aa2e63000b294ad16030587c4feaca7414b9d5d0f557b29fbf36515b0c7487",
+    "chars": 9853,
+    "bytes": 9855
    }
   },
   "None": {
@@ -1638,14 +1638,14 @@
      "triage"
     ],
     "roles": {
-     "sha256": "5f126beab52e13045814abc804b0ce7282e5d52bbc7ede0fe6284e27493733ba",
-     "chars": 9536,
-     "bytes": 9538
+     "sha256": "3424b287a18f93a6e41dc9f9e96f9a1953478b0bda3cef274ffd743749ee573e",
+     "chars": 9562,
+     "bytes": 9564
     },
     "agents": {
-     "sha256": "0302516ca71d0d4f794742bf660dca742efc889d2f62c7f885cfdcca9612c812",
-     "chars": 9779,
-     "bytes": 9781
+     "sha256": "7ba88f24b87d6b2b34617dc9a79c2159137a8915c94709207d91dd00c18c0213",
+     "chars": 9805,
+     "bytes": 9807
     }
    },
    {
@@ -1744,25 +1744,25 @@
    [
     "working-a-ticket",
     {
-     "sha256": "3662e9e16a663b012792a30523614a504ec9b64574f7dad2b90a30b02925670c",
-     "chars": 6796,
-     "bytes": 6824
+     "sha256": "6bafe12afa36f37b68ed8cb7443c6b641801980384e48e44fefa5730384a97c8",
+     "chars": 6817,
+     "bytes": 6845
     }
    ],
    [
     "working-with-tickets",
     {
-     "sha256": "034f92edb2d30a19c9f89b42f9c3101372b938c49e4dfdedd141cb5a2e7eb594",
-     "chars": 11415,
-     "bytes": 11443
+     "sha256": "d7abbc827cfba3679224fe737f13fe742d4f4c41219c79428224b05bd28bd903",
+     "chars": 11547,
+     "bytes": 11575
     }
    ],
    [
     "evidence-and-handover",
     {
-     "sha256": "873b2e5ab1032fc9a7b1da4aa55611e4da36738dc8fdb131d95e72a838e99985",
-     "chars": 2896,
-     "bytes": 2906
+     "sha256": "0a5532e3cb0d9f2966d88aab5cfbe2e2790cd514f47df856fd49489f61521b49",
+     "chars": 3440,
+     "bytes": 3450
     }
    ],
    [
@@ -1776,9 +1776,9 @@
    [
     "asking-and-writing",
     {
-     "sha256": "6e1c94037569ec2ab8a33d4d03bef4736d3f5f2661fa9ec1133b417e682d2510",
-     "chars": 2628,
-     "bytes": 2630
+     "sha256": "f24b1059edb806916616b3ff302ab9f38d5c4e055e37f84694771550c57bd26e",
+     "chars": 2572,
+     "bytes": 2574
     }
    ],
    [
@@ -1856,41 +1856,41 @@
    [
     "role-pm",
     {
-     "sha256": "61f4b861d8a60b3289d97bf0af78d631718099caa5c55ed1e3ff3549b44a1dad",
-     "chars": 3918,
-     "bytes": 3920
+     "sha256": "4aaf7f5419638015f4425c0303e98d77457801e80f31143ee1001eec28c712f1",
+     "chars": 3937,
+     "bytes": 3939
     }
    ],
    [
     "role-ba",
     {
-     "sha256": "3739a8c6471cf800b564457241c3e0958843422fa53b0f02953eac3e29f8e0a0",
-     "chars": 7013,
-     "bytes": 7062
+     "sha256": "8df9354c09f290b1896de025673513809ea0c8cd8d5e6ad8678ee95c1709d3af",
+     "chars": 7027,
+     "bytes": 7070
     }
    ],
    [
     "role-dev",
     {
-     "sha256": "a24f85d2a2a2c8ce1a285df9089ab1e51dbe2a6d3a6bfee285678bd65f985415",
-     "chars": 3416,
-     "bytes": 3416
+     "sha256": "6f44f99bab2555df8127527a78887403cb348f97d6f0e6a89b588a2755759ccf",
+     "chars": 3626,
+     "bytes": 3626
     }
    ],
    [
     "role-reviewer",
     {
-     "sha256": "e272713f60ea9c8fde24c76298951053193e517bc48df6b76cb2cc3bf15b4636",
-     "chars": 2688,
-     "bytes": 2694
+     "sha256": "2f0e9dec7ff368fb16886464b19282f11b7ec5dfb797b1e8382e77586cc37f4f",
+     "chars": 2992,
+     "bytes": 2998
     }
    ],
    [
     "role-qa",
     {
-     "sha256": "176cf5e0b2721a43a0b3b10084df7f7ea68f2567547520d22612f312b818599b",
-     "chars": 2920,
-     "bytes": 2928
+     "sha256": "6d3d06a5c674016408708dcf64e3af0f825972f25720a1a34bc9d95de8193d96",
+     "chars": 2960,
+     "bytes": 2968
     }
    ],
    [
@@ -2189,8 +2189,8 @@
     ],
     [
      "skills/asking-and-writing/SKILL.md",
-     "6e1c94037569ec2ab8a33d4d03bef4736d3f5f2661fa9ec1133b417e682d2510",
-     2630
+     "f24b1059edb806916616b3ff302ab9f38d5c4e055e37f84694771550c57bd26e",
+     2574
     ],
     [
      "skills/brainstorming/SKILL.md",
@@ -2324,8 +2324,8 @@
     ],
     [
      "skills/evidence-and-handover/SKILL.md",
-     "873b2e5ab1032fc9a7b1da4aa55611e4da36738dc8fdb131d95e72a838e99985",
-     2906
+     "0a5532e3cb0d9f2966d88aab5cfbe2e2790cd514f47df856fd49489f61521b49",
+     3450
     ],
     [
      "skills/keeping-memory/SKILL.md",
@@ -2344,8 +2344,8 @@
     ],
     [
      "skills/role-ba/SKILL.md",
-     "3739a8c6471cf800b564457241c3e0958843422fa53b0f02953eac3e29f8e0a0",
-     7062
+     "8df9354c09f290b1896de025673513809ea0c8cd8d5e6ad8678ee95c1709d3af",
+     7070
     ],
     [
      "skills/role-ba/templates/bugfix-spec.md",
@@ -2364,8 +2364,8 @@
     ],
     [
      "skills/role-ba/templates/example-map.md",
-     "fd53b602c8234cdd0740c457a15eba38288ccf4e5a6b299262ec7a8bb3127de5",
-     634
+     "44a6b92b6e2ca0cb501144d7c993b963f8b5df99c7ec66085f6078b433770321",
+     658
     ],
     [
      "skills/role-ba/templates/examples/feature-spec-example.md",
@@ -2374,8 +2374,8 @@
     ],
     [
      "skills/role-ba/templates/feature-spec.md",
-     "e912e552921dbe0483ff97d19531bbfcaab6e84d7a47506261afa51a3d72a76e",
-     2003
+     "cb02bc96c3ad9c2a51729f5da1d1f73a03dbaee3e6c0fc042f5f803bd90b3835",
+     2021
     ],
     [
      "skills/role-ba/templates/nfr-checklist.md",
@@ -2389,8 +2389,8 @@
     ],
     [
      "skills/role-ba/templates/quality-checklist.md",
-     "eb98b18b59780edc15919e3093cb978f6c81f5946098f0f12d34c1189ee68f42",
-     1624
+     "a47a87036049144c5014ebaa8ece3c893b708d02de6131c97b1ebb6590094b9b",
+     1657
     ],
     [
      "skills/role-ba/templates/use-case.md",
@@ -2404,8 +2404,8 @@
     ],
     [
      "skills/role-dev/SKILL.md",
-     "a24f85d2a2a2c8ce1a285df9089ab1e51dbe2a6d3a6bfee285678bd65f985415",
-     3416
+     "6f44f99bab2555df8127527a78887403cb348f97d6f0e6a89b588a2755759ccf",
+     3626
     ],
     [
      "skills/role-devops/SKILL.md",
@@ -2414,18 +2414,18 @@
     ],
     [
      "skills/role-pm/SKILL.md",
-     "61f4b861d8a60b3289d97bf0af78d631718099caa5c55ed1e3ff3549b44a1dad",
-     3920
+     "4aaf7f5419638015f4425c0303e98d77457801e80f31143ee1001eec28c712f1",
+     3939
     ],
     [
      "skills/role-qa/SKILL.md",
-     "176cf5e0b2721a43a0b3b10084df7f7ea68f2567547520d22612f312b818599b",
-     2928
+     "6d3d06a5c674016408708dcf64e3af0f825972f25720a1a34bc9d95de8193d96",
+     2968
     ],
     [
      "skills/role-reviewer/SKILL.md",
-     "e272713f60ea9c8fde24c76298951053193e517bc48df6b76cb2cc3bf15b4636",
-     2694
+     "2f0e9dec7ff368fb16886464b19282f11b7ec5dfb797b1e8382e77586cc37f4f",
+     2998
     ],
     [
      "skills/role-security-reviewer/SKILL.md",
@@ -2829,8 +2829,8 @@
     ],
     [
      "skills/working-a-ticket/SKILL.md",
-     "3662e9e16a663b012792a30523614a504ec9b64574f7dad2b90a30b02925670c",
-     6824
+     "6bafe12afa36f37b68ed8cb7443c6b641801980384e48e44fefa5730384a97c8",
+     6845
     ],
     [
      "skills/working-together/SKILL.md",
@@ -2839,8 +2839,8 @@
     ],
     [
      "skills/working-with-tickets/SKILL.md",
-     "034f92edb2d30a19c9f89b42f9c3101372b938c49e4dfdedd141cb5a2e7eb594",
-     11443
+     "d7abbc827cfba3679224fe737f13fe742d4f4c41219c79428224b05bd28bd903",
+     11575
     ]
    ]
   },
@@ -2889,8 +2889,8 @@
      ],
      [
       "skills/working-a-ticket/SKILL.md",
-      "3662e9e16a663b012792a30523614a504ec9b64574f7dad2b90a30b02925670c",
-      6824
+      "6bafe12afa36f37b68ed8cb7443c6b641801980384e48e44fefa5730384a97c8",
+      6845
      ]
     ]
    },
@@ -3302,8 +3302,8 @@
      ],
      [
       "skills/role-ba/SKILL.md",
-      "3739a8c6471cf800b564457241c3e0958843422fa53b0f02953eac3e29f8e0a0",
-      7062
+      "8df9354c09f290b1896de025673513809ea0c8cd8d5e6ad8678ee95c1709d3af",
+      7070
      ],
      [
       "skills/role-ba/templates/bugfix-spec.md",
@@ -3322,8 +3322,8 @@
      ],
      [
       "skills/role-ba/templates/example-map.md",
-      "fd53b602c8234cdd0740c457a15eba38288ccf4e5a6b299262ec7a8bb3127de5",
-      634
+      "44a6b92b6e2ca0cb501144d7c993b963f8b5df99c7ec66085f6078b433770321",
+      658
      ],
      [
       "skills/role-ba/templates/examples/feature-spec-example.md",
@@ -3332,8 +3332,8 @@
      ],
      [
       "skills/role-ba/templates/feature-spec.md",
-      "e912e552921dbe0483ff97d19531bbfcaab6e84d7a47506261afa51a3d72a76e",
-      2003
+      "cb02bc96c3ad9c2a51729f5da1d1f73a03dbaee3e6c0fc042f5f803bd90b3835",
+      2021
      ],
      [
       "skills/role-ba/templates/nfr-checklist.md",
@@ -3347,8 +3347,8 @@
      ],
      [
       "skills/role-ba/templates/quality-checklist.md",
-      "eb98b18b59780edc15919e3093cb978f6c81f5946098f0f12d34c1189ee68f42",
-      1624
+      "a47a87036049144c5014ebaa8ece3c893b708d02de6131c97b1ebb6590094b9b",
+      1657
      ],
      [
       "skills/role-ba/templates/use-case.md",
@@ -3357,8 +3357,8 @@
      ],
      [
       "skills/role-dev/SKILL.md",
-      "a24f85d2a2a2c8ce1a285df9089ab1e51dbe2a6d3a6bfee285678bd65f985415",
-      3416
+      "6f44f99bab2555df8127527a78887403cb348f97d6f0e6a89b588a2755759ccf",
+      3626
      ]
     ]
    },

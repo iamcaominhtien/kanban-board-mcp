@@ -1743,3 +1743,29 @@ CREATE TABLE kanban_change (
 	at FLOAT NOT NULL, 
 	PRIMARY KEY (id)
 );
+
+CREATE TABLE board_commit (
+	id VARCHAR(255) NOT NULL, 
+	ticket_id VARCHAR(255) NOT NULL, 
+	sha VARCHAR(255) NOT NULL, 
+	kind LONGTEXT NOT NULL, 
+	at LONGTEXT NOT NULL, 
+	run_id VARCHAR(255), 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_board_commit_ticket_id ON board_commit (ticket_id);
+
+CREATE TABLE review_finding (
+	id VARCHAR(255) NOT NULL, 
+	ticket_id VARCHAR(255) NOT NULL, 
+	text LONGTEXT NOT NULL, 
+	must_fix BOOL NOT NULL, 
+	state LONGTEXT NOT NULL, 
+	by_name LONGTEXT NOT NULL, 
+	run_id VARCHAR(255), 
+	at LONGTEXT NOT NULL, 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_review_finding_ticket_id ON review_finding (ticket_id);

@@ -53,6 +53,7 @@ mod m_b3e1c9d7a5f2_ai_team_v2_repair;
 mod m_b3e5f7a9c1d2_docs_ai_page_sessions;
 mod m_b5c6d7e8f9a0_docs_edit_policy;
 mod m_b5e7d9f1a3c4_wave5_pinned_wave_and_run_retention;
+mod m_b6d8f0a2c4e7_review_findings_and_board_commits;
 mod m_b7c8d9e0f1a2_ai_auto_trip;
 mod m_b8c2d4e6f801_ai_run_report_back;
 mod m_b8c9d0e1f2a3_canvas;
@@ -335,6 +336,7 @@ async fn apply<C: ConnectionTrait>(conn: &C, id: &str) -> ops::StepResult {
         "a9c3e5b7d1f4" => m_a9c3e5b7d1f4_add_idea_body_rev::upgrade(conn).await,
         "c1e3a5b7d9f2" => m_c1e3a5b7d9f2_idea_weekly_grooming_off::upgrade(conn).await,
         "d4a6c8e0b2f4" => m_d4a6c8e0b2f4_idea_advice_facts::upgrade(conn).await,
+        "b6d8f0a2c4e7" => m_b6d8f0a2c4e7_review_findings_and_board_commits::upgrade(conn).await,
         "a5c8e1f3b7d2" => m_a5c8e1f3b7d2_ticket_check::upgrade(conn).await,
         other => Err(DatabaseError::Other(format!("Migration {other} is not part of this app."))),
     }
@@ -453,6 +455,7 @@ mod tests {
                 "a9c3e5b7d1f4",
                 "c1e3a5b7d9f2",
                 "d4a6c8e0b2f4",
+                "b6d8f0a2c4e7",
                 "a5c8e1f3b7d2"
             ]
         );

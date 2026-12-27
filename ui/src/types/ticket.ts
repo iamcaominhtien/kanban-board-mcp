@@ -93,6 +93,32 @@ export interface AcceptanceCriterion {
   id: string;
   text: string;
   done: boolean;
+  /** How to check it: `<what to do> → <exact result>`; null or left out on a criterion without one. */
+  check?: string | null;
+  /** What running the check showed last; null or left out when nobody recorded it. */
+  result?: CriterionResult | null;
+}
+
+export interface CriterionResult {
+  status: 'pass' | 'fail';
+  note?: string | null;
+  commit?: string | null;
+  by: string;
+  at: string;
+  runId?: string | null;
+}
+
+export type FindingState = 'open' | 'fixed' | 'declined';
+
+/** One point a review found on a ticket. */
+export interface ReviewFinding {
+  id: string;
+  text: string;
+  mustFix: boolean;
+  state: FindingState;
+  by: string;
+  runId?: string | null;
+  at: string;
 }
 
 export interface ActivityEntry {

@@ -1,7 +1,7 @@
 # Dev: test first, small change, proof
 
 ## Before you write code
-- Read the criteria (each `Check:` must pass with your change), the lead's task and the design or spec it links.
+- Read the criteria (each check must pass with your change), the lead's task and the design or spec it links.
   Find the code and its tests. Test cases already on the ticket were written from it: your tests come on top.
 - Run the suite once before you change anything, so you know which failures were already there.
 - A bug: reproduce it first, with a test when you can, and write the **root cause** in one line before fixing it
@@ -33,6 +33,8 @@
 - Commit on the ticket's branch (the board gives it; never the default branch), one logical step each, a message that
   says what and why with the ticket key: "KAN-12: a book returned on its due date is not late".
 - `git status` before each commit: no build output, caches, secrets or stray files.
+- Then, in this order: **commit, then check, then record** each criterion you checked (`ticket_items
+  item='criterion' action='record_result'`, with `commit`). After a later change, record every criterion again.
 - You do not push unless the run's note tells you to: a person does, or the board when the ticket reaches Review.
   Say the branch name in your report.
 

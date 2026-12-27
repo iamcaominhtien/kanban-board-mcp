@@ -36,6 +36,7 @@ pub mod ai_touch_mark;
 pub mod ai_usage;
 pub mod ai_watched_pr;
 pub mod ai_worktree;
+pub mod board_commit;
 pub mod canvas;
 pub mod canvas_comment;
 pub mod canvas_proposal;
@@ -81,6 +82,7 @@ pub mod notify_event;
 pub mod notify_follow;
 pub mod notify_prefs;
 pub mod project;
+pub mod review_finding;
 pub mod sketch;
 pub mod story;
 pub mod ticket;
@@ -171,6 +173,8 @@ pub const TABLES: &[&str] = &[
     "docs_comment_read",
     "idea_evidence",
     "story",
+    "board_commit",
+    "review_finding",
     "ticket_check",
 ];
 
@@ -9293,6 +9297,128 @@ pub const META: &[TableMeta] = &[
                 name: "closed_at",
                 kind: "str",
                 nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+        ],
+    },
+    TableMeta {
+        name: "board_commit",
+        columns: &[
+            ColumnMeta {
+                name: "id",
+                kind: "str",
+                nullable: false,
+                primary_key: true,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "ticket_id",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: Some(("ticket", "id")),
+            },
+            ColumnMeta {
+                name: "sha",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "kind",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "at",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "run_id",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+        ],
+    },
+    TableMeta {
+        name: "review_finding",
+        columns: &[
+            ColumnMeta {
+                name: "id",
+                kind: "str",
+                nullable: false,
+                primary_key: true,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "ticket_id",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: Some(("ticket", "id")),
+            },
+            ColumnMeta {
+                name: "text",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "must_fix",
+                kind: "bool",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "state",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "by_name",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "run_id",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "at",
+                kind: "str",
+                nullable: false,
                 primary_key: false,
                 long_text: true,
                 foreign_key: None,

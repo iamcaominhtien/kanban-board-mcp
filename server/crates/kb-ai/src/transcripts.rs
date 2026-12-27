@@ -611,6 +611,22 @@ pub async fn pin(run_id: &str, on: bool, by: &str) -> Result<Option<ai_run_trans
     Ok(Some(row))
 }
 
+/// Runs `work` (files) on the threads for blocking work.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, DbErr> {
+    tokio::task::spawn_blocking(work).await.map_err(|err| DbErr::Custom(err.to_string()))
+}
+
+/// Removes the transcript at `path`, plain or compressed. `false`, with the file left there, when it is outside `own`
+/// (`None`: no folder is asked for). A file that cannot be removed counts as removed.
+fn remove_unless_foreign(path: &Path, own: Option<&Path>) -> bool {
+    let file = existing(path);
+    if own.is_some_and(|own| !file.canonicalize().is_ok_and(|file| file.starts_with(own))) {
+        return false;
+    }
+    let _ = std::fs::remove_file(file);
+    true
+}
+
 /// Delete the transcripts of runs that ended more than `retention_days` ago and are not pinned. The run itself (its
 /// summary, steps, files and cost) stays. While a test's clock is set, only files in this process's own folder
 /// (`root`) go: a copied database names those of the board it came from.
@@ -625,17 +641,17 @@ pub async fn prune(retention_days: i64, now_at: Option<DateTime<Utc>>) -> Result
         .all(&session)
         .await?;
     let own = if time::clock_is_set() {
-        Some(root().and_then(|r| r.canonicalize()).map_err(|err| DbErr::Custom(err.to_string()))?)
+        let own = blocking(|| root().and_then(|root| root.canonicalize())).await?;
+        Some(own.map_err(|err| DbErr::Custom(err.to_string()))?)
     } else {
         None
     };
     let mut removed = 0;
     for row in rows {
-        let file = existing(Path::new(&row.path));
-        if own.as_ref().is_some_and(|own| !file.canonicalize().is_ok_and(|file| file.starts_with(own))) {
+        let (path, own) = (PathBuf::from(&row.path), own.clone());
+        if !blocking(move || remove_unless_foreign(&path, own.as_deref())).await? {
             continue;
         }
-        let _ = std::fs::remove_file(file);
         let mut active = kb_db::edit(row);
         active.deleted_at = kb_db::sea_orm::ActiveValue::Set(Some(now()));
         active.bytes = kb_db::sea_orm::ActiveValue::Set(0);
