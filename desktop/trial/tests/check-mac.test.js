@@ -7,7 +7,7 @@ const good = () => ({
   steps: {
     desktop: tries(['ownBehind', 'ownOver', 'library'], { worked: true, clicksCounted: 1 }),
     lock: tries(['public', 'privateSide', 'privatePage'], { error: null, shownAfterMs: 110, removedAfterMs: 9010 }),
-    cost: { cost: { measured: { covered: { framesAfterFirstSecond: 0 } } } },
+    cost: { cost: { measured: { visible: { measured: true }, visibleSmooth: { measured: true }, covered: { measured: true, framesAfterFirstSecond: 0 } } } },
   },
 });
 
@@ -22,11 +22,13 @@ test('each thing that can go wrong is named', () => {
   run.steps.lock.privatePage.measured = { error: null, shownAfterMs: null, removedAfterMs: 9000 };
   run.steps.lock.public.measured.removedAfterMs = 12_000;
   run.steps.cost.cost.measured.covered.framesAfterFirstSecond = 3;
+  run.steps.cost.cost.measured.visible = { measured: false, reason: 'a display came or went meanwhile' };
   assert.deepEqual(faults(run), [
     'desktop ownBehind counted 0 clicks, not 1',
     'lock public removed the page after 12000 ms',
     'lock privateSide: refused',
     'lock privatePage never showed the page',
+    'cost visible was not measured: a display came or went meanwhile',
     'painted 3 frames while covered',
   ]);
 });

@@ -14,6 +14,8 @@ class BrowserWindow {
   constructor(options) {
     this.options = options;
     this.open = true;
+    this.sent = [];
+    this.webContents = { on() {}, send: (...message) => this.sent.push(message) };
     windows.push(this);
   }
 
@@ -33,16 +35,17 @@ class BrowserWindow {
 }
 
 const blocker = { on: 0, start: () => (blocker.on += 1), stop: () => (blocker.on -= 1) };
-const display = { bounds: { x: 0, y: 0, width: 1200, height: 800 }, workArea: { x: 0, y: 0, width: 1200, height: 760 } };
+const display = { id: 1, scaleFactor: 1, bounds: { x: 0, y: 0, width: 1200, height: 800 }, workArea: { x: 0, y: 0, width: 1200, height: 760 } };
+const screen = Object.assign(new EventEmitter(), { getPrimaryDisplay: () => display, getAllDisplays: () => [display] });
 const electron = {
   BrowserWindow,
   powerMonitor,
   powerSaveBlocker: blocker,
-  screen: { getPrimaryDisplay: () => display },
+  screen,
   shell: { beep() {} },
 };
 
 const load = Module._load;
 Module._load = (name, ...rest) => (name === 'electron' ? electron : load(name, ...rest));
 
-module.exports = { blocker, display, powerMonitor, windows };
+module.exports = { blocker, display, powerMonitor, screen, windows };

@@ -17,7 +17,12 @@ function faults({ steps }) {
     else if (typeof shownAfterMs !== 'number') found.push(`lock ${id} never showed the page`);
     else if (!(removedAfterMs <= 10_000)) found.push(`lock ${id} removed the page after ${removedAfterMs} ms`);
   }
-  const { framesAfterFirstSecond: frames } = steps.cost.cost.measured.covered;
+  const { cost } = steps.cost;
+  for (const id of ['visible', 'visibleSmooth', 'covered']) {
+    const { measured, reason } = cost.measured[id];
+    if (!measured) found.push(`cost ${id} was not measured: ${reason}`);
+  }
+  const { framesAfterFirstSecond: frames = 0 } = cost.measured.covered;
   if (frames !== 0) found.push(`painted ${frames} frames while covered`);
   return found;
 }

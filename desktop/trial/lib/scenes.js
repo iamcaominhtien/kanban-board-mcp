@@ -36,6 +36,11 @@ function displaysInOrder() {
   return screen.getAllDisplays().sort((a, b) => rank(a) - rank(b));
 }
 
+/** Tells two sets of displays apart. A Dock or a panel that grows changes only the free space, and is left out. */
+function outline() {
+  return JSON.stringify(displaysInOrder().map(({ id, bounds, scaleFactor }) => [id, bounds, scaleFactor]));
+}
+
 class Scenes {
   /**
    * @param {{native: object, kwin?: object, onGone: (reason: string) => void, onDisplays: () => void}} parts `onGone` is told when a
@@ -64,6 +69,7 @@ class Scenes {
     this.way = way;
     this.made += 1;
     this.options = { onlyMain, smooth, note };
+    this.outline = outline();
     const displays = displaysInOrder().slice(0, onlyMain ? 1 : undefined);
     const attached = [];
     for (const [index, display] of displays.entries()) {
@@ -90,10 +96,15 @@ class Scenes {
     });
     await win.loadFile(page('scene.html'));
     if (win.isDestroyed()) throw new Error('the test window was closed while it opened');
-    const { smooth, note } = this.options;
-    win.webContents.send('scene', { label: WAYS[this.way].label, smooth, note, workArea: this.inWindow(display) });
+    this.tell(scene);
     win.showInactive();
     return this.attach(scene, index);
+  }
+
+  /** Tells a window's page what to draw, and where the panel leaves space for it. */
+  tell({ win, display }) {
+    const { smooth, note } = this.options;
+    win.webContents.send('scene', { label: WAYS[this.way].label, smooth, note, workArea: this.inWindow(display) });
   }
 
   /** The part of a window that neither the panel nor the menu bar hides, in the window's own coordinates. */
@@ -125,12 +136,25 @@ class Scenes {
     if (this.way === 'ownBehind') this.native.watchMouse((event) => this.forward(event));
   }
 
+  /** Tells the pages about free space that grew or shrank. The windows stay: they fill their displays anyway. */
+  follow() {
+    const displays = screen.getAllDisplays();
+    for (const scene of this.list) {
+      scene.display = displays.find(({ id }) => id === scene.display.id) ?? scene.display;
+      if (!scene.win.isDestroyed()) this.tell(scene);
+    }
+  }
+
   /** Makes the windows again for the displays there are now, once the system has settled. */
   again() {
     clearTimeout(this.settling);
     this.settling = setTimeout(async () => {
       const { way, options } = this;
       if (!way) return;
+      if (outline() === this.outline) {
+        this.follow();
+        return;
+      }
       try {
         await this.open(way, options);
         this.onDisplays();

@@ -10,13 +10,13 @@ lock screen, and a small window in the corner over other apps. B10, B12, B14, B1
 
 | System | Layer | Clicks with icons | Lock | Corner | CPU visible / covered | Chosen way |
 |---|---|---|---|---|---|---|
-| KDE Plasma 5.27, X11 | our own code works, over the icons; the library ends up under KDE's wallpaper, so nobody sees it | each click counts once; the icons are covered, so they get none | only a picture | ok | 5.9% / 0.9% | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
-| KDE Plasma 5.27, Wayland (the app through XWayland) | our own code and the library both work, over the icons | as on X11 | only a picture | ok, with a KWin script | 6.5% / 0.8% | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
+| KDE Plasma 5.27, X11 | our own code works, over the icons; the library ends up under KDE's wallpaper, so nobody sees it | each click counts once; the icons are covered, so they get none | only a picture | ok | 7.1% / 1.0% | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
+| KDE Plasma 5.27, Wayland (the app through XWayland) | our own code and the library both work, over the icons | as on X11 | only a picture | ok, with a KWin script | 6.7% / 0.8% | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
 | The owner's Mac | waiting | waiting | waiting | waiting | waiting | waiting for the owner's run |
 
 CPU is in % of one core, all processes of the app added, 2 minutes for each part, at 12 steps a second. **The KDE numbers come
 from a container that draws without a graphics card.** They show that painting stops, not what it costs or how warm a
-computer gets. Drawing at every refresh of the screen ("the smoothest motion") cost three times as much: 19.7% on X11, 22.1% on
+computer gets. Drawing at every refresh of the screen ("the smoothest motion") cost three times as much: 24.6% on X11, 23.9% on
 Wayland. If something has to be cut, cut that first and keep 12 steps a second. The app's own window is minimised while the
 painting is measured. The numbers leave out what the system itself does to bring the windows together. "Frames" are the times
 the page drew.
