@@ -244,6 +244,9 @@ test("darwin: action button opens with the action; unknown index opens plain; cl
   assert.strictEqual(h.opened[0].action, "approve");
   nt.emit("action", {}, 9);
   assert.strictEqual(h.opened[1].action, undefined);
+  // Electron 45 gives the number in `details`
+  nt.emit("action", { actionIndex: 0 });
+  assert.strictEqual(h.opened[2].action, "approve");
   nt.emit("close");
   nt.emit("failed");
 });

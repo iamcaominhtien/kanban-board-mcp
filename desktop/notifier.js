@@ -356,7 +356,9 @@ function startNotifier(opts) {
       done();
       if (open && onOpen) onOpen(open);
     });
-    n.on('action', (_e, index) => {
+    n.on('action', (details, legacyIndex) => {
+      // Electron 45 passes the button's number in `details`; the second argument is its deprecated form
+      const index = details?.actionIndex ?? legacyIndex;
       done();
       const action = actions[index];
       if (open && onOpen) onOpen(action ? { ...open, action: action.id } : open);

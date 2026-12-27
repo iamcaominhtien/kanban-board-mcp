@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseExportArgs, parsePngArgs, isAllowedPageUrl } = require('../export-svg');
+const { parseExportArgs, parsePngArgs, isAllowedPageUrl, exportPng } = require('../export-svg');
 
 test('--export-png draws a page the board serves on 127.0.0.1, at a width, the whole page without a height (#267)', () => {
   const base = ['x', '--export-png', 'http://127.0.0.1:5123/index.html', '/tmp/out.png'];
@@ -38,4 +38,26 @@ test('a page drawn for a picture loads its own server and public hosts, never th
   ]) {
     assert.ok(!isAllowedPageUrl(bad, page), bad);
   }
+});
+
+test('the offscreen window draws at the screen scale, so a picture is as sharp as before Electron 42', async () => {
+  const seen = [];
+  const run = async (screen) => {
+    class Win {
+      constructor(options) {
+        seen.push(options.webPreferences.offscreen);
+        this.webContents = {
+          session: { webRequest: { onBeforeRequest() {} } },
+          executeJavaScript: async () => 1,
+          capturePage: async () => ({ toPNG: () => Buffer.from('png') }),
+        };
+      }
+      async loadURL() {}
+      isDestroyed() { return true; }
+    }
+    await exportPng({ BrowserWindow: Win, screen }, { url: 'http://127.0.0.1:1/p.html', width: 200, height: 100, timeoutMs: 100 });
+  };
+  await run({ getPrimaryDisplay: () => ({ scaleFactor: 2 }) });
+  await run(undefined);
+  assert.deepEqual(seen, [{ deviceScaleFactor: 2 }, { deviceScaleFactor: 1 }]);
 });

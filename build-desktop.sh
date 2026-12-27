@@ -3,8 +3,8 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Check Node.js version (electron@34 requires Node 20+)
-node --version | grep -qE "^v(2[0-9]|[3-9][0-9])" || { echo "ERROR: Node.js 20+ required. Current: $(node --version)"; exit 1; }
+# Check Node.js version (electron@45 requires Node 22.12+)
+node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 12) ? 0 : 1)' || { echo "ERROR: Node.js 22.12+ required. Current: $(node --version)"; exit 1; }
 
 echo "=== Kanban Board Desktop Build Script ==="
 echo ""

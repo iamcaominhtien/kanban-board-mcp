@@ -478,7 +478,35 @@ function askBeforeLosingDrafts(dialog, win) {
   };
 }
 
+/** Puts text on the system clipboard (asynchronous since Electron 44): true when it is there, false when refused. */
+async function copyText(clipboard, text) {
+  try {
+    await clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The "Select Data Folder" dialog. Electron 43 opens a dialog without `defaultPath` in Downloads, so it starts in
+ * `startIn` (where the person picked last time); `remember` gets the parent of what they pick now.
+ * Returns the chosen folder, or null when the dialog was closed.
+ */
+async function pickDataFolder(dialog, win, startIn, remember) {
+  const result = await dialog.showOpenDialog(win, {
+    properties: ['openDirectory', 'createDirectory'],
+    title: 'Select Data Folder',
+    defaultPath: startIn,
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  remember(path.dirname(result.filePaths[0]));
+  return result.filePaths[0];
+}
+
 module.exports = {
+  copyText,
+  pickDataFolder,
   askBeforeLosingDrafts,
   isAppUrl,
   isDocsWindowUrl,

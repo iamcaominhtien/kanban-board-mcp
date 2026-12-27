@@ -30,6 +30,8 @@ const {
   terminateBackendProcess,
   writePreferences,
   askBeforeLosingDrafts,
+  copyText,
+  pickDataFolder,
 } = require('./main-helpers');
 
 // Profiler records timestamps for each startup milestone.
@@ -320,8 +322,8 @@ async function openLink(url) {
   try {
     await shell.openExternal(url);
   } catch {
-    clipboard.writeText(url);
-    toastInPage('warning', 'Could not open the browser', 'The address is copied instead. Paste it in a browser.');
+    const copied = await copyText(clipboard, url);
+    toastInPage('warning', 'Could not open the browser', copied ? 'The address is copied instead. Paste it in a browser.' : `Open this address yourself: ${url}`);
   }
 }
 
@@ -342,6 +344,11 @@ function collectDiagnostics() {
     chrome: process.versions.chrome,
     language: app.getSystemLocale(), // the OS locale: the app ships only a few Chromium locales (package.json electronLanguages)
   };
+}
+
+async function copyDiagnostics() {
+  if (await copyText(clipboard, buildDiagnosticsText(collectDiagnostics()))) toastInPage('success', 'Copied', 'Diagnostics info is on the clipboard.');
+  else toastInPage('error', 'Could not copy', 'The clipboard refused the diagnostics info. Try again.');
 }
 
 async function openFolder(dir) {
@@ -369,8 +376,7 @@ function handleMenuCommand(id, payload) {
     case 'open-data':
       return void openFolder(app.getPath('userData'));
     case 'copy-diagnostics':
-      clipboard.writeText(buildDiagnosticsText(collectDiagnostics()));
-      return toastInPage('success', 'Copied', 'Diagnostics info is on the clipboard.');
+      return void copyDiagnostics();
     case 'new-window':
       return void (mainWindow ? mainWindow.show() : createWindow());
     case 'maximize':
@@ -527,12 +533,12 @@ ipcMain.handle('retry-backend', async () => {
 });
 
 // IPC: renderer asks to open a folder picker dialog
-ipcMain.handle('select-folder', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
-    properties: ['openDirectory', 'createDirectory'],
-    title: 'Select Data Folder',
+ipcMain.handle('select-folder', () => {
+  const current = preferences || readPreferences(preferencesFile());
+  return pickDataFolder(dialog, mainWindow, current.lastFolderParent || app.getPath('home'), (parent) => {
+    preferences = { ...current, lastFolderParent: parent };
+    writePreferences(preferencesFile(), preferences);
   });
-  return result.canceled ? null : result.filePaths[0];
 });
 
 // IPC: open a file with system default application

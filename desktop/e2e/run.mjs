@@ -397,7 +397,24 @@ try {
     }
   });
 
-  await step('11. quitting the app stops the server it started', async () => {
+  await step('11. Help, Copy Diagnostics Info puts Electron 45 on the clipboard; the data folder dialog starts in home, then where the person picked', async () => {
+    await clickMenu(app, 'copy-diagnostics');
+    // the clipboard is asynchronous since Electron 44
+    const text = await until(() => app.electron.evaluate(async ({ clipboard }) => (await clipboard.readText()) || null), 'the clipboard');
+    assert.match(text, /Electron 45\./);
+    await app.page.getByText('Diagnostics info is on the clipboard.').waitFor({ timeout: 10000 });
+    // the system dialog cannot be answered here: a stand-in records where it was asked to start and picks a folder
+    const picked = path.join(app.dirs.workspace, 'picked');
+    await app.electron.evaluate(({ dialog }, folder) => {
+      globalThis.__dialogStarts = [];
+      dialog.showOpenDialog = async (_win, options) => { globalThis.__dialogStarts.push(options.defaultPath); return { canceled: false, filePaths: [folder] }; };
+    }, picked);
+    assert.equal(await app.page.evaluate(() => window.electronAPI.selectFolder()), picked);
+    assert.equal(await app.page.evaluate(() => window.electronAPI.selectFolder()), picked);
+    assert.deepEqual(await app.electron.evaluate(() => globalThis.__dialogStarts), [app.dirs.home, app.dirs.workspace]);
+  });
+
+  await step('12. quitting the app stops the server it started', async () => {
     const port = app.base;
     await app.electron.close();
     await until(async () => fetch(`${port}/health`, { signal: AbortSignal.timeout(1000) }).then(() => false, () => true), 'the server to stop', 15000, 250);

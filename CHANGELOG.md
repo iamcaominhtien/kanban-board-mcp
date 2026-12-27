@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+### Changed
+
+- **The desktop app runs on Electron 45.** Electron 39 has had no security fixes since May 2026. **macOS 13 (Ventura) or later is now needed**: macOS 12 (Monterey) is no longer supported, so on Monterey keep the version you have. macOS may ask once to allow notifications again.
+
 ## [5.12.2] - 2026-12-27
 
 ### Fixed
