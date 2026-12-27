@@ -13,6 +13,11 @@ const manifest = JSON.parse(readFileSync(design + 'MANIFEST.json', 'utf8'));
 const QUALITY = Number(process.env.QUALITY || 0.03);
 
 const only = process.argv.slice(2);
+const unknown = only.filter((name) => !BOARDS.includes(name));
+if (unknown.length) {
+  console.error(`Unknown board: ${unknown.join(', ')}. The names are in boards.mjs.`);
+  process.exit(1);
+}
 const todo = BOARDS.filter((name) => !only.length || only.includes(name));
 const browser = await chromium.launch();
 const encoder = await browser.newPage();

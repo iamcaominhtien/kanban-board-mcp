@@ -67,6 +67,27 @@ const breaks = [
     /Ha60\.dc\.html: no row/,
   ],
   ['a stray picture', (dir) => cpSync(join(dir, 'images/home/Ha60.webp'), join(dir, 'images/home/Stray.webp')), /Stray\.webp: no board/],
+  ['an empty still frame', (dir) => writeFileSync(join(dir, 'images/home/art/starry-169.webp'), ''), /art\/starry-169\.webp: not a WebP/],
+  [
+    'a board picture that support.js does not know',
+    (dir) => appendFileSync(join(dir, 'source/HaFull.dc.html'), '<img src="/_blob/00000000000000000000000000000000">'),
+    /no picture for \/_blob\/0{32}/,
+  ],
+  [
+    'a support.js with no still frame',
+    (dir) => writeFileSync(join(dir, 'source/support.js'), '// empty'),
+    /lists no still frame/,
+  ],
+  [
+    'a row on the wrong page',
+    (dir) => {
+      const path = join(dir, 'MANIFEST.json');
+      const manifest = JSON.parse(readFileSync(path, 'utf8'));
+      manifest.files['HaFull.dc.html'].page = 'home_add';
+      writeFileSync(path, JSON.stringify(manifest));
+    },
+    /HaFull\.dc\.html: the row says page home_add/,
+  ],
   ['a missing still frame', (dir) => rmSync(join(dir, 'images/home/art/starry-169.webp')), /art\/starry-169\.webp: missing/],
 ];
 
@@ -85,7 +106,9 @@ test('--write repairs the hashes and leaves the other rows alone', () => {
   appendFileSync(join(dir, 'source/HaFull.dc.html'), ' ');
   const path = join(dir, 'MANIFEST.json');
   const before = JSON.parse(readFileSync(path, 'utf8'));
-  assert.equal(run(dir, ['--write']).code, 0);
+  const result = run(dir, ['--write']);
+  assert.equal(result.code, 0, result.out);
+  assert.match(result.out, /the source changed but its picture did not/);
   const after_ = JSON.parse(readFileSync(path, 'utf8'));
   assert.notEqual(after_.files['HaFull.dc.html'].sha256, before.files['HaFull.dc.html'].sha256);
   assert.deepEqual(after_.files['MainBoard.dc.html'], before.files['MainBoard.dc.html']);
@@ -113,7 +136,7 @@ test('two broken boards are both named', () => {
   rmSync(join(dir, 'images/home/HaFull.webp'));
   appendFileSync(join(dir, 'source/AutoHome.dc.html'), ' ');
   const result = run(dir);
-  assert.match(result.out, /HaFull[\s\S]*/);
+  assert.match(result.out, /HaFull\.webp: missing/);
   assert.match(result.out, /AutoHome\.dc\.html: sha256/);
 });
 

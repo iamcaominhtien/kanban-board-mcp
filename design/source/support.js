@@ -1,4 +1,5 @@
-// Runs a design board (`*.dc.html`) in a plain browser, without the design canvas.
+// Runs a Home board (`*.dc.html`) in a plain browser, without the design canvas.
+// Older boards in this folder are left as the browser parsed them.
 // A small stand-in for the canvas runtime: {{ values }}, <sc-if>, <sc-for>, on* handlers and setState.
 // The canvas serves pictures at /_blob/<id>; here each id is a still frame in ../images/home/art/.
 // If a board cannot be run, the page is left as the browser parsed it.
@@ -154,6 +155,7 @@
     try {
       const Component = new Function('DCLogic', local(script.textContent) + ';return Component')(DCLogic);
       board = new Component({});
+      if (!board.renderVals) return;
       board.state = board.state || {};
       draw();
     } catch (error) {

@@ -2,12 +2,16 @@
 
 The 70 boards the owner approved for the desktop Home, the lock screen, the AI characters and the self-driving team. They were copied from the design canvas (version `1798314564-acae`) so that each later ticket can point to a file. Nothing in the app uses these files yet.
 
+Paths in this file that start with `../` are relative to this folder; commands run from the root of the repository. Tickets B1 and B4 (#501, #506) are part of #485.
+
 - A board's **source** is `../source/<Name>.dc.html`. Open it in a browser: `../source/support.js` runs it without the canvas. Fonts come from Google Fonts, so without a network the text uses a system font.
 - A board's **picture** is `../images/home/<Name>.webp`, at twice the board's size. It is for comparing by eye; build from the source.
 - Its row in `../MANIFEST.json` holds the title, the size, the canvas version and the sha256 of both.
 - `node design/home/check.mjs` checks that all three agree for all 70 boards. `node --test design/home/check.test.mjs` tests that script.
 
-**Truth for Home:** `HaFull`. **Truth for Home with characters:** `AutoHome`. Where another board differs from these two, these win.
+**Truth for Home:** `HaFull`. **Truth for Home with characters:** `AutoHome`. Where another board differs from these two, these win. Where the two differ from each other (a running card has brush dashes in `HaFull` and `Step 2 of 6` in `AutoHome`), `AutoHome` wins once characters are on.
+
+**One conflict to settle:** `LkNames` and `LkEdit` show the lock screen's default as the board with ticket titles; the settings board `HaSet` shows `Numbers only`. Follow `LkNames` and `LkEdit`, and ask the owner before shipping the settings, because it decides whether titles can be read on a locked computer.
 
 ## Pages, in this order
 
@@ -112,7 +116,7 @@ All widgets fit one grid: **a square is 140 px and the gap is 14 px**, so any se
 
 ## Colours
 
-The same four meanings in every painting.
+The same four meanings in every painting (`WidgetKit`). The exact paint differs from painting to painting; see `PtKit` and `build/boards/themes.py`.
 
 | Colour | Means |
 |---|---|
@@ -121,7 +125,14 @@ The same four meanings in every painting.
 | Green | Done, ready, or help |
 | Cream and night | Facts, cost, computer |
 
-Yellow on a card means a review is asked of you, and in "Day so far" it is time a team waited for you.
+The boards also use these, here in The Starry Night:
+
+| Colour | Means |
+|---|---|
+| Yellow, a second warm colour | A lighter "needs you": a review asked of you, a question that can wait, something ready to read (`CallRules`, `CallLock`). In "Day so far" it is time a team waited for you. Water Lilies uses pink for review cards, Impression, Sunrise apricot |
+| Lavender | A running ticket of your own Claude Code (`HaFull`). `AutoHome` also paints "Review round 1" lavender; no board says why |
+| Pink-red | A failed ticket (`WidgetKit`) |
+| Pale blue | A quiet ticket (`WidgetKit`) |
 
 ## Words of each state
 
@@ -138,7 +149,9 @@ Words on the boards use sample data; `…` stands for what changes.
 | Failed | the reason: `Tests did not start` |
 | Finished | `Finished, now in Review` |
 
-**A card on the board** (`BoardRules`): `KAN-140, Waits for your answer`; `KAN-145, Running cargo test`; `KAN-156, asks for your review`. A column heading with more tickets than fit says `5 of 18`.
+**A card on the board** (`BoardRules`): `KAN-140, Waits for your answer`; `KAN-145, Running cargo test`; `KAN-156, asks for your review`. The key is shown only on a half-square card whose title is short (at most 27 characters, `HaFull`). A column heading with more tickets than fit says `5 of 18`.
+
+**Other words on some boards:** the lock screen says `Working` instead of the step, and `finished today`, `finished 2 days ago` or `changed yesterday` (`LkBoard`, `LkNames`). Cards with characters say `Step 4 of 6`, `Review round 1`, `In the release` (`AutoHome`). `CallLock` says `Waits for you`.
 
 **A character** (`CastMeet`): At work, Needs you, Set aside, Just finished, Resting.
 
@@ -150,7 +163,12 @@ Words on the boards use sample data; `…` stands for what changes.
 
 | Where | Words | Board |
 |---|---|---|
-| Your turn, no question waits | The widget becomes `Next up`, then `0` `to answer` (the 2 × 2 size also keeps `done today`) | `HaFull`, source only |
+| Your turn 2 × 2, no question waits | `Next up`, then `0` `to answer` and `2` `done today` | `HaFull`, source only |
+| Your turn 3 × 1 | `Next up` and `2` `done today` | `HaFull`, source only |
+| Your turn 1 × 1 | `0` `to answer` | `HaFull`, source only |
+| Calls, all answered | `0`, `Nobody waits for you` | `CallTry`, source only |
+| A column with no ticket | Only its heading, with `0` (`Testing`) | `HaFull` |
+| A widget that does not fit, on the lock screen settings | `No room` | `LkEdit`, source only |
 | Board, nothing in the period | `Nothing changed in 7 days`, `4 older tickets in Notes.`, buttons `Show all` and `New ticket`; `1 waits in Kanban Redesign` when another project waits | `HaEmpty` |
 | Widget gallery, search finds nothing | `No widget matches “calendar”`, `Try a word such as review, tokens or people.`, button `Show all again` | `WgNone` |
 | Suggested layout, nothing to answer | `Nothing is waiting for your answer.` | `HaMenu`, source only |
@@ -165,6 +183,6 @@ The boards draw no empty state for the other widgets. A ticket that needs one sa
 |---|---|
 | `home-snapshot.json`, `home-snapshot-60.json` | Sample answers for the Home data (ticket B4). All names and numbers are made up |
 | `boards.mjs` | The 70 board names by page |
-| `export.mjs` | Renders the pictures again: `node design/home/export.mjs [Name ...]`, then `node design/home/check.mjs --write`. Needs Playwright on `NODE_PATH` and a network for the fonts |
+| `export.mjs` | Renders pictures again: `node design/home/export.mjs <Name> ...`, then `node design/home/check.mjs --write`. Name the boards you changed: with no name all 70 are rendered, and some come out with slightly different bytes each time. Needs Playwright on `NODE_PATH` and a network for the fonts |
 | `check.mjs`, `check.test.mjs` | The check and its tests |
 | `build/` | Scripts, colour tables and `cast.json` from the design hand-over, **for reference only**: they are not run here, and not every file they read is in this folder. The large painting files are left out; ticket B1 makes them again in the form the app ships |

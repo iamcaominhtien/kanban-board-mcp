@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { BOARDS } from './boards.mjs';
+import { BOARDS, PAGES } from './boards.mjs';
 
 const design = fileURLToPath(new URL('..', import.meta.url));
 const manifestPath = `${design}MANIFEST.json`;
@@ -12,6 +12,8 @@ const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 const write = process.argv.includes('--write');
 const BOARD_COUNT = 70;
 const problems = [];
+const warnings = [];
+const pageOf = new Map(Object.entries(PAGES).flatMap(([page, names]) => names.map((name) => [name, page])));
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -45,10 +47,18 @@ function checkBoard(name) {
     return;
   }
   if (!row.canvas_version) problems.push(`${key}: the row has no canvas_version`);
+  if (row.page !== pageOf.get(name)) problems.push(`${key}: the row says page ${row.page}, boards.mjs says ${pageOf.get(name)}`);
   if (write && source && picture) {
+    if (row.sha256 && row.sha256 !== sha256(source) && row.image_sha256 === sha256(picture)) {
+      warnings.push(`${key}: the source changed but its picture did not. Render it: node design/home/export.mjs ${name}`);
+    }
     Object.assign(row, { bytes: source.length, sha256: sha256(source), image_sha256: sha256(picture) });
   }
-  if (source && row.sha256 !== sha256(source)) problems.push(`source/${key}: sha256 differs from MANIFEST.json`);
+  if (source) {
+    if (row.sha256 !== sha256(source)) problems.push(`source/${key}: sha256 differs from MANIFEST.json`);
+    if (row.bytes !== source.length) problems.push(`source/${key}: size differs from MANIFEST.json`);
+    checkBlobs(key, source.toString());
+  }
   if (!picture) return;
   if (row.image_sha256 !== sha256(picture)) problems.push(`images/home/${name}.webp: sha256 differs from MANIFEST.json`);
   const size = webpSize(picture);
@@ -57,11 +67,20 @@ function checkBoard(name) {
   }
 }
 
+/** Records each canvas picture of a board that support.js has no still frame for. */
+function checkBlobs(key, source) {
+  for (const id of new Set(source.match(/(?<=\/_blob\/)[0-9a-f]{32}/g))) {
+    if (!frames.has(id)) problems.push(`source/${key}: support.js has no picture for /_blob/${id}`);
+  }
+}
+
 /** The pictures the boards show are still frames that support.js looks up by their canvas id. */
 function checkArt() {
-  const support = read('source/support.js');
-  if (!support) return;
-  for (const [, file] of support.toString().matchAll(/'[0-9a-f]{32}': '([^']+)'/g)) read(`images/home/art/${file}`);
+  if (!frames.size) problems.push('source/support.js: lists no still frame');
+  for (const file of frames.values()) {
+    const frame = read(`images/home/art/${file}`);
+    if (frame && !webpSize(frame)) problems.push(`images/home/art/${file}: not a WebP picture`);
+  }
 }
 
 if (BOARDS.length !== BOARD_COUNT || new Set(BOARDS).size !== BOARD_COUNT) {
@@ -76,14 +95,17 @@ function checkStrays() {
   }
 }
 
+const support = read('source/support.js')?.toString() ?? '';
+const frames = new Map([...support.matchAll(/'([0-9a-f]{32})': '([^']+)'/g)].map(([, id, file]) => [id, file]));
 BOARDS.forEach(checkBoard);
 checkArt();
 checkStrays();
 if (write) writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
+if (warnings.length) console.warn(warnings.join('\n'));
 if (problems.length) {
   console.error(problems.join('\n'));
-  console.error('Restore a missing or damaged file. If a change was on purpose: node design/home/check.mjs --write');
+  console.error('Restore a missing or damaged file. If a change was on purpose: render it with export.mjs, then check.mjs --write');
   process.exit(1);
 }
 console.log(`${BOARDS.length} boards: source, picture and manifest row agree.`);

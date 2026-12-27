@@ -21,7 +21,8 @@ Do not build from the Markdown and the PNGs alone. They are renders and extracte
 |---|---|
 | `foundations/`, `components/`, `screens/` | One Markdown doc per artboard: verbatim text, notes, and PNGs inserted at the right spots |
 | `images/<doc-name>/` | 2x PNG renders of each visual block (real fonts) |
-| `source/*.dc.html` | Verbatim snapshots of the artboards; open directly in a browser |
+| `source/*.dc.html` | Verbatim snapshots of the artboards; open directly in a browser. `source/support.js` runs the Home boards |
+| `home/`, `images/home/` | Home and lock screen: what each board shows, and its 2x WebP picture ([`home/README.md`](home/README.md)) |
 | `MANIFEST.json` | Canvas version + sha256 of every source file |
 | `scripts/export-mainboard-example.js` | Reference Playwright script used to render the images (paths are sandbox-specific) |
 
