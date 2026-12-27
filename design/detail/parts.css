@@ -111,8 +111,8 @@
 .link.is-hover { color: var(--accent-hover); }
 .link:active,
 .link.is-pressed { color: var(--accent-pressed); }
-.link[aria-disabled='true'],
-.link[aria-disabled='true']:hover { color: var(--muted); font-weight: var(--weight-400); text-decoration: none; cursor: default; }
+.home .link[aria-disabled='true'],
+.home .link[aria-disabled='true']:hover { color: var(--muted); font-weight: var(--weight-400); text-decoration: none; cursor: default; }
 .rel-why { font-size: var(--text-13); font-weight: var(--weight-400); }
 .link-title { color: var(--ink); font-size: var(--text-13); text-decoration: none; }
 .link-title:hover,
