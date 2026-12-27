@@ -19,7 +19,7 @@ Every state of the team's screens and every change from one state to the next, e
 
 **What wins.** For look, words and motion the pages win over the general boards. For server times, limits, states, rights and data the ticket wins over the pages. A difference that somebody chose stands under "Decided here" in `<screen>.md`.
 
-**What is only of these pages:** the bar and the list under the state; the window around a part (only as much as is needed to see where it stands); the free room under a small window. The classes `is-hover`, `is-pressed` and `is-focus` stand for `:hover`, `:active` and `:focus-visible`, and `[data-w='390']` and `[data-w='820']` for media queries up to 600 px and up to 1100 px.
+**What is only of these pages:** the bar and the list under the state; the window around a part (only as much as is needed to see where it stands); the free room under a small window or a message. A control that leads on only in another state is drawn and does nothing here: the bar lists what the state plays (“More” in the rows of a whole release is played in `release.ticket.*`). The classes `is-hover`, `is-pressed` and `is-focus` stand for `:hover`, `:active` and `:focus-visible`, and `[data-w='390']` and `[data-w='820']` for media queries up to 600 px and up to 1100 px.
 
 ## What holds on every screen
 
@@ -32,13 +32,14 @@ Every state of the team's screens and every change from one state to the next, e
 | Something failed | “Couldn't <verb>.”, then what is true now (“Nothing was changed.”), then “Try again” with the focus on it |
 | Not connected | The page keeps what it shows, with “Not connected. This is what the board last said, at 14:25.” Buttons are off, typed text stays, clocks and rings stand still |
 | Back again, loaded, or the right is given | The page goes to whatever is true then. The list has one move for it, to the most common state |
-| A clicked button that waits for the server | From 120 ms on it shows a ring before its words, as `checks.panel.starting` and `release.list.approving`. It keeps the focus and its colour, and a second click does nothing. It is over with the answer: the next state, or “Couldn't …” |
+| A clicked button that waits for the server | From 120 ms on it shows a ring before its words, as `checks.panel.starting` and `release.list.approving`. It keeps the focus and its colour, and a second click does nothing. The other buttons are off so long, without a line that says why: it is a moment. It is over with the answer: the next state, or “Couldn't …” |
 | A “·” between a text and a button in a ticket | Stands for the space between them; it is not shown |
 | No right to change | The state is shown, what changes it is off or not there, and one line says why |
 | Loading | Three grey lines until the answer is there |
 | Changed by somebody else | The new state is there at once with its move, and “Changed just now” for 10 s |
 | Focus | It moves only when the person caused the change. When the control that had it goes away, it goes to what took its place (`data-focus` in the page), or to the heading of the part. A change by somebody else, a clock or the server never moves it |
-| Esc | Closes the innermost thing first: menu, small window, window |
+| Esc | Closes the innermost thing first: menu, small window, window. The focus goes back to what opened it |
+| A window | Tab stays inside it; the page behind cannot be reached until it is closed |
 | Screen reader | A result is said once, politely; an error at once. Clocks and rings say nothing |
 | Width | The width of the window decides, not that of the part. Below 600 px the values of `390`, up to 1100 px those of `820` |
 | Reduced motion | The new state shows at once and no ring turns. The words and the end are the same |
@@ -68,7 +69,7 @@ A state that nothing leaves has `leaves_by: ["none: <the rule>"]` and `moves: []
 
 It needs Playwright with Chromium (`NODE_PATH=$(npm root -g)` when it is installed for the whole computer). It takes a picture of every state into `shots/`, which is not committed: `<id>.png` (1280 px, light), `<id>.390.png`, `<id>.dark.png`.
 
-It fails when an id is there twice or `tickets` is empty; a state has no picture, cannot be reached from a state that a page opens in, or cannot be left for another one; a move has no start, end, time or reduced form, or does not end in the state it names; `leaves_by` does not name the start and the state of each move; a ring turns that `runs` does not name; the release and its tickets are not those of the two tables of #494; a page uses a colour, size or time without a name; a text is outside its box, on another text, cut to less than 60 px, broken in the middle of a word, or under 4.5:1 (3:1 from 24 px); a click area is under 44 px at 390 or 820 px; a word of `states.json` is not on the page; or a table of `<screen>.md` is not that of the page.
+It fails when an id is there twice or `tickets` is empty; a state has no picture, cannot be reached from a state that a page opens in, or cannot be left for another one; a move has no start, end, time or reduced form, or does not end in the state it names; `leaves_by` does not name the start and the state of each move; a ring turns that `runs` does not name; the release and its tickets are not those of the two tables of #494; a page uses a colour, size or time without a name (a share such as `width: 40%` needs none; what a script puts together, such as `style.setProperty`, is not read, and a text that looks like one, “500ms” or `'#812'` alone in quotes, is taken for one); a text is outside its box, on another text, cut to less than 60 px, broken in the middle of a word, or under 4.5:1 (3:1 from 24 px); after a click or a key nothing has the focus; a click area is under 44 px at 390 or 820 px; a word of `states.json` is not on the page; or a table of `<screen>.md` is not that of the page.
 
 ## Add a screen
 

@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { measure, audit, play } from './check-page.mjs';
+import { measure, audit, play, focused } from './check-page.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -188,7 +188,9 @@ function checkKinds(kinds, rows) {
 
 // ---- values without a name in the source of the pages
 // every colour CSS knows by a word
-const COLOUR_WORDS = 'aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgr[ae]y|darkgreen|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategr[ae]y|darkturquoise|darkviolet|deeppink|deepskyblue|dimgr[ae]y|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gr[ae]y|green|greenyellow|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgr[ae]y|lightgreen|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategr[ae]y|lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategr[ae]y|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen';
+const COLOUR_WORDS = 'aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgr[ae]y|darkgreen|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategr[ae]y|darkturquoise|darkviolet|deeppink|deepskyblue|dimgr[ae]y|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gr[ae]y|green|greenyellow|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgr[ae]y|lightgreen|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategr[ae]y|lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategr[ae]y|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen|accentcolor|accentcolortext|activetext|buttonborder|buttonface|buttontext|canvastext|field|fieldtext|graytext|highlight|highlighttext|linktext|mark|marktext|selecteditem|selecteditemtext|visitedtext';
+// words that stand for a size, and the properties they do it in
+const SIZE_WORDS = [[/^font(?:-size)?$/i, /\b(?:(?:xx?-)?(?:small|large)|xxx-large|medium|larger|smaller)\b|\d*\.?\d+%/i], [/^font(?:-weight)?$/i, /\b(?:bold|bolder|lighter)\b/i], [/^(?:border|outline|column-rule)/i, /\b(?:thin|medium|thick)\b/i]];
 const DECLARATION = /(?<![\w-])(-{0,2}[a-z][a-z-]*)\s*:\s*([^;{}"`]+)/gi;
 function rawValue(prop, value) {
   const second = /var\(\s*--[\w-]+\s*,[^)]*\)?/.exec(value);
@@ -196,10 +198,11 @@ function rawValue(prop, value) {
   const times = /[*/]\s*(?!-?1\s*[)*/+-])-?\d*\.?\d+/.exec(/calc\(/.test(value) ? value : '');
   if (times) return `calc(… ${times[0]})`;
   const rest = value.replace(/var\([^()]*\)/g, ' ').replace(/\$\{[^}]*\}/g, ' ');
-  const colour = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\(/i.exec(rest) ?? new RegExp(`(?<![\\w-])(?:${COLOUR_WORDS})(?![\\w-])`, 'i').exec(rest);
+  const colour = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\(/i.exec(rest) ?? new RegExp(`(?<![\\w-])(?:${COLOUR_WORDS})(?![\\w-])`, 'i').exec(rest);
   if (colour) return colour[0];
-  const size = /(?<![\w.-])-?\d*\.?\d+(?:px|r?em|pt|ch|ex|v[hw]|vmin|vmax|cm|mm|in|ms|s)\b/i.exec(rest);
+  const size = /(?<![\w.-])-?\d*\.?\d+(?:px|r?em|r?lh|pt|pc|ch|ex|[sld]?v(?:[hwib]|min|max)|cq(?:[whib]|min|max)|cm|mm|q|in|ms|s)\b/i.exec(rest);
   if (size && !/^-?0(?:px|m?s)?$/.test(size[0])) return size[0];
+  for (const [where, word] of SIZE_WORDS) if (where.test(prop) && word.test(rest)) return word.exec(rest)[0];
   if (/^(?:font-weight|line-height|z-index)$/i.test(prop)) return /(?<![\w.-])\d*\.?\d+\b/.exec(rest)?.[0] ?? null;
   return null;
 }
@@ -221,6 +224,7 @@ function checkSource(name, names) {
     for (const m of plain.matchAll(/(?<=[:=]\s*["'`]?|["'`(])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\b(?:rgba?|hsla?|oklch)\(\s*\d[^)]*\)/gi)) say(m.index, m[0]);
     for (const m of plain.matchAll(/(?<![\w.-])\d*\.?\d+(?:px|ms|rem|em|vh|vw|pt)\b/g)) if (!/^0/.test(m[0])) say(m.index, m[0]);
     for (const m of plain.matchAll(/\b(?:duration|delay)\s*:\s*(\d{2,})|setTimeout\([^;]*?,\s*(\d{2,})\)/g)) say(m.index, `${m[1] ?? m[2]} ms`);
+    for (const m of plain.matchAll(/<svg\b[^>]*?\s(?:width|height)="(\d+)"|(?<![\w.-])(\d+)\s*\+\s*['"`](?:px|ms|r?em)\b/g)) say(m.index, `the size ${m[1] ?? m[2]}`);
     for (const m of plain.matchAll(/\.animate\([^;]*?,\s*(\d{2,})\s*\)/g)) say(m.index, `${m[1]} ms`);
     for (const m of plain.matchAll(/\bicon\(\s*['"`][\w-]+['"`]\s*,\s*(\d+)/g)) if (!names.has(`--size-${m[1]}`)) say(m.index, `the size ${m[1]} of an icon`);
     for (const m of plain.matchAll(/\b(?:fill|stroke|color|bgcolor)="([^"$]+)"/g)) if (!/^(?:none|currentColor|var\(--[\w-]+\))$/.test(m[1])) say(m.index, m[1]);
@@ -290,6 +294,7 @@ async function drive(chromium, screen, rows, shots) {
   await page.setViewportSize({ width: 1280, height: 480 });
   current = `${screen}.html, moves`;
   for (const f of await page.evaluate(play)) fault(f, 'after the move the page is not the state it leads to');
+  for (const f of await page.evaluate(focused)) fault(f, 'after the move nothing on the page has the focus: the keyboard starts again at the top');
   const drawnToo = await page.evaluate(() => window.KB.ids());
   for (const id of drawnToo) if (!mine.some((r) => r.id === id)) fault(id, `${screen}.html draws it, but it is not in states.json`);
   current = `${screen}.html`;
@@ -375,7 +380,7 @@ async function main() {
   if (!unique.length) {
     console.log('Checked: the lists and their moves, the two tables of A6, the seventeen kinds of each part, that every colour, size and time has a name in tokens.css,');
     if (flag('--lists')) console.log('and nothing in a browser (--lists).');
-    else console.log(`and in the browser at ${WIDTHS.join(', ')} px, light and dark: the words, text inside its box, contrast, click areas of 44 px, every move to its end and interrupted, the tables in <screen>.md.\nPictures: ${pictures} in ${shots}: <state>.png (1280 px, light), <state>.390.png, <state>.dark.png, before-<screen>.png`);
+    else console.log(`and in the browser at ${WIDTHS.join(', ')} px, light and dark: the words, text inside its box, contrast, click areas of 44 px, every move to its end and interrupted, the focus after each click and key, the tables in <screen>.md.\nPictures: ${pictures} in ${shots}: <state>.png (1280 px, light), <state>.390.png, <state>.dark.png, before-<screen>.png`);
   }
   process.exitCode = unique.length ? 1 : 0;
 }

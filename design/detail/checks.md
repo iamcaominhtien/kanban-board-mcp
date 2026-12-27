@@ -28,6 +28,7 @@ How to read this page: open `checks.html` in a browser, no server or network nee
 ## Rules
 
 - **Two lines at once:** first what stops the button or the person, then “For an older version”. The two of `checks.panel.older_uncommitted` are the most there can be.
+- **The run left changes that are not in a commit** (`checks.panel.waits_run` → `checks.panel.uncommitted`): the three waiting rows are taken away as if nobody had asked. The panel shows what it had before, “Not run yet” or the older results, with the line above it. A page that is loaded again shows the same.
 - **A new start** puts all three rows back to Queued. When the start fails, the rows of before are there again with the error above them.
 - **A row that is cancelled** says why: “Stopped by you”, “Stopped by Ha Nguyen” or “The board was closed while this ran.” Only the row that ran says it.
 - **The clock** of a running row counts on this computer from `started_at`; it says nothing to a screen reader.
@@ -41,6 +42,7 @@ How to read this page: open `checks.html` in a browser, no server or network nee
 The ticket does not name these. They add to it and change nothing it says; whoever builds the ticket builds them with it.
 
 - Why a check was cancelled and by whom: as the last line of `tail`, or as a field.
+- `commit` is null in the answer 202 and in the rows while the checks wait for a run of the team; it is set when the run has ended.
 - With the checks: the commit of the branch now, the number of files that are not in a commit, and whether they wait for the run or for another ticket's checks.
 - `asked_by` as a name.
 
@@ -58,7 +60,7 @@ New: no part of the app shows a check today. `checks.html?before=1` shows what s
 |---|---|---|---|---|
 | `never_run` | the AI panel of a ticket opens and no check ran yet | click on Run the checks → starting; the pointer is over the button → button_hover; Tab reaches the button → button_focus; another person starts the checks → started_by_other | GET …/checks = [] | Tab reaches Run the checks |
 | `never_run_some` | the AI panel opens, no check ran yet, and a kind has no command or is switched off | click on Run the checks → starting | GET …/checks = []; ops.commands, ops.checks_off | Tab: Run the checks, Open the commands |
-| `starting` | click on Run the checks | the board says yes (202) and names the commit → queued; the board says yes, and a run is at work in this folder → waits_run; 409: the folder has changes that are not committed → uncommitted; another error, or no answer → start_failed | POST …/checks is on its way | the button keeps the focus and does nothing while it waits |
+| `starting` | click on Run the checks | the board says yes (202) and names the commit → queued; the board says yes, and a run is at work in this folder → waits_run; 409: the folder has changes that are not committed → uncommitted; 409 of the same kind, over older results → older_uncommitted; another error, or no answer → start_failed | POST …/checks is on its way | the button keeps the focus and does nothing while it waits |
 | `loading` | the panel opens on a slow connection | the results arrive → passed; there are none → never_run; no answer → load_failed | no answer yet | Tab goes through the controls in reading order |
 | `load_failed` | the checks could not be read | click on Try again → loading | error | Try again has the focus |
 | `button_hover` | the pointer is over Run the checks | the pointer leaves → never_run; the button goes down → button_pressed | none: only what the pointer or the keyboard does | Tab goes through the controls in reading order |

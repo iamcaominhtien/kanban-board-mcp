@@ -8,7 +8,7 @@ How to read this page: open `release.html` in a browser, no server or network ne
 
 | What | Decided | The other choice, and why not |
 |---|---|---|
-| “Accept anyway” | Everywhere, as #494 and `AutoFlow` say | “Accept as it is” (on `AutoRelease`, and in #497 for the question of the board): two names for one thing |
+| “Accept anyway” | On the row and in the window, as #494 and `AutoFlow` say. The question of the board (`question.card.from_board`) says “Accept as it is”, as #497 and `AutoRelease` do; both open the same window | One name in both places: it would be clearer, and changes a word of a ticket |
 | Buttons of a ticket | Set aside and moved out: in the row. Waiting, at work and checking: behind More | All in the row: eleven rows with two buttons nobody needs |
 | Move out while it is at work | In the menu, off, with “Stop the run first” | Not in the menu: then nobody learns how |
 | Accept anyway | Asks for a reason first, and names what is missing | At once: the reason is kept and shown (#494, step 9) |
@@ -32,10 +32,13 @@ How to read this page: open `release.html` in a browser, no server or network ne
 ## Rules
 
 - **The numbers in the head:** in, at work, waiting, checking, set aside, moved out, in this order; what is zero is not said, except “0 of 11 in”. “of 11” counts all rows, also those that moved out.
-- **Approve is off** for one reason at a time, the first that is true: no ticket; no git repository; no folder per ticket. The server says the others (a branch with this name) after the click.
+- **Approve is off** for one reason at a time, the first that is true: no ticket, or all of them moved out (“Add a ticket first”); no git repository; no folder per ticket. The server says the others (a branch with this name) after the click.
 - **A conflict** names at most five files, then “and 3 more”. One file: “Both branches change this file: …”.
 - **The menu** of a row opens downwards, and upwards when there is no room below it.
 - **“Stop the run first”:** the run is stopped on the ticket itself; a click on its title opens it.
+- **Accept anyway while it is checking:** it stops waiting for the checks. If the two branches change the same lines, it goes back to its team as after a check (`release.row.conflict`), and set aside at the third time. If the release is paused meanwhile, it waits as `release.row.joining_paused`.
+- **Nothing left:** a moved-out ticket can be tried once more, also while the release is paused: that is a way out like Add ticket, and Go on can be used then.
+- **Add ticket** in a release that is ready opens the same window; it is Running again when a ticket was chosen, not before.
 - **Add ticket:** the list has the open tickets of the project that are no story and no release and not done, the newest first; it scrolls inside the window. One that is in another open release is there but off, with its version. Up and Down go through the list while the focus stays in the field, Enter adds the marked one, Esc closes. When none is left: “Every open ticket is in a release already.”
 - **New Ticket:** the title is needed, the version too. The version takes letters, digits, “.”, “-” and “_”; the name of the branch is shown while it is typed.
 - **Team gone or signed out:** the reason names the team and what to do; “The Frontend team is signed out. Sign in, then go on.” has the same look, with “Sign in”.
@@ -86,7 +89,7 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
-| `draft` | a ticket of the type Release was made | click on Approve → running; click on Approve: until the board answers → approving; click on Approve when no check has a command → no_checks; click on Approve, and the branch exists already → branch_exists; click on Approve, and the server says no → failed; its tickets are deleted → empty; click on Close, confirmed in the window of release.ask.close → closed | release.state = draft, version, branch | Tab: Approve, Add ticket, Close, then the tickets |
+| `draft` | a ticket of the type Release was made | click on Approve → approving; the board has approved it, by way of release.list.approving → running; click on Approve when no check has a command → no_checks; its tickets are deleted → empty; click on Close, confirmed in the window of release.ask.close → closed | release.state = draft, version, branch | Tab: Approve, Add ticket, Close, then the tickets |
 | `running` | it was approved, or goes on | Pause (its button comes with #497, A8) → paused; the goal was changed → goal; a team is gone or not healthy → team; a command of the checks does not exist → could_not_run; Stop (its button comes with #497, A8): the runs of its tickets are cancelled → stopped; the last ticket is moved out → nothing_left; the last open ticket is in or moved out → ready; click on Close → close; click on Add ticket → add; the connection is lost → offline; somebody else moves a ticket out → changed; the release is dragged or set to Done → use_go; the page of the release is seen whole → page; click on Close, confirmed in the window of release.ask.close → closed | release.state = running, approved_by, approved_at | Tab goes through the controls in reading order |
 | `paused` | a person paused it | click on Go on → running; click on Close, confirmed in the window of release.ask.close → closed | release.state = paused, release.pause_reason | Try once more and Accept anyway are reached and say why they are off; Leave it can be used |
 | `ready` | every ticket is in or moved out, and at least one is in | a ticket is added, or a moved-out one is tried once more → running; Go, with a pull request (its button comes with #499, A10a) → handed_over; Go, a merge on this computer (its button comes with #499, A10a) → released; click on Close, confirmed in the window of release.ask.close → closed | release.state = ready | Tab goes through the controls in reading order |
@@ -212,15 +215,15 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 |---|---|---|---|---|
 | `no_folder` | the project does not use a folder per ticket | the setting is turned on → draft | worktrees off | Approve is reached and says why it is off |
 | `no_repository` | the folder of the project is no git repository | the folder is a git repository → draft | no repository | Approve is reached and says why it is off |
-| `branch_exists` | click on Approve, and there is a branch of that name | click on Approve, and the branch is free now → running | 409 of POST …/approve | Tab goes through the controls in reading order |
-| `failed` | click on Approve, and the server could not do it | click on Try again → running | error detail | Try again has the focus |
+| `branch_exists` | click on Approve, and there is a branch of that name | click on Approve → approving | 409 of POST …/approve | Tab goes through the controls in reading order |
+| `failed` | click on Approve, and the server could not do it | click on Try again → approving | error detail | Try again has the focus |
 
 ### The seventeen kinds
 
 | Kind | State, or why there is none |
 |---|---|
 | empty | `release.list.empty` |
-| loading | none: the answer takes less than a second; the button keeps its place |
+| loading | `release.list.approving` |
 | normal | `release.head.draft` |
 | long text | `release.blocked.branch_exists` |
 | Vietnamese text | none: the board writes these lines, in the language of the app |
@@ -478,7 +481,7 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
-| `no_checks` | click on Approve when every check is skipped | click on Approve anyway → running; click on Cancel, or Esc → draft | ops.commands = {} or all in ops.checks_off | Cancel has the focus; Esc closes |
+| `no_checks` | click on Approve when every check is skipped | click on Approve anyway → approving; click on Cancel, or Esc → draft | ops.commands = {} or all in ops.checks_off | Cancel has the focus; Esc closes |
 | `close` | click on Close | click on Close the release → closed; click on Keep it, or Esc → running | POST …/close | Keep it has the focus; Esc closes the window |
 | `add` | click on Add ticket | click on a ticket → added; the arrow key down → add_marked; no ticket has these letters → add_none; click on Cancel, or Esc → running | POST …/tickets; tickets of the project without an open release | the field has the focus; the arrow keys mark a row, Enter does nothing until one is marked |
 | `add_marked` | an arrow key marks a ticket in the list | Enter → added; a letter is typed → add; click on Cancel, or Esc → running | none: only what the pointer or the keyboard does | the focus stays in the field; the arrow keys go to the next row that can be added; Enter adds the marked one |
@@ -486,7 +489,7 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 | `add_none` | no ticket has the letters in the field | the field is cleared → add; click on Cancel, or Esc → running | 0 rows | the focus stays in the field |
 | `accept` | click on Accept anyway | a reason is written → accept_ready; click on Cancel, or Esc → set_aside | POST …/tickets/{key}/join with accept and a reason | the field has the focus; Esc closes |
 | `accept_ready` | a reason is written | click on Accept anyway: the window closes → joining; click on Cancel, or Esc → set_aside | reason | Enter in the field does not send; Tab, then Enter on Accept anyway |
-| `accept_checking` | click on Accept anyway of a ticket that is still checked | a reason is written and Accept anyway clicked; until it has joined the row looks like row.joining → accepted; click on Cancel, or Esc → checking | POST …/tickets/{key}/join with accept and a reason; nothing is known to be missing yet | the field has the focus; Esc closes |
+| `accept_checking` | click on Accept anyway of a ticket that is still checked | a reason is written and Accept anyway clicked; until it has joined the row looks like row.joining → accepted; a reason is written and Accept anyway clicked, and the two branches change the same lines → conflict; click on Cancel, or Esc → checking | POST …/tickets/{key}/join with accept and a reason; nothing is known to be missing yet | the field has the focus; Esc closes |
 
 ### The seventeen kinds
 
@@ -536,9 +539,9 @@ The picture of one ticket (`release.ticket.*`, `release.row.*`) shows it with th
 | Missing list | – | 0 | – | – | text --body | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words | release_ticket.reason | none |
 | Chip, needs you | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --warn-ink; ground --warn-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Button, small | min-height --size-28 | --space-4 --space-10 | --space-6 | --radius-8 | text --ink; ground --surface; edge --edge solid --line | --text-12, --weight-600, --leading-tight | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --ink; ground --tint; edge --edge solid --line. pressed: colours: text --ink; ground --tint-pressed; edge --edge solid --line. keyboard focus: outline: --edge-focus solid --focus. off: colours: text --off-ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default. 820 px: size: min-height --size-touch. 390 px: size: min-height --size-touch |
-| Field | width 100%; min-height --size-34 | --space-6 --space-10 | – | --radius-8 | text --ink; ground --surface; edge --edge solid --line-strong | --text-13, --weight-600, --leading-text | – | default | at least 44 × 44 px, 44 px high | in reading order | the words of its label | fixed words | keyboard focus: outline: --edge-focus solid --focus. 820 px: size: width 100%; min-height --size-touch. 390 px: size: width 100%; min-height --size-touch |
+| Field | width 100%; min-height --size-34 | --space-6 --space-10 | – | --radius-8 | text --ink; ground --surface; edge --edge solid --line-strong | --text-13, --weight-400, --leading-text | – | default | at least 44 × 44 px, 44 px high | in reading order | the words of its label | fixed words | keyboard focus: outline: --edge-focus solid --focus. 820 px: size: width 100%; min-height --size-touch. 390 px: size: width 100%; min-height --size-touch |
 | Option | width 100%; min-height --size-touch | --space-10 --space-12 | --space-12 | --radius-10 | text --ink; ground --surface; edge --edge solid --line | --text-13, --weight-400, --leading-text | – | pointer | at least 44 × 44 px, 54 px high | in reading order | its words | ticket.id, ticket.title | pointer over: colours: text --ink; ground --tint; edge --edge solid --line; edge colour --accent. pressed: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent. keyboard focus: outline: --edge-focus solid --focus. chosen: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent, cursor: default. off: colours: text --ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default |
-| Field, long | width 100%; min-height --size-72 | --space-6 --space-10 | – | --radius-8 | text --ink; ground --surface; edge --edge solid --line-strong | --text-13, --weight-600, --leading-text | – | default | at least 44 × 44 px, grows with its text | in reading order | the words of its label | release_ticket.reason | keyboard focus: outline: --edge-focus solid --focus |
+| Field, long | width 100%; min-height --size-72 | --space-6 --space-10 | – | --radius-8 | text --ink; ground --surface; edge --edge solid --line-strong | --text-13, --weight-400, --leading-text | – | default | at least 44 × 44 px, grows with its text | in reading order | the words of its label | release_ticket.reason | keyboard focus: outline: --edge-focus solid --focus |
 
 ## Part: release.new
 

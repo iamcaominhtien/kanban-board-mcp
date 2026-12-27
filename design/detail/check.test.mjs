@@ -76,6 +76,12 @@ finds('a row of A6 without a move', LISTS, ({ rows }) => rows((_, r) => { const 
 finds('a colour without a name in a page', LISTS, ({ edit }) => edit('outside.html', '<body>', '<body style="color:#ff00ff">'), /outside\.html:\d+: #ff00ff/);
 finds('a colour by its word', LISTS, ({ edit }) => edit('parts.css', 'color: var(--muted);', 'color: red;'), /parts\.css:\d+: red/);
 finds('a rare colour by its word', LISTS, ({ edit }) => edit('parts.css', 'color: var(--muted);', 'color: rebeccapurple;'), /parts\.css:\d+: rebeccapurple/);
+finds('a size by a word', LISTS, ({ edit }) => edit('outside.html', '</head>', '<style>.x { font-size: larger; }</style></head>'), /outside\.html:\d+: larger/);
+finds('a weight by a word', LISTS, ({ edit }) => edit('outside.html', '</head>', '<style>.x { font-weight: bold; }</style></head>'), /outside\.html:\d+: bold/);
+finds('a size that follows the window', LISTS, ({ edit }) => edit('outside.html', '</head>', '<style>.x { height: 37svh; }</style></head>'), /outside\.html:\d+: 37svh/);
+finds('a colour of the system', LISTS, ({ edit }) => edit('parts.css', 'color: var(--muted);', 'color: Highlight;'), /parts\.css:\d+: Highlight/);
+finds('a drawing with a bare size', LISTS, ({ edit }) => edit('outside.html', '</body>', '<svg viewBox="0 0 9 9" width="37" height="37"></svg></body>'), /outside\.html:\d+: the size 37/);
+finds('a move that loses the focus', PAGE, ({ edit }) => edit('player.js', 'node?.focus();', ''), /nothing on the page has the focus/);
 finds('a time as a bare number', LISTS, ({ edit }) => edit('player.js', "'use strict';", "'use strict';\nconst F = (n) => n.animate([], 333);"), /player\.js:\d+: 333 ms/);
 finds('an icon in a size without a name', LISTS, ({ edit }) => edit('parts.js', 'icon(o.icon, 11)', "icon('check', 17)"), /parts\.js:\d+: the size 17 of an icon/);
 finds('a size without a name', LISTS, ({ edit }) => edit('outside.html', '<body>', '<body style="padding:13px">'), /outside\.html:\d+: 13px/);

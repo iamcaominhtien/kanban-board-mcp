@@ -6,7 +6,8 @@ const KB = (() => {
   const query = new URLSearchParams(location.search);
   const S = { rate: 1, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, theme: query.get('theme') === 'dark' ? 'dark' : 'light', width: query.get('width'), before: query.get('before') === '1', id: null };
   const still = query.get('still') === '1';
-  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null, had = null, clock = null;
+  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null, had = null, clock = null, from = null;
+  const came = new Map(); // state → the state it was opened from, and what had the focus there
 
   const el = (tag, attrs = {}, ...kids) => {
     const node = document.createElement(tag);
@@ -64,7 +65,6 @@ const KB = (() => {
   }
   /** What goes on while a state is shown: the ring that turns, the ten seconds. Those start only when a move led here, or go on from `done`. */
   function during(row, live, done) {
-    clock = null;
     if (still) return;
     for (const c of row.runs ?? []) {
       const limited = !c.repeat;
@@ -80,7 +80,9 @@ const KB = (() => {
     const node = document.activeElement;
     if (!stage.contains(node)) return null;
     const same = (n) => (n.dataset.el ?? '') === (node.dataset.el ?? '') && (n.getAttribute('aria-label') ?? n.textContent) === (node.getAttribute('aria-label') ?? node.textContent);
-    return () => [...stage.querySelectorAll('button, input, textarea, [tabindex="0"]')].find(same);
+    const all = () => [...stage.querySelectorAll('button, input, textarea, [tabindex="0"]')].filter(same);
+    const at = all().indexOf(node); // several rows can have the same button
+    return () => all()[at] ?? all()[0];
   }
   function draw(id) {
     had = held() ?? had;
@@ -89,27 +91,45 @@ const KB = (() => {
     stage.dataset.state = id;
     // a control that only stands beside the part of this page plays nothing here; an id that is not in the list stays, for check.mjs
     const goals = new Set(byId.get(id).moves.map((m) => m.to));
+    // an open window keeps Tab inside it
+    const window_ = stage.querySelector('.scrim');
+    for (const n of window_?.parentElement.children ?? []) if (n !== window_) n.inert = true;
     for (const n of stage.querySelectorAll('.output')) n.scrollTop = n.scrollHeight;
     for (const n of stage.querySelectorAll('[data-to]')) if (!goals.has(n.dataset.to) && window.STATES.some((r) => r.id === n.dataset.to)) n.removeAttribute('data-to');
+  }
+  /** Where the focus goes after a move: see "Focus" in README.md. */
+  function aim(id, by) {
+    const goal = stage.querySelector('[data-focus]');
+    const title = () => {
+      const node = stage.querySelector('h1, h2, h3');
+      if (node) node.tabIndex = -1;
+      return node;
+    };
+    const opener = () => (came.get(from)?.state === id ? came.get(from).held() : null) ?? stage.querySelector(`[data-to="${from}"]`);
+    // nothing on the stage had the focus: only what the state asks for takes it
+    if (!had) return by ? goal?.focus() : undefined;
+    const node = by ? goal ?? had() ?? opener() ?? title() : had() ?? goal ?? title();
+    node?.focus();
   }
   /** `by` is false when a clock or the board started the move: then the focus only stays where it was, it never jumps. */
   function show(id, live = false, by = true, done = null) {
     stop();
     busy = null;
+    clock = null;
     draw(id);
     if (!S.before) during(byId.get(id), live, done);
-    if (live) ((by || had ? stage.querySelector('[data-focus]') : null) ?? had?.())?.focus();
+    if (live) aim(id, by);
     had = null;
+    from = null;
     renderTools();
     remember();
   }
-  /** The same state after a change in the bar: a clock that runs goes on, and the button of the bar keeps the focus. */
+  /** The same state after a change in the bar: a clock that runs goes on, and a move that plays shows its end. */
   function again() {
-    const name = tools.contains(document.activeElement) ? document.activeElement.textContent : null;
+    if (busy) return show(busy, true, false);
     const done = clock && clock.done + (performance.now() - clock.since) * clock.rate;
     show(S.id, false, true, done);
     if (S.before && done !== null) clock = { done, since: performance.now(), rate: 0 };
-    if (name) [...tools.querySelectorAll('button')].find((b) => b.textContent === name)?.focus();
   }
   const moveTo = (to) => byId.get(S.id)?.moves.find((m) => m.to === to);
   /** Plays the move from the state on the stage to `to`. A move that is playing first lands where it was going. */
@@ -117,6 +137,9 @@ const KB = (() => {
     if (!page.render[to]) return leave(to);
     if (busy) show(busy);
     const move = moveTo(to);
+    from = S.id;
+    const now = held();
+    if (now && came.get(from)?.state !== to) came.set(to, { state: from, held: now });
     if (!move) return show(to, true, by);
     if (S.reduced) return show(to, true, by);
     stop();
@@ -160,13 +183,15 @@ const KB = (() => {
   }
   const change = (c) => `${c.part}: ${c.property} ${c.from} → ${c.to}, ${c.ms} ms${c.delay ? ` after ${c.delay} ms` : ''}, ${c.curve}`;
   /** Whether a person can leave the state on the screen itself. */
-  const byHand = (row) => row.moves.some((m) => /\b(?:click|Enter|Esc|Tab|arrow|pointer|typed|written|letter)/i.test(m.start));
+  const person = (m) => /\b(?:click|Enter|Esc|Tab|arrow|pointer|typed|written|letter)/i.test(m.start);
+  const byHand = (row) => row.moves.some(person);
   function renderTools() {
     if (query.get('bar') === '0') return;
     const row = byId.get(S.id) ?? { moves: [] };
     const at = Math.max(0, rows.indexOf(row));
     const toggle = (text, on, act, off) => el('button', { type: 'button', 'aria-pressed': String(on), disabled: off, onclick: act }, text);
     const select = el('select', { 'aria-label': 'State', onchange: (e) => show(e.target.value) }, S.id ? null : el('option', { selected: true, disabled: true }, 'Pick a state'), ...rows.map((r) => el('option', { value: r.id, selected: r.id === S.id }, r.id)));
+    const kept = tools.contains(document.activeElement) ? document.activeElement : null;
     tools.replaceChildren(...[
       el('b', {}, page.title),
       el('span', { class: 'kb-group' },
@@ -180,8 +205,10 @@ const KB = (() => {
         ...['390', '820', '1280'].map((w) => toggle(w, stage.dataset.w === w, () => { S.width = w; fit(); again(); })),
         toggle('Before', S.before, () => { S.before = !S.before; again(); }, !page.before)),
       S.id && el('span', { class: 'kb-group kb-moves' }, !row.moves.length ? 'No move leaves this state.' : byHand(row) ? 'Play:' : 'It waits for the board or a clock. Play what comes:',
-        ...row.moves.map((m) => toggle(`${m.start} → ${m.to.split('.').slice(m.to.startsWith(`${row.screen}.${row.part}.`) ? 2 : 1).join('.')}`, busy === m.to, () => go(m.to), S.before))),
+        ...row.moves.map((m) => toggle(`${m.start} → ${m.to.split('.').slice(m.to.startsWith(`${row.screen}.${row.part}.`) ? 2 : 1).join('.')}`, busy === m.to, () => go(m.to, person(m)), S.before))),
     ].filter(Boolean));
+    // the bar is made anew each time: what had the focus in it keeps it
+    if (kept) [...tools.querySelectorAll('button, select')].find((b) => b.tagName === kept.tagName && (b.tagName === 'SELECT' || b.textContent === kept.textContent))?.focus();
     if (!S.id) return;
     const list = (items) => el('ul', {}, ...items.map((x) => el('li', {}, x)));
     const line = (k, v) => [el('dt', {}, k), el('dd', {}, v)];

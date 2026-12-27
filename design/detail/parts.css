@@ -274,6 +274,7 @@ button.chip.is-pressed { border-color: currentColor; text-decoration: underline;
   background-color: var(--surface);
   color: var(--ink);
   font-size: var(--text-13);
+  font-weight: var(--weight-400);
   line-height: var(--leading-text);
 }
 .field[aria-invalid='true'] { border-color: var(--bad-ink); }
@@ -302,7 +303,7 @@ textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
   font-size: var(--text-12);
   color: var(--body);
 }
-.note-long { max-height: var(--size-output); margin-bottom: var(--space-8); overflow-y: auto; }
+.note-long { max-height: var(--size-output); margin-bottom: var(--space-8); overflow-y: scroll; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .pop-start { right: auto; left: var(--size-34); }
 .menu { width: var(--size-menu); padding: var(--space-4); }
 .menu button {
@@ -519,6 +520,12 @@ textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
 [data-w='390'] .name:focus-visible,
 [data-w='820'] .name.is-focus,
 [data-w='820'] .name:focus-visible { outline-offset: calc(-1 * var(--space-2)); }
+.ai-row .link.is-focus,
+.ai-row .link:focus-visible { outline-offset: var(--space-0); }
+[data-w='390'] .ai-row .link.is-focus,
+[data-w='390'] .ai-row .link:focus-visible,
+[data-w='820'] .ai-row .link.is-focus,
+[data-w='820'] .ai-row .link:focus-visible { outline-offset: calc(-1 * var(--space-2)); }
 [data-w='390'] .ai-row { grid-template-columns: var(--size-30) minmax(0, 1fr); }
 [data-w='390'] .ai-row > :nth-child(n + 3) { grid-column: 2; justify-self: start; }
 [data-w='390'] .ai-row { row-gap: var(--space-0); }
@@ -639,4 +646,5 @@ textarea.field.is-short { min-height: var(--size-34); field-sizing: content; }
 
 /* ---- A line that goes away by itself ---- */
 .toast { position: absolute; right: var(--space-24); bottom: var(--space-24); display: flex; align-items: flex-start; gap: var(--space-12); max-width: var(--size-chat); padding: var(--space-12) var(--space-14); border: var(--edge) solid var(--warn-line); border-radius: var(--radius-10); background-color: var(--surface); box-shadow: var(--shadow-pop); z-index: var(--layer-menu); }
+.stage:has(.toast) { padding-bottom: calc(var(--size-84) + var(--space-24)); }
 [data-w='390'] .toast { right: var(--space-12); left: var(--space-12); }

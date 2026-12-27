@@ -39,7 +39,7 @@ const OUT = 'It stays on the board, its branch stays.';
 
 // ---- the head
 const CHIP = { draft: ['Draft', 'plain'], running: ['Running', 'work'], paused: ['Paused', 'warn'], ready: ['Ready', 'ok'], handed_over: ['Handed over', 'work'], released: ['Released', 'ok'], closed: ['Closed', ''] };
-const approve = (o = {}) => btn('Approve', { primary: true, to: 'release.head.running', ...o });
+const approve = (o = {}) => btn('Approve', { primary: true, to: 'release.list.approving', ...o });
 const add = (o = {}) => btn('Add ticket', { icon: 'plus', ...o });
 const close = (o = {}) => btn('Close', { to: 'release.head.closed', ...o });
 const page = (state, count, acts, rows, o = {}) => windowOf(
@@ -68,7 +68,7 @@ const WAIT = with_({}, { s: 'waiting' });
 const DONE = with_({ 211: MOVED, 204: TAKEN }, { s: 'in' });
 const ENDED = '10 of 11 in, 1 moved out';
 const running = (o = {}) => page('running', o.count ?? RUNNING, o.acts ?? add({ to: 'release.ask.add' }) + close({ to: 'release.ask.close' }), o.rows ?? RUN, o);
-const draft = (o = {}) => page('draft', o.count ?? '11 tickets', o.acts ?? approve({ to: 'release.list.approving' }) + add() + close(), o.rows ?? WAIT, o);
+const draft = (o = {}) => page('draft', o.count ?? '11 tickets', o.acts ?? approve() + add() + close(), o.rows ?? WAIT, o);
 const paused = (text, o = {}) => page('paused', o.count ?? RUNNING, `${o.first ?? goOn()}${add()}${close()}`, o.rows ?? PAUSED, { note: note(text, 'warn', { icon: 'pause', after: o.after, f: 'release.pause_reason' }) });
 const cannot = (why, o = {}) => draft({ acts: approve({ why, to: '' }) + add() + close({ to: '' }), note: note(o.long ?? why, o.tone ?? '', { after: o.after }), ...o });
 const off = (why) => add({ why }) + close({ why, to: '' });
@@ -118,7 +118,7 @@ KB.start({
     'release.head.handed_over': () => HANDED(),
     'release.head.released': () => page('released', ENDED, '', quiet(DONE)),
     'release.head.closed': () => page('closed', '7 of 11 in, 4 not in it', '', with_({ 204: TAKEN, 207: { s: 'not_in' }, 208: { s: 'not_in' }, 210: { s: 'not_in' }, 211: { s: 'not_in' } }, { s: 'in' }), { note: note('Closed by you. The branch release/5.12 is still there.', '', { icon: 'branch' }) }),
-    'release.paused.goal': () => paused('The goal changed. Read it and approve it again to go on.', { first: approve() }),
+    'release.paused.goal': () => paused('The goal changed. Read it and approve it again to go on.', { first: approve({ to: 'release.head.running' }) }),
     'release.paused.team': () => paused('The Frontend team is not there any more. Give its tickets to another team, then go on.', { after: link('Open the teams') }),
     'release.paused.could_not_run': () => paused('Lint could not run: the command “npm run lint” does not exist. This does not count as a try.', { after: link('Open the commands') }),
     'release.paused.stopped': () => paused('Stopped by you. Its tickets wait and go on in the same conversation.', { count: '7 of 11 in, 3 waiting, 1 set aside', rows: PAUSED.map((t) => (t.s === 'at_work' ? { ...t, s: 'waiting', say: undefined } : t)) }),
@@ -126,7 +126,7 @@ KB.start({
     'release.blocked.no_folder': () => cannot('Turn on a folder per ticket first', { after: link('Open the setting') }),
     'release.blocked.no_repository': () => cannot('The folder of this project is no git repository. You can plan the release, not approve it.'),
     'release.blocked.branch_exists': () => draft({ acts: approve() + add() + close({ to: '' }), note: note('The branch release/5.12 exists and is not of this release. Nothing was changed. Rename that branch, or close this release and make one with another version.', 'bad') }),
-    'release.blocked.failed': () => draft({ acts: approve({ to: '' }) + add() + close({ to: '' }), note: note("Couldn't approve. Nothing was changed.", 'bad', { after: link('Try again', { to: 'release.head.running', focus: true }) }) }),
+    'release.blocked.failed': () => draft({ acts: approve({ to: '' }) + add() + close({ to: '' }), note: note("Couldn't approve. Nothing was changed.", 'bad', { after: link('Try again', { to: 'release.list.approving', focus: true }) }) }),
     'release.ticket.waiting': () => one({ s: 'waiting', menuTo: 'release.row.menu' }),
     'release.ticket.at_work': () => one({ s: 'at_work', menuTo: 'release.row.refused' }),
     'release.ticket.checking': () => one({ s: 'checking', menuTo: 'release.row.menu_checking' }),
@@ -167,7 +167,7 @@ KB.start({
     'release.list.elsewhere': () => windowOf(ticketHead('KAN-207', 'A link opens the same filters'), `<div class="rel-line">${chip('In progress', 'work')}${link('Release 5.12', { f: 'release_ticket.release_id', to: 'release.head.running' })}</div>${note('This ticket joins release 5.12. It is not merged by itself, so there is no button Merge here.', '', { icon: 'branch' })}`),
     'release.list.use_go': () => running({ acts: add() + close({ to: '' }) }) + `<div class="toast" role="status" data-el="toast" data-v="Line that goes away"><span class="grow"><b>Use Go</b><br>A release is done when it is released, not by hand. It was not moved.</span>${iconBtn('close', 'Close', { to: 'release.head.running' })}</div>`,
     'release.list.no_right': () => running({ acts: '', note: note(RIGHT, '', { icon: 'lock' }), rows: quiet(RUN) }),
-    'release.ask.no_checks': () => draft() + dialog('Approve without checks?', `<p>The board checks nothing here. Only the team's own word counts.</p><p>${link('Set the commands')}</p>`, cancel('release.head.draft', { focus: true }) + btn('Approve anyway', { primary: true, to: 'release.head.running' })),
+    'release.ask.no_checks': () => draft() + dialog('Approve without checks?', `<p>The board checks nothing here. Only the team's own word counts.</p><p>${link('Set the commands')}</p>`, cancel('release.head.draft', { focus: true }) + btn('Approve anyway', { primary: true, to: 'release.list.approving' })),
     'release.ask.close': () => running() + dialog('Close release 5.12?', '<p>Nothing more joins it, and it cannot be opened again.</p><p>3 tickets are at work: their runs go on to their end.</p><p>The branch release/5.12 and all tickets stay.</p>', cancel('release.head.running', { text: 'Keep it', focus: true }) + btn('Close the release', { primary: true, to: 'release.head.closed' })),
     'release.ask.add': () => addWindow('', FREE()),
     'release.ask.add_marked': () => addWindow('', FREE({ look: 'hover', el: 'marked' })),

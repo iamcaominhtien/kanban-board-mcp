@@ -40,7 +40,7 @@ const P = (() => {
   const look = (o = {}) => (o.look ? ` is-${o.look}` : '');
 
   const btn = (text, o = {}) =>
-    `<button type="button" class="btn${o.primary ? ' btn-primary' : ''}${o.sm ? ' btn-sm' : ''}${look(o)}"${at({ v: o.primary ? 'Button, main' : o.sm ? 'Button, small' : 'Button', ...o })}>${o.icon ? icon(o.icon) : ''}${o.busy ? '<span class="spin" data-el="spin"></span>' : ''}<span>${esc(text)}</span></button>`;
+    `<button type="button" class="btn${o.primary ? ' btn-primary' : ''}${o.sm ? ' btn-sm' : ''}${look(o)}"${at({ v: o.primary ? `Button, main${o.sm ? ', small' : ''}` : o.sm ? 'Button, small' : 'Button', ...o })}>${o.icon ? icon(o.icon) : ''}${o.busy ? '<span class="spin" data-el="spin"></span>' : ''}<span>${esc(text)}</span></button>`;
   const link = (text, o = {}) => `<button type="button" class="link${o.plain ? ' link-title' : ''}${look(o)}"${at({ v: o.plain ? 'Ticket title' : 'Link', ...o })}>${esc(text)}</button>`;
   const iconBtn = (name, label, o = {}) => `<button type="button" class="icon-btn${look(o)}"${at({ v: 'Icon button', label, ...o })}>${icon(name, 16)}</button>`;
   /** tone: ok, bad, warn, work, plain or nothing (grey). With `to` or `press` it is a button. */
@@ -49,7 +49,7 @@ const P = (() => {
     return `<${tag} class="chip${tone ? ` chip-${tone}` : ''}${look(o)}"${at({ v: `Chip, ${{ ok: 'done', bad: 'failed', warn: 'needs you', work: 'at work', plain: 'plain' }[tone] ?? 'nothing yet'}`, ...o })}>${o.icon ? icon(o.icon, 11) : ''}${o.busy ? '<span class="spin" data-el="spin"></span>' : ''}<span>${esc(text)}</span></${tag.split(' ')[0]}>`;
   };
   const avatar = (who, o = {}) =>
-    `<span class="avatar avatar-${who}${o.sm ? ' avatar-sm' : ''}" data-v="Avatar of an AI" aria-hidden="true">${icon(who === 'outside' ? 'terminal' : 'asterisk', o.sm ? 13 : 16)}<b>${icon('asterisk', 11)}</b></span>`;
+    `<span class="avatar avatar-${who}${o.sm ? ' avatar-sm' : ''}" data-v="Avatar of an AI${o.sm ? ', small' : ''}" aria-hidden="true">${icon(who === 'outside' ? 'terminal' : 'asterisk', o.sm ? 13 : 16)}<b>${icon('asterisk', 11)}</b></span>`;
   const person = (letters) => `<span class="person" data-v="Avatar of a person" aria-hidden="true">${letters}</span>`;
   /** One line that says what happened. tone: bad, warn or nothing. */
   const note = (text, tone, o = {}) =>

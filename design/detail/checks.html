@@ -63,7 +63,7 @@ KB.start({
     'checks.panel.cancelling': () => panel([{ s: 'stopping' }, { s: 'queued' }, { s: 'queued' }], { act: btn('Stop', { icon: 'stop', el: 'stop', why: 'It is being stopped', focus: true }) }),
     'checks.panel.failed_running': () => panel([{ ...FAILED, out: FAIL, toggle: 'Hide output' }, { s: 'running', at: '0:08' }, { s: 'queued' }], { act: STOP }),
     'checks.panel.stop_failed': () => panel([{ s: 'running', at: '0:51' }, { s: 'queued' }, { s: 'queued' }], { act: STOP, note: note("Couldn't stop. The checks go on.", 'bad', { after: link('Try again', { to: 'checks.panel.cancelling', focus: true }) }) }),
-    'checks.panel.cancelled': () => panel([{ s: 'cancelled', time: '0:51', say: 'Stopped by you' }, { s: 'cancelled' }, { s: 'cancelled' }], { act: RUN({ focus: true }) }),
+    'checks.panel.cancelled': () => panel([{ s: 'cancelled', time: '51 s', say: 'Stopped by you' }, { s: 'cancelled' }, { s: 'cancelled' }], { act: RUN({ focus: true }) }),
     'checks.panel.cancelled_second': () => panel([PASS[0], { s: 'cancelled', time: '8 s', say: 'Stopped by you' }, { s: 'cancelled' }], { act: RUN({ focus: true }) }),
     'checks.panel.cancelled_closed': () => panel([{ s: 'cancelled', say: 'The board was closed while this ran.', toggle: 'Show output' }, { s: 'cancelled' }, { s: 'cancelled' }]),
     'checks.panel.passed': () => panel([{ ...PASS[0], to: 'checks.row.output' }, PASS[1], PASS[2]]),

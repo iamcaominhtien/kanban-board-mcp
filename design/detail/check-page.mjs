@@ -206,3 +206,23 @@ export async function play() {
   KB.state.rate = 1;
   return wrong;
 }
+
+/** Plays each move that a click or a key on a control starts, with the focus on that control. Returns the ones after which nothing on the page has the focus. */
+export async function focused() {
+  const { KB, STATES } = window;
+  const stage = document.querySelector('.stage');
+  const lost = [];
+  const ids = new Set(KB.ids());
+  KB.state.rate = 60;
+  for (const row of STATES.filter((r) => ids.has(r.id))) for (const m of row.moves.filter((x) => ids.has(x.to) && /\b(?:click|Enter|Esc)\b/.test(x.start))) {
+    KB.show(row.id);
+    const control = stage.querySelector(`[data-to="${m.to}"]`) ?? (/\bEsc\b/.test(m.start) ? stage.querySelector('[data-focus]') : null);
+    if (!control) continue;
+    control.focus();
+    if (document.activeElement !== control) continue;
+    await KB.go(m.to);
+    if (!stage.contains(document.activeElement)) lost.push(`${row.id} → ${m.to}`);
+  }
+  KB.state.rate = 1;
+  return lost;
+}

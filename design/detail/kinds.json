@@ -267,7 +267,7 @@
 },
 "release.blocked": {
   "empty": ["release.list.empty"],
-  "loading": "none: the answer takes less than a second; the button keeps its place",
+  "loading": ["release.list.approving"],
   "normal": ["release.head.draft"],
   "long text": ["release.blocked.branch_exists"],
   "Vietnamese text": "none: the board writes these lines, in the language of the app",
