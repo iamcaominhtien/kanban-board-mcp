@@ -163,6 +163,8 @@ async function exportPng(electron, { url, width, height, timeoutMs = EXPORT_TIME
     useContentSize: true,
     webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true, offscreen: { deviceScaleFactor } },
   });
+  // Electron 45 cuts a new window down to the screen; setting the size afterwards is not limited
+  win.setContentSize(width, height || 800);
   win.webContents.session.webRequest.onBeforeRequest((details, callback) => {
     callback({ cancel: !isAllowedPageUrl(details.url, url) });
   });

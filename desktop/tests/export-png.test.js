@@ -42,6 +42,7 @@ test('a page drawn for a picture loads its own server and public hosts, never th
 
 test('the offscreen window draws at the screen scale, so a picture is as sharp as before Electron 42', async () => {
   const seen = [];
+  const sizes = [];
   const run = async (screen) => {
     class Win {
       constructor(options) {
@@ -52,6 +53,7 @@ test('the offscreen window draws at the screen scale, so a picture is as sharp a
           capturePage: async () => ({ toPNG: () => Buffer.from('png') }),
         };
       }
+      setContentSize(w, h) { sizes.push([w, h]); }
       async loadURL() {}
       isDestroyed() { return true; }
     }
@@ -60,4 +62,6 @@ test('the offscreen window draws at the screen scale, so a picture is as sharp a
   await run({ getPrimaryDisplay: () => ({ scaleFactor: 2 }) });
   await run(undefined);
   assert.deepEqual(seen, [{ deviceScaleFactor: 2 }, { deviceScaleFactor: 1 }]);
+  // the size is set again after the window is made: Electron 45 cuts the constructor's size to the screen
+  assert.deepEqual(sizes, [[200, 100], [200, 100]]);
 });
