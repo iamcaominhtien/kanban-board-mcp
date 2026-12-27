@@ -64,7 +64,7 @@ A page that is loaded again during the ten seconds does not find the card in Nee
 The ticket does not name these. They add to it and change nothing it says; whoever builds the ticket builds them with it.
 
 - The questions of one ticket in every state, for its comments and for a run: `GET /api/projects/{id}/questions?ticket=<key>`. The route of #491 names only the open ones.
-- In the answer to a click and in each row: `undo_until`, and `answered_by` as a name, so that the card can say “Ha Nguyen answered, 14:26”.
+- In the answer to a click and in each row: `undo_until`, and `answered_by` as a name, so that the card can say “Answered by Ha Nguyen, 14:26”.
 - In each row whether its run waits for another question (for the second line of “Sent”).
 
 ## Before and after
