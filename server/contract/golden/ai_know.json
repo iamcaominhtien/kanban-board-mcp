@@ -1744,9 +1744,9 @@
    [
     "working-a-ticket",
     {
-     "sha256": "730a441ddc97b4ebe7e7bc3cc5ac13e3f8cf0899cc773ad61173dec08c4ba1c1",
-     "chars": 6816,
-     "bytes": 6844
+     "sha256": "6bafe12afa36f37b68ed8cb7443c6b641801980384e48e44fefa5730384a97c8",
+     "chars": 6817,
+     "bytes": 6845
     }
    ],
    [
@@ -1888,9 +1888,9 @@
    [
     "role-qa",
     {
-     "sha256": "656eff7976dfcff6b8872660bff1b580bb880d49b3e18e854cea4320d00bbdec",
-     "chars": 2917,
-     "bytes": 2925
+     "sha256": "6d3d06a5c674016408708dcf64e3af0f825972f25720a1a34bc9d95de8193d96",
+     "chars": 2960,
+     "bytes": 2968
     }
    ],
    [
@@ -2364,8 +2364,8 @@
     ],
     [
      "skills/role-ba/templates/example-map.md",
-     "fd53b602c8234cdd0740c457a15eba38288ccf4e5a6b299262ec7a8bb3127de5",
-     634
+     "44a6b92b6e2ca0cb501144d7c993b963f8b5df99c7ec66085f6078b433770321",
+     658
     ],
     [
      "skills/role-ba/templates/examples/feature-spec-example.md",
@@ -2374,8 +2374,8 @@
     ],
     [
      "skills/role-ba/templates/feature-spec.md",
-     "e912e552921dbe0483ff97d19531bbfcaab6e84d7a47506261afa51a3d72a76e",
-     2003
+     "cb02bc96c3ad9c2a51729f5da1d1f73a03dbaee3e6c0fc042f5f803bd90b3835",
+     2021
     ],
     [
      "skills/role-ba/templates/nfr-checklist.md",
@@ -2419,8 +2419,8 @@
     ],
     [
      "skills/role-qa/SKILL.md",
-     "656eff7976dfcff6b8872660bff1b580bb880d49b3e18e854cea4320d00bbdec",
-     2925
+     "6d3d06a5c674016408708dcf64e3af0f825972f25720a1a34bc9d95de8193d96",
+     2968
     ],
     [
      "skills/role-reviewer/SKILL.md",
@@ -2829,8 +2829,8 @@
     ],
     [
      "skills/working-a-ticket/SKILL.md",
-     "730a441ddc97b4ebe7e7bc3cc5ac13e3f8cf0899cc773ad61173dec08c4ba1c1",
-     6844
+     "6bafe12afa36f37b68ed8cb7443c6b641801980384e48e44fefa5730384a97c8",
+     6845
     ],
     [
      "skills/working-together/SKILL.md",
@@ -2889,8 +2889,8 @@
      ],
      [
       "skills/working-a-ticket/SKILL.md",
-      "730a441ddc97b4ebe7e7bc3cc5ac13e3f8cf0899cc773ad61173dec08c4ba1c1",
-      6844
+      "6bafe12afa36f37b68ed8cb7443c6b641801980384e48e44fefa5730384a97c8",
+      6845
      ]
     ]
    },
@@ -3322,8 +3322,8 @@
      ],
      [
       "skills/role-ba/templates/example-map.md",
-      "fd53b602c8234cdd0740c457a15eba38288ccf4e5a6b299262ec7a8bb3127de5",
-      634
+      "44a6b92b6e2ca0cb501144d7c993b963f8b5df99c7ec66085f6078b433770321",
+      658
      ],
      [
       "skills/role-ba/templates/examples/feature-spec-example.md",
@@ -3332,8 +3332,8 @@
      ],
      [
       "skills/role-ba/templates/feature-spec.md",
-      "e912e552921dbe0483ff97d19531bbfcaab6e84d7a47506261afa51a3d72a76e",
-      2003
+      "cb02bc96c3ad9c2a51729f5da1d1f73a03dbaee3e6c0fc042f5f803bd90b3835",
+      2021
      ],
      [
       "skills/role-ba/templates/nfr-checklist.md",
