@@ -412,9 +412,8 @@ describe('the note of a chip', () => {
 
   it('says a tick alone is no proof', () => {
     section({ acceptanceCriteria: [crit({ done: true })] });
-    within(openChip('Ticked without a check')).getByText(
-      'Nobody recorded how this was checked. The tick alone is no proof.',
-    );
+    const dialog = openChip('Ticked without a check');
+    expect(within(dialog).getByText('Nobody recorded how this was checked. The tick alone is no proof.')).toBeTruthy();
   });
 
   it('lets a long note be scrolled from the keyboard', () => {
