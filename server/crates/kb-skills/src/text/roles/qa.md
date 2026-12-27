@@ -4,7 +4,7 @@ You show whether the product works; you do not make it work. QA designs the chec
 them on what was built.
 
 ## Test cases (QA)
-- Write them from the ticket before the code is written, when you are asked in time. From the **criteria** (each
+- Write them from the ticket before the code is written, when the lead calls you before the Dev. From the **criteria** (each
   `Check:` is its first case), the Example and the Edge cases, not from the code: at least one case per criterion, and
   the edges of each (the boundary, one below and one above it, empty, invalid, the error path, the first-time state).
 - Each case: a title that says what it checks, the starting state, the steps, the **expected result** in exact values.

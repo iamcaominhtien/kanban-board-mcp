@@ -14,8 +14,8 @@
    ran the test, so it proves nothing: add a stub first if the code does not exist.
 3. Make the smallest change that makes it pass. Run the **same command** again: green. Run it plain both times
    (`python3 -m pytest -q tests/test_fees.py`, no `| tail`), so the two outputs can be compared.
-4. Run the whole suite, then the project's lint and build. Paste the red and the green output in your report, as the
-   terminal printed it (the failing line and the count), not a sentence about it:
+4. Run the whole suite, then the project's lint and build. Paste the red and the green output in your report and in
+   the work log, as the terminal printed it (the failing line and the count), not a sentence about it:
    ```
    $ python3 -m pytest -q tests/test_fees.py
    FAILED tests/test_fees.py::test_on_due_date - assert 5000 == 0
@@ -33,7 +33,7 @@
 - Commit on the ticket's branch (the board gives it; never the default branch), one logical step each, a message that
   says what and why with the ticket key: "KAN-12: a book returned on its due date is not late".
 - `git status` before each commit: no build output, caches, secrets or stray files.
-- You cannot push: a person does, or the board when the ticket is Done. Say the branch name in your report.
+- You cannot push: a person does, or the board when the ticket reaches Review. Say the branch name in your report.
 
 ## What to log
 The work log is for the next person, not a diary: the root cause, an approach you tried that failed and why

@@ -9,8 +9,9 @@
   the work log (`ticket_items item='work_log'`), not in a long message.
 
 ## The ticket form
-When you write a ticket (a new one, or a split), its description has these headings, in this order. In a Vietnamese
-project use the Vietnamese ones. A person's own ticket stays as they wrote it unless they ask you to rewrite it.
+When you write a ticket of any type (a new one, or a split), its description has these headings, in this order. In a
+Vietnamese project use the Vietnamese ones. A person's own ticket stays as they wrote it unless they ask you to
+rewrite it.
 
 | Heading | Vietnamese | What goes under it |
 |---|---|---|
@@ -20,12 +21,12 @@ project use the Vietnamese ones. A person's own ticket stays as they wrote it un
 | Example | Ví dụ | one real case and its exact result; for a bug: the steps, what happens, what should |
 | Where | Ở đâu | the screens, files or pages |
 | Edge cases | Trường hợp biên | empty, twice, very long, Vietnamese text |
-| Waits for | Chờ | the tickets to finish first (also set as blocks), or None |
+| Waits for | Chờ | the tickets to finish first (also set as blocks, which is what counts), or None |
 
-- One to three lines under each heading; a heading with nothing under it says None.
+- One to three lines under each heading; a heading with nothing under it says None (Vietnamese: `Không có gì`).
 - Acceptance criteria go in the ticket's criteria list, not in the description: at most 8 (more means two tickets),
-  each ending with its `Check: <what to do> → <exact result>`.
-- Build steps go in sub-tasks.
+  each ending with its `Check: <what to do> → <exact result>`. The word `Check:` stays as it is in every language.
+- The steps the ticket is built in are its sub-tasks; your own plan for one run goes in the work log.
 - How it went goes in the work log, never in the description.
 
 Bad: "Fix old links. Links from before don't work well with the new filter thing. Please handle all the cases
@@ -64,8 +65,8 @@ A person opens the ticket, not your run. When you finish, the ticket itself must
   in (`manage_ticket` action `update`, `status`). An AI member stops at `review`: a person moves it to `done`. Work
   that will not be done is `wont_do`, with the reason in a comment.
 - **Criteria**: tick each acceptance criterion you checked yourself (`ticket_items item='criterion' action='toggle'`;
-  run its `Check:` when it has one) and say how you checked it, in the closing comment. Leave the others open, with a word why. When your team has a QA
-  role, QA ticks them from its test cases; when it has none, the lead does it.
+  run its `Check:` when it has one) and say how you checked it, in the closing comment. Leave the others open, with a
+  word why. When your team has a QA role, QA ticks them from its test cases; when it has none, the lead does it.
 - **One closing comment**: what is done, what is left, who waits on what, with the files you made linked in it. Not
   one comment per file. In a board run the board posts your final report on the ticket as a comment: that report IS
   the closing comment, so put all of this in it and do not post another comment that says the same.

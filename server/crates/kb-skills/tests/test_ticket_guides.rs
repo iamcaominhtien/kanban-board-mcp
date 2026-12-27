@@ -1,8 +1,8 @@
 //! The built-in guides ask for a ticket anyone can build from (issue #489): the ticket form in both languages, a
 //! criterion that ends with its check, and a question with its options.
 
-use kb_skills::role_skills;
 use kb_skills::shared_skills::{self, TICKET_FORM};
+use kb_skills::{ba_templates, role_skills};
 
 fn shared(name: &str) -> &'static str {
     let (_, _, body) = shared_skills::SKILLS.iter().find(|s| s.0 == name).expect("a shared skill");
@@ -53,9 +53,18 @@ fn a_question_has_its_options_and_says_whether_work_stops() {
 fn the_dev_guide_promises_no_check_by_the_board() {
     for guide in [role_skills::guide("dev").expect("dev"), &shared_skills::TICKETS.2] {
         let guide = flat(guide);
-        for gone in ["checks the red run", "matches the red run", "`evidence`", "test run pasted in the work log"] {
+        for gone in ["checks the red run", "matches the red run", "`evidence`"] {
             assert!(!guide.contains(gone), "{gone}");
         }
     }
     assert!(flat(role_skills::guide("dev").expect("dev")).contains("the red and the green output in your report"));
+}
+
+#[test]
+fn the_ba_templates_ask_for_the_same_criterion_as_the_guide() {
+    let checklist = flat(&ba_templates::text("quality-checklist").expect("the checklist"));
+    assert!(checklist.contains("`Check: <what to do> → <exact result>`"));
+    assert!(checklist.contains("more than 8 criteria, or about 4 rules"));
+    let bugfix = ba_templates::text("bugfix-spec").expect("the bugfix spec");
+    assert!(bugfix.contains("Check: <what to do> → <exact result>"));
 }

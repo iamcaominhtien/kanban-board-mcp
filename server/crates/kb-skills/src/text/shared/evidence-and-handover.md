@@ -15,7 +15,7 @@ People and the next AI judge your work by what they can see on the ticket, not b
 
 ## Hand it over
 The ticket's description says what is wanted (its form is in `working-a-ticket`); what you did and how it went goes in
-the work log and comments, never in the description.
+the work log and comments, not in the description (a link to a spec or canvas the work is built from may go there).
 
 A role (a subagent) answers the lead with what it found or did, concretely: files, commands, results, and what is
 left. The lead's final report (the JSON the run asks for) does the same for the ticket's people: status, summary,

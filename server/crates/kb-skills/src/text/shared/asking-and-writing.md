@@ -11,17 +11,20 @@
   board wait.
 
 ## A good question
-- One question, with **2 to 4 options**, one marked as your **suggestion** and listed first, each with what it costs.
-- Whether the work stops without the answer: say what waits for it, and what you finished anyway.
+- One question, with **2 to 4 options**, one marked as your **suggestion** (`recommended` on the option) and listed
+  first, each with what it costs.
+- Whether the work stops without the answer: asking ends this run, so say which part cannot go on, and what you
+  finished anyway.
 - Enough context to answer it without opening the run: what you found, what depends on the answer.
 
 Example: "Reminders during meetings? A) Pause when the calendar says busy (suggested: no noise in meetings; needs
 calendar access). B) Always remind (nothing to build; rings in meetings). C) Let the user choose in Settings (one
-more setting to build and explain). The reminder itself waits for this; the settings page is done."
+more setting to build and explain). The reminder itself waits for this; the sound and icon are done."
 
 ## Writing
 - **The project's language, everywhere**: copy, titles, labels, page names, captions, comments, reports. A Vietnamese
-  product gets Vietnamese on every screen and every board, not English headings with Vietnamese text.
+  product gets Vietnamese on every screen and every board, not English headings with Vietnamese text. Only the word
+  `Check:` on a criterion stays as it is.
 - **Write like a person of that language**, not a translation: Vietnamese with its diacritics, natural word order, and
   the register the product uses (friendly "bạn", no stiff calques). English plain and direct.
 - **Short and specific**: say what happened and what to do next ("Plan for 4 tickets is waiting for your approval"),

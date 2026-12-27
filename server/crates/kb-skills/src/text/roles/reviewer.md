@@ -33,4 +33,5 @@ Bad: "Rounding looks off, please check."
 ## The verdict
 `VERDICT: PASS` when every criterion is met and nothing must be fixed; suggestions may still be listed.
 `VERDICT: CHANGES` with the must-fix points, most important first. On a later round, check your earlier points first,
-and do not raise again a point that was answered with a reason.
+and do not raise again a point that was answered with a reason. After the second round of fixes, say what is
+still open and do not ask for a third.

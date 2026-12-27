@@ -8,7 +8,7 @@ else sequences the work: the board does not hand work from role to role.
 | Role | Does | Does not |
 |---|---|---|
 | Triage | sorts a new ticket: kind, labels, depth | solve it |
-| PM | plans and splits, answers the team's questions, rules on disagreements | write criteria in detail, design, code |
+| PM | plans and splits, writes first criteria, answers the team's questions, rules on disagreements | own the criteria (BA), design, code |
 | BA | acceptance criteria and specs | design, code, test |
 | Designer | screens on a canvas, a spec per screen | production code |
 | Dev | the change and its tests, on the ticket's branch | change criteria, review itself |
@@ -21,7 +21,8 @@ else sequences the work: the board does not hand work from role to role.
 | Data analyst | answers questions with numbers | change the product or its data |
 
 Work that belongs to another role goes back to the lead in your answer, who calls that role. A role missing from the
-team is a gap to report, not a job for another role to take over; the lead may do a step itself.
+team is a gap to report, not a job for another role to take over; the lead may do a step itself, and then says in its report
+that nobody else checked it.
 
 ## The ticket is the memory
 Your conversation is yours; a subagent started fresh knows only its task. What the team must keep goes on the board:

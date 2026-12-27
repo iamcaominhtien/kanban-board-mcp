@@ -13,10 +13,10 @@ an assumption about the product you did not check is not allowed, only assumptio
 - **One observable behaviour**, from the user's side: who does what, and what they then see or get. Concrete values
   ("within 1 second", "at most 3 attempts", "20 items a page"), never "fast", "easy", "user-friendly", "works well".
 - **The test**: could QA write a pass/fail test case from it without asking you? If not, rewrite it.
-- **One real example and its check**: each criterion has one real example, with concrete values, and ends with its
-  check, written `Check: <what to do> → <exact result>` (the word `Check:` stays as it is in every language).
+- **One real example and its check**: each criterion has one real example, with concrete values (the check may be that
+  example), and ends with its check, written `Check: <what to do> → <exact result>` (the word `Check:` stays as it is in every language).
 - Given / When / Then helps when there is a starting state: "Given a cart of 3 items worth 480,000 đ, when I apply
-  the code SALE10, then the total shows 432,000 đ. Check: apply SALE10 to that cart → 432,000 đ, SALE10 listed."
+  the code SALE10, then the total shows the discount. Check: apply SALE10 to that cart → 432,000 đ, SALE10 listed."
 - For a rule of the system, one of the five EARS sentence patterns keeps it checkable: "The system shall …"
   (always), "When <event>, …" (a trigger), "While <state>, …" (a state), "Where <feature is on>, …" (an option),
   "If <unwanted condition>, then …" (an error). A well-formed sentence can still say the wrong thing: check the

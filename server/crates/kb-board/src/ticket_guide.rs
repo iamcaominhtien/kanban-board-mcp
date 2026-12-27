@@ -27,10 +27,13 @@ pub const ON_TICKET: [(&str, &str); 12] = [
         "ba",
         "acceptance criteria a tester can check (one per condition, each ending with its `Check:`), a spec page linked with link_doc when design, build or test work from it, and the open questions in a comment",
     ),
-    ("designer", "the canvas line in the description or a comment, a spec per screen, and a picture of each screen"),
+    (
+        "designer",
+        "the canvas line in a comment (in the description when the work is built from it), a spec per screen, and a picture of each screen",
+    ),
     (
         "dev",
-        "the work log (plan, root cause, what you tried), the red and then green test run pasted in your report, which criterion each part of the change meets, and a note for the reviewer",
+        "the work log (plan, root cause, what you tried), the red and then green test run pasted in the work log and your report, which criterion each part of the change meets, and a note for the reviewer",
     ),
     (
         "reviewer",
@@ -132,8 +135,8 @@ The ticket's journal for the next person and the next session: `ticket_items ite
 ## A comment a person reads in ten seconds
 - **First line: the news.** Done, blocked, a question or a finding, with the one fact that matters.
 - Then two to five bullets, then the links and pictures. Logs go in an attachment, not the comment.
-- A question: `@Name`, one question, two to four options, one marked as your suggestion and listed first, what each costs, and whether the
-  work stops without the answer.
+- A question: `@Name`, one question, two to four options, one marked as your suggestion and listed first, what each
+  costs, and whether the work stops without the answer.
 - The project's language.
 
 Good: "Done: reminders every hour 8:00–18:00, silent once the goal is met. TC-1 and TC-2 pass (output below). Left:

@@ -1744,25 +1744,25 @@
    [
     "working-a-ticket",
     {
-     "sha256": "2f322a93ec10d3861beec5e40da83e487509bce2c99ab9bbcd7e1f15fa80ee8e",
-     "chars": 6233,
-     "bytes": 6256
+     "sha256": "474c3a18e86ca44a1a13f054f44c1407eefac8c6a77d8dd65c0f7b7fbf28cf56",
+     "chars": 6418,
+     "bytes": 6444
     }
    ],
    [
     "working-with-tickets",
     {
-     "sha256": "767d0ca645ba78496dccf200339a38d4318ae279461aced26ddef2151ea2a4f2",
-     "chars": 11218,
-     "bytes": 11241
+     "sha256": "269dd9580966b2510d6f8c65adf46882de9aa0fc576736dd5a984d784c3b74be",
+     "chars": 11268,
+     "bytes": 11291
     }
    ],
    [
     "evidence-and-handover",
     {
-     "sha256": "93cec1d772fca685335352d7312a1924894b967313b538e38aea2f1db50bd4ae",
-     "chars": 2833,
-     "bytes": 2843
+     "sha256": "873b2e5ab1032fc9a7b1da4aa55611e4da36738dc8fdb131d95e72a838e99985",
+     "chars": 2896,
+     "bytes": 2906
     }
    ],
    [
@@ -1776,17 +1776,17 @@
    [
     "asking-and-writing",
     {
-     "sha256": "7feefd519270711fec3b9cca47e6d03a01350b4271a192ffa42fb875316ea6ee",
-     "chars": 2458,
-     "bytes": 2460
+     "sha256": "06c4b88b732c33a5dc7e8e18d3c69d6c81351004df3c8d27ddd44567c08f19ec",
+     "chars": 2581,
+     "bytes": 2583
     }
    ],
    [
     "working-together",
     {
-     "sha256": "bb0e9887342c7c2d63d2248005d34119a47b07bae741faa58cef1832649f008d",
-     "chars": 3977,
-     "bytes": 3977
+     "sha256": "05c87e3f30a8c0f5e4897266f6e4acaeb45b1fdc57d27cc5787b90d6fa86ea5d",
+     "chars": 4054,
+     "bytes": 4054
     }
    ],
    [
@@ -1856,41 +1856,41 @@
    [
     "role-pm",
     {
-     "sha256": "dabe6d81395d2c96a0f77e4879f785721cfbdd4521151d518799896c8f5e9be6",
-     "chars": 3599,
-     "bytes": 3601
+     "sha256": "f9811598d74ed4c569b84082da522f2fcd2efb3bdab25ea0ad6bdcf404c43bc4",
+     "chars": 3784,
+     "bytes": 3786
     }
    ],
    [
     "role-ba",
     {
-     "sha256": "65b7ea6ba7965aa0075ae05917e2ba87f86b4ad98b77c8442876d1a4f05bc246",
-     "chars": 6931,
-     "bytes": 6981
+     "sha256": "1ea036434db3294c4bf2d9c02c33114ee47643d6e2d52988550619691f174fe2",
+     "chars": 6966,
+     "bytes": 7015
     }
    ],
    [
     "role-dev",
     {
-     "sha256": "299402a79138573b13e4f9a7ce0238acc7fb2269f3d1ddd3854681d99a36b20d",
-     "chars": 3326,
-     "bytes": 3326
+     "sha256": "79dc710cd16bf524efb30abd364810a7a3f5bb72718575ae439a91b7dd208430",
+     "chars": 3353,
+     "bytes": 3353
     }
    ],
    [
     "role-reviewer",
     {
-     "sha256": "f1a12926409ebf7d1c7265d6f816da72b138417a4e6809e74908726440154197",
-     "chars": 2604,
-     "bytes": 2610
+     "sha256": "e272713f60ea9c8fde24c76298951053193e517bc48df6b76cb2cc3bf15b4636",
+     "chars": 2688,
+     "bytes": 2694
     }
    ],
    [
     "role-qa",
     {
-     "sha256": "7d40bfb006265f325d957ddc76ab89affde5a1784b3585ba9fbf5754ab5c2946",
-     "chars": 2906,
-     "bytes": 2914
+     "sha256": "21cf97299b7f6f187912fed3cbfcc9f42989d2bc62f9dbf37519d5ac1aa65179",
+     "chars": 2918,
+     "bytes": 2926
     }
    ],
    [
@@ -2189,8 +2189,8 @@
     ],
     [
      "skills/asking-and-writing/SKILL.md",
-     "7feefd519270711fec3b9cca47e6d03a01350b4271a192ffa42fb875316ea6ee",
-     2460
+     "06c4b88b732c33a5dc7e8e18d3c69d6c81351004df3c8d27ddd44567c08f19ec",
+     2583
     ],
     [
      "skills/brainstorming/SKILL.md",
@@ -2324,8 +2324,8 @@
     ],
     [
      "skills/evidence-and-handover/SKILL.md",
-     "93cec1d772fca685335352d7312a1924894b967313b538e38aea2f1db50bd4ae",
-     2843
+     "873b2e5ab1032fc9a7b1da4aa55611e4da36738dc8fdb131d95e72a838e99985",
+     2906
     ],
     [
      "skills/keeping-memory/SKILL.md",
@@ -2344,13 +2344,13 @@
     ],
     [
      "skills/role-ba/SKILL.md",
-     "65b7ea6ba7965aa0075ae05917e2ba87f86b4ad98b77c8442876d1a4f05bc246",
-     6981
+     "1ea036434db3294c4bf2d9c02c33114ee47643d6e2d52988550619691f174fe2",
+     7015
     ],
     [
      "skills/role-ba/templates/bugfix-spec.md",
-     "86ab1c6e56fa533474c0f9aca29611184030ce4a97d24a57ef4e1b67edef9aac",
-     746
+     "c320dbc0f4e1f46e3e5d844d9974a5be42aaa0dcbf9d64fab07acd0c7689ea52",
+     785
     ],
     [
      "skills/role-ba/templates/data-dictionary.md",
@@ -2389,8 +2389,8 @@
     ],
     [
      "skills/role-ba/templates/quality-checklist.md",
-     "e46e2959a5b175da4f22ce6950ad2224ce3b607af71ad8e1b354684d2736836e",
-     1451
+     "9a1e342548c1ed85a0d6946de4de6bbb0ce8fb8f2eec920df9951e2768168fbf",
+     1628
     ],
     [
      "skills/role-ba/templates/use-case.md",
@@ -2404,8 +2404,8 @@
     ],
     [
      "skills/role-dev/SKILL.md",
-     "299402a79138573b13e4f9a7ce0238acc7fb2269f3d1ddd3854681d99a36b20d",
-     3326
+     "79dc710cd16bf524efb30abd364810a7a3f5bb72718575ae439a91b7dd208430",
+     3353
     ],
     [
      "skills/role-devops/SKILL.md",
@@ -2414,18 +2414,18 @@
     ],
     [
      "skills/role-pm/SKILL.md",
-     "dabe6d81395d2c96a0f77e4879f785721cfbdd4521151d518799896c8f5e9be6",
-     3601
+     "f9811598d74ed4c569b84082da522f2fcd2efb3bdab25ea0ad6bdcf404c43bc4",
+     3786
     ],
     [
      "skills/role-qa/SKILL.md",
-     "7d40bfb006265f325d957ddc76ab89affde5a1784b3585ba9fbf5754ab5c2946",
-     2914
+     "21cf97299b7f6f187912fed3cbfcc9f42989d2bc62f9dbf37519d5ac1aa65179",
+     2926
     ],
     [
      "skills/role-reviewer/SKILL.md",
-     "f1a12926409ebf7d1c7265d6f816da72b138417a4e6809e74908726440154197",
-     2610
+     "e272713f60ea9c8fde24c76298951053193e517bc48df6b76cb2cc3bf15b4636",
+     2694
     ],
     [
      "skills/role-security-reviewer/SKILL.md",
@@ -2829,18 +2829,18 @@
     ],
     [
      "skills/working-a-ticket/SKILL.md",
-     "2f322a93ec10d3861beec5e40da83e487509bce2c99ab9bbcd7e1f15fa80ee8e",
-     6256
+     "474c3a18e86ca44a1a13f054f44c1407eefac8c6a77d8dd65c0f7b7fbf28cf56",
+     6444
     ],
     [
      "skills/working-together/SKILL.md",
-     "bb0e9887342c7c2d63d2248005d34119a47b07bae741faa58cef1832649f008d",
-     3977
+     "05c87e3f30a8c0f5e4897266f6e4acaeb45b1fdc57d27cc5787b90d6fa86ea5d",
+     4054
     ],
     [
      "skills/working-with-tickets/SKILL.md",
-     "767d0ca645ba78496dccf200339a38d4318ae279461aced26ddef2151ea2a4f2",
-     11241
+     "269dd9580966b2510d6f8c65adf46882de9aa0fc576736dd5a984d784c3b74be",
+     11291
     ]
    ]
   },
@@ -2889,8 +2889,8 @@
      ],
      [
       "skills/working-a-ticket/SKILL.md",
-      "2f322a93ec10d3861beec5e40da83e487509bce2c99ab9bbcd7e1f15fa80ee8e",
-      6256
+      "474c3a18e86ca44a1a13f054f44c1407eefac8c6a77d8dd65c0f7b7fbf28cf56",
+      6444
      ]
     ]
    },
@@ -3302,13 +3302,13 @@
      ],
      [
       "skills/role-ba/SKILL.md",
-      "65b7ea6ba7965aa0075ae05917e2ba87f86b4ad98b77c8442876d1a4f05bc246",
-      6981
+      "1ea036434db3294c4bf2d9c02c33114ee47643d6e2d52988550619691f174fe2",
+      7015
      ],
      [
       "skills/role-ba/templates/bugfix-spec.md",
-      "86ab1c6e56fa533474c0f9aca29611184030ce4a97d24a57ef4e1b67edef9aac",
-      746
+      "c320dbc0f4e1f46e3e5d844d9974a5be42aaa0dcbf9d64fab07acd0c7689ea52",
+      785
      ],
      [
       "skills/role-ba/templates/data-dictionary.md",
@@ -3347,8 +3347,8 @@
      ],
      [
       "skills/role-ba/templates/quality-checklist.md",
-      "e46e2959a5b175da4f22ce6950ad2224ce3b607af71ad8e1b354684d2736836e",
-      1451
+      "9a1e342548c1ed85a0d6946de4de6bbb0ce8fb8f2eec920df9951e2768168fbf",
+      1628
      ],
      [
       "skills/role-ba/templates/use-case.md",
@@ -3357,8 +3357,8 @@
      ],
      [
       "skills/role-dev/SKILL.md",
-      "299402a79138573b13e4f9a7ce0238acc7fb2269f3d1ddd3854681d99a36b20d",
-      3326
+      "79dc710cd16bf524efb30abd364810a7a3f5bb72718575ae439a91b7dd208430",
+      3353
      ]
     ]
    },

@@ -513,7 +513,7 @@ fn test_the_lead_is_told_the_way_of_working_and_still_chooses_the_roles() {
     let steps = [
         "1. Test cases (the ticket's test cases, not the Dev's own tests) are written from the ticket before the code, by a role other than the Dev.",
         "2. A Reviewer who did not build it reads the change.",
-        "3. Findings are fixed in one batch, at most two rounds.",
+        "3. Findings are fixed in one batch, at most two rounds. Then stop: report `partial`, list what is still open in `open_items` and `findings`, and leave the criteria it touches unticked.",
         "4. Before a second try, write in the work log what is different this time; if nothing is, stop and say so.",
     ];
     let at: Vec<usize> = steps.iter().map(|step| rules.find(step).unwrap_or_else(|| panic!("no {step}"))).collect();
