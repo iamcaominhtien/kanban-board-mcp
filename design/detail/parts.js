@@ -78,7 +78,7 @@ const P = (() => {
     board: { name: 'The board', look: 'board' },
   };
   const option = (q, x, o = {}) =>
-    `<button type="button" class="option${o.chosen ? ' is-chosen' : ''}${look(x)}"${at({ v: 'Option', el: `option-${x.key}`, f: 'question.options[]', to: o.off ? '' : (x.to ?? q.to), why: o.off || x.off, focus: x.focus })}><span class="grow"><span class="option-name"><span data-v="Option, name" data-f="question.options[].label">${esc(x.label)}</span>${x.suggested ? chip('Suggested', 'ok', { f: 'question.options[].suggested' }) : ''}</span>${x.cost ? `<span class="option-cost" data-v="Option, cost" data-f="question.options[].cost">${esc(x.cost)}</span>` : ''}</span></button>`;
+    `<button type="button" class="option${o.chosen || x.chosen ? ' is-chosen' : ''}${look(x)}"${at({ v: 'Option', el: `option-${x.key}`, f: 'question.options[]', to: o.off ? '' : (x.to ?? q.to), why: o.off || x.off, focus: x.focus })}><span class="grow"><span class="option-name"><span data-v="Option, name" data-f="question.options[].label">${esc(x.label)}</span>${x.suggested ? chip('Suggested', 'ok', { f: 'question.options[].suggested' }) : ''}</span>${x.cost ? `<span class="option-cost" data-v="Option, cost" data-f="question.options[].cost">${esc(x.cost)}</span>` : ''}</span></button>`;
   const question = (q) => {
     const who = ASKERS[q.asker ?? 'team'];
     const level = q.level === 'can_wait' ? chip('Can wait', 'plain', { f: 'question.level' }) : chip('Stops the work', 'warn', { f: 'question.level' });
@@ -92,5 +92,46 @@ const P = (() => {
     `<div class="q-own" data-el="own"><div class="grow"><label class="label">${esc(o.label ?? 'Or answer in your own words')}<input class="field${look(o)}" data-v="Field" data-f="answer.text" placeholder="Type an answer…" value="${esc(o.value ?? '')}"${o.why ? ' readonly' : ''}${o.focus ? ' data-focus' : ''}></label></div>${btn('Send', { primary: true, el: 'send', to: o.value ? o.to : '', why: o.why ?? (o.value ? '' : 'Type an answer first') })}</div>`;
   const foot = (html) => `<div class="q-foot" data-el="foot" data-v="Question, last line">${html}</div>`;
 
-  return { esc, icon, btn, link, iconBtn, chip, avatar, person, note, offline, failed, skeleton, windowOf, ticketHead, plainHead, dialog, output, question, options, own, foot, at, look };
+
+  /** The chip of a release: one of the states of the first table of #494. */
+  const RELEASES = { draft: ['Draft', 'plain'], running: ['Running', 'work'], paused: ['Paused', 'warn'], ready: ['Ready', 'ok'], handed_over: ['Handed over', 'work'], released: ['Released', 'ok'], closed: ['Closed', ''] };
+  const releaseChip = (state, o = {}) => chip(...RELEASES[state], { f: 'release.state', el: 'state', ...o });
+  /** The chip of a ticket in a release: a state of the second table of #494, or a sub-line of one of them. */
+  const TICKETS = {
+    waiting: (t) => chip(t ?? 'Waiting', '', { icon: 'clock' }), at_work: (t) => chip(t ?? 'At work, try 1 of 3', 'work', { busy: true }), rests: () => chip('At work, try 1 of 3', 'work', { icon: 'pause' }), check_rests: () => chip('Checking', 'work', { icon: 'pause' }), joining: () => chip('Joining, you accepted it', 'work', { busy: true }), join_rests: () => chip('You accepted it', 'work', { icon: 'pause' }), not_in: () => chip('Not in it', '', { icon: 'minus' }), checking: (t) => chip(t ?? 'Checking', 'work', { busy: true }),
+    in: (t) => chip(t ?? 'In', 'ok', { icon: 'check' }), set_aside: (t) => chip(t ?? 'Set aside, needs you', 'warn', { icon: 'warning' }), moved_out: () => chip('Moved out', '', { icon: 'minus' }),
+  };
+  const ticketChip = (state, text) => TICKETS[state](text);
+
+  // ---- the team's own pages, drawn as the boards show them (.home gives them the board's colours)
+  /** A board: `head` across it, a wide left column and the right column. `o.under` goes across the bottom. */
+  const home = (left, right, o = {}) =>
+    `<div class="home${o.one ? ' home-one' : ''}" data-el="page" data-v="Page of the team">${o.head ?? ''}<div class="home-cols"><div class="home-main" data-v="Page, left column">${left}</div>${right === null ? '' : `<div class="home-side" data-el="side" data-v="Page, right column">${right}</div>`}</div></div>${o.ask ?? ''}`;
+  const label = (text) => `<h2 class="home-label" data-v="Label of a part of the page">${esc(text)}</h2>`;
+  /** The six lines of “Before it goes out”. lines: [ok, text, what is missing]; k is what is ok. */
+  const LINES = ['Tests, lint and build pass on the release branch', 'Every ticket is in, or moved out by you', 'One pass over the whole app, by QA and a User tester', 'Release notes are written', 'No open “must fix” from a Reviewer', 'You have seen the pictures'];
+  const beforeList = (marks = {}, o = {}) => {
+    const lines = LINES.map((text, i) => ({ text, ...(i < (o.ok ?? 0) ? { s: 'ok' } : { s: 'open' }), ...marks[i + 1] }));
+    const count = lines.filter((l) => l.s === 'ok').length;
+    return `<section class="stack" data-el="before" data-v="Before it goes out"><h2 class="home-h2" data-el="count" data-v="Before it goes out, head">Before it goes out, ${count} of 6</h2><ul class="golist">${lines.map((l, i) => `<li class="goline goline-${l.s}" data-el="line-${i + 1}" data-v="Line of the list, ${{ ok: 'done', bad: 'failed', work: 'at work', open: 'open' }[l.s]}" data-f="before-go.lines[].ok"><span class="gomark" aria-hidden="true">${l.s === 'ok' ? icon('check', 13) : l.s === 'bad' ? icon('close', 13) : l.s === 'work' ? '<span class="spin" data-el="spin"></span>' : ''}</span><span class="grow"><span data-v="Line of the list, words">${esc(l.text)}</span><span class="sr">${{ ok: ': done', bad: ': failed', work: ': at work', open: ': open' }[l.s]}</span>${l.why ? `<span class="goline-why" data-v="Line of the list, what is missing" data-f="before-go.lines[].text">${esc(l.why)}</span>` : ''}${l.more ?? ''}</span></li>`).join('')}</ul></section>`;
+  };
+  /** Go and Not yet, with the line that says why or what Go does. */
+  const goBar = (o = {}) =>
+    `<div class="gobar" data-el="gobar" data-v="Go and Not yet"><div class="row">${`<span class="grow gobar-go" data-el="go">${btn(o.text ?? 'Go, release 5.12', { primary: true, v: 'Button, big', to: o.why ? '' : o.to ?? '', why: o.why, busy: o.busy, focus: o.focus })}</span>`}${btn('Not yet', { v: 'Button, big second', to: o.notYet ?? '', why: o.notYetWhy })}</div><p class="gobar-why" data-v="Line under Go" data-f="release.handover, release.branch, project.base_branch">${esc(o.line ?? 'Go opens when the list above is ticked. It pushes release/5.12 and opens a pull request to main. Until that is merged, main does not change.')}</p></div>`;
+  /** “Chosen for you”: choices: {text, on, to, look, focus}. */
+  const chosen = (choices, o = {}) =>
+    `<section class="stack" data-el="chosen" data-v="Chosen for you"><h2 class="home-h3">Chosen for you, easy to change</h2>${choices.length ? `<ul class="chosen">${choices.map((c) => `<li class="choice" data-v="A choice"><span class="grow"><span class="choice-text" data-v="A choice, words" data-f="ai_question.answer">${esc(c.text)}</span><span class="choice-on" data-v="A choice, tickets" data-f="ai_question.ticket_id, ticket.blocked_by">${esc(c.on)}</span></span>${o.fixed ? '' : link('Change', { to: c.to, look: c.look, focus: c.focus, label: `Change: ${c.text}` })}</li>`).join('')}</ul>` : '<p class="muted">Nothing was chosen for you.</p>'}</section>`;
+  /** The demo pictures. shots: {name, seen, missing, to, look, focus, el}. The app draws the picture itself; the page a plain stand-in. */
+  const pictures = (shots, o = {}) =>
+    `<section class="stack" data-el="pictures" data-v="Pictures for the demo"><h2 class="home-h3">${esc(o.title ?? 'Pictures for the demo')}</h2><div class="shots">${shots.map((s) => `<button type="button" class="shot${s.seen ? ' is-seen' : ''}${look(s)}"${at({ v: s.missing ? 'Picture, none' : 'Picture', el: s.el, to: s.to, focus: s.focus, f: 'test_case.proof_file, ticket.title' })}><span>${esc(s.missing ? `No picture: ${s.name}` : `Picture: ${s.name}`)}</span>${s.seen ? `<span class="shot-seen">${icon('check', 11)}Opened</span>` : ''}</button>`).join('')}</div>${o.after ?? ''}</section>`;
+  /** One bar of the usage of a Claude account. */
+  const usage = (used, keep, o = {}) => {
+    const none = used === null;
+    return `<div class="usage" data-el="${o.el ?? 'usage'}" data-v="Usage bar"><div class="usage-bar" role="img" aria-label="${none ? 'No reading' : `${used}% used, the team stops above ${100 - keep}%`}"><i class="usage-used" data-el="${o.el ?? 'usage'}-used" style="width: ${none ? 0 : used}%" data-v="Usage bar, used"></i><i class="usage-kept" style="width: ${keep}%" data-v="Usage bar, kept for you"></i></div><p class="usage-words" data-v="Usage bar, words" data-f="ai.usage.used, ai_account_state.keep_five_hour">${none ? 'No reading' : `${used}% used ${o.of ?? 'now'}`} · ${keep}% kept for you · the team stops above ${100 - keep}%</p></div>`;
+  };
+  /** The morning note. blocks: {head, joined, next, needs, chose} */
+  const morning = (blocks, o = {}) =>
+    `<${o.to ? 'button type="button"' : 'div'} class="morning${look(o)}"${at({ v: 'Morning note', el: 'morning', to: o.to, focus: o.focus })}>${blocks.map((b) => `<span class="morning-block"${b.lang ? ` lang="${b.lang}"` : ''}><span class="morning-head" data-v="Morning note, head" data-f="notification.created_at, team.name">${esc(b.head)}</span><span data-v="Morning note, line" data-f="release_ticket.state">${esc(b.joined)}</span><span data-v="Morning note, line">${esc(b.next)}</span><span data-v="Morning note, line" data-f="ai_question.answer">${esc([b.needs, b.chose].filter(Boolean).join(' '))}</span></span>`).join('')}</${o.to ? 'button' : 'div'}>`;
+
+  return { releaseChip, ticketChip, home, label, beforeList, goBar, chosen, pictures, usage, morning, esc, icon, btn, link, iconBtn, chip, avatar, person, note, offline, failed, skeleton, windowOf, ticketHead, plainHead, dialog, output, question, options, own, foot, at, look };
 })();

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan and Ready check of a release: every state (A7b)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { btn, link, chip, note, offline, failed, skeleton, home, label, esc, at, look, dialog } = P;
+const RIGHT = 'You can read this project, not change it.';
+const TITLES = ['Short words in the address', 'Copy the link from the bar', 'A link opens the same filters', 'Old links still open'];
+const OK = 'Board check: nothing missing. Reader: I could build this without asking.';
+const READY = { chip: chip('Ready', 'ok', { icon: 'check', f: 'ready.ready' }), more: OK };
+const MISSING = `<ul class="missing" data-v="Missing list" data-f="ready.missing[]"><li>Example is empty</li><li>Criterion 3 has no check</li></ul>`;
+const ASKS = `<p data-v="The reader’s question" data-f="ready.reader[]"><b>The reader asks:</b> What should I see when the link names a deleted tag?</p>`;
+const NOT = { chip: chip('Not ready', 'warn', { icon: 'warning', f: 'ready.ready' }), more: MISSING + ASKS };
+const CHECKING = { chip: chip('Checking', 'work', { busy: true, f: 'ai_run.state' }), more: '' };
+const REASONS = ['The title has 3 characters. It needs 5 to 70.', 'The title is only “Fix”. Say what is fixed.', 'There is no criterion.', 'There are 9 criteria. More than 8 means two tickets.', '“Where” is empty', 'It waits for KAN-190, which is not in 5.12 and not Done.', 'KAN-205 and KAN-207 wait for each other.'];
+const UNREAD = { chip: chip('Not read yet', '', { icon: 'clock', f: 'ready.reader' }), more: 'Board check: nothing missing. Reader: not read yet.' };
+
+/** One ticket of the plan. r: {n, key, title, chip, more, look, focus, lang, to, el} */
+const row = (r) => `<li class="plan-row${look(r)}" data-el="${r.el ?? 'row'}" data-v="Ticket of the plan"${r.lang ? ` lang="${r.lang}"` : ''}><span class="plan-n" data-v="Number of a ticket" data-f="release_ticket.position">${r.n}</span><span class="mono muted" data-v="Ticket, key" data-f="ticket.id">${r.key}</span><span>${link(r.title, { plain: true, el: r.titleEl ?? '', f: 'ticket.title', to: r.to, look: r.focus, focus: r.focus })}</span><span${r.chipEl ? ` data-el="${r.chipEl}"` : ''}>${r.chip}</span>${r.more ? `<div class="plan-more"${r.moreEl ? ` data-el="${r.moreEl}"` : ''}>${r.more}</div>` : ''}</li>`;
+const list = (rows) => `<ol class="plan-list" data-el="list" data-v="List of the plan">${rows.map(row).join('')}</ol>`;
+const four = (last = READY, rest = READY) => TITLES.map((title, i) => ({ n: i + 1, key: `KAN-${205 + i}`, title, ...(i === 3 ? { el: 'fixed', ...last } : rest) }));
+const title = (count, extra = '') => `<div class="home-title"><h1>The plan of release 5.12</h1><span class="row" data-el="count">${count}${extra}</span></div>`;
+const count = (text, tone) => chip(text, tone, { el: '', f: 'ready.ready' });
+const goal = () => `<div class="stack">${label('The goal')}<p class="goal-para" data-v="Goal, sentence in the plan" data-f="release.goal">People keep their filters when they reload, share a link, or come back tomorrow.</p><p class="muted">The first ticket is the thinnest slice that works.</p></div>`;
+const approve = (o = {}) => `<div class="stack" data-el="actions">${btn('Approve', { primary: true, v: 'Button, big', ...o, to: o.why ? '' : o.to ?? 'plan.list.approving' })}${btn('Plan it again', { to: o.why || o.busy ? '' : 'plan.list.planning', why: o.why })}<p class="muted" data-v="Line under Approve">${esc(o.line ?? 'You approve once. Then the team starts.')}</p></div>`;
+const page = (o) => home(`${o.head ?? ''}${o.title}${o.body}`, o.side === undefined ? `${goal()}${o.acts ?? approve()}` : o.side, { ask: o.ask });
+const working = (text) => `<p class="working" role="status"><span class="spin" data-el="spin"></span>${esc(text)}</p>`;
+const ready = (o = {}) => page({ title: title(count('4 tickets, all ready', 'ok')), body: list(four()), ...o });
+const someNot = (o = {}) => page({ title: title(count('3 ready, 1 not ready', 'warn')), body: list(four(NOT)), ...o });
+const notRead = (o = {}) => page({ title: title(count('Not read yet', '')), body: `<div data-el="note">${note('The reader did not finish. The board’s own check is done.', 'warn', { el: '', after: link('Read again', { to: 'plan.list.checking' }) })}</div>${list(four(UNREAD, UNREAD))}`, ...o });
+const ask = (heading, body, main, back) => dialog(heading, body, `${btn('Cancel', { to: back, focus: true })}${btn(main, { primary: true, to: 'plan.list.approving' })}`);
+const many = (n) => Array.from({ length: n }, (_, i) => ({ n: i + 1, key: `KAN-${201 + i}`, title: i < 4 ? TITLES[i] : `Step ${i - 3} of moving the old filters`, ...READY, more: '' }));
+
+// ---- one ticket alone
+const one = (t) => home(`<section class="stack"><h2 class="home-h3">KAN-208 in the plan</h2>${list([{ n: 4, key: 'KAN-208', title: 'Old links still open', el: 'ticket', chipEl: 'chip', moreEl: 'more', titleEl: 'title', ...t }])}</section>`, null, { one: true });
+const anyway = `<div class="row">${btn('Accept anyway', { sm: true, to: 'plan.ticket.accepted' })}</div>`;
+const notReady = (o = {}) => one({ ...NOT, more: NOT.more + anyway, ...o });
+
+KB.start({
+  screen: 'plan',
+  title: 'Plan (A7b)',
+  render: {
+    'plan.list.planning_again': () => page({ title: title(count('Planning', 'work')), body: `${working('PM and BA are changing the plan')}<p class="muted">The tickets you have are kept, and nothing is made twice.</p>${list(four(CHECKING, CHECKING))}`, side: `${goal()}<div class="row">${btn('Stop', { icon: 'stop', to: 'goal.page.clear' })}</div>` }),
+    'plan.list.approved_by_other': () => ready({ body: `<div data-el="note">${note('Ha Nguyen approved the plan just now.', '', { el: '' })}</div>${list(four())}`, side: goal() }),
+    'plan.list.accepted': () => page({ title: title(count('3 ready, 1 accepted anyway', 'ok')), body: list(four({ ...READY, chip: chip('Accepted anyway', 'warn', { icon: 'check', f: 'release_ticket.reason' }), more: MISSING })) }),
+    'plan.list.not_read_not_ready': () => page({ title: title(count('Not read yet', ''), count('1 not ready', 'warn')), body: `<div data-el="note">${note('The reader did not finish. The board’s own check is done.', 'warn', { el: '', after: link('Read again', { to: 'plan.list.checking' }) })}</div>${list(four(NOT, UNREAD))}`, acts: approve({ to: 'plan.list.confirm_both' }) }),
+    'plan.list.confirm_both': () => page({ title: title(count('Not read yet', ''), count('1 not ready', 'warn')), body: list(four(NOT, UNREAD)), ask: ask('Approve with 1 ticket not ready, before the reader has read?', '<p>KAN-208 Old links still open</p><p class="muted">Nobody has asked whether these tickets can be built without a question.</p>', 'Accept anyway', 'plan.list.not_read_not_ready') }),
+    'plan.list.recheck_not_ready': () => page({ title: title(count('1 not ready', 'warn')), body: list(four({ ...NOT, more: `${MISSING}<p>Change the ticket yourself, then it is checked again.</p>` })), acts: approve({ to: 'plan.list.confirm_not_ready' }) }),
+    'plan.list.planning': () => page({ title: title(count('Planning', 'work')), body: `${working('PM and BA are writing the plan')}<p class="muted">You can close the page.</p>${skeleton()}`, side: `${goal()}<div class="row">${btn('Stop', { icon: 'stop', to: 'goal.page.clear' })}</div>` }),
+    'plan.list.failed': () => page({ title: title(count('Failed', 'bad')), body: `<div data-el="note">${note('The planning run failed. The tickets it made are kept, and nothing is made twice.', 'bad', { el: '' })}</div>${list(four(CHECKING).slice(0, 2).map((r) => ({ ...r, chip: chip('Not checked', '') , more: '' })))}`, side: `${goal()}${btn('Plan it again', { primary: true, v: 'Button, big', to: 'plan.list.planning' })}` }),
+    'plan.list.none': () => page({ title: title(count('No tickets', '')), body: `<div data-el="note">${note('The plan has no ticket.', 'warn', { el: '' })}</div>`, side: `${goal()}${btn('Plan it again', { primary: true, v: 'Button, big', to: 'plan.list.planning' })}` }),
+    'plan.list.checking': () => page({ title: title(count('Checking the plan', 'work')), body: `${working('The reader is reading all 4 tickets')}<p class="muted">This run only reads: it changes no ticket and no file.</p>${list(four(CHECKING, CHECKING))}`, acts: approve({ why: 'Wait for the check' }) }),
+    'plan.list.all_ready': () => ready(),
+    'plan.list.some_not_ready': () => someNot({ acts: approve({ to: 'plan.list.confirm_not_ready' }) }),
+    'plan.list.not_read': () => notRead({ acts: approve({ to: 'plan.list.confirm_not_read' }) }),
+    'plan.list.confirm_not_ready': () => someNot({ ask: ask('Approve with 1 ticket not ready?', '<p>KAN-208 Old links still open</p><p class="muted">The team starts it with what is missing.</p>', 'Accept anyway', 'plan.list.some_not_ready') }),
+    'plan.list.confirm_not_read': () => notRead({ ask: ask('Approve before the reader has read?', '<p>Nobody has asked whether these tickets can be built without a question.</p>', 'Approve anyway', 'plan.list.not_read') }),
+    'plan.list.approving': () => ready({ acts: approve({ busy: true, to: '', focus: true, line: 'The release is being approved.' }) }),
+    'plan.list.approve_failed': () => ready({ title: title(count('4 tickets, all ready', 'ok')), body: `<div data-el="note">${note("Couldn't approve. Nothing was changed.", 'bad', { el: '', after: link('Try again', { to: 'plan.list.approving', focus: true }) })}</div>${list(four())}` }),
+    'plan.list.one': () => page({ title: title(count('1 ticket, ready', 'ok')), body: list([{ n: 1, key: 'KAN-205', title: TITLES[0], ...READY }]) }),
+    'plan.list.eleven': () => page({ title: title(count('11 tickets, all ready', 'ok')), body: list(many(11)) }),
+    'plan.list.too_many': () => page({ title: title(count('20 tickets, all ready', 'ok')), body: `${note('More than 12: this may be two releases', 'warn')}${list(many(20))}` }),
+    'plan.list.rechecking': () => page({ title: title(count('Checking', 'work')), body: `${note('The goal changed. Only the waiting tickets are checked again.', '')}${list(four(CHECKING).map((r, i) => (i < 2 ? { ...r, chip: chip('In', 'ok', { icon: 'check' }), more: '' } : { ...r, ...CHECKING })))}`, acts: `${working('The reader is reading 2 tickets')}${approve({ why: 'Wait for the check' })}` }),
+    'plan.list.long': () => ready({ body: list([{ n: 1, key: 'KAN-202', title: 'Keep the filter of each person for each project, also after signing out, after the board is started again and after the project gets a new name', ...READY }, { n: 2, key: 'KAN-211', title: 'saveTheFilterOfThePersonForEachProjectAndForEachBoardWithoutAskingAgain', ...READY }]), title: title(count('2 tickets, all ready', 'ok')) }),
+    'plan.list.vietnamese': () => ready({ title: title(count('2 tickets, all ready', 'ok')), body: list([{ n: 1, key: 'KAN-207', lang: 'vi', title: 'Liên kết mở đúng những bộ lọc đã chọn', ...READY }, { n: 2, key: 'KAN-208', lang: 'vi', title: 'Liên kết cũ vẫn mở đúng bộ lọc', ...READY }]) }),
+    'plan.list.loading': () => page({ title: title(''), body: skeleton(), side: skeleton(2) }),
+    'plan.list.load_failed': () => page({ title: title(''), body: failed('the plan', 'plan.list.loading'), side: null }),
+    'plan.list.offline': () => ready({ head: offline(), acts: approve({ why: 'Not connected. Try again when the board answers.' }) }),
+    'plan.list.changed': () => ready({ body: `<div data-el="note">${note('Changed just now', '', { el: '' })}</div>${list(four())}` }),
+    'plan.list.no_right': () => ready({ head: note(RIGHT, '', { icon: 'lock' }), side: goal() }),
+
+    'plan.ticket.not_ready': () => notReady(),
+    'plan.ticket.hover': () => notReady({ look: 'hover' }),
+    'plan.ticket.pressed': () => notReady({ look: 'pressed', to: 'release.ticket.waiting' }),
+    'plan.ticket.focus': () => notReady({ focus: 'focus', to: 'release.ticket.waiting' }),
+    'plan.ticket.answered': () => one({ ...READY, more: 'The BA answered the question. The reader does not read a second time.' }),
+    'plan.ticket.reasons': () => one({ chip: NOT.chip, more: `<ul class="missing" data-v="Missing list" data-f="ready.missing[]">${REASONS.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` }),
+    'plan.ticket.not_ready_yours': () => one({ ...NOT, more: `${MISSING}<p>Change the ticket yourself, then it is checked again.</p><div class="row">${btn('Open the ticket', { sm: true, to: 'release.ticket.waiting' })}</div>` }),
+    'plan.ticket.fixing': () => one({ ...NOT, more: `${working('BA is answering in the ticket')}${MISSING}${ASKS}` }),
+    'plan.ticket.checking': () => one({ ...CHECKING, more: '<p>The board checks it, then the reader reads it.</p>' }),
+    'plan.ticket.ready': () => one(READY),
+    'plan.ticket.asks_you': () => one({ chip: NOT.chip, more: `<p>What the BA cannot know is asked of you.</p><div class="row">${chip('Waits for your answer', 'warn', { f: 'ai_question.state' })}${btn('Answer', { sm: true, to: 'question.card.open' })}</div>` }),
+    'plan.ticket.accepted': () => one({ chip: chip('Accepted anyway', 'warn', { icon: 'check', f: 'release_ticket.reason' }), more: MISSING }),
+    'plan.ticket.not_read': () => one({ ...UNREAD, more: `${UNREAD.more}<div class="row">${link('Read again', { to: 'plan.ticket.checking' })}</div>` }),
+  },
+});
+</script>
+</body>
+</html>

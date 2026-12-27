@@ -61,10 +61,10 @@ const ten10 = (n) => needs(named(short(Q1), 'card') + named(short(Q2), 'card-2')
 // The question that could wait, and the one the board asks
 const WENT_ON = { asker: 'team', level: 'can_wait', when: 'KAN-205 · asked at 11:40', text: 'I used the short words in the address. All right?', options: [{ key: 'short', label: 'Short words', cost: 'It went on with this. KAN-206, 207 and 208 build on it.', suggested: true, look: 'chosen', to: '', off: 'It went on with this already' }, { key: 'codes', label: 'Codes', cost: 'About 40 minutes more. Three tickets change.' }], to: 'question.card.can_wait_answering' };
 const went = `<span class="q-said">${icon('play')}<span>It went on with the suggestion. You can change it until the ticket is done.</span></span>`;
-const BOARD = { asker: 'board', when: 'KAN-211 · asked at 14:18', text: 'Three tries did not finish KAN-211. What should happen with it?', to: SEND, options: [LEAVE, RETRY, { key: 'accept', label: 'Accept as it is', cost: 'The note does not say which filter hides the ticket. It asks you for a reason first.', to: 'question.card.board_reason' }] };
+const BOARD = { asker: 'board', when: 'KAN-211 · asked at 14:18', text: 'Three tries did not finish KAN-211. What should happen with it?', to: SEND, options: [LEAVE, RETRY, { key: 'accept', label: 'Accept anyway', cost: 'The note does not say which filter hides the ticket. It asks you for a reason first.', to: 'question.card.board_reason' }] };
 /** The window of an option that needs a reason. It lies over the card. */
 const reasonWindow = (reason) => one(open(BOARD, { own: false })) + dialog('Accept KAN-211 as it is?', `<div><p>It joins release 5.12 although this is missing:</p><ul class="missing" data-v="Missing list, in a window"><li>The note does not say which filter hides the ticket</li></ul></div><label class="label">Why is it good enough?<textarea class="field" data-v="Field, long" data-f="release_ticket.reason" data-focus>${esc(reason)}</textarea></label>${reason ? '' : '<p class="muted">Write a reason first. It is kept with the ticket.</p>'}`,
-  btn('Cancel', { to: 'question.card.from_board' }) + `<span data-el="go">${btn('Accept as it is', { primary: true, why: reason ? '' : 'Write a reason first', to: reason ? 'question.card.board_answering' : '' })}</span>`);
+  btn('Cancel', { to: 'question.card.from_board' }) + `<span data-el="go">${btn('Accept anyway', { primary: true, why: reason ? '' : 'Write a reason first', to: reason ? 'question.card.board_answering' : '' })}</span>`);
 
 KB.start({
   screen: 'question',
@@ -115,9 +115,9 @@ KB.start({
     'question.card.from_board': () => one(open(marked(BOARD, 'accept', { focus: true }), { own: false })),
     'question.card.board_reason': () => reasonWindow(''),
     'question.card.board_reason_ready': () => reasonWindow('The word “hidden” is enough for this version.'),
-    'question.card.board_answering': () => one(ten(BOARD, 'Accept as it is', 'count', 'question.card.board_undone')),
+    'question.card.board_answering': () => one(ten(BOARD, 'Accept anyway', 'count', 'question.card.board_undone')),
     'question.card.board_undone': () => one(open(marked(BOARD, 'accept', { focus: true, to: 'question.card.board_reason_ready' }), { own: false, before: problem('Not sent. The question is open again.'), foot: clock('At 14:36 it goes on with the suggestion.') })),
-    'question.card.board_sent': () => one(ten(BOARD, 'Accept as it is', 'sent', '', 'The board tries to put it into release 5.12.')),
+    'question.card.board_sent': () => one(ten(BOARD, 'Accept anyway', 'sent', '', 'The board tries to put it into release 5.12.')),
     'question.card.from_outside': () => one(open({ ...Q4, to: SEND }, { foot: waits })),
     'question.card.outside_gone': () => threadOf(result(Q4, 'Yes, staging', 'Claude Code 2 is gone. Your answer is a comment on KAN-158.'), { key: 'KAN-158', title: 'Guide page for filters', look: 'outside', who: 'Claude Code 2', at: '14:27' }),
     'question.list.with_others': () => needs(short(Q1) + OTHERS, { count: 3 }),

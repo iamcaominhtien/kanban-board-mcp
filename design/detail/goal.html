@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goal of a release: every state (A7a)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { icon, btn, link, chip, note, offline, failed, skeleton, releaseChip, home, label, esc, at, look, options, dialog } = P;
+const RIGHT = 'You can read this project, not change it.';
+const GOAL = 'People keep their filters when they reload, share a link, or come back tomorrow.';
+const LONG = 'Whoever sets a filter on a board finds exactly the same filter again after a reload, in a link that a colleague opens, on another computer and also after signing out, for every project they have, without saving anything by hand.';
+const VN = 'Người dùng giữ được bộ lọc khi tải lại trang, khi gửi liên kết và khi quay lại vào ngày mai.';
+const DONE = ['Reload the page: the same filters are on', 'Send the link to someone: they see the same tickets', 'A link made before 5.12 still opens', 'A board with 400 tickets opens as fast as today'];
+const FOR = 'People who open the same board every day.';
+const EXAMPLE = 'Open Kanban Redesign, filter by High priority, 14 tickets show. Reload. The same 14 tickets show.';
+
+const block = (name, text, f) => `<div class="stack">${label(name)}<p data-v="Goal, text of a field" data-f="${f}">${esc(text)}</p></div>`;
+const line = (text, o = {}) => `<li><button type="button" class="goal-line${look(o)}"${at({ v: 'A line of the goal', el: o.el ?? 'line', to: o.to ?? 'goal.field.editing', focus: o.focus, f: 'release.done_when[]' })}><i aria-hidden="true"></i><span class="grow">${esc(text)}</span></button></li>`;
+const lines = (list, first = {}) => `<ul class="goal-lines" data-el="list">${list.map((t, i) => line(t, i ? { el: '' } : first)).join('')}</ul>`;
+/** The left column: the goal page. */
+const fields = (o = {}) => {
+  const done = o.done ?? DONE;
+  return `<div class="stack">${label('The goal')}<p class="goal-text" data-v="Goal, sentence" data-f="release.goal"${o.lang ? ` lang="${o.lang}"` : ''}>${esc(o.goal ?? GOAL)}</p></div>
+  ${o.only ? '' : `${block('For whom', o.lang ? 'Người mở cùng một bảng mỗi ngày.' : FOR, 'release.for_whom')}${block('For example', o.lang ? 'Lọc theo ưu tiên Cao: 14 phiếu. Tải lại: vẫn 14 phiếu.' : EXAMPLE, 'release.example')}
+  <div class="goal-grid"><div class="stack">${label('Done when')}${lines(done)}${link('Add a line', { el: 'add' })}</div>
+  <div class="stack">${block('Not this time', 'Saving a filter under a name. Sharing filters with a team.', 'release.not_this_time[]')}${block('What would make you say no', 'The address gets so long that nobody wants to send it.', 'release.reject_if[]')}${block('What must not break', 'Opening a ticket from a link. The Back button.', 'release.must_not_break[]')}</div></div>`}`;
+};
+const title = (pill) => `<div class="home-title"><h1>Release 5.12, Filters that stay</h1><span class="row" data-el="pill">${pill}</span></div>`;
+const pill = (text, tone, busy) => chip(text, tone, { el: '', busy, f: 'release.points[].answer' });
+const bubble = (text, o = {}) => `<div class="bubble" data-el="pm" data-v="The PM’s words" data-f="release.points, ai_run.state"${o.lang ? ` lang="${o.lang}"` : ''}><b>${esc(o.head ?? 'PM, in my own words')}</b><p>${esc(text)}</p></div>`;
+const SAY = 'The board remembers how you left it, and a link shows others the same view. I will not build saved views.';
+const P1 = { q: 'Are filters kept for each project, or one for all?', options: [{ key: '1', label: 'For each project', suggested: true, cost: 'Projects have different tags.' }, { key: '2', label: 'One for all', cost: 'Simpler, but a tag may not exist there.' }] };
+const P2 = { q: 'Someone opens your link but may not see the board. What do they get?', options: [{ key: '3', label: 'A clear message', suggested: true, cost: 'No ticket is shown.' }, { key: '4', label: 'The sign-in page', cost: 'They may think the link is broken.' }] };
+/** One point the PM cannot decide: a question with its answers, the shape of A3. o: {chosen, to, look, after, lang, el} */
+const point = (p, o = {}) => `<div class="point" data-el="${o.el ?? 'point-1'}" data-v="Point card"${o.lang ? ` lang="${o.lang}"` : ''}><h2 data-v="Point, question" data-f="release.points[].text">${esc(p.q)}</h2>${options({ to: o.to, options: p.options.map((x, i) => ({ ...x, chosen: o.chosen === i, look: o.look && i === 0 ? o.look : '', focus: o.look === 'focus' && i === 0 })) }, { off: o.off })}${o.after ?? ''}</div>`;
+const planBtn = (o = {}) => `<div class="stack" data-el="actions">${btn('Plan it', { primary: true, v: 'Button, big', el: 'plan', to: o.why ? '' : 'goal.page.planning', why: o.why })}<p class="muted" data-v="Line under Plan it">${esc(o.line ?? o.why ?? '')}</p></div>`;
+const ask2 = (q, a, b, n) => ({ q, options: [{ key: `${n}`, label: a[0], suggested: true, cost: a[1] }, { key: `${n + 1}`, label: b[0], cost: b[1] }] });
+const MANY = [P1, P2,
+  ask2('Is a filter kept after you sign out?', ['Yes', 'It is kept for the person.'], ['No', 'Simpler.'], 5),
+  ask2('Does the search box count as a filter?', ['Yes', 'The link shows it too.'], ['No', 'The link is shorter.'], 7),
+  ask2('What happens to a filter by a deleted tag?', ['It is dropped', 'A line says so.'], ['It stays', 'The board may look empty.'], 9)];
+const both = `<div class="row"><h2 class="home-h3 grow">Two points I cannot decide for you</h2>${link('Take both suggestions', { to: 'goal.page.clear' })}</div>`;
+const askAgain = link('Ask again', { to: 'goal.page.asking_again' });
+const whichTeam = `<label class="label">Ask the PM of<select class="field" data-v="Field" data-f="release.pm_team"><option>Frontend team</option></select></label>`;
+const openSide = () => `${bubble(SAY)}${both}${point(P1, { to: 'goal.page.one_open' })}${point(P2, { el: 'point-2', to: 'goal.page.one_open' })}<div class="row">${askAgain}</div>${planBtn({ why: 'Works when both points are answered.' })}`;
+const oneSide = (head = '') => `${head}${bubble(SAY)}<h2 class="home-h3">One point I cannot decide for you</h2>${point(P1, { chosen: 0, after: link('Change', { to: 'goal.page.two_open', label: 'Change the answer of the first point' }) })}${point(P2, { el: 'point-2', to: 'goal.page.clear' })}<div class="row">${link('Take the suggestion', { to: 'goal.page.clear' })}${askAgain}</div>${planBtn({ why: 'Works when the point is answered.' })}`;
+const clearSide = () => `${bubble(SAY)}<p class="muted">Nothing is open. Smaller choices are taken for you and marked.</p><div class="row">${askAgain}</div>${planBtn()}`;
+const page = (p, o, right) => home(`${o.head ?? ''}${title(p)}${fields(o)}`, right, { ask: o.ask });
+const working = (text) => `<p class="working" role="status"><span class="spin" data-el="spin"></span>${esc(text)}</p>`;
+const emptyFields = (value) => `<label class="label">The goal<textarea class="field" data-v="Field, long" data-f="release.goal" data-el="goal" placeholder="Write the goal in one sentence" data-focus>${esc(value)}</textarea></label>`;
+const early = (value, p, right) => home(`${title(p)}${value === null ? fields({ only: true }) : emptyFields(value)}`, right);
+const lone = (body) => home(body, null, { one: true });
+
+// ---- one point alone
+const own = (o = {}) => `<div class="q-own" data-el="own"><label class="label grow">Or answer in your own words<input class="field" data-v="Field" data-f="release.points[].answer" value="${esc(o.value ?? '')}" placeholder="Type an answer…"></label>${btn('Send', { primary: true, el: 'send', to: o.value ? 'goal.point.saving' : '', why: o.value ? '' : 'Type an answer first' })}</div>`;
+const card = (o = {}) => lone(point(o.p ?? P1, { to: 'goal.point.saving', el: 'point', ...o, after: o.after ?? own() }));
+// ---- the list “Done when” alone
+const done = (body) => lone(`<section class="stack" data-el="done">${label('Done when')}${body}</section>`);
+const add = (o = {}) => link('Add a line', { el: 'add', to: 'goal.field.editing', ...o });
+const editor = (value, o = {}) => `<div class="stack" data-el="edit"><input class="field" data-v="Field" data-f="release.done_when[]" aria-label="Line of “Done when”" value="${esc(value)}"${o.busy ? ' readonly' : ''} data-focus><div class="row">${btn('Save', { primary: true, sm: true, busy: o.busy, to: o.busy ? '' : 'goal.field.saving' })}${btn('Cancel', { sm: true, to: 'goal.field.view', why: o.busy ? 'Saving' : '' })}${btn('Delete', { sm: true, why: o.busy ? 'Saving' : '' })}</div></div>`;
+const rest = DONE.slice(1);
+const editing = (o = {}) => done(`${o.note ?? ''}${editor(o.value ?? DONE[0], o)}${lines(rest, { el: '' })}`);
+
+KB.start({
+  screen: 'goal',
+  title: 'Goal (A7a)',
+  render: {
+    'goal.page.empty': () => early('', pill('No goal yet', ''), `${bubble('Write one sentence about what should be true after this release. Then ask me.', { head: 'PM' })}<div class="row">${btn('Ask the PM', { primary: true, why: 'Write the goal first' })}</div>${planBtn({ why: 'Write the goal first' })}`),
+    'goal.page.sentence': () => early(GOAL, pill('Not asked yet', ''), `${bubble('I say it back in my own words and ask only what I cannot decide.', { head: 'PM' })}${whichTeam}<div class="row">${btn('Ask the PM', { primary: true, to: 'goal.page.asking' })}</div>${planBtn()}`),
+    'goal.page.asking': () => early(GOAL, pill('PM at work', 'work'), `<div class="bubble" data-el="pm" data-v="The PM’s words" data-f="ai_run.state">${working('PM is reading your goal')}<p class="muted">You can go on writing. What you change is kept.</p></div><div class="row">${btn('Stop', { icon: 'stop', to: 'goal.page.sentence' })}</div>${planBtn({ why: 'Wait for the PM, or stop it' })}`),
+    'goal.page.asking_again': () => page(pill('PM at work', 'work'), {}, `<div class="bubble" data-el="pm" data-v="The PM’s words" data-f="ai_run.state">${working('PM is reading your goal')}<p class="muted">Your lines stay as you wrote them.</p></div><div class="row">${btn('Stop', { icon: 'stop', to: 'goal.page.clear' })}</div>${planBtn({ why: 'Wait for the PM, or stop it' })}`),
+    'goal.page.many_open': () => page(pill('5 points are not clear yet', 'warn'), {}, `${bubble(SAY)}<div class="row"><h2 class="home-h3 grow">5 points I cannot decide for you</h2>${link('Take all 5 suggestions', { to: 'goal.page.clear' })}</div>${MANY.map((p, i) => point(p, { el: `point-${i + 1}` })).join('')}${planBtn({ why: 'Works when the points are answered.' })}`),
+    'goal.page.no_team': () => early(GOAL, pill('Not asked yet', ''), `<div data-el="pm">${note('This project has no team with a PM. Write the goal by hand, or make a team.', 'warn', { el: '', after: link('Open the teams', { to: 'goal.page.sentence' }) })}</div>${planBtn()}`),
+    'goal.page.locked': () => page(`${pill('Approved', 'ok')}${releaseChip('ready', { el: '' })}`, {}, `${bubble(SAY)}<p class="muted">The goal does not change while the release is ready or handed over.</p>`),
+    'goal.page.final': () => page(releaseChip('released', { el: '' }), {}, `${bubble(SAY)}<p class="muted">The goal of a released release does not change.</p>`),
+    'goal.page.two_open': () => page(pill('2 points are not clear yet', 'warn'), {}, openSide()),
+    'goal.page.one_open': () => page(pill('1 point is not clear yet', 'warn'), { done: [...DONE, 'Each project keeps its own filters'] }, oneSide()),
+    'goal.page.clear': () => page(pill('Clear', 'ok'), { done: [...DONE, 'Each project keeps its own filters', 'Someone without access sees “You cannot open this board”'] }, clearSide()),
+    'goal.page.planning': () => page(pill('Planning', 'work'), {}, `${bubble(SAY)}<div class="done-box" data-el="note" data-v="Box after Plan it">${working('PM and BA write the plan. You get it once, to approve.')}${link('Undo', { to: 'goal.page.clear', focus: true })}</div>`),
+    'goal.page.failed': () => early(GOAL, pill('Not asked yet', ''), `<div data-el="note">${note('The PM’s run failed. What you wrote is kept.', 'bad', { el: '', after: link('Ask again', { to: 'goal.page.asking' }) })}</div>${planBtn()}`),
+    'goal.page.by_hand': () => page(pill('Not asked yet', ''), {}, `${bubble('Not asked yet. Ask the PM, or plan it as it is.', { head: 'PM' })}<div class="row">${btn('Ask the PM', { to: 'goal.page.asking' })}</div>${planBtn()}`),
+    'goal.page.approved': () => page(`${pill('Approved', 'ok')}${releaseChip('running', { el: '' })}`, {}, `${bubble(SAY)}<p class="muted">A change of the goal pauses the release.</p>`),
+    'goal.page.goal_changed': () => page(releaseChip('paused', { el: '' }), { goal: 'People keep their filters when they reload or share a link.' }, `<div data-el="note">${note('The goal changed. Read it and approve it again to go on.', 'warn', { el: '', icon: 'pause' })}</div>${btn('Approve', { primary: true, v: 'Button, big', to: 'goal.page.approved' })}`),
+    'goal.page.long': () => page(pill('Clear', 'ok'), { goal: LONG }, clearSide()),
+    'goal.page.vietnamese': () => page(pill('Clear', 'ok'), { goal: VN, lang: 'vi', done: ['Tải lại trang: vẫn đúng bộ lọc đó', 'Gửi liên kết: người khác thấy cùng các phiếu'] }, `${bubble('Bảng nhớ cách bạn để nó, và liên kết cho người khác thấy đúng như vậy.', { lang: 'vi' })}<p class="muted">Nothing is open. Smaller choices are taken for you and marked.</p>${planBtn()}`),
+    'goal.page.loading': () => home(`${title('')}${skeleton()}`, skeleton(2)),
+    'goal.page.load_failed': () => home(`${title('')}${failed('the goal', 'goal.page.loading')}`, null),
+    'goal.page.offline': () => page(pill('2 points are not clear yet', 'warn'), { head: offline() }, `${bubble(SAY)}${point(P1, { off: true })}${point(P2, { el: 'point-2', off: true })}${planBtn({ why: 'Not connected. Try again when the board answers.' })}`),
+    'goal.page.changed': () => page(pill('1 point is not clear yet', 'warn'), {}, oneSide(`<div data-el="note">${note('Ha Nguyen answered a point just now.', '', { el: '' })}</div>`)),
+    'goal.page.no_right': () => page(pill('2 points are not clear yet', 'warn'), { head: note(RIGHT, '', { icon: 'lock' }) }, `${bubble(SAY)}${point(P1, { off: true })}${point(P2, { el: 'point-2', off: true })}`),
+
+    'goal.point.normal': () => card(),
+    'goal.point.hover': () => card({ look: 'hover' }),
+    'goal.point.pressed': () => card({ look: 'pressed' }),
+    'goal.point.focus': () => card({ look: 'focus' }),
+    'goal.point.own': () => card({ after: own({ value: 'For each project, but the person is kept for all of them.' }) }),
+    'goal.point.saving': () => card({ chosen: 0, off: true, after: working('Saving') }),
+    'goal.point.chosen': () => card({ chosen: 0, off: true, after: link('Change', { to: 'goal.point.normal', focus: true, label: 'Change' }) }),
+    'goal.point.failed': () => card({ after: `<div data-el="note">${note("Couldn't save the answer. Nothing was changed.", 'bad', { el: '', after: link('Try again', { to: 'goal.point.saving', focus: true }) })}</div>` }),
+    'goal.point.long': () => card({ p: { q: 'When a colleague who was never added to this project opens a link that somebody sent them many months ago, with a filter by a tag that has been deleted since then, what do they see?', options: P1.options }, after: own() }),
+    'goal.point.vietnamese': () => card({ lang: 'vi', p: { q: 'Bộ lọc được giữ riêng cho từng dự án, hay dùng chung cho tất cả?', options: [{ key: '1', label: 'Theo từng dự án', suggested: true, cost: 'Mỗi dự án có nhãn khác nhau.' }, { key: '2', label: 'Dùng chung', cost: 'Đơn giản hơn.' }] } }),
+
+    'goal.field.view': () => done(`${lines(DONE)}${add()}`),
+    'goal.field.hover': () => done(`${lines(DONE, { look: 'hover' })}${add()}`),
+    'goal.field.pressed': () => done(`${lines(DONE, { look: 'pressed' })}${add()}`),
+    'goal.field.focus': () => done(`${lines(DONE, { look: 'focus', focus: true })}${add()}`),
+    'goal.field.editing': () => editing(),
+    'goal.field.saving': () => editing({ busy: true }),
+    'goal.field.refused': () => done(`<div data-el="note">${note('Changed by Ha Nguyen', 'warn', { el: '' })}</div><p class="muted">Your words are kept here. The line now says: “Reload: every filter is on again”</p>${`<input class="field" data-v="Field" data-el="edit" data-f="release.done_when[]" aria-label="Your words" value="Reload the page: the same filters are still on" data-focus>`}<div class="row">${btn('Use theirs', { to: 'goal.field.view' })}${btn('Save mine', { primary: true, to: 'goal.field.saving' })}</div><div data-el="list">${lines(rest, { el: '' })}</div>`),
+    'goal.field.failed': () => editing({ note: `<div data-el="note">${note("Couldn't save. Nothing was changed.", 'bad', { el: '', after: link('Try again', { to: 'goal.field.saving', focus: true }) })}</div>` }),
+    'goal.field.empty': () => done(`<p class="empty" data-el="list">No line yet. Add how you will know it is done.</p>${add()}`),
+    'goal.field.many': () => done(`${lines([...DONE, 'Each project keeps its own filters', 'Someone without access sees “You cannot open this board”', 'A filter set in the address wins over the saved one', 'A deleted tag is named in a line above the board', 'Back goes to the board without the filter', 'The filter bar shows what is on'])}${add()}`),
+  },
+});
+</script>
+</body>
+</html>

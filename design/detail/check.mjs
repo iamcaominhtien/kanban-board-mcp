@@ -19,7 +19,7 @@ const only = flag('--screen') ? args[args.indexOf('--screen') + 1] : null;
 const file = (name) => path.join(HERE, name);
 const read = (name) => fs.readFileSync(file(name), 'utf8');
 
-const SCREENS = { criteria: 'A2', question: 'A3', outside: 'A4', checks: 'A5', release: 'A6' };
+const SCREENS = { criteria: 'A2', question: 'A3', outside: 'A4', checks: 'A5', release: 'A6', goal: 'A7a', plan: 'A7b', drive: 'A8', rules: 'A9', go: 'A10a', releasepage: 'A10b' };
 const WIDTHS = [1280, 820, 390];
 const KINDS = ['empty', 'loading', 'normal', 'long text', 'Vietnamese text', 'many', 'too many', 'pointer over', 'pressed', 'keyboard focus', 'disabled with its reason', 'at work', 'done', 'failed', 'not connected', 'changed by somebody else meanwhile', 'no right to change'];
 const FIELDS = ['id', 'tickets', 'screen', 'part', 'state', 'enters_by', 'leaves_by', 'data', 'words', 'keyboard', 'motion', 'moves'];

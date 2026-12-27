@@ -14,7 +14,7 @@
 <script src="player.js"></script>
 <script>
 'use strict';
-const { icon, btn, link, iconBtn, chip, note, offline, failed, skeleton, windowOf, ticketHead, dialog, at, look, esc } = P;
+const { releaseChip, ticketChip, icon, btn, link, iconBtn, chip, note, offline, failed, skeleton, windowOf, ticketHead, dialog, at, look, esc } = P;
 const TITLES = ['Remember the last filter', 'Remember it for each project', 'Filter by two people', 'Clear one filter with one click', 'Short words in the address', 'Copy the link from the bar', 'A link opens the same filters', 'Old links still open', 'Filter by a deleted tag says so', 'Same speed with 400 tickets', 'Say when a filter hides a new ticket'];
 const ALL = TITLES.map((title, i) => ({ key: `KAN-${201 + i}`, title }));
 const RIGHT = 'You can read this project, not change it.';
@@ -22,15 +22,11 @@ const LOST = 'Not connected. Try again when the board answers.';
 const MISSING = ['Criterion 2 has no fresh result', 'Tests failed on 1a2b3c4', '1 open must-fix finding'];
 
 // ---- a ticket in a release
-const STATE = {
-  waiting: (t) => chip(t ?? 'Waiting', '', { icon: 'clock' }), at_work: (t) => chip(t ?? 'At work, try 1 of 3', 'work', { busy: true }), rests: () => chip('At work, try 1 of 3', 'work', { icon: 'pause' }), check_rests: () => chip('Checking', 'work', { icon: 'pause' }), joining: () => chip('Joining, you accepted it', 'work', { busy: true }), join_rests: () => chip('You accepted it', 'work', { icon: 'pause' }), not_in: () => chip('Not in it', '', { icon: 'minus' }), checking: () => chip('Checking', 'work', { busy: true }),
-  in: (t) => chip(t ?? 'In', 'ok', { icon: 'check' }), set_aside: () => chip('Set aside, needs you', 'warn', { icon: 'warning' }), moved_out: () => chip('Moved out', '', { icon: 'minus' }),
-};
 const items = (list, where = '') => `<ul class="missing" data-v="Missing list${where}" data-f="release_ticket.reason">${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
 /** One row. t: {key, title, s, say, more, menu, look, open, to, mine, off, el} — `mine` marks the ticket a page is about. */
 const ticket = (t) => `<li class="ticket${look(t)}" data-v="Ticket in a release"${t.mine ? ' data-el="ticket"' : t.el ? ` data-el="${t.el}"` : ''}${t.lang ? ` lang="${t.lang}"` : ''}><span class="mono muted" data-v="Ticket, key" data-f="ticket.id">${t.key}</span>
   <span>${t.gone ? `<span class="muted">${t.gone}</span>` : link(t.title, { plain: true, f: 'ticket.title', el: t.mine ? 'open' : '', look: t.open, to: t.openTo, focus: t.focus })}</span>
-  <span class="ticket-side"><span${t.mine ? ' data-el="chip"' : ''} data-f="release_ticket.state">${STATE[t.s](t.say)}</span>${['waiting', 'at_work', 'rests', 'check_rests', 'checking'].includes(t.s) && !t.off ? iconBtn('more', `More for ${t.key}`, { to: t.menuTo }) : '<span class="ticket-gap"></span>'}</span>
+  <span class="ticket-side"><span${t.mine ? ' data-el="chip"' : ''} data-f="release_ticket.state">${ticketChip(t.s, t.say)}</span>${['waiting', 'at_work', 'rests', 'check_rests', 'checking'].includes(t.s) && !t.off ? iconBtn('more', `More for ${t.key}`, { to: t.menuTo }) : '<span class="ticket-gap"></span>'}</span>
   ${t.more ? `<div class="ticket-more"${t.mine ? ' data-el="more"' : ''}>${t.more}</div>` : ''}${t.menu ?? ''}</li>`;
 const tickets = (rows) => `<ul class="tickets" data-el="list" data-v="List of the tickets">${rows.map(ticket).join('')}</ul>`;
 const menu = (html) => `<div class="pop menu" role="menu" data-el="menu" data-v="Menu">${html}</div>`;
@@ -38,13 +34,12 @@ const item = (text, small, o = {}) => `<button type="button" role="menuitem"${at
 const OUT = 'It stays on the board, its branch stays.';
 
 // ---- the head
-const CHIP = { draft: ['Draft', 'plain'], running: ['Running', 'work'], paused: ['Paused', 'warn'], ready: ['Ready', 'ok'], handed_over: ['Handed over', 'work'], released: ['Released', 'ok'], closed: ['Closed', ''] };
 const approve = (o = {}) => btn('Approve', { primary: true, to: 'release.list.approving', ...o });
 const add = (o = {}) => btn('Add ticket', { icon: 'plus', ...o });
 const close = (o = {}) => btn('Close', { to: 'release.head.closed', ...o });
 const page = (state, count, acts, rows, o = {}) => windowOf(
   `<header class="window-head"><div class="rel-head"><span class="rel-flag" data-v="Flag of a release">${icon('flag', 16)}</span><div class="grow stack"><div><h1 class="rel-title" data-v="Title of a release" data-f="ticket.title"${o.lang ? ` lang="${o.lang}"` : ''}>${esc(o.title ?? 'Filters that stay')}</h1><p class="muted" data-v="Release, second line" data-f="ticket.id, release.version, release.branch"><span class="mono">KAN-200</span> · Release ${o.version ?? '5.12'}, branch <span class="mono">release/${o.version ?? '5.12'}</span></p></div>
-  <div class="rel-line"><span data-el="state">${chip(...CHIP[state], { f: 'release.state' })}</span><span class="muted" data-v="Release, count" data-f="release_ticket.state">${count}</span>${o.also ?? ''}</div></div><div class="rel-acts" data-el="acts">${acts}</div></div></header>`,
+  <div class="rel-line"><span data-el="state">${releaseChip(state, { el: '' })}</span><span class="muted" data-v="Release, count" data-f="release_ticket.state">${count}</span>${o.also ?? ''}</div></div><div class="rel-acts" data-el="acts">${acts}</div></div></header>`,
   `${o.note ?? ''}${o.body ?? tickets(rows)}`, { wide: true }) + (o.ask ?? '');
 /** Go on, on a paused release: A6 builds it, so that nobody is stuck. */
 const goOn = (o = {}) => btn('Go on', { primary: true, to: 'release.head.running', ...o });

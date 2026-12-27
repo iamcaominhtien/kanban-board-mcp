@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Go: every state (A10a)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { btn, link, chip, note, offline, failed, skeleton, releaseChip, home, beforeList, goBar, chosen, pictures, dialog, esc, icon } = P;
+const RIGHT = 'You can read this project, not change it.';
+const PUSH_LINE = 'It pushes release/5.12 and opens a pull request to main. Until that is merged, main does not change.';
+const CHOICES = [{ text: 'The address uses short words, not codes', on: 'KAN-205, and KAN-206, 207 and 208 build on it' }, { text: 'A deleted tag is named in a line above the board', on: 'KAN-209' }];
+const SHOTS = ['the board after a reload', 'the same link at a colleague’s', '“1 filter no longer exists”'];
+const RUNNING = '3 at work, 1 set aside';
+
+const ok = { s: 'ok' };
+const marks = (done, more = {}) => ({ ...Object.fromEntries(done.map((n) => [n, ok])), ...more });
+const title = (state = 'ready', focus = false) => `<div class="home-title"><h1${focus ? ' tabindex="-1" data-focus' : ''}>Release 5.12, Filters that stay</h1><span class="row">${releaseChip(state)}</span></div>`;
+const box = (html) => `<div data-el="note">${html}</div>`;
+const tip = (text, tone = '', after = '', iconName) => box(note(text, tone, { el: '', after, icon: iconName }));
+const fix = (to) => `<span class="row">${link('Make a ticket for it', { to })}</span>`;
+
+// ---- the list “Before it goes out”: the left column; choices and Go on the right
+const offBar = (o = {}) => goBar({ why: 'The list is not ticked yet', line: 'Go opens when the list above is ticked.', ...o });
+const openBar = (o = {}) => goBar({ to: 'go.send.confirm', notYet: 'go.notyet.field', line: PUSH_LINE, ...o });
+const listPage = (m, o = {}) => home(`${title(o.state ?? (o.bar ? 'ready' : 'running'))}${o.note ?? ''}${o.list ?? beforeList(m)}${o.after ?? ''}`, `${chosen(CHOICES)}${o.bar ?? offBar()}`);
+const full = [1, 2, 3, 4, 5, 6];
+const bugCard = (inner) => `<div class="point" data-el="card" data-v="Point card">${inner}</div>`;
+
+// ---- Go and what follows: the whole list is ticked
+const sendPage = (bar, o = {}) => home(`${title(o.state ?? 'ready', o.focusTitle)}${o.note ?? ''}${beforeList(marks(full))}`, `${chosen(CHOICES, { fixed: o.fixed })}${bar}`, { ask: o.ask });
+const ask = (text, go, back) => dialog('Go, release 5.12?', `<p>${esc(text)}</p>`, btn('Cancel', { to: back, focus: true }) + btn('Go', { primary: true, to: go }));
+const localBar = (o = {}) => goBar({ to: 'go.send.confirm_local', notYet: 'go.notyet.field', line: 'It merges release/5.12 into main on this computer, once. Until then main does not change.', ...o });
+const handed = (o = {}) => sendPage(`<p class="muted">${esc(o.line ?? 'Pull request #812 to main is open. main does not have 5.12 yet.')}</p>`, { state: 'handed_over', note: o.note, fixed: false });
+const failure = (text, message, bar) => sendPage(bar, { note: `<div data-el="note">${note(text, 'bad', { el: '' })}<p class="goline-why">${esc(message)}</p></div>` });
+
+// ---- Not yet
+const what = 'On a phone the filter is gone after a reload.';
+const form = (o = {}) => `<div class="stack" data-el="form"><label class="label">What is missing?<textarea class="field" data-v="Field, long" data-f="ticket.description" placeholder="Say what you miss"${o.busy ? ' readonly' : ''}${o.focus ? ' data-focus' : ''}>${esc(o.value ?? '')}</textarea></label>${o.note ?? ''}<div class="row"><span data-el="go">${btn('Make a ticket', { primary: true, busy: o.busy, focus: o.busyFocus, to: o.to ?? '', why: o.why })}</span>${btn('Cancel', { to: o.busy ? '' : 'go.send.ready', why: o.busy ? 'The ticket is being made' : '' })}</div></div>`;
+
+// ---- the demo pictures
+const shots = (o = {}) => SHOTS.map((name, i) => ({ name, to: 'go.seen.open', el: i === 0 ? 'shot-1' : '', seen: o.seen?.includes(i), look: i === 0 ? o.look : '', focus: i === 0 && o.focus }));
+const seenBtn = `<div class="row">${btn('Seen', { to: 'go.seen.seen' })}</div>`;
+const seenPage = (body, o = {}) => home(`${title()}${beforeList(marks(o.all ? full : [1, 2, 3, 4, 5]))}`, `${body}${o.all ? openBar() : offBar()}`, { ask: o.ask });
+
+KB.start({
+  screen: 'go',
+  title: 'Go (A10a)',
+  render: {
+    'go.list.zero': () => listPage(marks([], { 1: { s: 'open', why: 'No ticket has joined yet' } })),
+    'go.list.checks_ok': () => listPage(marks([1], { 2: { s: 'open', why: RUNNING } })),
+    'go.list.findings_ok': () => listPage(marks([1, 5])),
+    'go.list.notes_ok': () => listPage(marks([1, 4, 5], { 2: { s: 'open', why: RUNNING } })),
+    'go.list.tickets_ok': () => listPage(marks([1, 2, 4, 5], { 3: { s: 'work', why: 'QA and User tester are trying the whole app' } })),
+    'go.list.pass_ok': () => listPage(marks([1, 2, 3, 4, 5], { 6: { s: 'open', why: 'Open each picture, or press “Seen”.' } })),
+    'go.list.ready': () => listPage(marks(full), { bar: openBar({ to: '', notYet: '' }) }),
+    'go.list.pass_failed': () => listPage(marks([1, 2, 4, 5], { 3: { s: 'bad', why: 'The last pass did not finish.', more: `<span class="row">${link('Try again', { to: 'go.list.tickets_ok' })}</span>` } })),
+    'go.list.pass_limit': () => listPage(marks([1, 2, 4, 5], { 3: { s: 'open', why: 'The usage limit is reached. The last pass goes on by itself shortly after 16:00.' } })),
+    'go.list.stale_failed': () => listPage(marks([2, 3, 4, 5, 6], { 1: { s: 'bad', why: 'Tests failed after main was merged in.', more: fix('go.list.checks_ok') } })),
+    'go.list.check_failed': () => listPage(marks([2, 4, 5], { 1: { s: 'bad', why: 'Tests failed on 1a2b3c4.', more: fix('go.list.notes_ok') } })),
+    'go.list.skipped': () => listPage(marks(full, { 1: { s: 'ok', why: 'No check set for build, so it was not checked.' } }), { bar: openBar({ to: '', notYet: '' }) }),
+    'go.list.bug': () => listPage(marks([1, 4, 5], { 3: { s: 'bad', why: 'Found a bug: KAN-212 “The filter is lost on a phone”. The release runs again.' } })),
+    'go.list.bugs_ask': () => listPage(marks([1, 4, 5], { 3: { s: 'bad' } }), { after: bugCard(`<p><b>Two last runs found bugs. What now?</b></p><div class="row">${btn('Build them', { primary: true, to: 'go.list.notes_ok', focus: true })}${btn('Leave them for the next release', { to: 'go.list.left' })}</div>`) }),
+    'go.list.left': () => listPage(marks([1, 2, 3, 4, 5], { 3: { s: 'ok', why: '2 bugs are left for the next release.' } })),
+    'go.list.finding_open': () => listPage(marks([1], { 5: { s: 'bad', why: '1 open must-fix finding on KAN-207', more: fix('go.list.checks_ok') } })),
+    'go.list.stale': () => listPage(marks([2, 3, 4, 5, 6], { 1: { s: 'work', why: 'main has 4 new commits', more: '<span class="goline-why">They are merged into the release branch and the checks run again.</span>' } })),
+    'go.list.conflict': () => listPage(marks([2, 4, 5], { 1: { s: 'bad', why: 'main has 4 new commits', more: '<span class="goline-why">Bring in main: conflict in ui/src/filters/bar.tsx</span>' } })),
+    'go.list.loading': () => listPage({}, { list: `<div class="stack" data-el="before"><h2 class="home-h2">Before it goes out</h2>${skeleton(6)}</div>` }),
+    'go.list.load_failed': () => listPage({}, { list: `<div data-el="before">${failed('the list', 'go.list.loading')}</div>` }),
+    'go.list.offline': () => listPage(marks(full), { note: box(offline()), bar: openBar({ to: '', notYet: '', why: 'Not connected', notYetWhy: 'Not connected', line: 'Not connected. Try again when the board answers.' }) }),
+    'go.list.changed': () => listPage(marks([1, 2, 3, 4, 5]), { note: tip('Changed just now') }),
+    'go.list.vietnamese': () => listPage(marks([2, 4, 5], { 1: { s: 'bad', why: 'Kiểm thử thất bại trên 1a2b3c4: bộ lọc bị mất khi tải lại trang.' } })),
+    'go.list.long': () => listPage(marks([2, 4, 5], { 1: { s: 'bad', why: 'Tests failed on 1a2b3c4: filters.test.ts, “opens the same filters for another person who is signed in”' } })),
+
+    'go.send.ready': () => sendPage(openBar()),
+    'go.send.confirm': () => sendPage(openBar(), { ask: ask('release/5.12 is pushed, and a pull request to main is opened. main changes only when that pull request is merged.', 'go.send.pushing', 'go.send.ready') }),
+    'go.send.confirm_again': () => sendPage(openBar(), { ask: ask('Pull request #812 is still open. release/5.12 is pushed to it, and nothing else is opened.', 'go.send.pushing', 'go.send.ready') }),
+    'go.send.refused': () => sendPage(openBar(), { note: tip('Not sent: main has 4 new commits. The list was read again.', 'warn') }),
+    'go.send.local': () => sendPage(localBar()),
+    'go.send.confirm_local': () => sendPage(localBar(), { ask: ask('release/5.12 is merged into main on this computer. Nothing is pushed.', 'go.send.merging', 'go.send.local') }),
+    'go.send.pushing': () => sendPage(openBar({ to: '', busy: true, focus: true, notYet: '', notYetWhy: 'It is being sent', line: 'Pushing release/5.12' })),
+    'go.send.merging': () => sendPage(localBar({ to: '', busy: true, focus: true, notYet: '', notYetWhy: 'It is being merged', line: 'Merging release/5.12 into main' })),
+    'go.send.push_failed': () => failure("Couldn't push. The release is still ready.", 'remote: Permission to the repository was denied', openBar()),
+    'go.send.pr_failed': () => failure('release/5.12 is pushed, but the pull request could not be opened.', 'gh: could not create pull request: HTTP 502', openBar()),
+    'go.send.merge_failed': () => failure("Couldn't merge. Nothing was changed.", 'git: unable to write new index file', localBar()),
+    'go.send.dirty': () => failure("Couldn't merge: main has changes that are not committed. Nothing was changed.", 'ui/src/app.tsx, README.md', localBar()),
+    'go.send.handed_over': () => handed(),
+    'go.send.red_ci': () => handed({ note: tip('CI fails on pull request #812: test. No run starts by itself.', 'bad') }),
+    'go.send.closed_pr': () => sendPage(openBar(), { note: tip('Pull request #812 was closed without merging. The release is ready again.', 'warn') }),
+    'go.send.released': () => sendPage(`<p class="muted">Release 5.12 is in main. Nothing was published.</p>`, { state: 'released', focusTitle: true, fixed: true }),
+    'go.send.second': () => handed({ note: tip('Ha Nguyen pressed Go just now.'), line: 'Pull request #812' }),
+    'go.send.no_right': () => sendPage(openBar({ to: '', why: RIGHT, notYet: '', notYetWhy: RIGHT, line: RIGHT }), { note: box(note(RIGHT, '', { el: '', icon: 'lock' })), fixed: true }),
+
+    'go.notyet.field': () => sendPage(form({ focus: true, why: 'Write what is missing first' })),
+    'go.notyet.typed': () => sendPage(form({ value: what, focus: true, to: 'go.notyet.sending' })),
+    'go.notyet.sending': () => sendPage(form({ value: what, busy: true, busyFocus: true })),
+    'go.notyet.made': () => home(`${title('running')}${beforeList(marks([1, 4, 5], { 2: { s: 'open', why: '1 at work' } }))}`, `${chosen(CHOICES)}<div class="stack" data-el="form">${tip('KAN-212 is in release 5.12. The release runs again.', '')}<div class="row">${link('On a phone the filter is gone after a reload', { to: 'release.ticket.waiting', focus: true })}</div></div>${offBar()}`),
+    'go.notyet.failed': () => sendPage(form({ value: what, to: 'go.notyet.sending', note: tip("Couldn't make the ticket. Your words are kept.", 'bad', link('Try again', { to: 'go.notyet.sending', focus: true })) })),
+
+    'go.seen.unseen': () => seenPage(pictures(shots(), { after: seenBtn })),
+    'go.seen.hover': () => seenPage(pictures(shots({ look: 'hover' }), { after: seenBtn })),
+    'go.seen.pressed': () => seenPage(pictures(shots({ look: 'pressed' }), { after: seenBtn })),
+    'go.seen.focus': () => seenPage(pictures(shots({ look: 'focus', focus: true }), { after: seenBtn })),
+    'go.seen.open': () => seenPage(pictures(shots(), { after: seenBtn }), { ask: dialog('KAN-201 Remember the last filter', '<div class="viewer" data-v="Picture, opened" data-f="test_case.proof_file">Picture 1 of 3: the board after a reload</div>', btn('Close', { to: 'go.seen.some' }) + btn('Next picture', { primary: true, focus: true })) }),
+    'go.seen.some': () => seenPage(pictures(shots({ seen: [0] }), { after: `<p class="muted">1 of 3 opened</p>${seenBtn}` })),
+    'go.seen.seen': () => seenPage(pictures(shots({ seen: [0, 1, 2] }), { after: `<p data-el="done">${icon('check', 13)} You have seen the pictures.</p>` }), { all: true }),
+    'go.seen.missing': () => seenPage(pictures([...shots().slice(0, 2), { name: 'Same speed with 400 tickets', missing: true }], { after: seenBtn })),
+    'go.seen.many': () => seenPage(pictures(Array.from({ length: 11 }, (_, i) => ({ name: i === 0 ? 'Old links still open' : `step ${i + 1} of the filters`, to: 'go.seen.open', el: i === 0 ? 'shot-1' : '' })), { title: '11 pictures', after: seenBtn })),
+  },
+});
+</script>
+</body>
+</html>
