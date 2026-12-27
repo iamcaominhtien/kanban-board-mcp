@@ -442,18 +442,6 @@ pub async fn follow_settings(interval: Duration) {
     }
 }
 
-/// Refuses a test's clock when the settings now name another database than the one this process has open: the AI runner
-/// stays on the one it was started with, while the server already moved on.
-#[cfg(debug_assertions)]
-pub fn keep_clock_to_this_database() {
-    if time::clock_is_set()
-        && let Ok((target, _)) = resolve_target(&resolve_db_path())
-        && target.url(false) != current_target().url(false)
-    {
-        time::refuse_clock("the board changed to another database");
-    }
-}
-
 /// Announce changes that another process made to the database.
 ///
 /// The stdio MCP server (what the desktop app and editors launch) is a separate process from the API: its own

@@ -35,9 +35,9 @@ const ON_PUBLISH_KEY: usize = 0x4e4f_5449;
 /// during quiet hours (it waits for them to end), not for a snoozed, closed, cleared or unreachable row, and never
 /// for an AI recipient. Returns how many reminders were sent.
 pub async fn remind_unanswered(now: Option<DateTime<Utc>>) -> Result<i64> {
-    let now = now.unwrap_or_else(utcnow);
     let mut sent = 0;
     let session = kb_db::session();
+    let now = now.unwrap_or_else(utcnow); // after the session, as in `daycard::prune`
     let rows = notification::Entity::find()
         .filter(notification::Column::Needs.eq(true))
         .filter(notification::Column::DoneAt.is_null())
@@ -106,8 +106,8 @@ pub async fn remind_unanswered(now: Option<DateTime<Utc>>) -> Result<i64> {
 /// the panel, the count, a toast and the desktop notifier all see it come back (design C, "brings it back in 1
 /// hour"). Returns the newest event id, or `None` when nothing woke.
 pub async fn wake_snoozed(now: Option<DateTime<Utc>>) -> Result<Option<i32>> {
-    let now = now.unwrap_or_else(utcnow);
     let session = kb_db::session();
+    let now = now.unwrap_or_else(utcnow); // after the session, as in `daycard::prune`
     let rows = notification::Entity::find()
         .filter(notification::Column::SnoozedUntil.is_not_null())
         .filter(notification::Column::SnoozedUntil.lte(iso(&now)))

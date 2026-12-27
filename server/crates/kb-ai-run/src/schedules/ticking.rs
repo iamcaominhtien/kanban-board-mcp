@@ -65,7 +65,8 @@ pub async fn tick(now: Option<DateTime<Utc>>) -> Result<(), Error> {
     let _one_at_a_time = RT.lock.lock().await;
     // the session first: the time read after it is never ahead by a test's clock on data that came in since
     let session = database::session();
-    let now = now.unwrap_or_else(clock::now);
+    let given = now;
+    let now = given.unwrap_or_else(clock::now);
     let mut opened: Vec<String> = Vec::new();
     let follow_list: Vec<(String, String)> = {
         let session = session;
@@ -117,15 +118,15 @@ pub async fn tick(now: Option<DateTime<Utc>>) -> Result<(), Error> {
             .collect()
     };
     for sid in &opened {
-        try_start(sid, StartOpts { now: Some(now), ..Default::default() }).await?;
+        try_start(sid, StartOpts { now: given, ..Default::default() }).await?;
     }
     for (sid, state) in &follow_list {
         if opened.contains(sid) {
             continue;
         }
         match state.as_str() {
-            "waiting" | "ask" => try_start(sid, StartOpts { now: Some(now), ..Default::default() }).await?,
-            "running" => follow(sid, now).await?,
+            "waiting" | "ask" => try_start(sid, StartOpts { now: given, ..Default::default() }).await?,
+            "running" => follow(sid, given.unwrap_or_else(clock::now)).await?,
             _ => {}
         }
     }

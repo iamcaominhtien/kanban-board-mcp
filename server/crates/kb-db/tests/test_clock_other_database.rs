@@ -27,10 +27,12 @@ async fn a_database_opened_again_ends_the_moved_clock() {
     database::setup().await.unwrap();
     database::init_db().await.unwrap();
     assert!(ahead() > 863_000.0);
-    // what the runner looks at: the same database, so nothing to refuse
-    database::keep_clock_to_this_database();
-    assert!(ahead() > 863_000.0);
     // the same file, as after an import
     database::reinit_db(None).await.unwrap();
     assert!(!time::clock_is_set() && ahead().abs() < 5.0);
+    // for the other processes of the board, until its server starts again
+    let told = dir.path().join("clock.refused");
+    assert!(std::fs::read_to_string(&told).unwrap().contains("opened its database again"));
+    time::start_clock();
+    assert!(!told.exists());
 }

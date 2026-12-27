@@ -119,8 +119,8 @@ async fn a_clock_refused_while_running_is_refused_by_the_runner_too() {
     }
 }
 
-/// The runner stays on the database it was started with: when the data folder changes, it goes back to the real time as
-/// the server does. Each says so in its log.
+/// The runner stays on the database it was started with and cannot see that the server opened another one: the server
+/// tells it, also when it is still starting. Each says so in its log.
 #[tokio::test]
 async fn another_data_folder_ends_the_moved_time_of_the_runner_too() {
     let name = "another_data_folder_ends_the_moved_time_of_the_runner_too";
@@ -139,7 +139,7 @@ async fn another_data_folder_ends_the_moved_time_of_the_runner_too() {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let (server, runner) = ("the board opened its database again", "the board changed to another database");
+    let (server, runner) = ("the board opened its database again", "another process of the board refused it");
     assert!(!has(server) && !has(runner));
     let folder = home.path().join("moved");
     f.c.post("/settings/data-path", json!({"path": folder.to_string_lossy()})).await.assert_status(200);

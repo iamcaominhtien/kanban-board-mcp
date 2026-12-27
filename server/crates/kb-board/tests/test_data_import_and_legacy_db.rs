@@ -397,7 +397,7 @@ async fn the_other_servers_export_can_be_imported() {
 }
 
 /// A backup brings another board's rows, its schedules too: a clock that a test moved for its own data is refused from
-/// the import on, before the scheduler or a clean-up looks at the new rows.
+/// the import on.
 #[cfg(debug_assertions)]
 #[tokio::test]
 async fn an_import_ends_the_moved_clock() {

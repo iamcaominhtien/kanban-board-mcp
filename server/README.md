@@ -125,16 +125,17 @@ programs installed) and prints the two URLs; give them to the tests as `KANBAN_T
 removes them.
 
 **Letting time pass.** In a debug build, when `KANBAN_TEST_CLOCK` names a file, the server, its runner process and the
-stdio MCP server add the whole seconds in that file to the real time (`echo 28800 > clock` is eight hours later; a release build has no such code).
-A reminder that falls in the quiet hours (22:00 to 08:00 by default) waits for their end, also with a moved clock.
-Moving a board's time deletes what is then past its keeping time, by itself or when a page is opened: ticket folders of
-closed tickets, notifications, Docs exports, the Recycle Bin. So the clock is ignored, with a line in the log that says
-why, unless `KANBAN_CONFIG_DIR`, `KANBAN_DB_PATH` and `KANBAN_WORKSPACE_ROOT` are all set to paths of a board of its own
-(these, `KANBAN_UPLOADS_DIR`, `KANBAN_AI_RUNS_DIR` and `KANBAN_DATABASE_URL` name nothing in `~/.kanban-board` or
-`~/kanban-workspace`, and the workspace root does not hold those two), `config.json` there names no other data, and the
-workspace folder in Settings is `KANBAN_WORKSPACE_ROOT`. When that folder, the data folder or the database changes while
-the board runs, or a backup is imported, the clock is ignored within about a second and until the board is started again.
-Never point one of these variables at data you want to keep, and never import a real backup while the clock file is not `0`.
+stdio MCP server add the whole seconds in that file to the real time (`echo 28800 > clock` is eight hours later; a release
+build has no such code). A reminder that falls in the quiet hours (22:00 to 08:00 by default) waits for their end, also
+with a moved clock. Moving a board's time deletes what is then past its keeping time, by itself or when a page is opened
+(ticket folders of closed tickets, notifications, Docs exports, the Recycle Bin), and starts the schedules that are due.
+So **never move the clock on a board that holds a copy of real data**: its schedules start runs in the real repositories.
+The clock is ignored, with a line in the log that says why, unless `KANBAN_CONFIG_DIR`, `KANBAN_DB_PATH` and
+`KANBAN_WORKSPACE_ROOT` are all set to paths of a board of its own (these, `KANBAN_UPLOADS_DIR`, `KANBAN_AI_RUNS_DIR` and
+`KANBAN_DATABASE_URL` name nothing in `~/.kanban-board` or `~/kanban-workspace`, and the workspace root does not hold those
+two), `config.json` there names no other data, and the workspace folder in Settings is `KANBAN_WORKSPACE_ROOT`. When that
+folder, the data folder or the database changes while the board runs, or a backup is imported, every process of the board
+ignores the clock, a few seconds later at most, until the server is started again (`<clock file>.refused` holds the reason).
 A process that runs keeps the last number while the file is empty: write `0` to go back.
 In a test: `Options { clock: true, .. }` and `server.clock().forward(24)`; in `e2e/`: `clock: true` on the scenario and
 `await s.clock.forward(2)`, which moves the browser too. The crates that `scripts/check_clock.py` names read their time

@@ -75,6 +75,8 @@ fn main() -> std::process::ExitCode {
         let code = runtime.block_on(kb_app::lifespan::runner());
         return std::process::ExitCode::from(u8::try_from(code).unwrap_or(1));
     }
+    #[cfg(debug_assertions)]
+    kb_base::time::start_clock();
     kb_base::api_secret::init();
     if std::env::var("KANBAN_RUNNER").unwrap_or_default().is_empty() {
         set_env("KANBAN_RUNNER", "process");

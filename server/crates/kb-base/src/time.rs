@@ -43,7 +43,7 @@ pub fn clock_is_set() -> bool {
     false
 }
 
-/// Back to the computer's clock for the rest of this process, with `why` in the log: the caller found that a moved
+/// Back to the computer's clock for every process of the board until its server starts again, with `why` in the log: the caller found that a moved
 /// clock would reach what belongs to a person (a clean-up that goes by age deletes real folders). Debug builds only,
 /// as the clock itself; nothing happens when no clock is set.
 #[cfg(debug_assertions)]
@@ -51,11 +51,20 @@ pub fn refuse_clock(why: &str) {
     test_clock::refuse(why);
 }
 
+/// Called by the server before anything else: ends what [`refuse_clock`] said for the board's processes last time.
+#[cfg(debug_assertions)]
+pub fn start_clock() {
+    test_clock::start();
+}
+
 /// [`refuse_clock`] when `file`, the SQLite database in use, is in a folder of the person's own board. Debug builds only.
 #[cfg(debug_assertions)]
 pub fn keep_clock_off_own_database(file: &std::path::Path) {
     if clock_is_set() && test_clock::is_persons(file, &crate::config::home_dir()) {
-        test_clock::refuse(&format!("the database in use is one of your own board ({})", file.display()));
+        test_clock::refuse(&format!(
+            "the database in use is one of your own board (KANBAN_DATABASE_URL: {})",
+            file.display()
+        ));
     }
 }
 
@@ -178,11 +187,38 @@ mod test_clock {
                 Err(why) => tracing::error!("{VARIABLE} is ignored: {why}"),
             }
         }
-        clock.as_deref().ok()
+        let path = clock.as_deref().ok()?;
+        if let Ok(why) = std::fs::read_to_string(refusal(path)) {
+            stop(&format!("another process of the board refused it: {why}"));
+            return None;
+        }
+        Some(path)
+    }
+
+    /// The file beside the clock file that tells the other processes of the board (the AI runner, the stdio MCP server)
+    /// that one refused the clock: they cannot see an import or a change of folder by themselves.
+    fn refusal(path: &Path) -> PathBuf {
+        let mut name = path.as_os_str().to_owned();
+        name.push(".refused");
+        name.into()
+    }
+
+    pub(super) fn start() {
+        if let Some(Ok(path)) = CLOCK.as_ref() {
+            let _ = std::fs::remove_file(refusal(path)); // usually not there
+        }
     }
 
     pub(super) fn refuse(why: &str) {
-        if file().is_some() && !REFUSED.swap(true, Ordering::Relaxed) {
+        let Some(path) = file() else { return };
+        if let Err(err) = std::fs::write(refusal(path), why) {
+            tracing::error!("{VARIABLE}: the other processes of the board could not be told: {err}");
+        }
+        stop(why);
+    }
+
+    fn stop(why: &str) {
+        if !REFUSED.swap(true, Ordering::Relaxed) {
             tracing::error!("{VARIABLE} is ignored until the board is started again: {why}");
         }
     }

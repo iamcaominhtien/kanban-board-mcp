@@ -52,15 +52,13 @@ async fn check_test_clock() {
     }
 }
 
-/// `check_test_clock` at once and then every second in the task it returns, for the processes without a sweep loop: when
-/// the workspace folder or the database changes in Settings, they go back to the real time as the server does.
+/// `check_test_clock` at once and then every second in the task it returns, for the stdio MCP server: it runs also when
+/// no server does that would tell it (the runner always has one).
 pub(crate) async fn follow_test_clock() -> JoinHandle<()> {
     check_test_clock().await;
     tokio::spawn(async {
         while kb_base::time::clock_is_set() {
             tokio::time::sleep(Duration::from_secs(1)).await;
-            #[cfg(debug_assertions)]
-            database::keep_clock_to_this_database();
             // a look that fails (the database is away for a moment) is made again
             let _ = kb_board::workspace::check_test_clock(&database::session()).await;
         }
@@ -155,8 +153,5 @@ pub async fn runner() -> i32 {
         tracing::error!(target: "kanban.runner", "The AI runner cannot open the database: {err}");
         return 1;
     }
-    let clock = follow_test_clock().await;
-    let code = kb_ai_run::runner::main().await;
-    clock.abort();
-    code
+    kb_ai_run::runner::main().await
 }

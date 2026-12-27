@@ -99,7 +99,7 @@ async fn keep_clock_to_own_root(root: &str) {
             (pypath::realpath(&pypath::expanduser(root)).await, pypath::realpath(&pypath::expanduser(&named)).await);
         if named.is_empty() || used != own {
             time::refuse_clock(&format!(
-                "the workspace folder in use is {root:?}, not KANBAN_WORKSPACE_ROOT ({named:?}); set it back in Settings first"
+                "the workspace folder in use is {root:?}, not KANBAN_WORKSPACE_ROOT ({named:?}): its data is not the test's own"
             ));
         }
     }
