@@ -383,9 +383,29 @@ describe('after the checks', () => {
     expect(output()?.textContent?.trim()).toBe('ran');
   });
 
+  it('changed_files: where the board kept a copy stays in the output', async () => {
+    const tail =
+      'ran\nThe board kept a copy of the changed files: git show refs/kanban/checks/c1\nThe command changed files: a.py\nIt was put back.';
+    show({ rows: [failed({ exitCode: 0, tail, reason: { code: 'changed_files', files: ['a.py'], restored: true } })] });
+    await shows('The command changed files: a.py. It was put back.', 'Show output');
+    fireEvent.click(screen.getByRole('button', { name: 'Show output of Tests' }));
+    expect(output()?.textContent).toContain('git show refs/kanban/checks/c1');
+    expect(output()?.textContent).not.toContain('It was put back.');
+  });
+
+  it.each([
+    ['new_commit', 'The branch got a new commit while this ran. Nothing was put back.'],
+    ['moved', 'Not run: the branch has a new commit.'],
+    ['uncommitted', 'Not run: the folder has changes that are not in a commit.'],
+  ] as const)('cancelled with %s says why', async (code, words) => {
+    show({ rows: [failed({ state: 'cancelled', exitCode: null, tail: '', reason: { code } })] });
+    await shows(words);
+  });
+
   it('changed_many: five names and how many more, closed even with an exit code', async () => {
-    const files = Array.from({ length: 302 }, (_, i) => `f${i}`);
-    show({ rows: [failed({ reason: { code: 'changed_files', files, restored: true } })] });
+    // the board sends the first 100 names and how many there were
+    const files = Array.from({ length: 100 }, (_, i) => `f${i}`);
+    show({ rows: [failed({ reason: { code: 'changed_files', files, count: 302, restored: true } })] });
     await shows('The command changed files: f0, f1, f2, f3, f4 and 297 more. They were put back.', 'exit code 1');
     expect(output()).toBeNull();
   });
@@ -538,5 +558,108 @@ describe('words', () => {
     ]);
     expect([42_000, 3_605_000, -5].map(clockWords)).toEqual(['0:42', '1:00:05', '0:00']);
     expect(namesWords(['a', 'b'])).toBe('a, b');
+  });
+});
+
+describe('the moves (design/detail/states.json)', () => {
+  /** A browser that animates, with reduced motion on or off. */
+  function animating(reduced = false) {
+    Object.assign(document, { getAnimations: () => [] });
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduced && query.includes('reduce') }));
+  }
+  const chip = (kind: CheckKind) => screen.getByTestId(`check-${kind}`).querySelector('.ck-chip')!;
+  const fold = () => output()?.closest('.ck-fold');
+  const toggle = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  // jsdom has no AnimationEvent, so React listens under the old name
+  const moved = (el: Element) => fireEvent(el, new Event('webkitAnimationEnd', { bubbles: true }));
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'getAnimations');
+    vi.unstubAllGlobals();
+  });
+
+  it('what a ticket opens with does not move', async () => {
+    animating();
+    show({ rows: [failed()] });
+    await shows('Failed');
+    expect(chip('test').className).not.toContain('ck-chip-in');
+    expect(fold()?.className).not.toContain('ck-fold-in');
+    expect(section().querySelector('.ck-row-new')).toBeNull();
+  });
+
+  it('the output opens, and stays until it has closed', async () => {
+    animating();
+    show({ rows: PASSED() });
+    await shows('Passed');
+    toggle('Show output of Tests');
+    expect(fold()?.className).toContain('ck-fold-in');
+    toggle('Hide output of Tests');
+    expect(fold()?.className).toContain('ck-fold-out');
+    expect(fold()?.getAttribute('aria-hidden')).toBe('true');
+    moved(fold()!);
+    expect(output()).toBeNull();
+  });
+
+  it('with reduced motion the new state is there at once', async () => {
+    animating(true);
+    show({ rows: PASSED() });
+    await shows('Passed');
+    toggle('Show output of Tests');
+    toggle('Hide output of Tests');
+    expect(output()).toBeNull();
+  });
+
+  it('new rows appear, and a result comes to rest while a waiting state only appears', async () => {
+    animating();
+    show();
+    await shows('Not run yet');
+    board.rows = all({ state: 'queued' });
+    fireEvent.click(runButton());
+    await shows('Queued');
+    expect(section().querySelectorAll('.ck-row-new')).toHaveLength(3);
+    expect(section().querySelector('.ck-face-in')).not.toBeNull();
+    board.rows = [
+      row('test', { state: 'running' }),
+      row('lint', { state: 'queued' }),
+      row('build', { state: 'queued' }),
+    ];
+    await act(async () => event('running'));
+    await shows('Running');
+    expect(chip('test').className).toContain('ck-chip-in');
+    expect(chip('test').className).not.toContain('ck-chip-settle');
+    board.rows = PASSED();
+    await act(async () => event('done'));
+    await shows('Passed');
+    expect(chip('test').className).toContain('ck-chip-settle');
+  });
+
+  it('a note opens and the skeleton leaves over the rows', async () => {
+    animating();
+    show({ rows: PASSED() });
+    await shows('Passed');
+    expect(section().querySelector('.ck-leaving')).not.toBeNull();
+    moved(section().querySelector('.ck-leaving')!);
+    expect(section().querySelector('.ck-leaving')).toBeNull();
+    board.folder = folder({ head: '5d6e7f8' });
+    await act(async () => event('done'));
+    await shows('For an older version');
+    expect(screen.getByText(/For an older version/).closest('.ck-fold')?.className).toContain('ck-fold-in');
+  });
+
+  it('asking again after a load error shows the skeleton, and the error leaves over it', async () => {
+    animating();
+    serve();
+    http.get.mockRejectedValue(new Error('down'));
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <TicketChecks ticketId="KAN-1" />
+      </QueryClientProvider>,
+    );
+    await shows("Couldn't load the checks.");
+    http.get.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByTestId('checks-loading').className).toContain('ck-again');
+    expect(section().querySelector('.ck-leaving')?.textContent).toContain("Couldn't load the checks.");
   });
 });

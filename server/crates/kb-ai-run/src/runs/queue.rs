@@ -444,6 +444,17 @@ pub(crate) async fn start(session: &Session, run: ai_run::Model) -> Result<(), D
     row.token_hash = Set(Some(guard::token_hash(&token)));
     let run = row.update(session).await?;
     session.commit().await?;
+    // the run is written first and the checks are looked at second; a check does the same the other way round
+    if let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) {
+        if kb_ai_work::checks::holds_folder(session, ticket_id).await? {
+            let mut row = kb_db::edit(run);
+            row.state = Set("queued".to_string());
+            row.token_hash = Set(None);
+            row.update(session).await?;
+            session.commit().await?;
+            return Ok(());
+        }
+    }
     RT.inner().waiting.remove(&run.id);
     spawn_execute(&run.id, token, None);
     publish_dict(&run).await;

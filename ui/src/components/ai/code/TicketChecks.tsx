@@ -29,6 +29,7 @@ import {
   type OutputView,
   type RowView,
 } from './checksLogic';
+import { Fold, Leaving, useChanged } from './checksMotion';
 import './checks.css';
 
 type Tone = 'plain' | 'warn' | 'bad';
@@ -105,27 +106,35 @@ function Output({ output }: Readonly<{ output: OutputView }>) {
   );
 }
 
+/** A result comes to rest; waiting and running only appear. */
+function chipMove(mark: string): string {
+  return mark === 'queued' || mark === 'running' ? ' ck-chip-in' : ' ck-chip-in ck-chip-settle';
+}
+
 function Row({
   row,
   open,
   onToggle,
   commandsLink,
-}: Readonly<{ row: RowView; open: boolean; onToggle: () => void; commandsLink: boolean }>) {
+  fresh,
+}: Readonly<{ row: RowView; open: boolean; onToggle: () => void; commandsLink: boolean; fresh: boolean }>) {
   const { chip, output } = row;
   const toggle = output ? `${open ? 'Hide' : 'Show'} output` : null;
+  const moved = useChanged(row.mark);
+  const classes = ['ck-row', row.bad && 'ck-row-bad', fresh && 'ck-row-new'].filter(Boolean).join(' ');
   return (
-    <div className={row.bad ? 'ck-row ck-row-bad' : 'ck-row'} data-testid={`check-${row.kind}`}>
+    <div className={classes} data-testid={`check-${row.kind}`}>
       <b>{CHECK_NAME[row.kind]}</b>
       <span className="ck-mono ck-muted ck-command">{row.command}</span>
       <span className="ck-side">
         {row.time && <span className="ck-muted">{row.time}</span>}
-        <span className={`ck-chip ck-chip-${chip.tone}`}>
+        <span key={row.mark} className={`ck-chip ck-chip-${chip.tone}${moved ? chipMove(row.mark) : ''}`}>
           {chip.icon && <LineIcon name={chip.icon} size={11} />}
           {chip.busy && <span className="ck-spin" />}
           <span>{chip.text}</span>
         </span>
       </span>
-      {(row.say || commandsLink || toggle) && (
+      <Fold show={!!(row.say || commandsLink || toggle)}>
         <div className="ck-more">
           {row.say && <span>{row.say}</span>}
           {commandsLink && (
@@ -140,20 +149,20 @@ function Row({
               </TextLink>
             </span>
           )}
-          {output && open && <Output output={output} />}
+          <Fold show={!!output && open}>{output && <Output output={output} />}</Fold>
         </div>
-      )}
+      </Fold>
     </div>
   );
 }
 
-function Skeleton() {
+const SKELETON = [80, 60, 40].map((width) => <div key={width} className="ck-skel" style={{ width: `${width}%` }} />);
+
+function Skeleton({ again }: Readonly<{ again: boolean }>) {
   return (
-    <div className="ck-stack" aria-busy="true" data-testid="checks-loading">
+    <div className={again ? 'ck-stack ck-again' : 'ck-stack'} aria-busy="true" data-testid="checks-loading">
       <span className="ck-sr">Loading</span>
-      {[80, 60, 40].map((width) => (
-        <div key={width} className="ck-skel" style={{ width: `${width}%` }} />
-      ))}
+      {SKELETON}
     </div>
   );
 }
@@ -263,6 +272,7 @@ function Notes(props: Readonly<NotesProps>) {
   const waits = running && (rows.every((r) => !r.commit) ? 'run' : folder.waits);
   const dirty = !running && !runLive && folder.folder === 'ready' && folder.uncommitted > 0;
   const older = !running && folder.folder === 'ready' && isOld(rows, folder);
+  const blocking = blockingNote(props);
   const retry = (again: () => void) => (
     <TextLink focus onClick={again}>
       Try again
@@ -270,27 +280,35 @@ function Notes(props: Readonly<NotesProps>) {
   );
   return (
     <>
-      {actions.startFailed && (
+      <Fold show={actions.startFailed}>
         <Note
           tone="bad"
           icon="warning"
           text="Couldn't start. Nothing ran."
           action={retry(() => actions.start.mutate())}
         />
-      )}
-      {actions.stopFailed && (
+      </Fold>
+      <Fold show={actions.stopFailed}>
         <Note
           tone="bad"
           icon="warning"
           text="Couldn't stop. The checks go on."
           action={retry(() => actions.stop.mutate())}
         />
-      )}
-      {blockingNote(props)}
-      {!offline && waits === 'run' && <Note tone="plain" icon="clock" text={RUN_AT_WORK} />}
-      {!offline && waits === 'computer' && <Note tone="plain" icon="clock" text={COMPUTER_BUSY} />}
-      {!offline && dirty && <Note tone="warn" icon="warning" text={uncommittedWords(folder.uncommitted)} />}
-      {older && <Note tone="warn" icon="warning" text={`For an older version. The branch is now at ${folder.head}.`} />}
+      </Fold>
+      <Fold show={!!blocking}>{blocking}</Fold>
+      <Fold show={!offline && waits === 'run'}>
+        <Note tone="plain" icon="clock" text={RUN_AT_WORK} />
+      </Fold>
+      <Fold show={!offline && waits === 'computer'}>
+        <Note tone="plain" icon="clock" text={COMPUTER_BUSY} />
+      </Fold>
+      <Fold show={!offline && dirty}>
+        <Note tone="warn" icon="warning" text={uncommittedWords(folder.uncommitted)} />
+      </Fold>
+      <Fold show={older}>
+        <Note tone="warn" icon="warning" text={`For an older version. The branch is now at ${folder.head}.`} />
+      </Fold>
     </>
   );
 }
@@ -310,8 +328,10 @@ function ActionButton({
     else start.mutate();
   };
   let icon = <LineIcon name="play" size={13} style={{ fill: 'currentColor' }} />;
-  if (starting) icon = <span className="ck-spin" />;
-  if (running) icon = <LineIcon name="stop" size={13} />;
+  let face = 'run';
+  if (starting) [icon, face] = [<span key="spin" className="ck-spin" />, 'starting'];
+  if (running) [icon, face] = [<LineIcon key="stop" name="stop" size={13} />, stopping ? 'stopping' : 'running'];
+  const changed = useChanged(face);
   return (
     <button
       type="button"
@@ -321,9 +341,34 @@ function ActionButton({
       title={off ?? undefined}
       onClick={press}
     >
-      {icon}
-      <span>{running ? 'Stop' : 'Run the checks'}</span>
+      <span key={face} className={changed ? `ck-face ck-face-in ck-face-${face}` : 'ck-face'}>
+        {icon}
+        <span>{running ? 'Stop' : 'Run the checks'}</span>
+      </span>
     </button>
+  );
+}
+
+/** The three rows. One that was not there when the section opened appears. */
+function Rows({ views, linked }: Readonly<{ views: RowView[]; linked: number }>) {
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const [opening] = useState(() => views.map((v) => v.key));
+  return (
+    <div className="ck-stack">
+      {views.map((row, i) => {
+        const open = toggled[row.key] ?? row.output?.openByItself ?? false;
+        return (
+          <Row
+            key={row.key}
+            row={row}
+            open={open}
+            onToggle={() => setToggled((t) => ({ ...t, [row.key]: !open }))}
+            commandsLink={i === linked}
+            fresh={!opening.includes(row.key)}
+          />
+        );
+      })}
+    </div>
   );
 }
 
@@ -339,7 +384,10 @@ export function TicketChecks({ ticketId }: Readonly<{ ticketId: string }>) {
   const rows = Array.isArray(checks.data) ? checks.data : [];
   const actions = useCheckActions(ticketId, rows);
   const runLive = useFolderAfterRuns(ticketId);
-  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  // whether a person asked again after the checks could not be loaded, and whether there was a skeleton to leave
+  const [retrying, setRetrying] = useState(false);
+  const [waited, setWaited] = useState(false);
+  if (!waited && (checks.isPending || folderQuery.isPending)) setWaited(true);
 
   const folder = folderQuery.data;
   const loaded = !!checks.data && !!folder?.commands;
@@ -349,30 +397,32 @@ export function TicketChecks({ ticketId }: Readonly<{ ticketId: string }>) {
   const ticking = rows.some((r) => r.state === 'running') && !offline;
   const now = useNow(1000, ticking);
 
-  if (!loaded && lost) {
-    const retry = () => {
-      void checks.refetch();
-      void folderQuery.refetch();
+  if (!loaded && lost && !retrying) {
+    const retry = async () => {
+      setRetrying(true);
+      await Promise.all([checks.refetch(), folderQuery.refetch()]);
+      setRetrying(false);
     };
+    const link = (
+      <TextLink focus onClick={() => void retry()}>
+        Try again
+      </TextLink>
+    );
     return (
       <Frame>
-        <Note
-          tone="bad"
-          icon="warning"
-          text="Couldn't load the checks."
-          action={
-            <TextLink focus onClick={retry}>
-              Try again
-            </TextLink>
-          }
-        />
+        <Note tone="bad" icon="warning" text="Couldn't load the checks." action={link} />
       </Frame>
     );
   }
-  if (checks.isPending || folderQuery.isPending)
+  if (!loaded && (retrying || checks.isPending || folderQuery.isPending))
     return (
       <Frame>
-        <Skeleton />
+        <Skeleton again={retrying} />
+        {retrying && (
+          <Leaving>
+            <Note tone="bad" icon="warning" text="Couldn't load the checks." />
+          </Leaving>
+        )}
       </Frame>
     );
   if (!loaded || !folder.available) return null;
@@ -416,20 +466,12 @@ export function TicketChecks({ ticketId }: Readonly<{ ticketId: string }>) {
         runLive={runLive}
         actions={actions}
       />
-      <div className="ck-stack">
-        {views.map((row, i) => {
-          const open = toggled[row.key] ?? row.output?.openByItself ?? false;
-          return (
-            <Row
-              key={row.key}
-              row={row}
-              open={open}
-              onToggle={() => setToggled((t) => ({ ...t, [row.key]: !open }))}
-              commandsLink={i === linked}
-            />
-          );
-        })}
-      </div>
+      <Rows views={views} linked={linked} />
+      {waited && (
+        <Leaving>
+          <div className="ck-stack">{SKELETON}</div>
+        </Leaving>
+      )}
     </Frame>
   );
 }

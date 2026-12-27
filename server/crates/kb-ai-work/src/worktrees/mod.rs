@@ -633,6 +633,9 @@ pub async fn remove(session: &Session, ticket_id: &str, force: bool) -> Result<a
     let Some(read) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else {
         return fail("This ticket has no worktree.");
     };
+    if crate::checks::holds_folder(session, ticket_id).await? {
+        return fail(crate::checks::BUSY_FOLDER);
+    }
     let mut row = read.clone();
     let live = status(&row).await?;
     if !live.uncommitted.is_empty() && !force {

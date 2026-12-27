@@ -12,12 +12,17 @@ export interface CheckReason {
     | 'stopped'
     | 'closed'
     | 'moved'
+    | 'new_commit'
+    | 'uncommitted'
     | 'team_started'
     | 'changed_files'
     | 'timeout'
     | 'error';
   by?: string;
+  /** The first 100 names of the files a command changed. */
   files?: string[];
+  /** How many files it changed, when `files` does not name them all. */
+  count?: number;
   restored?: boolean;
   minutes?: number;
 }

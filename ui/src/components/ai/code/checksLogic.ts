@@ -3,7 +3,7 @@
  * folder of the ticket to the words, chips and lines of the screen. No React here.
  */
 import { isUnfinished } from '../../../api/aiChecks';
-import type { Check, CheckFolder, CheckKind } from '../../../types/aiChecks';
+import type { Check, CheckFolder, CheckKind, CheckReason } from '../../../types/aiChecks';
 
 export const CHECK_KINDS: readonly CheckKind[] = ['test', 'lint', 'build'];
 export const CHECK_NAME: Record<CheckKind, string> = { test: 'Tests', lint: 'Lint', build: 'Build' };
@@ -54,6 +54,8 @@ export interface RowView {
   needsCommands: boolean;
   output: OutputView | null;
   bad: boolean;
+  /** What the chip says in the large: it moves when this changes, not when its clock or its colour does. */
+  mark: string;
 }
 
 export interface ChecksState {
@@ -100,7 +102,7 @@ const NOTES = [
   'The command changed files: ',
   'Stopped after ',
   'The team started work in this folder',
-  'The command made a commit',
+  'The branch got a new commit',
 ];
 
 function outputText(row: Check): string {
@@ -129,14 +131,15 @@ function outputOf(row: Check): OutputView | null {
 const closed = (output: OutputView | null): OutputView | null => output && { ...output, openByItself: false };
 
 /** At most five names, then how many more. */
-export function namesWords(files: string[]): string {
+export function namesWords(files: string[], count = files.length): string {
   const shown = files.slice(0, 5).join(', ');
-  return files.length > 5 ? `${shown} and ${files.length - 5} more` : shown;
+  return count > 5 ? `${shown} and ${count - 5} more` : shown;
 }
 
-function changedWords(files: string[], restored: boolean): string {
+function changedWords(files: string[], { restored, count }: CheckReason): string {
   const back = files.length === 1 ? 'It was put back.' : 'They were put back.';
-  return `The command changed files: ${namesWords(files)}. ${restored ? back : 'Not all of them could be put back.'}`;
+  const fate = restored === false ? 'Not all of them could be put back.' : back;
+  return `The command changed files: ${namesWords(files, count)}. ${fate}`;
 }
 
 function lastLine(text: string): string | null {
@@ -145,26 +148,29 @@ function lastLine(text: string): string | null {
 
 /** The sentence of a failed row, when its exit code does not say it all. */
 function failedWords(row: Check): string | null {
-  const { code, files, restored, minutes } = row.reason ?? {};
-  const changed = files?.length ? changedWords(files, restored !== false) : null;
+  const reason = row.reason ?? {};
+  const { code, files, minutes } = reason;
+  const changed = files?.length ? changedWords(files, reason) : null;
   if (code === 'timeout') {
     const unit = minutes === 1 ? 'minute' : 'minutes';
     const limit = `Stopped after ${minutes} ${unit}. The limit is a setting of the project.`;
     return changed ? `${limit} ${changed}` : limit;
   }
-  if (code === 'moved') return 'The command made a commit or switched the branch. Nothing was put back.';
   return changed;
 }
 
 /** Only the row that ran says why it was cancelled; when none had started, the first one does. */
 function cancelledWords(row: Check, me: string, speaks: boolean): string | null {
-  const { code, by, files, restored } = row.reason ?? {};
-  if (files?.length) return changedWords(files, restored !== false);
+  const reason = row.reason ?? {};
+  const { code, by, files } = reason;
+  if (files?.length) return changedWords(files, reason);
   if (code === 'team_started') return 'The team started work in this folder while this ran. Nothing was put back.';
   if (!speaks) return null;
   if (code === 'stopped') return `Stopped by ${by === me ? 'you' : personWords(by ?? '')}`;
   if (code === 'closed') return 'The board was closed while this ran.';
+  if (code === 'new_commit') return 'The branch got a new commit while this ran. Nothing was put back.';
   if (code === 'moved') return 'Not run: the branch has a new commit.';
+  if (code === 'uncommitted') return 'Not run: the folder has changes that are not in a commit.';
   return lastLine(row.tail);
 }
 
@@ -226,6 +232,7 @@ function neverRun(kind: CheckKind, folder: CheckFolder): RowView {
   return {
     kind,
     key: kind,
+    mark: skipped ? 'skipped' : 'never',
     command: command || 'No command set',
     chip: skipped ? { text: 'Skipped', tone: 'grey', icon: 'minus' } : { text: 'Not run yet', tone: 'grey' },
     time: null,
@@ -246,6 +253,7 @@ export function rowViews(state: ChecksState): RowView[] {
   return rows.map((row) => ({
     kind: row.kind,
     key: row.id,
+    mark: row.state,
     command: row.command || 'No command set',
     chip: chipOf(row, state, old && row.state !== 'queued' && row.state !== 'running'),
     time: timeOf(row),

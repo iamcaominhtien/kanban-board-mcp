@@ -1705,10 +1705,6 @@ CREATE INDEX ix_ticket_project_status ON ticket (project_id, status);
 
 CREATE INDEX ix_ticket_tests_assumption_id ON ticket (tests_assumption_id);
 
-CREATE INDEX ix_ticket_check_state ON ticket_check (state);
-
-CREATE INDEX ix_ticket_check_ticket_id ON ticket_check (ticket_id);
-
 CREATE TABLE ticket_check (
 	id VARCHAR(255) NOT NULL, 
 	ticket_id VARCHAR(255) NOT NULL, 
@@ -1743,6 +1739,10 @@ CREATE TABLE kanban_change (
 	at FLOAT NOT NULL, 
 	PRIMARY KEY (id)
 );
+
+CREATE INDEX ix_ticket_check_state ON ticket_check (state);
+
+CREATE INDEX ix_ticket_check_ticket_id ON ticket_check (ticket_id);
 
 CREATE TABLE board_commit (
 	id VARCHAR(255) NOT NULL, 

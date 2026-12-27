@@ -5,7 +5,8 @@
 //!   worktree, each in a process group of its own and with a time limit (`ops.check_minutes`).
 //! - One check at a time for a ticket and [`MAX_AT_ONCE`] on this computer. A check waits while a run of the team
 //!   works in the folder, and a run waits while a check runs there ([`holds_folder`]).
-//! - A command that changed files fails, and exactly those files are put back.
+//! - A command runs only on a folder without changes that are not in a commit. One that changes files fails; the
+//!   files are kept in a ref (`refs/kanban/checks/<row>`) and then put back.
 //! - At start, what the last run of the board left running is stopped ([`recover`]).
 
 mod changes;
@@ -13,8 +14,9 @@ mod output;
 mod process;
 mod run;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use kb_db::entities::{ai_project_settings, ai_run, ai_team, ai_worktree, project, ticket, ticket_check};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
@@ -37,6 +39,8 @@ const NO_WORKTREE: &str = "There is no work on this ticket yet. Its folder comes
 const FOLDER_GONE: &str = "The folder of this ticket is gone, so nothing can be checked again.";
 const OFF: &str = "Turn on a folder per ticket first";
 const RUNNING: &str = "Checks are already running for this ticket.";
+/// What an action on a ticket's folder is told while a check works in it ([`holds_folder`]).
+pub const BUSY_FOLDER: &str = "The checks are running in this ticket's folder. Stop them or let them end first.";
 /// What a person with the role viewer is told.
 pub const NO_RIGHT: &str = "You can read this project, not run its commands.";
 
@@ -305,6 +309,24 @@ pub async fn folder_info(ticket_id: &str) -> Result<Value, Error> {
     }))
 }
 
+/// The lock that keeps two starts of one ticket apart; another ticket's slow repository holds nobody up.
+fn turn_of(ticket_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+    static TURNS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
+    let mut turns = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+    turns.entry(ticket_id.to_string()).or_default().clone()
+}
+
+/// Waits until no check works in the ticket's folder: a hand-over of the folder does not happen in the middle of one.
+///
+/// # Errors
+/// A database error.
+pub(crate) async fn when_folder_is_free(ticket_id: &str) -> Result<(), DbErr> {
+    while holds_folder(&database::session(), ticket_id).await? {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    Ok(())
+}
+
 /// Starts a check of the ticket: three rows, queued (or skipped when there is nothing to run), and a task that works
 /// through them. Returns the commit they run on, `None` while a run of the team is at work in the folder, and the
 /// rows.
@@ -313,8 +335,8 @@ pub async fn folder_info(ticket_id: &str) -> Result<Value, Error> {
 /// An unknown ticket, a person who may only read, no folder to run in, changes that are not in a commit, a check that
 /// is already on its way, or a database error.
 pub async fn start(ticket_id: &str, asked_by: &str) -> Result<(Option<String>, Vec<ticket_check::Model>), Error> {
-    static ONE_AT_A_TIME: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
-    let _one = ONE_AT_A_TIME.lock().await;
+    let turn = turn_of(ticket_id);
+    let _one = turn.lock().await;
     let session = database::session();
     let (ticket, setup) = ticket_setup(&session, ticket_id).await?;
     may_run(&session, &ticket.project_id).await?;

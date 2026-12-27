@@ -117,6 +117,8 @@ async fn on_review_ending(ticket_id: &str, ended_run: Option<&str>) -> Result<Op
     if route == "local" {
         return Ok(Some(json!({"route": route})));
     }
+    // a check in the folder changes files for a while: none of them belongs in a commit
+    crate::checks::when_folder_is_free(ticket_id).await?;
     commit_leftovers(&row, &format!("{ticket_id}: work in progress handed over for review"), ended_run).await?;
     let push = git_with(&row.path, &["push", "-u", "origin", &row.branch], 180.0, false).await?;
     if push.returncode != 0 {
@@ -187,6 +189,9 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
         let Some(row) = row.filter(|r| matches!(r.state.as_str(), "active" | "conflict" | "kept")) else {
             return Ok(json!({"merged": false, "refused": "This ticket has no worktree to merge."}));
         };
+        if crate::checks::holds_folder(&session, ticket_id).await? {
+            return Ok(json!({"merged": false, "refused": crate::checks::BUSY_FOLDER}));
+        }
         let route = route_for(&session, &row).await?;
         (row, route)
     };
@@ -368,6 +373,7 @@ pub fn on_status(ticket_id: &str, status: &str, previous: &str, by_ai: bool) {
                 deferred_discard(&ticket_id);
                 call_on_review(&ticket_id, None).await?;
             } else {
+                crate::checks::when_folder_is_free(&ticket_id).await?;
                 call_merge(&ticket_id, "person").await?;
             }
             Ok(())

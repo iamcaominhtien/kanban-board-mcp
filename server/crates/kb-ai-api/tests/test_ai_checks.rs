@@ -301,7 +301,18 @@ async fn test_a_command_that_changes_files_fails_and_exactly_those_files_are_put
     assert_eq!(rows[0]["exit_code"], 0);
     assert_eq!(rows[0]["reason"]["code"], "changed_files");
     assert_eq!(rows[0]["reason"]["files"], json!(["calc.py", "snapshot.txt"]));
-    assert_eq!(rows[0]["tail"], "The command changed files: calc.py, snapshot.txt\nThey were put back.");
+    let tail = rows[0]["tail"].as_str().expect("tail");
+    let copy = format!("refs/kanban/checks/{}", rows[0]["id"].as_str().expect("id"));
+    assert_eq!(
+        tail,
+        format!(
+            "The board kept a copy of the changed files: git show {copy}\n\
+             The command changed files: calc.py, snapshot.txt\nThey were put back."
+        )
+    );
+    assert_eq!((rows[0]["reason"]["count"].as_i64(), rows[0]["reason"]["restored"].as_bool()), (Some(2), Some(true)));
+    // what was taken out of the folder is not lost: it is in the copy
+    assert_eq!(git(&b.folder, &["show", &format!("{copy}:snapshot.txt")]), "snap\n");
     assert_eq!(rows[1]["state"], "passed");
     assert_eq!(git(&b.folder, &["status", "--porcelain"]), "");
     assert!(!b.folder.join("snapshot.txt").exists());
@@ -322,6 +333,20 @@ async fn test_the_output_is_cleaned_and_secrets_are_not_kept() {
     assert_eq!(rows[1]["reason"], Value::Null);
 }
 
+/// Kills the board with `kill -9` and starts another one on the same database.
+async fn restarted(b: &Board) -> Server {
+    let status = Command::new("kill").args(["-9", &b.f.server.pid().to_string()]).status().expect("kill");
+    assert!(status.success());
+    let env = [
+        ("KANBAN_DB_PATH", b.f.server.db_path()),
+        ("KANBAN_CONFIG_DIR", b.f.server.config_dir()),
+        ("KANBAN_WORKSPACE_ROOT", b.f.server.workspace_root()),
+        ("HOME", tmp(&b.f)),
+    ];
+    let env = env.into_iter().map(|(k, v)| (k.to_string(), v.to_string_lossy().into_owned())).collect();
+    Server::start_with(Options { env, ..Options::default() }).await
+}
+
 #[tokio::test]
 async fn test_a_check_left_by_a_killed_board_is_stopped_and_cancelled_at_the_next_start() {
     let dir = tempfile::tempdir().expect("temporary folder");
@@ -332,17 +357,7 @@ async fn test_a_check_left_by_a_killed_board_is_stopped_and_cancelled_at_the_nex
     let noted = "SELECT pid_started_at FROM ticket_check WHERE ticket_id = ? AND kind = 'test'";
     until(20, async || !scalar(&b.f.server, noted, &[json!(b.ticket)]).await.is_null()).await;
 
-    let status = Command::new("kill").args(["-9", &b.f.server.pid().to_string()]).status().expect("kill");
-    assert!(status.success());
-    assert!(alive(&child), "the command outlives the killed board");
-    let env = [
-        ("KANBAN_DB_PATH", b.f.server.db_path()),
-        ("KANBAN_CONFIG_DIR", b.f.server.config_dir()),
-        ("KANBAN_WORKSPACE_ROOT", b.f.server.workspace_root()),
-        ("HOME", tmp(&b.f)),
-    ];
-    let env = env.into_iter().map(|(k, v)| (k.to_string(), v.to_string_lossy().into_owned())).collect();
-    let next = Server::start_with(Options { env, ..Options::default() }).await;
+    let next = restarted(&b).await;
 
     until(10, async || !alive(&child)).await;
     let rows = next.client().get(&url(&b.ticket)).await.json();
@@ -431,4 +446,129 @@ async fn test_a_deleted_ticket_takes_its_checks_with_it() {
     assert_eq!(scalar(&b.f.server, count, &[json!(b.ticket)]).await, 3);
     b.f.c.delete(&format!("/tickets/{}", b.ticket)).await.assert_status(204);
     assert_eq!(scalar(&b.f.server, count, &[json!(b.ticket)]).await, 0);
+}
+
+/// A command that says it has started and then waits for a file to appear.
+fn waits_for(started: &Path, go: &Path) -> String {
+    format!("touch '{}'; while [ ! -f '{}' ]; do sleep 0.1; done", started.display(), go.display())
+}
+
+#[tokio::test]
+async fn test_nothing_is_handed_over_and_no_answer_is_taken_while_a_check_works_in_the_folder() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (started, go) = (dir.path().join("started"), dir.path().join("go"));
+    let Some(b) = board("checks_folder_busy", commands(&waits_for(&started, &go), "", "")).await else { return };
+    let c = &b.f.c;
+    let team_id = team(&b.f.server, &b.pid, "Claude Code · Backend", json!({})).await;
+    let asking = run(&b.f.server, &b.pid, &team_id, &b.ticket, "needs_input", None).await;
+    c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    until(20, async || started.exists()).await;
+
+    let busy = "The checks are running in this ticket's folder. Stop them or let them end first.";
+    let worktree = format!("/tickets/{}/ai/worktree", b.ticket);
+    let comments = "SELECT comments FROM ticket WHERE id = ?";
+    let before = scalar(&b.f.server, comments, &[json!(b.ticket)]).await;
+    let answered = c.post(&format!("/ai/runs/{asking}/answer"), json!({"text": "Yes"})).await;
+    answered.assert_status(409);
+    assert_eq!(answered.detail(), busy);
+    assert_eq!(scalar(&b.f.server, comments, &[json!(b.ticket)]).await, before, "no comment for an answer not taken");
+    for action in ["commit", "outputs"] {
+        let r = c.post_empty(&format!("{worktree}/{action}")).await;
+        r.assert_status(409);
+        assert_eq!(r.detail(), busy, "{action}");
+    }
+    let removed = c.post(&format!("{worktree}/remove"), json!({"force": true})).await;
+    removed.assert_status(409);
+    assert_eq!(removed.detail(), busy);
+    let merged = c.post_empty(&format!("/tickets/{}/ai/merge", b.ticket)).await;
+    assert_eq!(merged.json(), json!({"merged": false, "refused": busy}));
+    assert!(b.folder.join(".git").exists());
+
+    std::fs::write(&go, "").expect("go");
+    assert_eq!(ended(c, &b.ticket).await[0]["state"], "passed");
+    c.post(&format!("{worktree}/remove"), json!({"force": true})).await.assert_status(200);
+}
+
+#[tokio::test]
+async fn test_files_that_are_not_in_a_commit_are_never_checked() {
+    let Some(b) = board("checks_dirty_waiting", commands("sleep 600", "", "")).await else { return };
+    let c = &b.f.c;
+    // both places of this computer are taken, so the third check waits with its commit noted
+    let repo = tmp(&b.f).join("repo");
+    let mut others = Vec::new();
+    for title in ["Second", "Third"] {
+        let tid = ticket(c, &b.pid, title, "todo").await;
+        add_worktree(&b.f, &repo, &b.pid, &tid).await;
+        c.post_empty(&url(&tid)).await.assert_status(202);
+        until(20, async || row_state(c, &tid, 0).await == "running").await;
+        others.push(tid);
+    }
+    c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    std::fs::write(b.folder.join("calc.py"), "not committed\n").expect("edit");
+    let first = c.get(&url(&others[0])).await.json()[0]["id"].as_str().expect("id").to_string();
+    c.post_empty(&format!("/checks/{first}/cancel")).await.assert_status(200);
+    let rows = ended(c, &b.ticket).await;
+    assert_eq!(rows[0]["state"], "cancelled", "{}", rows[0]);
+    assert_eq!(rows[0]["reason"]["code"], "uncommitted");
+    assert_eq!(rows[0]["started_at"], Value::Null);
+    assert_eq!(std::fs::read_to_string(b.folder.join("calc.py")).expect("kept"), "not committed\n");
+}
+
+#[tokio::test]
+async fn test_a_commit_made_while_a_command_runs_is_not_blamed_on_the_command() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (started, go) = (dir.path().join("started"), dir.path().join("go"));
+    let Some(b) = board("checks_new_commit", commands(&waits_for(&started, &go), "true", "")).await else { return };
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    until(20, async || started.exists()).await;
+    std::fs::write(b.folder.join("calc.py"), "committed by a person\n").expect("edit");
+    git(&b.folder, &["commit", "-q", "-am", "by hand"]);
+    std::fs::write(&go, "").expect("go");
+    let rows = ended(&b.f.c, &b.ticket).await;
+    assert_eq!(rows[0]["state"], "cancelled", "{}", rows[0]);
+    assert_eq!(rows[0]["reason"]["code"], "new_commit");
+    assert_eq!(rows[0]["tail"], "The branch got a new commit while this ran. Nothing was put back.");
+    // nor do the other commands run on a commit nobody asked about
+    assert_eq!((rows[1]["state"].as_str(), rows[1]["reason"]["code"].as_str()), (Some("cancelled"), Some("moved")));
+    assert_eq!(git(&b.folder, &["show", "HEAD:calc.py"]), "committed by a person\n");
+}
+
+#[tokio::test]
+async fn test_what_a_command_leaves_running_does_not_outlive_it() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let pid_file = dir.path().join("child.pid");
+    let command = format!("sleep 600 >/dev/null 2>&1 & echo $! > '{}'", pid_file.display());
+    let Some(b) = board("checks_background", commands(&command, "", "")).await else { return };
+    assert_eq!(checked(&b).await[0]["state"], "passed");
+    let child = noted_pid(&pid_file).await;
+    until(10, async || !alive(&child)).await;
+}
+
+#[tokio::test]
+async fn test_a_ticket_deleted_while_its_check_runs_takes_the_command_with_it() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let pid_file = dir.path().join("child.pid");
+    let Some(b) = board("checks_deleted_running", commands(&sleeper(&pid_file), "", "")).await else { return };
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    let child = noted_pid(&pid_file).await;
+    b.f.c.delete(&format!("/tickets/{}", b.ticket)).await.assert_status(204);
+    until(10, async || !alive(&child)).await;
+}
+
+#[tokio::test]
+async fn test_after_a_killed_board_a_command_is_found_by_its_mark_and_the_files_it_left_are_named() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let pid_file = dir.path().join("child.pid");
+    // the child leaves the shell's process group, so only its mark tells whose it is
+    let command = format!("echo snap > left.txt; setsid sleep 600 & echo $! > '{}'; wait", pid_file.display());
+    let Some(b) = board("checks_killed_marked", commands(&command, "", "")).await else { return };
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    let child = noted_pid(&pid_file).await;
+    let next = restarted(&b).await;
+
+    until(10, async || !alive(&child)).await;
+    let rows = next.client().get(&url(&b.ticket)).await.json();
+    assert_eq!(rows[0]["state"], "cancelled", "{rows}");
+    assert_eq!(rows[0]["tail"], "The stopped command may have left changes in the folder: left.txt");
+    assert!(b.folder.join("left.txt").exists(), "nothing is removed when nobody can say whose it is");
 }

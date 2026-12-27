@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
-use kb_db::entities::{ai_worktree, ticket_check};
+use kb_db::entities::{ai_run, ai_worktree, ticket_check};
 use kb_db::sea_orm::sea_query::Expr;
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
@@ -24,6 +24,10 @@ const LOOK_AGAIN: Duration = Duration::from_secs(1);
 const SETTLE: Duration = Duration::from_secs(2);
 /// How long the output is still read after the command has ended or was stopped.
 const DRAIN: Duration = Duration::from_secs(2);
+/// How often a running command looks whether its row is still there: a deleted ticket takes its command with it.
+const STILL_WANTED: Duration = Duration::from_secs(1);
+/// The most names of changed files a row carries; the count says how many there were.
+const MOST_FILES: usize = 100;
 
 /// The places for checks that run at the same time on this computer; who asks first gets the next one.
 static PLACES: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(MAX_AT_ONCE)));
@@ -237,8 +241,54 @@ async fn take_place(ticket_id: &str) -> Result<Option<tokio::sync::OwnedSemaphor
     }
 }
 
+/// What became of a row's turn.
+enum Turn {
+    Done,
+    /// A run of the team got into the folder first: the row waits again.
+    TeamFirst,
+}
+
 async fn drive(ticket_id: &str, batch: &str) -> Result<(), super::Error> {
-    let Some(_place) = take_place(ticket_id).await? else { return Ok(()) };
+    // again from the top when a run of the team got in between: rows that have ended stay as they are
+    loop {
+        let Some(_place) = take_place(ticket_id).await? else { return Ok(()) };
+        if let Turn::Done = work(ticket_id, batch).await? {
+            return Ok(());
+        }
+    }
+}
+
+/// The commit the rows run on, noted now when a run of the team was at work when they were asked for; `None` when
+/// that run left changes, which takes the rows away again.
+async fn commit_of(
+    session: &Session,
+    ticket_id: &str,
+    batch: &str,
+    dir: &Path,
+    rows: &[ticket_check::Model],
+) -> Result<Option<String>, super::Error> {
+    if let Some(commit) = rows.iter().find_map(|row| row.commit.clone()) {
+        return Ok(Some(commit));
+    }
+    // the run has ended: what it left must be in a commit, or nothing is checked
+    if !changes::status(dir).await.map_err(super::Error::Other)?.is_empty() {
+        ticket_check::Entity::delete_many().filter(ticket_check::Column::Batch.eq(batch)).exec(session).await?;
+        session.commit().await?;
+        return Ok(None);
+    }
+    let commit = changes::head(dir).await.map_err(super::Error::Other)?;
+    ticket_check::Entity::update_many()
+        .col_expr(ticket_check::Column::Commit, Expr::value(commit.clone()))
+        .filter(ticket_check::Column::Batch.eq(batch))
+        .exec(session)
+        .await?;
+    session.commit().await?;
+    publish(ticket_id, "queued").await;
+    Ok(Some(commit))
+}
+
+/// Runs the rows of the batch that are still queued, one after the other.
+async fn work(ticket_id: &str, batch: &str) -> Result<Turn, super::Error> {
     let session = database::session();
     let (_, setup) = ticket_setup(&session, ticket_id).await?;
     let Some(worktree) = ai_worktree::Entity::find_by_id(ticket_id).one(&session).await? else {
@@ -246,45 +296,28 @@ async fn drive(ticket_id: &str, batch: &str) -> Result<(), super::Error> {
     };
     let dir = PathBuf::from(&worktree.path);
     let mut rows = batch_rows(&session, batch).await?;
-    let commit = match rows.iter().find_map(|row| row.commit.clone()) {
-        Some(commit) => commit,
-        None => {
-            // the run has ended: what it left must be in a commit, or nothing is checked
-            if !changes::status(&dir).await.map_err(super::Error::Other)?.is_empty() {
-                ticket_check::Entity::delete_many()
-                    .filter(ticket_check::Column::Batch.eq(batch))
-                    .exec(&session)
-                    .await?;
-                session.commit().await?;
-                return Ok(());
-            }
-            let commit = changes::head(&dir).await.map_err(super::Error::Other)?;
-            ticket_check::Entity::update_many()
-                .col_expr(ticket_check::Column::Commit, Expr::value(commit.clone()))
-                .filter(ticket_check::Column::Batch.eq(batch))
-                .exec(&session)
-                .await?;
-            session.commit().await?;
-            publish(ticket_id, "queued").await;
-            rows = batch_rows(&session, batch).await?;
-            commit
-        }
-    };
+    let Some(commit) = commit_of(&session, ticket_id, batch, &dir, &rows).await? else { return Ok(Turn::Done) };
     rows.sort_by_key(|row| order_of(&row.kind));
-    for row in rows {
+    for row in rows.into_iter().filter(|row| row.state == "queued") {
         let Some(stop) = stop_of(ticket_id, &row.id) else { continue };
         if stop.token.is_cancelled() {
             end_queued(&session, &row.id, "cancelled", &stop.reason()).await?;
             continue;
         }
-        // the results of one check are of one commit
+        // the results of one check are of one commit, and of nothing that is not in it
         if changes::head(&dir).await.map_err(super::Error::Other)? != commit {
             end_queued(&session, &row.id, "cancelled", &json!({"code": "moved"})).await?;
             continue;
         }
-        run_row(&session, &setup, &worktree, &commit, row, &stop).await?;
+        if !changes::status(&dir).await.map_err(super::Error::Other)?.is_empty() {
+            end_queued(&session, &row.id, "cancelled", &json!({"code": "uncommitted"})).await?;
+            continue;
+        }
+        if let Turn::TeamFirst = run_row(&session, &setup, &worktree, &commit, row, &stop).await? {
+            return Ok(Turn::TeamFirst);
+        }
     }
-    Ok(())
+    Ok(Turn::Done)
 }
 
 /// How a command ended.
@@ -320,11 +353,13 @@ async fn wait_for(
     tail: &mut Tail,
     minutes: f64,
     stop: &CancellationToken,
+    row_id: &str,
 ) -> Ended {
     let pid = child.id();
     let limit = tokio::time::sleep(Duration::from_secs_f64(minutes * 60.0));
     tokio::pin!(limit);
     let mut open = true;
+    let mut wanted = tokio::time::interval(STILL_WANTED);
     let ended = loop {
         tokio::select! {
             chunk = out.next(), if open => match chunk {
@@ -337,34 +372,34 @@ async fn wait_for(
             },
             () = &mut limit => break Ended::TimedOut,
             () = stop.cancelled() => break Ended::Stopped,
-        }
-    };
-    if matches!(ended, Ended::Exited(_)) {
-        // what is still in the pipe; a child left behind may keep it open for ever
-        let _ = tokio::time::timeout(DRAIN, async {
-            while open {
-                match out.next().await {
-                    Some(chunk) => tail.push(&chunk),
-                    None => open = false,
+            _ = wanted.tick() => {
+                if gone(row_id).await {
+                    break Ended::Stopped;
                 }
             }
-        })
-        .await;
-        if open {
-            proc::kill_group(pid).await;
         }
-    } else {
-        proc::kill_group(pid).await;
-        let _ = child.kill().await;
-        let _ = child.wait().await;
-        let _ = tokio::time::timeout(DRAIN, async {
-            while let Some(chunk) = out.next().await {
-                tail.push(&chunk);
+    };
+    // also after it ended by itself: nothing it started stays behind to write into the folder
+    proc::kill_group(pid).await;
+    let _ = child.kill().await;
+    let _ = child.wait().await;
+    // what is still in the pipe; a child that left the group may keep it open for ever
+    let _ = tokio::time::timeout(DRAIN, async {
+        while open {
+            match out.next().await {
+                Some(chunk) => tail.push(&chunk),
+                None => open = false,
             }
-        })
-        .await;
-    }
+        }
+    })
+    .await;
     ended
+}
+
+/// Whether the row was deleted: its ticket or project is gone.
+async fn gone(row_id: &str) -> bool {
+    let session = database::session();
+    matches!(ticket_check::Entity::find_by_id(row_id).one(&session).await, Ok(None))
 }
 
 /// What a row holds when its command is over.
@@ -397,63 +432,111 @@ fn outcome(ended: &Ended, minutes: f64, stop: &Stop) -> Outcome {
     }
 }
 
-/// Compares the folder with how it was before the command and puts back what the command changed.
+/// Whether a run of the team was at work in the folder at any time since `since`.
+async fn team_was_there(session: &Session, ticket_id: &str, since: &str) -> Result<bool, DbErr> {
+    let since = kb_base::time::parse_iso(since);
+    let runs = ai_run::Entity::find().filter(ai_run::Column::TicketId.eq(ticket_id)).all(session).await?;
+    let later = |at: &Option<String>| {
+        let at = at.as_deref().and_then(kb_base::time::parse_iso);
+        matches!((at, since.as_ref()), (Some(at), Some(since)) if at.utc() >= since.utc())
+    };
+    Ok(runs.iter().any(|run| {
+        matches!(run.state.as_str(), "starting" | "running")
+            || [&run.started_at, &run.ended_at, &run.last_output_at].into_iter().any(later)
+    }))
+}
+
+/// A row that did not pass or fail: nothing it did counts.
+fn set_aside(code: &str, note: &str) -> Outcome {
+    Outcome { state: "cancelled", exit_code: None, reason: json!({"code": code}), note: Some(note.to_string()) }
+}
+
+/// What the folder was like when the command of a row started.
+struct Before {
+    commit: String,
+    at: String,
+    /// what git ignored, which is never removed
+    ignored: Vec<Vec<u8>>,
+}
+
+/// Looks at the folder after a command: what the command changed is kept in a ref and then put back.
 async fn tidy(
     session: &Session,
-    ticket_id: &str,
+    row: &ticket_check::Model,
     dir: &Path,
-    commit: &str,
-    before: &[changes::Change],
+    before: &Before,
     result: &mut Outcome,
 ) -> Result<(), super::Error> {
-    let after = changes::status(dir).await.map_err(super::Error::Other)?;
-    let new = changes::new_since(before, after);
-    let moved = changes::head(dir).await.map_err(super::Error::Other)? != commit;
+    let new = changes::status(dir).await.map_err(super::Error::Other)?;
+    let moved = changes::head(dir).await.map_err(super::Error::Other)? != before.commit;
     if new.is_empty() && !moved {
         return Ok(());
     }
-    // someone else is in the folder: what changed may be theirs, so nothing is touched
-    if team_at_work(session, ticket_id).await? {
-        *result = Outcome {
-            state: "cancelled",
-            exit_code: None,
-            reason: json!({"code": "team_started"}),
-            note: Some("The team started work in this folder while this ran. Nothing was put back.".into()),
-        };
+    // someone else is or was in the folder: what changed may be theirs, so nothing is touched
+    if team_was_there(session, &row.ticket_id, &before.at).await? {
+        *result =
+            set_aside("team_started", "The team started work in this folder while this ran. Nothing was put back.");
         return Ok(());
     }
     if moved {
-        result.state = "failed";
-        result.reason = json!({"code": "moved"});
-        result.note = Some("The command made a commit or switched the branch. Nothing was put back.".into());
+        *result = set_aside("new_commit", "The branch got a new commit while this ran. Nothing was put back.");
         return Ok(());
     }
-    let files: Vec<String> = new.iter().map(changes::Change::name).collect();
-    let left = changes::restore(dir, before).await.map_err(super::Error::Other)?;
-    let back = if left.is_empty() {
-        if files.len() == 1 { "It was put back.".to_string() } else { "They were put back.".to_string() }
-    } else {
-        let names: Vec<String> = left.iter().map(changes::Change::name).collect();
-        format!("These could not be put back: {}", names.join(", "))
+    let mine: Vec<changes::Change> = new.into_iter().filter(|c| !changes::was_ignored(c, &before.ignored)).collect();
+    let files: Vec<String> = mine.iter().map(changes::Change::name).collect();
+    let mut note = String::new();
+    // no copy, no putting back: the files stay as they are
+    let restored = match changes::backup(dir, &row.id, &mine).await {
+        Ok(kept) => {
+            let left = changes::restore(dir, &before.ignored).await.map_err(super::Error::Other)?;
+            note = format!("The board kept a copy of the changed files: git show {kept}\n");
+            if left.is_empty() {
+                note.push_str(&changed_words(&files, if files.len() == 1 { "It was" } else { "They were" }));
+            } else {
+                let names: Vec<String> = left.iter().map(changes::Change::name).collect();
+                note.push_str(&format!(
+                    "The command changed files: {}\nThese could not be put back: {}",
+                    some_of(&files),
+                    some_of(&names)
+                ));
+            }
+            left.is_empty()
+        }
+        Err(err) => {
+            note.push_str(&format!("The command changed files: {}\nNo copy could be kept: {err}", some_of(&files)));
+            false
+        }
     };
-    let changed = format!("The command changed files: {}\n{back}", files.join(", "));
     result.note = Some(match result.note.take() {
-        Some(note) => format!("{note}\n{changed}"),
-        None => changed,
+        Some(earlier) => format!("{earlier}\n{note}"),
+        None => note,
     });
     // why it stopped (a time limit, a person) stays; the files are added to it
     if result.reason.is_null() {
         result.reason = json!({"code": "changed_files"});
     }
     if let Some(reason) = result.reason.as_object_mut() {
-        reason.insert("files".into(), json!(files));
-        reason.insert("restored".into(), json!(left.is_empty()));
+        let shown: Vec<String> = files.iter().take(MOST_FILES).map(|f| kb_base::secrets::redact(f)).collect();
+        reason.insert("files".into(), json!(shown));
+        reason.insert("count".into(), json!(files.len()));
+        reason.insert("restored".into(), json!(restored));
     }
     // a stopped command stays stopped; anything else failed
     if result.state != "cancelled" {
         result.state = "failed";
     }
     Ok(())
+}
+
+/// The first names, then how many more.
+fn some_of(files: &[String]) -> String {
+    let shown = files.iter().take(MOST_FILES).map(String::as_str).collect::<Vec<_>>().join(", ");
+    let more = files.len().saturating_sub(MOST_FILES);
+    if more == 0 { shown } else { format!("{shown} and {more} more") }
+}
+
+fn changed_words(files: &[String], were: &str) -> String {
+    format!("The command changed files: {}\n{were} put back.", some_of(files))
 }
 
 async fn finish(
@@ -496,6 +579,41 @@ async fn finish(
     Ok(())
 }
 
+/// Takes the row from queued to running; `false` when it was stopped or deleted meanwhile.
+async fn claim(session: &Session, id: &str, at: &str) -> Result<bool, DbErr> {
+    let claimed = ticket_check::Entity::update_many()
+        .col_expr(ticket_check::Column::State, Expr::value("running"))
+        .col_expr(ticket_check::Column::StartedAt, Expr::value(at))
+        .filter(ticket_check::Column::Id.eq(id))
+        .filter(ticket_check::Column::State.eq("queued"))
+        .exec(session)
+        .await?;
+    session.commit().await?;
+    Ok(claimed.rows_affected > 0)
+}
+
+async fn release(session: &Session, id: &str) -> Result<(), DbErr> {
+    ticket_check::Entity::update_many()
+        .col_expr(ticket_check::Column::State, Expr::value("queued"))
+        .col_expr(ticket_check::Column::StartedAt, Expr::value(Option::<String>::None))
+        .filter(ticket_check::Column::Id.eq(id))
+        .filter(ticket_check::Column::State.eq("running"))
+        .exec(session)
+        .await?;
+    session.commit().await
+}
+
+async fn note_process(session: &Session, id: &str, pid: u32) -> Result<(), DbErr> {
+    let born = tokio::task::spawn_blocking(move || process::started_at(pid)).await.ok().flatten();
+    ticket_check::Entity::update_many()
+        .col_expr(ticket_check::Column::Pid, Expr::value(i32::try_from(pid).ok()))
+        .col_expr(ticket_check::Column::PidStartedAt, Expr::value(born))
+        .filter(ticket_check::Column::Id.eq(id))
+        .exec(session)
+        .await?;
+    session.commit().await
+}
+
 async fn run_row(
     session: &Session,
     setup: &Setup,
@@ -503,24 +621,23 @@ async fn run_row(
     commit: &str,
     row: ticket_check::Model,
     stop: &Stop,
-) -> Result<(), super::Error> {
+) -> Result<Turn, super::Error> {
     let dir = PathBuf::from(&worktree.path);
-    let before = changes::status(&dir).await.map_err(super::Error::Other)?;
     let mut env = crate::project_env::with_path(None, Some(&setup.env_path));
     if let Some(port) = worktree.port {
         env.insert("PORT".to_string(), port.to_string());
     }
-    // the row is running before the command starts, so no run of the team starts in between
-    let claimed = ticket_check::Entity::update_many()
-        .col_expr(ticket_check::Column::State, Expr::value("running"))
-        .col_expr(ticket_check::Column::StartedAt, Expr::value(kb_base::time::now_iso()))
-        .filter(ticket_check::Column::Id.eq(row.id.as_str()))
-        .filter(ticket_check::Column::State.eq("queued"))
-        .exec(session)
-        .await?;
-    session.commit().await?;
-    if claimed.rows_affected == 0 {
-        return Ok(());
+    env.insert(process::MARK.to_string(), row.id.clone());
+    let ignored = changes::ignored(&dir).await.map_err(super::Error::Other)?;
+    let before = Before { commit: commit.to_string(), at: kb_base::time::now_iso(), ignored };
+    if !claim(session, &row.id, &before.at).await? {
+        return Ok(Turn::Done);
+    }
+    // the row is written first and the runs are looked at second; a run does the same the other way round, so one of
+    // the two always sees the other
+    if team_at_work(session, &row.ticket_id).await? {
+        release(session, &row.id).await?;
+        return Ok(Turn::TeamFirst);
     }
     let (mut child, mut out) = match shell::start(&row.command, &dir, &env) {
         Ok(started) => started,
@@ -528,37 +645,59 @@ async fn run_row(
             let result =
                 Outcome { state: "could_not_run", exit_code: None, reason: Value::Null, note: Some(err.to_string()) };
             finish(session, row, result, String::new(), false).await?;
-            return Ok(());
+            return Ok(Turn::Done);
         }
     };
     if let Some(pid) = child.id() {
-        let born = tokio::task::spawn_blocking(move || process::started_at(pid)).await.ok().flatten();
-        ticket_check::Entity::update_many()
-            .col_expr(ticket_check::Column::Pid, Expr::value(i32::try_from(pid).ok()))
-            .col_expr(ticket_check::Column::PidStartedAt, Expr::value(born))
-            .filter(ticket_check::Column::Id.eq(row.id.as_str()))
-            .exec(session)
-            .await?;
-        session.commit().await?;
+        // the command runs either way: without the id it is found again by its mark
+        if let Err(err) = note_process(session, &row.id, pid).await {
+            tracing::warn!(target: "kanban.ai.checks", "Could not note the process of a check: {err}");
+        }
     }
     publish(&row.ticket_id, "running").await;
     let mut tail = Tail::default();
-    let ended = wait_for(&mut child, &mut out, &mut tail, setup.minutes, &stop.token).await;
+    let ended = wait_for(&mut child, &mut out, &mut tail, setup.minutes, &stop.token, &row.id).await;
     let mut result = outcome(&ended, setup.minutes, stop);
-    tidy(session, &row.ticket_id, &dir, commit, &before, &mut result).await?;
+    if let Err(err) = tidy(session, &row, &dir, &before, &mut result).await {
+        // what the command left is not known: it must not read as passed
+        result = Outcome {
+            state: "could_not_run",
+            exit_code: None,
+            reason: json!({"code": "error"}),
+            note: Some(format!("The board could not look at the folder afterwards: {err}")),
+        };
+    }
     let (text, cut) = tail.finish();
     finish(session, row, result, text, cut).await?;
-    Ok(())
+    Ok(Turn::Done)
 }
 
-/// Stops the command of a row when its process is still the one that was started: an id that was given to another
-/// program since is left alone.
+/// Stops what is left of the command of a row: its group when its process is still the one that was started (an id
+/// that was given to another program since is left alone), and everything that carries its mark.
 async fn kill_leftover(row: &ticket_check::Model) {
-    let Some(pid) = row.pid.and_then(|p| u32::try_from(p).ok()) else { return };
-    let born = tokio::task::spawn_blocking(move || process::started_at(pid)).await.ok().flatten();
-    if born.is_some() && born == row.pid_started_at {
-        proc::kill_group(Some(pid)).await;
+    if let Some(pid) = row.pid.and_then(|p| u32::try_from(p).ok()) {
+        let born = tokio::task::spawn_blocking(move || process::started_at(pid)).await.ok().flatten();
+        if process::same_start(born, row.pid_started_at) {
+            proc::kill_group(Some(pid)).await;
+        }
     }
+    let id = row.id.clone();
+    let _ = tokio::task::spawn_blocking(move || process::kill_marked(&id)).await;
+}
+
+/// The line about the files a command that was cut off may have left; they are not put back, as nobody can say any
+/// more whose they are.
+async fn left_behind(session: &Session, ticket_id: &str) -> Result<Option<String>, DbErr> {
+    let Some(worktree) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(None) };
+    let files: Vec<String> = changes::status(Path::new(&worktree.path))
+        .await
+        .map_or_else(|_| Vec::new(), |list| list.iter().map(changes::Change::name).collect());
+    Ok((!files.is_empty()).then(|| {
+        format!(
+            "The stopped command may have left changes in the folder: {}",
+            kb_base::secrets::redact(&some_of(&files))
+        )
+    }))
 }
 
 /// At start: what the last run of the board left queued or running is stopped and marked as cancelled.
@@ -575,10 +714,17 @@ pub async fn recover() -> Result<(), DbErr> {
         if stop_of(&row.ticket_id, &row.id).is_some() {
             continue;
         }
-        kill_leftover(&row).await;
+        let mut tail = row.tail.clone();
+        if row.state == "running" {
+            kill_leftover(&row).await;
+            if let Some(line) = left_behind(&session, &row.ticket_id).await? {
+                tail = if tail.is_empty() { line } else { format!("{tail}\n{line}") };
+            }
+        }
         let reason = kb_base::pyjson::dumps(&json!({"code": "closed"}));
         ticket_check::Entity::update_many()
             .col_expr(ticket_check::Column::State, Expr::value("cancelled"))
+            .col_expr(ticket_check::Column::Tail, Expr::value(tail))
             .col_expr(ticket_check::Column::Reason, Expr::value(reason))
             .col_expr(ticket_check::Column::Pid, Expr::value(Option::<i32>::None))
             .col_expr(ticket_check::Column::PidStartedAt, Expr::value(Option::<i64>::None))

@@ -18,7 +18,7 @@ import type { Ticket } from '../../../types';
  * The ticket's AI activity, in the canvas design's look (design/source/AiTicketWork, AiResources, AiOperations H and
  * AiTimelineCases), read from the board: the strips that stop work (AI paused, the account signed out), the newest
  * run, its restart or memory-stop notice and Resources, the hand-over of its code (the worktree, what is left
- * uncommitted, the route, Merge, a conflict) the pull request the board watches and the checks it runs, then the ticket's Timeline under
+ * uncommitted, the route, Merge, a conflict), the pull request the board watches and the checks it runs, then the ticket's Timeline under
  * "Open in Flow". Each block shows nothing when the board has nothing for it.
  */
 export function AiActivity({

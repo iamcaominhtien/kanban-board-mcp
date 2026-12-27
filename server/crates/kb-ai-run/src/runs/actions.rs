@@ -344,6 +344,12 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
         if run.state != "needs_input" {
             return refuse("This run is not waiting for an answer.");
         }
+        // the answer sets the run to work at once: not while a check works in the same folder
+        if let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) {
+            if kb_ai_work::checks::holds_folder(&session, ticket_id).await? {
+                return refuse(kb_ai_work::checks::BUSY_FOLDER);
+            }
+        }
         let mut q = match loads(run.question.as_deref(), json!({})) {
             Value::Object(map) => map,
             _ => Map::new(),
@@ -375,6 +381,7 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
             None => String::new(),
         };
         let token = guard::new_token();
+        let waiting = run.clone();
         let mut row = kb_db::edit(run);
         row.question = Set(Some(kb_base::pyjson::dumps(&Value::Object(q))));
         row.answer = Set(Some(text.to_string()));
@@ -382,6 +389,19 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
         row.token_hash = Set(Some(guard::token_hash(&token)));
         let run = row.update(&session).await?;
         session.commit().await?;
+        // a check may have started since the look above: the run goes back to waiting for its answer
+        if let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) {
+            if kb_ai_work::checks::holds_folder(&session, ticket_id).await? {
+                let mut row = kb_db::edit(run);
+                row.question = Set(waiting.question);
+                row.answer = Set(waiting.answer);
+                row.state = Set(waiting.state);
+                row.token_hash = Set(waiting.token_hash);
+                row.update(&session).await?;
+                session.commit().await?;
+                return refuse(kb_ai_work::checks::BUSY_FOLDER);
+            }
+        }
         (run, token, asked)
     };
     let note = format!(

@@ -1,11 +1,12 @@
-//! What a command changed in a ticket's folder, and putting exactly that back. Files that git ignores do not count.
+//! What a command changed in a ticket's folder, keeping a copy of it and putting it back. Files that git ignores do
+//! not count.
 
-use std::collections::HashSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
+use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 /// The most a git call of this module may take.
@@ -52,10 +53,24 @@ fn prefixed(prefix: &str, path: &OsString) -> OsString {
 
 /// Runs git in `dir`; returns its standard output when it ends with 0.
 async fn git(dir: &Path, args: &[OsString]) -> Result<Vec<u8>, String> {
+    git_fed(dir, args, &[], &[]).await
+}
+
+/// [`git`] with `env` added to its environment and `input` as its standard input.
+async fn git_fed(dir: &Path, args: &[OsString], env: &[(&str, &OsStr)], input: &[u8]) -> Result<Vec<u8>, String> {
     let mut command = Command::new("git");
-    command.args(args).current_dir(dir).stdin(Stdio::null()).kill_on_drop(true);
-    command.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0");
-    let out = tokio::time::timeout(Duration::from_secs(GIT_TIMEOUT_S), command.output())
+    command.args(args).current_dir(dir).kill_on_drop(true);
+    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").envs(env.iter().copied());
+    let run = async {
+        let mut child = command.spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            // git may end before it has read everything: its exit code says what happened
+            let _ = stdin.write_all(input).await;
+        }
+        child.wait_with_output().await
+    };
+    let out = tokio::time::timeout(Duration::from_secs(GIT_TIMEOUT_S), run)
         .await
         .map_err(|_| "git did not answer in time".to_string())?
         .map_err(|e| format!("git could not be run: {e}"))?;
@@ -88,63 +103,130 @@ pub async fn status(dir: &Path) -> Result<Vec<Change>, String> {
         .collect())
 }
 
-/// What is in `after` and was not in `before`.
-pub fn new_since(before: &[Change], after: Vec<Change>) -> Vec<Change> {
-    let known: HashSet<&Change> = before.iter().collect();
-    after.into_iter().filter(|c| !known.contains(c)).collect()
-}
-
-/// A tracked file goes back to the commit; one that was only staged is unstaged and removed.
-async fn put_back(dir: &Path, change: &Change) {
-    let path = change.os_path();
-    let literal = prefixed(":(literal)", &path);
-    let mut reset = words(&["reset", "-q", "HEAD", "--"]);
-    reset.push(literal.clone());
-    let _ = git(dir, &reset).await;
-    let mut known = words(&["cat-file", "-e"]);
-    known.push(prefixed("HEAD:", &path));
-    if git(dir, &known).await.is_ok() {
-        let mut checkout = words(&["checkout", "-q", "HEAD", "--"]);
-        checkout.push(literal);
-        let _ = git(dir, &checkout).await;
-    } else {
-        remove(dir, change);
-    }
-}
-
-fn remove(dir: &Path, change: &Change) {
-    let path = dir.join(change.os_path());
-    // a folder is listed only when it is a repository of its own that the command made
-    if change.path.ends_with(b"/") {
-        let _ = std::fs::remove_dir_all(path);
-    } else {
-        let _ = std::fs::remove_file(path);
-    }
-}
-
-/// Puts back or removes exactly what differs from `before`; returns what could not be.
-///
-/// The order matters: tracked files first, then new ignore files, and only then the other new files, as git lists them
-/// after that. A command that rewrote `.gitignore` would otherwise make every ignored file look new, and lose it.
+/// What git ignores in the folder now, a wholly ignored folder as one entry ending in `/`.
 ///
 /// # Errors
 /// Git fails.
-pub async fn restore(dir: &Path, before: &[Change]) -> Result<Vec<Change>, String> {
-    let now = new_since(before, status(dir).await?);
-    for change in now.iter().filter(|c| !c.untracked()) {
-        put_back(dir, change).await;
-    }
-    let now = new_since(before, status(dir).await?);
-    for change in now.iter().filter(|c| c.untracked()) {
-        if change.path == b".gitignore" || change.path.ends_with(b"/.gitignore") {
-            remove(dir, change);
+pub async fn ignored(dir: &Path) -> Result<Vec<Vec<u8>>, String> {
+    let args = ["status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=all", "--no-renames"];
+    let out = git(dir, &words(&args)).await?;
+    Ok(out.split(|b| *b == 0).filter_map(|entry| entry.strip_prefix(b"!! ")).map(<[u8]>::to_vec).collect())
+}
+
+/// Whether the file was ignored before the command ran: it is never removed, whatever the ignore files say now.
+pub fn was_ignored(change: &Change, ignored: &[Vec<u8>]) -> bool {
+    ignored.iter().any(|kept| change.path == *kept || (kept.ends_with(b"/") && change.path.starts_with(kept)))
+}
+
+fn is_ignore_file(change: &Change) -> bool {
+    change.path == b".gitignore" || change.path.ends_with(b"/.gitignore")
+}
+
+/// Keeps the files of `list` as they are now in a commit under `refs/kanban/checks/<id>`, which no branch holds and no
+/// push sends, so that putting them back loses nothing. Returns the name of the ref.
+///
+/// # Errors
+/// Git fails.
+pub async fn backup(dir: &Path, id: &str, list: &[Change]) -> Result<String, String> {
+    let index = std::env::temp_dir().join(format!("kanban-check-{id}.index"));
+    let kept = backup_through(dir, &index, id, list).await;
+    let _ = tokio::fs::remove_file(&index).await;
+    kept
+}
+
+async fn backup_through(dir: &Path, index: &Path, id: &str, list: &[Change]) -> Result<String, String> {
+    let board = OsStr::new("Kanban board");
+    let mail = OsStr::new("board@kanban.invalid");
+    let env = [
+        ("GIT_INDEX_FILE", index.as_os_str()),
+        ("GIT_AUTHOR_NAME", board),
+        ("GIT_AUTHOR_EMAIL", mail),
+        ("GIT_COMMITTER_NAME", board),
+        ("GIT_COMMITTER_EMAIL", mail),
+    ];
+    git_fed(dir, &words(&["read-tree", "HEAD"]), &env, &[]).await?;
+    let mut paths = Vec::new();
+    // a folder that is a repository of its own cannot go into a commit; it is not removed either
+    for change in list.iter().filter(|c| !c.path.ends_with(b"/")) {
+        // a file that is gone and was never committed has nothing to keep
+        if dir.join(change.os_path()).symlink_metadata().is_ok() || !change.untracked() {
+            paths.extend_from_slice(b":(literal)");
+            paths.extend_from_slice(&change.path);
+            paths.push(0);
         }
     }
-    let now = new_since(before, status(dir).await?);
-    for change in now.iter().filter(|c| c.untracked()) {
-        remove(dir, change);
+    if !paths.is_empty() {
+        let add = words(&["add", "-A", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"]);
+        git_fed(dir, &add, &env, &paths).await?;
     }
-    Ok(new_since(before, status(dir).await?))
+    let tree = git_fed(dir, &words(&["write-tree"]), &env, &[]).await?;
+    let tree = String::from_utf8_lossy(&tree).trim().to_string();
+    let message = "What a check found changed in the folder, kept before it was put back";
+    let args = words(&["commit-tree", &tree, "-p", "HEAD", "-m", message]);
+    let commit = git_fed(dir, &args, &env, &[]).await?;
+    let commit = String::from_utf8_lossy(&commit).trim().to_string();
+    let name = format!("refs/kanban/checks/{id}");
+    git(dir, &words(&["update-ref", &name, &commit])).await?;
+    Ok(name)
+}
+
+/// Git without the project's hooks: putting a file back must not run them.
+fn quiet(list: &[&str]) -> Vec<OsString> {
+    let mut args = words(&["-c", "core.hooksPath=/dev/null"]);
+    args.extend(words(list));
+    args
+}
+
+/// A tracked file goes back to the commit; one that was only staged is unstaged and removed. What git refuses stays
+/// as it is, and [`restore`] names it.
+async fn put_back(dir: &Path, change: &Change) {
+    let path = change.os_path();
+    let literal = prefixed(":(literal)", &path);
+    let mut reset = quiet(&["reset", "-q", "HEAD", "--"]);
+    reset.push(literal.clone());
+    if git(dir, &reset).await.is_err() {
+        return;
+    }
+    let mut known = words(&["cat-file", "-e"]);
+    known.push(prefixed("HEAD:", &path));
+    if git(dir, &known).await.is_ok() {
+        let mut checkout = quiet(&["checkout", "-q", "HEAD", "--"]);
+        checkout.push(literal);
+        let _ = git(dir, &checkout).await;
+    } else {
+        remove(dir, change).await;
+    }
+}
+
+/// Removes a new file. A folder is listed only when it is a repository of its own: it stays, nothing of it was kept.
+async fn remove(dir: &Path, change: &Change) {
+    if !change.path.ends_with(b"/") {
+        let _ = tokio::fs::remove_file(dir.join(change.os_path())).await;
+    }
+}
+
+/// Puts back or removes everything that differs from the folder's commit, except what is in `keep` (the files git
+/// ignored before the command ran); returns what still differs. The folder had no change before the command.
+///
+/// The order matters: tracked files first, then new ignore files, and only then the other new files, as git lists them
+/// after that. When an ignore file still differs after that, no new file is removed: the list cannot be trusted.
+///
+/// # Errors
+/// Git cannot say what differs.
+pub async fn restore(dir: &Path, keep: &[Vec<u8>]) -> Result<Vec<Change>, String> {
+    for change in status(dir).await?.iter().filter(|c| !c.untracked()) {
+        put_back(dir, change).await;
+    }
+    for change in status(dir).await?.iter().filter(|c| c.untracked() && is_ignore_file(c) && !was_ignored(c, keep)) {
+        remove(dir, change).await;
+    }
+    let now = status(dir).await?;
+    if !now.iter().any(is_ignore_file) {
+        for change in now.iter().filter(|c| c.untracked() && !was_ignored(c, keep)) {
+            remove(dir, change).await;
+        }
+    }
+    status(dir).await
 }
 
 #[cfg(test)]
@@ -175,33 +257,80 @@ mod tests {
     async fn exactly_what_changed_is_put_back() {
         let dir = repo().await;
         let path = dir.path();
-        // a file that was already changed before the command stays as it is
-        std::fs::write(path.join("mine.txt"), "mine\n").expect("mine");
-        let before = status(path).await.expect("status");
+        let kept = ignored(path).await.expect("ignored");
         std::fs::remove_file(path.join("a.txt")).expect("delete");
         std::fs::write(path.join("b *.txt"), "new\n").expect("new");
         std::fs::write(path.join("staged.txt"), "new\n").expect("staged");
         git(path, &words(&["add", "staged.txt"])).await.expect("add");
 
-        let left = restore(path, &before).await.expect("restore");
+        let left = restore(path, &kept).await.expect("restore");
 
         assert_eq!(names(&left), Vec::<String>::new());
-        assert_eq!(names(&status(path).await.expect("status")), ["mine.txt"]);
+        assert_eq!(names(&status(path).await.expect("status")), Vec::<String>::new());
         assert_eq!(std::fs::read_to_string(path.join("a.txt")).expect("a.txt"), "one\n");
+    }
+
+    #[tokio::test]
+    async fn what_is_put_back_is_kept_in_a_ref_no_branch_holds() {
+        let dir = repo().await;
+        let path = dir.path();
+        std::fs::write(path.join("a.txt"), "mine\n").expect("edit");
+        std::fs::write(path.join("notes *.txt"), "written meanwhile\n").expect("new");
+        let index = status(path).await.expect("status");
+
+        let name = backup(path, "row1", &index).await.expect("backup");
+        restore(path, &[]).await.expect("restore");
+
+        assert_eq!(name, "refs/kanban/checks/row1");
+        for (file, text) in [("a.txt", "mine\n"), ("notes *.txt", "written meanwhile\n")] {
+            let out = git(path, &words(&["show", &format!("{name}:{file}")])).await.expect("show");
+            assert_eq!(String::from_utf8_lossy(&out), text, "{file}");
+        }
+        let branches = git(path, &words(&["branch", "--contains", &name])).await.expect("branches");
+        assert_eq!(String::from_utf8_lossy(&branches), "");
     }
 
     #[tokio::test]
     async fn a_rewritten_ignore_file_does_not_cost_the_ignored_files() {
         let dir = repo().await;
         let path = dir.path();
-        let before = status(path).await.expect("status");
+        let kept = ignored(path).await.expect("ignored");
         std::fs::write(path.join(".gitignore"), "other/\n").expect("rewrite");
         std::fs::create_dir_all(path.join("sub")).expect("folder");
         std::fs::write(path.join("sub/.gitignore"), "x\n").expect("new ignore file");
 
-        restore(path, &before).await.expect("restore");
+        restore(path, &kept).await.expect("restore");
 
         assert_eq!(std::fs::read_to_string(path.join("kept/env")).expect("kept"), "secret\n");
         assert_eq!(names(&status(path).await.expect("status")), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn when_git_cannot_put_the_ignore_file_back_no_new_file_is_removed() {
+        let dir = repo().await;
+        let path = dir.path();
+        let kept = ignored(path).await.expect("ignored");
+        std::fs::write(path.join(".gitignore"), "other/\n").expect("rewrite");
+        // what a git command killed half way leaves: nothing can be checked out
+        std::fs::write(path.join(".git/index.lock"), "").expect("lock");
+
+        let left = restore(path, &kept).await.expect("restore");
+
+        assert_eq!(std::fs::read_to_string(path.join("kept/env")).expect("kept"), "secret\n");
+        assert!(names(&left).contains(&".gitignore".to_string()), "{left:?}");
+    }
+
+    #[tokio::test]
+    async fn a_repository_made_inside_the_folder_stays() {
+        let dir = repo().await;
+        let path = dir.path();
+        std::fs::create_dir_all(path.join("inner")).expect("folder");
+        git(&path.join("inner"), &words(&["init", "-q"])).await.expect("init");
+        std::fs::write(path.join("inner/work.txt"), "w\n").expect("work");
+
+        let left = restore(path, &[]).await.expect("restore");
+
+        assert!(path.join("inner/work.txt").exists());
+        assert_eq!(names(&left), ["inner/"]);
     }
 }
