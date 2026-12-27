@@ -1,6 +1,6 @@
 // Home Trial: a small test app that shows what works of Home behind the desktop icons, in a corner and on the lock
 // screen, and what it costs. README.md says how to use it. It changes no setting of the system: everything it does is
-// a window of its own, and those go with the app.
+// a window of its own, and those go with the app. In a Wayland session KWin also gets a small script (lib/kwin.js).
 
 const path = require('node:path');
 const { app, BrowserWindow, clipboard, ipcMain, powerMonitor, screen, session, shell } = require('electron');
@@ -105,6 +105,14 @@ class Trial {
     this.ended(`This did not work here: ${reason} This is written down; go on with the next one.`);
   }
 
+  /** Writes how many clicks the painting that is open has counted. */
+  async saveCounts() {
+    const { running } = this;
+    if (running?.step !== 'desktop' || this.scenes.list.length === 0) return;
+    const { clicks, frames } = await this.scenes.counts().catch(() => ({}));
+    if (this.running === running && clicks !== undefined) this.measured({ clicksCounted: clicks, framesPainted: frames });
+  }
+
   displaysChanged() {
     const { step, attempt } = this.running ?? {};
     if (step !== 'desktop') return;
@@ -127,6 +135,7 @@ class Trial {
   async start(step, attempt) {
     const known = this.steps.find(({ id }) => id === step)?.tries.some(({ id }) => id === attempt);
     if (!known) return;
+    await this.saveCounts();
     this.clear();
     const running = { step, attempt };
     this.running = running;
@@ -175,7 +184,8 @@ class Trial {
   }
 
   async beginLock(attempt) {
-    this.measured({ error: null });
+    // an earlier run of this try says nothing about this one
+    this.measured({ error: null, lockSign: null, shownAfterMs: null, removedAfterMs: null, endedBy: null, endedOnPurpose: false });
     await this.lock.arm(attempt);
     this.say('Ready. Lock the Mac now: Control + Command + Q. Then unlock it and answer here.');
   }
@@ -186,12 +196,15 @@ class Trial {
       metrics: () => app.getAppMetrics(),
       way: process.platform === 'darwin' ? 'ownBehind' : 'own',
       seconds: costSeconds(),
-      unplugMs: auto ? 0 : undefined,
+      personMs: auto ? 0 : undefined,
       onPart: (id, measured) => this.measured({ [id]: measured }),
       onText: (text, canSkip) => this.say(text, canSkip),
       raise: () => this.control.moveTop(),
     });
-    if (await this.cost.run()) this.ended('Measured and saved. Please answer the questions about the fan.');
+    const { cost } = this;
+    if (!(await cost.run())) return;
+    const missing = cost.missing.length > 0 ? ` Not measured: ${cost.missing.join('; ')}.` : '';
+    this.ended(`Done and saved.${missing} Please answer the questions about the fan.`);
   }
 
   finish() {
@@ -228,7 +241,7 @@ class Trial {
       console.log(`click at ${x} ${y}`);
     }
     await wait(5000);
-    if (this.running && step === 'desktop') this.measured(await this.scenes.counts());
+    await this.saveCounts();
     this.control.show();
   }
 
@@ -260,7 +273,10 @@ class Trial {
   listen() {
     ipcMain.handle('state', () => this.state());
     ipcMain.handle('start', (_event, step, attempt) => this.start(String(step), String(attempt)));
-    ipcMain.handle('stop', () => this.ended('Stopped. The test windows are gone.'));
+    ipcMain.handle('stop', async () => {
+      await this.saveCounts();
+      this.ended('Stopped. The test windows are gone.');
+    });
     ipcMain.handle('skip', () => this.cost?.skip());
     ipcMain.handle('answer', (_event, step, attempt, question, value) => {
       this.result.answer(step, attempt, question, value === 'yes' ? 'yes' : 'no');
@@ -270,7 +286,10 @@ class Trial {
     ipcMain.handle('result', () => JSON.stringify(this.result.data, null, 2));
     ipcMain.handle('copy', () => clipboard.writeText(JSON.stringify(this.result.data, null, 2)));
     ipcMain.handle('folder', () => shell.showItemInFolder(this.result.file));
-    ipcMain.handle('quit', () => app.quit());
+    ipcMain.handle('quit', async () => {
+      await this.saveCounts();
+      app.quit();
+    });
   }
 
   async openControl() {

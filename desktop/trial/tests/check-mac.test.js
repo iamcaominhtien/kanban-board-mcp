@@ -5,7 +5,7 @@ const { faults } = require('../scripts/check-mac');
 const tries = (ids, measured) => Object.fromEntries(ids.map((id) => [id, { measured: { ...measured } }]));
 const good = () => ({
   steps: {
-    desktop: tries(['ownBehind', 'ownOver', 'library'], { worked: true, clicks: 1 }),
+    desktop: tries(['ownBehind', 'ownOver', 'library'], { worked: true, clicksCounted: 1 }),
     lock: tries(['public', 'privateSide', 'privatePage'], { error: null, shownAfterMs: 110, removedAfterMs: 9010 }),
     cost: { cost: { measured: { covered: { framesAfterFirstSecond: 0 } } } },
   },
@@ -17,7 +17,7 @@ test('a run in which everything works has no fault', () => {
 
 test('each thing that can go wrong is named', () => {
   const run = good();
-  run.steps.desktop.ownBehind.measured.clicks = 0;
+  run.steps.desktop.ownBehind.measured.clicksCounted = 0;
   run.steps.lock.privateSide.measured = { error: 'refused', shownAfterMs: null };
   run.steps.lock.privatePage.measured = { error: null, shownAfterMs: null, removedAfterMs: 9000 };
   run.steps.lock.public.measured.removedAfterMs = 12_000;

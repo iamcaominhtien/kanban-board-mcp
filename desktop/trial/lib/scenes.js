@@ -50,6 +50,8 @@ class Scenes {
     /** Reasons why nobody can see any window, whatever covers it: locked, asleep. */
     this.away = new Set();
     this.usage = null;
+    /** Counts up each time the windows are made. */
+    this.made = 0;
     this.again = this.again.bind(this);
   }
 
@@ -57,6 +59,7 @@ class Scenes {
   async open(way, { onlyMain = false, smooth = false } = {}) {
     this.close();
     this.way = way;
+    this.made += 1;
     this.options = { onlyMain, smooth };
     const displays = displaysInOrder().slice(0, onlyMain ? 1 : undefined);
     const attached = [];
@@ -127,7 +130,7 @@ class Scenes {
         await this.open(way, options);
         this.onDisplays();
       } catch (error) {
-        this.onGone(error.message);
+        if (this.way === way) this.onGone(error.message); // not when it was stopped meanwhile
       }
     }, 700);
   }
@@ -160,12 +163,19 @@ class Scenes {
   look() {
     for (const scene of this.list) {
       if (scene.win.isDestroyed()) continue;
+      if (this.way !== 'library') this.native.raise(scene.win.getNativeWindowHandle());
       const paused = this.away.size > 0 || this.covered(scene) >= COVERED;
       if (paused !== scene.paused) {
         scene.paused = paused;
         scene.win.webContents.send('pause', paused);
       }
     }
+  }
+
+  /** True when nobody can see the main display's painting. */
+  hidden() {
+    this.look();
+    return this.list[0]?.paused ?? true;
   }
 
   setAway(reason, away) {

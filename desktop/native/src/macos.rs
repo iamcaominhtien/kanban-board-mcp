@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::ffi::{c_void, CStr};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -171,6 +171,10 @@ pub fn windows_above(handle: usize) -> Answer<Vec<Area>> {
 
 pub fn under_desktop(_window: usize) -> Answer<bool> {
     Ok(false)
+}
+
+pub fn raise(_window: usize) -> Answer<()> {
+    Ok(())
 }
 
 pub fn shown(handle: usize) -> Answer<bool> {
@@ -407,7 +411,14 @@ fn start_clock(seconds: f64) -> Answer<()> {
     std::thread::Builder::new()
         .name("lock-clock".into())
         .spawn(move || {
-            std::thread::sleep(Duration::from_secs_f64(seconds));
+            // two clocks: the one of `Instant` stands still while the Mac sleeps, the other one can be set
+            let time = Duration::from_secs_f64(seconds);
+            let (started, on_the_wall) = (Instant::now(), SystemTime::now());
+            while started.elapsed() < time
+                && on_the_wall.elapsed().is_ok_and(|passed| passed < time)
+            {
+                std::thread::sleep(Duration::from_millis(50));
+            }
             if LOCK_TURN.load(Ordering::SeqCst) == turn {
                 // SAFETY: ends the process at once, without running code of a main thread that hangs.
                 unsafe { libc::_exit(LOCK_CLOCK_EXIT) };

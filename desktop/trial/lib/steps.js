@@ -2,7 +2,7 @@
 
 const DESKTOP_LOOK = [
   'The painting fills the desktop, six characters walk, nothing is cut off.',
-  'Click "Count a click" on the painting three times.',
+  'Minimise your other windows, then click "Count a click" on the painting three times.',
 ];
 
 const DESKTOP_QUESTIONS = [
@@ -23,8 +23,10 @@ const MAC_DESKTOP_QUESTIONS = [
 const macDesktop = {
   look: [
     ...DESKTOP_LOOK,
-    'Hide your icons and click again: System Settings > Desktop & Dock > Desktop & Stage Manager > Show Items: untick "On Desktop". Tick it again afterwards.',
-    'Try Show Desktop, another Space, Stage Manager, a second display, and sleep.',
+    'macOS may move all windows aside at a click on the desktop. This window comes back when you click it in the Dock, or at the next click on an empty part of the painting.',
+    'Hide your icons and click again (macOS 14 or later): System Settings > Desktop & Dock > Desktop & Stage Manager > Show Items: untick "On Desktop". Tick it again afterwards.',
+    'Another Space: Control + Right arrow. If you have only one, open Mission Control and press + at the top right.',
+    'Stage Manager: Control Center in the menu bar > Stage Manager. Then try sleep, and a second display if you have one.',
   ],
   tries: [
     { id: 'ownBehind', title: 'Our own code, under the icons', questions: MAC_DESKTOP_QUESTIONS },
@@ -65,7 +67,8 @@ const macLock = {
   look: [
     'Save your work first. Press Start, then lock the Mac: Control + Command + Q.',
     'A test page may show for up to 9 seconds. Then it removes itself; if it cannot, the app ends itself after 10.',
-    'Unlock with your password and answer. One Start is for one lock.',
+    'Stay on the lock screen and count to 12. Press a key to see the password field.',
+    'Then type your password (no Touch ID, no Watch: they unlock too early) and answer. One Start is for one lock.',
   ],
   tries: [
     { id: 'public', title: 'Official calls only', hint: 'Probably shows nothing. That is an answer too.', questions: LOCK_QUESTIONS },
@@ -120,8 +123,8 @@ function stepsFor(platform) {
       time: '7 minutes, by itself',
       look: [
         'The app measures by itself: visible, visible with the smoothest motion, covered, on battery.',
-        'Leave the computer alone meanwhile, and close heavy apps before.',
-        'For the last part the app asks you to unplug the charger. Without a battery press Skip.',
+        'Before: plug the charger in, close heavy apps, minimise every other window. Then leave the computer alone.',
+        'After about 5 minutes it beeps and asks you to unplug the charger, then measures 2 more minutes. Without a battery press Skip.',
       ],
       tries: [
         {

@@ -16,7 +16,12 @@ lock screen, and a small window in the corner over other apps. B10, B12, B14, B1
 
 CPU is in % of one core, all processes of the app added, 2 minutes for each part, at 12 steps a second. **The KDE numbers come
 from a container that draws without a graphics card.** They show that painting stops, not what it costs or how warm a
-computer gets.
+computer gets. Drawing at every refresh of the screen ("the smoothest motion") cost three times as much: 19.7% on X11, 22.1% on
+Wayland. If something has to be cut, cut that first and keep 12 steps a second. The numbers include the control window, which
+changes a text each second, and leave out what the system itself does to bring the windows together. "Frames" are the times
+the page drew.
+
+A change of user was not tried on any system.
 
 GNOME was not tried: it gets Home in a window (layer left out), as the plan says. Plasma 6 was not tried either; Ubuntu 24.04
 has 5.27.
@@ -36,8 +41,12 @@ could sit under the icons, is the other way. It was not tried: it is a program o
 What our own code does, with documented window properties only (`desktop/native/src/linux.rs`):
 
 - The window goes away for a moment and comes back with the type `_NET_WM_WINDOW_TYPE_DESKTOP`, on every workspace, not in
-  the task bar, without a frame. **Wait until the window manager has let it go** before showing it again: without that wait the
-  window on a second display was on one workspace only.
+  the task bar, without a frame. **Wait until the window manager has let it go** before showing it again, and then **ask for
+  "every workspace" until its `_NET_WM_DESKTOP` says so.** Without that, one of two windows was now and then on one workspace
+  only.
+- **Without an app in front, KWin puts the new window under Plasma's desktop**, where nobody sees it, because the desktop has
+  the keyboard then. A plain request to go up is refused. A `_NET_RESTACK_WINDOW` request with the source "pager" is not. The
+  trial sends it when needed and looks again twice a second (`raise` in `linux.rs`).
 - Electron 45 keeps a see-through edge of 10 pixels around every opaque window without a frame on Linux. Only
   `transparent: true` has none.
 - Electron's own smallest and largest size (`WM_NORMAL_HINTS`) wins over the size asked for. It has to be deleted.
@@ -45,8 +54,8 @@ What our own code does, with documented window properties only (`desktop/native/
 
 Tried: icons shown and hidden, one and two displays, a display unplugged and plugged in, Show Desktop, another workspace, a
 restart of `plasmashell`, all cores busy, the page crashed, the whole app killed. The painting stayed or came back, each time
-on the right displays; after a quit or a kill nothing was left. On Wayland the same was tried except the unplugging, Show Desktop
-and the restart of `plasmashell`.
+on the right displays; after a quit or a kill no window was left. On Wayland the same was tried
+except icons hidden, unplugging, Show Desktop, busy cores and the restart of `plasmashell`.
 
 ### macOS
 
@@ -54,16 +63,22 @@ The app tries three ways: our own code at the level of the wallpaper (under the 
 listener passes them on), our own code just over the icons, and the library `electron-as-wallpaper` 3.0.0.
 
 **Not the owner's Mac, but a first sign:** GitHub's virtual Mac (macOS 26, one display, nobody at it) ran the same app. All
-three ways showed the painting in the right place, and one click counted once in each. With the library, that click on the
-desktop also moved the windows aside, as macOS does by default for a click on the wallpaper; our own way under the icons
-should do the same, and the trial asks the owner. While covered it painted 0 frames.
+three ways showed the painting in the right place, and one click counted once in each. Under the icons (our own way and the
+library) that click also moved all windows aside, as macOS does by default for a click on the wallpaper. While covered it
+painted 0 frames. In runs of 10 seconds it used 8.5% of one core visible, 27.3% with the smoothest motion and 2.4% covered;
+a virtual Mac with three cores says little about a real one, but it is above the limit of 5%, so the owner's number decides.
+
+**For B17,** if the owner's Mac agrees: take `attach` with `BehindIcons` and `watch_mouse` from `desktop/native/src/macos.rs`
+(window level `kCGDesktopWindowLevel`, on every Space, clicks passed on by a listener), and tell the user about the windows
+that move aside; System Settings > Desktop & Dock > "Click wallpaper to reveal desktop" turns that off. Spaces, Stage Manager,
+Show Desktop, a second display and sleep wait for the owner's run.
 
 If the layer fails on the owner's Mac, B10 does not start before the owner has decided whether a layer only for Linux is
 worth building.
 
 ## Painting stops when nobody can see it
 
-A covered window goes on painting by itself: neither Chromium nor KWin stops it. The trial stops it, and B10 does the same:
+On KDE a covered window goes on painting: neither Chromium nor KWin stops it. The trial stops it on every system, and B10 does the same:
 twice a second it asks how much of the display's work area other windows hide together, and from 98% on the page paints
 nothing. It paints again within half a second after it can be seen. In the 2 minutes covered it painted **0 frames**, on X11
 and on Wayland.
@@ -75,7 +90,8 @@ and on Wayland.
   crash of the app it stays until the next login, so take an old one out at every start. Plasma 6 renamed parts of this
   interface: B10 has to look there.
 - **macOS:** our addon reads the window list, which needs no permission for places and sizes.
-- **Locked or asleep** counts as covered.
+  A see-through window of another app that fills the screen would count as covering.
+- **Locked** counts as covered, tried on KDE Wayland. **Asleep** does too, but a container cannot sleep: not tried.
 
 ## The lock screen on KDE
 
@@ -99,7 +115,7 @@ Wayland session was locked for real; the file and the locker are the same on X11
 
 | Signal | KDE | macOS |
 |---|---|---|
-| Electron `powerMonitor`, event `lock-screen` | never came | listened to in the owner's run |
+| Electron `powerMonitor`, event `lock-screen` | never came; Electron has it for macOS and Windows only | listened to in the owner's run |
 | Electron `powerMonitor.getSystemIdleState()` gives `locked` | **works**, ask once a second | not used |
 | D-Bus `org.freedesktop.ScreenSaver`, signal `ActiveChanged` | **works**, comes at once | none |
 | `CGSSessionScreenIsLocked` in the session's dictionary | none | the second sign in the owner's run |
@@ -116,10 +132,14 @@ What the search for an official way found:
 - The picture behind the lock screen follows the wallpaper, so a still picture needs no private call.
 - The unofficial way is what the project SkyLightWindow (MIT) does: a private space above the lock screen (`SLSSpace…`).
   Our addon looks the seven calls up at run time; when one is missing, the app says so and goes on. They return no error
-  code (what comes back is a leftover number), so B18 has to look whether the window is visible.
+  code: what comes back is a leftover number.
 
-The page removes itself after 9 seconds. If the app hangs, a clock of its own in the addon ends the whole app after 10, and
+The page removes itself after 9 seconds, or at once when the Mac is unlocked or goes to sleep. If the app hangs, a clock of its own in the addon ends the whole app after 10, and
 macOS takes the window with it. The owner's run also ends the app on purpose while the Mac is locked.
+
+**For B18,** if the owner's Mac agrees: `lock_show` and `put_above_lock` in `desktop/native/src/macos.rs`. Start the clock first,
+then the space at level 400 (the lock screen is at 300), and take the window off before the clock is stopped. Whether macOS's own
+"this window is visible" can be believed on a locked screen is open: compare `shownAfterMs` with what the owner saw.
 
 ## The corner window
 
@@ -131,6 +151,6 @@ What each system tells about the moment, for B14 ("may I call now?"):
 
 | Sign | KDE X11 | KDE Wayland | macOS |
 |---|---|---|---|
-| An app is in full screen | `_NET_WM_STATE_FULLSCREEN` of the window | the KWin script; the X11 list misses native apps | no official sign: a window fills the display and the menu bar is gone |
+| An app is in full screen | `_NET_WM_STATE_FULLSCREEN` of the window | the KWin script; the X11 list misses native apps | no official sign: a window fills the display and the menu bar is gone. Not tried in full screen yet; a hidden menu bar could look the same |
 | The screen is shared or recorded | none found | none found | private `CGSIsScreenWatcherPresent` |
 | Do not disturb, Focus | D-Bus `org.freedesktop.Notifications`, property `Inhibited` | the same | no official sign without a special permission from Apple |

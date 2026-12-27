@@ -22,6 +22,7 @@ x11rb::atom_manager! {
         _NET_CLIENT_LIST_STACKING,
         _NET_CURRENT_DESKTOP,
         _NET_FRAME_EXTENTS,
+        _NET_RESTACK_WINDOW,
         _NET_WM_DESKTOP,
         _NET_WM_STATE,
         _NET_WM_STATE_BELOW,
@@ -161,14 +162,57 @@ impl Screen {
         Ok(())
     }
 
+    /// Puts the window on every workspace. The window manager may still be busy with the window's return and lose the
+    /// first request, so this looks and asks again, for a second at most.
+    fn put_on_every_desktop(&self, window: Window) -> Answer<()> {
+        for _ in 0..20 {
+            self.ask(
+                window,
+                self.atoms._NET_WM_DESKTOP,
+                [EVERY_DESKTOP, 2, 0, 0, 0],
+            )?;
+            self.connection.sync().map_err(said)?;
+            std::thread::sleep(Duration::from_millis(50));
+            if self.numbers(window, self.atoms._NET_WM_DESKTOP)? == [EVERY_DESKTOP] {
+                return Ok(());
+            }
+        }
+        Err("the window manager keeps the window on one workspace".into())
+    }
+
+    /// Returns whether Plasma's own desktop window lies over this one.
+    fn is_under_desktop(&self, window: Window) -> Answer<bool> {
+        Ok(self
+            .stack()?
+            .into_iter()
+            .skip_while(|other| *other != window)
+            .skip(1)
+            .any(|other| self.is_desktop(other) && self.is_plasma(other)))
+    }
+
+    /// Brings the window over the other windows of its layer, which is Plasma's desktop. KWin puts a window that may not
+    /// take the keyboard under the active one, and that is Plasma's desktop when no app is in front. A plain request of an
+    /// app to go up is then refused; one with the source "pager" (2) is not.
+    fn raise(&self, window: Window) -> Answer<()> {
+        for _ in 0..20 {
+            if !self.is_under_desktop(window)? {
+                return Ok(());
+            }
+            self.ask(window, self.atoms._NET_RESTACK_WINDOW, [2, 0, 0, 0, 0])?;
+            self.connection.sync().map_err(said)?;
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        Ok(()) // the caller asks `under_desktop` and tells the person
+    }
+
     /// Asks the window manager to add a state to a window that is already on the screen.
     fn add_states(&self, window: Window, first: Atom, second: Atom) -> Answer<()> {
-        let event = ClientMessageEvent::new(
-            32,
-            window,
-            self.atoms._NET_WM_STATE,
-            [1, first, second, 2, 0],
-        );
+        self.ask(window, self.atoms._NET_WM_STATE, [1, first, second, 2, 0])
+    }
+
+    /// Sends the window manager a request about a window.
+    fn ask(&self, window: Window, about: Atom, values: [u32; 5]) -> Answer<()> {
+        let event = ClientMessageEvent::new(32, window, about, values);
         self.connection
             .send_event(
                 false,
@@ -235,7 +279,8 @@ impl Screen {
         self.connection
             .configure_window(window, &place)
             .map_err(said)?;
-        self.connection.sync().map_err(said)?;
+        self.put_on_every_desktop(window)?;
+        self.raise(window)?;
         let plasma = self
             .stack()?
             .into_iter()
@@ -289,15 +334,11 @@ pub fn windows_above(window: usize) -> Answer<Vec<Area>> {
 }
 
 pub fn under_desktop(window: usize) -> Answer<bool> {
-    with_screen(|screen| {
-        let above = screen
-            .stack()?
-            .into_iter()
-            .skip_while(|other| *other as usize != window)
-            .skip(1)
-            .any(|other| screen.is_desktop(other) && screen.is_plasma(other));
-        Ok(above)
-    })
+    with_screen(|screen| screen.is_under_desktop(window as Window))
+}
+
+pub fn raise(window: usize) -> Answer<()> {
+    with_screen(|screen| screen.raise(window as Window))
 }
 
 pub fn shown(window: usize) -> Answer<bool> {

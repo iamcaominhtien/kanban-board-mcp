@@ -17,6 +17,12 @@ const TRIES = {
   crash: { way: 'private', side: true, crash: true },
 };
 
+const ENDED = {
+  time: 'The time is over and the page is gone. Please answer.',
+  unlocked: 'You unlocked before the page went by itself, so it was taken away. Please answer, or press Start and try again.',
+  asleep: 'The Mac went to sleep, so the page was taken away. Press Start to try again.',
+};
+
 class Lock {
   /** @param {{native: object, onSeen: (measured: object) => void, onEnd: (text: string) => void}} parts */
   constructor({ native, onSeen, onEnd }) {
@@ -24,6 +30,8 @@ class Lock {
     this.onSeen = onSeen;
     this.onEnd = onEnd;
     this.locked = this.locked.bind(this);
+    this.unlocked = () => this.over('unlocked');
+    this.asleep = () => this.over('asleep');
   }
 
   /** Makes the page ready and waits for the next lock, 3 minutes at most. */
@@ -43,6 +51,8 @@ class Lock {
     await this.win.loadFile(page('lock.html'), { hash: this.attempt.side ? 'side' : 'page' });
     if (!this.win) return;
     powerMonitor.on('lock-screen', this.locked);
+    powerMonitor.on('unlock-screen', this.unlocked);
+    powerMonitor.on('suspend', this.asleep);
     // the second sign, in case the first does not come
     this.poll = setInterval(() => {
       if (this.native.signs(screen.getPrimaryDisplay().bounds).locked) this.locked('CGSSessionScreenIsLocked');
@@ -80,8 +90,16 @@ class Lock {
       this.onSeen({ endedOnPurpose: true });
       process.kill(process.pid, 'SIGKILL');
     }
-    this.onSeen({ removedAfterMs: Date.now() - this.lockedAt });
-    this.end('The time is over and the page is gone. Please answer.');
+    this.over('time');
+  }
+
+  /** Takes a page that shows away, then writes when and why. */
+  over(endedBy) {
+    const { lockedAt, attempt } = this;
+    if (!lockedAt || (attempt.crash && endedBy === 'unlocked')) return;
+    this.close();
+    this.onSeen({ removedAfterMs: Date.now() - lockedAt, endedBy });
+    this.onEnd(ENDED[endedBy]);
   }
 
   end(text) {
@@ -91,6 +109,8 @@ class Lock {
 
   close() {
     powerMonitor.off('lock-screen', this.locked);
+    powerMonitor.off('unlock-screen', this.unlocked);
+    powerMonitor.off('suspend', this.asleep);
     clearInterval(this.poll);
     clearTimeout(this.waiting);
     if (!this.native.error) this.native.lockHide();

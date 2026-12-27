@@ -20,10 +20,9 @@ is good to have, not a must.
 
 1. Find out which Mac you have: Apple menu > **About This Mac**. "Chip: Apple M…" is Apple silicon, "Processor: … Intel" is
    Intel.
-2. Sign in to GitHub and open the
-   [runs of the workflow "Home trial"](https://github.com/iamcaominhtien/kanban-board-mcp/actions/workflows/home-trial.yml).
-   Open the newest run with a green tick. If the pull request of gh-505 links a run, take that one. A run keeps its files
-   for 90 days; when they are gone, start a new one there with **Run workflow** (about 10 minutes).
+2. Sign in to GitHub and open the run that the message or the
+   [pull request of gh-505](https://github.com/iamcaominhtien/kanban-board-mcp/pull/551) links. A run keeps its files for 90
+   days.
 3. At the bottom of the run, under **Artifacts**, click `home-trial-macos-arm64` for Apple silicon or `home-trial-macos-x64`
    for Intel. `tried-on-the-runner` is not for you.
 4. In Downloads, double-click the zip. If another zip with the same name comes out of it, double-click that one too. You
@@ -33,7 +32,8 @@ is good to have, not a must.
 
 The app is not signed by a developer account, so macOS stops it once.
 
-1. Double-click **Home Trial**. macOS says that it could not verify the app. Click **Done**, not "Move to Trash".
+1. Double-click **Home Trial**. macOS says that it could not verify the app. Click **Done** (on macOS 13 and 14:
+   **Cancel**), not "Move to Trash".
 2. Open **System Settings > Privacy & Security** and scroll down to "Home Trial was blocked to protect your Mac". Click
    **Open Anyway**, then **Open Anyway** again, and give your password or Touch ID.
 
@@ -48,10 +48,10 @@ note is optional. Each answer is saved at once. You can close the app and go on 
 
 | Step | Time | What happens |
 |---|---|---|
-| 1. Desktop | 15 min | A painting with six walking characters lies on your desktop, in three ways, one after the other. Two show it under your icons; the one "over the icons" hides them until it stops. |
+| 1. Desktop | 15 min | A painting with six walking characters lies on your desktop, in three ways, one after the other. Two show it under your icons; the one "over the icons" hides them until it stops. A click may make macOS move all windows aside: click **Home Trial** in the Dock to get the questions back. |
 | 2. Corner | 5 min | A small window sits at the bottom right. Typing in another app must go on undisturbed, and the window must be away while an app is in full screen. |
-| 3. Lock screen | 8 min | You press Start, then lock the Mac with **Control + Command + Q**. A test page may show for up to 10 seconds, then it is gone by itself. Unlock with your password and answer. There are four tries; in the last one the app ends itself on purpose while the Mac is locked: unlock, open the app again and answer there. |
-| 4. Cost | 7 min | The app measures by itself. Plug the charger in, press Start, and leave the Mac alone. For the last part it asks you to **unplug** the charger; on a Mac without a battery press **Skip**. Listen for the fan. |
+| 3. Lock screen | 8 min | You press Start, then lock the Mac with **Control + Command + Q**. A test page may show for up to 10 seconds, then it is gone by itself. **Count to 12 before you unlock**, and type the password: Touch ID or an Apple Watch would unlock too early. Then answer. There are four tries; in the last one the app ends itself on purpose while the Mac is locked: unlock, open the app again and answer there. |
+| 4. Cost | 8 min | Plug the charger in, minimise your other windows, press Start, and leave the Mac alone. After about 5 minutes it beeps and asks you to **unplug** the charger, then it measures for 2 more minutes. On a Mac without a battery press **Skip**. Listen for the fan. |
 | 5. Finish | 1 min | Start takes every test window away. Look at your desktop and tick the list below. |
 
 If the test page ever covers the password field, wait 10 seconds. If it is still there, type your password and press Return:
@@ -59,12 +59,13 @@ the field takes it even when you cannot see it. As a last resort hold the power 
 
 ### 4. Is everything back?
 
-Two of these are also questions in step 5. Answer them there, so that they are in the file.
+The first two are also questions in step 5: answer them there, so that they are in the file. If one of the others is not
+so, write it in the message with which you send the file.
 
 - [ ] The wallpaper is the one you had, on every display and every Space.
 - [ ] The desktop icons are there, each in its place.
 - [ ] If you hid the desktop items in step 1: System Settings > Desktop & Dock > Show Items > **On Desktop** is ticked again.
-- [ ] After "Quit and put everything back" no window of Home Trial is left.
+- [ ] After **Quit and put everything back** no window of Home Trial is left.
 
 ### 5. Send the result
 
@@ -108,6 +109,9 @@ DISPLAY=:97 xdotool mousemove 804 174 click 1               # the mouse and the 
 scripts/kde.sh stop
 ```
 
+In a Wayland session of KDE the app loads a small script into KWin, which tells it where windows are. A normal quit takes
+it out. After a crash it stays in KWin's memory until you log out or start the trial again; it shows and changes nothing.
+
 As root (in a container) Chromium's own sandbox does not start; `kde.sh` switches it off there. Outside the script, set
 `ELECTRON_DISABLE_SANDBOX=1` yourself. The container shows how windows behave, never heat or how smooth the motion is.
 
@@ -128,5 +132,6 @@ makes the parts of the cost test shorter than their 120 seconds.
 | `../native/` | our own addon in Rust: X11 in `linux.rs`, macOS in `macos.rs` |
 
 `npm test` runs the unit tests, `cargo test` in `../native` those of the addon. The workflow
-[home-trial.yml](../../.github/workflows/home-trial.yml) builds the two Mac apps and tries one of them on GitHub's Mac. It
-is started by hand and publishes nothing.
+[home-trial.yml](../../.github/workflows/home-trial.yml) builds the two Mac apps and tries the Apple silicon one on GitHub's Mac. It
+publishes nothing. GitHub shows its **Run workflow** button only once the file is in `main`; before that it runs on a push
+to the branch of gh-505. The Intel app is built and checked there, but never started.

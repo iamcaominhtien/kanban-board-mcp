@@ -151,6 +151,16 @@ pub fn under_desktop(window: Buffer) -> Result<bool> {
     sys::under_desktop(handle(&window)?).map_err(Error::from_reason)
 }
 
+/// Brings a window that `attach` placed over the desktop again, when `under_desktop` says that it fell under it. Does
+/// nothing where that cannot happen.
+///
+/// # Errors
+/// When the window list cannot be read.
+#[napi]
+pub fn raise(window: Buffer) -> Result<()> {
+    sys::raise(handle(&window)?).map_err(Error::from_reason)
+}
+
 /// Returns whether the system says that the window can be seen: on macOS its occlusion state, on X11 that it is neither
 /// minimised nor on another workspace.
 ///

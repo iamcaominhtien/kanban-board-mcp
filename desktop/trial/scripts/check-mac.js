@@ -7,7 +7,7 @@ const fs = require('node:fs');
 function faults({ steps }) {
   const found = [];
   for (const id of ['ownBehind', 'ownOver', 'library']) {
-    const { worked, clicks, error } = steps.desktop[id].measured;
+    const { worked, clicksCounted: clicks, error } = steps.desktop[id].measured;
     if (!worked) found.push(`desktop ${id} did not work: ${error}`);
     else if (clicks !== 1) found.push(`desktop ${id} counted ${clicks} clicks, not 1`);
   }
