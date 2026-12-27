@@ -44,7 +44,7 @@ export default {
       await dlg().getByRole('button', { name: 'Cancel', exact: true }).click();
       await dlg().getByText('Notes written', { exact: true }).waitFor();
       await dlg().getByRole('checkbox', { name: 'Notes written' }).click();
-      await dlg().getByRole('checkbox', { name: 'Notes written' }).and(p.locator('[aria-checked="true"]')).waitFor();
+      await dlg().getByRole('checkbox', { name: 'Notes written' }).and(p.locator(':checked')).waitFor();
       await dlg().getByText('Ticked without a check').waitFor();
     });
     await s.step('delete a criterion', async () => {

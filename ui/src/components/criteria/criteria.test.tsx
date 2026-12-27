@@ -88,13 +88,13 @@ afterEach(() => {
 describe('the list of criteria', () => {
   it('counts the ticks and offers to add', () => {
     section({ acceptanceCriteria: [crit({ done: true }), crit({ id: 'c2', text: 'two' })] });
-    screen.getByText('1 of 2 ticked');
-    button('Add criterion');
+    expect(screen.getByText('1 of 2 ticked')).toBeTruthy();
+    expect(button('Add criterion')).toBeTruthy();
   });
 
   it('says it is empty', () => {
     section({ acceptanceCriteria: [] });
-    screen.getByText('No criteria yet. Write what must be true when this ticket is done.');
+    expect(screen.getByText('No criteria yet. Write what must be true when this ticket is done.')).toBeTruthy();
   });
 
   it('shows bars while loading and no list', () => {
@@ -127,7 +127,7 @@ describe('the list of criteria', () => {
 
   it('marks a row somebody else saved', () => {
     section({ changed: new Set(['c1']) });
-    screen.getByText('Changed just now');
+    expect(screen.getByText('Changed just now')).toBeTruthy();
   });
 });
 
@@ -164,7 +164,9 @@ describe('a criterion', () => {
     let refuse = () => {};
     const onToggle = vi.fn(() => new Promise<void>((_, reject) => (refuse = () => reject(new Error('no')))));
     section({ onToggle });
-    fireEvent.click(screen.getByRole('checkbox', { name: crit().text }));
+    const box = screen.getByRole('checkbox', { name: crit().text });
+    box.focus(); // a real click or Space leaves the keyboard on the box
+    fireEvent.click(box);
     await screen.findByText('Saving');
     await act(async () => refuse());
     screen.getByText("Couldn't save. The criterion is as it was before.");
@@ -395,7 +397,9 @@ describe('the note of a chip', () => {
 
   it('says why an older result has to be checked again', () => {
     const { dialog } = open(crit({ result: passed() }), 'older', 'older version');
-    within(dialog).getByText('On 1a2b3c4. The branch has newer commits, so this has to be checked again.');
+    expect(
+      within(dialog).getByText('On 1a2b3c4. The branch has newer commits, so this has to be checked again.'),
+    ).toBeTruthy();
   });
 
   it('names a person, says there is no note, and offers no run', () => {
@@ -484,10 +488,10 @@ describe('the findings of the review', () => {
     const onSet = vi.fn(() => new Promise<void>((_, reject) => (refuse = () => reject(new Error('no')))));
     list({ onSet });
     fireEvent.click(button('Mark as fixed'));
-    await screen.findByText('Saving');
+    expect(await screen.findByText('Saving')).toBeTruthy();
     await act(async () => refuse());
-    screen.getByText("Couldn't save. The finding is still open.");
-    button('Try again');
+    expect(screen.getByText("Couldn't save. The finding is still open.")).toBeTruthy();
+    expect(button('Try again')).toBeTruthy();
   });
 
   it('says when it is loading or could not be read', () => {
@@ -512,7 +516,7 @@ describe('the findings of the review', () => {
 
   it('says just now for what somebody else changed', () => {
     list({ findings: [finding({ state: 'declined', by: 'Ha Nguyen' })], changed: new Set(['f1']) });
-    screen.getByText('Ha Nguyen, just now');
+    expect(screen.getByText('Ha Nguyen, just now')).toBeTruthy();
   });
 });
 
@@ -536,8 +540,8 @@ describe('the criteria of a ticket, wired to the board', () => {
 
   it('asks git how old the results are', async () => {
     panel([crit({ result: passed() })]);
-    screen.getByText('Passed, reading the version');
-    await screen.findByRole('button', { name: 'Passed on an older version' });
+    expect(screen.getByText('Passed, reading the version')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Passed on an older version' })).toBeTruthy();
   });
 
   it('does not ask when nothing has a result', async () => {
@@ -549,7 +553,7 @@ describe('the criteria of a ticket, wired to the board', () => {
   it('says the version is not known when git cannot say', async () => {
     api.getCriteriaState.mockRejectedValue(new Error('409'));
     panel([crit({ result: passed() })]);
-    await screen.findByText('Passed, version not known');
+    expect(await screen.findByText('Passed, version not known')).toBeTruthy();
   });
 
   it('shows the findings and sends a change', async () => {

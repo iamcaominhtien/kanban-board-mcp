@@ -42,9 +42,9 @@ function useOwn() {
     own.add(id);
     try {
       return await change();
-    } catch (refused) {
+    } catch (error_) {
       own.delete(id); // nothing changed: the next change to it is somebody else's
-      throw refused;
+      throw error_;
     }
   }
   return { send, isOwn };

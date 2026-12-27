@@ -106,7 +106,7 @@ export default {
           .waitFor();
         await dlg()
           .getByRole("checkbox", { name: "An old link opens" })
-          .and(p.locator('[aria-checked="true"]'))
+          .and(p.locator(':checked'))
           .waitFor();
         await p.keyboard.press("Escape");
       },
@@ -128,7 +128,7 @@ export default {
           .waitFor();
         await dlg()
           .getByRole("checkbox", { name: "An old link still opens" })
-          .and(p.locator('[aria-checked="false"]'))
+          .and(p.locator(':not(:checked)'))
           .waitFor();
         await dlg()
           .getByRole("button", { name: "Passed", exact: true })

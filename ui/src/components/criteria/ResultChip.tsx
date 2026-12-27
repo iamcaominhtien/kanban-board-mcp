@@ -35,7 +35,7 @@ export function ResultChip({
   const [open, setOpen] = useState<'no' | 'yes' | 'closing'>('no');
   const wrap = useRef<HTMLDivElement>(null);
   const chip = useRef<HTMLButtonElement>(null);
-  const pop = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDialogElement>(null);
   const words = chipWords(kind, criterion.result?.commit);
   const content = (
     <>
@@ -44,7 +44,8 @@ export function ResultChip({
       {words}
     </>
   );
-  const className = `${styles.chip} ${styles[`chip_${TONE[kind]}`]}`;
+  const toneClass = styles[`chip_${TONE[kind]}`];
+  const className = `${styles.chip} ${toneClass}`;
 
   useEffect(() => {
     if (open !== 'closing') return undefined;
@@ -58,29 +59,33 @@ export function ResultChip({
     const outside = (e: MouseEvent) => {
       if (!wrap.current?.contains(e.target as Node)) setOpen('closing');
     };
+    const box = wrap.current;
+    // tabbing away closes the note, as a click outside does
+    const left = (e: FocusEvent) => {
+      if (e.relatedTarget && !box?.contains(e.relatedTarget as Node)) setOpen('closing');
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault(); // used here: the ticket stays open
+      e.stopPropagation();
+      setOpen('closing');
+      chip.current?.focus();
+    };
     document.addEventListener('mousedown', outside);
-    return () => document.removeEventListener('mousedown', outside);
+    box?.addEventListener('focusout', left);
+    box?.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('mousedown', outside);
+      box?.removeEventListener('focusout', left);
+      box?.removeEventListener('keydown', escape);
+    };
   }, [open]);
 
   // nothing to read while git is asked, or when it cannot say
   if (kind === 'reading' || kind === 'unknown') return <span className={className}>{content}</span>;
 
   return (
-    <div
-      ref={wrap}
-      className={styles.chipWrap}
-      onBlur={(e) => {
-        // tabbing away closes the note, as a click outside does
-        if (open === 'yes' && e.relatedTarget && !wrap.current?.contains(e.relatedTarget)) setOpen('closing');
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || open !== 'yes') return;
-        e.preventDefault(); // used here: the ticket stays open
-        e.stopPropagation();
-        setOpen('closing');
-        chip.current?.focus();
-      }}
-    >
+    <div ref={wrap} className={styles.chipWrap}>
       <button
         ref={chip}
         type="button"
@@ -93,15 +98,15 @@ export function ResultChip({
         {content}
       </button>
       {open !== 'no' && (
-        <div
+        <dialog
           ref={pop}
-          role="dialog"
+          open
           aria-label="Result of the check"
           tabIndex={-1}
           className={`${styles.pop} ${open === 'closing' ? styles.popClosing : ''}`}
         >
           <Note criterion={criterion} kind={kind} onOpenRun={onOpenRun} />
-        </div>
+        </dialog>
       )}
     </div>
   );
@@ -125,7 +130,13 @@ function Note({
   const older = kind === 'older' ? '. The branch has newer commits, so this has to be checked again.' : '';
   return (
     <>
-      <p className={long ? styles.noteLong : styles.noteText} tabIndex={long ? 0 : undefined}>
+      <p
+        className={long ? styles.noteLong : styles.noteText}
+        // a long note scrolls, so the keyboard has to reach it
+        ref={(el) => {
+          if (el && long) el.tabIndex = 0;
+        }}
+      >
         {result.note || 'No note was written.'}
       </p>
       <p className={styles.muted}>
