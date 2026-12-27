@@ -16,8 +16,10 @@
 'use strict';
 const { btn, link, chip, avatar, person, note, offline, failed, skeleton, windowOf, ticketHead, plainHead, at, look, esc } = P;
 const LONG = 'Release notes helper of the documentation group, second computer, started by hand for version 5.12';
-const name = (label, o = {}) => `<span class="name${look(o)}" tabindex="0"${at({ v: 'Name of an AI', f: 'client_label', ...o, el: o.el ?? 'name' })}>${esc(label)}</span>`;
-const tip = (label, calls) => `<div class="pop" role="tooltip" data-el="pop" data-v="Name, small window"><p class="strong">${esc(label)}</p><p>An AI from outside, over MCP</p><p class="muted" data-f="mcp_client.client_name">Calls itself “${calls}”</p><p class="muted" data-f="mcp_client.first_seen">First seen today, 13:02</p><p class="muted" data-f="mcp_client.last_seen">Last call 14:30</p></div>`;
+/** The number of a second connection stands apart, so that it is still seen when the name is cut. */
+const split = (label) => { const [, text, number] = /^(.*?)( \d+)?$/.exec(label); return `<span class="name-text">${esc(text)}</span>${number ? `<span class="name-number">${number}</span>` : ''}`; };
+const name = (label, o = {}) => `<span class="name${look(o)}" tabindex="0"${at({ v: 'Name of an AI', f: 'client_label', ...o, el: o.el ?? 'name' })}>${split(label)}</span>`;
+const tip = (label, calls) => `<div class="pop pop-start" role="tooltip" data-el="pop" data-v="Name, small window"><p class="strong">${esc(label)}</p><p>An AI from outside, over MCP</p><p class="muted" data-f="mcp_client.client_name">Calls itself “${calls}”</p><p class="muted" data-f="mcp_client.first_seen">First seen today, 13:02</p><p class="muted" data-f="mcp_client.last_seen">Last call 14:30</p></div>`;
 const comment = (label, when, text, o = {}) => `<div class="comment" data-v="Comment"${o.el ? ` data-el="${o.el}"` : ''}>${avatar('outside', { sm: true })}<div class="grow"><div class="comment-head">${name(label, { look: o.look, el: o.nameEl })}<span class="badge" data-v="Badge AI">AI</span><span class="muted" data-f="comment.created_at">${when}</span></div><p data-v="Comment, text" data-f="comment.text"${o.lang ? ` lang="${o.lang}"` : ''}>${text}</p></div>${o.pop ?? ''}</div>`;
 const comments = (...items) => windowOf(ticketHead('KAN-158', 'Guide page for filters'), `<h2 class="caps">Comments</h2><div class="comment">${person('HN')}<div class="grow"><div class="comment-head"><b>Ha Nguyen</b><span class="muted">13:40</span></div><p>Please write it for people who have never used a filter.</p></div></div>${items.join('')}`);
 const FIRST = ['Claude Code', '14:12', 'The page is written. I need a picture of the filter bar.'];
@@ -46,7 +48,7 @@ KB.start({
     'outside.list.one': () => list([R1]),
     'outside.list.two': () => list([{ ...R1, openEl: 'open' }, R2]),
     'outside.list.many': () => list([R1, R2, { label: 'Claude Code 3', t: 171, did: 'Ticked a sub-task, 6 min ago' }, { label: 'Outside AI', t: null, did: 'Read the board, 8 min ago' }, { label: 'Claude Code 4', t: 171, did: 'Wrote a comment, 2 h ago', state: 'quiet' }, { label: 'release-notes-helper', t: 158, did: 'Read the ticket, 5 h ago', state: 'quiet' }]),
-    'outside.list.long': () => list([{ ...R1, label: LONG }, R2]),
+    'outside.list.long': () => list([{ ...R1, label: LONG }, { ...R2, label: `${LONG} 2` }]),
     'outside.list.quiet': () => list([{ ...R1, did: 'Wrote a comment, 24 min ago', state: 'quiet' }]),
     'outside.list.asks': () => list([{ ...R1, did: 'Asked a question, 1 min ago', state: 'asks' }]),
     'outside.list.no_ticket': () => list([{ ...R1, t: null, did: 'Read the board, just now' }]),

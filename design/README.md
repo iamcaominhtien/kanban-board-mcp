@@ -9,6 +9,8 @@ Redesign reference for the Kanban Board app (React UI in `ui/`), exported from t
 
 > **Home, lock screen and AI characters** (gh-486, approved): 70 boards with their sources and pictures, listed in [`home/README.md`](home/README.md). The widget gallery is the board `WgTry`, and every widget is on `WidgetKit`.
 
+> **Detailed design of the team's screens** (gh-487): every state and every move, playable, with exact values, in [`detail/README.md`](detail/README.md).
+
 > The canvas also has a **Mobile** page (iOS-first designs for every screen). Those artboards are not exported to this folder yet.
 
 ## Implementing from these docs

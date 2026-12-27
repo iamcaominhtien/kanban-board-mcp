@@ -1,4 +1,26 @@
-# outside
+# An AI from outside (A4)
+
+Built by #492 (A4). Board: `CastMeet` ("AI from outside", "Your Claude Code"). Its question uses the card of A3: `question.card.from_outside` and `question.card.outside_gone`.
+
+How to read this page: open `outside.html` in a browser, no server or network needed; `outside.html?state=<id>` shows one state. `README.md` says how the pages, the lists and the names fit together, and what wins when two texts differ. The tables below are read from the page itself, so the page and its table cannot differ.
+
+## Decided here
+
+| What | Decided | The other choice, and why not |
+|---|---|---|
+| Where the list stands | On the AI Team page, under the teams | A page of its own: it is one to three lines on most days. #492 does not name the place |
+| Which ones it shows | Those with a last call in the last 24 hours; the page leaves the others out, the route gives all | All of them: after a month the list is long and says nothing |
+| At work and quiet | “At work” in blue for ten minutes after the last call, then “Quiet” in grey (the ten minutes are of #492) | A dot without a word: colour alone |
+| A very long name | Cut with “…”, but its number is never cut; the small window has the whole name | Cut at the end: “… 2” would be lost and two would look the same |
+| Its avatar | The terminal glyph of the app in grey, with the AI mark | A letter like a person, or the star of a team: it would be taken for one of them |
+| Old entries | Keep “AI agent” | “Outside AI”: the board does not know who it was |
+| Work log | The same name as in the activity, in the same line: `outside.label.activity` | A state of its own: it would be the same picture |
+| Its character (on `CastMeet`) | Not here, story B | - |
+| A refusal (more than five open questions, a run that calls `ask_person`) | No screen: the AI reads it, a person never sees it | - |
+
+## Before and after
+
+Exists today: every AI from outside is “AI agent”. `outside.html?before=1` shows two of them that cannot be told apart. New: the name, the small window, the list on the AI Team page.
 
 <!-- made by check.mjs --write: do not edit below -->
 
@@ -52,7 +74,7 @@
 | Name of an AI | max-width 100% | 0 | – | – | text --ink | --text-13, --weight-600, --leading-text | – | default | at least 44 × 44 px, 44 px high | in reading order | its words | client_label | keyboard focus: outline: --edge-focus solid --focus. 820 px: type: --text-13, --weight-600, --size-touch. 390 px: type: --text-13, --weight-600, --size-touch |
 | Badge AI | height --size-16 | 0 --space-6 | – | --radius-4 | text --badge-ink; ground --badge-bg | --text-10, --weight-700, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
 | Comment, text | – | 0 | – | – | text --ink | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | comment.text | none |
-| Name, small window | width --size-pop; max-width 100% | --space-14 | – | --radius-12 | text --body; ground --surface; edge --edge solid --line; shadow --shadow-pop | --text-12, --weight-400, --leading-text | --layer-menu | default | not clickable | not reached | its words (tooltip) | fixed words | none |
+| Name, small window | width --size-pop | --space-14 | – | --radius-12 | text --body; ground --surface; edge --edge solid --line; shadow --shadow-pop | --text-12, --weight-400, --leading-text | --layer-menu | default | not clickable | not reached | its words (tooltip) | fixed words | none |
 
 ## Part: outside.list
 

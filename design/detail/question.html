@@ -78,7 +78,7 @@ KB.start({
     'question.card.send_failed': () => one(open(marked(Q1, 'leave', { look: 'chosen' }), { before: problem("Couldn't send. Nothing went out.", 'bad', link('Try again', { to: SEND, focus: true })) })),
     'question.card.offline': () => one(open(Q1, { before: offline(), off: LOST })),
     'question.card.no_right': () => one(open(Q1, { before: note(RIGHT, '', { icon: 'lock' }), off: RIGHT })),
-    'question.card.answered_by_other': () => one(result(Q1, 'Try once more', '', { lead: 'Ha Nguyen answered first' })),
+    'question.card.answered_by_other': () => one(result(Q1, 'Try once more', '', { lead: 'Answered by Ha Nguyen' })),
     'question.card.defaulted': () => one(result(Q1, 'Leave it for 5.13', '', { icon: 'clock', lead: 'Went on with the suggestion', after: btn('Change', { to: 'question.card.changing' }) })),
     'question.card.changing': () => one(question({ ...Q1, done: true, body: options({ options: [{ ...LEAVE, cost: 'It went on with this', look: 'chosen', focus: true, to: '' }, { ...RETRY, to: 'question.card.change_sending' }] }) + foot(link('Keep it', { to: 'question.card.defaulted' })) })),
     'question.card.change_sending': () => one(ten(Q1, 'Try once more', 'count', 'question.card.defaulted')),

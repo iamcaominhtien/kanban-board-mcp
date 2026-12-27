@@ -1,4 +1,26 @@
-# checks
+# Checks the board runs (A5)
+
+Built by #493 (A5). Board: `AutoFlow` ("Done, before it joins the release").
+
+How to read this page: open `checks.html` in a browser, no server or network needed; `checks.html?state=<id>` shows one state. `README.md` says how the pages, the lists and the names fit together, and what wins when two texts differ. The tables below are read from the page itself, so the page and its table cannot differ.
+
+## Decided here
+
+| What | Decided | The other choice, and why not |
+|---|---|---|
+| Words of the states | Queued, Running, Passed, Failed, Could not run, Skipped, Cancelled; before the first run “Not run yet” | - |
+| An old result | Grey, with its commit: “Passed on 1a2b3c4”, and one line “For an older version. The branch is now at 5d6e7f8.” | A paler green: it still reads as passed |
+| Where a fresh commit is named | Once, beside the heading: all three rows run on the same commit | In every row: the same seven letters three times |
+| The output | Open when a check failed, closed when it passed; at most 200 px high, with its own scroll bar, at its end | Always closed: the reason for a red row is one click away |
+| One button | “Run the checks” becomes “Stop” while they run | Both: one of them is always off |
+| A command that changed files | Failed, with the names and “They were put back.” | A state of its own: #493 calls it failed |
+| Exit code | Beside the time of a failed row | In the output only |
+| Skipped | Grey, with a minus and the reason; never a tick | - |
+| Buttons that are off | Keep readable words and can be reached with Tab; the reason stands in the line under the heading and in the title | Pale with opacity .45 as the app does today: the words have 2.3:1 |
+
+## Before and after
+
+New: no part of the app shows a check today. `checks.html?before=1` shows what stands there now, a sentence of the AI. The row takes the look of the row of a command in the project settings (`RepoCommands`).
 
 <!-- made by check.mjs --write: do not edit below -->
 

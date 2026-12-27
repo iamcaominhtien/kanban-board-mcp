@@ -1,0 +1,56 @@
+# Detailed design
+
+Every state of the team's screens and every change from one state to the next, exact enough to build from without a question. The boards in `design/images/home/` are the general view; they stay as they are.
+
+| Page | Ticket | What it shows |
+|---|---|---|
+| [`criteria.html`](criteria.html), [`criteria.md`](criteria.md) | #490 (A2) | A criterion with its check and result, the findings of a review |
+| [`question.html`](question.html), [`question.md`](question.md) | #491 (A3) | The question card in each of its places, the list Needs you |
+| [`outside.html`](outside.html), [`outside.md`](outside.md) | #492 (A4) | The name of an AI from outside, and the list of them |
+| [`checks.html`](checks.html), [`checks.md`](checks.md) | #493 (A5) | Tests, lint and build in the AI panel of a ticket |
+| [`release.html`](release.html), [`release.md`](release.md) | #494 (A6) | A release and its tickets as a plain list |
+
+## Build a ticket from it
+
+1. Open the page of your ticket in a browser. It needs no server, no build and no network. The bar goes through the states, plays each move at normal and at one tenth speed, and changes the look, the width and the motion. Under the state stand its words, its data, its keys and its moves with their times.
+2. `<screen>.html?state=<id>` opens one state, for example `question.html?state=question.card.answering`. More: `&theme=dark`, `&width=390`, `&before=1` (the screen as it is today), `&bar=0` (the part alone, to compare with).
+3. `<screen>.md` has, for each part, the exact values as names, what a screen reader says, and which field of the data each text comes from. `tokens.css` says what a name is worth.
+4. `states.json` is the list: filter it by `tickets` to get what your ticket has to build.
+
+**What wins.** For look, words and motion the pages win over the general boards. For server times, limits, states, rights and data the ticket wins over the pages. A difference that somebody chose stands under "Decided here" in `<screen>.md`.
+
+**What is only of these pages:** the bar and the list under the state; the window around a part (only as much as is needed to see where it stands); the free room under a small window. The classes `is-hover`, `is-pressed` and `is-focus` stand for `:hover`, `:active` and `:focus-visible`, and `[data-w='390']` and `[data-w='820']` for media queries up to 600 px and up to 1100 px.
+
+## The files
+
+| File | What it is |
+|---|---|
+| `states.json` | One row for each state. The one list everything else is checked against |
+| `kinds.json` | For each part the seventeen kinds of state (empty, loading, … no right to change): the states that show it, or why there is none |
+| `tokens.css` | Every colour, size, time, curve and layer, with a name, light and dark |
+| `parts.css`, `parts.js` | Each part once: button, chip, avatar, question card, output, … |
+| `player.css`, `player.js` | The bar, and what plays a move |
+| `check.mjs`, `check-page.mjs` | The check, and what it runs inside the page |
+| `states.js` | `states.json` for a page without a server. Made by the check |
+| `fonts/` | The two typefaces of the app, with their licences, so that a page measures the same on every computer |
+
+A row of `states.json`: `id` is `<screen>.<part>.<state>`; `tickets` who builds it; `enters_by`, `leaves_by`; `data` the fields it depends on; `words` the texts, separated by ` | `, which the check looks for on the page; `keyboard`; `moves`. A move has `to`, `start` (what starts it), `changes`, `meanwhile` (what can be done while it plays), `interrupted`, `reduced`. A change has the `part` (the element with this `data-el`), `on` (`from`: it plays on the state that is left; `to`: on the one that is reached), `property`, `from`, `to`, `ms`, `delay`, `curve`. A move plays first all its changes `on: from`, then those `on: to`. `runs` is what goes on moving while the state is shown. `opens: true` marks a state the page can open in, so no move has to lead there. `motion` is the text of the moves, made by the check.
+
+A state that nothing leaves has `leaves_by: ["none: <the rule>"]` and `moves: []`.
+
+## Check it
+
+    node design/detail/check.mjs            # everything, about 20 seconds
+    node design/detail/check.mjs --write    # after a change: makes states.js, the texts of the moves and the tables again
+    node --test design/detail/check.test.mjs    # that the check finds each kind of fault
+
+It needs Playwright with Chromium (`NODE_PATH=$(npm root -g)` when it is installed for the whole computer). It takes a picture of every state into `shots/`, which is not committed: `<id>.png` (1280 px, light), `<id>.390.png`, `<id>.dark.png`.
+
+It fails when an id is there twice or `tickets` is empty; a state has no picture, cannot be reached or cannot be left; a move has no start, end, time or reduced form, or does not end in the state it names; the release and its tickets are not those of the two tables of #494; a page uses a colour, size or time without a name; a text is outside its box, on another text, or under 4.5:1 (3:1 from 24 px); a click area is under 44 px at 390 or 820 px; a word of `states.json` is not on the page; or a table of `<screen>.md` is not that of the page.
+
+## Add a screen
+
+1. Write its rows into `states.json` and its parts into `kinds.json`. Go through all seventeen kinds.
+2. Copy a page. Draw each state with the functions of `parts.js`; a new part that two screens use goes there. Name what moves with `data-el`, what belongs in the value table with `data-v`, its field with `data-f`, and where a click leads with `data-to`.
+3. Add the screen to `SCREENS` in `check.mjs`, then run it with `--write`.
+4. Write "Decided here" and "Before and after" at the top of `<screen>.md`.

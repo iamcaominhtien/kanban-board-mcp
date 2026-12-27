@@ -46,7 +46,7 @@ export function audit({ width, words, touch }) {
     let cut = false, floats = false;
     for (let n = el; n && n !== stage.parentElement; n = n.parentElement) {
       const s = style(n);
-      if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible') { cut = true; break; }
+      if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && s.display !== 'inline') { cut = true; break; }
       if (/auto|scroll/.test(`${s.overflowY} ${s.overflowX}`) ) { if (n.scrollWidth > n.clientWidth + 1) faults.push(`${name(n)} scrolls sideways`); cut = true; break; }
       if (s.display === 'inline' || s.display === 'contents') continue;
       const box = n.getBoundingClientRect();
@@ -73,6 +73,7 @@ export function audit({ width, words, touch }) {
   const all = stage.getBoundingClientRect();
   for (const el of stage.querySelectorAll('.pop, .dialog')) {
     const box = el.getBoundingClientRect();
+    if (box.width < 200) faults.push(`${name(el)} is squeezed to ${Math.round(box.width)} px`);
     if (box.left < all.left - 1 || box.right > all.right + 1 || box.bottom > all.bottom + 1) faults.push(`${name(el)} goes over the edge of the window`);
   }
   if (document.documentElement.scrollWidth > width) faults.push(`the page is ${document.documentElement.scrollWidth} px wide, more than the window`);
@@ -169,4 +170,29 @@ export function measure({ rows }) {
     }
   }
   return [...done.values()].map((d) => ({ part: d.part, cells: [d.name, d.v.size, d.v.padding, d.v.gap, d.v.radius, d.v.colours, d.v.type, d.v.layer, d.v.cursor || 'default', d.area || 'not clickable', d.tab ? 'in reading order' : 'not reached', d.says, [...d.fields].join(', ') || 'fixed words', d.shift || 'none'] }));
+}
+
+/** Plays every move of this page fast, to its end and then again with a jump in the middle. Returns the ones that end wrong. */
+export async function play() {
+  const { KB, STATES } = window;
+  const stage = document.querySelector('.stage');
+  const wrong = [];
+  const ids = new Set(KB.ids());
+  const drawn = () => stage.innerHTML;
+  const left = () => stage.getAnimations({ subtree: true }).length;
+  KB.state.rate = 60;
+  for (const row of STATES.filter((r) => ids.has(r.id))) for (const m of row.moves.filter((x) => ids.has(x.to))) {
+    KB.show(m.to);
+    const goal = drawn();
+    KB.show(row.id);
+    await KB.go(m.to);
+    if (drawn() !== goal || left()) wrong.push(`${row.id} → ${m.to}`);
+    KB.show(row.id);
+    const first = KB.go(m.to);
+    KB.show(m.to);
+    await first;
+    if (drawn() !== goal || left()) wrong.push(`${row.id} → ${m.to}, interrupted`);
+  }
+  KB.state.rate = 1;
+  return wrong;
 }

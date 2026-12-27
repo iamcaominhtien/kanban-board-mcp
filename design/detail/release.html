@@ -47,11 +47,18 @@ const page = (state, count, acts, rows, o = {}) => windowOf(
   <div class="rel-line"><span data-el="state">${chip(...CHIP[state], { f: 'release.state' })}</span><span class="muted" data-v="Release, count" data-f="release_ticket.state">${count}</span>${o.also ?? ''}</div></div><div class="rel-acts" data-el="acts">${acts}</div></div></header>`,
   `${o.note ?? ''}${o.body ?? tickets(rows)}`, { wide: true }) + (o.ask ?? '');
 const with_ = (map, rest) => ALL.map((t, i) => ({ ...t, ...(map[201 + i] ?? rest) }));
-const REASON = { s: 'set_aside', more: '<p>Sent back twice. The note does not say which filter hides the ticket.</p>' };
+const THREE = `<div class="rel-acts">${btn('Try once more', { sm: true, icon: 'undo', to: 'release.row.once_more' })}${btn('Leave it', { sm: true, to: 'release.ticket.moved_out' })}${btn('Accept anyway', { sm: true, to: 'release.ask.accept' })}</div><p>Leave it moves it out of 5.12. Its branch stays.</p>`;
+const WHY = '<p>Sent back twice. The note does not say which filter hides the ticket.</p>';
+/** Set aside: with its buttons, or only the reason where nothing can be pressed. */
+const REASON = { s: 'set_aside', more: WHY + THREE };
+const READ_ONLY = { s: 'set_aside', more: WHY };
+const MOVED = { s: 'moved_out', more: `<div class="rel-acts">${btn('Try once more', { sm: true, icon: 'undo', to: 'release.ticket.waiting' })}</div>` };
+/** The rows as somebody sees them who can press nothing. */
+const quiet = (rows) => rows.map((t) => ({ ...t, off: true, more: t.s === 'set_aside' ? WHY : '' }));
 const RUN = with_({ 207: { s: 'at_work' }, 208: { s: 'at_work' }, 210: { s: 'at_work', say: 'At work, try 2 of 3' }, 204: { s: 'in', say: 'In, you accepted it' }, 211: REASON }, { s: 'in' });
 const RUNNING = '7 of 11 in, 3 at work, 1 set aside';
 const WAIT = with_({}, { s: 'waiting' });
-const DONE = with_({ 211: { s: 'moved_out' }, 204: { s: 'in', say: 'In, you accepted it' } }, { s: 'in' });
+const DONE = with_({ 211: MOVED, 204: { s: 'in', say: 'In, you accepted it' } }, { s: 'in' });
 const ENDED = '10 of 11 in, 1 moved out';
 const running = (o = {}) => page('running', o.count ?? RUNNING, o.acts ?? add({ to: 'release.ask.add' }) + close({ to: 'release.ask.close' }), o.rows ?? RUN, o);
 const draft = (o = {}) => page('draft', o.count ?? '11 tickets', o.acts ?? approve() + add() + close(), o.rows ?? WAIT, o);
@@ -64,8 +71,7 @@ const one = (t, state = 'running') => {
   const rows = [RUN[5], { ...ALL[6], mine: true, ...t }, { ...ALL[8], s: 'in' }, { ...ALL[9], s: 'waiting' }];
   return page(state, 'KAN-206, 207, 209 and 210 of 11', add() + close({ to: '' }), rows, {});
 };
-const three = (o = {}) => `<div class="rel-acts">${btn('Try once more', { sm: true, icon: 'undo', to: 'release.row.once_more' })}${btn('Leave it', { sm: true, to: 'release.ticket.moved_out' })}${btn('Accept anyway', { sm: true, to: 'release.ask.accept' })}</div><p>Leave it moves it out of 5.12. Its branch stays.</p>`;
-const ASIDE = { s: 'set_aside', more: `<p>Three tries did not do it. This is still missing:</p>${items(MISSING)}${three()}` };
+const ASIDE = { s: 'set_aside', more: `<p>Three tries did not do it. This is still missing:</p>${items(MISSING)}${THREE}` };
 const back = (more, o = {}) => one({ s: 'at_work', say: 'At work, try 2 of 3', more, ...o });
 
 // ---- windows
@@ -92,13 +98,13 @@ KB.start({
     'release.head.paused': () => paused('Paused by you. The tickets at work end their run; nothing joins and nothing new starts until you go on.'),
     'release.head.ready': () => page('ready', ENDED, add({ to: 'release.head.running' }) + close(), DONE),
     'release.head.handed_over': () => page('handed_over', ENDED, add({ to: 'release.head.running' }) + close(), DONE, { also: link('Pull request #812', { f: 'release.pr_number, release.pr_url' }) }),
-    'release.head.released': () => page('released', ENDED, '', DONE.map((t) => ({ ...t, off: true })), { also: '<span class="muted" data-f="approved_at">27 Dec, 16:20</span>' }),
-    'release.head.closed': () => page('closed', RUNNING.replace('3 at work', '3 waiting'), '', with_({ 207: { s: 'waiting', off: true }, 208: { s: 'waiting', off: true }, 210: { s: 'waiting', off: true }, 211: REASON }, { s: 'in' }), { note: note('Closed by you. The branch release/5.12 is still there.', '', { icon: 'branch' }) }),
+    'release.head.released': () => page('released', ENDED, '', quiet(DONE), { also: '<span class="muted" data-f="approved_at">27 Dec, 16:20</span>' }),
+    'release.head.closed': () => page('closed', RUNNING.replace('3 at work', '3 waiting'), '', with_({ 207: { s: 'waiting', off: true }, 208: { s: 'waiting', off: true }, 210: { s: 'waiting', off: true }, 211: READ_ONLY }, { s: 'in' }), { note: note('Closed by you. The branch release/5.12 is still there.', '', { icon: 'branch' }) }),
     'release.paused.goal': () => paused('The goal changed. Read it and approve it again to go on.', { first: approve() }),
     'release.paused.team': () => paused('The Frontend team is not there any more. Give its tickets to another team, then go on.', { after: link('Open the teams') }),
     'release.paused.could_not_run': () => paused('Lint could not run: the command “npm run lint” does not exist. This does not count as a try.', { after: link('Open the commands') }),
     'release.paused.stopped': () => paused('Stopped by you. Its tickets wait and go on in the same conversation.', { count: '7 of 11 in, 3 waiting, 1 set aside', rows: RUN.map((t) => (t.s === 'at_work' ? { ...t, s: 'waiting', say: undefined } : t)) }),
-    'release.paused.nothing_left': () => paused('Nothing is left in this release. Add a ticket, or close it.', { count: '11 moved out', rows: with_({}, { s: 'moved_out' }) }),
+    'release.paused.nothing_left': () => paused('Nothing is left in this release. Add a ticket, or close it.', { count: '11 moved out', rows: with_({}, MOVED) }),
     'release.blocked.no_tickets': () => cannot('Add a ticket first', { count: 'No tickets', body: '<p class="empty" data-v="Empty line">No tickets yet.</p>' }),
     'release.blocked.no_folder': () => cannot('Turn on a folder per ticket first', { after: link('Open the setting') }),
     'release.blocked.no_repository': () => cannot('The folder of this project is no git repository. You can plan the release, not approve it.'),
@@ -109,7 +115,7 @@ KB.start({
     'release.ticket.checking': () => one({ s: 'checking', menuTo: 'release.row.menu_checking' }),
     'release.ticket.in': () => one({ s: 'in' }),
     'release.ticket.set_aside': () => one(ASIDE),
-    'release.ticket.moved_out': () => one({ s: 'moved_out', more: `<div class="rel-acts">${btn('Try once more', { sm: true, icon: 'undo', to: 'release.ticket.waiting' })}</div>` }),
+    'release.ticket.moved_out': () => one(MOVED),
     'release.row.hover': () => one({ s: 'waiting', look: 'hover', open: 'hover' }),
     'release.row.pressed': () => one({ s: 'waiting', look: 'pressed', open: 'pressed', openTo: 'release.ticket.waiting' }),
     'release.row.focus': () => one({ s: 'waiting', open: 'focus' }),
@@ -123,7 +129,7 @@ KB.start({
     'release.row.missing': () => back(`<p>Sent back with this list:</p>${items(MISSING)}`),
     'release.row.conflict': () => back('<p>Both branches change these files: ui/src/filters/bar.tsx, ui/src/filters/fromAddress.ts</p>'),
     'release.row.waits': () => one({ s: 'checking', more: '<p>Waits until the release goes on.</p>' }, 'paused'),
-    'release.row.stopped': () => one({ s: 'set_aside', more: `<p>Stopped by you</p>${three()}` }),
+    'release.row.stopped': () => one({ s: 'set_aside', more: `<p>Stopped by you</p>${THREE}` }),
     'release.row.once_more': () => one({ s: 'at_work', say: 'At work, one more try' }),
     'release.row.accepted': () => one({ s: 'in', say: 'In, you accepted it', more: '<p data-f="release_ticket.reason">“The third old link is from 2023, nobody uses it.”</p>' }),
     'release.row.deleted': () => one({ s: 'in', gone: 'Deleted. Its code is in the release.' }),
@@ -133,9 +139,9 @@ KB.start({
     'release.list.long': () => running({ acts: add() + close({ to: '' }), version: '5.12-filters-that-stay-after-a-reload-and-in-a-link', title: 'Filters that stay after a reload, in a link that is sent to a colleague, and when the person comes back tomorrow on another computer', count: '1 of 2 in, 1 set aside', rows: [{ ...ALL[0], s: 'in', say: 'In, you accepted it', title: 'Remember the last filter of each person for each project, also when the person signs out, the board is started again or the project gets a new name' }, { ...ALL[10], ...REASON, title: 'saveTheFilterOfThePersonForEachProjectAndForEachBoardWithoutAskingAgain' }] }),
     'release.list.vietnamese': () => running({ acts: add() + close({ to: '' }), lang: 'vi', title: 'Bộ lọc được giữ lại', count: '1 of 2 in, 1 at work', rows: [{ key: 'KAN-207', lang: 'vi', title: 'Liên kết mở đúng những bộ lọc đã chọn', s: 'in' }, { key: 'KAN-208', lang: 'vi', title: 'Liên kết cũ vẫn mở đúng bộ lọc', s: 'at_work' }] }),
     'release.list.many': () => running({ acts: add() + close({ to: '' }), count: '7 of 40 in, 3 at work, 1 set aside, 29 waiting', rows: many }),
-    'release.list.offline': () => running({ acts: off(LOST), note: offline(), rows: RUN.map((t) => ({ ...t, off: true })) }),
+    'release.list.offline': () => running({ acts: off(LOST), note: offline(), rows: quiet(RUN) }),
     'release.list.changed': () => running({ acts: add() + close({ to: '' }), count: '7 of 12 in, 3 at work, 1 set aside, 1 waiting', rows: [...RUN, { key: 'KAN-212', title: 'Two filters with the same name', s: 'waiting', el: 'new', more: '<p>Ha Nguyen added this just now</p>' }] }),
-    'release.list.no_right': () => running({ acts: '', note: note(RIGHT, '', { icon: 'lock' }), rows: RUN.map((t) => ({ ...t, off: true })) }),
+    'release.list.no_right': () => running({ acts: '', note: note(RIGHT, '', { icon: 'lock' }), rows: quiet(RUN) }),
     'release.ask.no_checks': () => draft() + dialog('Approve without checks?', `<p>The board checks nothing here. Only the team's own word counts.</p><p>${link('Set the commands')}</p>`, cancel('release.head.draft', { focus: true }) + btn('Approve anyway', { primary: true, to: 'release.head.running' })),
     'release.ask.close': () => running() + dialog('Close release 5.12?', '<p>Nothing more joins it, and it cannot be opened again. The branch release/5.12 and the tickets stay.</p>', cancel('release.head.running', { text: 'Keep it', focus: true }) + btn('Close the release', { primary: true, to: 'release.head.closed' })),
     'release.ask.add': () => addWindow('', pickRow('KAN-212', 'Two filters with the same name') + pickRow('KAN-214', 'A filter for tickets without a person') + pickRow('KAN-215', 'Send a filter as a picture', { why: 'In release 5.13 already' })),

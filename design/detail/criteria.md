@@ -1,4 +1,26 @@
-# criteria
+# Criteria: check, result and findings (A2)
+
+Built by #490 (A2). Boards: `AutoWhy` (its first row) and `AutoTicket` ("Done when").
+
+How to read this page: open `criteria.html` in a browser, no server or network needed; `criteria.html?state=<id>` shows one state. `README.md` says how the pages, the lists and the names fit together, and what wins when two texts differ. The tables below are read from the page itself, so the page and its table cannot differ.
+
+## Decided here
+
+| What | Decided | The other choice, and why not |
+|---|---|---|
+| Colour of “Passed on an older version” | Amber, with a clock | Grey, as an old check in A5: here the person has to have it checked again, so it takes the colour of “needs you” |
+| “Ticked without a check” | A plain chip with an edge, no colour | Green: it would look like proof |
+| A criterion without a check | The muted line says “No check written” | No line: then nobody sees that the check is missing |
+| While the board still asks git whether a result is fresh | “Passed, reading the version”, grey, with a turning ring; “Passed, version not known” when it cannot say | Showing “Passed on 1a2b3c4” first and changing it: for a moment an old result would look fresh |
+| Where the note opens | A small window under the chip, 320 px wide; Esc or a click beside it closes it | A line under the criterion: the list would jump |
+| Edit and Delete | Shown while the pointer is over the row or the keyboard is in it; always shown on touch (up to 820 px). The pages draw them where the row is the subject | Always shown: more noise than text in a list of ten |
+| A finding | “Must fix” is red, “Can wait” is plain; “Mark as fixed” and “Decline” stand in the row | A menu: two clicks for the only two things one can do |
+| Decline of a must-fix finding by a run | No screen: a run gets 403 and has no page | - |
+| Edge of an empty tick | `--line-strong`, 3.4:1 on white | The app's #c7d2cb has 1.6:1 and is hard to see |
+
+## Before and after
+
+Exists today (`AcceptanceCriteriaSection`): a tick and the text. `criteria.html?before=1` shows it. New: the line with the check, the chip with its note, the field “How to check it” in the form, the list of findings, the count “2 of 4 ticked”. The tick, the row and “Add criterion” stay as they are.
 
 <!-- made by check.mjs --write: do not edit below -->
 
@@ -244,7 +266,7 @@
 | Criterion, text | – | 0 | – | – | text --muted | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | text | none |
 | Criterion, check | – | 0 | – | – | text --muted | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words | check | none |
 | Chip, done | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --ink; ground --ok-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | result.status, result.commit | pointer over: colours: text --ink; ground --ok-bg; edge --edge solid transparent; edge colour currentcolor. pressed: colours: text --ink; ground --ok-bg; edge --edge solid transparent; edge colour currentcolor, underline: underline. keyboard focus: outline: --edge-focus solid --focus. 820 px: size: min-height --size-touch, padding: --space-2 --space-14. 390 px: size: min-height --size-touch, padding: --space-2 --space-14 |
-| Note | width --size-pop; max-width 100% | --space-14 | – | --radius-12 | text --body; ground --surface; edge --edge solid --line; shadow --shadow-pop | --text-12, --weight-400, --leading-text | --layer-menu | default | not clickable | not reached | “Result of the check” (dialog) | fixed words | none |
+| Note | width --size-pop | --space-14 | – | --radius-12 | text --body; ground --surface; edge --edge solid --line; shadow --shadow-pop | --text-12, --weight-400, --leading-text | --layer-menu | default | not clickable | not reached | “Result of the check” (dialog) | fixed words | none |
 | Note, text | – | 0 | – | – | text --body | --text-12, --weight-700, --leading-text | – | default | not clickable | not reached | its words | result.note | none |
 | Note, who and when | – | 0 | – | – | text --muted | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words | result.by, result.at | none |
 | Link | – | 0 | --space-4 | – | text --body; ground transparent; edge 0 solid --line | --text-12, --weight-600, --leading-text | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | result.run_id | pointer over: colours: text --accent-hover; ground transparent; edge 0 solid --line. pressed: colours: text --accent-pressed; ground transparent; edge 0 solid --line. keyboard focus: outline: --edge-focus solid --focus. 820 px: size: min-height --size-touch. 390 px: size: min-height --size-touch |

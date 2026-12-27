@@ -1,4 +1,31 @@
-# question
+# The question card (A3)
+
+Built by #491 (A3). Boards: `CallTry` and `CallRules`. An AI from outside asks with the same card (#492, A4), and so does the board itself (#496, A8).
+
+How to read this page: open `question.html` in a browser, no server or network needed; `question.html?state=<id>` shows one state. `README.md` says how the pages, the lists and the names fit together, and what wins when two texts differ. The tables below are read from the page itself, so the page and its table cannot differ.
+
+## Decided here
+
+| What | Decided | The other choice, and why not |
+|---|---|---|
+| After the ten seconds | The card says “Sent” and who goes on now; there is no Undo | The card goes away at once: the person would not know if the answer went out |
+| How the seconds are shown | A ring that empties and the number; with reduced motion only the number | A bar over the whole card |
+| The time to the default | “At 14:28 it goes on with the suggestion.” A question that cannot be undone says “It waits for your answer.” and never shows a time | A count down of ten minutes: it presses, and the time is a setting |
+| “Later, remind me in 10 min” | A link in the last line of the card (words of `CallTry`) | A button beside the options: it would look like an answer |
+| A question that can wait | Stays in the list with its suggestion taken; “You can change it until the ticket is done.” | Hidden until somebody looks: then nobody changes it |
+| “Take all suggestions” (on `CallTry`) | Not here. It is left to story B, with the call | #491 does not name it |
+| The character of the asker (on `CallTry`) | The avatar the app has today | Characters come with story B |
+| More than three questions | The first three are open, the others are folded to one line each, in the order of the server | All open: ten cards are more than four windows high |
+| A new question while somebody reads | It takes its place only when the pointer and the focus have left the list | At once: a click would hit another card |
+| An answer written in the ticket chat | No ten seconds, the card says “You answered” | Ten seconds there too: #491 says the chat goes out at once |
+| A card whose question was withdrawn | Says “No longer needed. The run was stopped.” for 3 s, then folds away in 180 ms | It is gone at once: a person who was about to click hits the next card |
+| Field for an own answer | Always there, also with options; “Send” is off until something is typed | Only without options: then no one can say “neither” |
+| The four places | One card, the same in each. Only the ticket chat makes it narrower (380 px); the run panel and the run page show it alike | A small form for the chat: two cards to keep the same |
+| Muted text on the card | `--ask-muted`, darker than the app's #5b6f86 | The old one is under 4.5:1 on the ground of the card |
+
+## Before and after
+
+Exists today (`QuestionCard` in the run panel and the comments): the options as radio buttons and one button “Answer and resume”. `question.html?before=1` shows it. New: a click on an option answers, with ten seconds to undo it; the cost, “Suggested”, “Stops the work” and “Can wait”; the list Needs you; the states after an answer.
 
 <!-- made by check.mjs --write: do not edit below -->
 
@@ -79,7 +106,7 @@
 | Chip, needs you | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --warn-ink; ground --warn-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | question.level | none |
 | Question, text | – | 0 | – | – | text --ink | --text-14, --weight-400, --leading-text | – | default | not clickable | not reached | its words | question.text | none |
 | Options | – | 0 | --space-8 | – | text --ink | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
-| Option | width 100%; min-height --size-touch | --space-10 --space-12 | --space-12 | --radius-10 | text --ink; ground --surface; edge --edge solid --line | --text-13, --weight-400, --leading-text | – | pointer | at least 44 × 44 px, grows with its text | in reading order | its words | question.options[] | pointer over: colours: text --ink; ground --tint; edge --edge solid --line; edge colour --accent. pressed: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent. keyboard focus: outline: --edge-focus solid --focus. chosen: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent, cursor: default. off: colours: text --ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default |
+| Option | width 100%; min-height --size-touch | --space-10 --space-12 | --space-12 | --radius-10 | text --ink; ground --surface; edge --edge solid --line | --text-13, --weight-400, --leading-text | – | pointer | at least 44 × 44 px, 59 px high | in reading order | its words | question.options[] | pointer over: colours: text --ink; ground --tint; edge --edge solid --line; edge colour --accent. pressed: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent. keyboard focus: outline: --edge-focus solid --focus. chosen: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent, cursor: default. off: colours: text --ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default |
 | Option, name | – | 0 | – | – | text --ink | --text-14, --weight-700, --leading-text | – | default | not clickable | not reached | its words | question.options[].label | none |
 | Chip, done | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --ok-ink; ground --ok-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | question.options[].suggested | none |
 | Option, cost | – | 0 | – | – | text --muted | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words | question.options[].cost | none |
@@ -154,7 +181,7 @@
 | Chip, needs you | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --warn-ink; ground --warn-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | question.level | none |
 | Question, text | – | 0 | – | – | text --ink | --text-14, --weight-400, --leading-text | – | default | not clickable | not reached | its words | question.text | none |
 | Options | – | 0 | --space-8 | – | text --ink | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
-| Option | width 100%; min-height --size-touch | --space-10 --space-12 | --space-12 | --radius-10 | text --ink; ground --surface; edge --edge solid --line | --text-13, --weight-400, --leading-text | – | pointer | at least 44 × 44 px, grows with its text | in reading order | its words | question.options[] | pointer over: colours: text --ink; ground --tint; edge --edge solid --line; edge colour --accent. pressed: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent. keyboard focus: outline: --edge-focus solid --focus. chosen: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent, cursor: default. off: colours: text --ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default |
+| Option | width 100%; min-height --size-touch | --space-10 --space-12 | --space-12 | --radius-10 | text --ink; ground --surface; edge --edge solid --line | --text-13, --weight-400, --leading-text | – | pointer | at least 44 × 44 px, 59 px high | in reading order | its words | question.options[] | pointer over: colours: text --ink; ground --tint; edge --edge solid --line; edge colour --accent. pressed: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent. keyboard focus: outline: --edge-focus solid --focus. chosen: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent, cursor: default. off: colours: text --ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default |
 | Option, name | – | 0 | – | – | text --ink | --text-14, --weight-700, --leading-text | – | default | not clickable | not reached | its words | question.options[].label | none |
 | Chip, done | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --ok-ink; ground --ok-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | question.options[].suggested | none |
 | Option, cost | – | 0 | – | – | text --muted | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words | question.options[].cost | none |
@@ -211,7 +238,7 @@
 | Question, when | – | 0 | – | – | text --ask-muted | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words | question.ticket_id, question.asked_at | none |
 | Question, text | – | 0 | – | – | text --ink | --text-14, --weight-400, --leading-text | – | default | not clickable | not reached | its words | question.text | none |
 | Options | – | 0 | --space-8 | – | text --ink | --text-13, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
-| Option | width 100%; min-height --size-touch | --space-10 --space-12 | --space-12 | --radius-10 | text --ink; ground --surface; edge --edge solid --line | --text-13, --weight-400, --leading-text | – | pointer | at least 44 × 44 px, grows with its text | in reading order | its words | question.options[] | pointer over: colours: text --ink; ground --tint; edge --edge solid --line; edge colour --accent. pressed: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent. keyboard focus: outline: --edge-focus solid --focus. chosen: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent, cursor: default. off: colours: text --ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default |
+| Option | width 100%; min-height --size-touch | --space-10 --space-12 | --space-12 | --radius-10 | text --ink; ground --surface; edge --edge solid --line | --text-13, --weight-400, --leading-text | – | pointer | at least 44 × 44 px, 59 px high | in reading order | its words | question.options[] | pointer over: colours: text --ink; ground --tint; edge --edge solid --line; edge colour --accent. pressed: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent. keyboard focus: outline: --edge-focus solid --focus. chosen: colours: text --ink; ground --accent-soft; edge --edge solid --line; edge colour --accent, cursor: default. off: colours: text --ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default |
 | Option, name | – | 0 | – | – | text --ink | --text-14, --weight-700, --leading-text | – | default | not clickable | not reached | its words | question.options[].label | none |
 | Chip, done | min-height --size-22 | --space-2 --space-8 | --space-4 | --radius-round | text --ok-ink; ground --ok-bg; edge --edge solid transparent | --text-11, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | question.options[].suggested | none |
 | Option, cost | – | 0 | – | – | text --muted | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words | question.options[].cost | none |

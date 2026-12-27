@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { measure, audit } from './check-page.mjs';
+import { measure, audit, play } from './check-page.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -219,7 +219,7 @@ async function browser() {
 }
 /** Opens one screen and looks at each of its states in every width and both looks. */
 async function drive(chromium, screen, rows, shots) {
-  const context = await chromium.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await chromium.newContext({ viewport: { width: 1280, height: 480 } });
   const page = await context.newPage();
   let current = `${screen}.html`;
   page.on('pageerror', (e) => fault(current, `the page has an error: ${e.message}`));
@@ -232,7 +232,7 @@ async function drive(chromium, screen, rows, shots) {
   const mine = rows.filter((r) => r.screen === screen);
   const parts = {}, seen = new Map();
   for (const width of WIDTHS) for (const theme of ['light', 'dark']) {
-    await page.setViewportSize({ width, height: 900 });
+    await page.setViewportSize({ width, height: 480 });
     await page.evaluate((o) => window.KB.set(o), { theme, width: null });
     for (const r of mine) {
       current = r.id;
@@ -265,10 +265,14 @@ async function drive(chromium, screen, rows, shots) {
       await page.goto(`${pathToFileURL(file(`${screen}.html`))}?bar=0&still=1`);
     }
   }
+  // every move is played fast, to its end and once with an interruption: what is left is the state it leads to, whole
+  await page.setViewportSize({ width: 1280, height: 480 });
+  current = `${screen}.html, moves`;
+  for (const f of await page.evaluate(play)) fault(f, 'after the move the page is not the state it leads to');
   const drawnToo = await page.evaluate(() => window.KB.ids());
   for (const id of drawnToo) if (!mine.some((r) => r.id === id)) fault(id, `${screen}.html draws it, but it is not in states.json`);
   current = `${screen}.html`;
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 480 });
   await page.evaluate((o) => window.KB.set(o), { theme: 'light', width: null });
   const values = await page.evaluate(measure, { rows: mine.filter((r) => drawnToo.includes(r.id)).map((r) => ({ id: r.id, part: r.part })) });
   await context.close();
@@ -349,7 +353,7 @@ async function main() {
   if (!unique.length) {
     console.log('Checked: the lists and their moves, the two tables of A6, the seventeen kinds of each part, that every colour, size and time has a name in tokens.css,');
     if (flag('--lists')) console.log('and nothing in a browser (--lists).');
-    else console.log(`and in the browser at ${WIDTHS.join(', ')} px, light and dark: the words, text inside its box, contrast, click areas of 44 px, the tables in <screen>.md.\nPictures: ${pictures} in ${shots}: <state>.png (1280 px, light), <state>.390.png, <state>.dark.png, before-<screen>.png`);
+    else console.log(`and in the browser at ${WIDTHS.join(', ')} px, light and dark: the words, text inside its box, contrast, click areas of 44 px, every move to its end and interrupted, the tables in <screen>.md.\nPictures: ${pictures} in ${shots}: <state>.png (1280 px, light), <state>.390.png, <state>.dark.png, before-<screen>.png`);
   }
   process.exitCode = unique.length ? 1 : 0;
 }

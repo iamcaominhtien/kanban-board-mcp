@@ -31,7 +31,7 @@ const STOP = btn('Stop', { icon: 'stop', el: 'stop', to: 'checks.panel.cancellin
 const panel = (rows, o = {}) => windowOf(ticketHead('KAN-208', 'Old links still open'), `<div class="section-head"><h2>Checks</h2>${o.on === false ? '' : `<span class="muted" data-v="Commit" data-f="ticket_check.commit">On <span class="mono">1a2b3c4</span></span>`}${o.by ? `<span class="muted" data-f="ticket_check.asked_by">${o.by}</span>` : ''}<span class="grow"></span>${o.act ?? RUN()}</div>${o.note ?? ''}${o.body ?? `<div class="stack" data-el="rows">${row('test', rows[0])}${row('lint', rows[1])}${row('build', rows[2])}</div>`}`);
 const all = (s, more = {}) => [0, 1, 2].map(() => ({ s, ...more }));
 const FAIL = ' ✓ src/filters/bar.test.ts (31 tests)\n ✓ src/filters/deleted.test.ts (12 tests)\n<em> ✗ src/filters/fromAddress.test.ts › opens the same filters\n   expected 9 tickets, got 7</em>\n\n Tests  1 failed, 213 passed\n Time   2 min 10 s';
-const PASS = [{ s: 'passed', time: '2 min 10 s' }, { s: 'passed', time: '18 s' }, { s: 'passed', time: '41 s' }];
+const PASS = ['2 min 10 s', '18 s', '41 s'].map((time) => ({ s: 'passed', time, toggle: 'Show output' }));
 const FAILED = { s: 'failed', time: '2 min 10 s, exit code 1' };
 const failedRows = (o) => [{ ...FAILED, ...o }, PASS[1], PASS[2]];
 const show = (o = {}) => panel(failedRows({ toggle: 'Show output', to: 'checks.panel.failed', ...o }));
@@ -42,8 +42,8 @@ KB.start({
   before: () => windowOf(ticketHead('KAN-208', 'Old links still open'), `<div class="section-head"><h2>Run 41</h2>${chip('Finished', 'ok')}</div><p>All tests pass.</p><p class="muted">A sentence of the AI. The board does not run the commands.</p>`),
   render: {
     'checks.panel.never_run': () => panel(all('none'), { on: false }),
-    'checks.panel.loading': () => panel([], { on: false, body: skeleton() }),
-    'checks.panel.load_failed': () => panel([], { on: false, body: failed('the checks', 'checks.panel.loading') }),
+    'checks.panel.loading': () => panel([], { on: false, act: ' ', body: skeleton() }),
+    'checks.panel.load_failed': () => panel([], { on: false, act: ' ', body: failed('the checks', 'checks.panel.loading') }),
     'checks.panel.button_hover': () => panel(all('none'), { on: false, act: RUN({ look: 'hover', to: '' }) }),
     'checks.panel.button_pressed': () => panel(all('none'), { on: false, act: RUN({ look: 'pressed' }) }),
     'checks.panel.button_focus': () => panel(all('none'), { on: false, act: RUN({ look: 'focus' }) }),
@@ -55,7 +55,7 @@ KB.start({
     'checks.panel.running_second': () => panel([PASS[0], { s: 'running', at: '0:08' }, { s: 'queued' }], { act: STOP }),
     'checks.panel.cancelling': () => panel([{ s: 'stopping' }, { s: 'queued' }, { s: 'queued' }], { act: btn('Stop', { icon: 'stop', el: 'stop', why: 'It is being stopped' }) }),
     'checks.panel.cancelled': () => panel(all('cancelled')),
-    'checks.panel.passed': () => panel(PASS.map((r) => ({ ...r, toggle: 'Show output', to: r === PASS[0] ? 'checks.row.output' : '' }))),
+    'checks.panel.passed': () => panel([{ ...PASS[0], to: 'checks.row.output' }, PASS[1], PASS[2]]),
     'checks.panel.failed': () => panel(failedRows({ out: FAIL, toggle: 'Hide output', to: 'checks.row.closed' })),
     'checks.panel.could_not_run': () => panel([{ s: 'could', say: 'npm: command not found', link: 'Open the commands' }, ...all('could', { say: 'npm: command not found' }).slice(1)]),
     'checks.panel.changed_files': () => panel([PASS[0], { s: 'failed', time: '18 s, exit code 0', say: 'The command changed files: ui/src/filters/bar.css, ui/src/filters/bar.tsx. They were put back.' }, PASS[2]]),
