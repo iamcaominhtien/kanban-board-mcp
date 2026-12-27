@@ -53,6 +53,7 @@ export function audit({ width, words, touch }) {
     for (let n = el; n && n !== stage.parentElement; n = n.parentElement) {
       const s = style(n);
       if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && s.display !== 'inline') { if (n.scrollWidth > n.clientWidth + 1 && n.clientWidth < 60) faults.push(`the text ${name(el)} is cut to ${n.clientWidth} px, which nobody can read`); cut = true; break; }
+      if (s.webkitLineClamp !== 'none' && s.overflowY !== 'visible') { cut = true; break; } // cut after so many lines, on purpose
       if (/auto|scroll/.test(`${s.overflowY} ${s.overflowX}`) ) { if (n.scrollWidth > n.clientWidth + 1) faults.push(`${name(n)} scrolls sideways`); if (n.scrollHeight > n.clientHeight + 1 && n.clientHeight < 40) faults.push(`the text ${name(el)} scrolls in a box of ${n.clientHeight} px, which nobody can read`); cut = true; break; }
       if (s.display === 'inline' || s.display === 'contents') continue;
       const box = n.getBoundingClientRect();

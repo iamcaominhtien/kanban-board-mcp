@@ -97,6 +97,7 @@ for (const [what, css, said] of [
 ]) finds(what, LISTS, ({ edit }) => edit('parts.css', 'color: var(--muted);', `color: var(--muted); ${css};`), new RegExp(`parts\\.css:\\d+: .*${said}`));
 
 finds('a ring that the list does not name', PAGE, ({ edit }) => edit('outside.html', '<p>None in the last 24 hours.', '<span class="spin" data-el="spin"></span><p>None in the last 24 hours.'), /outside\.list\.none: a ring is drawn that turns/);
+passes('a long text that shows its first three lines only', PAGE, line('width:var(--t-wide);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden', 'A goal that somebody wrote in many words. '.repeat(20)));
 finds('a sentence cut to nothing', PAGE, line('width:var(--t-w);overflow:hidden;text-overflow:ellipsis;white-space:nowrap'), /outside\.list\.none .*is cut to 20 px/);
 finds('a sentence that scrolls in a box nobody can read', PAGE, line('height:var(--t-w);width:var(--size-84);overflow:auto', 'Some words that need three lines here'), /outside\.list\.none .*scrolls in a box of 20 px/);
 finds('a word that is broken in the middle', PAGE, line('width:var(--t-w);overflow-wrap:anywhere'), /outside\.list\.none .*the word “Some” .*is broken in the middle/);

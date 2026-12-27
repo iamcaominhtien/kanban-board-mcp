@@ -14,19 +14,19 @@
 <script src="player.js"></script>
 <script>
 'use strict';
-const { btn, link, chip, note, offline, failed, skeleton, windowOf, ticketHead, plainHead, dialog, ticketChip, home, chosen, morning, options, esc, at, look } = P;
+const { icon, btn, link, chip, note, offline, failed, skeleton, windowOf, ticketHead, plainHead, dialog, ticketChip, home, chosen, morning, options, esc, at, look } = P;
 const RIGHT = 'You can read this project, not change it.';
 const working = (text) => `<p class="working" role="status"><span class="spin" data-el="spin"></span>${esc(text)}</p>`;
 
 // ---- the rules page
 const DECIDES = ['Names in the code, the order of the work', 'Which role to call, and how often', 'Wording, spacing, a colour from the design', 'Joining a ticket into the release branch, after the Done check'];
-const DEFAULTS = ['It asks with a suggestion and waits 10 minutes', 'Then it goes on with the suggestion', 'Every ticket built on it carries the mark'];
+const DEFAULTS = ['It asks with a suggestion and waits 10 minutes', 'Then it goes on with the suggestion', 'Every ticket built on it carries the mark', 'These choices come first in the demo'];
 const ALWAYS = ['Joining the release into main', 'Publishing, sending or posting anything', 'Deleting data, or changing how it is stored', 'Spending money', 'Changing the goal or a criterion after approval'];
 const LONG = 'When two ways to name a file in the code are both used in the project, take the one that is used in the folder next to it and say so';
 const rule = (text, o = {}) => `<li><button type="button" class="rule-line${look(o)}"${at({ v: 'A sentence of the rules', el: o.el ?? '', to: o.to ?? 'rules.page.editing', focus: o.focus, f: 'ops.rules' })}${o.lang ? ` lang="${o.lang}"` : ''}>${esc(text)}</button></li>`;
 const fixed = (text) => `<li><span class="rule-line" data-v="A sentence the board enforces" data-f="ops.rules">${esc(text)}</span></li>`;
 const add = (o = {}) => (o.off ? '' : link('Add a sentence', { to: 'rules.page.adding' }));
-const column = (kind, name, who, sub, body) => `<section class="rule-card rule-${kind}" data-v="Column of the rules"><h2 class="rule-head">${name}</h2><p class="rule-who">${who}</p><p>${sub}</p><ul class="rule-list">${body}</ul></section>`;
+const column = (kind, name, who, sub, body) => `<section class="rule-card rule-${kind}" data-v="Column of the rules"><h2 class="rule-head">${kind === 'waits' ? icon('lock', 18) : ''}<span>${name}</span></h2><p class="rule-who">${who}</p><p>${sub}</p><ul class="rule-list">${body}</ul></section>`;
 const editor = (o = {}) => `<li><div class="stack" data-el="edit"><input class="field" data-v="Field" data-f="ops.rules" aria-label="A sentence of the rules" value="${esc(o.value ?? '')}"${o.busy ? ' readonly' : ''}${o.focus === false ? '' : ' data-focus'}><div class="row">${o.buttons}</div>${o.after ?? ''}</div></li>`;
 const editBtns = (o = {}) => `${btn('Save', { primary: true, sm: true, busy: o.busy, to: o.busy ? '' : 'rules.page.saving' })}${btn('Cancel', { sm: true, to: 'rules.page.normal', why: o.busy ? 'Saving' : '' })}${btn('Delete', { sm: true, to: o.busy ? '' : o.del ?? 'rules.page.deleting', why: o.busy ? 'Saving' : '', busy: o.deleting })}`;
 const rules = (o = {}) => {

@@ -807,6 +807,7 @@ button.morning.is-pressed { background-color: var(--tint-pressed); }
 .rp-title { font-family: var(--font-head); font-size: var(--text-42); font-weight: var(--weight-800); letter-spacing: var(--tracking-head); line-height: var(--leading-head); }
 [data-w='390'] .rp-title { font-size: var(--text-27); }
 .rp-goal { max-width: var(--size-column); font-size: var(--text-17); }
+.rp-goal.is-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .rp-head .link { align-self: flex-start; color: var(--head-ink); font-size: var(--text-14); }
 .rp-head .btn { align-self: flex-start; }
 .road-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-8); font-weight: var(--weight-700); }
@@ -815,7 +816,7 @@ button.morning.is-pressed { background-color: var(--tint-pressed); }
 .stone-in { background-color: var(--stone-in); color: var(--stone-ink); }
 .stone-work { background-color: var(--stone-work); color: var(--stone-ink); }
 .stone-aside { background-color: var(--stone-aside); color: var(--stone-ink); }
-.road > .flag { display: inline-flex; color: var(--head-ink); }
+.road > .flag { display: inline-flex; color: var(--ink); }
 .group { display: flex; flex-direction: column; }
 .group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); width: 100%; min-height: var(--size-40); padding: var(--space-6) var(--space-0); border: var(--space-0) solid transparent; background-color: transparent; font-family: var(--font-head); font-size: var(--text-19); font-weight: var(--weight-800); text-align: left; }
 button.group-head { cursor: pointer; }
@@ -834,6 +835,11 @@ button.group-head:hover { text-decoration: underline; }
 .aside-card .btn:hover { text-decoration: underline; }
 .aside-card .link { align-self: flex-start; color: var(--need-ink); }
 .aside-card .note-line { background-color: var(--bad-bg); }
+/* On a phone the card of a set-aside ticket comes first: it is what needs the person, and below forty rows nobody finds it. */
+[data-w='390'] .home-cols:has(.aside-card) { display: flex; flex-direction: column; }
+[data-w='390'] .home-cols:has(.aside-card) > .home-side { display: contents; }
+[data-w='390'] .home-cols:has(.aside-card) > .home-side > * { margin: var(--space-0) var(--space-14) var(--space-20); }
+[data-w='390'] .home-cols:has(.aside-card) > .home-side > .aside-card { order: -1; margin-top: var(--space-20); margin-bottom: var(--space-0); }
 .notice { display: flex; align-items: flex-start; gap: var(--space-12); width: 100%; max-width: var(--size-chat); margin-inline: auto; padding: var(--space-14) var(--space-16); border: var(--edge) solid var(--line); border-radius: var(--radius-16); background-color: var(--surface); box-shadow: var(--shadow-pop); text-align: left; cursor: pointer; }
 .notice:hover { background-color: var(--tint); }
 .home-title h1 { font-size: var(--text-18); line-height: var(--leading-tight); }
