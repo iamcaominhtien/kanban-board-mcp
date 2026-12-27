@@ -67,6 +67,28 @@ async fn server_and_runner_store_the_same_moved_time() {
     assert_eq!((&runner["mode"], &runner["alive"]), (&json!("process"), &json!(true)), "{runner}");
 }
 
+/// The server is given the database and the folder to its runner, so the runner alone cannot tell that it must not
+/// move the time: a server without a config folder of its own refuses the clock for both.
+#[tokio::test]
+async fn a_server_that_refuses_the_clock_keeps_it_from_its_runner() {
+    let name = "a_server_that_refuses_the_clock_keeps_it_from_its_runner";
+    let home = tempfile::tempdir().expect("a home folder");
+    let home = home.path().to_string_lossy().into_owned();
+    let env = [("KANBAN_RUNNER", "process"), ("KANBAN_CONFIG_DIR", ""), ("HOME", home.as_str())];
+    let Some(f) = start_with_clock(name, &env).await else { return };
+    let (pid, _an) = project(&f.c).await;
+    let team = team(&f, &pid).await;
+    let t = ticket(&f.c, &pid, "Fix add()", "todo").await;
+    f.server.clock().set_seconds(28_800);
+    let from = Utc::now();
+    f.c.patch(&format!("/tickets/{t}"), json!({"assignee": team})).await.assert_status(200);
+
+    for column in ["queued_at", "started_at", "ended_at"] {
+        let sql = format!("SELECT {column} FROM ai_run WHERE ticket_id = ?");
+        assert_ahead(&stored(&f, &sql, &[json!(t)]).await, TimeDelta::zero(), from, column);
+    }
+}
+
 async fn runs(f: &Fixture, ticket_id: &str) -> usize {
     let r = f.c.get(&format!("/tickets/{ticket_id}/ai/runs")).await;
     r.assert_status(200);

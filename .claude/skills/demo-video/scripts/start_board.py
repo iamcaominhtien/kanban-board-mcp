@@ -151,6 +151,8 @@ def start(a):
     if T.exists() and any(T.iterdir()): sys.exit(f"{T} is not empty: pick a new folder or run `stop` and delete it")
     if a.run and not (a.account_folder and Path(a.account_folder).expanduser().is_dir()): sys.exit("--run needs --account-folder: the signed-in Claude Code folder of a board account (the run costs a little)")
     binary = server_binary(repo)
+    if a.clock and b"KANBAN_TEST_CLOCK" not in binary.read_bytes():
+        sys.exit(f"--clock needs a debug build of the server: {binary} has no test clock")
     for sub in ("cfg", "data", "logs", "uploads", "workspace", "home", "accounts"): (T / sub).mkdir(parents=True, exist_ok=True)
     ui = Path(a.ui_dist).expanduser().resolve() if a.ui_dist else T / "ui-dist"
     if not a.ui_dist: build_ui(repo, ui)

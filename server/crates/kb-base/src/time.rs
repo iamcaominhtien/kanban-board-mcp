@@ -79,21 +79,42 @@ mod test_clock {
 
     pub(super) fn shift(real: DateTime<Utc>) -> DateTime<Utc> {
         let Some(path) = file() else { return real };
-        let added = seconds_in(&path);
-        if added.is_none() {
-            if !BAD.swap(true, Ordering::Relaxed) {
-                tracing::warn!("{VARIABLE}: {} holds no whole number of seconds; adding nothing", path.display());
+        match seconds_in(&path) {
+            Ok(added) => {
+                BAD.store(false, Ordering::Relaxed);
+                real + added
             }
-        } else {
-            BAD.store(false, Ordering::Relaxed);
+            Err(why) => {
+                if !BAD.swap(true, Ordering::Relaxed) {
+                    tracing::warn!("{VARIABLE}: {} {why}; adding nothing", path.display());
+                }
+                real
+            }
         }
-        real + added.unwrap_or_else(TimeDelta::zero)
     }
 
-    /// The whole seconds the file holds; `None` when it cannot be read, holds no number, or one past `MOST_S`.
-    pub(super) fn seconds_in(path: &Path) -> Option<TimeDelta> {
-        let seconds: i64 = std::fs::read_to_string(path).ok()?.trim().parse().ok()?;
-        (seconds.unsigned_abs() <= MOST_S.unsigned_abs()).then(|| TimeDelta::seconds(seconds))
+    /// The whole seconds the file holds, or why it gives none: it cannot be read, holds no whole number, or one past
+    /// `MOST_S`.
+    pub(super) fn seconds_in(path: &Path) -> Result<TimeDelta, &'static str> {
+        let text = whole_text(path).map_err(|_| "cannot be read")?;
+        let seconds: i64 = text.trim().parse().map_err(|_| "holds no whole number of seconds")?;
+        if seconds.unsigned_abs() > MOST_S.unsigned_abs() {
+            return Err("holds more than a hundred years of seconds");
+        }
+        Ok(TimeDelta::seconds(seconds))
+    }
+
+    /// The file's text. `echo 60 > clock` empties the file before it writes, so an empty read is tried again.
+    fn whole_text(path: &Path) -> std::io::Result<String> {
+        let mut text = std::fs::read_to_string(path)?;
+        for _ in 0..3 {
+            if !text.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            text = std::fs::read_to_string(path)?;
+        }
+        Ok(text)
     }
 }
 
@@ -336,7 +357,7 @@ mod tests {
     fn the_test_clock_file_holds_whole_seconds_or_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("clock");
-        let read = || test_clock::seconds_in(&file).map(|d| d.num_seconds());
+        let read = || test_clock::seconds_in(&file).ok().map(|d| d.num_seconds());
         assert_eq!(read(), None, "a missing file");
         for (text, seconds) in [("28800\n", Some(28_800)), (" -60 ", Some(-60)), ("0", Some(0))] {
             std::fs::write(&file, text).unwrap();

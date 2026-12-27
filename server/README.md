@@ -126,6 +126,7 @@ removes them.
 
 **Letting time pass.** In a debug build, when `KANBAN_TEST_CLOCK` names a file, the server and its runner process add the
 whole seconds in that file to the real time (`echo 28800 > clock` is eight hours later; a release build has no such code).
+A reminder that falls in the quiet hours (22:00 to 08:00 by default) waits for their end, also with a moved clock.
 The clock is ignored unless `KANBAN_CONFIG_DIR` and `KANBAN_DB_PATH` name a board of its own: moving your own board's time
 would delete what is past its keeping time and date new rows in the future.
 In a test: `Options { clock: true, .. }` and `server.clock().forward(24)`; in `e2e/`: `clock: true` on the scenario and

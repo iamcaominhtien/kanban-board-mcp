@@ -2,7 +2,8 @@
 """Refuses a new direct read of the computer's clock in the crates whose time a test can move.
 
 `kb_base::time::now()` (and `local_now()`) is the one that reads it. A line that must read it itself says why in a
-comment on the same line: `// real time: how long it took`.
+comment on the same line: `// real time: how long it took`. It reads the text line by line, so it catches the
+forgotten `Utc::now()`, not a renamed import or a time the database makes (`datetime('now')`).
 
     python3 scripts/check_clock.py        # in server/
 """
@@ -12,8 +13,9 @@ import sys
 from pathlib import Path
 
 CRATES = (
-    "kb-ai", "kb-ai-api", "kb-ai-know", "kb-ai-run", "kb-ai-scan", "kb-ai-work", "kb-assist", "kb-base", "kb-board",
-    "kb-docs", "kb-doctext", "kb-draw", "kb-ideas", "kb-mcp", "kb-notify",
+    "kb-ai", "kb-ai-api", "kb-ai-know", "kb-ai-run", "kb-ai-scan", "kb-ai-work", "kb-app", "kb-assist", "kb-base",
+    "kb-board", "kb-db", "kb-dbkit", "kb-docs", "kb-doctext", "kb-draw", "kb-ideas", "kb-mcp", "kb-notify",
+    "kb-skills",
 )
 ALLOWED_FILE = "kb-base/src/time.rs"
 # `now` with or without its brackets: `unwrap_or_else(Utc::now)` reads the clock too
