@@ -70,7 +70,9 @@ pub const FORMAT: &str = "kanban-role-pack/1";
 /// the BA draws a flow with branches, the Dev draws the architecture it documents, not only what it changes (live
 /// runs, #267)
 /// v11: every role has its own skill (issue #273), and four more roles are ready-made
-pub const BUILTIN_VERSION: i64 = 11;
+/// v12: the PM writes tickets in the ticket form, the BA ends each criterion with its check, the Dev reports the failing
+/// and the passing output (issue #489)
+pub const BUILTIN_VERSION: i64 = 12;
 
 /// `_rules(key)`: how every role works a ticket (stay in it, report the truth, ask, prove it) is in the board's rules
 /// and its shared skills (`shared_skills`, issue #277), and each role's craft in its own skill (`role_skills`, issue
