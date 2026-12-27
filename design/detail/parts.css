@@ -836,8 +836,10 @@ button.group-head:hover { text-decoration: underline; }
 .aside-card { display: flex; flex-direction: column; gap: var(--space-10); padding: var(--space-20); border-radius: var(--radius-24); background-color: var(--need-bg); color: var(--need-ink); }
 .aside-card .btn { border-color: var(--stone-ink); background-color: var(--stone-aside); color: var(--stone-ink); }
 .aside-card .btn-primary { background-color: var(--stone-ink); color: var(--head-ink); }
+.aside-card .btn[aria-disabled='true'] { border-color: var(--line); background-color: var(--off-bg); color: var(--off-ink); text-decoration: none; }
 .aside-card .btn:hover { text-decoration: underline; }
 .aside-card .link { align-self: flex-start; color: var(--need-ink); }
+.aside-card .q-when { color: inherit; }
 .aside-card .note-line { background-color: var(--bad-bg); }
 /* On a phone the card of a set-aside ticket comes first: it is what needs the person, and below forty rows nobody finds it. */
 [data-w='390'] .home-cols:has(.aside-card) { display: flex; flex-direction: column; }
@@ -888,6 +890,7 @@ button.group-head:hover { text-decoration: underline; }
 .rp-head-words { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-12); }
 .road-box { display: flex; flex-direction: column; gap: var(--space-28); padding: var(--space-16) var(--space-20); border-radius: var(--radius-22); }
 .road > li { position: relative; }
+.road.is-long { row-gap: var(--space-28); }
 .road-lead { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); }
 .rp-head .road > .flag { color: var(--stone-aside); }
 .rp-head .rel-nav .link { align-self: center; }

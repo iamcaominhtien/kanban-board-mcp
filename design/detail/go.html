@@ -14,7 +14,7 @@
 <script src="player.js"></script>
 <script>
 'use strict';
-const { btn, link, chip, note, offline, failed, skeleton, releaseChip, home, beforeList, goBar, chosen, pictures, dialog, esc, icon } = P;
+const { btn, link, chip, note, offline, failed, skeleton, releaseChip, home, beforeList, goBar, chosen, pictures, firstPicture, dialog, esc, icon } = P;
 const RIGHT = 'You can read this project, not change it.';
 const PUSH_LINE = 'It pushes release/5.12 and opens a pull request to main. Until that is merged, main does not change.';
 const CHOICES = [{ text: 'The address uses short words, not codes', on: 'KAN-205, and KAN-206, 207 and 208 build on it' }, { text: 'A filter is kept for 90 days', on: 'KAN-201' }];
@@ -34,8 +34,9 @@ const choices = (o = {}) => chosen(CHOICES.map((c, i) => ({ ...c, to: i === 0 ? 
 const SHOTS = ['the board after a reload', 'the same link at a colleague’s', '“1 filter no longer exists”'];
 const shots = (o = {}) => SHOTS.map((name, i) => ({ name, to: 'go.seen.open', el: i === 0 ? 'shot-1' : '', seen: o.seen?.includes(i), look: i === 0 ? o.look : '', focus: i === 0 && o.focus }));
 const seenBtn = `<div class="row">${btn('Seen', { to: 'go.seen.seen' })}</div>`;
-/** The pictures come with the last pass: before it there are none. */
-const picturesFor = (marked) => (marked[3]?.s !== 'ok' ? pictures([]) : marked[6]?.s === 'ok' ? pictures(shots({ seen: [0, 1, 2] })) : pictures(shots(), { after: seenBtn }));
+/** Before the last pass there is only the picture of the first ticket that joined; with nothing joined, none. */
+const beforePass = (marked) => (Object.keys(marked).length ? firstPicture() : pictures([]));
+const picturesFor = (marked) => (marked[3]?.s !== 'ok' ? beforePass(marked) : marked[6]?.s === 'ok' ? pictures(shots({ seen: [0, 1, 2] })) : pictures(shots(), { after: seenBtn }));
 /** The release is ready when every ticket is in or moved out: line 2. */
 const stateOf = (marked) => (marked[2]?.s === 'ok' ? 'ready' : 'running');
 const goPage = (o) => home(`${title(o.state, o.focusTitle)}${o.note ?? ''}${o.list}${o.after ?? ''}${o.pictures ?? ''}`, `${o.side ?? choices(o.chosen)}${o.bar}`, { ask: o.ask });

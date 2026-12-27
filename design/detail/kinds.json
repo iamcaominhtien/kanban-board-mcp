@@ -1718,6 +1718,7 @@
   "keyboard focus": "none: its buttons are the button of the app: checks.panel.button_focus",
   "disabled with its reason": "none: without the right the card has no buttons: releasepage.page.no_right",
   "at work": [
+   "releasepage.aside.answering",
    "releasepage.aside.sending",
    "releasepage.aside.again"
   ],

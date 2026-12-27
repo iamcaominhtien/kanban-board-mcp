@@ -28,6 +28,9 @@ How to read this page: open `drive.html` in a browser, no server or network need
 - An answer that nobody gives in the waiting time takes the suggestion, and the card says so.
 - A run that hit the usage limit keeps its place and does not count as a try.
 - “Start anyway” names the first open blocker; a started run no longer says that it waits.
+- With more than one open question the line says “answer 2 questions”, and “Answer” opens Needs you.
+- A ticket in no release asks “Start anyway?” the same way; the line under it says only that the blocker is not Done.
+- “Save” stays on when nothing was changed; the line “Saved” goes with the next typed value.
 
 ## What the page needs from the server beyond the ticket
 
