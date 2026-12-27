@@ -107,6 +107,8 @@ async fn the_commit_a_result_names_counts_more_than_the_clock() {
     let checked = common::git(Path::new(&path), &["rev-parse", "HEAD"]).trim().to_string();
     let named = |commit: &str| json!({"id": "c1", "result": {"status": "pass", "at": RECORDED, "commit": commit}});
     assert_eq!(state(&t.id, &named(&checked[..7])).await, Freshness::Fresh);
+    // a commit nobody can find here proves nothing
+    assert_eq!(state(&t.id, &named("deadbee")).await, Freshness::Older);
     // a commit dated before the result, which reached the branch after it was checked
     let later = commit_at(&path, "later.py", EARLIER);
     assert_eq!(state(&t.id, &named(&checked)).await, Freshness::Older);

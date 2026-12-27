@@ -45,7 +45,8 @@ impl FindingState {
 }
 
 /// The refusal a run gets when it declines a finding that must be fixed.
-pub const DECLINE_REFUSED: &str = "403: only a person can decline a finding that must be fixed.";
+pub const DECLINE_REFUSED: &str =
+    "403: only a person can decline a finding that must be fixed. Fix it, or ask a person to decline it.";
 
 /// What changing a finding did.
 #[derive(Debug)]

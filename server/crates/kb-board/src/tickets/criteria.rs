@@ -58,7 +58,13 @@ fn clean_note(note: Option<&str>) -> Option<String> {
     if note.chars().count() <= MAX_AC_NOTE {
         return Some(note.to_string());
     }
-    let mut cut: String = note.chars().take(MAX_AC_NOTE - 1).collect();
+    // never between a letter and the marks written on it (decomposed Vietnamese)
+    let marks = '\u{300}'..='\u{36f}';
+    let mut end = MAX_AC_NOTE - 1;
+    while end > 0 && note.chars().nth(end).is_some_and(|c| marks.contains(&c)) {
+        end -= 1;
+    }
+    let mut cut: String = note.chars().take(end).collect();
     cut.push('…');
     Some(cut)
 }

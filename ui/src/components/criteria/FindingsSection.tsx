@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { FindingState, ReviewFinding } from '../../types/ticket';
 import styles from './criteria.module.css';
 import { Icon } from './Icon';
@@ -95,8 +96,21 @@ function Finding({
   retry?: () => void;
   onSet: (state: FindingState) => void;
 }) {
+  // the buttons give way to "Saving": afterwards the keyboard goes back to the row it was on
+  const row = useRef<HTMLLIElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (saving || !pressed.current) return;
+    pressed.current = false;
+    if (!document.activeElement || document.activeElement === document.body)
+      row.current?.querySelector('button')?.focus();
+  }, [saving, finding.state]);
+  const set = (state: FindingState) => {
+    pressed.current = true;
+    onSet(state);
+  };
   return (
-    <li className={styles.finding}>
+    <li ref={row} className={styles.finding}>
       <div className={`${styles.text} ${styles.grow}`}>
         <span>{finding.text}</span>
         <span className={styles.muted}>
@@ -117,16 +131,16 @@ function Finding({
         )}
         {!saving && !off && finding.state === 'open' && (
           <>
-            <button type="button" className={styles.btn} onClick={() => onSet('fixed')}>
+            <button type="button" className={styles.btn} onClick={() => set('fixed')}>
               Mark as fixed
             </button>
-            <button type="button" className={styles.btn} onClick={() => onSet('declined')}>
+            <button type="button" className={styles.btn} onClick={() => set('declined')}>
               Decline
             </button>
           </>
         )}
         {!saving && !off && finding.state !== 'open' && (
-          <button type="button" className={styles.btn} onClick={() => onSet('open')}>
+          <button type="button" className={styles.btn} onClick={() => set('open')}>
             Open again
           </button>
         )}

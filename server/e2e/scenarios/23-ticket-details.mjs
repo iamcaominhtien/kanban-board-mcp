@@ -124,16 +124,15 @@ export default {
       await dlg().getByRole('button', { name: 'Mark complete' }).waitFor();
       await dlg().getByText('0/1').waitFor();
     });
-    await s.step('edit a criterion and save it with the Save criterion button', async () => {
+    await s.step('edit a criterion and save it with the Save button', async () => {
       await dlg().getByRole('button', { name: 'Add criterion' }).click();
-      await p.getByPlaceholder('New criterion…').fill('Notes written');
+      await dlg().getByRole('textbox', { name: 'What must be true' }).fill('Notes written');
       await p.keyboard.press('Enter');
       await dlg().getByText('Notes written', { exact: true }).waitFor();
       await p.keyboard.press('Escape');
       await dlg().getByRole('button', { name: 'Edit criterion' }).click({ force: true });
-      const input = dlg().locator('input[class*="inputField"]');
-      await input.fill('Notes written and reviewed');
-      await dlg().getByRole('button', { name: 'Save criterion' }).click();
+      await dlg().getByRole('textbox', { name: 'What must be true' }).fill('Notes written and reviewed');
+      await dlg().getByRole('button', { name: 'Save', exact: true }).click();
       await dlg().getByText('Notes written and reviewed', { exact: true }).waitFor();
       await dlg().getByText('Notes written', { exact: true }).waitFor({ state: 'detached' });
     });

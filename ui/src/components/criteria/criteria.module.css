@@ -451,11 +451,22 @@ button.chip:active {
   .text {
     padding-top: 12px;
   }
+  /* a finger needs 44 px; the chip itself keeps its look */
   button.chip {
+    position: relative;
+  }
+  button.chip::after {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 44px;
+    content: '';
+    transform: translateY(-50%);
+  }
+  .result {
+    align-items: center;
     min-height: 44px;
-    border-width: 11px 1px;
-    border-radius: 12px / 22px;
-    background-clip: padding-box;
   }
   .btn,
   .field,
@@ -481,6 +492,11 @@ button.chip:active {
   .pop {
     right: auto;
     left: 0;
+    width: min(320px, calc(100vw - 96px));
+  }
+  .finding > .text,
+  .findingActs {
+    flex-basis: 100%;
   }
 }
 @keyframes rise {

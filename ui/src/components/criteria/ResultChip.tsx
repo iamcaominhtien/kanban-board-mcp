@@ -69,6 +69,10 @@ export function ResultChip({
     <div
       ref={wrap}
       className={styles.chipWrap}
+      onBlur={(e) => {
+        // tabbing away closes the note, as a click outside does
+        if (open === 'yes' && e.relatedTarget && !wrap.current?.contains(e.relatedTarget)) setOpen('closing');
+      }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || open !== 'yes') return;
         e.preventDefault(); // used here: the ticket stays open

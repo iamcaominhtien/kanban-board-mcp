@@ -3,7 +3,7 @@
 //! A result is fresh when every commit on the branch newer than it is one the board made itself (`board_commit`):
 //! a merge of a release, or the files a run left uncommitted, committed as that run ended, when that same run recorded
 //! the result. Newer is: made after the result, or, when the result names a commit of this repository, on the branch
-//! and not in that commit. A named commit that is no longer on the branch makes the result older.
+//! and not in that commit. A named commit that the branch does not hold makes the result older.
 
 use std::path::Path;
 
@@ -82,18 +82,14 @@ async fn commits_after(repo: &str, branch: &str, at: &str) -> Result<Vec<String>
         .collect())
 }
 
-/// The ids of the commits of `branch` that are not in `commit`. None when `commit` is no commit of this repository;
-/// `Some(None)` when it is one and the branch does not hold it (reset, rebased, another branch).
-async fn commits_beyond(repo: &str, branch: &str, commit: &str) -> Result<Option<Option<Vec<String>>>, String> {
-    let named = format!("{commit}^{{commit}}");
-    if git(repo, &["rev-parse", "--verify", "-q", &named]).await?.returncode != 0 {
+/// The ids of the commits of `branch` that are not in `commit`. None when the branch does not hold `commit` (reset,
+/// rebased, another branch, or no commit of this repository).
+async fn commits_beyond(repo: &str, branch: &str, commit: &str) -> Result<Option<Vec<String>>, String> {
+    if git(repo, &["merge-base", "--is-ancestor", commit, branch]).await?.returncode != 0 {
         return Ok(None);
     }
-    if git(repo, &["merge-base", "--is-ancestor", commit, branch]).await?.returncode != 0 {
-        return Ok(Some(None));
-    }
     let out = log(repo, &format!("{commit}..{branch}")).await?;
-    Ok(Some(Some(out.lines().filter_map(|line| line.split_once(' ')).map(|(sha, _)| sha.to_string()).collect())))
+    Ok(Some(out.lines().filter_map(|line| line.split_once(' ')).map(|(sha, _)| sha.to_string()).collect()))
 }
 
 /// Returns how the result of `criterion` (an item of the ticket's `acceptance_criteria`) stands against the branch of
@@ -116,11 +112,10 @@ pub async fn fresh(session: &Session, criterion: &Value, ticket_id: &str) -> Res
     let at = result.get("at").and_then(Value::as_str).unwrap_or_default();
     let mut newer = commits_after(&tree.repo, &tree.branch, at).await?;
     if let Some(commit) = result.get("commit").and_then(Value::as_str) {
-        match commits_beyond(&tree.repo, &tree.branch, commit).await? {
-            Some(Some(beyond)) => newer.extend(beyond),
-            Some(None) => return Ok(Freshness::Older),
-            None => {}
-        }
+        let Some(beyond) = commits_beyond(&tree.repo, &tree.branch, commit).await? else {
+            return Ok(Freshness::Older);
+        };
+        newer.extend(beyond);
     }
     if newer.is_empty() {
         return Ok(Freshness::Fresh);

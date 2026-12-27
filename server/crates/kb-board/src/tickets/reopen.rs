@@ -97,9 +97,6 @@ pub async fn reopen_ticket(
             for ac in acs.iter_mut().filter(|ac| ac.is_object()) {
                 ac_reset_count += i64::from(truthy(field(ac, "done")));
                 put(ac, "done", json!(false));
-                if ac.get("result").is_some_and(|result| !result.is_null()) {
-                    put(ac, "result", Value::Null);
-                }
             }
             ticket.acceptance_criteria = dumps(&acs);
             side_effects.push("ac_reset");

@@ -330,6 +330,52 @@ describe('words that are being typed', () => {
   });
 });
 
+describe('where the keyboard is afterwards', () => {
+  it('stays on the tick while it saves', async () => {
+    section({ onToggle: vi.fn(() => new Promise<void>(() => {})) });
+    const tick = screen.getByRole('checkbox');
+    tick.focus();
+    fireEvent.click(tick);
+    await screen.findByText('Saving');
+    expect(document.activeElement).toBe(screen.getByRole('checkbox'));
+  });
+
+  it('goes back to Edit and to Add criterion when a form closes', () => {
+    section();
+    fireEvent.click(button('Edit criterion'));
+    fireEvent.keyDown(field(/What must be true/), { key: 'Escape' });
+    expect(document.activeElement).toBe(button('Edit criterion'));
+    fireEvent.click(button('Add criterion'));
+    fireEvent.keyDown(field(/What must be true/), { key: 'Escape' });
+    expect(document.activeElement).toBe(button('Add criterion'));
+  });
+
+  it('goes to the next row when one is deleted', () => {
+    const two = [crit(), crit({ id: 'c2', text: 'second' })];
+    const view = section({ acceptanceCriteria: two });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete criterion' })[0]);
+    view.rerender(
+      <AcceptanceCriteriaSection
+        onAdd={vi.fn()}
+        onUpdate={vi.fn()}
+        onToggle={vi.fn()}
+        onDelete={vi.fn()}
+        acceptanceCriteria={[two[1]]}
+      />,
+    );
+    expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'second' }));
+  });
+
+  it('closes a note that was tabbed out of', () => {
+    vi.useFakeTimers();
+    section({ acceptanceCriteria: [crit({ result: passed() })], stateOf: () => 'fresh' });
+    const dialog = openChip('Passed on');
+    fireEvent.blur(dialog, { relatedTarget: button('Add criterion') });
+    act(() => vi.advanceTimersByTime(200));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
 describe('the note of a chip', () => {
   const open = (item: AcceptanceCriterion, state: 'fresh' | 'older', words: string, onOpenRun = vi.fn()) => {
     section({ acceptanceCriteria: [item], stateOf: () => state, onOpenRun });
