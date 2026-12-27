@@ -174,7 +174,7 @@ fn merged_at(record: &Value) -> Result<chrono::DateTime<chrono::Utc>, Error> {
 
 /// Whether a merge made at `at` is too old to undo.
 fn is_expired(at: chrono::DateTime<chrono::Utc>) -> bool {
-    chrono::Utc::now() - at > Duration::minutes(MERGE_UNDO_MINUTES)
+    kb_base::time::now() - at > Duration::minutes(MERGE_UNDO_MINUTES)
 }
 
 /// The characters of a page that say something, each with its byte offset. The page editor lays a text out again when it

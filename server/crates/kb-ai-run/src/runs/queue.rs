@@ -242,7 +242,7 @@ async fn blocking_reason(
         _ => {}
     }
     if let Some(own_retry) = parse_iso(run.retry_at.as_deref()) {
-        let now = Utc::now();
+        let now = kb_base::time::now();
         if own_retry > now {
             let left = own_retry.with_timezone(&Utc) - now;
             let secs = (left.num_milliseconds() / 1000).max(1);
@@ -349,7 +349,7 @@ async fn run_loop() {
             }
             Err(err) => tracing::error!(target: "kanban.ai.runs", "The run scheduler failed on one pass: {err}"),
         }
-        let _ = tokio::time::timeout(Duration::from_secs(2), RT.wake.wait()).await;
+        let _ = tokio::time::timeout(kb_base::time::nap(Duration::from_secs(2)), RT.wake.wait()).await;
     }
 }
 

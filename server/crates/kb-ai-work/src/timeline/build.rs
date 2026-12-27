@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Duration, FixedOffset, Utc};
+use chrono::{DateTime, Duration, FixedOffset};
 use kb_base::{pyjson, pytext};
 use kb_db::Session;
 use kb_db::entities::{ai_run, ai_run_message, ticket};
@@ -14,7 +14,7 @@ use super::*;
 /// The sequence diagram's data for a window and a scope (the whole project, one team, or one ticket with its
 /// sub-tickets).
 pub async fn timeline(session: &Session, project_id: &str, opts: &TimelineOpts) -> Result<Value, DbErr> {
-    timeline_at(session, project_id, opts, Utc::now().fixed_offset()).await
+    timeline_at(session, project_id, opts, kb_base::time::now().fixed_offset()).await
 }
 
 /// `ticket_id` and its sub-tickets, or None when no ticket is asked for.

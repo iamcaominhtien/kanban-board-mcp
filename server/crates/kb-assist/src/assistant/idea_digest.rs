@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveTime, TimeZone, Utc};
 use kb_ai::store::loads;
 use kb_base::{events, pyjson, time};
 use kb_db::Session;
@@ -116,7 +116,7 @@ pub async fn latest_digest(session: &Session, project_id: Option<&str>) -> Resul
             .limit(1)
     };
     // one dated ahead of the clock was written before the clock was set back: it must not hide the newer ones
-    let soon = time::iso(&(Utc::now() + chrono::Duration::minutes(5)));
+    let soon = time::iso(&(kb_base::time::now() + chrono::Duration::minutes(5)));
     match newest().filter(idea_digest::Column::CreatedAt.lte(soon)).one(session).await? {
         Some(digest) => Ok(Some(digest)),
         None => newest().one(session).await,
@@ -324,7 +324,7 @@ async fn write<Tz: TimeZone>(
 
 /// Write the digest now, because `person` asked for it.
 pub async fn groom(session: &Session, project_id: Option<&str>, person: &str) -> Result<idea_digest::Model, Error> {
-    write(session, project_id, person, "person", &Local::now(), None).await
+    write(session, project_id, person, "person", &kb_base::time::local_now(), None).await
 }
 
 // --------------------------------------------------------------------------- Mondays at 9:00
@@ -430,10 +430,10 @@ async fn write_due<Tz: TimeZone>(
 /// Looks for due digests at start, every hour and at Monday 9:00, until the task is aborted.
 pub async fn digest_loop() {
     loop {
-        if let Err(err) = run_due_digests(Local::now()).await {
+        if let Err(err) = run_due_digests(kb_base::time::local_now()).await {
             tracing::error!(target: "kanban.ai.ideas", "Looking for due weekly digests failed: {err}");
         }
-        tokio::time::sleep(next_check(&Local::now())).await;
+        tokio::time::sleep(time::nap(next_check(&kb_base::time::local_now()))).await;
     }
 }
 

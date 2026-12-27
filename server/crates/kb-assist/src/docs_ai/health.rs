@@ -101,7 +101,7 @@ fn closed_at(t: &ticket::Model) -> Option<DateTime<FixedOffset>> {
 fn ago_note(at: Option<DateTime<FixedOffset>>) -> String {
     let Some(at) = at else { return "Done".to_string() };
     // `timedelta.days` floors
-    let seconds = (Utc::now() - at.with_timezone(&Utc)).num_seconds();
+    let seconds = (kb_base::time::now() - at.with_timezone(&Utc)).num_seconds();
     let days = seconds.div_euclid(86_400);
     if days <= 0 {
         "Done today".to_string()
@@ -112,7 +112,7 @@ fn ago_note(at: Option<DateTime<FixedOffset>>) -> String {
 
 /// `_missing`: Done tickets (of the last 30 days, not sub-tasks) that no page about the ticket links to.
 async fn missing(session: &Session, project_id: &str, readable: &HashSet<String>) -> Result<Vec<Value>, Error> {
-    let since = Utc::now() - Duration::days(MISSING_DAYS);
+    let since = kb_base::time::now() - Duration::days(MISSING_DAYS);
     let tickets = ticket::Entity::find()
         .filter(ticket::Column::ProjectId.eq(project_id))
         .filter(ticket::Column::Status.eq("done"))
@@ -440,7 +440,7 @@ fn item_id(kind: &str, item: &Value) -> String {
 
 /// `_dismissed`: whether a person dismissed the item (never, until a date, or until the next run).
 fn dismissed(entries: &[Map<String, Value>], kind: &str, id: &str, run_at: Option<&str>) -> bool {
-    let now = Utc::now();
+    let now = kb_base::time::now();
     for e in entries {
         if e.get("kind").and_then(Value::as_str) != Some(kind) || e.get("id").and_then(Value::as_str) != Some(id) {
             continue;
@@ -611,7 +611,8 @@ pub async fn dismiss(
         _ => Vec::new(),
     };
     // `level == "30d"` is never true of a validated level: the stored `until` is None
-    let until = if level == "30d" { json!(time::iso(&(Utc::now() + Duration::days(30)))) } else { Value::Null };
+    let until =
+        if level == "30d" { json!(time::iso(&(kb_base::time::now() + Duration::days(30)))) } else { Value::Null };
     entries.push(json!({"kind": kind, "id": item_id, "level": level, "until": until, "run": row.checked_at, "by": by}));
     data.insert("dismissed".into(), Value::Array(entries));
     let mut changed = kb_db::edit(row);

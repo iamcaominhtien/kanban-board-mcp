@@ -188,7 +188,7 @@ mod tests {
     async fn test_own_change_over_http_counts_and_reaches_nobody() {
         let q = events::subscribe();
         let before = events::published();
-        let now = kb_base::time::epoch();
+        let now = kb_base::time::real_epoch();
         let (status, _) = post(None, json!({"own_change": true})).await;
         assert_eq!(status, 403);
         let (status, body) = post(Some(&runner_link::TOKEN), json!({"own_change": true, "at": [now - 0.2, now]})).await;

@@ -177,7 +177,7 @@ async fn backup_database<C: ConnectionTrait>(conn: &C) -> StepResult {
     // an in-memory database has nothing to copy
     let Some(file) = file else { return Ok(()) };
     let source = PathBuf::from(file);
-    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string();
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S").to_string(); // real time: names a backup file
     let target = backup_path(&source, &stamp);
     let failed = |err: &dyn std::fmt::Display| {
         DatabaseError::Other(format!(

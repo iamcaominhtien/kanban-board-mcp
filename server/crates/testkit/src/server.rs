@@ -1,6 +1,7 @@
 //! Starting and stopping the server under test.
 
 use crate::client::{Client, Events};
+use crate::clock::Clock;
 use crate::mcp::Mcp;
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -48,6 +49,8 @@ pub struct Options {
     pub secret: Option<String>,
     /// Do not copy the migrated template database: the server migrates a new file itself.
     pub fresh_db: bool,
+    /// Give the server a clock the test can move ([`Server::clock`]). Its loops then look at least once a second.
+    pub clock: bool,
 }
 
 /// How many hours east of UTC the servers under test are told they are (`TZ`): a zone in which it is about nine in
@@ -112,6 +115,7 @@ pub struct Server {
     port: u16,
     base: String,
     secret: Option<String>,
+    clock: bool,
     /// What it printed, newest last.
     tail: Tail,
 }
@@ -187,6 +191,11 @@ impl Server {
             .env("KANBAN_AI_ROOTS", ai_roots)
             .env("PYTHONUNBUFFERED", "1")
             .env("TZ", morning_zone());
+        if opts.clock {
+            let file = root.join("clock");
+            Clock::new(file.clone()).set_seconds(0);
+            cmd.env("KANBAN_TEST_CLOCK", file);
+        }
         if opts.secret.is_some() {
             cmd.env("KANBAN_API_SECRET_STDIN", "1");
         }
@@ -238,6 +247,7 @@ impl Server {
             child: Some(child),
             port: 0,
             base: String::new(),
+            clock: opts.clock,
             secret: opts.secret.clone(),
             tail: tail.clone(),
         };
@@ -304,6 +314,15 @@ impl Server {
     /// `KANBAN_CONFIG_DIR`.
     pub fn config_dir(&self) -> PathBuf {
         self.dir().join("config")
+    }
+
+    /// The clock of this server, to let hours and days pass.
+    ///
+    /// # Panics
+    /// The server was not started with [`Options::clock`].
+    pub fn clock(&self) -> Clock {
+        assert!(self.clock, "start the server with Options {{ clock: true, .. }} to move its clock");
+        Clock::new(self.dir().join("clock"))
     }
 
     /// `KANBAN_LOG_DIR`.

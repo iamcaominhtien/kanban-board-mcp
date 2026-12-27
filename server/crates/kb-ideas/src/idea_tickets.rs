@@ -328,7 +328,7 @@ pub async fn create_idea_ticket(session: &Session, project_id: Option<&str>, new
 ///
 /// `project_id`: only look at this project's ideas; None looks at all of them. Returns how many ideas were woken.
 pub async fn wake_parked_ideas(session: &Session, project_id: Option<&str>) -> Result<usize, Error> {
-    let today = chrono::Utc::now().date_naive().format("%Y-%m-%d").to_string();
+    let today = kb_base::time::now().date_naive().format("%Y-%m-%d").to_string();
     let mut stmt = select_ideas(session)
         .filter(idea_ticket::Column::Stage.eq("parked"))
         .filter(idea_ticket::Column::ParkUntil.is_not_null())

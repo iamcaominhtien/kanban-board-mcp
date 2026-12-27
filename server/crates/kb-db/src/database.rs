@@ -115,6 +115,10 @@ fn resolve_target(db_path: &Path) -> Result<(Target, &'static str), TargetError>
 pub async fn setup() -> Result<(), DatabaseError> {
     let db_path = resolve_db_path();
     let (target, source) = resolve_target(&db_path)?;
+    #[cfg(debug_assertions)]
+    if target.engine == "sqlite" {
+        time::keep_clock_off_own_database(Path::new(&target.path));
+    }
     let conn = targets::make_engine(&target, None).await?;
     *STATE.write().unwrap_or_else(|e| e.into_inner()) = Some(State { db_path, target, source, conn });
     Ok(())
@@ -249,6 +253,11 @@ async fn set_target(target: Target, source: &'static str, db_path: PathBuf) -> R
 /// date. Every later `conn()` and `session()` uses the new database; a request that already holds a session goes on
 /// with the old pool until it ends.
 pub async fn reinit_db(new_db_path: Option<PathBuf>) -> Result<(), DatabaseError> {
+    // Rows are deleted by their age and schedules start by their time: a clock that a test moved for the data it made
+    // must not reach what comes now (an import opens the same database with other rows). Before the change, so that
+    // whoever gets a session on the new data and then reads the time gets the real one.
+    #[cfg(debug_assertions)]
+    time::refuse_clock("the board opened its database again (an import, or another data folder or database)");
     let old = conn();
     let db_path = new_db_path.unwrap_or_else(get_db_path);
     let (target, source) = resolve_target(&db_path)?;
@@ -455,7 +464,7 @@ pub async fn watch_database(path: Option<PathBuf>, interval: Duration, grace: Du
     // What this process had announced when the version was last read: an announcement since then explains a change
     let mut seen_published = events::published();
     // when the version was last read: a runner commit since then explains a change
-    let mut read_at = time::epoch();
+    let mut read_at = time::real_epoch();
     // the last refetch of tickets and Docs for changes the runner's commits explained (Python's 0.0: never)
     let mut runner_masked_at = 0.0;
     loop {
@@ -493,7 +502,7 @@ pub async fn watch_database(path: Option<PathBuf>, interval: Duration, grace: Du
         match step {
             Ok((version, source, server)) => {
                 // after the read: a runner commit made while the version was being read is in this reading
-                read_at = time::epoch();
+                read_at = time::real_epoch();
                 if watching.as_deref() != Some(source.as_str()) {
                     // another database: start over, nothing to announce yet
                     seen = None;
@@ -509,12 +518,12 @@ pub async fn watch_database(path: Option<PathBuf>, interval: Duration, grace: Du
                     if server || events::published() == seen_published {
                         if server || !events::runner_committed(last_read_at, read_at) {
                             events::invalidate().await;
-                        } else if time::epoch() - runner_masked_at >= events::runner_mask_refresh_s() {
+                        } else if time::real_epoch() - runner_masked_at >= events::runner_mask_refresh_s() {
                             // SQLite does not say who wrote: a change made by another app in the same moment as one
                             // of the runner's (an editor's MCP server, while a run streams) would never show. So
                             // while the runner's commits explain the changes, the tickets and Docs are refetched now
                             // and then.
-                            runner_masked_at = time::epoch();
+                            runner_masked_at = time::real_epoch();
                             events::publish(events::INVALIDATE, &["tickets", "docs"]).await;
                         }
                     }

@@ -8,7 +8,6 @@ use std::future::Future;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-use chrono::Utc;
 use kb_ai::store::loads;
 use kb_base::{ctx, pyjson, pytext, time};
 use kb_board::idea_access::{is_in_project, may_edit_idea};
@@ -276,7 +275,7 @@ pub fn feature_of(project_id: Option<&str>) -> &'static str {
 
 /// What the AI helpers cost today for the ideas of a project (None: the ideas with no project).
 pub async fn spent_today(session: &Session, project_id: Option<&str>) -> Result<f64, DbErr> {
-    let midnight = Utc::now().date_naive().and_hms_opt(0, 0, 0).map(|t| t.and_utc());
+    let midnight = kb_base::time::now().date_naive().and_hms_opt(0, 0, 0).map(|t| t.and_utc());
     let start = midnight.map_or_else(time::now_iso, |m| time::iso(&m));
     let sum: Expr = Func::sum(Expr::col(ai_usage::Column::Cost)).into();
     let total: SimpleExpr = Func::coalesce([sum, Expr::val(0.0)]).into();

@@ -348,7 +348,7 @@ const PROTECTED_RESULTS: [&str; 2] = ["blocked", "denied"];
 /// injection entries stay a year at least; removal stops at the first entry that has to stay, so the chain remains one
 /// run of consecutive entries.
 pub async fn prune() -> Result<u64, DbErr> {
-    prune_at(Utc::now()).await
+    prune_at(kb_base::time::now()).await
 }
 
 /// `prune` at a given moment.

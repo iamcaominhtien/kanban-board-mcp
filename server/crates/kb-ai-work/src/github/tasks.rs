@@ -197,7 +197,7 @@ pub async fn act(project_id: &str, changes: &[Value]) -> Result<(), Error> {
         let ticket_id = change.get("ticket_id").and_then(Value::as_str).unwrap_or("");
         let tries = {
             let session = kb_db::session();
-            let since = time::iso(&(chrono::Utc::now() - chrono::Duration::days(1)));
+            let since = time::iso(&(kb_base::time::now() - chrono::Duration::days(1)));
             ai_run::Entity::find()
                 .filter(ai_run::Column::TicketId.eq(ticket_id))
                 .filter(ai_run::Column::Trigger.is_in(["ci_red", "review_comments"]))
