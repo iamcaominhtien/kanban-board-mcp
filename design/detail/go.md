@@ -34,7 +34,7 @@ How to read this page: open `go.html` in a browser, no server or network needed;
 - A release with open tickets says how many are at work and how many are set aside.
 - The list says who repairs. A red check offers “Make a ticket for it”: nothing is made or run until the owner presses it. A conflict with main makes a ticket by itself (#499) and names the file.
 - While a picture loads, its tile shows the title of its ticket.
-- Before the last pass the pictures are those the teams of the joined tickets took, three at most. The pass takes them again; “Seen” is there after it.
+- Before the last pass the pictures are the first screenshot in the test case proofs of the first three joined tickets that have one (`releasepage.md`). The pass gives each ticket one; “Seen” is there after it.
 - The release notes are read in the release ticket; the list only says that they are written.
 
 ## What the page needs from the server beyond the ticket

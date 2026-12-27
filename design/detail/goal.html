@@ -63,8 +63,9 @@ const MANY = [P1, P2,
 const both = `<div class="row"><h2 class="home-h3 grow">Two points I cannot decide for you</h2>${link('Take both suggestions', { to: 'goal.page.clear' })}</div>`;
 const askAgain = link('Ask again', { to: 'goal.page.asking_again' });
 const whichTeam = `<label class="label">Ask the PM of<select class="field" data-v="Field" data-f="release.pm_team"><option>Frontend team</option></select></label>`;
-const openSide = () => `${bubble(SAY)}${both}${point(P1, { to: 'goal.page.one_open', field: true })}${point(P2, { el: 'point-2', to: 'goal.page.one_open', field: true })}<div class="row">${askAgain}</div>${planBtn({ why: 'Works when both points are answered.' })}`;
+const openSide = () => `${bubble(SAY)}${both}${point(P1, { to: 'goal.page.one_open', field: true })}${point(P2, { el: 'point-2', to: 'goal.page.second_answered', field: true })}<div class="row">${askAgain}</div>${planBtn({ why: 'Works when both points are answered.' })}`;
 const oneSide = (head = '') => `${head}${bubble(SAY)}<h2 class="home-h3">One point I cannot decide for you</h2>${point(P1, { chosen: 0, after: link('Change', { to: 'goal.page.two_open', label: 'Change the answer of the first point' }) })}${point(P2, { el: 'point-2', to: 'goal.page.clear', field: true })}<div class="row">${link('Take the suggestion', { to: 'goal.page.clear' })}${askAgain}</div>${planBtn({ why: 'Works when the point is answered.' })}`;
+const secondSide = () => `${bubble(SAY)}<h2 class="home-h3">One point I cannot decide for you</h2>${point(P1, { to: 'goal.page.clear', field: true })}${point(P2, { el: 'point-2', chosen: 0, after: link('Change', { to: 'goal.page.two_open', label: 'Change the answer of the second point' }) })}<div class="row">${link('Take the suggestion', { to: 'goal.page.clear' })}${askAgain}</div>${planBtn({ why: 'Works when the point is answered.' })}`;
 const clearSide = () => `${bubble(SAY)}<p class="muted">Nothing is open. Smaller choices are taken for you and marked.</p><div class="row">${askAgain}</div>${planBtn()}`;
 const nav = (o = {}) => releaseNav('goal', { off: o.planned ? [] : ['plan', 'release'] });
 const page = (p, o, right) => home(`${o.head ?? ''}${nav(o)}${title(p)}${fields(o)}`, right, { ask: o.ask });
@@ -98,6 +99,7 @@ KB.start({
     'goal.page.final': () => page(releaseChip('released', { el: '' }), { read: true, planned: true }, `${bubble(SAY)}<p class="muted">The goal of a released release does not change.</p>`),
     'goal.page.two_open': () => page(pill('2 points are not clear yet', 'warn'), {}, openSide()),
     'goal.page.one_open': () => page(pill('1 point is not clear yet', 'warn'), { done: [...DONE, 'Each project keeps its own filters'] }, oneSide()),
+    'goal.page.second_answered': () => page(pill('1 point is not clear yet', 'warn'), { done: [...DONE, 'Someone without access sees “You cannot open this board”'] }, secondSide()),
     'goal.page.clear': () => page(pill('Clear', 'ok'), { done: [...DONE, 'Each project keeps its own filters', 'Someone without access sees “You cannot open this board”'] }, clearSide()),
     'goal.page.planning': () => page(pill('Planning', 'work'), { read: true }, `${bubble(SAY)}<div class="done-box" data-el="note" data-v="Box after Plan it">${working('PM and BA write the plan. You get it once, to approve.')}${link('Undo', { to: 'goal.page.clear', focus: true })}</div>`),
     'goal.page.failed': () => early(null, pill('Not asked yet', ''), `<div data-el="note">${note('The PM’s run failed. What you wrote is kept.', 'bad', { el: '', after: link('Ask again', { to: 'goal.page.asking' }) })}</div>${planBtn()}`),

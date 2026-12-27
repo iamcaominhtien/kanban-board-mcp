@@ -143,7 +143,7 @@ const P = (() => {
     `<section class="stack" data-el="pictures" data-v="Pictures for the demo"><h2 class="home-h3">${esc(o.title ?? 'Pictures for the demo')}</h2>${shots.length ? '' : '<p class="muted">No picture yet. The first comes when a ticket joins.</p>'}<div class="shots">${shots.map((s) => (s.missing ? `<div class="shot is-missing" data-v="Picture, none" data-f="ticket.title"><span>${esc(`No picture: ${s.name}`)}</span></div>` : `<button type="button" class="shot${s.seen ? ' is-seen' : ''}${look(s)}"${at({ v: 'Picture', el: s.el, to: s.to, focus: s.focus, f: 'test_case.proof_file, ticket.title' })}><span>${esc(`Picture: ${s.name}`)}</span>${s.seen ? `<span class="shot-seen">${icon('check', 11)}Opened</span>` : ''}</button>`)).join('')}</div>${o.after ?? ''}</section>`;
   const SHOTS = ['the board after a reload', 'the same link at a colleague’s', '“1 filter no longer exists”'];
   /** Before the last pass: what the teams of the joined tickets took, three at most. o: the first one’s {to, focus, look} */
-  const earlyPictures = (o = {}) => pictures(SHOTS.map((name, i) => ({ name, ...(i ? {} : { el: 'shot-1', ...o }) })), { after: '<p class="muted">The last pass takes them again.</p>' });
+  const earlyPictures = (o = {}, n = 3) => pictures(SHOTS.slice(0, n).map((name, i) => ({ name, ...(i ? {} : { el: 'shot-1', ...o }) })), { after: '<p class="muted">The last pass takes them again.</p>' });
   /** One bar of the usage of a Claude account. */
   const usage = (used, keep, o = {}) => {
     const none = used === null;

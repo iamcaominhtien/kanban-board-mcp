@@ -8,6 +8,7 @@ How to read this page: open `releasepage.html` in a browser, no server or networ
 
 | What | Decided | The other choice, and why not |
 |---|---|---|
+| The drawing of the road | Stones on a stepped band, with the flag of the app’s icons; it wraps with more than 20 tickets, and on a phone already with about ten | The smooth ribbon and the filled flag on a pole of `AutoRelease`: a drawing of its own, which the app may draw with the same places |
 | Look of the page | The team’s own colours and heading type (Bricolage Grotesque, added under `fonts/`), from the board; the body type is the app’s Plus Jakarta Sans, which the board uses too. Windows, settings and cards keep the app’s look | The whole page in the app’s colours: it would not be the approved board |
 | Sizes of the board | Rounded to the steps of `tokens.css`, no half pixels | The board’s exact half pixels: a second scale |
 | Characters on the board | The avatars the app has today | The drawn characters: they come with story B |
@@ -23,7 +24,7 @@ How to read this page: open `releasepage.html` in a browser, no server or networ
 | Which page a release has | Draft: Goal, then Plan. Running and later: this page | All three at once |
 | Answering on the set-aside card | It is the question of the set-aside ticket, so it waits ten seconds with “Undo”, as in Needs you. “Accept anyway” has its own window and needs no countdown | At once, as the row buttons of A6 do: one question would behave in two ways |
 | The road | Sorted by state: in, at work, set aside, waiting, moved out, as the board draws it | The order of the list: the board’s road would not be it |
-| The demo pictures before the last pass | The pictures the teams of the joined tickets took, three at most, as `AutoRelease` draws them, with “The last pass takes them again.” Looking at them counts after the pass | Only the first ticket’s picture: the board shows three. No picture until the pass: the early demo of #500 would have nothing to show |
+| The demo pictures before the last pass | The pictures the tickets have already: the first screenshot among a joined ticket’s test case proofs (`test_case.proof_file`), for the first three joined tickets that have one, in the order they joined. A ticket whose proofs hold no picture shows none, so fewer than three may show. “The last pass takes them again” (#499: one for each ticket), and looking at them counts after it | Only the first ticket’s picture: the board shows three. No picture until the pass: the early demo of #500 would have nothing to show |
 | “Release notes are written” while tickets are at work | It can be ticked, as the board draws it: the writer drafts as tickets join | Only after the last pass |
 | Links and focus | Links are the text colour with an underline; focus is the app’s ring | The board’s blue links and orange rings: less contrast on the cream ground, and a second focus style |
 | What the board does not draw in the head | The chip of the release’s state, “Pause”, “Stop”, “Add ticket” and “Close” | The plain list alone: the page is where one looks |
@@ -42,7 +43,7 @@ How to read this page: open `releasepage.html` in a browser, no server or networ
 - Pause, Stop, Add ticket and Close do what `drive.md` and `release.md` draw: the same windows, over this page.
 - The right column is, from the top: a set-aside ticket, the list before Go, how often you were asked, the choices, Go. The pictures stand under the tickets on the left.
 - Every state of Go (`go.*`) is this page, with A10a’s parts in their places: the list in the right column, “Seen” under the pictures, the lines, the field of “Not yet” and the buttons where “Go” stands, windows over the page. `go.*` draws the parts before this page exists; a changed choice is drawn in `rules.mark.*`.
-- The road is drawn as the board draws it: it winds, the stones lie on it and the flag stands at its end. With more than 20 tickets it wraps into rows.
+- The road is drawn as the board draws it: it winds, the stones lie on it and the flag stands at its end. With more than 20 tickets it wraps into rows, and on a phone already with about ten.
 
 ## What the page needs from the server beyond the ticket
 
@@ -73,7 +74,7 @@ No screen of today changes: the page is new. A click on a release opens it from 
 | `closed` | the page opens while this is so | none: closed is a last state of a release (table of #494) | release, release tickets by story, before-go, ai_question (defaulted), test case pictures | Tab: the tickets; nothing changes anything |
 | `one` | the page opens while this is so | the ticket joins → ready | release, release tickets by story, before-go, ai_question (defaulted), test case pictures | Tab: the head, each group and its tickets, then the right column from the top |
 | `rests` | the page opens while this is so; or the usage goes above what you keep (from running) | the limit opens again → running; click on “Change what you keep” → normal | release, release tickets by story, before-go, ai_question (defaulted), test case pictures | Tab: the head, each group and its tickets, then the right column from the top |
-| `waiting` | the page opens while this is so; or every ticket left waits for your answer (from running) | the question is answered → running; click on “Answer” → two | release, release tickets by story, before-go, ai_question (defaulted), test case pictures | Tab: the head, each group and its tickets, then the right column from the top |
+| `waiting` | the page opens while this is so; or every ticket left waits for your answer (from running) | the question is answered → running; click on “Answer” → both | release, release tickets by story, before-go, ai_question (defaulted), test case pictures | Tab: the head, each group and its tickets, then the right column from the top |
 | `many` | the page opens while this is so; or click on the group again (from many_open_stay) | click on the folded group “Moving the old filters” → many_open; click on the folded group “Stay after a reload” → many_open_stay | release, release tickets by story, before-go, ai_question (defaulted), test case pictures | Tab: the head, each group and its tickets, then the right column from the top |
 | `many_open_stay` | click on the folded group “Stay after a reload” (from many) | click on the group again → many | release, release tickets by story, before-go, ai_question (defaulted), test case pictures | Tab: the head, each group and its tickets, then the right column from the top |
 | `many_open` | click on the folded group “Moving the old filters” (from many) | click on the group again → many | release, release tickets by story, before-go, ai_question (defaulted), test case pictures | Tab: the head, each group and its tickets, then the right column from the top |

@@ -113,7 +113,7 @@
 .link.is-pressed { color: var(--accent-pressed); }
 .home .link[aria-disabled='true'],
 .home .link[aria-disabled='true']:hover { color: var(--muted); font-weight: var(--weight-400); text-decoration: none; cursor: default; }
-.rel-why { font-size: var(--text-13); font-weight: var(--weight-400); }
+.rel-why { display: inline-flex; align-items: center; font-size: var(--text-13); font-weight: var(--weight-400); }
 .link-title { color: var(--ink); font-size: var(--text-13); text-decoration: none; }
 .link-title:hover,
 .link-title.is-hover { color: var(--ink); text-decoration: underline; }
@@ -909,6 +909,7 @@ button.group-head:hover { text-decoration: underline; }
 .rp-head .road > li:nth-child(6n+4) { transform: translateY(calc(-1 * var(--space-8))); }
 .rp-head .road > li:nth-child(6n+5) { transform: translateY(calc(-1 * var(--space-4))); }
 .rp-head .road:not(.is-long) > li:not(.flag) { display: flex; flex: 1 1 0; min-width: var(--size-28); justify-content: center; }
+[data-w='390'] .rp-head .road:not(.is-long) > li:not(.flag) { flex: 0 0 auto; }
 .rp-head .road .stone { height: var(--size-20); }
 .rp-head .road > .flag { margin-inline-start: var(--space-8); transform: translateY(calc(-1 * var(--space-10))); }
 .stone-dot { width: var(--space-8); height: var(--space-8); border-radius: var(--radius-round); background-color: currentColor; }

@@ -1317,7 +1317,9 @@
   ],
   "long text": "none: see question.card.long",
   "Vietnamese text": "none: see question.card.vietnamese",
-  "many": "none: several questions are the list: question.list.ten",
+  "many": [
+   "drive.ask.both"
+  ],
   "too many": "none: the card has at most three answers",
   "pointer over": "none: an answer under the pointer: question.card.hover",
   "pressed": "none: an answer pressed: question.card.pressed",
