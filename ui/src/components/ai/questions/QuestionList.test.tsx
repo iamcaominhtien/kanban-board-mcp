@@ -130,6 +130,19 @@ describe('Needs you', () => {
     expect(screen.queryByText('1 new question')).toBeNull();
   });
 
+  it('does not hold questions back after the control with the focus left the page', async () => {
+    open([numbered(1)]);
+    await screen.findByText('Question number 1?');
+    const option = screen.getByRole('button', { name: /Leave it/ });
+    act(() => option.focus());
+    // another window answers: the choices go, and the browser tells nobody that the focus went with them
+    await server([answering({ ...numbered(1), answeredBy: 'Ha Nguyen' })]);
+    await screen.findByText(/Answered by Ha Nguyen/);
+    await server([answering({ ...numbered(1), answeredBy: 'Ha Nguyen' }), numbered(2)]);
+    expect(await screen.findByText('Question number 2?')).toBeTruthy();
+    expect(screen.queryByText('1 new question')).toBeNull();
+  });
+
   it('keeps a card that was answered through "Sent", then lets it go and counts it out', async () => {
     open([numbered(1), numbered(2)]);
     await screen.findByText('Question number 1?');

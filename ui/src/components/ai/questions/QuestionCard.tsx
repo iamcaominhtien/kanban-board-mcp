@@ -225,7 +225,10 @@ function Defaulted({ question: q, actions, off, draft }: BodyProps & { draft: Dr
       <div
         className={css.stack}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && !draft.text) keepIt();
+          if (e.key !== 'Escape' || draft.text) return;
+          // or the ticket around the card would close with the same key
+          e.preventDefault();
+          keepIt();
         }}
       >
         <Options

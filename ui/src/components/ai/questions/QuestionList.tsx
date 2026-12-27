@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { chosenActor } from '../../../api/actorHeader';
 import { useOpenQuestions, useTicketQuestions } from '../../../api/questions';
 import { useOnline } from '../../../hooks/useOnline';
 import type { Question } from '../../../types/questions';
 import { AiAvatar, hhmm, useAiBoardState } from '../aiUi';
-import { EMPTY_MEMORY, leave, remember, showHeld } from './list';
+import { EMPTY_MEMORY, leave, remember, showHeld, type ListMemory } from './list';
 import { QuestionCard, SENT_MS } from './QuestionCard';
 import css from './questionCard.module.css';
 import { askerName, OWNER } from './words';
@@ -94,9 +94,14 @@ function ListCard(props: ListCardProps) {
 }
 
 /** Whether the pointer or the focus is in the list. */
-function useReading() {
+function useReading(list: RefObject<HTMLDivElement | null>, memory: ListMemory) {
   const [pointer, setPointer] = useState(false);
   const [focus, setFocus] = useState(false);
+  // a control that leaves the page under the pointer or with the focus tells nobody: look after every change
+  useEffect(() => {
+    if (!list.current) setPointer(false);
+    if (focus && !list.current?.contains(document.activeElement)) setFocus(false);
+  }, [list, focus, memory]);
   return {
     reading: pointer || focus,
     handlers: {
@@ -121,8 +126,9 @@ export interface QuestionListProps {
 export function QuestionList({ projectId, children, others = 0 }: QuestionListProps) {
   const query = useOpenQuestions(projectId);
   const online = useOnline();
-  const { reading, handlers } = useReading();
+  const list = useRef<HTMLDivElement>(null);
   const [memory, setMemory] = useState(EMPTY_MEMORY);
+  const { reading, handlers } = useReading(list, memory);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const rows = query.data;
 
@@ -139,7 +145,6 @@ export function QuestionList({ projectId, children, others = 0 }: QuestionListPr
   }, [memory.fresh]);
 
   // the card that takes a free place gets the focus, when the person was on the card that left
-  const list = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   const onLeave = useCallback((id: string) => {
     const card = list.current?.querySelector(`[data-row="${id}"]`);

@@ -379,7 +379,8 @@ pub async fn answer(id: &str, by: &str, key: Option<&str>, text: Option<&str>) -
         return Err(refusal(&row));
     }
     let mut answer = read_answer(&row, key, text)?;
-    answer.change = row.state == "defaulted";
+    // an open row keeps an answer only to say that the work had already gone on (see `undo`)
+    answer.change = row.state == "defaulted" || answer_of(&row).is_some_and(|a| a.change);
     // only the row as it was read: of two answers at once one wins
     let updated = ai_question::Entity::update_many()
         .col_expr(ai_question::Column::State, Expr::value("answering"))
@@ -445,9 +446,11 @@ pub async fn undo(id: &str) -> Result<ai_question::Model, Error> {
     let wait = wait_minutes(&session, &row.project_id).await?;
     let default_at = row.default_at.as_deref().and_then(at).filter(|_| wait > 0);
     let default_at = default_at.map(|old| iso(old.max(now + Duration::minutes(wait))));
+    // a change taken back: the work went on with the suggestion all the same, so the next answer is a change too
+    let went_on = answer_of(&row).filter(|a| a.change).map(|_| Answer { change: true, ..Answer::default() });
     let updated = ai_question::Entity::update_many()
         .col_expr(ai_question::Column::State, Expr::value("open"))
-        .col_expr(ai_question::Column::Answer, Expr::value(None::<String>))
+        .col_expr(ai_question::Column::Answer, Expr::value(went_on.and_then(|a| serde_json::to_string(&a).ok())))
         .col_expr(ai_question::Column::AnsweredAt, Expr::value(None::<String>))
         .col_expr(ai_question::Column::AnsweredBy, Expr::value(None::<String>))
         .col_expr(ai_question::Column::DefaultAt, Expr::value(default_at))

@@ -303,7 +303,8 @@ describe('after the answer', () => {
     expect(document.activeElement).toBe(button(SUGGESTED));
     fireEvent.click(button('Keep it'));
     fireEvent.click(button('Change'));
-    fireEvent.keyDown(button(SUGGESTED), { key: 'Escape' });
+    // the key is used up here: the ticket around the card does not close with it
+    expect(fireEvent.keyDown(button(SUGGESTED), { key: 'Escape' })).toBe(false);
     expect(screen.queryByRole('button', { name: 'Keep it' })).toBeNull();
     expect(http.post).not.toHaveBeenCalled();
     fireEvent.click(button('Change'));

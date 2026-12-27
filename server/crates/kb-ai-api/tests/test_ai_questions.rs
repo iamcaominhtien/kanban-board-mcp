@@ -234,6 +234,19 @@ async fn the_clock_takes_the_suggestion_only_of_a_question_that_can_be_undone() 
     let row = b.state_becomes(&t1, "defaulted").await;
     assert_eq!((&row["answer"]["key"], &row["answered_by"]), (&json!("leave"), &Value::Null));
 
+    // changed, taken back and answered again: the work went on with the suggestion, so it is still a change
+    let changed = answer(&b.f.c, &row, json!({"key": "retry"})).await;
+    changed.assert_status(200);
+    assert_eq!(changed.json()["changed"], true);
+    let undone = b.f.c.post_empty(&format!("/questions/{}/undo", id(&row))).await.json();
+    assert_eq!(
+        (&undone["state"], &undone["answer"], &undone["changed"]),
+        (&json!("open"), &Value::Null, &json!(false))
+    );
+    let again = answer(&b.f.c, &row, json!({"key": "retry"})).await;
+    again.assert_status(200);
+    assert_eq!(again.json()["changed"], true, "the team gets it as a message, it does not go on a second time");
+
     b.forward(24 * 3600);
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(b.question(&t2).await["state"], "open", "it waits without end");

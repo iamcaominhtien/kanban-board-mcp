@@ -69,7 +69,7 @@ fn json_of(row: &ai_question::Model, project: &Project, waits_for_other: bool) -
     let ticket_deleted =
         row.state == "withdrawn" && row.ticket_id.as_deref().is_some_and(|t| !project.tickets.contains(t));
     let action = row.action.as_deref().map(|a| Value::Object(object(Some(a))));
-    let answer = answer_of(row);
+    let answer = answer_of(row).filter(|_| row.state != "open");
     let options: Vec<Value> = choices(row)
         .into_iter()
         .map(|c| {
