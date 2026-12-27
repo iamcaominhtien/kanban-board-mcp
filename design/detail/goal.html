@@ -66,7 +66,7 @@ const whichTeam = `<label class="label">Ask the PM of<select class="field" data-
 const openSide = () => `${bubble(SAY)}${both}${point(P1, { to: 'goal.page.one_open', field: true })}${point(P2, { el: 'point-2', to: 'goal.page.one_open', field: true })}<div class="row">${askAgain}</div>${planBtn({ why: 'Works when both points are answered.' })}`;
 const oneSide = (head = '') => `${head}${bubble(SAY)}<h2 class="home-h3">One point I cannot decide for you</h2>${point(P1, { chosen: 0, after: link('Change', { to: 'goal.page.two_open', label: 'Change the answer of the first point' }) })}${point(P2, { el: 'point-2', to: 'goal.page.clear', field: true })}<div class="row">${link('Take the suggestion', { to: 'goal.page.clear' })}${askAgain}</div>${planBtn({ why: 'Works when the point is answered.' })}`;
 const clearSide = () => `${bubble(SAY)}<p class="muted">Nothing is open. Smaller choices are taken for you and marked.</p><div class="row">${askAgain}</div>${planBtn()}`;
-const nav = (o = {}) => releaseNav('goal', { off: o.planned ? [] : ['plan'] });
+const nav = (o = {}) => releaseNav('goal', { off: o.planned ? [] : ['plan', 'release'] });
 const page = (p, o, right) => home(`${o.head ?? ''}${nav(o)}${title(p)}${fields(o)}`, right, { ask: o.ask });
 const working = (text) => `<p class="working" role="status"><span class="spin" data-el="spin"></span>${esc(text)}</p>`;
 const emptyFields = (value) => `<label class="label">The goal<textarea class="field" data-v="Field, long" data-f="release.goal" data-el="goal" placeholder="Write the goal in one sentence" data-focus>${esc(value)}</textarea></label>`;
@@ -80,7 +80,7 @@ const card = (o = {}) => lone(point(o.p ?? P1, { to: 'goal.point.saving', el: 'p
 // ---- the list “Done when” alone
 const done = (body) => lone(`<section class="stack" data-el="done">${label('Done when')}${body}</section>`);
 const add = (o = {}) => link('Add a line', { el: 'add', to: 'goal.field.editing', ...o });
-const editor = (value, o = {}) => `<div class="stack" data-el="edit"><input class="field" data-v="Field" data-f="release.done_when[]" aria-label="Line of “Done when”" value="${esc(value)}"${o.busy ? ' readonly' : ''} data-focus><div class="row">${btn('Save', { primary: true, sm: true, busy: o.busy, to: o.busy ? '' : 'goal.field.saving' })}${btn('Cancel', { sm: true, to: 'goal.field.view', why: o.busy ? 'Saving' : '' })}${btn('Delete', { sm: true, why: o.busy ? 'Saving' : '' })}</div></div>`;
+const editor = (value, o = {}) => `<div class="stack" data-el="edit"><input class="field" data-v="Field" data-f="release.done_when[]" aria-label="Line of “Done when”" value="${esc(value)}"${o.busy ? ' readonly' : ''} data-focus><div class="row">${btn('Save', { primary: true, sm: true, busy: o.busy, to: o.busy ? '' : 'goal.field.saving' })}${btn('Cancel', { sm: true, to: 'goal.field.view', why: o.busy ? 'Saving' : '' })}${btn('Delete', { sm: true, to: o.busy ? '' : 'goal.field.deleted', why: o.busy ? 'Saving' : '' })}</div></div>`;
 const rest = DONE.slice(1);
 const editing = (o = {}) => done(`${o.note ?? ''}${editor(o.value ?? DONE[0], o)}${lines(rest, { el: '' })}`);
 
@@ -128,8 +128,9 @@ KB.start({
     'goal.field.hover': () => done(`${lines(DONE, { look: 'hover' })}${add()}`),
     'goal.field.pressed': () => done(`${lines(DONE, { look: 'pressed' })}${add()}`),
     'goal.field.focus': () => done(`${lines(DONE, { look: 'focus', focus: true })}${add()}`),
-    'goal.field.text_editing': () => lone(`<section class="stack" data-el="edit">${label('For whom')}<textarea class="field" data-v="Field, long" data-f="release.for_whom" aria-label="For whom" data-focus>${esc(FOR)}</textarea><div class="row">${btn('Save', { primary: true, sm: true, to: 'goal.page.clear' })}${btn('Cancel', { sm: true, to: 'goal.page.clear' })}</div></section>`),
+    'goal.field.text_editing': () => lone(`<section class="stack" data-el="edit">${label('For whom')}<textarea class="field" data-v="Field, long" data-f="release.for_whom" aria-label="For whom" data-focus>${esc(FOR)}</textarea><div class="row">${btn('Save', { primary: true, sm: true, to: 'goal.page.two_open' })}${btn('Cancel', { sm: true, to: 'goal.page.two_open' })}</div></section>`),
     'goal.field.editing': () => editing(),
+    'goal.field.deleted': () => done(`<div data-el="note">${note('Line deleted', '', { el: '', after: link('Undo', { to: 'goal.field.view', focus: true }) })}</div>${lines(rest)}${add()}`),
     'goal.field.saving': () => editing({ busy: true }),
     'goal.field.refused': () => done(`<div data-el="note">${note('Changed by Ha Nguyen', 'warn', { el: '' })}</div><p class="muted">Your words are kept here. The line now says: “Reload: every filter is on again”</p>${`<input class="field" data-v="Field" data-el="edit" data-f="release.done_when[]" aria-label="Your words" value="Reload the page: the same filters are still on" data-focus>`}<div class="row">${btn('Use theirs', { to: 'goal.field.view' })}${btn('Save mine', { primary: true, to: 'goal.field.saving' })}</div><div data-el="list">${lines(rest, { el: '' })}</div>`),
     'goal.field.failed': () => editing({ note: `<div data-el="note">${note("Couldn't save. Nothing was changed.", 'bad', { el: '', after: link('Try again', { to: 'goal.field.saving', focus: true }) })}</div>` }),

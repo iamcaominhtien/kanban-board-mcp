@@ -22,11 +22,13 @@ const working = (text) => `<p class="working" role="status"><span class="spin" d
 const DECIDES = ['Names in the code, the order of the work', 'Which role to call, and how often', 'Wording, spacing, a colour from the design', 'Joining a ticket into the release branch, after the Done check'];
 const DEFAULTS = ['It asks with a suggestion and waits 10 minutes', 'Then it goes on with the suggestion', 'Every ticket built on it carries the mark', 'These choices come first in the demo'];
 const ALWAYS = ['Joining the release into main', 'Publishing, sending or posting anything', 'Deleting data, or changing how it is stored', 'Spending money', 'Changing the goal or a criterion after approval'];
+/** What a guard of the board stops; the rest is only asked. */
+const BOARD_STOPS = [ALWAYS[0], ALWAYS[4]];
 const LONG = 'When two ways to name a file in the code are both used in the project, take the one that is used in the folder next to it and say so';
 const rule = (text, o = {}) => (o.off
   ? `<li><span class="rule-line" data-v="A sentence that cannot be changed now" data-f="ops.may_decide">${esc(text)}</span></li>`
   : `<li><button type="button" class="rule-line${look(o)}"${at({ v: 'A sentence of the rules', el: o.el ?? '', to: o.to ?? 'rules.page.editing', focus: o.focus, f: 'ops.may_decide' })}${o.lang ? ` lang="${o.lang}"` : ''}>${esc(text)}</button></li>`);
-const fixed = (text) => `<li><span class="rule-line" data-v="A sentence the board keeps" data-f="ops.may_decide">${esc(text)}</span></li>`;
+const fixed = (text) => `<li><span class="rule-line" data-v="A sentence the board keeps" data-f="ops.may_decide">${esc(text)}<span class="rule-how" data-v="Who keeps a sentence">${BOARD_STOPS.includes(text) ? 'the board stops this' : 'asked of the AI'}</span></span></li>`;
 const add = (o = {}) => (o.off ? '' : `<li>${link('Add a sentence', { to: 'rules.page.adding' })}</li>`);
 const FACES = { decides: 'frontend', default: 'frontend', waits: 'backend' };
 const column = (kind, name, who, sub, body) => `<section class="rule-card is-paper rule-${kind}" data-v="Column of the rules"><span class="rule-face">${avatar(FACES[kind])}</span><h2 class="rule-head">${kind === 'waits' ? icon('lock', 18) : ''}<span>${name}</span></h2><p class="rule-who">${who}</p><p>${sub}</p><ul class="rule-list">${body}</ul></section>`;
@@ -53,7 +55,7 @@ const time = (o = {}) => `<div class="setting" data-el="time"><label class="labe
 const sample = `<div class="stack" data-v="Morning note, sample">${avatar('frontend')}<span class="muted">Tuesday, 8:00, Frontend team</span><p class="home-h3">3 tickets joined 5.12 last night</p><p><b>Next:</b> links, then the speed check.<br><b>Needs you:</b> nothing yet.<br><b>Chosen for you:</b> short words in the address. 3 tickets build on it.</p></div>`;
 const morningPart = (o) => `<section class="stack"><h2 class="home-h2">The morning note</h2><p class="muted">Three lines, once a day, only if something happened. It takes the place of a daily meeting.</p><div class="note-row"><div class="paper-card is-paper">${sample}${time(o)}</div><div class="stack">${point('Numbers from the board, not from the AI', 'What joined and what waits is counted by the board. No AI writes it.')}${point('Lessons stay few', 'What you send back becomes a test if it can. The rest is a one-line lesson, with a limit on how many are kept.')}</div></div></section>`;
 const back = `<div class="row link-back">${link('Back to Settings', { to: 'drive.settings.normal' })}</div>`;
-const heading = `<div class="stack"><h1 class="board-title">What AI may do without you</h1><p class="muted">Set once for a project. The team reads it before every ticket, and the board enforces the last column.</p></div>`;
+const heading = `<div class="stack"><h1 class="board-title">What AI may do without you</h1><p class="muted">Set once for a project. The team reads it before every ticket, and the board itself stops what is marked so.</p></div>`;
 const page = (o = {}) => home(`${back}${o.head ?? ''}${heading}${o.note ?? ''}${rules(o)}${stuck}${morningPart({ ...o.time, read: o.off })}`, null, { one: true, night: true, ask: o.ask });
 const added = (text) => `<li data-el="added"><button type="button" class="rule-line"${at({ v: 'A sentence of the rules', to: 'rules.page.editing', f: 'ops.may_decide' })}>${esc(text)}</button></li>`;
 const saved = (html) => `<div data-el="note">${html}</div>`;

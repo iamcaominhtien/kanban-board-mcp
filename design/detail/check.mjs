@@ -127,6 +127,9 @@ function checkRows(rows, names) {
     if (!reached.has(r.id)) fault(at, `cannot be reached: ${into.has(r.id) ? 'the moves that lead to it start in states that cannot be reached' : 'no move leads to it'}, and it is not marked with "opens" (the page can open in it)`);
     const moves = Array.isArray(r.moves) ? r.moves : [];
     const leaves = Array.isArray(r.leaves_by) ? r.leaves_by : [];
+    for (const [field, text] of Object.entries({ enters_by: r.enters_by, leaves_by: leaves.join(' '), words: r.words, keyboard: r.keyboard, moves: moves.map((m) => [m.start, m.meanwhile, m.interrupted, m.reduced].join(' ')).join(' ') })) {
+      if (/\bundefined\b|\bNaN\b|^none: null/.test(String(text))) fault(at, `${field} has no text where one was meant (undefined, NaN or null)`);
+    }
     const last = moves.length === 0 && leaves.length === 1 && /^none: \S/.test(leaves[0]);
     if (!last && (!moves.length || !leaves.length || leaves.some((l) => /^none/.test(l)))) fault(at, 'cannot be left: it has no move, and leaves_by is not exactly ["none: <the rule>"]');
     if (moves.length && moves.every((m) => m.to === r.id)) fault(at, 'cannot be left: its moves lead back to itself');

@@ -14,11 +14,12 @@
 <script src="player.js"></script>
 <script>
 'use strict';
-const { btn, link, chip, note, offline, failed, skeleton, releaseChip, home, beforeList, goBar, chosen, pictures, firstPicture, dialog, esc, icon } = P;
+const { btn, link, chip, note, offline, failed, skeleton, releaseChip, home, beforeList, goBar, chosen, pictures, earlyPictures, SHOTS, dialog, esc, icon } = P;
 const RIGHT = 'You can read this project, not change it.';
 const PUSH_LINE = 'It pushes release/5.12 and opens a pull request to main. Until that is merged, main does not change.';
 const CHOICES = [{ text: 'The address uses short words, not codes', on: 'KAN-205, and KAN-206, 207 and 208 build on it' }, { text: 'A filter is kept for 90 days', on: 'KAN-201' }];
 const RUNNING = '3 at work, 1 set aside';
+const AFTER_CHECKS = 'Starts when the checks pass';
 
 const ok = { s: 'ok' };
 const marks = (done, more = {}) => ({ ...Object.fromEntries(done.map((n) => [n, ok])), ...more });
@@ -31,11 +32,10 @@ const fix = (to) => `<span class="row">${link('Make a ticket for it', { to })}</
 const offBar = (o = {}) => goBar({ why: 'The list is not ticked yet', notYet: 'go.notyet.field', ...o });
 const openBar = (o = {}) => goBar({ to: 'go.send.confirm', notYet: 'go.notyet.field', line: PUSH_LINE, ...o });
 const choices = (o = {}) => chosen(CHOICES.map((c, i) => ({ ...c, to: i === 0 ? 'rules.mark.reopened' : '' })), o);
-const SHOTS = ['the board after a reload', 'the same link at a colleague’s', '“1 filter no longer exists”'];
 const shots = (o = {}) => SHOTS.map((name, i) => ({ name, to: 'go.seen.open', el: i === 0 ? 'shot-1' : '', seen: o.seen?.includes(i), look: i === 0 ? o.look : '', focus: i === 0 && o.focus }));
 const seenBtn = `<div class="row">${btn('Seen', { to: 'go.seen.seen' })}</div>`;
-/** Before the last pass there is only the picture of the first ticket that joined; with nothing joined, none. */
-const beforePass = (marked) => (Object.keys(marked).length ? firstPicture() : pictures([]));
+/** Before the last pass: the pictures of the joined tickets; with nothing joined, none. */
+const beforePass = (marked) => (Object.keys(marked).length ? earlyPictures() : pictures([]));
 const picturesFor = (marked) => (marked[3]?.s !== 'ok' ? beforePass(marked) : marked[6]?.s === 'ok' ? pictures(shots({ seen: [0, 1, 2] })) : pictures(shots(), { after: seenBtn }));
 /** The release is ready when every ticket is in or moved out: line 2. */
 const stateOf = (marked) => (marked[2]?.s === 'ok' ? 'ready' : 'running');
@@ -68,7 +68,7 @@ KB.start({
   render: {
     'go.list.zero': () => listPage(marks([], {})),
     'go.list.checks_ok': () => listPage(marks([1], { 2: { s: 'open', why: RUNNING } })),
-    'go.list.findings_ok': () => listPage(marks([1, 5])),
+    'go.list.findings_ok': () => listPage(marks([1, 5], { 2: { s: 'open', why: RUNNING } })),
     'go.list.notes_ok': () => listPage(marks([1, 4, 5], { 2: { s: 'open', why: RUNNING } })),
     'go.list.tickets_ok': () => listPage(marks([1, 2, 4, 5], { 3: { s: 'work', why: 'QA and User tester are trying the whole app' } })),
     'go.list.pass_ok': () => listPage(marks([1, 2, 3, 4, 5], { 6: { s: 'open', why: 'Open each picture, or press “Seen”.' } })),
@@ -76,13 +76,13 @@ KB.start({
     'go.list.pass_failed': () => listPage(marks([1, 2, 4, 5], { 3: { s: 'bad', why: 'The last pass did not finish.', more: `<span class="row">${link('Try again', { to: 'go.list.tickets_ok' })}</span>` } })),
     'go.list.pass_limit': () => listPage(marks([1, 2, 4, 5], { 3: { s: 'open', why: 'The usage limit is reached. The last pass goes on by itself shortly after 16:00.' } })),
     'go.list.stale_failed': () => listPage(marks([2, 3, 4, 5, 6], { 1: { s: 'bad', why: 'Tests failed after main was merged in.', more: fix('go.list.ticket_made') } })),
-    'go.list.check_failed': () => listPage(marks([2, 4, 5], { 1: { s: 'bad', why: 'Tests failed on 1a2b3c4.', more: fix('go.list.ticket_made') } })),
+    'go.list.check_failed': () => listPage(marks([2, 4, 5], { 1: { s: 'bad', why: 'Tests failed on 1a2b3c4.', more: fix('go.list.ticket_made') }, 3: { s: 'open', why: AFTER_CHECKS } })),
     'go.list.ticket_made': () => listPage(marks([4, 5], { 1: { s: 'bad', why: 'Tests failed on 1a2b3c4.', more: why('KAN-212', 'is in 5.12 to fix it') }, 2: { s: 'open', why: '1 waiting' } })),
     'go.list.skipped': () => listPage(marks(full, { 1: { s: 'ok', why: 'No check set for build, so it was not checked.' } }), { bar: openBar({ to: '', notYet: '' }) }),
     'go.list.bug': () => listPage(marks([1, 4, 5], { 2: { s: 'open', why: '1 waiting' }, 3: { s: 'bad', why: 'Found a bug. The release runs again.', more: why('KAN-212', 'The filter is lost on a phone') } })),
     'go.list.bugs_ask': () => listPage(marks([1, 2, 4, 5], { 3: { s: 'bad', why: 'Two last runs found bugs.' } }), { after: bugCard(`<p><b>Two last runs found bugs. What now?</b></p><ul class="missing"><li>The filter is lost on a phone</li><li>The bar hides the last filter on a tablet</li></ul><div class="row">${btn('Build them', { primary: true, to: 'go.list.notes_ok', focus: true })}${btn('Leave them for the next release', { to: 'go.list.left' })}</div>`) }),
     'go.list.left': () => listPage(marks([1, 2, 3, 4, 5], { 3: { s: 'ok', why: '2 bugs are left for the next release.' } })),
-    'go.list.finding_open': () => listPage(marks([1], { 5: { s: 'bad', why: '1 open must-fix finding on KAN-207', more: fix('go.list.finding_made') } })),
+    'go.list.finding_open': () => listPage(marks([1], { 2: { s: 'open', why: RUNNING }, 5: { s: 'bad', why: '1 open must-fix finding on KAN-207', more: fix('go.list.finding_made') } })),
     'go.list.finding_made': () => listPage(marks([1], { 2: { s: 'open', why: '1 waiting' }, 5: { s: 'bad', why: '1 open must-fix finding on KAN-207', more: why('KAN-212', 'is in 5.12 to fix it') } })),
     'go.list.stale': () => listPage(marks([2, 3, 4, 5, 6], { 1: { s: 'work', why: 'main has 4 new commits', more: '<span class="goline-why">They are merged into the release branch and the checks run again.</span>' } })),
     'go.list.conflict': () => listPage(marks([4, 5], { 1: { s: 'bad', why: 'main has 4 new commits', more: why('KAN-212', 'Bring in main: conflict in ui/src/filters/bar.tsx') }, 2: { s: 'open', why: '1 waiting' } })),
@@ -90,8 +90,8 @@ KB.start({
     'go.list.load_failed': () => listPage({}, { list: `<div data-el="before">${failed('the list', 'go.list.loading')}</div>`, state: 'running', pictures: '' }),
     'go.list.offline': () => listPage(marks(full), { note: box(offline()), chosen: { why: 'Not connected' }, bar: openBar({ to: '', notYet: '', why: 'Not connected', notYetWhy: 'Not connected', line: 'Not connected. Try again when the board answers.' }) }),
     'go.list.changed': () => listPage(marks([1, 2, 3, 4, 5]), { note: tip('Changed just now') }),
-    'go.list.vietnamese': () => listPage(marks([2, 4, 5], { 1: { s: 'bad', why: 'Kiểm thử thất bại trên 1a2b3c4: bộ lọc bị mất khi tải lại trang.' } })),
-    'go.list.long': () => listPage(marks([2, 4, 5], { 1: { s: 'bad', why: 'Tests failed on 1a2b3c4: filters.test.ts, “opens the same filters for another person who is signed in”' } })),
+    'go.list.vietnamese': () => listPage(marks([2, 4, 5], { 1: { s: 'bad', why: 'Kiểm thử thất bại trên 1a2b3c4: bộ lọc bị mất khi tải lại trang.', more: fix('go.list.ticket_made') }, 3: { s: 'open', why: AFTER_CHECKS } })),
+    'go.list.long': () => listPage(marks([2, 4, 5], { 1: { s: 'bad', why: 'Tests failed on 1a2b3c4: filters.test.ts, “opens the same filters for another person who is signed in”', more: fix('go.list.ticket_made') }, 3: { s: 'open', why: AFTER_CHECKS } })),
 
     'go.send.ready': () => sendPage(openBar()),
     'go.send.confirm': () => sendPage(openBar(), { ask: ask('release/5.12 is pushed, and a pull request to main is opened. main changes only when that pull request is merged.', 'go.send.pushing', 'go.send.ready') }),
@@ -115,7 +115,7 @@ KB.start({
     'go.notyet.field': () => sendPage(form({ focus: true, why: 'Write what is missing first' })),
     'go.notyet.typed': () => sendPage(form({ value: what, focus: true, to: 'go.notyet.sending' })),
     'go.notyet.sending': () => sendPage(form({ value: what, busy: true, busyFocus: true })),
-    'go.notyet.made': () => listPage(marks([1, 4, 5], { 2: { s: 'open', why: '1 at work' } }), { side: `${choices()}<div class="stack" data-el="form">${tip('KAN-212 is in release 5.12. The release runs again.', '')}<div class="row">${link('On a phone the filter is gone after a reload', { to: 'release.ticket.waiting', focus: true })}</div></div>` }),
+    'go.notyet.made': () => listPage(marks([1, 4, 5], { 2: { s: 'open', why: '1 waiting' } }), { side: `${choices()}<div class="stack" data-el="form">${tip('KAN-212 is in release 5.12. The release runs again.', '')}<div class="row">${link('On a phone the filter is gone after a reload', { to: 'release.ticket.waiting', focus: true })}</div></div>` }),
     'go.notyet.failed': () => sendPage(form({ value: what, to: 'go.notyet.sending', note: tip("Couldn't make the ticket. Your words are kept.", 'bad', link('Try again', { to: 'go.notyet.sending', focus: true })) })),
 
     'go.seen.unseen': () => seenPage(pictures(shots(), { after: seenBtn })),

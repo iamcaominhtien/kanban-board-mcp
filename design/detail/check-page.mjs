@@ -85,6 +85,7 @@ export function audit({ width, words, touch, typed }) {
     if (box.width < 200) faults.push(`${name(el)} is squeezed to ${Math.round(box.width)} px`);
     if (box.left < all.left - 1 || box.right > all.right + 1 || box.bottom > all.bottom + 1) faults.push(`${name(el)} goes over the edge of the window`);
   }
+  for (const svg of stage.querySelectorAll('svg')) { const box = svg.getBoundingClientRect(); const s = style(svg); if (s.display !== 'none' && s.visibility !== 'hidden' && svg.checkVisibility() && (box.width < 1 || box.height < 1)) faults.push(`a drawing of ${name(svg.parentElement)} has no size, so nobody sees it`); }
   if (document.documentElement.scrollWidth > width) faults.push(`the page is ${document.documentElement.scrollWidth} px wide, more than the window`);
 
   // ---- the area that can be clicked

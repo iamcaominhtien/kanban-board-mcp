@@ -137,6 +137,9 @@ passes('a rule for a longer name with a comma, which changes no value of the sho
 finds('a text of a new screen in the browser’s own type size', ['--screen', 'goal'], ({ edit }) => edit('parts.css', '.goal-edit:not(.goal-text) { font-size: var(--text-15);', '.goal-edit:not(.goal-text) {'), /goal\.page\..*is drawn in the browser’s own type size/);
 finds('Go turning on in a move that does not say how', ['--screen', 'go'], ({ rows }) => rows((_, r) => { const m = r('go.list.pass_ok').moves.find((x) => x.to === 'go.list.ready'); m.changes = m.changes.filter((c) => c.part !== 'go'); }), /go\.list\.pass_ok → go\.list\.ready: Go turns on/);
 
+finds('an icon with no size', ['--screen', 'releasepage'], ({ edit }) => edit('parts.css', '.i-28 { width: var(--size-28); height: var(--size-28); }', ''), /releasepage\.page\..*has no size, so nobody sees it/);
+finds('a state whose rule is the word undefined', ['--screen', 'go'], ({ rows }) => rows((_, r) => { const row = r('go.list.zero'); row.moves = []; row.leaves_by = ['none: undefined']; }), /go\.list\.zero: leaves_by has no text where one was meant/);
+
 /** Opens a page of this folder in a browser and hands it to `use`. */
 async function onPage(address, use) {
   const require = createRequire(import.meta.url);

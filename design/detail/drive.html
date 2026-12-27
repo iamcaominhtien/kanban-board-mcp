@@ -25,8 +25,8 @@ const goOn = (o = {}) => btn('Go on', { primary: true, to: o.busy ? '' : 'drive.
 // the two buttons A6 already has on a release
 const more = () => btn('Add ticket', { icon: 'plus' }) + btn('Close', { to: 'release.head.closed' });
 const PAUSED_BY = 'The tickets at work end their run; nothing joins and nothing new starts until you go on.';
-const COUNT = '7 of 11 in, 1 at work, 1 set aside';
-const RESTING = '7 of 11 in, 1 set aside';
+const COUNT = '7 of 11 in, 1 at work, 2 waiting, 1 set aside';
+const RESTING = '7 of 11 in, 3 waiting, 1 set aside';
 const head = (state, count, acts) => `<header class="window-head"><div class="rel-head"><span class="rel-flag" data-v="Flag of a release">${icon('flag', 16)}</span><div class="grow stack"><div><h1 class="rel-title" data-v="Title of a release" data-f="ticket.title">Filters that stay</h1><p class="muted" data-v="Release, second line" data-f="ticket.id, release.version, release.branch"><span class="mono">KAN-200</span> · Release 5.12, branch <span class="mono">release/5.12</span></p></div><div class="rel-line"><span data-el="state">${releaseChip(state, { el: '' })}</span><span class="muted" data-v="Release, count" data-f="release_ticket.state">${count}</span></div></div><div class="rel-acts" data-el="acts">${acts}</div></div></header>`;
 const line = (html) => `<div data-el="note">${html}</div>`;
 const AT_WORK = '<p data-v="Release, what goes on" data-f="release_ticket.state, ticket.blocked_by">KAN-209 is at work. KAN-207 and KAN-208 wait for KAN-211.</p>';
@@ -85,7 +85,7 @@ KB.start({
     'drive.release.usage_finishing': () => rel({ body: line(note('78% of the 5 hours is used. KAN-209 finishes; no new ticket starts until 16:00.', 'warn', { el: '', icon: 'pause', after: link('Change what you keep', { to: 'drive.settings.normal' }) })) + AT_WORK }),
     'drive.release.team_unwell': () => rel({ state: 'paused', acts: goOn({ to: 'drive.release.going_on' }) + more(), body: line(note('The Frontend team is signed out. Sign in, then go on.', 'warn', { el: '', icon: 'pause', after: link('Sign in') })) }),
     'drive.release.stopped': () => rel({ state: 'paused', count: '7 of 11 in, 3 waiting, 1 set aside', acts: goOn() + more(), body: line(note('Stopped by you. Its tickets wait and go on in the same conversation.', 'warn', { el: '', icon: 'pause' })) }),
-    'drive.release.waiting': () => rel({ count: '8 of 11 in, 1 set aside', body: line(note('Nothing else can start until you answer 1 question.', 'warn', { el: '' })) + `<div class="rel-line">${chip('Waits for your answer', 'warn', { f: 'ai_question.state' })}${btn('Answer', { sm: true, to: 'drive.ask.blocked' })}</div>` }),
+    'drive.release.waiting': () => rel({ count: '8 of 11 in, 2 waiting, 1 set aside', body: line(note('Nothing else can start until you answer 2 questions.', 'warn', { el: '' })) + `<div class="rel-line">${chip('Waits for your answer', 'warn', { f: 'ai_question.state' })}${btn('Answer', { sm: true, to: 'question.list.two' })}</div>` }),
     'drive.release.usage': () => rests('Rests until 16:00', '78% of the 5 hours is used. You keep 25%, so no new ticket starts above 75%.', { after: link('Change what you keep', { to: 'drive.settings.normal' }) }),
     'drive.release.week': () => rests('Rests until Monday, 9:00', '93% of the week is used. You keep 10%, so no new ticket starts above 90%.', { after: link('Change what you keep', { to: 'drive.settings.normal' }) }),
     'drive.release.limit_hit': () => rel({ body: line(note('The usage limit is reached. It goes on by itself shortly after 16:00.', 'warn', { el: '', icon: 'pause' })) + '<p class="muted">KAN-209 keeps its place. This does not count as a try.</p>' }),
