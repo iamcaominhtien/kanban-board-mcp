@@ -13,18 +13,22 @@ an assumption about the product you did not check is not allowed, only assumptio
 - **One observable behaviour**, from the user's side: who does what, and what they then see or get. Concrete values
   ("within 1 second", "at most 3 attempts", "20 items a page"), never "fast", "easy", "user-friendly", "works well".
 - **The test**: could QA write a pass/fail test case from it without asking you? If not, rewrite it.
+- **One real example and its check**: each criterion has one real example, with concrete values, and ends with its
+  check, written `Check: <what to do> → <exact result>` (the word `Check:` stays as it is in every language).
 - Given / When / Then helps when there is a starting state: "Given a cart of 3 items worth 480,000 đ, when I apply
-  the code SALE10, then the total shows 432,000 đ and the code is listed under the total."
+  the code SALE10, then the total shows 432,000 đ. Check: apply SALE10 to that cart → 432,000 đ, SALE10 listed."
 - For a rule of the system, one of the five EARS sentence patterns keeps it checkable: "The system shall …"
   (always), "When <event>, …" (a trigger), "While <state>, …" (a state), "Where <feature is on>, …" (an option),
   "If <unwanted condition>, then …" (an error). A well-formed sentence can still say the wrong thing: check the
   content too.
 - Write them in the project's language, as numbered items on the ticket (`ticket_items item='criterion'`,
-  `items=[...]`): the board ticks them, the reviewer checks them one by one.
+  `items=[...]`): the reviewer checks them one by one.
 
 Bad: "Search is fast and finds the right books."
-Good: "1. Typing 3 or more letters shows matching titles and authors within 1 second. 2. Matching ignores accents and
-case ('nguyen' finds 'Nguyễn'). 3. No match shows 'Không tìm thấy sách nào' and a link to clear the search."
+Good: "1. Typing 3 or more letters shows matching titles and authors within 1 second: 'tru' lists 'Truyện Kiều'.
+Check: type 'tru' → 'Truyện Kiều' shows within 1 second. 2. Matching ignores accents and case: 'nguyen' finds
+'Nguyễn Du'. Check: type 'nguyen' → 'Nguyễn Du' shows. 3. No match shows a message and a way back: 'zzz' matches no
+book. Check: type 'zzz' → 'Không tìm thấy sách nào' and a link to clear the search show."
 
 ## Cover the edges
 For each behaviour, ask what happens when: the value is empty, zero, the maximum, wrong (letters, negative); it is the
@@ -53,7 +57,7 @@ The rule is not a judgement call: a feature that the next steps (design, build, 
 however simple its flow looks; only work that fits in a few criteria with nothing to decide stays on the ticket. The
 documents combine: when an outcome depends on **two or more conditions** (weekday or weekend, threshold reached, an
 exception the user can set), the spec carries a decision table for it, one row per combination, because rules in
-prose with exceptions are where the Dev and QA end up reading them differently. More than about 8 criteria or 4
+prose with exceptions are where the Dev and QA end up reading them differently. More than 8 criteria, or about 4
 rules: propose the split (to the PM) in your report. Say in your report which documents you chose and why, in one
 line.
 
@@ -61,7 +65,7 @@ A page is called "Spec: <feature>" (or "Bugfix: …", "Rules: …"), created wit
 belongs to (look at the tree first: a feature's spec goes under its feature or under Requirements, not at the top),
 linked from the ticket (`[[Spec: …]]`) and linking the ticket back. The `docs-pages` skill (outside Claude Code:
 `docs_read(action='docs_guide')`) says how to write and change a page. The criteria stay numbered on the ticket too, with the same
-numbers as the page's requirements: the board checks the ticket. Open points are marked `[NEEDS CLARIFICATION: …]`
+numbers as the page's requirements: the ticket is what gets checked. Open points are marked `[NEEDS CLARIFICATION: …]`
 with who decides, never guessed.
 
 ## Before you hand in

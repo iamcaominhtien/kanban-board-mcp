@@ -505,3 +505,19 @@ fn test_written_results_go_to_docs_and_only_a_code_team_gets_the_branch_rules() 
     let alone = launch::board_rules(&ctx(), "P", &[], false, None); // a lead with no roles may code
     assert!(alone.contains("Code: you work in the ticket's own git worktree"));
 }
+
+#[test]
+fn test_the_lead_is_told_the_way_of_working_and_still_chooses_the_roles() {
+    let rules = launch::board_rules(&ctx(), "P", &roles(&["dev", "reviewer"]), false, None);
+    let rules = rules.split_whitespace().collect::<Vec<_>>().join(" ");
+    let steps = [
+        "1. Test cases (the ticket's test cases, not the Dev's own tests) are written from the ticket before the code, by a role other than the Dev.",
+        "2. A Reviewer who did not build it reads the change.",
+        "3. Findings are fixed in one batch, at most two rounds.",
+        "4. Before a second try, write in the work log what is different this time; if nothing is, stop and say so.",
+    ];
+    let at: Vec<usize> = steps.iter().map(|step| rules.find(step).unwrap_or_else(|| panic!("no {step}"))).collect();
+    assert!(at.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(rules.find("You decide who does what").expect("the lead decides") < at[0]);
+    assert!(rules.contains("a small job (a one-line fix) needs no separate roles"));
+}

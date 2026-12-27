@@ -21,7 +21,7 @@ else sequences the work: the board does not hand work from role to role.
 | Data analyst | answers questions with numbers | change the product or its data |
 
 Work that belongs to another role goes back to the lead in your answer, who calls that role. A role missing from the
-team is a gap to report, not a job to take over.
+team is a gap to report, not a job for another role to take over; the lead may do a step itself.
 
 ## The ticket is the memory
 Your conversation is yours; a subagent started fresh knows only its task. What the team must keep goes on the board:

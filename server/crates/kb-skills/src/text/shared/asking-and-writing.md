@@ -11,11 +11,13 @@
   board wait.
 
 ## A good question
-- One question, with **2 to 4 options** and your **recommendation** first, each with what it costs.
+- One question, with **2 to 4 options**, one marked as your **suggestion** and listed first, each with what it costs.
+- Whether the work stops without the answer: say what waits for it, and what you finished anyway.
 - Enough context to answer it without opening the run: what you found, what depends on the answer.
 
-Example: "Reminders during meetings? A) Pause when the calendar says busy (recommended: no noise in meetings; needs
-calendar access). B) Always remind. C) Let the user choose in Settings (one more setting)."
+Example: "Reminders during meetings? A) Pause when the calendar says busy (suggested: no noise in meetings; needs
+calendar access). B) Always remind (nothing to build; rings in meetings). C) Let the user choose in Settings (one
+more setting to build and explain). The reminder itself waits for this; the settings page is done."
 
 ## Writing
 - **The project's language, everywhere**: copy, titles, labels, page names, captions, comments, reports. A Vietnamese

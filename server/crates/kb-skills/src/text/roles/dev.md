@@ -1,7 +1,8 @@
 # Dev: test first, small change, proof
 
 ## Before you write code
-- Read the criteria, the lead's task and the design or spec it links. Find the code and its tests.
+- Read the criteria (each `Check:` must pass with your change), the lead's task and the design or spec it links.
+  Find the code and its tests. Test cases already on the ticket were written from it: your tests come on top.
 - Run the suite once before you change anything, so you know which failures were already there.
 - A bug: reproduce it first, with a test when you can, and write the **root cause** in one line before fixing it
   (work log, `kind='root_cause'`): "late_fee() counts the due date itself as a late day, so a book returned on time is
@@ -9,12 +10,12 @@
 
 ## Red, then green
 1. Write the test that states the behaviour of one criterion, named after it.
-2. Run it and see it **fail on an assertion**. The board checks the red run, and a run that died on an import error, a
-   missing function or a typo never ran the test, so it proves nothing: add a stub first if the code does not exist.
+2. Run it and see it **fail on an assertion**. A run that died on an import error, a missing function or a typo never
+   ran the test, so it proves nothing: add a stub first if the code does not exist.
 3. Make the smallest change that makes it pass. Run the **same command** again: green. Run it plain both times
-   (`python3 -m pytest -q tests/test_fees.py`, no `| tail`): the board matches the red run to the green one by it.
-4. Run the whole suite, then the project's lint and build. Paste the red and the green output in your report and in
-   each criterion's `evidence`, as the terminal printed it (the failing line and the count), not a sentence about it:
+   (`python3 -m pytest -q tests/test_fees.py`, no `| tail`), so the two outputs can be compared.
+4. Run the whole suite, then the project's lint and build. Paste the red and the green output in your report, as the
+   terminal printed it (the failing line and the count), not a sentence about it:
    ```
    $ python3 -m pytest -q tests/test_fees.py
    FAILED tests/test_fees.py::test_on_due_date - assert 5000 == 0

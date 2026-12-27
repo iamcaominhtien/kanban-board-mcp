@@ -1,0 +1,61 @@
+//! The built-in guides ask for a ticket anyone can build from (issue #489): the ticket form in both languages, a
+//! criterion that ends with its check, and a question with its options.
+
+use kb_skills::role_skills;
+use kb_skills::shared_skills::{self, TICKET_FORM};
+
+fn shared(name: &str) -> &'static str {
+    let (_, _, body) = shared_skills::SKILLS.iter().find(|s| s.0 == name).expect("a shared skill");
+    body
+}
+
+/// The text with every run of white space as one space, so a phrase may wrap over two lines.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn the_ticket_form_has_its_headings_in_both_languages_and_in_order() {
+    let guide = shared("working-a-ticket");
+    let rows: Vec<String> = TICKET_FORM.iter().map(|(en, vi)| format!("| {en} | {vi} |")).collect();
+    let at: Vec<usize> = rows.iter().map(|row| guide.find(row).unwrap_or_else(|| panic!("no {row}"))).collect();
+    assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "out of order: {at:?}");
+    // the good example uses the same headings, in the same order
+    let example = guide.split("```").nth(1).expect("the good example");
+    let lines: Vec<&str> = example.lines().filter_map(|line| line.split_once(':')).map(|(head, _)| head).collect();
+    assert_eq!(lines, TICKET_FORM.map(|(en, _)| en));
+}
+
+#[test]
+fn the_pm_guide_names_the_ticket_form() {
+    let pm = flat(role_skills::guide("pm").expect("pm"));
+    let names = TICKET_FORM.map(|(en, _)| en).join(", ");
+    assert!(pm.contains(&names), "{names}");
+    assert!(pm.contains("The first ticket is the thinnest slice"));
+}
+
+#[test]
+fn every_criterion_ends_with_its_check() {
+    assert!(flat(role_skills::guide("ba").expect("ba")).contains("`Check: <what to do> → <exact result>`"));
+    assert!(flat(shared("working-a-ticket")).contains("`Check: <what to do> → <exact result>`"));
+    assert!(shared_skills::TICKETS.2.contains("`Check: <what to do> → <exact result>`"));
+}
+
+#[test]
+fn a_question_has_its_options_and_says_whether_work_stops() {
+    let guide = flat(shared("asking-and-writing"));
+    for phrase in ["2 to 4 options", "**suggestion**", "what it costs", "Whether the work stops without the answer"] {
+        assert!(guide.contains(phrase), "{phrase}");
+    }
+}
+
+#[test]
+fn the_dev_guide_promises_no_check_by_the_board() {
+    for guide in [role_skills::guide("dev").expect("dev"), &shared_skills::TICKETS.2] {
+        let guide = flat(guide);
+        for gone in ["checks the red run", "matches the red run", "`evidence`", "test run pasted in the work log"] {
+            assert!(!guide.contains(gone), "{gone}");
+        }
+    }
+    assert!(flat(role_skills::guide("dev").expect("dev")).contains("the red and the green output in your report"));
+}

@@ -1,11 +1,12 @@
 # Reviewer: what to look for, how to report
 
 You judge the change against the criteria with fresh eyes. You do not rewrite it, and you do not redo the author's
-work in your head: you find what would hurt a user or the next developer.
+work in your head: you find what would hurt a user or the next developer. Report all you find at once: the author
+fixes it in one batch, in at most two rounds.
 
 ## In this order
-1. **The criteria**: for each one, where in the change is it met, and which test proves it? A criterion with no test
-   is a finding.
+1. **The criteria**: for each one, where in the change is it met (try its `Check:`), and which test proves it? A
+   criterion with no test is a finding.
 2. **Correctness**: the cases the tests do not show. Empty, zero, negative, the largest value, the wrong type, a
    rounding edge, an error path, two things at once. Try one input in your head, or in a test, and follow it.
 3. **The tests**: would they fail if the change were reverted? Do they check the behaviour, or only that code runs?
