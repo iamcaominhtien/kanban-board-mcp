@@ -131,4 +131,6 @@ const onWhite = (style) => ({ edit }) => {
 passes('small text at 4.54:1', PAGE, onWhite('color:var(--t-ok)'));
 passes('large text at 3.45:1', PAGE, onWhite('color:var(--t-large-ok);font-size:var(--t-size)'));
 
+passes('a rule for a longer name with a comma, which changes no value of the shorter one', PAGE, ({ edit }) => edit('parts.css', '.row {', "[data-v^='Comment, big'] { min-height: var(--size-56); }\n.row {"));
+
 describe('check.mjs', { concurrency: 4 }, () => { for (const [name, body] of tests) it(name, body); });

@@ -121,7 +121,8 @@ export function measure({ rows }) {
     rules.forEach((r, order) => {
       const value = r.style.getPropertyValue(prop);
       if (!value) return;
-      for (const sel of r.selectorText.split(/,(?![^(]*\))/)) {
+      // one selector of the list: a comma inside quotes or brackets does not end it
+      for (const sel of r.selectorText.match(/(?:"[^"]*"|'[^']*'|\((?:[^()]|\([^()]*\))*\)|[^,"'()])+/g) ?? []) {
         let hit = false;
         try { hit = el.matches(sel); } catch { /* a selector this browser does not know */ }
         const rank = weight(sel);
