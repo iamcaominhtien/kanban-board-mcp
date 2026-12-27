@@ -6,12 +6,14 @@
 //! `KANBAN_*` variable is removed from its environment, so a developer's own settings never reach it.
 
 mod client;
+mod clock;
 mod dump;
 mod mcp;
 mod normalize;
 mod server;
 
 pub use client::{Client, Events, Resp};
+pub use clock::Clock;
 pub use mcp::{Mcp, ToolResult};
 pub use normalize::normalize;
 pub use server::{

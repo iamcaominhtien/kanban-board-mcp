@@ -124,6 +124,26 @@ programs installed) and prints the two URLs; give them to the tests as `KANBAN_T
 `KANBAN_TEST_MYSQL_URL`. The tests that need them are skipped when the variables are not set. `scripts/dev-databases.sh stop`
 removes them.
 
+**Letting time pass.** In a debug build, when `KANBAN_TEST_CLOCK` names a file, the server, its runner process and the
+stdio MCP server add the whole seconds in that file to the real time (`echo 28800 > clock` is eight hours later; a release
+build has no such code). A reminder that falls in the quiet hours (22:00 to 08:00 by default) waits for their end, also
+with a moved clock. Moving a board's time deletes what is then past its keeping time, by itself or when a page is opened
+(ticket folders of closed tickets, notifications, Docs exports, the Recycle Bin), and starts the schedules that are due.
+So **never move the clock on a board that holds a copy of real data**: its schedules start runs in the real repositories.
+The clock is ignored, with a line in the log that says why, unless `KANBAN_CONFIG_DIR`, `KANBAN_DB_PATH` and
+`KANBAN_WORKSPACE_ROOT` are all set to paths of a board of its own (these, `KANBAN_UPLOADS_DIR`, `KANBAN_AI_RUNS_DIR` and
+`KANBAN_DATABASE_URL` name nothing in `~/.kanban-board` or `~/kanban-workspace`, and the workspace root does not hold those
+two), `config.json` there names no other data, and the workspace folder in Settings is `KANBAN_WORKSPACE_ROOT`. When that
+folder, the data folder or the database changes while the board runs, or a backup is imported, every process of the board
+ignores the clock, a few seconds later at most, until the server is started again (`<clock file>.refused` holds the
+reason; a stdio server that was running then needs a new start too).
+A process that runs keeps the last number while the file is empty: write `0` to go back.
+In a test: `Options { clock: true, .. }` and `server.clock().forward(24)`; in `e2e/`: `clock: true` on the scenario and
+`await s.clock.forward(2)`, which moves the browser too. The crates that `scripts/check_clock.py` names read their time
+through `kb_base::time::now()`; CI refuses a direct `Utc::now()` in them. Files on disk keep the real time, so a workspace
+folder looks as old as the hours moved. A schedule more than two hours late (its catch-up time) is skipped, so go forward
+to just after the slot. Going back, what was checked in the skipped hours is not checked again until real time passes it.
+
 Format and lint before you finish a crate: `cargo fmt -p <crate>` and `cargo clippy -p <crate> --all-targets -- -D warnings`.
 
 ## `contract/`
@@ -148,7 +168,7 @@ make a test pass; change one only when the behavior was meant to change.
 ## `e2e/`
 
 A Playwright check of the real UI against the server: headless Chromium, one server per scenario on its own temporary
-folders, 50 scenarios and over 1,000 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
+folders, 51 scenarios and over 1,000 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
 `PATH`, a signed-in account, a sample git repository), so the AI screens run without tokens. It needs the built server
 and stand-in (`cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude`), the built UI (`cd ui && npm ci &&
 npm run build`) and Playwright installed globally (`NODE_PATH`).
@@ -180,6 +200,7 @@ npm run build`) and Playwright installed globally (`NODE_PATH`).
 | 47d | links between frames: set in the editor, followed in Present (also to another page, with Back), kept after a reload, in the download and after an AI wrote the frame again; a link to a deleted frame says so and the frame is brought back; the same links on a phone |
 | 48 | text kept: a word typed just before a reload (description, unsent comment), HTML comments in a page made from Markdown, numbered tasks as boxes |
 | 49 | AI release: a criterion with its check, a recorded pass and fail, the old result gone after new words, review findings, the note at 390 px |
+| 52 | the test clock: two hours pass for the server and the browser, and a ticket says "2 hours ago" |
 
 Not covered: the real draw.io editor (not in the checkout), a real Claude sign-in. The desktop-only parts (OS
 notifications, the dock/taskbar badge, the update flow) have their own check in `desktop/e2e`, run with

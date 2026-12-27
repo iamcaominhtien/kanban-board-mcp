@@ -60,12 +60,17 @@ fn system_programs(tmp: &std::path::Path) -> PathBuf {
 
 /// The folder-and-environment of a fixture: `with_cli` puts the fake first on `PATH` (and none at all when false).
 pub async fn start(name: &str, with_cli: bool, extra: &[(&str, &str)]) -> Option<Fixture> {
-    start_on(name, with_cli, extra, FileManager::AsInstalled).await
+    start_on(name, with_cli, extra, FileManager::AsInstalled, false).await
 }
 
 /// `start` with the fake CLI, on a computer without a file manager, whatever this one has.
 pub async fn start_without_file_manager(name: &str) -> Option<Fixture> {
-    start_on(name, true, &[], FileManager::Hidden).await
+    start_on(name, true, &[], FileManager::Hidden, false).await
+}
+
+/// `start` with the fake CLI and a clock the test moves (`Server::clock`).
+pub async fn start_with_clock(name: &str, extra: &[(&str, &str)]) -> Option<Fixture> {
+    start_on(name, true, extra, FileManager::AsInstalled, true).await
 }
 
 /// Whether the server of a fixture finds the file manager of this computer.
@@ -74,7 +79,13 @@ enum FileManager {
     Hidden,
 }
 
-async fn start_on(name: &str, with_cli: bool, extra: &[(&str, &str)], file_manager: FileManager) -> Option<Fixture> {
+async fn start_on(
+    name: &str,
+    with_cli: bool,
+    extra: &[(&str, &str)],
+    file_manager: FileManager,
+    clock: bool,
+) -> Option<Fixture> {
     if !skip_unless_available(name) {
         return None;
     }
@@ -112,7 +123,7 @@ async fn start_on(name: &str, with_cli: bool, extra: &[(&str, &str)], file_manag
         ("KANBAN_RUNNER".into(), "inprocess".into()),
     ];
     env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
-    let server = Server::start_with(Options { env, ..Options::default() }).await;
+    let server = Server::start_with(Options { env, clock, ..Options::default() }).await;
     let c = server.client();
     Some(Fixture { server, c, accounts, bin, claude, _tmp: tmp })
 }

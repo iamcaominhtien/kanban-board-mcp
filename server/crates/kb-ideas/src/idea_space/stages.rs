@@ -1,7 +1,7 @@
 //! `services/idea_space.py`, lines 296-487: moving an idea between stages by a person's decision, taking the last
 //! move back, and parking several ideas at once.
 
-use chrono::{Datelike, NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate};
 use kb_db::Session;
 use kb_db::entities::{idea_advice, idea_ticket, project};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
@@ -140,7 +140,7 @@ fn parse_date(value: Option<&str>) -> Result<String, Error> {
     let Some(parsed) = date_from_iso(&head) else {
         return rule_error("park_needs_date", "Parking needs a date (YYYY-MM-DD)");
     };
-    if parsed < Utc::now().date_naive() {
+    if parsed < kb_base::time::now().date_naive() {
         return rule_error("park_date_past", "The date to come back on is in the past");
     }
     Ok(parsed.format("%Y-%m-%d").to_string())

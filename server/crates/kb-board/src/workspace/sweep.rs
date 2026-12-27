@@ -4,6 +4,8 @@
 use std::path::Path;
 use std::time::Duration;
 
+#[cfg(debug_assertions)]
+use kb_base::pypath;
 use kb_base::time;
 use kb_db::Session;
 use kb_db::entities::{idea_ticket, ticket};
@@ -24,6 +26,8 @@ pub const SWEEP_INTERVAL_SECONDS: u64 = 3600;
 /// are skipped. With `dry_run` nothing is deleted. Returns `{ticket_id, path, bytes}` of every folder removed.
 pub async fn sweep_expired(session: &Session, dry_run: bool) -> Result<Vec<Value>, Error> {
     let settings = get_workspace_settings(session).await?;
+    // before the time is read: a moved clock must not decide about folders the test did not name
+    keep_clock_to_own_root(&settings.root_path).await;
     if !settings.enabled {
         return Ok(Vec::new());
     }
@@ -71,6 +75,38 @@ pub async fn sweep_expired(session: &Session, dry_run: bool) -> Result<Vec<Value
     Ok(removed)
 }
 
+/// Refuses the clock a test can move (`KANBAN_TEST_CLOCK`) when the workspace folder in use is not the one
+/// `KANBAN_WORKSPACE_ROOT` names, as with a copy of a person's database: by that clock their folders would be past
+/// their keeping time. The server calls it at its start and each sweep looks again; the stdio MCP
+/// server looks every second.
+///
+/// # Errors
+/// The settings cannot be read (a sweep cannot either then, and deletes nothing).
+pub async fn check_test_clock(session: &Session) -> Result<(), Error> {
+    if !time::clock_is_set() {
+        return Ok(());
+    }
+    keep_clock_to_own_root(&get_workspace_settings(session).await?.root_path).await;
+    Ok(())
+}
+
+/// `check_test_clock` for the workspace folder `root`. A release build has no such clock.
+async fn keep_clock_to_own_root(root: &str) {
+    #[cfg(debug_assertions)]
+    if time::clock_is_set() {
+        let named = std::env::var("KANBAN_WORKSPACE_ROOT").unwrap_or_default();
+        let (used, own) =
+            (pypath::realpath(&pypath::expanduser(root)).await, pypath::realpath(&pypath::expanduser(&named)).await);
+        if named.is_empty() || used != own {
+            time::refuse_clock(&format!(
+                "the workspace folder in use is {root:?}, not KANBAN_WORKSPACE_ROOT ({named:?}): its data is not the test's own"
+            ));
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = root;
+}
+
 /// Whether a preview lists the folder: not when the sweep would keep it, its ticket's files being impossible to save.
 async fn may_remove(session: &Session, owner: &Owner) -> bool {
     let (Owner::Ticket(ticket), Some(ideas)) = (owner, hooks::idea_promote()) else {
@@ -116,6 +152,6 @@ pub async fn sweep_loop() {
             Err(err) => tracing::error!(target: "services.workspace", "Workspace sweep failed: {err}"),
         }
         drop(session);
-        tokio::time::sleep(Duration::from_secs(SWEEP_INTERVAL_SECONDS)).await;
+        tokio::time::sleep(time::nap(Duration::from_secs(SWEEP_INTERVAL_SECONDS))).await;
     }
 }

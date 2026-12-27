@@ -103,6 +103,9 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
+    // not before: a start that fails for its port must not end what a server still running refused
+    #[cfg(debug_assertions)]
+    kb_base::time::start_clock();
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
     kb_app::startup_mark(t0, &format!("socket-bound-port={port}"));
     set_env("KANBAN_BOARD_URL", &format!("http://127.0.0.1:{port}"));

@@ -317,7 +317,7 @@ function checkParts(rows, parts) {
 }
 
 // ---- the tables of <screen>.md
-const cell = (v) => String(v || '–').replace(/\|/g, '\\|').replace(/\n/g, ' ').replace(/</g, '&lt;');
+const cell = (v) => String(v || '–').replace(/[\\|]/g, '\\$&').replace(/\n/g, ' ').replace(/</g, '&lt;');
 const table = (head, lines) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...lines.map((l) => `| ${l.map(cell).join(' | ')} |`)].join('\n');
 function made(screen, rows, kinds, values) {
   const mine = rows.filter((r) => r.screen === screen);

@@ -43,7 +43,7 @@ for (const sig of ['SIGINT', 'SIGTERM', 'exit']) {
 
 // `env`: more variables for the server (the stress check names its database with KANBAN_DATABASE_URL).
 // E2E_UI_DIST: another built UI (a run beside another one that rebuilds ui/dist)
-export async function startServer(target, { uiDist = process.env.E2E_UI_DIST || path.join(REPO, 'ui/dist'), env: extra = {} } = {}) {
+export async function startServer(target, { uiDist = process.env.E2E_UI_DIST || path.join(REPO, 'ui/dist'), env: extra = {}, clock = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kanban-e2e-'));
   for (const d of ['data', 'config', 'logs', 'workspace', 'uploads', 'claude', 'bin', 'home', 'accounts']) fs.mkdirSync(path.join(root, d));
   // The AI CLI is the stand-in of the Rust tests (crates/fake-claude), on PATH as `claude`, for both servers. Before it
@@ -88,6 +88,12 @@ export async function startServer(target, { uiDist = process.env.E2E_UI_DIST || 
     // (the same rule as `testkit::morning_zone` of the Rust tests).
     TZ: morningZone(),
   });
+  // a clock the scenario moves (`clock: true` on it): the file holds the seconds the server adds to the real time
+  const clockFile = path.join(root, 'clock');
+  if (clock) {
+    fs.writeFileSync(clockFile, '0');
+    env.KANBAN_TEST_CLOCK = clockFile;
+  }
   Object.assign(env, extra);
   let cmd, args, cwd;
   if (target === 'python') {
@@ -109,7 +115,7 @@ export async function startServer(target, { uiDist = process.env.E2E_UI_DIST || 
   const push = (l) => { tail.push(l); if (tail.length > 80) tail.shift(); };
   let buf = '';
   const server = {
-    target, root, tail, child, port: 0, base: '',
+    target, root, tail, child, port: 0, base: '', clockFile: clock ? clockFile : null,
     stopSync() {
       killGroup(child);
       try { fs.rmSync(root, { recursive: true, force: true }); } catch {}
@@ -122,6 +128,17 @@ export async function startServer(target, { uiDist = process.env.E2E_UI_DIST || 
     fake(vars = {}) {
       const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
       fs.writeFileSync(ctl, Object.entries(vars).map(([k, v]) => `export ${k}=${q(v)}`).join('\n') + '\n');
+    },
+    // Moves the server's time `hours` on (Session's clock.forward moves the browser with it). Returns the seconds
+    // now added to the real time.
+    forwardClock(hours) {
+      if (!clock) throw new Error('set `clock: true` on the scenario to move its clock');
+      // whole seconds: the server takes no other number (1.1 * 3600 is not one)
+      const seconds = Number(fs.readFileSync(clockFile, 'utf8')) + Math.round(hours * 3600);
+      // written beside the file and moved over it, so the server never reads half a number
+      fs.writeFileSync(`${clockFile}.next`, String(seconds));
+      fs.renameSync(`${clockFile}.next`, clockFile);
+      return seconds;
     },
     // An AI account signed in (the stand-in CLI reads <CLAUDE_CONFIG_DIR>/.fake-login).
     signIn(email = 'an@work.example') { fs.writeFileSync(path.join(root, 'claude/.fake-login'), email); },

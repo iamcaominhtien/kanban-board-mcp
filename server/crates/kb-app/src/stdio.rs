@@ -19,11 +19,13 @@ use kb_db::database;
 async fn serve() -> Result<(), database::DatabaseError> {
     database::setup().await?;
     database::init_db().await?;
+    let clock = crate::lifespan::follow_test_clock().await;
     // Follow the database setting: when the board switches to another database, this process does too, so the
     // board and the editors always talk to one database (design/screens/ai-databases.md B3)
     let follow = tokio::spawn(database::follow_settings(Duration::from_secs(2)));
     kb_mcp::protocol::stdio::serve().await;
     follow.abort();
+    clock.abort();
     Ok(())
 }
 

@@ -612,9 +612,10 @@ pub async fn pin(run_id: &str, on: bool, by: &str) -> Result<Option<ai_run_trans
 }
 
 /// Delete the transcripts of runs that ended more than `retention_days` ago and are not pinned. The run itself (its
-/// summary, steps, files and cost) stays.
+/// summary, steps, files and cost) stays. While a test's clock is set, only files in this process's own folder
+/// (`root`) go: a copied database names those of the board it came from.
 pub async fn prune(retention_days: i64, now_at: Option<DateTime<Utc>>) -> Result<u64, DbErr> {
-    let cutoff = time::iso(&(now_at.unwrap_or_else(Utc::now) - Duration::days(retention_days)));
+    let cutoff = time::iso(&(now_at.unwrap_or_else(kb_base::time::now) - Duration::days(retention_days)));
     let session = database::session();
     let rows = ai_run_transcript::Entity::find()
         .filter(ai_run_transcript::Column::EndedAt.is_not_null())
@@ -623,9 +624,18 @@ pub async fn prune(retention_days: i64, now_at: Option<DateTime<Utc>>) -> Result
         .filter(ai_run_transcript::Column::DeletedAt.is_null())
         .all(&session)
         .await?;
+    let own = if time::clock_is_set() {
+        Some(root().and_then(|r| r.canonicalize()).map_err(|err| DbErr::Custom(err.to_string()))?)
+    } else {
+        None
+    };
     let mut removed = 0;
     for row in rows {
-        let _ = std::fs::remove_file(existing(Path::new(&row.path)));
+        let file = existing(Path::new(&row.path));
+        if own.as_ref().is_some_and(|own| !file.canonicalize().is_ok_and(|file| file.starts_with(own))) {
+            continue;
+        }
+        let _ = std::fs::remove_file(file);
         let mut active = kb_db::edit(row);
         active.deleted_at = kb_db::sea_orm::ActiveValue::Set(Some(now()));
         active.bytes = kb_db::sea_orm::ActiveValue::Set(0);

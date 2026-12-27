@@ -383,7 +383,7 @@ pub async fn ensure(
     let mut saved = commit_row(session, &read, saved).await?;
     let prepare = pytext::strip(&setting_text(&cfg, "prepare").unwrap_or_default()).to_string();
     if !prepare.is_empty() && saved.prepared_at.as_deref().is_none_or(str::is_empty) {
-        let started = chrono::Utc::now();
+        let started = chrono::Utc::now(); // real time: how long preparing took
         let mut env = crate::project_env::with_path(None, Some(&crate::project_env::extra(Some(&settings))));
         env.insert("PORT".to_string(), port.to_string());
         let spec = Spec { cwd: Some(&path), whole_env: Some(env), shell: true, ..Spec::default() };
@@ -406,7 +406,8 @@ pub async fn ensure(
         }
         let read = saved.clone();
         saved.prepared_at = Some(now());
-        saved.prepare_s = Some(i32::try_from((chrono::Utc::now() - started).num_seconds()).unwrap_or(i32::MAX));
+        let took = chrono::Utc::now() - started; // real time: how long preparing took
+        saved.prepare_s = Some(i32::try_from(took.num_seconds()).unwrap_or(i32::MAX));
         saved = commit_row(session, &read, saved).await?;
     }
     Ok(Some(saved))

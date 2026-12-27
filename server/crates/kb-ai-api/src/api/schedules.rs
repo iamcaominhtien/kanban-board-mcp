@@ -231,7 +231,7 @@ async fn schedule_week(
             None => return Err(Failure::Schedule(ScheduleError::new("invalid", "start must be an ISO date."))),
         },
         None => {
-            let now = Utc::now();
+            let now = kb_base::time::now();
             now.with_hour(0)
                 .and_then(|t| t.with_minute(0))
                 .and_then(|t| t.with_second(0))

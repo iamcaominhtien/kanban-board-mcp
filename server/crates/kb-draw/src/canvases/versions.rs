@@ -27,7 +27,7 @@ async fn latest_version(session: &Session, canvas_id: &str) -> Result<Option<can
 pub fn older_than(iso: Option<&str>, seconds: i64) -> bool {
     let Some(iso) = iso.filter(|s| !s.is_empty()) else { return true };
     match kb_base::time::parse_iso(iso) {
-        Some(parsed) => (chrono::Utc::now() - parsed.utc()).num_milliseconds() as f64 / 1000.0 >= seconds as f64,
+        Some(parsed) => (kb_base::time::now() - parsed.utc()).num_milliseconds() as f64 / 1000.0 >= seconds as f64,
         None => true,
     }
 }

@@ -147,7 +147,7 @@ impl Forwarder {
     pub fn note_write(self: &Arc<Self>, tables: Option<&BTreeSet<String>>) {
         let Some(runtime) = self.runtime.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
         let ticket = tables.is_none_or(|t| t.is_empty() || t.contains("ticket") || t.contains("*"));
-        self.kick(&runtime, kb_base::time::epoch(), ticket);
+        self.kick(&runtime, kb_base::time::real_epoch(), ticket);
     }
 
     fn kick(self: &Arc<Self>, runtime: &tokio::runtime::Handle, at: f64, ticket: bool) {

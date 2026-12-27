@@ -51,7 +51,7 @@ async fn run_loop() {
         if let Err(err) = tick(None).await {
             tracing::error!(target: "kanban.ai.schedules", "Schedule tick failed: {err}");
         }
-        tokio::time::sleep(StdDuration::from_secs_f64(tick_s())).await;
+        tokio::time::sleep(kb_base::time::nap(StdDuration::from_secs_f64(tick_s()))).await;
     }
 }
 
@@ -63,10 +63,13 @@ fn slot_time(slot: &str) -> Result<DateTime<Utc>, Error> {
 /// Open due slots, retry waiting ones, follow running ones. (`now` None: now.)
 pub async fn tick(now: Option<DateTime<Utc>>) -> Result<(), Error> {
     let _one_at_a_time = RT.lock.lock().await;
-    let now = now.unwrap_or_else(clock::now);
+    // the session first: the time read after it is never ahead by a test's clock on data that came in since
+    let session = database::session();
+    let given = now;
+    let now = given.unwrap_or_else(clock::now);
     let mut opened: Vec<String> = Vec::new();
     let follow_list: Vec<(String, String)> = {
-        let session = database::session();
+        let session = session;
         let due = ai_schedule::Entity::find()
             .filter(ai_schedule::Column::State.eq("active"))
             .filter(ai_schedule::Column::NextRunAt.is_not_null())
@@ -115,15 +118,15 @@ pub async fn tick(now: Option<DateTime<Utc>>) -> Result<(), Error> {
             .collect()
     };
     for sid in &opened {
-        try_start(sid, StartOpts { now: Some(now), ..Default::default() }).await?;
+        try_start(sid, StartOpts { now: given, ..Default::default() }).await?;
     }
     for (sid, state) in &follow_list {
         if opened.contains(sid) {
             continue;
         }
         match state.as_str() {
-            "waiting" | "ask" => try_start(sid, StartOpts { now: Some(now), ..Default::default() }).await?,
-            "running" => follow(sid, now).await?,
+            "waiting" | "ask" => try_start(sid, StartOpts { now: given, ..Default::default() }).await?,
+            "running" => follow(sid, given.unwrap_or_else(clock::now)).await?,
             _ => {}
         }
     }
@@ -204,9 +207,9 @@ fn seconds(a: DateTime<Utc>, b: DateTime<Utc>) -> f64 {
 pub async fn try_start(srun_id: &str, opts: StartOpts<'_>) -> Result<(), Error> {
     let StartOpts { now, manual, member_id } = opts;
     let member_id = member_id.filter(|m| !m.is_empty());
-    let now = now.unwrap_or_else(clock::now);
-    let (s, slot, ticket) = {
+    let (s, slot, ticket, now) = {
         let session = database::session();
+        let now = now.unwrap_or_else(clock::now); // after the session, as in `tick`
         let Some(srun) = ai_schedule_run::Entity::find_by_id(srun_id).one(&session).await? else { return Ok(()) };
         if !matches!(srun.state.as_str(), "waiting" | "ask") {
             return Ok(());
@@ -216,7 +219,7 @@ pub async fn try_start(srun_id: &str, opts: StartOpts<'_>) -> Result<(), Error> 
         };
         let slot = parse_iso(Some(&srun.slot_at)).map_or(now, |at| at.to_utc());
         let ticket = ticket::Entity::find_by_id(s.ticket_id.as_str()).one(&session).await?;
-        (s, slot, ticket)
+        (s, slot, ticket, now)
     };
     let Some(ticket) = ticket else {
         let opts = CloseOpts { end_schedule: true, ..Default::default() };
@@ -484,7 +487,7 @@ pub async fn close(srun_id: &str, state: &str, note: Option<String>, opts: Close
         srun.note = note.clone();
         srun.ended_at = Some(now_iso());
         let started = parse_iso(srun.started_at.as_deref());
-        srun.duration_s = started.map_or(0, |started| seconds(started.to_utc(), clock::now()).trunc() as i32);
+        srun.duration_s = started.map_or(0, |started| seconds(started.to_utc(), clock::now()).max(0.0).trunc() as i32);
         srun.cost_usd = cost.into();
         srun.updated_at = now_iso();
         let srun_member = srun.member_id.clone();

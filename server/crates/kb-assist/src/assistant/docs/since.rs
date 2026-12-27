@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use kb_base::{pyjson, pytext, time};
 use kb_db::Session;
 use kb_db::entities::{docs_ai_job, docs_page, docs_page_seen, docs_version};
@@ -61,7 +61,7 @@ pub struct Changed {
 /// is new (made in the last `NEW_PAGE_DAYS` days by somebody else); a page they changed themselves and have seen
 /// since is left out.
 pub async fn changed_since_viewed(session: &Session, project_id: &str, person: &str) -> Result<Vec<Changed>, Error> {
-    let cutoff = time::iso(&(Utc::now() - Duration::days(NEW_PAGE_DAYS)));
+    let cutoff = time::iso(&(kb_base::time::now() - Duration::days(NEW_PAGE_DAYS)));
     let seen: HashMap<String, i32> = docs_page_seen::Entity::find()
         .filter(docs_page_seen::Column::Viewer.eq(person))
         .all(session)
