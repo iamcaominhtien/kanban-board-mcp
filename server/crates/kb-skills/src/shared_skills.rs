@@ -108,6 +108,19 @@ pub static TICKETS: LazyLock<Skill> = LazyLock::new(|| {
     )
 });
 
+/// The headings of the ticket form in `working-a-ticket`, each in English and Vietnamese, in the order a ticket's
+/// description has them. A check of a ticket before it starts (not built yet) is to read
+/// this list.
+pub const TICKET_FORM: [(&str, &str); 7] = [
+    ("Why", "Vì sao"),
+    ("In", "Có"),
+    ("Not in", "Không có"),
+    ("Example", "Ví dụ"),
+    ("Where", "Ở đâu"),
+    ("Edge cases", "Trường hợp biên"),
+    ("Waits for", "Chờ"),
+];
+
 /// `SLIDES`: decks (themes, templates, pictures).
 pub static SLIDES: LazyLock<Skill> =
     LazyLock::new(|| (slides_skill::NAME.to_string(), slides_skill::DESCRIPTION.to_string(), slides_skill::body()));
