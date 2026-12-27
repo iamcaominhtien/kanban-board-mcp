@@ -1,0 +1,172 @@
+// The two functions of check.mjs that run inside the page. Each one is sent to the browser as text, so it uses nothing
+// from outside itself.
+
+/** Looks at the state on the stage. Returns its faults, the elements that can move, where clicks lead, and its markup. */
+export function audit({ width, words, touch }) {
+  const stage = document.querySelector('.stage');
+  const faults = [];
+  const name = (el) => `${el.dataset?.v ? `“${el.dataset.v}”` : `<${el.tagName.toLowerCase()} class="${el.getAttribute('class') ?? ''}">`}${el.textContent.trim() ? ` with “${el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40)}”` : ''}`;
+  const parse = (c) => { const [r, g, b, a = 1] = c.match(/[\d.]+/g).map(Number); return { r, g, b, a }; };
+  const over = (top, under) => { const a = top.a + under.a * (1 - top.a); const mix = (k) => (a ? (top[k] * top.a + under[k] * under.a * (1 - top.a)) / a : 0); return { r: mix('r'), g: mix('g'), b: mix('b'), a }; };
+  const light = ({ r, g, b }) => { const f = (v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const style = (el, pseudo) => getComputedStyle(el, pseudo);
+  const modal = stage.querySelector('.scrim');
+  const hidden = (el) => el.closest('.sr') || style(el).visibility === 'hidden' || !el.getClientRects().length;
+  const behind = (el) => modal && !modal.contains(el);
+  const ground = (el) => {
+    const layers = [];
+    for (let n = el; n; n = n.parentElement) {
+      if (style(n).backgroundImage !== 'none') faults.push(`${name(n)} has a picture as its ground: the contrast cannot be checked`);
+      layers.push(parse(style(n).backgroundColor));
+      if (layers.at(-1).a === 1) break;
+    }
+    return layers.reverse().reduce((under, top) => over(top, under), { r: 255, g: 255, b: 255, a: 1 });
+  };
+  const legible = (el, pseudo) => {
+    const s = style(el, pseudo);
+    let ink = parse(s.color);
+    for (let n = el; n; n = n.parentElement) ink = { ...ink, a: ink.a * Number(style(n).opacity) };
+    const bottom = ground(el);
+    const got = contrast(over(ink, bottom), bottom);
+    const need = parseFloat(s.fontSize) >= 24 ? 3 : 4.5;
+    if (got < need) faults.push(`the contrast of ${name(el)} is ${(Math.floor(got * 100) / 100).toFixed(2)}:1, it needs ${need}:1`);
+  };
+
+  // ---- every text: contrast, inside its box, not on another text
+  const texts = [];
+  const walk = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const el = node.parentElement;
+    if (!node.textContent.trim() || hidden(el) || behind(el)) continue;
+    legible(el);
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const boxes = [...range.getClientRects()].filter((b) => b.width > 0);
+    let cut = false, floats = false;
+    for (let n = el; n && n !== stage.parentElement; n = n.parentElement) {
+      const s = style(n);
+      if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible') { cut = true; break; }
+      if (/auto|scroll/.test(`${s.overflowY} ${s.overflowX}`) ) { if (n.scrollWidth > n.clientWidth + 1) faults.push(`${name(n)} scrolls sideways`); cut = true; break; }
+      if (s.display === 'inline' || s.display === 'contents') continue;
+      const box = n.getBoundingClientRect();
+      const bad = boxes.find((b) => b.left < box.left - 1 || b.right > box.right + 1 || b.top < box.top - 4 || b.bottom > box.bottom + 4);
+      if (bad) { faults.push(`the text ${name(el)} is outside its box ${name(n)}`); break; }
+      if (s.position === 'absolute') { floats = true; break; }
+    }
+    if (!cut && boxes.some((b) => b.left < 0 || b.right > width + 1)) faults.push(`the text ${name(el)} is outside the window`);
+    if (!cut) texts.push({ el, boxes, layer: el.closest('.pop, .dialog'), floats });
+  }
+  for (let i = 0; i < texts.length; i += 1) for (let j = i + 1; j < texts.length; j += 1) {
+    const [a, b] = [texts[i], texts[j]];
+    if (a.layer !== b.layer || a.el === b.el || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+    if (a.boxes.some((p) => b.boxes.some((q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 4))) faults.push(`the text ${name(a.el)} is on ${name(b.el)}`);
+  }
+  for (const el of stage.querySelectorAll('input, textarea')) {
+    if (behind(el)) continue;
+    legible(el, el.value ? undefined : '::placeholder');
+    if (el.tagName === 'TEXTAREA' && el.scrollHeight > el.clientHeight + 2 && !/auto|scroll/.test(style(el).overflowY)) faults.push(`the text of the field ${name(el)} is cut`);
+  }
+  for (const el of stage.querySelectorAll('*')) for (const p of ['::before', '::after']) if (!['none', 'normal', '""'].includes(style(el, p).content)) faults.push(`${name(el)} has text in ${p}, which nothing can check`);
+
+  // ---- boxes that float stay on the stage, and the page never scrolls sideways
+  const all = stage.getBoundingClientRect();
+  for (const el of stage.querySelectorAll('.pop, .dialog')) {
+    const box = el.getBoundingClientRect();
+    if (box.left < all.left - 1 || box.right > all.right + 1 || box.bottom > all.bottom + 1) faults.push(`${name(el)} goes over the edge of the window`);
+  }
+  if (document.documentElement.scrollWidth > width) faults.push(`the page is ${document.documentElement.scrollWidth} px wide, more than the window`);
+
+  // ---- the area that can be clicked
+  if (touch) for (const el of stage.querySelectorAll('button, input, textarea, a, [tabindex="0"]')) {
+    if (behind(el) || hidden(el)) continue;
+    const box = el.getBoundingClientRect();
+    if (box.width < 43.5 || box.height < 43.5) faults.push(`the click area of ${name(el)} is ${Math.round(box.width)} × ${Math.round(box.height)} px, it needs 44 × 44`);
+  }
+
+  // ---- the words
+  const squash = (s) => s.replace(/\s+/g, ' ').trim();
+  const said = squash([...stage.querySelectorAll('*')].map((el) => [el.getAttribute('title'), el.getAttribute('aria-label'), el.getAttribute('placeholder'), el.value].filter((v) => typeof v === 'string').join(' ')).join(' '));
+  const shown = squash(stage.textContent);
+  const spaced = squash(stage.innerText);
+  for (const w of words) if (![shown, spaced, said].some((t) => t.includes(squash(w)))) faults.push(`the words “${w}” are not on the page`);
+  for (const el of stage.querySelectorAll('button, input, textarea, [role="dialog"]')) if (!squash(el.getAttribute('aria-label') ?? el.closest('label')?.textContent ?? (document.querySelector(`label[for="${el.id}"]`)?.textContent || el.textContent))) faults.push(`${name(el)} has no name for a screen reader`);
+  if (!shown) faults.push('nothing is drawn');
+  return {
+    faults: [...new Set(faults)], parts: [...new Set([...stage.querySelectorAll('[data-el]')].map((el) => el.dataset.el))],
+    goals: [...new Set([...stage.querySelectorAll('[data-to]')].map((el) => el.dataset.to))],
+    picture: stage.innerHTML.replace(/ data-(?:to|focus|el|f|v)(?:="[^"]*")?/g, ''),
+  };
+}
+
+/** Reads the values of each named element (data-v) as names of tokens.css, from the rules that give them. */
+export function measure({ rows }) {
+  const stage = document.querySelector('.stage');
+  const rules = [...document.styleSheets].flatMap((s) => [...s.cssRules]).filter((r) => r.selectorText);
+  const weight = (sel) => (sel.match(/#[\w-]+/g) ?? []).length * 1e4 + (sel.match(/\.[\w-]+|\[[^\]]+\]|:(?!:|not|is|where)[\w-]+/g) ?? []).length * 100 + (sel.replace(/[.#][\w-]+|\[[^\]]+\]|::?[\w-]+(?:\([^)]*\))?/g, ' ').match(/[a-z][\w-]*/gi) ?? []).length;
+  const given = (el, prop) => {
+    let best = null;
+    rules.forEach((r, order) => {
+      const value = r.style.getPropertyValue(prop);
+      if (!value) return;
+      for (const sel of r.selectorText.split(/,(?![^(]*\))/)) {
+        let hit = false;
+        try { hit = el.matches(sel); } catch { /* a selector this browser does not know */ }
+        const rank = weight(sel);
+        if (hit && (!best || rank > best.rank || (rank === best.rank && order >= best.order))) best = { rank, order, value };
+      }
+    });
+    return best?.value ?? '';
+  };
+  const inherited = (el, prop) => { for (let n = el; n; n = n.parentElement) { const v = given(n, prop); if (v && v !== 'inherit') return v; } return ''; };
+  const short = (v) => v.replace(/var\((--[\w-]+)\)/g, '$1').replace(/--space-0\b/g, '0');
+  const label = (parts) => parts.filter(([, v]) => v).map(([k, v]) => `${k}${short(v)}`).join('; ');
+  const read = (el) => ({
+    size: label([['width ', given(el, 'width')], ['height ', given(el, 'height')], ['min-height ', given(el, 'min-height')], ['max-width ', given(el, 'max-width')], ['max-height ', given(el, 'max-height')]]),
+    padding: short(given(el, 'padding')), gap: short(given(el, 'gap')), radius: short(given(el, 'border-radius')),
+    colours: label([['text ', inherited(el, 'color')], ['ground ', given(el, 'background-color')], ['edge ', given(el, 'border')], ['edge colour ', given(el, 'border-color')], ['shadow ', given(el, 'box-shadow')]]),
+    type: [inherited(el, 'font-size'), inherited(el, 'font-weight'), inherited(el, 'line-height')].map(short).join(', '),
+    layer: short(given(el, 'z-index')), cursor: given(el, 'cursor'), outline: given(el, 'outline') === '' ? '' : short(given(el, 'outline')), underline: given(el, 'text-decoration'),
+  });
+  const PLAIN = ['is-hover', 'is-pressed', 'is-focus', 'is-chosen'];
+  const changes = (el, base) => {
+    const say = (how, now) => { const list = Object.keys(base).filter((k) => now[k] !== base[k]).map((k) => `${k}: ${now[k] || 'none'}`); return list.length ? `${how}: ${list.join(', ')}` : ''; };
+    const acts = el.matches('button, input, textarea, [tabindex="0"], .crit, .ticket, .ai-row, .finding');
+    const found = [];
+    if (acts) for (const [cls, how] of [['is-hover', 'pointer over'], ['is-pressed', 'pressed'], ['is-focus', 'keyboard focus'], ['is-chosen', 'chosen']]) {
+      if (cls === 'is-chosen' && !el.matches('.option')) continue;
+      if (cls === 'is-focus' && !el.matches('button, input, textarea, [tabindex="0"]')) continue;
+      el.classList.add(cls);
+      found.push(say(how, read(el)));
+      el.classList.remove(cls);
+    }
+    if (el.matches('button')) {
+      el.setAttribute('aria-disabled', 'true');
+      found.push(say('off', read(el)));
+      el.removeAttribute('aria-disabled');
+    }
+    for (const w of ['820', '390']) { stage.dataset.w = w; found.push(say(`${w} px`, read(el))); }
+    stage.dataset.w = '1280';
+    return found.filter(Boolean).join('. ');
+  };
+  const done = new Map();
+  for (const { id, part } of rows) {
+    window.KB.show(id);
+    for (const el of stage.querySelectorAll('[data-v]')) {
+      const key = `${part}|${el.dataset.v}`;
+      if (done.has(key)) { if (el.dataset.f) for (const f of el.dataset.f.split(', ')) done.get(key).fields.add(f); continue; }
+      PLAIN.forEach((c) => el.classList.remove(c));
+      const off = el.getAttribute('aria-disabled');
+      if (off) el.removeAttribute('aria-disabled');
+      const v = read(el);
+      const tab = el.matches('button, input, textarea, a, [tabindex="0"]');
+      const shift = changes(el, v);
+      let area = '';
+      if (tab) { stage.dataset.w = '390'; const b = el.getBoundingClientRect(); area = `at least 44 × 44 px, ${b.height >= 60 ? 'grows with its text' : `${Math.round(b.height)} px high`}`; stage.dataset.w = '1280'; }
+      const says = el.getAttribute('aria-hidden') === 'true' ? 'nothing' : (el.getAttribute('aria-label') ? `“${el.getAttribute('aria-label').slice(0, 60)}”` : tab ? (el.closest('label') ? 'the words of its label' : document.querySelector(`label[for="${el.id}"]`) && el.id ? 'the words of its label' : 'its words') : 'its words');
+      const role = el.getAttribute('role');
+      done.set(key, { part, id, name: el.dataset.v, v, tab, area, says: role ? `${says} (${role})` : says, shift, fields: new Set(el.dataset.f ? el.dataset.f.split(', ') : []) });
+    }
+  }
+  return [...done.values()].map((d) => ({ part: d.part, cells: [d.name, d.v.size, d.v.padding, d.v.gap, d.v.radius, d.v.colours, d.v.type, d.v.layer, d.v.cursor || 'default', d.area || 'not clickable', d.tab ? 'in reading order' : 'not reached', d.says, [...d.fields].join(', ') || 'fixed words', d.shift || 'none'] }));
+}

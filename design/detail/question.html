@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questions: every state (A3)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { icon, btn, link, chip, avatar, note, offline, failed, skeleton, windowOf, plainHead, ticketHead, question, options, own, foot, esc } = P;
+const SEND = 'question.card.sending';
+const RIGHT = 'You can read this project, not answer for it.';
+const LOST = 'Not connected. Try again when the board answers.';
+// The questions of the board CallTry
+const LEAVE = { key: 'leave', label: 'Leave it for 5.13', cost: 'The other 10 can go out in 5.12.', suggested: true };
+const RETRY = { key: 'retry', label: 'Try once more', cost: 'About 2 more hours of work. The release waits.' };
+const Q1 = { asker: 'team', when: 'KAN-211 · asked at 14:18 · holds up the release', text: 'Leave the note about hidden tickets for 5.13, or try once more?', options: [LEAVE, RETRY], to: SEND };
+const Q2 = { asker: 'security', when: 'KAN-208 · asked at 14:22', text: 'An old link can carry any text. Keep only the filters the board knows?', options: [{ key: 'known', label: 'Only known ones', cost: 'Parts it does not know are skipped.', suggested: true }, { key: 'all', label: 'Keep everything', cost: 'A made-up link could confuse the board.' }] };
+const Q3 = { asker: 'reviewer', when: 'KAN-207 · asked at 14:25', text: 'The link shows the name of the person you filter by. Use a code in its place?', options: [{ key: 'code', label: 'Use a code', cost: 'About 20 minutes more.', suggested: true }, { key: 'name', label: 'Keep the name', cost: 'Anyone who gets the link can read it.' }] };
+const Q4 = { asker: 'outside', when: 'KAN-158 · asked at 14:27', text: 'The guide page needs a screenshot. Take it from staging?', options: [{ key: 'yes', label: 'Yes, staging', cost: 'It costs nothing.', suggested: true }, { key: 'no', label: 'No, wait', cost: 'The page stays without a picture' }] };
+const LATER = 'question.card.later';
+const later = (to) => link('Later, remind me in 10 min', { to });
+const clock = (text = 'At 14:28 it goes on with the suggestion.') => `${icon('clock')}<span data-f="question.default_at">${text}</span>`;
+const waits = `${icon('pause')}<span data-f="question.default_at">It waits for your answer.</span>`;
+/** A card that can be answered. o: foot, own, off, before (a line above the options). */
+const open = (q, o = {}) => question({ ...q, body: `${o.before ?? ''}${options(q, { off: o.off })}${o.off ? '' : own({ to: SEND, ...o.own })}${foot(o.foot ?? clock())}` });
+const marked = (q, key, change) => ({ ...q, options: q.options.map((x) => (x.key === key ? { ...x, ...change } : x)) });
+const problem = (text, tone, after = '') => `<div data-el="problem">${note(text, tone, { el: '', after })}</div>`;
+/** The answer that was chosen, with one line under it. */
+const result = (q, label, line, o = {}) => question({ ...q, done: true, body: `${o.before ?? ''}<div class="q-sent" data-el="result" data-v="Answer that counts" data-f="question.answer">${icon(o.icon ?? 'check', 16)}<span class="grow">${o.lead ? `<span class="q-when">${o.lead}</span><br>` : ''}${esc(label)}</span>${o.after ?? ''}</div>${line ? foot(line) : ''}` });
+const RING = '<svg class="ring" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="12" cy="12" r="9.5" opacity=".2"/><circle data-el="ring" cx="12" cy="12" r="9.5" pathLength="1" stroke-dasharray="1" transform="rotate(-90 12 12)"/></svg>';
+/** The ten seconds. mode: count, undoing or sent. */
+const ten = (q, label, mode, undoTo, line) => question({ ...q, done: true, body: `<div class="q-sent" data-el="sent" data-v="Ten seconds">${mode === 'count' ? RING : mode === 'undoing' ? '<span class="spin" data-el="spin"></span>' : icon('check', 16)}<span class="grow"><span data-f="question.answer">${esc(label)}</span><br><span class="q-when" role="status" data-v="Ten seconds, line" data-f="question.undo_until">${mode === 'count' ? 'Sent in <span data-el="left">10</span> s' : mode === 'undoing' ? 'Taking it back' : 'Sent'}</span></span>${mode === 'count' ? btn('Undo', { icon: 'undo', el: 'undo', to: undoTo, focus: true }) : ''}</div>${line ? foot(line) : ''}` });
+const stage = (card, o = {}) => windowOf(plainHead(o.title ?? 'Needs you', o.sub), card, o);
+const one = (card) => stage(card);
+/** Needs you with several cards; each has its own name for the moves. */
+const named = (html, name) => html.replace('data-el="card"', `data-el="${name}"`);
+const needs = (cards, o = {}) => windowOf(plainHead('AI Team'), `<div class="section-head"><h2 data-v="Heading of a section">Needs you</h2>${o.count ? `<span class="muted" data-v="Count">${o.count}</span>` : ''}</div>${o.note ?? ''}<div class="stack" data-el="cards">${cards}</div>${o.more ?? ''}`);
+const short = (q) => open(q, { foot: q === Q1 ? `${clock()}${later(LATER)}` : waits });
+const folded = (who, look, text, to) => `<button type="button" class="option" data-v="Question, folded"${to ? ` data-to="${to}"` : ''} aria-expanded="false">${avatar(look, { sm: true })}<span class="grow"><span class="strong">${who}</span><br><span class="muted">${esc(text)}</span></span></button>`;
+const REST = [['PM, Backend team', 'backend', 'Import: try again three times, or stop at the first error?', 'question.list.unfolded'], ['Dev, Frontend team', 'frontend', 'Keep the old name of the setting for one more version?'], ['QA, Backend team', 'backend', 'Is 400 tickets the largest board to measure?'], ['Designer, Frontend team', 'frontend', 'Should the bar stay when no filter is on?'], ['Claude Code', 'outside', 'May I rename the folder docs/guide?'], ['Reviewer, Backend team', 'backend', 'Is it all right that the import writes a log file?'], ['Technical writer, Docs team', 'frontend', 'Which of the two pictures shows the filter better?']];
+const ten10 = (n) => needs(named(short(Q1), 'card') + named(short(Q2), 'card-2') + named(short(Q3), 'card-3') + (n ? named(open({ asker: 'team', when: 'KAN-172 · asked at 14:02', text: REST[0][2], options: [{ key: 'three', label: 'Try three times', cost: 'An import can take up to 4 minutes longer.', suggested: true }, { key: 'stop', label: 'Stop at the first error', cost: 'The person has to start it again.' }] }, { foot: waits }), 'card-4') : ''), { count: 10, more: `<div class="stack" data-el="more"><span class="muted">${7 - n} more, in the order of what they hold up</span>${REST.slice(n).map((r) => folded(...r)).join('')}</div>` });
+
+KB.start({
+  screen: 'question',
+  title: 'Questions (A3)',
+  before: () => one(`<article class="question"><div class="q-head">${avatar('frontend')}<div class="grow"><div class="q-who">Frontend team asks a question</div><div class="q-when">14:18 · waiting 13 min · run #41 paused</div></div></div><div class="q-text">${Q1.text}</div><div class="q-options"><div class="option is-chosen"><span class="grow"><span class="option-name">Leave it for 5.13</span><span class="option-cost">Recommended.</span></span></div><div class="option"><span class="grow"><span class="option-name">Try once more</span></span></div><div class="option"><span class="grow"><span class="option-name">Something else</span><span class="option-cost">type an answer…</span></span></div></div><div>${btn('Answer and resume', { primary: true, icon: 'play' })}</div></article>`),
+  render: {
+    'question.card.open': () => one(open(Q1, { foot: `${clock()}<span class="grow"></span>${later(LATER)}` })),
+    'question.card.open_waits': () => one(open({ ...Q3, to: SEND }, { foot: `${waits}<span class="grow"></span>${later(LATER)}` })),
+    'question.card.can_wait': () => one(open({ asker: 'team', level: 'can_wait', when: 'KAN-205 · asked at 11:40', text: 'I used the short words in the address. All right?', options: [{ key: 'short', label: 'Short words', cost: 'KAN-206, 207 and 208 build on it.', suggested: true }, { key: 'codes', label: 'Codes', cost: 'About 40 minutes more. Three tickets change.', to: SEND }] }, { foot: `${icon('play')}<span>It went on with the suggestion. You can change it until the ticket is done.</span>` })),
+    'question.card.closed': () => one(result({ asker: 'team', when: 'KAN-205 · asked at 11:40', text: 'I used the short words in the address. All right?' }, 'Short words', '', { lead: 'Went on with the suggestion' })),
+    'question.card.no_options': () => one(question({ asker: 'team', when: 'KAN-214 · asked at 14:29', text: 'Which address should the test mail go to?', body: own({ label: 'Your answer', focus: true }) + foot(waits) })),
+    'question.card.typing_only': () => one(question({ asker: 'team', when: 'KAN-214 · asked at 14:29', text: 'Which address should the test mail go to?', body: own({ label: 'Your answer', value: 'test@example.com', to: SEND, look: 'focus' }) + foot(waits) })),
+    'question.card.no_suggestion': () => one(open(marked({ ...Q3, to: SEND }, 'code', { suggested: false }), { foot: waits })),
+    'question.card.six_options': () => one(open({ asker: 'team', when: 'KAN-190 · asked at 13:55', text: 'Which of these should the first page show?', to: SEND, options: ['The board', 'The list', 'The timeline', 'The last page that was open', 'Needs you', 'Nothing yet'].map((label, i) => ({ key: `o${i}`, label, cost: ['As today.', 'Faster with many tickets.', 'Empty for a new project.', 'Needs one more setting.', 'Empty on most days.', 'A page with one button.'][i], suggested: i === 0 })) }, { foot: clock() })),
+    'question.card.long': () => one(open({ asker: 'security', when: 'KAN-208 · asked at 14:22', text: 'An old link can carry any text, because the address was written by hand in some mails, by a script in others, and by the board itself since 5.4. The board can keep what it does not know and show it as it stands, or keep only the filters it knows. Which one?', to: SEND, options: [{ key: 'known', label: 'Keep only the filters the board knows, drop the rest without a word, and write in the work log which ones were dropped', cost: 'A person who made a link by hand and misspelled a filter sees more tickets than expected and is not told why. It needs no more work.', suggested: true }, { key: 'all', label: 'Keep everything', cost: 'A made-up link could confuse the board, and a very long one could hide the buttons beside it on a small window.' }] }, { foot: clock() })),
+    'question.card.vietnamese': () => one(open({ ...Q1, lang: 'vi', text: 'Để ghi chú về ticket bị ẩn sang bản 5.13, hay thử lại một lần nữa?', options: [{ key: 'leave', label: 'Để sang 5.13', cost: '10 ticket còn lại vẫn phát hành được trong bản 5.12.', suggested: true }, { key: 'retry', label: 'Thử lại một lần nữa', cost: 'Thêm khoảng 2 giờ làm việc. Bản phát hành phải chờ.' }] })),
+    'question.card.hover': () => one(open(marked(Q1, 'leave', { look: 'hover', to: '' }))),
+    'question.card.pressed': () => one(open(marked(Q1, 'leave', { look: 'pressed' }))),
+    'question.card.focus': () => one(open(marked(Q1, 'leave', { look: 'focus' }))),
+    'question.card.typing': () => one(open(Q1, { own: { value: 'Leave it, and write why in the notes', look: 'focus' } })),
+    'question.card.sending': () => one(question({ ...Q1, body: options(marked(Q1, 'leave', { look: 'chosen' }), { off: 'Your answer is on its way' }) + foot('<span class="spin" data-el="spin"></span><span role="status">Sending</span>') })),
+    'question.card.answering': () => one(ten(Q1, 'Leave it for 5.13', 'count', 'question.card.undoing')),
+    'question.card.undoing': () => one(ten(Q1, 'Leave it for 5.13', 'undoing')),
+    'question.card.undone': () => one(open(marked(Q1, 'leave', { focus: true }), { before: problem('Not sent. The question is open again.'), foot: clock('At 14:41 it goes on with the suggestion.') })),
+    'question.card.too_late': () => one(result(Q1, 'Leave it for 5.13', '', { before: problem('Already sent. You can still change it.', 'warn', link('Change', { to: 'question.card.changing', focus: true })), lead: 'You answered, 14:31' })),
+    'question.card.sent': () => one(ten(Q1, 'Leave it for 5.13', 'sent', '', 'The team goes on.')),
+    'question.card.sent_waits': () => one(ten(Q1, 'Leave it for 5.13', 'sent', '', 'The team goes on when its other question has an answer too.')),
+    'question.card.answered': () => one(result(Q1, 'Leave it for 5.13', '', { lead: '<span data-f="question.answered_by, answered_at">You answered, 14:31</span>' })),
+    'question.card.send_failed': () => one(open(marked(Q1, 'leave', { look: 'chosen' }), { before: problem("Couldn't send. Nothing went out.", 'bad', link('Try again', { to: SEND, focus: true })) })),
+    'question.card.offline': () => one(open(Q1, { before: offline(), off: LOST })),
+    'question.card.no_right': () => one(open(Q1, { before: note(RIGHT, '', { icon: 'lock' }), off: RIGHT })),
+    'question.card.answered_by_other': () => one(result(Q1, 'Try once more', '', { lead: 'Ha Nguyen answered first' })),
+    'question.card.defaulted': () => one(result(Q1, 'Leave it for 5.13', '', { icon: 'clock', lead: 'Went on with the suggestion', after: btn('Change', { to: 'question.card.changing' }) })),
+    'question.card.changing': () => one(question({ ...Q1, done: true, body: options({ options: [{ ...LEAVE, cost: 'It went on with this', look: 'chosen', focus: true, to: '' }, { ...RETRY, to: 'question.card.change_sending' }] }) + foot(link('Keep it', { to: 'question.card.defaulted' })) })),
+    'question.card.change_sending': () => one(ten(Q1, 'Try once more', 'count', 'question.card.defaulted')),
+    'question.card.changed': () => one(result(Q1, 'Try once more', 'The team gets it as a message.', { lead: 'Changed to' })),
+    'question.card.later': () => one(open(Q1, { foot: `${clock('You are reminded at 14:41.')}<span>You can answer at any time.</span>` })),
+    'question.card.withdrawn': () => one(question({ ...Q1, done: true, body: foot(`${icon('close')}<span>No longer needed. The run was stopped.</span>`) })),
+    'question.card.from_board': () => one(open({ asker: 'board', when: 'KAN-211 · asked at 14:18', text: 'KAN-211 was sent back twice. What should happen with it?', to: SEND, options: [{ ...LEAVE }, RETRY, { key: 'accept', label: 'Accept anyway', cost: 'The note does not say which filter hides the ticket.' }] })),
+    'question.card.from_outside': () => one(open({ ...Q4, to: SEND }, { foot: waits })),
+    'question.card.outside_gone': () => one(result(Q4, 'Yes, staging', 'Claude Code 2 is gone. Your answer is a comment on KAN-158.')),
+    'question.list.empty': () => needs('<p class="empty" data-el="nothing" data-v="Empty line">Nothing waits for you.</p>'),
+    'question.list.loading': () => needs(skeleton()),
+    'question.list.load_failed': () => needs(failed('the questions', 'question.list.loading')),
+    'question.list.one': () => needs(short(Q1), { count: 1 }),
+    'question.list.two': () => needs(short(Q1) + named(short(Q2), 'card-2'), { count: 2 }),
+    'question.list.three': () => needs(short(Q1) + named(short(Q2), 'card-2') + named(short(Q3), 'card-3'), { count: 3 }),
+    'question.list.arrives': () => needs(open({ asker: 'security', when: 'KAN-205 · asked just now · holds up 4 tickets', text: 'May the address carry the number of a project a person cannot open?', options: [{ key: 'no', label: 'No, say “not found”', cost: 'As every other page does.', suggested: true }, { key: 'yes', label: 'Yes', cost: 'A stranger learns that the project exists.' }] }, { before: `<div>${chip('New', 'work')}</div>`, foot: waits }) + named(short(Q1), 'card-1') + named(short(Q2), 'card-2') + named(short(Q3), 'card-3'), { count: 4 }),
+    'question.list.ten': () => ten10(0),
+    'question.list.unfolded': () => ten10(1),
+    'question.list.offline': () => needs([Q1, Q2, Q3].map((q, i) => named(open(q, { off: LOST, foot: i ? waits : clock() }), `card-${i + 1}`)).join(''), { count: 3, note: offline() }),
+    'question.place.run': () => windowOf(plainHead('Run 41', 'Frontend team, KAN-211'), `<div class="section-head">${chip('Waits for your answer', 'warn', { f: 'ai_run.state' })}<span class="muted">1 h 12 min</span></div>${open(Q1)}`, { wide: true }),
+    'question.place.thread': () => windowOf(ticketHead('KAN-211', 'Say when a filter hides a new ticket'), `<h2 class="caps">Comments</h2><div class="comment">${avatar('frontend', { sm: true })}<div class="grow stack"><div class="comment-head"><b>Frontend team</b><span class="badge">AI</span><span class="muted">14:18</span></div>${open(Q1)}</div></div>`),
+    'question.place.chat': () => windowOf(plainHead('Chat about this ticket', 'KAN-211'), `${open(Q1)}<div><label class="label" for="chat">Message</label><input id="chat" class="field" placeholder="Write to the team…"></div>`, { chat: true }),
+    'question.place.needs': () => needs(short(Q1), { count: 1 }),
+  },
+});
+</script>
+</body>
+</html>

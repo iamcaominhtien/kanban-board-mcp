@@ -1,0 +1,202 @@
+// Shows one state of a screen and plays the moves between states, as states.json describes them.
+//   ?state=<id>  &theme=light|dark  &width=390|820|1280  &before=1  &bar=0  &still=1 (nothing turns, for pictures)
+// A page calls KB.start({ screen, title, render: { '<id>': () => html }, before: () => html }).
+'use strict';
+const KB = (() => {
+  const query = new URLSearchParams(location.search);
+  const S = { rate: 1, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, theme: query.get('theme') === 'dark' ? 'dark' : 'light', width: query.get('width'), before: query.get('before') === '1', id: null };
+  const still = query.get('still') === '1';
+  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null;
+
+  const el = (tag, attrs = {}, ...kids) => {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) k.startsWith('on') ? node.addEventListener(k.slice(2), v) : v !== false && v != null && node.setAttribute(k, v === true ? '' : v);
+    node.append(...kids.filter((x) => x != null));
+    return node;
+  };
+  const token = (name) => getComputedStyle(stage).getPropertyValue(name).trim();
+  const pick = (part) => [...stage.querySelectorAll(`[data-el="${part}"]`)];
+
+  /** Two key frames for one change; a height of `auto` is measured, a name that starts with -- is a token. */
+  function frames(node, c) {
+    const value = (v) => (String(v).startsWith('--') ? token(v) : String(v));
+    const make = {
+      opacity: (v) => ({ opacity: value(v) }),
+      translateY: (v) => ({ transform: `translateY(${value(v)})` }),
+      translateX: (v) => ({ transform: `translateX(${value(v)})` }),
+      scale: (v) => ({ transform: `scale(${value(v)})` }),
+      rotate: (v) => ({ transform: `rotate(${value(v)})` }),
+      background: (v) => ({ backgroundColor: value(v) }),
+      border: (v) => ({ borderColor: value(v) }),
+      color: (v) => ({ color: value(v) }),
+      outline: (v) => ({ outlineColor: value(v) }),
+      ring: (v) => ({ strokeDashoffset: value(v) }),
+      height: (v) => ({ height: v === 'auto' ? `${node.offsetHeight}px` : value(v), overflow: 'hidden' }),
+    }[c.property];
+    return [make(c.from), make(c.to)];
+  }
+  function count(node, c, mine) {
+    const start = performance.now();
+    const tick = () => {
+      if (mine !== turn) return;
+      const part = Math.min(1, ((performance.now() - start) * S.rate) / c.ms);
+      node.textContent = String(Math.ceil(c.from + (c.to - c.from) * part));
+      if (part < 1) requestAnimationFrame(tick);
+    };
+    tick();
+  }
+  function animate(c, mine, repeat) {
+    return pick(c.part).map((node) => {
+      if (c.property === 'count') return count(node, c, mine);
+      const a = node.animate(frames(node, c), { duration: c.ms, delay: c.delay ?? 0, easing: token(`--curve-${c.curve}`), fill: 'both', iterations: repeat ? Infinity : 1 });
+      a.playbackRate = S.rate;
+      running.push(a);
+      return a.finished.catch(() => {});
+    });
+  }
+  function stop() {
+    turn += 1;
+    clearTimeout(timer);
+    for (const a of running) a.cancel();
+    running = [];
+  }
+  /** What goes on while a state is shown: the ring that turns, the ten seconds. Those start only when a move led here. */
+  function during(row, live) {
+    if (still) return;
+    for (const c of row.runs ?? []) {
+      if (c.then && !live) continue;
+      if (!S.reduced || c.property === 'count') animate(c, turn, c.repeat);
+      if (c.then) timer = setTimeout(() => go(c.then), c.ms / S.rate);
+    }
+  }
+  function draw(id) {
+    S.id = id;
+    stage.innerHTML = S.before && page.before ? page.before() : page.render[id]();
+    stage.dataset.state = id;
+    // a control that only stands beside the part of this page plays nothing here; an id that is not in the list stays, for check.mjs
+    const goals = new Set(byId.get(id).moves.map((m) => m.to));
+    for (const n of stage.querySelectorAll('[data-to]')) if (!goals.has(n.dataset.to) && window.STATES.some((r) => r.id === n.dataset.to)) n.removeAttribute('data-to');
+  }
+  function show(id, live = false) {
+    stop();
+    busy = null;
+    draw(id);
+    if (!S.before) during(byId.get(id), live);
+    if (live) stage.querySelector('[data-focus]')?.focus();
+    renderTools();
+    remember();
+  }
+  const moveTo = (to) => byId.get(S.id)?.moves.find((m) => m.to === to);
+  /** Plays the move from the state on the stage to `to`. A move that is playing first lands where it was going. */
+  async function go(to) {
+    if (!page.render[to]) return leave(to);
+    if (busy) show(busy);
+    const move = moveTo(to);
+    if (!move) return show(to, true);
+    if (S.reduced) return show(to, true);
+    stop();
+    const mine = turn;
+    busy = to;
+    renderTools();
+    await Promise.all(move.changes.filter((c) => c.on === 'from').flatMap((c) => animate(c, mine)));
+    if (mine !== turn) return;
+    stop();
+    const next = turn;
+    draw(to);
+    await Promise.all(move.changes.filter((c) => c.on === 'to').flatMap((c) => animate(c, next)));
+    if (next === turn) show(to, true);
+  }
+
+  /** The state is on the page of another screen: open that page. */
+  function leave(to) {
+    if (byId.has(to) || !window.STATES.some((r) => r.id === to)) return;
+    const q = new URLSearchParams(location.search);
+    q.set('state', to);
+    location.href = `${to.split('.')[0]}.html?${q}`;
+  }
+  /** Changes the look or the width from outside: check.mjs uses it. */
+  function set(o) {
+    Object.assign(S, o);
+    fit();
+  }
+
+  function remember() {
+    const q = new URLSearchParams({ state: S.id, theme: S.theme });
+    if (S.width) q.set('width', S.width);
+    if (S.before) q.set('before', '1');
+    for (const k of ['bar', 'still']) if (query.get(k)) q.set(k, query.get(k));
+    try { history.replaceState(null, '', `?${q}`); } catch { /* a frame without an address keeps none */ }
+  }
+  function fit() {
+    const auto = innerWidth < 600 ? '390' : innerWidth < 1100 ? '820' : '1280';
+    stage.dataset.w = S.width ?? auto;
+    if (S.width) stage.dataset.fixed = S.width; else delete stage.dataset.fixed;
+    document.documentElement.dataset.look = S.theme;
+  }
+  const change = (c) => `${c.part}: ${c.property} ${c.from} → ${c.to}, ${c.ms} ms${c.delay ? ` after ${c.delay} ms` : ''}, ${c.curve}`;
+  function renderTools() {
+    if (query.get('bar') === '0') return;
+    const row = byId.get(S.id);
+    const at = rows.indexOf(row);
+    const toggle = (text, on, act, off) => el('button', { type: 'button', 'aria-pressed': String(on), disabled: off, onclick: act }, text);
+    const select = el('select', { 'aria-label': 'State', onchange: (e) => show(e.target.value) }, ...rows.map((r) => el('option', { value: r.id, selected: r.id === S.id }, r.id)));
+    tools.replaceChildren(
+      el('b', {}, page.title),
+      el('span', { class: 'kb-group' },
+        el('button', { type: 'button', onclick: () => show(rows.at(at - 1).id) }, 'Previous'), select,
+        el('button', { type: 'button', onclick: () => show(rows[(at + 1) % rows.length].id) }, 'Next')),
+      el('span', { class: 'kb-group' },
+        toggle('Normal speed', S.rate === 1, () => { S.rate = 1; show(S.id); }), toggle('One tenth', S.rate !== 1, () => { S.rate = 0.1; show(S.id); }),
+        toggle('Reduced motion', S.reduced, () => { S.reduced = !S.reduced; show(S.id); })),
+      el('span', { class: 'kb-group' },
+        toggle('Light', S.theme === 'light', () => { S.theme = 'light'; fit(); show(S.id); }), toggle('Dark', S.theme === 'dark', () => { S.theme = 'dark'; fit(); show(S.id); }),
+        ...['390', '820', '1280'].map((w) => toggle(w, stage.dataset.w === w, () => { S.width = w; fit(); show(S.id); })),
+        toggle('Before', S.before, () => { S.before = !S.before; show(S.id); }, !page.before)),
+      el('span', { class: 'kb-group kb-moves' }, row.moves.length ? 'Play:' : 'No move leaves this state.',
+        ...row.moves.map((m) => toggle(`${m.start} → ${m.to.split('.').slice(m.to.startsWith(`${row.screen}.${row.part}.`) ? 2 : 1).join('.')}`, busy === m.to, () => go(m.to), S.before))),
+    );
+    const list = (items) => el('ul', {}, ...items.map((x) => el('li', {}, x)));
+    const line = (k, v) => [el('dt', {}, k), el('dd', {}, v)];
+    info.replaceChildren(
+      ...line('State', S.before ? `Before: the screen as it is in 5.12, without ${row.tickets.join(', ')}` : row.id), ...line('Built by', row.tickets.join(', ')), ...line('Enters by', row.enters_by), ...line('Data', row.data),
+      ...line('Words', row.words), ...line('Keyboard', row.keyboard),
+      ...line('Goes on', row.runs?.length ? list(row.runs.map((c) => `${change(c)}${c.repeat ? ', again and again' : ''}`)) : 'nothing moves'),
+      ...line('Moves', row.moves.length ? list(row.moves.map((m) => `${m.start} → ${m.to}. ${m.changes.map(change).join('; ')}. Meanwhile: ${m.meanwhile} Interrupted: ${m.interrupted} Reduced motion: ${m.reduced}`)) : row.leaves_by.join(', ')),
+    );
+  }
+
+  function start(p) {
+    page = p;
+    rows = window.STATES.filter((r) => r.screen === p.screen);
+    byId = new Map(rows.map((r) => [r.id, r]));
+    stage = el('main', { class: 'stage', 'aria-label': 'The state' });
+    tools = el('nav', { class: 'kb-tools', 'aria-label': 'States and moves' });
+    info = el('dl', { class: 'kb-info' });
+    const bar = query.get('bar') !== '0';
+    document.body.append(...(bar ? [tools] : []), el('div', { class: 'kb-hold' }, stage), ...(bar ? [info] : []));
+    fit();
+    addEventListener('resize', () => { if (!S.width) { fit(); renderTools(); } });
+    stage.addEventListener('click', (e) => {
+      const to = e.target.closest('[data-to]')?.dataset.to;
+      if (to && !S.before) go(to);
+    });
+    addEventListener('keydown', (e) => {
+      const away = e.key === 'Escape' && byId.get(S.id)?.moves.find((m) => /\bEsc\b/.test(m.start));
+      if (away) go(away.to);
+    });
+    const wanted = query.get('state') ?? rows[0].id;
+    if (!byId.has(wanted)) {
+      S.id = rows[0].id;
+      renderTools();
+      info.remove();
+      stage.replaceWith(el('p', { class: 'kb-message', role: 'alert' }, `There is no state ${wanted} on this page. Pick one from the list above.`));
+      // the list has to bring the page back to life
+      tools.addEventListener('change', (e) => { location.search = `?state=${e.target.value}`; }, true);
+      tools.addEventListener('click', (e) => { if (e.target.tagName === 'BUTTON') { e.stopPropagation(); location.search = `?state=${S.id}`; } }, true);
+      return;
+    }
+    show(wanted);
+  }
+  return { start, show, go, set, ids: () => Object.keys(page.render), state: S };
+})();
+window.KB = KB;

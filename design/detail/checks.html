@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checks the board runs: every state (A5)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { btn, link, chip, note, offline, failed, skeleton, windowOf, ticketHead, output, esc } = P;
+const CMD = { test: 'npm test', lint: 'npm run lint', build: 'npm run build' };
+const NAME = { test: 'Tests', lint: 'Lint', build: 'Build' };
+const STATE = {
+  none: (k) => chip('Not run yet', '', {}), queued: () => chip('Queued', '', {}), running: (t) => chip(`Running, ${t}`, 'work', { busy: true }), passed: () => chip('Passed', 'ok', { icon: 'check' }), failed: () => chip('Failed', 'bad', { icon: 'close' }),
+  could: () => chip('Could not run', 'bad', { icon: 'warning' }), skipped: () => chip('Skipped', '', { icon: 'minus' }), cancelled: () => chip('Cancelled', '', { icon: 'stop' }), oldPass: () => chip('Passed on 1a2b3c4', '', { icon: 'clock' }), oldFail: () => chip('Failed on 1a2b3c4', '', { icon: 'clock' }), stopping: () => chip('Stopping', 'work', { busy: true }),
+};
+/** One row. r: {s, time, say, link, out, cmd, toggle} */
+const row = (kind, r) => `<div class="check${['failed', 'could'].includes(r.s) ? ' check-bad' : ''}" data-v="Check" data-el="${kind}"><b data-v="Check, name" data-f="ticket_check.kind">${NAME[kind]}</b><span class="mono muted" data-v="Check, command" data-f="ticket_check.command">${r.cmd === '' ? 'No command set' : esc(r.cmd ?? CMD[kind])}</span>
+  <span class="check-side">${r.time ? `<span class="muted" data-v="Check, time" data-f="started_at, ended_at">${r.time}</span>` : ''}<span data-el="state-${kind}">${STATE[r.s](r.at)}</span></span>
+  ${r.say || r.link || r.toggle || r.out ? `<div class="check-more"${r.say ? ' data-el="more"' : ''}>${r.say ? `<span data-v="Check, reason" data-f="ticket_check.tail">${esc(r.say)}</span>` : ''}${r.link ? `<span>${link(r.link)}</span>` : ''}${r.toggle ? `<span>${link(r.toggle, { el: 'more-link', look: r.look, to: r.to })}</span>` : ''}${r.out ? output(r.out) : ''}</div>` : ''}</div>`;
+const RUN = (o = {}) => btn('Run the checks', { primary: true, icon: 'play', el: 'run', to: 'checks.panel.queued', ...o });
+const STOP = btn('Stop', { icon: 'stop', el: 'stop', to: 'checks.panel.cancelling' });
+/** The panel. o: {on, by, act, note, body} */
+const panel = (rows, o = {}) => windowOf(ticketHead('KAN-208', 'Old links still open'), `<div class="section-head"><h2>Checks</h2>${o.on === false ? '' : `<span class="muted" data-v="Commit" data-f="ticket_check.commit">On <span class="mono">1a2b3c4</span></span>`}${o.by ? `<span class="muted" data-f="ticket_check.asked_by">${o.by}</span>` : ''}<span class="grow"></span>${o.act ?? RUN()}</div>${o.note ?? ''}${o.body ?? `<div class="stack" data-el="rows">${row('test', rows[0])}${row('lint', rows[1])}${row('build', rows[2])}</div>`}`);
+const all = (s, more = {}) => [0, 1, 2].map(() => ({ s, ...more }));
+const FAIL = ' ✓ src/filters/bar.test.ts (31 tests)\n ✓ src/filters/deleted.test.ts (12 tests)\n<em> ✗ src/filters/fromAddress.test.ts › opens the same filters\n   expected 9 tickets, got 7</em>\n\n Tests  1 failed, 213 passed\n Time   2 min 10 s';
+const PASS = [{ s: 'passed', time: '2 min 10 s' }, { s: 'passed', time: '18 s' }, { s: 'passed', time: '41 s' }];
+const FAILED = { s: 'failed', time: '2 min 10 s, exit code 1' };
+const failedRows = (o) => [{ ...FAILED, ...o }, PASS[1], PASS[2]];
+const show = (o = {}) => panel(failedRows({ toggle: 'Show output', to: 'checks.panel.failed', ...o }));
+const off = (why) => RUN({ why, to: '' });
+KB.start({
+  screen: 'checks',
+  title: 'Checks (A5)',
+  before: () => windowOf(ticketHead('KAN-208', 'Old links still open'), `<div class="section-head"><h2>Run 41</h2>${chip('Finished', 'ok')}</div><p>All tests pass.</p><p class="muted">A sentence of the AI. The board does not run the commands.</p>`),
+  render: {
+    'checks.panel.never_run': () => panel(all('none'), { on: false }),
+    'checks.panel.loading': () => panel([], { on: false, body: skeleton() }),
+    'checks.panel.load_failed': () => panel([], { on: false, body: failed('the checks', 'checks.panel.loading') }),
+    'checks.panel.button_hover': () => panel(all('none'), { on: false, act: RUN({ look: 'hover', to: '' }) }),
+    'checks.panel.button_pressed': () => panel(all('none'), { on: false, act: RUN({ look: 'pressed' }) }),
+    'checks.panel.button_focus': () => panel(all('none'), { on: false, act: RUN({ look: 'focus' }) }),
+    'checks.panel.start_failed': () => panel(all('none'), { on: false, act: RUN({ to: '' }), note: note("Couldn't start. Nothing ran.", 'bad', { after: link('Try again', { to: 'checks.panel.queued', focus: true }) }) }),
+    'checks.panel.queued': () => panel(all('queued'), { act: btn('Stop', { icon: 'stop', to: 'checks.panel.cancelled', focus: true }) }),
+    'checks.panel.waits_computer': () => panel(all('queued'), { act: btn('Stop', { icon: 'stop', to: 'checks.panel.cancelled' }), note: note('Two other checks run on this computer. This one is next.') }),
+    'checks.panel.started_by_other': () => panel(all('queued'), { by: 'Ha Nguyen started this, 14:33', act: btn('Stop', { icon: 'stop' }) }),
+    'checks.panel.running': () => panel([{ s: 'running', at: '0:42' }, { s: 'queued' }, { s: 'queued' }], { act: STOP }),
+    'checks.panel.running_second': () => panel([PASS[0], { s: 'running', at: '0:08' }, { s: 'queued' }], { act: STOP }),
+    'checks.panel.cancelling': () => panel([{ s: 'stopping' }, { s: 'queued' }, { s: 'queued' }], { act: btn('Stop', { icon: 'stop', el: 'stop', why: 'It is being stopped' }) }),
+    'checks.panel.cancelled': () => panel(all('cancelled')),
+    'checks.panel.passed': () => panel(PASS.map((r) => ({ ...r, toggle: 'Show output', to: r === PASS[0] ? 'checks.row.output' : '' }))),
+    'checks.panel.failed': () => panel(failedRows({ out: FAIL, toggle: 'Hide output', to: 'checks.row.closed' })),
+    'checks.panel.could_not_run': () => panel([{ s: 'could', say: 'npm: command not found', link: 'Open the commands' }, ...all('could', { say: 'npm: command not found' }).slice(1)]),
+    'checks.panel.changed_files': () => panel([PASS[0], { s: 'failed', time: '18 s, exit code 0', say: 'The command changed files: ui/src/filters/bar.css, ui/src/filters/bar.tsx. They were put back.' }, PASS[2]]),
+    'checks.panel.timed_out': () => panel([{ s: 'failed', time: '30 min', say: 'Stopped after 30 minutes. The limit is a setting of the project.' }, PASS[1], PASS[2]]),
+    'checks.panel.skipped': () => panel([PASS[0], { s: 'skipped', cmd: '', link: 'Open the commands' }, { s: 'skipped', say: 'Known to fail already, so it is off.', link: 'Open the commands' }]),
+    'checks.panel.no_commands': () => panel(all('skipped', { cmd: '' }), { on: false, act: off('Set the commands first'), note: note('Set the commands first. The board runs the ones of the project: tests, lint and build.', '', { after: link('Open the commands') }) }),
+    'checks.panel.older': () => panel([{ s: 'oldPass', time: '2 min 10 s' }, { s: 'oldFail', time: '18 s, exit code 1' }, { s: 'oldPass', time: '41 s' }], { on: false, note: note('For an older version. The branch is now at 5d6e7f8.', 'warn') }),
+    'checks.panel.run_active': () => panel(all('none'), { on: false, act: off('The team is at work in this folder'), note: note('The team is at work in this folder. The checks can run when it has ended.') }),
+    'checks.panel.uncommitted': () => panel(all('none'), { on: false, act: off('Commit the changes first'), note: note('The folder has changes that are not in a commit: 2 files. Commit them first.', 'warn') }),
+    'checks.panel.no_folder': () => panel(all('none'), { on: false, act: off('Turn on a folder per ticket first'), note: note('Turn on a folder per ticket first', '', { after: link('Open the setting') }) }),
+    'checks.panel.long': () => panel([{ s: 'failed', time: '28 min 4 s, exit code 1', cmd: 'npm run test:all -- --reporter=verbose --coverage --project=chromium --project=firefox --project=webkit --shard=1/1', toggle: 'Hide output', out: Array.from({ length: 24 }, (_, i) => ` ✓ src/components/canvas/edit/history/undo-after-a-long-drag-${i + 1}.test.ts (${i + 3} tests)`).join('\n') + '\n<em> ✗ src/filters/fromAddress.test.ts › opens the same filters</em>' }, PASS[1], PASS[2]]),
+    'checks.panel.vietnamese': () => panel(failedRows({ toggle: 'Hide output', out: '<em> ✗ Không tìm thấy bộ lọc “giao diện” trong liên kết cũ\n   mong đợi 9 ticket, nhận được 7</em>\n � một ký tự hỏng được thay bằng dấu này\n\n Tests  1 failed, 213 passed' })),
+    'checks.panel.offline': () => panel(PASS, { act: off('Not connected'), note: offline() }),
+    'checks.panel.no_right': () => panel(PASS, { act: off('You can read this project, not run its commands.'), note: note('You can read this project, not run its commands.', '', { icon: 'lock' }) }),
+    'checks.row.closed': () => show(),
+    'checks.row.output': () => panel([{ ...PASS[0], toggle: 'Hide output', to: 'checks.panel.passed', out: ' ✓ src/filters/bar.test.ts (31 tests)\n ✓ src/filters/fromAddress.test.ts (18 tests)\n\n Tests  214 passed\n Time   2 min 10 s' }, PASS[1], PASS[2]]),
+    'checks.row.hover': () => show({ look: 'hover', to: '' }),
+    'checks.row.pressed': () => show({ look: 'pressed' }),
+    'checks.row.focus': () => show({ look: 'focus' }),
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Release list: every state (A6)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { icon, btn, link, iconBtn, chip, note, offline, failed, skeleton, windowOf, dialog, at, look, esc } = P;
+const TITLES = ['Remember the last filter', 'Remember it for each project', 'Filter by two people', 'Clear one filter with one click', 'Short words in the address', 'Copy the link from the bar', 'A link opens the same filters', 'Old links still open', 'Filter by a deleted tag says so', 'Same speed with 400 tickets', 'Say when a filter hides a new ticket'];
+const ALL = TITLES.map((title, i) => ({ key: `KAN-${201 + i}`, title }));
+const RIGHT = 'You can read this project, not change it.';
+const LOST = 'Not connected. Try again when the board answers.';
+const MISSING = ['Criterion 2 has no fresh result', 'Tests failed on 1a2b3c4', '1 open must-fix finding'];
+
+// ---- a ticket in a release
+const STATE = {
+  waiting: (t) => chip(t ?? 'Waiting', '', { icon: 'clock' }), at_work: (t) => chip(t ?? 'At work, try 1 of 3', 'work', { busy: true }), checking: () => chip('Checking', 'work', { busy: true }),
+  in: (t) => chip(t ?? 'In', 'ok', { icon: 'check' }), set_aside: () => chip('Set aside, needs you', 'warn', { icon: 'warning' }), moved_out: () => chip('Moved out', '', { icon: 'minus' }),
+};
+const items = (list) => `<ul class="missing" data-v="Missing list" data-f="release_ticket.reason">${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+/** One row. t: {key, title, s, say, more, menu, look, open, to, mine, off, el} — `mine` marks the ticket a page is about. */
+const ticket = (t) => `<li class="ticket${look(t)}" data-v="Ticket in a release"${t.mine ? ' data-el="ticket"' : t.el ? ` data-el="${t.el}"` : ''}${t.lang ? ` lang="${t.lang}"` : ''}><span class="mono muted" data-v="Ticket, key" data-f="ticket.id">${t.key}</span>
+  <span>${t.gone ? `<span class="muted">${t.gone}</span>` : link(t.title, { plain: true, f: 'ticket.title', el: t.mine ? 'open' : '', look: t.open, to: t.openTo })}</span>
+  <span class="ticket-side"><span${t.mine ? ' data-el="chip"' : ''} data-f="release_ticket.state">${STATE[t.s](t.say)}</span>${['waiting', 'at_work', 'checking'].includes(t.s) && !t.off ? iconBtn('more', `More for ${t.key}`, { to: t.menuTo }) : '<span class="ticket-gap"></span>'}</span>
+  ${t.more ? `<div class="ticket-more"${t.mine ? ' data-el="more"' : ''}>${t.more}</div>` : ''}${t.menu ?? ''}</li>`;
+const tickets = (rows) => `<ul class="tickets" data-el="list" data-v="List of the tickets">${rows.map(ticket).join('')}</ul>`;
+const menu = (html) => `<div class="pop menu" role="menu" data-el="menu" data-v="Menu">${html}</div>`;
+const item = (text, small, o = {}) => `<button type="button" role="menuitem"${at({ v: 'Menu, row', ...o })}>${esc(text)}${small ? `<small data-v="Menu, second line">${esc(small)}</small>` : ''}</button>`;
+const OUT = 'It stays on the board, its branch stays.';
+
+// ---- the head
+const CHIP = { draft: ['Draft', 'plain'], running: ['Running', 'work'], paused: ['Paused', 'warn'], ready: ['Ready', 'ok'], handed_over: ['Handed over', 'work'], released: ['Released', 'ok'], closed: ['Closed', ''] };
+const approve = (o = {}) => btn('Approve', { primary: true, to: 'release.head.running', ...o });
+const add = (o = {}) => btn('Add ticket', { icon: 'plus', ...o });
+const close = (o = {}) => btn('Close', { to: 'release.head.closed', ...o });
+const page = (state, count, acts, rows, o = {}) => windowOf(
+  `<header class="window-head"><div class="rel-head"><span class="rel-flag" data-v="Flag of a release">${icon('flag', 16)}</span><div class="grow stack"><div><h1 class="rel-title" data-v="Title of a release" data-f="ticket.title"${o.lang ? ` lang="${o.lang}"` : ''}>${esc(o.title ?? 'Filters that stay')}</h1><p class="muted" data-v="Release, second line" data-f="release.version, release.branch">Release ${o.version ?? '5.12'}, branch <span class="mono">release/${o.version ?? '5.12'}</span></p></div>
+  <div class="rel-line"><span data-el="state">${chip(...CHIP[state], { f: 'release.state' })}</span><span class="muted" data-v="Release, count" data-f="release_ticket.state">${count}</span>${o.also ?? ''}</div></div><div class="rel-acts" data-el="acts">${acts}</div></div></header>`,
+  `${o.note ?? ''}${o.body ?? tickets(rows)}`, { wide: true }) + (o.ask ?? '');
+const with_ = (map, rest) => ALL.map((t, i) => ({ ...t, ...(map[201 + i] ?? rest) }));
+const REASON = { s: 'set_aside', more: '<p>Sent back twice. The note does not say which filter hides the ticket.</p>' };
+const RUN = with_({ 207: { s: 'at_work' }, 208: { s: 'at_work' }, 210: { s: 'at_work', say: 'At work, try 2 of 3' }, 204: { s: 'in', say: 'In, you accepted it' }, 211: REASON }, { s: 'in' });
+const RUNNING = '7 of 11 in, 3 at work, 1 set aside';
+const WAIT = with_({}, { s: 'waiting' });
+const DONE = with_({ 211: { s: 'moved_out' }, 204: { s: 'in', say: 'In, you accepted it' } }, { s: 'in' });
+const ENDED = '10 of 11 in, 1 moved out';
+const running = (o = {}) => page('running', o.count ?? RUNNING, o.acts ?? add({ to: 'release.ask.add' }) + close({ to: 'release.ask.close' }), o.rows ?? RUN, o);
+const draft = (o = {}) => page('draft', o.count ?? '11 tickets', o.acts ?? approve() + add() + close(), o.rows ?? WAIT, o);
+const paused = (text, o = {}) => page('paused', o.count ?? RUNNING, `${o.first ?? ''}${add()}${close()}`, o.rows ?? RUN, { note: note(text, 'warn', { icon: 'pause', after: o.after, f: 'release.pause_reason' }) });
+const cannot = (why, o = {}) => draft({ acts: approve({ why, to: '' }) + add() + close({ to: '' }), note: note(o.long ?? why, o.tone ?? '', { after: o.after }), ...o });
+const off = (why) => add({ why }) + close({ why, to: '' });
+
+// ---- one ticket: three neighbours are enough to see where it stands
+const one = (t, state = 'running') => {
+  const rows = [RUN[5], { ...ALL[6], mine: true, ...t }, { ...ALL[8], s: 'in' }, { ...ALL[9], s: 'waiting' }];
+  return page(state, 'KAN-206, 207, 209 and 210 of 11', add() + close({ to: '' }), rows, {});
+};
+const three = (o = {}) => `<div class="rel-acts">${btn('Try once more', { sm: true, icon: 'undo', to: 'release.row.once_more' })}${btn('Leave it', { sm: true, to: 'release.ticket.moved_out' })}${btn('Accept anyway', { sm: true, to: 'release.ask.accept' })}</div><p>Leave it moves it out of 5.12. Its branch stays.</p>`;
+const ASIDE = { s: 'set_aside', more: `<p>Three tries did not do it. This is still missing:</p>${items(MISSING)}${three()}` };
+const back = (more, o = {}) => one({ s: 'at_work', say: 'At work, try 2 of 3', more, ...o });
+
+// ---- windows
+const cancel = (to, o = {}) => btn(o.text ?? 'Cancel', { to, focus: o.focus });
+const acceptWindow = (reason, o = {}) => one(ASIDE) + dialog('Accept KAN-207 anyway?', `<div><p>It joins release 5.12 although this is missing:</p>${items(MISSING)}</div><label class="label">Why is it good enough?<textarea class="field" data-v="Field, long" data-f="release_ticket.reason"${o.bad ? '' : ' data-focus'}>${esc(reason)}</textarea></label>${o.bad ? `<div data-el="problem">${note(o.bad, 'bad', { el: '' })}</div>` : ''}${reason ? '' : '<p class="muted">Write a reason first. It is kept with the ticket.</p>'}`,
+  cancel('release.ticket.set_aside', { focus: o.bad }) + `<span data-el="go">${btn('Accept anyway', { primary: true, why: reason ? '' : 'Write a reason first', to: reason && !o.bad ? 'release.row.accepted' : '' })}</span>`);
+const found = (rows) => `<div class="q-options found" data-el="found">${rows}</div>`;
+const pickRow = (key, title, o = {}) => `<button type="button" class="option"${at({ v: 'Option', to: o.why ? '' : 'release.list.changed', why: o.why, f: 'ticket.id, ticket.title' })}><span class="mono muted">${key}</span><span class="grow">${title}${o.why ? `<span class="option-cost">${o.why}</span>` : ''}</span></button>`;
+const addWindow = (value, rows) => running() + dialog('Add a ticket to 5.12', `<label class="label">Find a ticket<input class="field" data-v="Field" data-focus value="${value}" placeholder="Name or number"></label>${found(rows)}`, cancel('release.head.running'));
+const newWindow = (o) => windowOf(`<header class="window-head"><h1>New ticket</h1></header>`, `<div><span class="label">Type</span><span class="rel-line"><span class="rel-flag">${icon('flag', 16)}</span><b data-f="ticket.type">Release</b></span></div>
+  <label class="label">What is it called?<input class="field" data-v="Field" data-f="ticket.title" value="Filters that stay"></label>
+  <label class="label">Version<input class="field" data-v="Field" data-f="release.version" data-focus value="${o.version}" placeholder="5.12"></label>
+  <p class="muted" data-el="hint" data-f="release.branch">${o.hint}</p>${o.bad ? `<div data-el="problem">${note(o.bad, 'bad', { el: '' })}</div>` : ''}
+  <div class="row-end">${btn('Cancel')}${btn('Create', { primary: true, why: o.why, to: o.to })}</div>`).replace('class="window', 'data-el="scrim" class="window');
+const many = Array.from({ length: 40 }, (_, i) => (i < 11 ? RUN[i] : { key: `KAN-${201 + i}`, title: `Step ${i - 10} of moving the old filters`, s: 'waiting' }));
+
+KB.start({
+  screen: 'release',
+  title: 'Release (A6)',
+  before: () => windowOf(`<header class="window-head"><span class="mono muted">KAN-200</span><h1>Filters that stay</h1></header>`, `<div class="section-head"><h2 class="grow">Sub-tickets</h2><span class="muted">11 sub-tickets</span></div><ul class="tickets">${ALL.map((t, i) => `<li class="ticket"><span class="mono muted">${t.key}</span><span>${link(t.title, { plain: true })}</span><span class="ticket-side">${i < 7 ? chip('Done', 'ok') : i < 10 ? chip('In progress', 'work') : chip('To do', '')}</span></li>`).join('')}</ul>`, { wide: true }),
+  render: {
+    'release.head.draft': () => draft(),
+    'release.head.running': () => running(),
+    'release.head.paused': () => paused('Paused by you. The tickets at work end their run; nothing joins and nothing new starts until you go on.'),
+    'release.head.ready': () => page('ready', ENDED, add({ to: 'release.head.running' }) + close(), DONE),
+    'release.head.handed_over': () => page('handed_over', ENDED, add({ to: 'release.head.running' }) + close(), DONE, { also: link('Pull request #812', { f: 'release.pr_number, release.pr_url' }) }),
+    'release.head.released': () => page('released', ENDED, '', DONE.map((t) => ({ ...t, off: true })), { also: '<span class="muted" data-f="approved_at">27 Dec, 16:20</span>' }),
+    'release.head.closed': () => page('closed', RUNNING.replace('3 at work', '3 waiting'), '', with_({ 207: { s: 'waiting', off: true }, 208: { s: 'waiting', off: true }, 210: { s: 'waiting', off: true }, 211: REASON }, { s: 'in' }), { note: note('Closed by you. The branch release/5.12 is still there.', '', { icon: 'branch' }) }),
+    'release.paused.goal': () => paused('The goal changed. Read it and approve it again to go on.', { first: approve() }),
+    'release.paused.team': () => paused('The Frontend team is not there any more. Give its tickets to another team, then go on.', { after: link('Open the teams') }),
+    'release.paused.could_not_run': () => paused('Lint could not run: the command “npm run lint” does not exist. This does not count as a try.', { after: link('Open the commands') }),
+    'release.paused.stopped': () => paused('Stopped by you. Its tickets wait and go on in the same conversation.', { count: '7 of 11 in, 3 waiting, 1 set aside', rows: RUN.map((t) => (t.s === 'at_work' ? { ...t, s: 'waiting', say: undefined } : t)) }),
+    'release.paused.nothing_left': () => paused('Nothing is left in this release. Add a ticket, or close it.', { count: '11 moved out', rows: with_({}, { s: 'moved_out' }) }),
+    'release.blocked.no_tickets': () => cannot('Add a ticket first', { count: 'No tickets', body: '<p class="empty" data-v="Empty line">No tickets yet.</p>' }),
+    'release.blocked.no_folder': () => cannot('Turn on a folder per ticket first', { after: link('Open the setting') }),
+    'release.blocked.no_repository': () => cannot('The folder of this project is no git repository. You can plan the release, not approve it.'),
+    'release.blocked.branch_exists': () => draft({ acts: approve() + add() + close({ to: '' }), note: note('The branch release/5.12 exists and is not of this release. Nothing was changed. Rename that branch, or give this release another version.', 'bad') }),
+    'release.blocked.failed': () => draft({ acts: approve({ to: '' }) + add() + close({ to: '' }), note: note("Couldn't approve. Nothing was changed.", 'bad', { after: link('Try again', { to: 'release.head.running', focus: true }) }) }),
+    'release.ticket.waiting': () => one({ s: 'waiting', menuTo: 'release.row.menu' }),
+    'release.ticket.at_work': () => one({ s: 'at_work', menuTo: 'release.row.refused' }),
+    'release.ticket.checking': () => one({ s: 'checking', menuTo: 'release.row.menu_checking' }),
+    'release.ticket.in': () => one({ s: 'in' }),
+    'release.ticket.set_aside': () => one(ASIDE),
+    'release.ticket.moved_out': () => one({ s: 'moved_out', more: `<div class="rel-acts">${btn('Try once more', { sm: true, icon: 'undo', to: 'release.ticket.waiting' })}</div>` }),
+    'release.row.hover': () => one({ s: 'waiting', look: 'hover', open: 'hover' }),
+    'release.row.pressed': () => one({ s: 'waiting', look: 'pressed', open: 'pressed', openTo: 'release.ticket.waiting' }),
+    'release.row.focus': () => one({ s: 'waiting', open: 'focus' }),
+    'release.row.menu': () => one({ s: 'waiting', menu: menu(item('Move out', OUT, { to: 'release.ticket.moved_out', focus: true })) }),
+    'release.row.menu_checking': () => one({ s: 'checking', menu: menu(item('Accept anyway', '', { to: 'release.row.accepted', focus: true }) + item('Move out', OUT, { to: 'release.ticket.moved_out' })) }),
+    'release.row.refused': () => one({ s: 'at_work', menu: menu(item('Move out', 'Stop the run first', { why: 'Stop the run first', focus: true })) }),
+    'release.row.action_failed': () => one({ s: 'waiting', more: note("Couldn't move it out. Nothing was changed.", 'bad', { el: '', after: link('Try again', { to: 'release.ticket.moved_out', focus: true }) }) }),
+    'release.row.asks': () => one({ s: 'at_work', more: `<div class="rel-line">${chip('Waits for your answer', 'warn', { f: 'ai_question.state' })}${btn('Answer', { sm: true, to: 'question.card.open' })}</div>` }),
+    'release.row.limit': () => one({ s: 'at_work', more: '<p>The usage limit is reached. It goes on by itself at 16:00.</p>' }),
+    'release.row.again': () => back('<p>The run failed. A new one is at it.</p>'),
+    'release.row.missing': () => back(`<p>Sent back with this list:</p>${items(MISSING)}`),
+    'release.row.conflict': () => back('<p>Both branches change these files: ui/src/filters/bar.tsx, ui/src/filters/fromAddress.ts</p>'),
+    'release.row.waits': () => one({ s: 'checking', more: '<p>Waits until the release goes on.</p>' }, 'paused'),
+    'release.row.stopped': () => one({ s: 'set_aside', more: `<p>Stopped by you</p>${three()}` }),
+    'release.row.once_more': () => one({ s: 'at_work', say: 'At work, one more try' }),
+    'release.row.accepted': () => one({ s: 'in', say: 'In, you accepted it', more: '<p data-f="release_ticket.reason">“The third old link is from 2023, nobody uses it.”</p>' }),
+    'release.row.deleted': () => one({ s: 'in', gone: 'Deleted. Its code is in the release.' }),
+    'release.list.empty': () => draft({ count: 'No tickets', acts: approve({ why: 'Add a ticket first', to: '' }) + add({ to: 'release.ask.add' }) + close({ to: '' }), body: '<p class="empty" data-el="list" data-v="Empty line">No tickets yet. Add the ones that belong together.</p>' }),
+    'release.list.loading': () => windowOf('<header class="window-head"><h1>Filters that stay</h1></header>', skeleton(), { wide: true }),
+    'release.list.load_failed': () => windowOf('<header class="window-head"><h1>Filters that stay</h1></header>', failed('the release', 'release.list.loading'), { wide: true }),
+    'release.list.long': () => running({ acts: add() + close({ to: '' }), version: '5.12-filters-that-stay-after-a-reload-and-in-a-link', title: 'Filters that stay after a reload, in a link that is sent to a colleague, and when the person comes back tomorrow on another computer', count: '1 of 2 in, 1 set aside', rows: [{ ...ALL[0], s: 'in', say: 'In, you accepted it', title: 'Remember the last filter of each person for each project, also when the person signs out, the board is started again or the project gets a new name' }, { ...ALL[10], ...REASON, title: 'saveTheFilterOfThePersonForEachProjectAndForEachBoardWithoutAskingAgain' }] }),
+    'release.list.vietnamese': () => running({ acts: add() + close({ to: '' }), lang: 'vi', title: 'Bộ lọc được giữ lại', count: '1 of 2 in, 1 at work', rows: [{ key: 'KAN-207', lang: 'vi', title: 'Liên kết mở đúng những bộ lọc đã chọn', s: 'in' }, { key: 'KAN-208', lang: 'vi', title: 'Liên kết cũ vẫn mở đúng bộ lọc', s: 'at_work' }] }),
+    'release.list.many': () => running({ acts: add() + close({ to: '' }), count: '7 of 40 in, 3 at work, 1 set aside, 29 waiting', rows: many }),
+    'release.list.offline': () => running({ acts: off(LOST), note: offline(), rows: RUN.map((t) => ({ ...t, off: true })) }),
+    'release.list.changed': () => running({ acts: add() + close({ to: '' }), count: '7 of 12 in, 3 at work, 1 set aside, 1 waiting', rows: [...RUN, { key: 'KAN-212', title: 'Two filters with the same name', s: 'waiting', el: 'new', more: '<p>Ha Nguyen added this just now</p>' }] }),
+    'release.list.no_right': () => running({ acts: '', note: note(RIGHT, '', { icon: 'lock' }), rows: RUN.map((t) => ({ ...t, off: true })) }),
+    'release.ask.no_checks': () => draft() + dialog('Approve without checks?', `<p>The board checks nothing here. Only the team's own word counts.</p><p>${link('Set the commands')}</p>`, cancel('release.head.draft', { focus: true }) + btn('Approve anyway', { primary: true, to: 'release.head.running' })),
+    'release.ask.close': () => running() + dialog('Close release 5.12?', '<p>Nothing more joins it, and it cannot be opened again. The branch release/5.12 and the tickets stay.</p>', cancel('release.head.running', { text: 'Keep it', focus: true }) + btn('Close the release', { primary: true, to: 'release.head.closed' })),
+    'release.ask.add': () => addWindow('', pickRow('KAN-212', 'Two filters with the same name') + pickRow('KAN-214', 'A filter for tickets without a person') + pickRow('KAN-215', 'Send a filter as a picture', { why: 'In release 5.13 already' })),
+    'release.ask.add_none': () => addWindow('map', '<p class="empty">No ticket without a release has “map” in its name.</p>'),
+    'release.ask.accept': () => acceptWindow(''),
+    'release.ask.accept_ready': () => acceptWindow('The third old link is from 2023, nobody uses it.'),
+    'release.ask.accept_conflict': () => acceptWindow('The third old link is from 2023, nobody uses it.', { bad: 'It cannot join: both branches change ui/src/filters/bar.tsx. The release was not changed. Try once more sends it back to the team.' }),
+    'release.new.form': () => newWindow({ version: '', hint: 'The branch gets its name from it: release/&lt;version>. Write a version first.', why: 'Write a version first' }),
+    'release.new.filled': () => newWindow({ version: '5.12', hint: 'Branch: release/5.12', to: 'release.list.empty' }),
+    'release.new.taken': () => newWindow({ version: '5.12', hint: 'Branch: release/5.12', bad: 'Release 5.12 is there already: KAN-200. Give this one another version.' }),
+  },
+});
+</script>
+</body>
+</html>
