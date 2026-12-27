@@ -188,11 +188,21 @@ class Scenes {
     }
   }
 
+  /** Keeps our own window over the wallpaper of KDE. */
+  raise({ win }) {
+    if (this.way === 'library') return;
+    try {
+      this.native.raise(win.getNativeWindowHandle());
+    } catch {
+      // the window or the display went away in this moment; the next look tries again
+    }
+  }
+
   /** Pauses each window nobody can see, and wakes it when it can be seen again. */
   look() {
     for (const scene of this.list) {
       if (scene.win.isDestroyed()) continue;
-      if (this.way !== 'library') this.native.raise(scene.win.getNativeWindowHandle());
+      this.raise(scene);
       const paused = this.away.size > 0 || this.covered(scene) >= COVERED;
       if (paused !== scene.paused) {
         scene.paused = paused;
@@ -203,9 +213,18 @@ class Scenes {
 
   /** True when all but a sliver of the main display's painting can be seen, or the system does not say. */
   inView() {
+    return !this.hidden() && (this.share() ?? 0) <= IN_VIEW;
+  }
+
+  /** True when nobody can see the main display's painting. */
+  hidden() {
     this.look();
-    const [main] = this.list;
-    return Boolean(main) && this.away.size === 0 && (this.covered(main) ?? 0) <= IN_VIEW;
+    return this.list[0]?.paused ?? true;
+  }
+
+  /** How much of the main display's painting is covered, from 0 to 1; null when the system does not say. */
+  share() {
+    return this.list.length > 0 ? this.covered(this.list[0]) : null;
   }
 
   setAway(reason, away) {

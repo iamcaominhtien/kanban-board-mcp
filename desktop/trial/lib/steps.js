@@ -125,10 +125,10 @@ function stepsFor(platform) {
     {
       id: 'cost',
       title: 'Cost',
-      time: '7 minutes, by itself',
+      time: '8 minutes, by itself',
       look: [
         'The app measures by itself: visible, visible with the smoothest motion, covered, on battery.',
-        'Before: plug the charger in, close heavy apps, minimise every other window. Then leave the computer alone.',
+        `Before: plug the charger in, close heavy apps, minimise every other window${mac ? ', turn Stage Manager off' : ''}. Then leave the computer alone.`,
         `This window puts itself away while the painting is measured. To stop, open it again from the ${mac ? 'Dock' : 'task bar'}.`,
         'After about 5 minutes it beeps and asks you to unplug the charger, then measures 2 more minutes. It waits 15 minutes for that. Without a battery press Skip.',
       ],

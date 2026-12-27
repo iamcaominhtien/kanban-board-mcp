@@ -20,6 +20,7 @@ const PARTS = [
 ];
 
 const IN_THE_WAY = 'a window covered part of the painting';
+const OTHER_DISPLAY = 'a display came or went meanwhile';
 
 /** Thrown when the person stops the test. */
 class Stopped extends Error {}
@@ -80,16 +81,26 @@ class Cost {
     this.cover = null;
   }
 
-  /** Measures a part, again from its start when the person opened a window over the painting and moved it away. */
+  /**
+   * Measures a part, again from its start when the person opened a window over the painting and moved it away, and once
+   * more when a display came or went: the cable of the charger may carry one.
+   */
   async measureInView(seconds, title, part) {
     await this.wait(FIRST_SECOND_MS); // starting the page is not part of the cost
     // the system may need a moment more to put the control window away
     for (let tries = 0; !part.cover && tries < 6 && !this.clear(); tries += 1) await this.wait(500);
-    for (;;) {
+    this.anyway = false;
+    for (let displays = 0; displays < 2; ) {
       if (!part.cover && !(await this.inView(title))) return { disturbed: IN_THE_WAY };
       const measured = await this.measure(seconds, title, part);
-      if (measured.disturbed !== IN_THE_WAY) return measured;
+      if (measured.disturbed === OTHER_DISPLAY) {
+        displays += 1;
+        await this.wait(SETTLE_MS);
+      } else if (measured.disturbed !== IN_THE_WAY) {
+        return measured;
+      }
     }
+    return { disturbed: OTHER_DISPLAY };
   }
 
   notMeasured({ id, text }, reason) {
@@ -99,14 +110,15 @@ class Cost {
 
   /** Says why a part that runs is worth nothing, or returns null. */
   disturbance({ cover }, made) {
-    if (this.scenes.made !== made) return 'a display came or went meanwhile';
+    if (this.scenes.made !== made) return OTHER_DISPLAY;
     if (this.scenes.away.size > 0) return 'the screen was locked or the computer slept';
     return cover || this.clear() ? null : IN_THE_WAY;
   }
 
-  /** True when neither the control window nor another app lies over the painting. */
+  /** True when neither the control window nor another app lies over the painting, or the person said to go on anyway. */
   clear() {
-    return this.control.away() && this.scenes.inView();
+    if (!this.control.away()) return false;
+    return this.anyway ? !this.scenes.hidden() : this.scenes.inView();
   }
 
   async measure(seconds, title, part) {
@@ -128,6 +140,7 @@ class Cost {
       ...meter.value(),
       framesPainted: after.frames - before.frames,
       framesAfterFirstSecond: after.frames - afterFirst.frames,
+      coveredShare: Number((this.scenes.share() ?? 0).toFixed(2)),
       heat: process.platform === 'darwin' ? powerMonitor.getCurrentThermalState() : 'unknown',
     };
   }
@@ -153,10 +166,19 @@ class Cost {
     return onBattery;
   }
 
-  /** Waits until all of the painting can be seen. */
-  inView(title) {
-    const text = `${title}. Nothing may lie over the painting: minimise the other windows, then this one. Or press Skip.`;
-    return this.ask(text, () => this.clear());
+  /**
+   * Waits until all of the painting can be seen. Skip measures all the same: a window that covers it may be one nobody
+   * sees, of a screen recorder for example. Resolves with false when there is nothing to measure.
+   */
+  async inView(title) {
+    const text = `${title}. Nothing may lie over the painting: minimise the other windows, then this one. Or press Skip to measure anyway.`;
+    this.skipped = false;
+    if (await this.ask(text, () => this.clear())) return true;
+    if (!this.skipped) return false;
+    this.anyway = true;
+    this.control.hide();
+    await this.wait(SETTLE_MS);
+    return this.clear();
   }
 
   async openCover() {

@@ -11,6 +11,7 @@ function faults({ steps }) {
     if (!worked) found.push(`desktop ${id} did not work: ${error}`);
     else if (clicks !== 1) found.push(`desktop ${id} counted ${clicks} clicks, not 1`);
   }
+  if (!steps.desktop.ownBehind.measured.cameBackFromDock) found.push('the control window did not come back from the Dock');
   for (const id of ['public', 'privateSide', 'privatePage']) {
     const { error, shownAfterMs, removedAfterMs } = steps.lock[id].measured;
     if (error) found.push(`lock ${id}: ${error}`);

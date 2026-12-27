@@ -13,16 +13,16 @@ screen, and what that costs. It is not part of the Kanban Board app and is never
 **Save your work in other apps first.** The app changes no setting. All it does is open windows of its own, and they go when
 it quits. If something ever stays on the screen, restart the Mac: that removes everything the app did.
 
-You need macOS 13 (Ventura) or later, your Mac password, the charger (on a MacBook), and 40 minutes in which nobody else needs the Mac. A second display
-is good to have, not a must.
+You need macOS 13 (Ventura) or later, your Mac password, the charger (on a MacBook), and 40 minutes in which nobody else
+needs the Mac. A second display is good to have, not a must.
 
 ### 1. Download it
 
 1. Find out which Mac you have: Apple menu > **About This Mac**. "Chip: Apple M…" is Apple silicon, "Processor: … Intel" is
    Intel.
 2. Sign in to GitHub and open the run that the message or the
-   [pull request of gh-505](https://github.com/iamcaominhtien/kanban-board-mcp/pull/551) links. A run keeps its files for
-   30 days. If they are gone, ask in that conversation for a new build.
+   [pull request of gh-505](https://github.com/iamcaominhtien/kanban-board-mcp/pull/551) links. A run
+   keeps its files for 30 days. If they are gone, ask in that conversation for a new build.
 3. At the bottom of the run, under **Artifacts**, click `home-trial-macos-arm64` for Apple silicon or `home-trial-macos-x64`
    for Intel. `tried-on-the-runner` is not for you.
 4. In Downloads, double-click the zip. If another zip with the same name comes out of it, double-click that one too. You
@@ -51,7 +51,7 @@ note is optional. Each answer is saved at once. You can close the app and go on 
 | 1. Desktop | 15 min | A painting with six walking characters lies on your desktop, in three ways, one after the other. Two show it under your icons; the one "over the icons" hides them until it stops. A click may make macOS move all windows aside: click **Home Trial** in the Dock to get the questions back. |
 | 2. Corner | 5 min | A small window sits at the bottom right. Typing in another app must go on undisturbed, and the window must be away while an app is in full screen. |
 | 3. Lock screen | 8 min | You press Start, then lock the Mac with **Control + Command + Q**. A test page may show for up to 10 seconds, then it is gone by itself. **Count to 12 before you unlock**, and type the password: Touch ID or an Apple Watch would unlock too early. Then answer. There are four tries; in the last one the app ends itself on purpose while the Mac is locked: unlock, open the app again and answer there. |
-| 4. Cost | 8 min | Plug the charger in, minimise your other windows, press Start, and leave the Mac alone. The Home Trial window puts itself away while the painting is measured; to stop, open it from the Dock. After about 5 minutes it beeps and asks you to **unplug** the charger (it waits 15 minutes for that), then it measures for 2 more minutes. On a Mac without a battery press **Skip**. Listen for the fan. |
+| 4. Cost | 8 min | Plug the charger in, minimise your other windows, turn Stage Manager off, press Start, and leave the Mac alone. The Home Trial window puts itself away while the painting is measured; to stop, open it from the Dock. After about 5 minutes it beeps and asks you to **unplug** the charger (it waits 15 minutes for that), then it measures for 2 more minutes. On a Mac without a battery press **Skip**. Listen for the fan. |
 | 5. Finish | 1 min | Start takes every test window away. Look at your desktop and tick the list below. |
 
 If the test page ever covers the password field, wait 10 seconds. If it is still there, type your password and press Return:

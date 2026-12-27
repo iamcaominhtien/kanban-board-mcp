@@ -18,6 +18,8 @@ const { describe } = require('./lib/system');
 
 const USAGE_EVERY_MS = 2000;
 const LOCK_EVERY_MS = 1000;
+/** How long a page that is asked for its numbers may take, so that Stop and Quit always work. */
+const ANSWER_MS = 1000;
 /** The window manager needs a moment to put a window in its place. */
 const SETTLE_MS = 500;
 const SIGNALS = ['suspend', 'resume', 'lock-screen', 'unlock-screen', 'on-ac', 'on-battery', 'thermal-state-change'];
@@ -96,8 +98,9 @@ class Trial {
 
   /** Brings the control window up, also from the Dock or the task bar. */
   showControl() {
+    if (!this.control || this.control.isDestroyed()) return;
     if (this.control.isMinimized()) this.control.restore();
-    this.control.moveTop();
+    this.control.show();
   }
 
   /** Ends the try that runs and says how it went. */
@@ -116,7 +119,7 @@ class Trial {
   async saveCounts() {
     const { running } = this;
     if (running?.step !== 'desktop' || this.scenes.list.length === 0) return;
-    const { clicks, frames } = await this.scenes.counts().catch(() => ({}));
+    const { clicks, frames } = await Promise.race([this.scenes.counts().catch(() => ({})), wait(ANSWER_MS).then(() => ({}))]);
     if (this.running === running && clicks !== undefined) this.measured({ clicksCounted: clicks, framesPainted: frames });
   }
 
@@ -217,7 +220,7 @@ class Trial {
     });
     const { cost } = this;
     if (!(await cost.run())) return;
-    const missing = cost.missing.length > 0 ? ` Not measured: ${cost.missing.join('; ')}.` : '';
+    const missing = cost.missing.length > 0 ? ` Not measured: ${cost.missing.join('; ')}. Start measures all of it again, if you want that number.` : '';
     this.ended(`Done and saved.${missing} Please answer the questions about the fan.`);
   }
 
@@ -240,6 +243,18 @@ class Trial {
     app.quit();
   }
 
+  /** Asks the workflow to open the app again, as a click in the Dock does, and writes whether the control window came back. */
+  async reopened() {
+    await wait(3000); // the click on the painting comes first
+    this.control.show();
+    this.control.minimize();
+    await wait(2000);
+    const away = this.control.isMinimized();
+    console.log('open me');
+    for (let waited = 0; waited < 10_000 && this.control.isMinimized(); waited += 200) await wait(200);
+    this.measured({ cameBackFromDock: away && !this.control.isMinimized() });
+  }
+
   /** Runs one try for a few seconds, without a person. */
   async runAlone(step, attempt) {
     if (step === 'desktop') this.control.hide(); // leaves the painting free for a picture and a click
@@ -253,6 +268,7 @@ class Trial {
     if (step === 'desktop') {
       const { x, y } = await this.scenes.button();
       console.log(`click at ${x} ${y}`);
+      if (checkMac && attempt === 'ownBehind') await this.reopened();
     }
     await wait(5000);
     await this.saveCounts();
@@ -338,7 +354,9 @@ async function main() {
   session.defaultSession.setSpellCheckerLanguages([]);
   session.defaultSession.setSpellCheckerEnabled(false);
   const trial = new Trial();
-  app.on('second-instance', () => trial.control?.show());
+  app.on('second-instance', () => trial.showControl());
+  // a click in the Dock: macOS brings no minimised window back while another window, our painting, can be seen
+  app.on('activate', () => trial.showControl());
   app.on('before-quit', () => trial.clear());
   app.on('will-quit', (event) => {
     if (!trial.kwin) return;

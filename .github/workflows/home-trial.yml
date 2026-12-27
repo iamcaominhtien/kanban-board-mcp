@@ -97,14 +97,17 @@ jobs:
           HOME_TRIAL_DIR="$PWD/smoke/app" "$app/Contents/MacOS/Home Trial" --auto --check-mac --cost-seconds=10 > smoke/log.txt 2>&1 &
           pid=$!
           clicked=0
-          for shot in $(seq 1 99); do
+          opened=no
+          for shot in $(seq 1 130); do
             kill -0 "$pid" 2>/dev/null || break
             places=$(grep -c '^click at' smoke/log.txt || true)
             if [ "$places" -gt "$clicked" ]; then
               clicked=$places
               ./smoke-click $(grep '^click at' smoke/log.txt | tail -1 | cut -d' ' -f3-)
             fi
-            screencapture -x "smoke/$(printf %02d "$shot").png" || true
+            # what a click on the app in the Dock does
+            if [ "$opened" = no ] && grep -q '^open me' smoke/log.txt; then opened=yes; open "$app"; fi
+            screencapture -x "smoke/$(printf %03d "$shot").png" || true
             sleep 1
           done
           wait "$pid"

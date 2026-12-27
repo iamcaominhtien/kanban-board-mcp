@@ -27,6 +27,8 @@ function setUp(context, options = {}) {
       scenes.opened = null;
     },
     inView: () => !scenes.covered,
+    hidden: () => false,
+    share: () => (scenes.covered ? 0.3 : 0),
     counts: async () => ({ frames: 0, clicks: 0 }),
   };
   const control = {
@@ -95,9 +97,32 @@ test('a part is measured again from its start after the person opened the contro
   assert.equal(parts.visible.measured, true);
 });
 
+test('Skip measures under a window that nobody can move away, and writes how much it covers', async (context) => {
+  const { cost, parts, scenes } = setUp(context);
+  scenes.covered = true;
+  const run = cost.run();
+  await pass(context, 5000);
+  cost.skip();
+  await pass(context, 8000);
+  assert.deepEqual([parts.visible.measured, parts.visible.coveredShare], [true, 0.3]);
+  cost.stop();
+  await pass(context, 1000);
+  await run;
+});
+
+test('a part is measured once more after a display came or went', async (context) => {
+  const { cost, parts, scenes } = setUp(context);
+  const run = cost.run();
+  await pass(context, 2500);
+  scenes.made += 1;
+  await pass(context, 40_000);
+  await run;
+  assert.equal(parts.visible.measured, true);
+});
+
 test('another display, a lock and a stop of the clock end the part without a number', async (context) => {
   const spoil = {
-    'display came or went': ({ scenes }) => { scenes.made += 1; },
+    'display came or went': ({ scenes }) => { scenes.made += 1; scenes.restless = true; },
     'locked or the computer slept': ({ scenes }) => { scenes.away.add('locked'); },
     'stood still': ({ late }) => { late.by = 30_000; },
   };
@@ -111,6 +136,11 @@ test('another display, a lock and a stop of the clock end the part without a num
     await pass(context, 2500);
     happen({ scenes, late });
     await pass(context, 1500);
+    if (scenes.restless) {
+      await pass(context, 3500);
+      scenes.made += 1;
+      await pass(context, 4000);
+    }
     assert.ok(parts.visible?.reason.includes(reason), `${reason}: ${JSON.stringify(parts.visible)}`);
     cost.stop();
     await pass(context, 2000);
