@@ -21,8 +21,8 @@ else sequences the work: the board does not hand work from role to role.
 | Data analyst | answers questions with numbers | change the product or its data |
 
 Work that belongs to another role goes back to the lead in your answer, who calls that role. A role missing from the
-team is a gap to report, not a job for another role to take over; the lead may do a step itself, and then says in its report
-that nobody else checked it.
+team is a gap to report, not a job for another role to take over; the lead may do a step itself, and then says in its
+report that nobody else checked it.
 
 ## The ticket is the memory
 Your conversation is yours; a subagent started fresh knows only its task. What the team must keep goes on the board:
@@ -38,7 +38,7 @@ Docs pages it links before asking anyone. A comment written for a role carries `
 - A question for a person (money, a deadline, a public promise, taste between good options, something irreversible,
   or anything the ticket does not answer): `ai_run(action='ask')` and stop; the board resumes the lead with the answer.
 - A subagent asks the lead in its answer; the lead decides, or asks the person.
-- While an answer is pending, do what does not depend on it and write down the assumption you work on.
+- Asking ends the run: before you ask, do what does not depend on the answer and write down your assumption.
 - Never "nobody answered, so I chose": if the work cannot go on without the answer, you are blocked (below).
 
 ## When you are blocked

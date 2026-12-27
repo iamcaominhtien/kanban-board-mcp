@@ -1744,17 +1744,17 @@
    [
     "working-a-ticket",
     {
-     "sha256": "474c3a18e86ca44a1a13f054f44c1407eefac8c6a77d8dd65c0f7b7fbf28cf56",
-     "chars": 6418,
-     "bytes": 6444
+     "sha256": "bcab6ee366f42b9ea9b813905f68c7e97bd20e0deb8931d943a9d42d62b79cb1",
+     "chars": 6651,
+     "bytes": 6679
     }
    ],
    [
     "working-with-tickets",
     {
-     "sha256": "269dd9580966b2510d6f8c65adf46882de9aa0fc576736dd5a984d784c3b74be",
-     "chars": 11268,
-     "bytes": 11291
+     "sha256": "034f92edb2d30a19c9f89b42f9c3101372b938c49e4dfdedd141cb5a2e7eb594",
+     "chars": 11415,
+     "bytes": 11443
     }
    ],
    [
@@ -1784,9 +1784,9 @@
    [
     "working-together",
     {
-     "sha256": "05c87e3f30a8c0f5e4897266f6e4acaeb45b1fdc57d27cc5787b90d6fa86ea5d",
-     "chars": 4054,
-     "bytes": 4054
+     "sha256": "0161b0e133defd30e1c5e72d78c8aa46290ab601974a2f6e93c5283087c3c90e",
+     "chars": 4060,
+     "bytes": 4060
     }
    ],
    [
@@ -1808,9 +1808,9 @@
    [
     "brainstorming",
     {
-     "sha256": "75c4dea2a9768024631509881469facf3c1d41649a422f9eb28c984bf762bc02",
-     "chars": 2543,
-     "bytes": 2631
+     "sha256": "3fd391674ab700ae942e08eea58f79d348db9e85d6a4c74d063f077fac94852a",
+     "chars": 2574,
+     "bytes": 2662
     }
    ],
    [
@@ -1856,25 +1856,25 @@
    [
     "role-pm",
     {
-     "sha256": "f9811598d74ed4c569b84082da522f2fcd2efb3bdab25ea0ad6bdcf404c43bc4",
-     "chars": 3784,
-     "bytes": 3786
+     "sha256": "a96800d19b21d44aa2d977e40a193940314a097b6a383b727b79a23a48093a26",
+     "chars": 3924,
+     "bytes": 3926
     }
    ],
    [
     "role-ba",
     {
-     "sha256": "1ea036434db3294c4bf2d9c02c33114ee47643d6e2d52988550619691f174fe2",
-     "chars": 6966,
-     "bytes": 7015
+     "sha256": "f90f40d0d63f9ecce9ac6d15c74275423d0eebaa1e23f86f4b9c583328d718ee",
+     "chars": 6998,
+     "bytes": 7047
     }
    ],
    [
     "role-dev",
     {
-     "sha256": "79dc710cd16bf524efb30abd364810a7a3f5bb72718575ae439a91b7dd208430",
-     "chars": 3353,
-     "bytes": 3353
+     "sha256": "a24f85d2a2a2c8ce1a285df9089ab1e51dbe2a6d3a6bfee285678bd65f985415",
+     "chars": 3416,
+     "bytes": 3416
     }
    ],
    [
@@ -1888,9 +1888,9 @@
    [
     "role-qa",
     {
-     "sha256": "21cf97299b7f6f187912fed3cbfcc9f42989d2bc62f9dbf37519d5ac1aa65179",
-     "chars": 2918,
-     "bytes": 2926
+     "sha256": "176cf5e0b2721a43a0b3b10084df7f7ea68f2567547520d22612f312b818599b",
+     "chars": 2920,
+     "bytes": 2928
     }
    ],
    [
@@ -1982,7 +1982,7 @@
    },
    {
     "name": "working-a-ticket",
-    "description": "REQUIRED for every AI member (the lead and each role) before any work on a ticket: how to work it from the first read to the report, and how to leave the ticket (status, criteria, closing comment) so a person sees what happened. Read the project first, plan, stay in your role, review your own work, report only what you did and saw.",
+    "description": "REQUIRED for every AI member (the lead and each role) before any work on a ticket: how to work it from the first read to the report, and how to leave the ticket (status, criteria, closing comment) so a person sees what happened. Read the project first, plan, stay in your role, review your own work, report only what you did and saw. Read it too before you write or split a ticket: it holds the ticket form.",
     "role": null,
     "craft_roles": null,
     "always_on": true
@@ -2194,8 +2194,8 @@
     ],
     [
      "skills/brainstorming/SKILL.md",
-     "75c4dea2a9768024631509881469facf3c1d41649a422f9eb28c984bf762bc02",
-     2631
+     "3fd391674ab700ae942e08eea58f79d348db9e85d6a4c74d063f077fac94852a",
+     2662
     ],
     [
      "skills/canvas-design/SKILL.md",
@@ -2344,8 +2344,8 @@
     ],
     [
      "skills/role-ba/SKILL.md",
-     "1ea036434db3294c4bf2d9c02c33114ee47643d6e2d52988550619691f174fe2",
-     7015
+     "f90f40d0d63f9ecce9ac6d15c74275423d0eebaa1e23f86f4b9c583328d718ee",
+     7047
     ],
     [
      "skills/role-ba/templates/bugfix-spec.md",
@@ -2364,18 +2364,18 @@
     ],
     [
      "skills/role-ba/templates/example-map.md",
-     "b99dbd66b45c40ce7313716ddf593c4b45f131a82715e30932282d08d6d1c35c",
-     561
+     "fd53b602c8234cdd0740c457a15eba38288ccf4e5a6b299262ec7a8bb3127de5",
+     634
     ],
     [
      "skills/role-ba/templates/examples/feature-spec-example.md",
-     "36925a1d75ee58499e5ce45414dd6fe257520e78bb921398a949ef5bdcce7390",
-     2978
+     "df18b959f5f19c43dad9eb565c891cd0f5e5a32bcf034cf563690c17871c6107",
+     3253
     ],
     [
      "skills/role-ba/templates/feature-spec.md",
-     "f7068fb6592683cd0de7b1ce7b073752e0160ec791bd01a790a580aa65e73a78",
-     1901
+     "e912e552921dbe0483ff97d19531bbfcaab6e84d7a47506261afa51a3d72a76e",
+     2003
     ],
     [
      "skills/role-ba/templates/nfr-checklist.md",
@@ -2389,8 +2389,8 @@
     ],
     [
      "skills/role-ba/templates/quality-checklist.md",
-     "9a1e342548c1ed85a0d6946de4de6bbb0ce8fb8f2eec920df9951e2768168fbf",
-     1628
+     "eb98b18b59780edc15919e3093cb978f6c81f5946098f0f12d34c1189ee68f42",
+     1624
     ],
     [
      "skills/role-ba/templates/use-case.md",
@@ -2404,8 +2404,8 @@
     ],
     [
      "skills/role-dev/SKILL.md",
-     "79dc710cd16bf524efb30abd364810a7a3f5bb72718575ae439a91b7dd208430",
-     3353
+     "a24f85d2a2a2c8ce1a285df9089ab1e51dbe2a6d3a6bfee285678bd65f985415",
+     3416
     ],
     [
      "skills/role-devops/SKILL.md",
@@ -2414,13 +2414,13 @@
     ],
     [
      "skills/role-pm/SKILL.md",
-     "f9811598d74ed4c569b84082da522f2fcd2efb3bdab25ea0ad6bdcf404c43bc4",
-     3786
+     "a96800d19b21d44aa2d977e40a193940314a097b6a383b727b79a23a48093a26",
+     3926
     ],
     [
      "skills/role-qa/SKILL.md",
-     "21cf97299b7f6f187912fed3cbfcc9f42989d2bc62f9dbf37519d5ac1aa65179",
-     2926
+     "176cf5e0b2721a43a0b3b10084df7f7ea68f2567547520d22612f312b818599b",
+     2928
     ],
     [
      "skills/role-reviewer/SKILL.md",
@@ -2829,18 +2829,18 @@
     ],
     [
      "skills/working-a-ticket/SKILL.md",
-     "474c3a18e86ca44a1a13f054f44c1407eefac8c6a77d8dd65c0f7b7fbf28cf56",
-     6444
+     "bcab6ee366f42b9ea9b813905f68c7e97bd20e0deb8931d943a9d42d62b79cb1",
+     6679
     ],
     [
      "skills/working-together/SKILL.md",
-     "05c87e3f30a8c0f5e4897266f6e4acaeb45b1fdc57d27cc5787b90d6fa86ea5d",
-     4054
+     "0161b0e133defd30e1c5e72d78c8aa46290ab601974a2f6e93c5283087c3c90e",
+     4060
     ],
     [
      "skills/working-with-tickets/SKILL.md",
-     "269dd9580966b2510d6f8c65adf46882de9aa0fc576736dd5a984d784c3b74be",
-     11291
+     "034f92edb2d30a19c9f89b42f9c3101372b938c49e4dfdedd141cb5a2e7eb594",
+     11443
     ]
    ]
   },
@@ -2889,8 +2889,8 @@
      ],
      [
       "skills/working-a-ticket/SKILL.md",
-      "474c3a18e86ca44a1a13f054f44c1407eefac8c6a77d8dd65c0f7b7fbf28cf56",
-      6444
+      "bcab6ee366f42b9ea9b813905f68c7e97bd20e0deb8931d943a9d42d62b79cb1",
+      6679
      ]
     ]
    },
@@ -3302,8 +3302,8 @@
      ],
      [
       "skills/role-ba/SKILL.md",
-      "1ea036434db3294c4bf2d9c02c33114ee47643d6e2d52988550619691f174fe2",
-      7015
+      "f90f40d0d63f9ecce9ac6d15c74275423d0eebaa1e23f86f4b9c583328d718ee",
+      7047
      ],
      [
       "skills/role-ba/templates/bugfix-spec.md",
@@ -3322,18 +3322,18 @@
      ],
      [
       "skills/role-ba/templates/example-map.md",
-      "b99dbd66b45c40ce7313716ddf593c4b45f131a82715e30932282d08d6d1c35c",
-      561
+      "fd53b602c8234cdd0740c457a15eba38288ccf4e5a6b299262ec7a8bb3127de5",
+      634
      ],
      [
       "skills/role-ba/templates/examples/feature-spec-example.md",
-      "36925a1d75ee58499e5ce45414dd6fe257520e78bb921398a949ef5bdcce7390",
-      2978
+      "df18b959f5f19c43dad9eb565c891cd0f5e5a32bcf034cf563690c17871c6107",
+      3253
      ],
      [
       "skills/role-ba/templates/feature-spec.md",
-      "f7068fb6592683cd0de7b1ce7b073752e0160ec791bd01a790a580aa65e73a78",
-      1901
+      "e912e552921dbe0483ff97d19531bbfcaab6e84d7a47506261afa51a3d72a76e",
+      2003
      ],
      [
       "skills/role-ba/templates/nfr-checklist.md",
@@ -3347,8 +3347,8 @@
      ],
      [
       "skills/role-ba/templates/quality-checklist.md",
-      "9a1e342548c1ed85a0d6946de4de6bbb0ce8fb8f2eec920df9951e2768168fbf",
-      1628
+      "eb98b18b59780edc15919e3093cb978f6c81f5946098f0f12d34c1189ee68f42",
+      1624
      ],
      [
       "skills/role-ba/templates/use-case.md",
@@ -3357,8 +3357,8 @@
      ],
      [
       "skills/role-dev/SKILL.md",
-      "79dc710cd16bf524efb30abd364810a7a3f5bb72718575ae439a91b7dd208430",
-      3353
+      "a24f85d2a2a2c8ce1a285df9089ab1e51dbe2a6d3a6bfee285678bd65f985415",
+      3416
      ]
     ]
    },

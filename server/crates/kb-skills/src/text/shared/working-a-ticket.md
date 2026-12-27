@@ -11,7 +11,8 @@
 ## The ticket form
 When you write a ticket of any type (a new one, or a split), its description has these headings, in this order. In a
 Vietnamese project use the Vietnamese ones. A person's own ticket stays as they wrote it unless they ask you to
-rewrite it.
+rewrite it. Write each heading as its own bullet with the name in bold (`- **Why:** …`): plain lines run together
+on the ticket.
 
 | Heading | Vietnamese | What goes under it |
 |---|---|---|
@@ -35,13 +36,13 @@ what to do with a deleted filter, and whether speed is part of it.
 
 Good, a ticket titled "Old links still open":
 ```
-Why: People saved links to their boards. After 5.12 those links must still show the same tickets.
-In: links made in 5.11 or earlier, with a tag, a person, or both.
-Not in: links to one ticket; speed.
-Example: /b/7?tag=ui opens Kanban Redesign with the tag ui on. 9 tickets show.
-Where: ui/src/filters/fromAddress.ts and its test.
-Edge cases: no filter; the same filter twice; Vietnamese letters; a very long link.
-Waits for: None
+- **Why:** People saved links to their boards. After 5.12 those links must still show the same tickets.
+- **In:** links made in 5.11 or earlier, with a tag, a person, or both.
+- **Not in:** links to one ticket; speed.
+- **Example:** /b/7?tag=ui opens Kanban Redesign with the tag ui on. 9 tickets show.
+- **Where:** ui/src/filters/fromAddress.ts and its test.
+- **Edge cases:** no filter; the same filter twice; Vietnamese letters; a very long link.
+- **Waits for:** None
 ```
 Its criterion, in the list: "A filter that no longer exists is skipped. Check: open /b/7?tag=gone → "1 filter no
 longer exists" shows."

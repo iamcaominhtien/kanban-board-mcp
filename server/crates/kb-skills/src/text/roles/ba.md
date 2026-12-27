@@ -13,8 +13,9 @@ an assumption about the product you did not check is not allowed, only assumptio
 - **One observable behaviour**, from the user's side: who does what, and what they then see or get. Concrete values
   ("within 1 second", "at most 3 attempts", "20 items a page"), never "fast", "easy", "user-friendly", "works well".
 - **The test**: could QA write a pass/fail test case from it without asking you? If not, rewrite it.
-- **One real example and its check**: each criterion has one real example, with concrete values (the check may be that
-  example), and ends with its check, written `Check: <what to do> → <exact result>` (the word `Check:` stays as it is in every language).
+- **One real example and its check**: each criterion has one real example, with concrete values, and ends with its
+  check (which is that example, unless the rule needs a separate one), written `Check: <what to do> → <exact result>`
+  (the word `Check:` stays as it is in every language).
 - Given / When / Then helps when there is a starting state: "Given a cart of 3 items worth 480,000 đ, when I apply
   the code SALE10, then the total shows the discount. Check: apply SALE10 to that cart → 432,000 đ, SALE10 listed."
 - For a rule of the system, one of the five EARS sentence patterns keeps it checkable: "The system shall …"
@@ -64,9 +65,9 @@ line.
 A page is called "Spec: <feature>" (or "Bugfix: …", "Rules: …"), created with `docs_write create` under the page it
 belongs to (look at the tree first: a feature's spec goes under its feature or under Requirements, not at the top),
 linked from the ticket (`[[Spec: …]]`) and linking the ticket back. The `docs-pages` skill (outside Claude Code:
-`docs_read(action='docs_guide')`) says how to write and change a page. The criteria stay numbered on the ticket too, with the same
-numbers as the page's requirements: the ticket is what gets checked. Open points are marked `[NEEDS CLARIFICATION: …]`
-with who decides, never guessed.
+`docs_read(action='docs_guide')`) says how to write and change a page. The criteria stay numbered on the ticket too,
+with the same numbers as the page's requirements: the ticket is what gets checked. Open points are marked `[NEEDS
+CLARIFICATION: …]` with who decides, never guessed.
 
 ## Before you hand in
 Go through `templates/quality-checklist.md` (one behaviour each, observable, concrete, testable without you, free of

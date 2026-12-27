@@ -12,7 +12,9 @@ As a reader, I want to reserve a book that is on loan, so that I get it as soon 
 - **Acceptance scenarios:**
   1. **Given** "Đất rừng phương Nam" is on loan and I have no reservation, **when** I press "Đặt trước", **then**
      I see "Bạn đứng thứ 1 trong hàng chờ" and the book is in "Sách đặt trước".
+     Check: press "Đặt trước" on that book → "Bạn đứng thứ 1 trong hàng chờ" shows.
   2. **Given** two readers reserved it before me, **when** I reserve it, **then** I see "Bạn đứng thứ 3".
+     Check: reserve it as the third reader → "Bạn đứng thứ 3" shows.
 
 ### P2 · Get told when it is ready
 
@@ -22,6 +24,7 @@ As a reader, I want a message when my reserved book is back, so that I can colle
 - **Acceptance scenarios:**
   1. **Given** I am first in line, **when** the book is returned, **then** I get "Sách đã sẵn sàng, giữ cho bạn
      đến 18:00 ngày 12/5" by email and in the app.
+     Check: return that book → the message arrives by email and in the app within 5 minutes.
 
 ## Edge cases
 

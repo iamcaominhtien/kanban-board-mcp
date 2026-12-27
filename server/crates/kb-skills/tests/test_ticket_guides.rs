@@ -22,7 +22,9 @@ fn the_ticket_form_has_its_headings_in_both_languages_and_in_order() {
     assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "out of order: {at:?}");
     // the good example uses the same headings, in the same order
     let example = guide.split("```").nth(1).expect("the good example");
-    let lines: Vec<&str> = example.lines().filter_map(|line| line.split_once(':')).map(|(head, _)| head).collect();
+    // each is a bullet with its name in bold: plain lines run together on the ticket
+    let lines: Vec<&str> =
+        example.lines().filter_map(|line| line.strip_prefix("- **")?.split_once(":**")).map(|(head, _)| head).collect();
     assert_eq!(lines, TICKET_FORM.map(|(en, _)| en));
 }
 
@@ -57,7 +59,10 @@ fn the_dev_guide_promises_no_check_by_the_board() {
             assert!(!guide.contains(gone), "{gone}");
         }
     }
-    assert!(flat(role_skills::guide("dev").expect("dev")).contains("the red and the green output in your report"));
+    assert!(
+        flat(role_skills::guide("dev").expect("dev"))
+            .contains("the red and the green output in your report and in the work log")
+    );
 }
 
 #[test]
@@ -67,4 +72,6 @@ fn the_ba_templates_ask_for_the_same_criterion_as_the_guide() {
     assert!(checklist.contains("more than 8 criteria, or about 4 rules"));
     let bugfix = ba_templates::text("bugfix-spec").expect("the bugfix spec");
     assert!(bugfix.contains("Check: <what to do> → <exact result>"));
+    let spec = ba_templates::text("feature-spec").expect("the feature spec");
+    assert!(spec.contains("Check: <what to do> → <exact result>"));
 }

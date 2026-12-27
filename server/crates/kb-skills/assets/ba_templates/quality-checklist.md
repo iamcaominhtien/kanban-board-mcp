@@ -22,5 +22,5 @@ and longer. Go through this list; fix what fails.
       proposed.
 
 ## Length
-- [ ] A criterion is its rule in one or two lines, then its example and check. A spec page is as long as its content needs, usually under two screens; cut
-      repetition, history and general advice.
+- [ ] A criterion is its rule in one or two lines, then its example and check. A spec page is as long as its content
+  needs, usually under two screens; cut repetition, history and general advice.

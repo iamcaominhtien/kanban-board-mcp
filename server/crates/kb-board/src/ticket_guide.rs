@@ -101,7 +101,8 @@ every part for that glance. The tools: `manage_ticket` (the ticket, its relation
 - **Title**: what changes, seen from outside, in the project's language, under about 70 characters. "Login: a wrong
   password shows no message", "Nhắc uống nước mỗi giờ". Not "Fix bug", not "Update file.py".
 - **Description**: the ticket form of `working-a-ticket`: Why, In, Not in, Example, Where, Edge cases, Waits for
-  (Vietnamese headings in a Vietnamese project), one to three lines each. For a bug, Example holds the steps, what
+  (Vietnamese headings in a Vietnamese project), each a bullet with the name in bold (`- **Why:** …`), one to three
+  lines; an empty one says None (`Không có gì`). A person's own ticket stays as written unless they ask. For a bug, Example holds the steps, what
   happens and what should. Links to pages and tickets. No build steps (sub-tasks) and no history (work log).
 - **Acceptance criteria**: one condition each that a tester can check from outside, with the exact number or text
   when it matters, ending with `Check: <what to do> → <exact result>`. Good: "A wrong password keeps the email. Check:
