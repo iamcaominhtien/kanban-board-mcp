@@ -33,6 +33,8 @@
   font-size: 14px;
   font-weight: 700;
   line-height: 1.25;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .muted {
   margin: 0;
