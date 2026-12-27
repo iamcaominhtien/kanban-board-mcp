@@ -267,9 +267,10 @@ export default {
       await home(s);
       const d = await openCard();
       await d.getByRole('button', { name: `Run ${TEAM}` }).click();
-      await d.getByText(`${TEAM} asks a question`).waitFor({ timeout: 40000 });
-      await d.getByText('Which database: SQLite or PostgreSQL?').first().waitFor();
-      await d.getByRole('button', { name: 'Answer and resume' }).waitFor();
+      const card = d.getByRole('article', { name: `${TEAM} asks` });
+      await card.waitFor({ timeout: 40000 });
+      await card.getByText('Which database: SQLite or PostgreSQL?').waitFor();
+      await card.getByRole('button', { name: 'Send', exact: true }).waitFor();
       await d.getByText('Needs input', { exact: true }).first().waitFor();
       await closeTicket(s);
       await p.getByText(/Asks user: Which database/).waitFor();
@@ -280,10 +281,12 @@ export default {
     await s.step('answer the question: the same run resumes and finishes with the answer', async () => {
       s.server.fake({ FAKE_CLAUDE_MODE: 'v2' });
       const d = await openCard();
-      await d.getByRole('textbox', { name: 'Type an answer…' }).fill('SQLite');
-      await d.getByRole('button', { name: 'Answer and resume' }).click();
-      await d.getByRole('button', { name: 'Answer and resume' }).waitFor({ state: 'detached', timeout: 40000 });
-      await d.getByText('Answer sent to the lead').first().waitFor().catch(() => {});
+      const card = d.getByRole('article', { name: `${TEAM} asks` });
+      await card.getByRole('textbox').fill('SQLite');
+      await card.getByRole('button', { name: 'Send', exact: true }).click();
+      await card.getByText(/^Sent in \d+ s$/).waitFor();
+      // ten seconds to take it back, then it goes out
+      await card.getByText('Sent', { exact: true }).waitFor({ timeout: 40000 });
       // the ticket opens on its own tab or on its runs, as it was left: look at the run in both cases
       await p.waitForTimeout(500);
       if (await d.getByRole('tablist', { name: 'Ticket or AI activity' }).count()) {

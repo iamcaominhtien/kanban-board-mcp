@@ -1,7 +1,15 @@
-import { ensureProject, createTicket, openTicket } from "../lib/ui.mjs";
+import {
+  ensureProject,
+  createTicket,
+  openTicket,
+  closeTicket,
+  home,
+} from "../lib/ui.mjs";
 
 export default {
-  name: "AI release: a criterion keeps its check and its result, a review keeps its findings",
+  name: "AI release: criteria keep their results, reviews their findings, questions take one click",
+  // the last step lets the board's clock pass the wait of a question
+  clock: true,
   async run(s) {
     const p = s.page;
     const dlg = () => p.getByRole("dialog", { name: /^Ticket / });
@@ -50,6 +58,35 @@ export default {
         body,
       );
     };
+    let team;
+    let project;
+    // A run that stops with one question: two choices, the first suggested, the work can be undone.
+    const askFrom = async (title, key, question) => {
+      s.server.fake({
+        FAKE_CLAUDE_MODE: "v2",
+        FAKE_CLAUDE_V2_ASKS: JSON.stringify([
+          {
+            text: question,
+            reversible: true,
+            options: [
+              { label: "Leave it for 5.13", cost: "The others go out.", suggested: true },
+              { label: "Try once more", cost: "An hour more." },
+            ],
+          },
+        ]),
+      });
+      await home(s);
+      await createTicket(s, { title });
+      await api("PATCH", `/tickets/${key}`, { assignee: team });
+      await openTicket(s, key);
+      const card = dlg().getByRole("article", { name: "Frontend team asks" });
+      await card.getByText(question).waitFor({ timeout: 40000 });
+      return card;
+    };
+    const choice = (card, label) =>
+      card.getByRole("button", { name: new RegExp(`^(\\S+ )?${label}`) });
+    const rowOf = async (key) =>
+      (await api("GET", `/projects/${project}/questions?ticket=${key}`))[0];
     const words = "What must be true";
     const how = "How to check it";
 
@@ -183,7 +220,58 @@ export default {
         if (pop.x < 0 || pop.x + pop.width > 390)
           throw new Error(`the note leaves the window: ${JSON.stringify(pop)}`);
         await p.keyboard.press("Escape");
+        await p.setViewportSize({ width: 1440, height: 900 });
+        await closeTicket(s);
       },
     );
+
+    await s.step("a team asks a question: one click answers it, Undo takes it back", async () => {
+      s.server.signIn();
+      project = (await api("GET", "/projects"))[0].id;
+      team = (
+        await api("POST", `/projects/${project}/ai/teams`, {
+          name: "Frontend team",
+          working_dir: s.server.dirs.repo,
+        })
+      ).id;
+      const card = await askFrom("Release notes", "ALP-2", "Leave the note for 5.13?");
+      await card.getByText("Stops the work").waitFor();
+      await card.getByText("Suggested").waitFor();
+      await choice(card, "Leave it for 5.13").click();
+      await card.getByText(/^Sent in \d+ s$/).waitFor();
+      await card.getByRole("button", { name: "Undo" }).click();
+      await choice(card, "Try once more").and(p.locator(":not([aria-disabled=true])")).waitFor();
+      if ((await rowOf("ALP-2")).state !== "open") throw new Error("Undo left the answer in");
+      await s.shot("undone");
+    });
+
+    await s.step("the second answer goes out after ten seconds and the run goes on", async () => {
+      const card = dlg().getByRole("article", { name: "Frontend team asks" });
+      await choice(card, "Try once more").click();
+      await card.getByText(/^Sent in \d+ s$/).waitFor();
+      await card.getByText("Sent", { exact: true }).waitFor({ timeout: 30000 });
+      // the page counts the ten seconds itself; the board sends at its next look
+      let row;
+      for (let i = 0; i < 40; i++) {
+        row = await rowOf("ALP-2");
+        if (row.state !== "answering") break;
+        await p.waitForTimeout(250);
+      }
+      if (row.state !== "answered" || row.answer?.label !== "Try once more")
+        throw new Error(`not answered: ${row.state} ${JSON.stringify(row.answer)}`);
+      await s.shot("sent");
+      await closeTicket(s);
+    });
+
+    await s.step("with no answer the board takes the suggestion after its wait", async () => {
+      const card = await askFrom("Upgrade guide", "ALP-3", "Ship the guide now?");
+      await card.getByText(/At \d\d:\d\d it goes on with the suggestion\./).waitFor();
+      await s.clock.forward(0.2);
+      await card.getByText("Went on with the suggestion").waitFor({ timeout: 40000 });
+      const row = await rowOf("ALP-3");
+      if (row.state !== "defaulted" || row.answer?.label !== "Leave it for 5.13")
+        throw new Error(`not defaulted: ${JSON.stringify(row)}`);
+      await s.shot("defaulted");
+    });
   },
 };
