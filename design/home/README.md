@@ -1,11 +1,12 @@
 # Home and lock screen: the approved design
 
-The 70 boards the owner approved for the desktop Home, the lock screen, the AI characters and the self-driving team. They were copied from the design canvas (version `1798314564-acae`) so that each later ticket can point to a file. Nothing in the app uses these files yet.
+The 70 boards the owner approved for the desktop Home, the lock screen, the AI characters and the self-driving team. They were copied from the [design canvas](https://claude.ai/artifact/B3jiFjnoEL9erRN7QYRHj2) (private to the owner; version `1798314564-acae`) so that each later ticket can point to a file. Nothing in the app uses these files yet.
 
 Paths in this file that start with `../` are relative to this folder; commands run from the root of the repository. Tickets B1 and B4 (#501, #506) are part of #485.
 
 - A board's **source** is `../source/<Name>.dc.html`. Open it in a browser: `../source/support.js` runs it without the canvas. Fonts come from Google Fonts, so without a network the text uses a system font.
 - A board's **picture** is `../images/home/<Name>.webp`, at twice the board's size. It is for comparing by eye; build from the source.
+- A board asks the canvas for its characters and paintings (`/_blob/<id>`). `support.js` swaps in the still frames of `../images/home/art/`; the browser may log those first requests as failed.
 - Its row in `../MANIFEST.json` holds the title, the size, the canvas version and the sha256 of both.
 - `node design/home/check.mjs` checks that all three agree for all 70 boards. `node --test design/home/check.test.mjs` tests that script.
 
@@ -37,7 +38,7 @@ The names are the pages of the canvas. The page `home_looks` is history (three l
 
 | Board | Shows |
 |---|---|
-| `HomeActive` | Home with "Board and shelf", to try |
+| `HomeActive` | Home with "Board and shelf", to try. Its picture is the same as `HaFull`'s |
 | `BoardRules` | How the board fills the screen: card sizes, which cards show, clicks and projects |
 | `HaFull` | 1. Board and shelf, the default: **the truth for Home** |
 | `HaBoard`, `HaShelf`, `HaTurn`, `HaSide`, `HaPic` | The other ready layouts: Board, Shelf, Your turn, Side, Picture |
@@ -151,7 +152,7 @@ Words on the boards use sample data; `…` stands for what changes.
 
 **A card on the board** (`BoardRules`): `KAN-140, Waits for your answer`; `KAN-145, Running cargo test`; `KAN-156, asks for your review`. The key is shown only on a half-square card whose title is short (at most 27 characters, `HaFull`). A column heading with more tickets than fit says `5 of 18`.
 
-**Other words on some boards:** the lock screen says `Working` instead of the step, and `finished today`, `finished 2 days ago` or `changed yesterday` (`LkBoard`, `LkNames`). Cards with characters say `Step 4 of 6`, `Review round 1`, `In the release` (`AutoHome`). `CallLock` says `Waits for you`.
+**Other words on some boards:** the lock screen says `Working` instead of the step, and `Changed yesterday`, `Finished today` or `KAN-131, finished 2 days ago` (`LkBoard`, `LkNames`). Cards with characters say `Step 4 of 6`, `Review round 1`, `In the release` (`AutoHome`). `CallLock` says `Waits for you`.
 
 **A character** (`CastMeet`): At work, Needs you, Set aside, Just finished, Resting.
 
@@ -185,4 +186,18 @@ The boards draw no empty state for the other widgets. A ticket that needs one sa
 | `boards.mjs` | The 70 board names by page |
 | `export.mjs` | Renders pictures again: `node design/home/export.mjs <Name> ...`, then `node design/home/check.mjs --write`. Name the boards you changed: with no name all 70 are rendered, and some come out with slightly different bytes each time. Needs Playwright on `NODE_PATH` and a network for the fonts |
 | `check.mjs`, `check.test.mjs` | The check and its tests |
-| `build/` | Scripts, colour tables and `cast.json` from the design hand-over, **for reference only**: they are not run here, and not every file they read is in this folder. The large painting files are left out; ticket B1 makes them again in the form the app ships |
+| `build/` | Scripts from the design hand-over, **for reference only**, see below |
+
+### `build/`
+
+None of these is run here: they expect their own working folders, Blender or the full painting scans, and not every file they read is in this folder. The large painting files are left out; ticket B1 makes them again in the form the app ships.
+
+| Files | What they did |
+|---|---|
+| `boards/kit2.py`, `wk.py`, `hb.py`, `hc.py`, `lk.py`, `build2.py`, `mkjs.py` | Wrote the boards: widgets, the board, the gallery, the lock screen |
+| `boards/themes.py`, `pt.py` | **The colour tables and drawings of each painting**, and the boards made from them |
+| `boards/cast.json`, `names50.json` | The canvas id and the name of each character still |
+| `boards/bodypatch.py`, `tagpatch.py`, `small.py` | One-off edits and small pictures |
+| `characters/vox6.py`, `rec.py`, `pack.py`, `check.py`, `border.py`, `contrast.py`, `sheetlib.py` | Rendered the voxel characters (Blender), coloured them by team, packed and checked the animations |
+| `city/scene.py`, `post.py`, `post2.py`, `fr.halos.json` | Built the snowy city |
+| `garden/build.py`, `garden.js`, `garden.html`, `render.js` | Took "Woman in the Garden" apart into brush strokes and animated it |

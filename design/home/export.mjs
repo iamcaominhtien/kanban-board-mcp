@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const design = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(readFileSync(design + 'MANIFEST.json', 'utf8'));
-const QUALITY = Number(process.env.QUALITY || 0.03);
+const QUALITY = Number(process.env.QUALITY || 0.06);
 
 const only = process.argv.slice(2);
 const unknown = only.filter((name) => !BOARDS.includes(name));

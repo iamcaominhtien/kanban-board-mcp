@@ -1,7 +1,7 @@
 // Tests of check.mjs on a copy of the design folder. Run: node --test design/home/check.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,6 +88,9 @@ const breaks = [
     },
     /HaFull\.dc\.html: the row says page home_add/,
   ],
+  ['a stray file that is not a picture', (dir) => writeFileSync(join(dir, 'images/home/Stray.png'), ''), /Stray\.png: no board/],
+  ['a stray still frame', (dir) => writeFileSync(join(dir, 'images/home/art/stray.webp'), ''), /art\/stray\.webp: support/],
+  ['a broken manifest', (dir) => writeFileSync(join(dir, 'MANIFEST.json'), '{'), /MANIFEST\.json cannot be read/],
   ['a missing still frame', (dir) => rmSync(join(dir, 'images/home/art/starry-169.webp')), /art\/starry-169\.webp: missing/],
 ];
 
@@ -130,6 +133,25 @@ test('--write does not hide a missing picture', () => {
   assert.match(result.out, /HaFull\.webp: missing/);
   assert.ok(before.equals(readFileSync(join(dir, 'MANIFEST.json'))));
 });
+
+const damage = [
+  ['an empty source', 'source/HaFull.dc.html', 0, /HaFull\.dc\.html: empty or cut off/],
+  ['a source cut off', 'source/HaFull.dc.html', 100000, /HaFull\.dc\.html: empty or cut off/],
+  ['a picture cut off', 'images/home/HaFull.webp', 200, /HaFull\.webp: is not a WebP/],
+  ['an empty picture', 'images/home/HaFull.webp', 0, /HaFull\.webp: is not a WebP/],
+];
+
+for (const [name, path, length, expected] of damage) {
+  test(`--write does not accept ${name}`, () => {
+    const dir = copy();
+    truncateSync(join(dir, path), length);
+    const before = readFileSync(join(dir, 'MANIFEST.json'));
+    const result = run(dir, ['--write']);
+    assert.equal(result.code, 1, result.out);
+    assert.match(result.out, expected);
+    assert.ok(before.equals(readFileSync(join(dir, 'MANIFEST.json'))));
+  });
+}
 
 test('two broken boards are both named', () => {
   const dir = copy();

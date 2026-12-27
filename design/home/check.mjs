@@ -8,7 +8,13 @@ import { BOARDS, PAGES } from './boards.mjs';
 
 const design = fileURLToPath(new URL('..', import.meta.url));
 const manifestPath = `${design}MANIFEST.json`;
-const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+let manifest;
+try {
+  manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+} catch (error) {
+  console.error(`MANIFEST.json cannot be read: ${error.message}`);
+  process.exit(1);
+}
 const write = process.argv.includes('--write');
 const BOARD_COUNT = 70;
 const problems = [];
@@ -17,9 +23,10 @@ const pageOf = new Map(Object.entries(PAGES).flatMap(([page, names]) => names.ma
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
-/** Returns [width, height] of a WebP file, or null when the header is not a WebP image. */
+/** Returns [width, height] of a whole WebP file, or null when it is not one or is cut off. */
 function webpSize(data) {
   if (data.length < 30 || data.toString('latin1', 0, 4) !== 'RIFF' || data.toString('latin1', 8, 12) !== 'WEBP') return null;
+  if (data.readUInt32LE(4) + 8 !== data.length) return null;
   const kind = data.toString('latin1', 12, 16);
   if (kind === 'VP8 ') return [data.readUInt16LE(26) & 0x3fff, data.readUInt16LE(28) & 0x3fff];
   if (kind === 'VP8X') return [data.readUIntLE(24, 3) + 1, data.readUIntLE(27, 3) + 1];
@@ -43,12 +50,14 @@ function checkBoard(name) {
   const picture = read(`images/home/${name}.webp`);
   const row = manifest.files[key];
   if (!row) {
-    problems.push(`${key}: no row in MANIFEST.json`);
+    problems.push(`${key}: no row in MANIFEST.json. Add one with title, page, w, h and canvas_version; --write fills the rest`);
     return;
   }
   if (!row.canvas_version) problems.push(`${key}: the row has no canvas_version`);
   if (row.page !== pageOf.get(name)) problems.push(`${key}: the row says page ${row.page}, boards.mjs says ${pageOf.get(name)}`);
-  if (write && source && picture) {
+  const whole = source?.includes('</x-dc>') && source.includes('</html>');
+  if (source && !whole) problems.push(`source/${key}: empty or cut off`);
+  if (write && whole && picture && webpSize(picture)) {
     if (row.sha256 && row.sha256 !== sha256(source) && row.image_sha256 === sha256(picture)) {
       warnings.push(`${key}: the source changed but its picture did not. Render it: node design/home/export.mjs ${name}`);
     }
@@ -86,12 +95,16 @@ function checkArt() {
 if (BOARDS.length !== BOARD_COUNT || new Set(BOARDS).size !== BOARD_COUNT) {
   problems.push(`boards.mjs: ${new Set(BOARDS).size} different boards, not ${BOARD_COUNT}`);
 }
-/** A picture that no board owns is a leftover, or a board missing from boards.mjs. */
+/** A file in the pictures' folders that no board owns is a leftover, or a board missing from boards.mjs. */
 function checkStrays() {
-  const known = new Set(BOARDS.map((name) => `${name}.webp`));
-  const pictures = existsSync(`${design}images/home`) ? readdirSync(`${design}images/home`) : [];
-  for (const file of pictures.filter((entry) => entry.endsWith('.webp') && !known.has(entry))) {
+  const list = (folder) => (existsSync(design + folder) ? readdirSync(design + folder) : []);
+  const pictures = new Set(['art', ...BOARDS.map((name) => `${name}.webp`)]);
+  const stills = new Set(frames.values());
+  for (const file of list('images/home').filter((entry) => !pictures.has(entry))) {
     problems.push(`images/home/${file}: no board has this name`);
+  }
+  for (const file of list('images/home/art').filter((entry) => !stills.has(entry))) {
+    problems.push(`images/home/art/${file}: support.js does not use it`);
   }
 }
 
@@ -105,7 +118,7 @@ if (write) writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
 if (warnings.length) console.warn(warnings.join('\n'));
 if (problems.length) {
   console.error(problems.join('\n'));
-  console.error('Restore a missing or damaged file. If a change was on purpose: render it with export.mjs, then check.mjs --write');
+  console.error('Restore a missing or damaged file, and remove one that no board owns. If a change was on purpose: render it with export.mjs, then check.mjs --write');
   process.exit(1);
 }
 console.log(`${BOARDS.length} boards: source, picture and manifest row agree.`);
