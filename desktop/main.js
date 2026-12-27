@@ -391,10 +391,14 @@ function handleMenuCommand(id, payload) {
   }
 }
 
+function savePreference(change) {
+  preferences = { ...(preferences || readPreferences(preferencesFile())), ...change };
+  writePreferences(preferencesFile(), preferences);
+}
+
 // View › Keep awake while AI runs, and the chip in the page that mirrors it (design ai-story-flow R2)
 function setKeepAwake(on) {
-  preferences = { ...(preferences || readPreferences(preferencesFile())), keepAwake: Boolean(on) };
-  writePreferences(preferencesFile(), preferences);
+  savePreference({ keepAwake: Boolean(on) });
   if (powerKeeper) powerKeeper.tick(); // switching it off releases the computer at once
   refreshMenu();
   return keepAwakeOn();
@@ -534,11 +538,9 @@ ipcMain.handle('retry-backend', async () => {
 
 // IPC: renderer asks to open a folder picker dialog
 ipcMain.handle('select-folder', () => {
-  const current = preferences || readPreferences(preferencesFile());
-  return pickDataFolder(dialog, mainWindow, current.lastFolderParent || app.getPath('home'), (parent) => {
-    preferences = { ...current, lastFolderParent: parent };
-    writePreferences(preferencesFile(), preferences);
-  });
+  const startIn = (preferences || readPreferences(preferencesFile())).lastFolderParent || app.getPath('home');
+  // the preferences are read again after the dialog: the person may have changed one while it was open
+  return pickDataFolder(dialog, mainWindow, startIn, (parent) => savePreference({ lastFolderParent: parent }));
 });
 
 // IPC: open a file with system default application

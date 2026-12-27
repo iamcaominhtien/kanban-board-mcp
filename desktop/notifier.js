@@ -366,7 +366,12 @@ function startNotifier(opts) {
     // Windows emits 'close' when a toast times out into Action Center, where it stays and can still be clicked or
     // withdrawn: keep the notice (and its handlers) until it is clicked, withdrawn or its row resolves.
     n.on('close', () => { if (platform !== 'win32') done(); });
-    n.on('failed', () => { live.delete(n); });
+    n.on('show', () => { testFailed = false; });
+    n.on('failed', (_e, error) => {
+      live.delete(n);
+      testFailed = true;
+      console.error('[notifier] notice:', error);
+    });
     n.show();
     return n;
   }
@@ -556,9 +561,8 @@ function startNotifier(opts) {
     },
     status() {
       const supported = Boolean(Notification?.isSupported());
-      // Electron has no way to read the OS permission. On macOS a refused app's notifications are dropped silently
-      // (no 'failed' event), so 'granted' means "supported and no test failed"; Windows/Linux report a refused or
-      // missing notification server through 'failed', which the test turns into 'denied'.
+      // Electron has no way to read the OS permission: 'granted' means "supported and the last notice or test did not
+      // fail". A refused or missing notification service is reported through 'failed' (on macOS too since Electron 42).
       return { supported, permission: !supported || testFailed ? 'denied' : 'granted' };
     },
     /** Shows the test notice now, past the 20 s limit and quiet hours. */

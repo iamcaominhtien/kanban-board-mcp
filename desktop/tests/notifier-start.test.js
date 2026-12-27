@@ -640,3 +640,17 @@ test("the test notice plays the chosen sound too", async (t) => {
   assert.deepStrictEqual(h.sounds, ["drop"]);
   assert.strictEqual(nt.opts.silent, true);
 });
+
+test("a notice the OS refuses turns permission to denied, and one it shows turns it back", async (t) => {
+  const h = await setup(t);
+  await ready(h);
+  h.b.items = [row()];
+  h.b.invalidate();
+  await waitFor(() => h.Notification.all.length === 1);
+  const nt = h.Notification.all[0];
+  t.mock.method(console, "error", () => {});
+  nt.emit("failed", {}, "not signed");
+  assert.strictEqual(h.n.status().permission, "denied");
+  nt.emit("show");
+  assert.strictEqual(h.n.status().permission, "granted");
+});

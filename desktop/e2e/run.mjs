@@ -243,14 +243,14 @@ try {
     assert.equal(test.title, 'Kanban Board — Test notification');
     assert.equal(test.body, 'Notifications from Kanban Board will look like this.');
     assert.equal((await windowState(app)).focused, true, 'it was sent although the window is focused and a notice went out seconds ago');
-    await app.page.screenshot({ path: '/tmp/claude-0/-home-user-kanban-board-mcp/95853220-68bc-5f20-8e7b-fbb9fbce7a3a/scratchpad/settings.png' });
+    await app.page.screenshot({ path: path.join(REPORT, 'settings.png') });
     // the OS refuses it (no notification service, or the person blocked the app): Settings says so
     await setDaemon(app, 'refuse');
     await hint.getByRole('button', { name: 'Send a test' }).click();
     const refused = app.page.locator('[data-setting="notif-desktop"][role="alert"]');
     await refused.getByText('Your computer is blocking notifications').waitFor({ timeout: 10000 });
     await refused.getByText('The notification service refused it.').waitFor();
-    await app.page.screenshot({ path: '/tmp/claude-0/-home-user-kanban-board-mcp/95853220-68bc-5f20-8e7b-fbb9fbce7a3a/scratchpad/settings2.png' });
+    await app.page.screenshot({ path: path.join(REPORT, 'settings2.png') });
     assert.equal(await app.page.evaluate(() => window.electronAPI.notifications.status().then((st) => st.permission)), 'denied');
     // and it works again once the OS allows it
     await setDaemon(app, 'accept');
@@ -345,7 +345,7 @@ try {
     await corner().waitFor();
     await corner().getByText('Faster boards').waitFor(); // the release notes
     assert.equal((await updateState(app)).menuLabel, `Install Update ${UPDATE.version}…`);
-    await app.page.screenshot({ path: '/tmp/claude-0/-home-user-kanban-board-mcp/95853220-68bc-5f20-8e7b-fbb9fbce7a3a/scratchpad/update.png' });
+    await app.page.screenshot({ path: path.join(REPORT, 'update.png') });
     await corner().getByRole('button', { name: 'Download' }).click();
     await corner().getByText('Checksum mismatch — the download was discarded').waitFor({ timeout: 20000 });
     assert.equal(fs.existsSync(installerFile), false, 'the file that did not match was removed');
@@ -412,6 +412,17 @@ try {
     assert.equal(await app.page.evaluate(() => window.electronAPI.selectFolder()), picked);
     assert.equal(await app.page.evaluate(() => window.electronAPI.selectFolder()), picked);
     assert.deepEqual(await app.electron.evaluate(() => globalThis.__dialogStarts), [app.dirs.home, app.dirs.workspace]);
+    // a setting switched while the dialog is open stays switched
+    await app.electron.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = () => new Promise((resolve) => { globalThis.__pick = () => resolve({ canceled: false, filePaths: [folder] }); });
+    }, picked);
+    await app.page.evaluate(() => { window.__picking = window.electronAPI.selectFolder(); });
+    await until(() => app.electron.evaluate(() => Boolean(globalThis.__pick)), 'the dialog to open');
+    await app.page.evaluate(() => window.electronAPI.setKeepAwake(false));
+    await app.electron.evaluate(() => globalThis.__pick());
+    await app.page.evaluate(() => window.__picking);
+    assert.equal(await app.page.evaluate(() => window.electronAPI.getKeepAwake()), false);
+    await app.page.evaluate(() => window.electronAPI.setKeepAwake(true));
   });
 
   await step('12. quitting the app stops the server it started', async () => {

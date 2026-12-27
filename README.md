@@ -116,7 +116,7 @@ The server needs the Rust toolchain (see `rust-version` in `server/Cargo.toml`),
 
 ## Desktop App
 
-Electron app with the UI, server and MCP stdio in one installer: macOS (x64 + arm64, DMG; not notarized, so right-click → Open the first time) and Windows (x64, NSIS). Linux is not supported yet. Download it from the [latest release](https://github.com/iamcaominhtien/kanban-board-mcp/releases/latest), or build it with `./build-desktop.sh` (Node 22.12+ and Rust).
+Electron app with the UI, server and MCP stdio in one installer: macOS (x64 + arm64, DMG; not notarized, so right-click → Open the first time) and Windows (x64, NSIS). It needs macOS 13 or later, or a 64-bit Windows. Linux is not supported yet. Download it from the [latest release](https://github.com/iamcaominhtien/kanban-board-mcp/releases/latest), or build it with `./build-desktop.sh` (Node 22.12+ and Rust).
 
 ## More Docs
 
