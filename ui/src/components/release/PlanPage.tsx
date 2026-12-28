@@ -7,20 +7,23 @@ import { hourWords, personWords } from '../ai/code/checksLogic';
 import { LOST, NO_RIGHT } from '../ai/release/releaseLogic';
 import { Button, Dialog, Note, StateChip, TextLink, focusNow } from '../ai/release/releaseParts';
 import { NoChecksWindow } from '../ai/release/ReleaseWindows';
+import { TicketQuestions } from '../ai/questions/TicketQuestions';
 import { PlanRow } from './PlanRow';
 import {
   FAILED_NOTE,
   GOAL_CHANGED_NOTE,
   NO_TICKET_NOTE,
   NOT_READ_NOTE,
+  TEAM_ASKS,
   TOO_MANY_NOTE,
+  WAIT_FOR_BA,
   WAIT_FOR_CHECK,
   confirmWords,
   goalChanged,
-  noneRead,
   openForPlan,
   planned,
   readingWords,
+  saysNotRead,
   ticketChip,
   titleChips,
   tooMany,
@@ -90,7 +93,9 @@ function Doing({ release }: Readonly<{ release: Release }>) {
         {!planned(release).length && <Skeleton />}
       </>
     );
-  if (state !== 'checking' || goalChanged(release)) return null;
+  if (state !== 'checking' && state !== 'answering') return null;
+  const waits = why && <p className="gl-muted">{why}</p>;
+  if (state === 'answering' || goalChanged(release)) return <>{waits}</>;
   const words = readingWords(release);
   return (
     <>
@@ -98,8 +103,27 @@ function Doing({ release }: Readonly<{ release: Release }>) {
       {!words.endsWith('the new ticket') && (
         <p className="gl-muted">This run only reads: it changes no ticket and no file.</p>
       )}
-      {why && <p className="gl-muted">{why}</p>}
+      {waits}
     </>
+  );
+}
+
+/** The PM or the reader asks the owner: the question opens above the tickets. */
+function TeamAsks({ release }: Readonly<{ release: Release }>) {
+  const [open, setOpen] = useState(false);
+  const { asksRunId } = release.planning;
+  if (!asksRunId) return null;
+  return (
+    <div className="gl-stack">
+      <p>{TEAM_ASKS}</p>
+      <div className="gl-row">
+        <StateChip chip={{ text: 'Waits for your answer', tone: 'warn' }} mark="asks" />
+        <Button small onClick={() => setOpen((was) => !was)}>
+          Answer
+        </Button>
+      </div>
+      {open && <TicketQuestions projectId={release.projectId} ticketId={release.key} runId={asksRunId} />}
+    </div>
   );
 }
 
@@ -118,7 +142,7 @@ function Notes({
   canAct: boolean;
 }>) {
   const { problem } = actions;
-  const { state } = release.planning;
+  const { state, why } = release.planning;
   return (
     <>
       {problem && (
@@ -142,11 +166,12 @@ function Notes({
       {state === 'idle' && !planned(release).length && openForPlan(release) && (
         <Note tone="warn">{NO_TICKET_NOTE}</Note>
       )}
-      {noneRead(release) && !goalChanged(release) && (
+      {saysNotRead(release) && (
         <Note tone="warn" action={canAct && <TextLink onClick={() => void actions.check()}>Read again</TextLink>}>
           {NOT_READ_NOTE}
         </Note>
       )}
+      {state === 'idle' && why && <Note tone="warn">It could not start: {why}</Note>}
       {tooMany(release) && <Note tone="warn">{TOO_MANY_NOTE}</Note>}
     </>
   );
@@ -225,7 +250,19 @@ function AddTicket({
   );
 }
 
-/** The right column's buttons: Stop while the team writes, Plan it again, Approve. */
+/** What keeps the plan from being planned again while a run is on it. */
+const BUSY_WITH: Partial<Record<Release['planning']['state'], string>> = {
+  checking: WAIT_FOR_CHECK,
+  answering: WAIT_FOR_BA,
+};
+
+/** Whether "Stop" is offered under Approve: the BA writes, or the reader waits to start or for an answer. */
+function canStopReading({ state, why, asksRunId }: Release['planning']): boolean {
+  if (state === 'answering') return true;
+  return state === 'checking' && !!(why || asksRunId);
+}
+
+/** The right column's buttons: Stop while the team works, Plan it again, Approve. */
 function Acts({
   release,
   actions,
@@ -248,19 +285,19 @@ function Acts({
       Plan it again
     </Button>
   );
-  if (state === 'planning')
-    return (
-      <div className="gl-row">
-        <Button icon="stop" busy={actions.busy.has('stop')} why={off} onClick={onStop}>
-          Stop
-        </Button>
-      </div>
-    );
+  const stop = (
+    <div className="gl-row">
+      <Button icon="stop" busy={actions.busy.has('stop')} why={off} onClick={onStop}>
+        Stop
+      </Button>
+    </div>
+  );
+  if (state === 'planning') return stop;
   const none = !planned(release).length && state === 'idle';
   if (none && adding) return null;
   if (state === 'failed' || none) return <div className="gl-stack gl-plan">{planAgain(true, off)}</div>;
-  const wait = off ?? (state === 'checking' ? WAIT_FOR_CHECK : null);
-  const why = wait ?? release.blocked?.text ?? null;
+  // the BA's writing does not hold up Approve: the person is asked first, as for any ticket that is not ready
+  const why = off ?? (state === 'checking' ? WAIT_FOR_CHECK : (release.blocked?.text ?? null));
   return (
     <div className="gl-stack">
       {state === 'checking' && goalChanged(release) && <Working>{readingWords(release)}</Working>}
@@ -270,8 +307,9 @@ function Acts({
         </Button>
       </div>
       {!busy && why && <p className="gl-muted">{why}</p>}
-      {planAgain(false, wait)}
+      {planAgain(false, off ?? BUSY_WITH[state] ?? null)}
       <p className="gl-muted">{busy ? 'The release is being approved.' : 'You approve once. Then the team starts.'}</p>
+      {canStopReading(release.planning) && stop}
     </div>
   );
 }
@@ -295,7 +333,7 @@ function Tickets({
   const { state } = release.planning;
   const changed = goalChanged(release);
   const canAccept = editable && !changed && state !== 'planning';
-  const canRead = editable && !off && (state === 'idle' || state === 'answering') && !noneRead(release);
+  const canRead = editable && !off && state === 'idle' && !saysNotRead(release);
   const readAgain = () => void actions.check();
 
   const row = (ticket: ReleaseTicket, index: number) => {
@@ -329,15 +367,28 @@ function ApproveWindows({ release, actions }: Readonly<{ release: Release; actio
   const close = () => actions.setAsking(null);
   if (actions.asking === 'checks')
     return <NoChecksWindow onClose={close} onApprove={() => void actions.approve(true)} />;
-  const words = confirmWords(release);
-  if (actions.asking !== 'tickets' || !words) return null;
+  if (actions.asking !== 'tickets') return null;
+  return <NotReadyWindow release={release} actions={actions} onClose={close} />;
+}
+
+/** "Approve anyway?" about the tickets. It keeps the words it opened with: the plan may change behind it. */
+function NotReadyWindow({
+  release,
+  actions,
+  onClose,
+}: Readonly<{ release: Release; actions: PlanActions; onClose: () => void }>) {
+  const [words, setWords] = useState(() => confirmWords(release));
+  // the server refused before this page had heard what is not ready: the words come with the next look
+  const late = words ? null : confirmWords(release);
+  if (late) setWords(late);
+  if (!words) return null;
   return (
     <Dialog
       title={words.title}
-      onClose={close}
+      onClose={onClose}
       buttons={
         <>
-          <Button focus onClick={close}>
+          <Button focus onClick={onClose}>
             Cancel
           </Button>
           <Button primary onClick={() => void actions.approve(false, true)}>
@@ -390,9 +441,9 @@ export function PlanPage({ release, since, nav, onOpenTicket, onApproved, onStop
     else void actions.approve(false, false);
   };
   const stop = async () => {
-    // the first planning goes back to the goal; a change of the plan stays
-    const { again } = release.planning;
-    if ((await actions.stop()) && !again) onStopped();
+    // the first planning goes back to the goal; a change of the plan, and a stop of what reads it, stay
+    const { again, state } = release.planning;
+    if ((await actions.stop()) && state === 'planning' && !again) onStopped();
   };
 
   return (
@@ -419,6 +470,7 @@ export function PlanPage({ release, since, nav, onOpenTicket, onApproved, onStop
           canAct={editable && !off}
         />
         <Doing release={release} />
+        <TeamAsks release={release} />
         <Tickets release={release} actions={actions} editable={editable} off={off} onOpenTicket={onOpenTicket} />
         {canAddTo(release, editable) && (
           <AddTicket busy={actions.busy.has('add')} off={off} onAdd={actions.add} onOpen={setAdding} />

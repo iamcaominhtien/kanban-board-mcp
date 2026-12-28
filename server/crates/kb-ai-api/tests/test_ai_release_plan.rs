@@ -172,33 +172,116 @@ async fn a_goal_ends_as_an_approved_release_of_three_tickets() {
     assert!(git(&b.repo, &["branch", "--list", "release/5.12"]).contains("release/5.12"));
 }
 
+/// The `Authorization` header the newest run of the stand-in was started with, from the arguments it recorded.
+fn token_of(record: &str) -> Option<(String, Vec<String>)> {
+    let last: Vec<String> = record.lines().last().and_then(|line| serde_json::from_str(line).ok())?;
+    let at = last.iter().position(|arg| arg == "--mcp-config")?;
+    let config: Value = serde_json::from_str(last.get(at + 1)?).ok()?;
+    let token = config["mcpServers"]["kanban"]["headers"]["Authorization"].as_str()?.to_string();
+    let servers = config["mcpServers"].as_object()?.keys().cloned().collect();
+    Some((token, servers))
+}
+
 #[tokio::test]
 async fn the_reader_cannot_change_anything() {
     let Some(b) = board("plan_reads_only").await else { return };
     let log = b.runs.path().join("answers.jsonl");
+    let record = b.runs.path().join("args.jsonl");
+    // a server of the folder the board could not refuse anything for
+    let other = json!({"mcpServers": {"other": {"command": "true"}}}).to_string();
+    std::fs::write(b.repo.join(".mcp.json"), other).expect("write");
+    git(&b.repo, &["add", "-A"]);
+    git(&b.repo, &["commit", "-q", "-m", "servers"]);
     b.planned(&tickets(1), "{}").await;
     let first = keys(&b.view().await)[0].clone();
     let before = b.ticket(&first).await;
+    let target = b.repo.join("written.md");
     // add a ticket, so that the reader has something to read, and let it try to write
-    let calls = json!([
-        {"name": "manage_ticket", "arguments": {"action": "update", "ticket_id": first, "title": "Changed by the reader"}},
-        {"name": "ticket_items", "arguments": {"item": "comment", "action": "add", "ticket_id": first, "text": "hi"}},
-        {"name": "manage_ticket", "arguments": {"action": "create", "project_id": b.pid, "title": "Made by the reader"}},
-        {"name": "get_ticket", "arguments": {"ticket_id": first}},
-    ]);
+    let writes = [
+        ("manage_ticket", json!({"action": "update", "ticket_id": first, "title": "Changed by the reader"})),
+        ("manage_ticket", json!({"action": "create", "project_id": b.pid, "title": "Made by the reader"})),
+        ("manage_ticket", json!({"action": "delete", "ticket_id": first})),
+        ("ticket_items", json!({"item": "comment", "action": "add", "ticket_id": first, "text": "hi"})),
+        ("ticket_items", json!({"item": "criterion", "action": "add", "ticket_id": first, "text": "more"})),
+        ("ticket_items", json!({"item": "sub_task", "action": "add", "ticket_id": first, "text": "more"})),
+        ("manage_project", json!({"action": "create", "name": "Made by the reader", "prefix": "MBR"})),
+        ("docs_write", json!({"action": "create", "project_id": b.pid, "title": "Made by the reader"})),
+        ("docs_read", json!({"action": "export", "page_id": "none", "path": target})),
+        ("docs_read", json!({"action": "sketch", "sketch_id": "sk_00000000", "path": target})),
+        ("docs_read", json!({"action": "diagram", "diagram_id": "dg_00000000", "path": target})),
+        ("knowledge", json!({"action": "remember", "text": "a note"})),
+    ];
+    let mut calls: Vec<Value> =
+        writes.iter().map(|(name, arguments)| json!({"name": name, "arguments": arguments})).collect();
+    calls.push(json!({"name": "get_ticket", "arguments": {"ticket_id": first}}));
     b.ctl.set(&[
+        ("FAKE_CLAUDE_RECORD", &record.to_string_lossy()),
         ("FAKE_CLAUDE_RELEASE_LOG", &log.to_string_lossy()),
-        ("FAKE_CLAUDE_RELEASE_READ", &json!({"calls": calls}).to_string()),
+        ("FAKE_CLAUDE_RELEASE_READ", &json!({"calls": calls, "delay": 4}).to_string()),
     ]);
     b.act("tickets", json!({"title": "Say when a filter is old"})).await.assert_status(200);
+
+    // its token changes nothing over HTTP either, and it is given no server but the board's
+    until(20, async || std::fs::read_to_string(&record).is_ok_and(|text| token_of(&text).is_some())).await;
+    let (token, servers) = token_of(&std::fs::read_to_string(&record).expect("record")).expect("token");
+    assert_eq!(servers, ["kanban"]);
+    let as_the_run = b.f.c.clone().header("authorization", &token);
+    let changed = as_the_run.patch(&format!("/tickets/{first}"), json!({"title": "Changed over HTTP"})).await;
+    assert_eq!(said(&changed), (403, "This run only reads".to_string()));
+    as_the_run.get(&format!("/tickets/{first}")).await.assert_status(200);
+
     b.settled("idle").await;
     let answers = std::fs::read_to_string(&log).expect("log");
     let refused = answers.lines().filter(|line| line.contains("This run only reads")).count();
-    assert_eq!(refused, 3, "{answers}");
+    assert_eq!(refused, writes.len(), "{answers}");
+    assert!(!target.exists());
     let after = b.ticket(&first).await;
     assert_eq!((&after["title"], &after["comments"]), (&before["title"], &before["comments"]));
     let all = b.f.c.get(&format!("/projects/{}/tickets", b.pid)).await.json();
     assert_eq!(all.as_array().map(Vec::len), Some(3), "the release, the planned one and the added one");
+}
+
+#[tokio::test]
+async fn an_old_open_question_starts_no_second_round() {
+    let Some(b) = board("plan_old_question").await else { return };
+    // the BA writes nothing: the question stays open
+    b.ctl.set(&[("FAKE_CLAUDE_RELEASE_ANSWER", "nothing")]);
+    let read = json!({"questions": {"number 1": ["What should a deleted tag show?"]}}).to_string();
+    let view = b.planned(&tickets(1), &read).await;
+    assert_eq!(ready(&view), [false], "{view}");
+    assert_eq!(b.runs().await.len(), 3, "planner, reader, BA");
+
+    // another ticket is read: the first one's question starts no BA again
+    b.act("tickets", json!({"title": "Say when a filter is old"})).await.assert_status(200);
+    let view = b.settled("idle").await;
+    assert_eq!(b.runs().await.len(), 4, "and one reader");
+    assert_eq!(view["tickets"][0]["ready"]["reader"], json!(["What should a deleted tag show?"]));
+}
+
+#[tokio::test]
+async fn a_reader_that_cannot_start_leaves_the_tickets_unread_and_says_why() {
+    let Some(b) = board("plan_reader_held").await else { return };
+    b.planned(&tickets(1), "{}").await;
+    let team =
+        b.f.c.get(&format!("/projects/{}/ai/teams", b.pid)).await.json()[0]["id"].as_str().expect("team").to_string();
+    b.f.c.post(&format!("/ai/teams/{team}/pause"), json!({})).await.assert_status(200);
+
+    b.act("tickets", json!({"title": "Say when a filter is old"})).await.assert_status(200);
+    let view = b.view().await;
+    assert_eq!(view["planning"]["state"], "idle", "{view}");
+    assert!(view["planning"]["why"].as_str().is_some_and(|why| why.contains("is paused")), "{view}");
+    assert_eq!(view["tickets"][1]["ready"]["read"], false);
+    let (status, why) = said(&b.act("approve", json!({})).await);
+    assert_eq!(status, 409, "{why}");
+
+    // a person's own run that waits on the release ticket is not joined by the reader
+    let run = json!({"team_id": team, "mode": "work", "instruction": "Look at this release"});
+    let started = b.f.c.post(&format!("/tickets/{}/ai/run", b.key), run).await;
+    assert!(started.status < 300, "{}", started.text());
+    let (status, why) = said(&b.act("check", json!({})).await);
+    assert_eq!((status, why.as_str()), (409, "The team has another run on this release. Wait for it to end."));
+    let waiting = b.runs().await.into_iter().find(|run| run["state"] == "queued").expect("the person's run");
+    assert_eq!(waiting["instruction"], "Look at this release");
 }
 
 #[tokio::test]

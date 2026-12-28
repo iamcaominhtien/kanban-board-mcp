@@ -10,6 +10,8 @@ export const GOAL_CHANGED_NOTE = 'The goal changed. Only the waiting tickets are
 export const TOO_MANY_NOTE = 'More than 12: this may be two releases';
 export const APPROVE_FAILED = "Couldn't approve. Nothing was changed.";
 export const WAIT_FOR_CHECK = 'Wait for the check';
+export const WAIT_FOR_BA = 'Wait for the BA';
+export const TEAM_ASKS = 'The team asks you something.';
 export const NOT_ASKED = 'Nobody has asked whether these tickets can be built without a question.';
 export const READY_WORDS = 'Board check: nothing missing. Reader: I could build this without asking.';
 export const UNREAD_WORDS = 'Board check: nothing missing. Reader: not read yet.';
@@ -29,7 +31,8 @@ const waiting = (release: Release) => release.tickets.filter((t) => t.state === 
 /** Whether there is a plan to show: the team planned once, is at it, or the reader has been on a ticket. */
 export function hasPlan(release: Release): boolean {
   const { planning, tickets } = release;
-  if (planning?.planned || (planning && planning.state !== 'idle')) return true;
+  const state = planning?.state ?? 'idle';
+  if (planning?.planned || state !== 'idle') return true;
   return tickets.some((t) => t.ready?.read || t.ready?.reading);
 }
 
@@ -93,6 +96,9 @@ export function titleChips(release: Release): Chip[] {
       return doneChips(release);
   }
 }
+
+/** Whether one line above the list says for every ticket that it was not read, with "Read again". */
+export const saysNotRead = (release: Release) => noneRead(release) && !goalChanged(release);
 
 /** What the reader is reading now, in one line. */
 export function readingWords(release: Release): string {

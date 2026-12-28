@@ -45,6 +45,20 @@ pub fn is_read(tool: &str, action: &str) -> bool {
         || (tool == "ticket_items" && (action.ends_with(".list") || action.ends_with(".read")))
 }
 
+/// Whether a call that reads writes no file either: `docs_read` also exports pages and pictures to a path the caller
+/// gives. (A picture without that right is drawn into the temp folder only, which the picture itself sees to.)
+fn writes_no_file(tool: &str, given: &Map<String, Value>) -> bool {
+    if tool != "docs_read" {
+        return true;
+    }
+    let to_path = given.get("path").and_then(Value::as_str).is_some_and(|path| !path.is_empty());
+    match given.get("action").and_then(Value::as_str) {
+        Some("export" | "sketch") => false,
+        Some("diagram" | "canvas") => !to_path,
+        _ => true,
+    }
+}
+
 /// The run the current task acts for (`_ctx`); `None` is "nobody", which `suspend` sets.
 #[derive(Clone)]
 struct Current(Option<RunContext>);
@@ -354,7 +368,7 @@ where
     let Some(context) = resolved else {
         return call(given).await.map_err(GuardedError::Call);
     };
-    if context.only_reads() && !is_read(tool, action) {
+    if context.only_reads() && !(is_read(tool, action) && writes_no_file(tool, &given)) {
         return Err(GuardedError::Guard(AiActionError(ONLY_READS.to_string()).into()));
     }
     // Omitted optional arguments arrive as None and mean "unchanged": they never count as a change

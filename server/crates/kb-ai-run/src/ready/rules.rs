@@ -114,25 +114,41 @@ fn says_something(text: &str) -> bool {
     text.chars().any(|c| !c.is_whitespace() && !matches!(c, '-' | '*' | '+' | '_'))
 }
 
+/// How deep a heading line is (`##` is 2); a label that is not a `#` heading is deeper than any of them.
+fn level_of(line: &str) -> usize {
+    let rest = line.trim_start().trim_start_matches(['-', '*', '+', ' ']);
+    match rest.len() - rest.trim_start_matches('#').len() {
+        0 => usize::MAX,
+        hashes => hashes,
+    }
+}
+
 fn heading_faults(description: &str) -> Vec<String> {
     let mut filled = [false; TICKET_FORM.len()];
     let mut vietnamese = false;
-    let mut open = None;
+    // the section that is open: which one, and how deep its heading is
+    let mut open: Option<(usize, usize)> = None;
+    let mut fenced = false;
     for line in description.lines() {
-        let text = match heading_of(line) {
+        let fence = line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~");
+        // a line of code is never a heading
+        let found = heading_of(line).filter(|_| !fenced);
+        let text = match found {
             Some((at, in_vietnamese, after)) => {
                 vietnamese |= in_vietnamese;
-                open = Some(at);
+                open = Some((at, level_of(line)));
                 after
             }
-            // another heading ends the one before it
-            None if line.trim_start().starts_with('#') => {
-                open = None;
-                ""
+            // another heading of the same depth, or one above it, ends the section; a deeper one is part of it
+            None if !fenced && line.trim_start().starts_with('#') => {
+                open = open.filter(|(_, depth)| level_of(line) > *depth);
+                line.trim_start().trim_start_matches('#')
             }
+            None if fence => "",
             None => line,
         };
-        if let Some(at) = open {
+        fenced ^= fence;
+        if let Some((at, _)) = open {
             filled[at] |= says_something(text);
         }
     }
@@ -262,6 +278,16 @@ mod tests {
         assert_eq!(found("Keep it", inline, &checked(1), &[]), Vec::<String>::new());
         let empty_vietnamese = VIETNAMESE.replace("Tải lại vẫn còn.", "");
         assert_eq!(found("Giữ bộ lọc", &empty_vietnamese, &checked(1), &[]), ["“Ví dụ” is empty"]);
+    }
+
+    #[test]
+    fn a_sub_heading_or_a_line_of_code_does_not_empty_a_section() {
+        let deeper = ENGLISH.replace("## Edge cases\nNone", "## Edge cases\n### Offline\nKeep the last list");
+        assert_eq!(found("Keep it", &deeper, &checked(1), &[]), Vec::<String>::new());
+        let code = ENGLISH.replace("Reload: it is on.", "```sh\n# reload, then look\n```");
+        assert_eq!(found("Keep it", &code, &checked(1), &[]), Vec::<String>::new());
+        let other = ENGLISH.replace("## Where\nui/board", "## Where\n## Notes\nui/board");
+        assert_eq!(found("Keep it", &other, &checked(1), &[]), ["“Where” is empty"]);
     }
 
     #[test]

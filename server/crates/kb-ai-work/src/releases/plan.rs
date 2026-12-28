@@ -70,6 +70,21 @@ pub async fn waiting(key: &str) -> Result<Vec<PlanTicket>, Error> {
         .collect())
 }
 
+/// The tickets of the release `key` that were not moved out, in their order: the ticket id, and whether it still waits
+/// to start.
+///
+/// # Errors
+/// A database error.
+pub async fn listed(key: &str) -> Result<Vec<(String, bool)>, Error> {
+    let session = database::session();
+    let rows = rows::tickets_of(&session, key).await?;
+    Ok(rows
+        .iter()
+        .filter(|row| row.state != TicketState::MovedOut.name())
+        .map(|row| (row.ticket_id.clone(), waits(row)))
+        .collect())
+}
+
 /// Writes what the reader said of tickets of the release `key`. A ticket that no longer waits is left as it is.
 ///
 /// # Errors

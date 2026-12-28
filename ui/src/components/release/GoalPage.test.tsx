@@ -69,7 +69,7 @@ function release(over: Partial<Release> = {}): Release {
     blocked: null,
     noChecks: false,
     canChange: true,
-    planning: { state: 'idle', planned: false, again: false, runId: null, team: null, why: null },
+    planning: { state: 'idle', planned: false, again: false, runId: null, team: null, why: null, asksRunId: null },
     changed: null,
     goal: goal(),
     lines: (over.goal?.doneWhen ?? []).map((text) => ({ id: text === RELOAD ? 'reload' : 'link', text })),

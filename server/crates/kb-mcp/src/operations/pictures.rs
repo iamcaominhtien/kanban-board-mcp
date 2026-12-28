@@ -431,6 +431,7 @@ pub async fn picture(args: PictureArgs) -> ToolResult {
         });
     }
     // safe mode writes nothing beside your files and nothing on the board: only a PNG in the temp folder
+    let may_write = may_write && !kb_ai::guard::current().is_some_and(|run| run.only_reads());
     if may_write && path.as_deref().is_some_and(|p| !p.is_empty()) && given > 0 {
         // inside a run, a PNG is written only in the run's own folder, as its other files are
         check_run(None, path.as_deref().map(Path::new)).await?;

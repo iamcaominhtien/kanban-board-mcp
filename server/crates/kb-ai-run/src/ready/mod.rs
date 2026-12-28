@@ -15,6 +15,8 @@ use kb_ai_work::releases::{self, Asker, Error};
 use kb_base::events;
 use kb_board::tickets::{self as svc_tickets, NewTicket, goal};
 use kb_db::entities::{ai_run, member, release, ticket};
+#[cfg(test)]
+use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use kb_db::{Session, database};
 use serde_json::{Value, json};
@@ -83,12 +85,42 @@ pub static READ_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     })
 });
 
-/// The runs of a plan that have ended and whose next step is not queued or written down yet, by run id: the release
-/// and the step. Without this the page would say for a moment that nothing goes on.
-static HANDING_OVER: std::sync::Mutex<BTreeMap<String, (String, Step)>> = std::sync::Mutex::new(BTreeMap::new());
+/// A run of a plan that has ended and whose next step is not queued or written down yet.
+#[derive(Debug, Clone)]
+struct Handed {
+    release: String,
+    step: Step,
+    /// How often the release's plan had been stopped when the run ended: a later stop means nothing follows it.
+    stops: u64,
+}
 
-fn handing_over() -> std::sync::MutexGuard<'static, BTreeMap<String, (String, Step)>> {
+/// The [`Handed`] runs, by run id. Without them the page would say for a moment that nothing goes on.
+static HANDING_OVER: std::sync::Mutex<BTreeMap<String, Handed>> = std::sync::Mutex::new(BTreeMap::new());
+/// How often the plan of each release was stopped, since the board started.
+static STOPS: std::sync::Mutex<BTreeMap<String, u64>> = std::sync::Mutex::new(BTreeMap::new());
+
+fn handing_over() -> std::sync::MutexGuard<'static, BTreeMap<String, Handed>> {
     HANDING_OVER.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The runs of the release `key` that are between two steps.
+fn handed_of(key: &str) -> Vec<(String, Step)> {
+    let all = handing_over();
+    all.iter().filter(|(_, one)| one.release == key).map(|(run, one)| (run.clone(), one.step)).collect()
+}
+
+fn stops_of(key: &str) -> u64 {
+    STOPS.lock().unwrap_or_else(PoisonError::into_inner).get(key).copied().unwrap_or_default()
+}
+
+fn note_stop(key: &str) {
+    *STOPS.lock().unwrap_or_else(PoisonError::into_inner).entry(key.to_string()).or_default() += 1;
+}
+
+/// Whether the plan was stopped after the run `run_id` began to end.
+fn stopped_since(run_id: &str) -> bool {
+    let handed = handing_over().get(run_id).cloned();
+    handed.is_some_and(|one| one.stops != stops_of(&one.release))
 }
 
 /// Keeps a run of a plan counted as going on, from before its end is written down until what follows it is.
@@ -105,8 +137,9 @@ impl Drop for HandOver {
 /// nothing. [`run_ended`] takes what it returns.
 pub fn hand_over(run: &ai_run::Model, state: &str) -> Option<HandOver> {
     let step = step_of(run).filter(|_| state == "finished")?;
-    let key = run.ticket_id.clone()?;
-    handing_over().insert(run.id.clone(), (key, step));
+    let release = run.ticket_id.clone()?;
+    let stops = stops_of(&release);
+    handing_over().insert(run.id.clone(), Handed { release, step, stops });
     Some(HandOver(run.id.clone()))
 }
 
@@ -123,6 +156,12 @@ pub fn changed(key: &str, by: &str) {
 }
 
 const PLANNING_ALREADY: &str = "The team is planning already.";
+const OTHER_RUN: &str = "The team has another run on this release. Wait for it to end.";
+const STILL_PLANNING: &str = "The team is still planning. Wait for it, or approve anyway.";
+/// How the reason a run that could not start was cancelled begins; the page shows what follows.
+const COULD_NOT_START: &str = "It could not start: ";
+/// What of a ticket the BA writes: one of these in its history says that a run changed it.
+const WRITTEN: [&str; 5] = ["title", "description", "acceptance_criterion", "criterion_check", "blocked_by"];
 const NOT_ANY_MORE: &str = "A release is planned before it is approved.";
 const NO_TEAM: &str = "Add an AI team with a PM first.";
 
@@ -206,7 +245,44 @@ async fn queue(
         instruction,
         ..NewRun::default()
     };
-    runs::create_run(session, new).await.map_err(run_error)
+    let run = runs::create_run(session, new).await.map_err(run_error)?;
+    if step != Step::Plan {
+        cancel_if_held(session, &run).await?;
+    }
+    Ok(run)
+}
+
+/// A reader or a BA that a pause, a limit or a signed-out account keeps from starting does not wait for it: the
+/// tickets stay unread, the page says why, and Approve asks. A short wait (a free slot, another run) is waited out.
+async fn cancel_if_held(session: &Session, run: &ai_run::Model) -> Result<(), Error> {
+    let why = runs::held(session, run).await?.filter(|why| {
+        why.starts_with("Waiting for the next window") || !(why.starts_with("Waiting") || why.starts_with("Retrying"))
+    });
+    let Some(why) = why else { return Ok(()) };
+    let reason = format!("{COULD_NOT_START}{why}");
+    if let Err(err) = runs::cancel(&run.id, &run.started_by, Some(&reason), None, false).await {
+        tracing::warn!(target: "kanban.ai.releases", "The run {} that cannot start is left queued: {err}", run.id);
+    }
+    Ok(())
+}
+
+/// Why nothing new may be queued on the release ticket: a run of the plan goes on or is between two steps, or another
+/// run is there, which a new request would join.
+async fn busy(session: &Session, key: &str) -> Result<Option<&'static str>, Error> {
+    if !handed_of(key).is_empty() {
+        return Ok(Some(PLANNING_ALREADY));
+    }
+    on_ticket(session, key, None).await
+}
+
+/// [`busy`] without the hand-over: the runs on the release ticket other than `but`.
+async fn on_ticket(session: &Session, key: &str, but: Option<&str>) -> Result<Option<&'static str>, Error> {
+    let rows = ai_run::Entity::find().filter(ai_run::Column::TicketId.eq(key)).all(session).await?;
+    let mut active = rows.iter().filter(|run| is_active(run) && Some(run.id.as_str()) != but).peekable();
+    if active.peek().is_none() {
+        return Ok(None);
+    }
+    Ok(Some(if active.any(|run| step_of(run).is_some()) { PLANNING_ALREADY } else { OTHER_RUN }))
 }
 
 fn hex(text: &str) -> String {
@@ -328,7 +404,8 @@ fn read_instruction(key: &str, version: &str, tickets: &[&str]) -> String {
          2. Read each of these tickets with get_ticket: {}. Look at the code where a ticket points to it.\n\
          3. Report ready: one entry for each of those tickets, with questions: what you would have to ask before you \
          could build it. Ask only what the ticket, the goal and the code do not say; an empty list means that you could \
-         build it without asking. Write each question for the owner to read, in the language of the ticket.",
+         build it without asking. Write each question for the owner to read, in the language of the ticket. Do not use \
+         ai_run(action='ask'): every question goes into ready.",
         Step::Read.lead(),
         tickets.join(", ")
     )
@@ -365,14 +442,31 @@ async fn queue_reader(
     Ok(true)
 }
 
+/// Every ticket of the release that was not moved out, in order, with whether it still waits to start.
+async fn listed(session: &Session, release: &release::Model) -> Result<Vec<(ticket::Model, bool)>, Error> {
+    let rows = plan::listed(&release.ticket_id).await?;
+    let ids: Vec<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
+    let mut known: HashMap<String, ticket::Model> = ticket::Entity::find()
+        .filter(ticket::Column::Id.is_in(ids))
+        .all(session)
+        .await?
+        .into_iter()
+        .map(|ticket| (ticket.id.clone(), ticket))
+        .collect();
+    Ok(rows.into_iter().filter_map(|(id, waits)| known.remove(&id).map(|ticket| (ticket, waits))).collect())
+}
+
 /// What the PM is told when it plans the release.
-fn plan_instruction(release: &release::Model, tickets: &[Looked]) -> String {
+fn plan_instruction(release: &release::Model, tickets: &[(ticket::Model, bool)]) -> String {
     let (key, version, project) = (&release.ticket_id, &release.version, &release.project_id);
+    let line = |(ticket, waits): &(ticket::Model, bool)| {
+        let done = if *waits { "" } else { " (started or done: leave it as it is)" };
+        format!("- {}: {}{done}", ticket.id, ticket.title)
+    };
     let there = if tickets.is_empty() {
         "The release has no ticket yet.".to_string()
     } else {
-        let lines: Vec<String> =
-            tickets.iter().map(|one| format!("- {}: {}", one.ticket.id, one.ticket.title)).collect();
+        let lines: Vec<String> = tickets.iter().map(line).collect();
         format!(
             "These tickets are in the release already. Keep them, change one only where the goal asks for it, and make \
              none of them a second time:\n{}",
@@ -415,11 +509,14 @@ pub async fn plan(key: &str, by: &str) -> Result<(), Error> {
     if points.open() > 0 {
         return refuse("Answer the open points first.");
     }
-    if runs_of(&session, key).await?.iter().any(|(_, run)| is_active(run)) {
-        return refuse(PLANNING_ALREADY);
+    // the question about the goal ends here: "Plan it" is pressed with what the goal says now
+    if let Some(asked) = releases::asked_run(&session, &points).await?.filter(is_active) {
+        runs::cancel(&asked.id, by, Some("The release is being planned"), None, false).await.map_err(run_error)?;
     }
-    let tickets = look(&session, &release).await?;
-    let instruction = plan_instruction(&release, &tickets);
+    if let Some(why) = busy(&session, key).await? {
+        return refuse(why);
+    }
+    let instruction = plan_instruction(&release, &listed(&session, &release).await?);
     queue(&session, &release, Step::Plan, by, &instruction).await?;
     events::publish("invalidate", &[]).await;
     Ok(())
@@ -427,12 +524,22 @@ pub async fn plan(key: &str, by: &str) -> Result<(), Error> {
 
 /// Cancels every run of the plan of the release `key` that is going on. What they wrote stays.
 async fn cancel_all(key: &str, by: &str, reason: &str) -> Result<(), Error> {
+    // counted before and after: a run that is ending meanwhile is followed by nothing either way
+    note_stop(key);
     let session = database::session();
     for (_, run) in runs_of(&session, key).await? {
-        if is_active(&run) {
-            runs::cancel(&run.id, by, Some(reason), None, false).await.map_err(run_error)?;
+        if !is_active(&run) {
+            continue;
+        }
+        if let Err(err) = runs::cancel(&run.id, by, Some(reason), None, false).await {
+            // one that ended by itself in the meantime cannot be cancelled, and need not be
+            let now = ai_run::Entity::find_by_id(run.id.as_str()).one(&database::session()).await?;
+            if now.is_some_and(|now| is_active(&now)) {
+                return Err(run_error(err));
+            }
         }
     }
+    note_stop(key);
     Ok(())
 }
 
@@ -467,8 +574,8 @@ pub async fn read_again(key: &str, by: &str) -> Result<(), Error> {
     if !open_for_plan(&release) {
         return refuse(NOT_ANY_MORE);
     }
-    if runs_of(&session, key).await?.iter().any(|(_, run)| is_active(run)) {
-        return refuse(PLANNING_ALREADY);
+    if let Some(why) = busy(&session, key).await? {
+        return refuse(why);
     }
     queue_reader(&session, &release, by, None).await?;
     events::publish("invalidate", &[]).await;
@@ -491,8 +598,7 @@ pub async fn add_by_title(key: &str, title: &str, by: &str) -> Result<(), Error>
     }
     let ticket = svc_tickets::create_ticket(&session, &release.project_id, NewTicket::new(title.trim())).await?;
     releases::add(key, &ticket.id, Asker::Person).await?;
-    let busy = runs_of(&session, key).await?.iter().any(|(_, run)| is_active(run));
-    if open_for_plan(&release) && !busy {
+    if open_for_plan(&release) && busy(&session, key).await?.is_none() {
         // the ticket is there either way; one that could not be read says so on the page
         if let Err(err) = queue_reader(&session, &release, by, Some(std::slice::from_ref(&ticket.id))).await {
             tracing::warn!(target: "kanban.ai.releases", "The new ticket {} is not read: {err}", ticket.id);
@@ -528,8 +634,12 @@ pub async fn accept(key: &str, ticket_id: &str, by: &str) -> Result<(), Error> {
 pub async fn blocking(key: &str) -> Result<Option<String>, Error> {
     let session = database::session();
     let Some(release) = svc_tickets::releases::release_of(&session, key).await? else { return Ok(None) };
-    if !open_for_plan(&release) || runs_of(&session, key).await?.is_empty() {
+    let all = runs_of(&session, key).await?;
+    if !open_for_plan(&release) || all.is_empty() {
         return Ok(None);
+    }
+    if all.iter().any(|(step, run)| *step == Step::Plan && is_active(run)) {
+        return Ok(Some(STILL_PLANNING.to_string()));
     }
     let goal = goal_mark(&release);
     let looked = look(&session, &release).await?;
@@ -587,11 +697,7 @@ pub async fn view(key: &str) -> Result<Value, Error> {
     let session = database::session();
     let Some(release) = svc_tickets::releases::release_of(&session, key).await? else { return Ok(out) };
     // before the runs are read: a hand over that ends in between has its next run written down
-    let handed: Vec<(String, Step)> = handing_over()
-        .iter()
-        .filter(|(_, (release, _))| release == key)
-        .map(|(run, (_, step))| (run.clone(), *step))
-        .collect();
+    let handed = handed_of(key);
     let all = runs_of(&session, key).await?;
     let mut now = standing(&all);
     if let Some((_, step)) = handed.first().filter(|_| matches!(now.state, "idle" | "failed")) {
@@ -605,7 +711,14 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         Some(run) => member::Entity::find_by_id(run.member_id.as_str()).one(&session).await?,
         None => None,
     };
-    let why = now.run.as_ref().filter(|run| run.state == "queued").and_then(|run| run.waiting_reason.clone());
+    let waiting = now.run.as_ref().filter(|run| run.state == "queued").and_then(|run| run.waiting_reason.clone());
+    // the newest run of the plan could not start: the page says why the tickets are not read
+    let held = all.first().filter(|_| now.state == "idle").and_then(|(_, run)| {
+        run.ended_reason.as_deref().and_then(|why| why.strip_prefix(COULD_NOT_START)).map(str::to_string)
+    });
+    let why = waiting.or(held);
+    // the PM or the reader has a question for the owner (the BA's is told per ticket)
+    let asks_run = now.run.as_ref().filter(|run| run.state == "needs_input" && now.state != "answering");
     let planned = all.iter().filter(|(step, run)| *step == Step::Plan && run.trigger == TRIGGER).count();
     out["planning"] = json!({
         "state": now.state,
@@ -614,6 +727,7 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         "run_id": now.run.as_ref().map(|run| run.id.clone()),
         "team": team.map(|team| team.name),
         "why": why.filter(|why| !why.is_empty()),
+        "asks_run_id": asks_run.map(|run| run.id.clone()),
     });
     let last = CHANGED.lock().unwrap_or_else(PoisonError::into_inner).get(key).cloned();
     out["changed"] = last.map_or(Value::Null, |(by, at)| json!({"by": by, "at": at}));
@@ -624,6 +738,8 @@ pub async fn view(key: &str) -> Result<Value, Error> {
     let asks = answering.is_some_and(|run| run.state == "needs_input");
     let asked_run = answering.map(|run| run.id.clone());
     let retrying = all.iter().any(|(step, run)| *step == Step::Read && is_active(run) && run.trigger == "retry");
+    // the BA answers what the newest reader asked, not what an earlier one left open
+    let last_reader = all.iter().find(|(step, _)| *step == Step::Read).map(|(_, run)| run.id.clone());
     let Some(tickets) = out["tickets"].as_array_mut() else { return Ok(out) };
     for shown in tickets {
         let Some(one) = looked.iter().find(|one| shown["key"] == one.ticket.id.as_str()) else { continue };
@@ -634,8 +750,9 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         });
         // while the BA works on the questions, its writes are not a reason to read again
         let asked = one.reading.as_ref().filter(|reading| reading.done && !reading.answered);
-        let fixing =
-            (answering.is_some() || answer_handed) && asked.is_some_and(|reading| !reading.questions.is_empty());
+        let fixing = (answering.is_some() || answer_handed)
+            && !one.is_accepted()
+            && asked.is_some_and(|reading| !reading.questions.is_empty() && Some(&reading.run) == last_reader.as_ref());
         let questions = match &one.reading {
             Some(reading) if fixing || !one.unread(&goal) => reading.questions.clone(),
             _ => Vec::new(),
@@ -684,15 +801,12 @@ async fn keep_report(session: &Session, release: &release::Model, run: &ai_run::
     let mut readings = Vec::new();
     for entry in entries {
         let Some(one) = looked.iter().find(|one| entry["ticket"] == one.ticket.id.as_str()) else { continue };
-        let questions: Vec<String> = entry["questions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::trim)
-            .filter(|question| !question.is_empty())
-            .map(str::to_string)
-            .collect();
+        let mut questions: Vec<String> = Vec::new();
+        for question in entry["questions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::trim) {
+            if !question.is_empty() && !questions.iter().any(|known| known == question) {
+                questions.push(question.to_string());
+            }
+        }
         // what it read is what was there when it was queued
         let read = one.reading.as_ref().filter(|reading| !reading.done);
         let reading = Reading {
@@ -708,15 +822,23 @@ async fn keep_report(session: &Session, release: &release::Model, run: &ai_run::
     plan::keep_readings(&release.ticket_id, readings).await
 }
 
-/// The BA's run is over: a ticket it changed has its questions answered.
-async fn keep_answers(session: &Session, release: &release::Model) -> Result<(), Error> {
+/// Whether the run `run_id` wrote into the ticket, by the ticket's history.
+fn written_by(ticket: &ticket::Model, run_id: &str) -> bool {
+    stored_list(&ticket.activity_log)
+        .iter()
+        .any(|entry| entry["run_id"] == run_id && entry["field"].as_str().is_some_and(|field| WRITTEN.contains(&field)))
+}
+
+/// The BA's run is over: a ticket it wrote into has its questions answered. A ticket somebody else changed meanwhile,
+/// and the BA did not, stays unread.
+async fn keep_answers(session: &Session, release: &release::Model, run_id: &str) -> Result<(), Error> {
     let looked = look(session, release).await?;
     let answered = looked
         .iter()
         .filter_map(|one| {
             let reading = one.reading.as_ref()?;
-            let changed = reading.done && !reading.answered && !reading.questions.is_empty();
-            (changed && reading.ticket != one.mark).then(|| {
+            let asked = reading.done && !reading.answered && !reading.questions.is_empty();
+            (asked && reading.ticket != one.mark && written_by(&one.ticket, run_id)).then(|| {
                 let reading = Reading { answered: true, ticket: one.mark.clone(), ..reading.clone() };
                 (one.ticket.id.clone(), reading)
             })
@@ -729,31 +851,54 @@ async fn after(run: &ai_run::Model, step: Step) -> Result<(), Error> {
     // before the turn is taken: a run that is cancelled ends while the one who cancels it holds it
     let Some(key) = run.ticket_id.as_deref().filter(|_| ended_well(run)) else { return Ok(()) };
     let _turn = TURN.lock().await;
+    if stopped_since(&run.id) {
+        return Ok(());
+    }
     let session = database::session();
     let Some(release) = svc_tickets::releases::release_of(&session, key).await? else { return Ok(()) };
     if !open_for_plan(&release) {
         return Ok(());
     }
     let by = run.started_by.as_str();
+    // a next run would join a person's own run that waits on the release ticket
+    let free = on_ticket(&session, key, Some(&run.id)).await?.is_none();
     match step {
         Step::Plan => {
-            queue_reader(&session, &release, by, None).await?;
+            if free {
+                queue_reader(&session, &release, by, None).await?;
+            }
         }
         Step::Read => {
             keep_report(&session, &release, run).await?;
             // one round, and only before the release is approved
-            if release.state == "draft" {
+            if release.state == "draft" && free {
+                let goal = goal_mark(&release);
                 let looked = look(&session, &release).await?;
-                let asked: Vec<&Looked> = looked.iter().filter(|one| !one.open_questions().is_empty()).collect();
+                // only what this reader asked: an older question, a changed goal or "Accept anyway" starts nothing
+                let asked: Vec<&Looked> = looked
+                    .iter()
+                    .filter(|one| one.reading.as_ref().is_some_and(|reading| reading.run == run.id))
+                    .filter(|one| !one.unread(&goal) && !one.is_accepted() && !one.open_questions().is_empty())
+                    .collect();
                 if !asked.is_empty() {
                     let instruction = answer_instruction(&release, &asked);
                     queue(&session, &release, Step::Answer, by, &instruction).await?;
                 }
             }
         }
-        Step::Answer => keep_answers(&session, &release).await?,
+        Step::Answer => keep_answers(&session, &release, &run.id).await?,
     }
     Ok(())
+}
+
+/// Whether `run` may be started again: a run of a plan only while its release is open for a plan.
+///
+/// # Errors
+/// A database error.
+pub(crate) async fn may_retry(session: &Session, run: &ai_run::Model) -> Result<bool, kb_db::sea_orm::DbErr> {
+    let Some(key) = run.ticket_id.as_deref().filter(|_| step_of(run).is_some()) else { return Ok(true) };
+    let release = release::Entity::find().filter(release::Column::TicketId.eq(key)).one(session).await?;
+    Ok(release.is_none_or(|release| open_for_plan(&release)))
 }
 
 /// A run has ended. One of a plan is followed by the next step; a failure is logged, and the page then shows what was
@@ -784,10 +929,10 @@ pub async fn twice(run_id: &str, title: &str) -> Result<Option<String>, Error> {
     let session = database::session();
     let Some(release) = planner(&session, run_id).await? else { return Ok(None) };
     let wanted = title.trim().to_lowercase();
-    let looked = look(&session, &release).await?;
-    let found = looked.iter().find(|one| one.ticket.title.trim().to_lowercase() == wanted);
-    Ok(found.map(|one| {
-        format!("{} in release {} has this title already. Change that ticket instead.", one.ticket.id, release.version)
+    let tickets = listed(&session, &release).await?;
+    let found = tickets.iter().find(|(ticket, _)| ticket.title.trim().to_lowercase() == wanted);
+    Ok(found.map(|(ticket, _)| {
+        format!("{} in release {} has this title already. Change that ticket instead.", ticket.id, release.version)
     }))
 }
 
@@ -802,5 +947,46 @@ async fn add_planned(run_id: &str, ticket_id: &str) -> Result<(), Error> {
 pub async fn planned_ticket(run_id: &str, ticket_id: &str) {
     if let Err(err) = add_planned(run_id, ticket_id).await {
         tracing::warn!(target: "kanban.ai.releases", "The planned ticket {ticket_id} is not in the release: {err}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kb_db::sea_orm::TryIntoModel;
+
+    use super::*;
+
+    fn ticket(id: &str, title: &str, history: &Value) -> ticket::Model {
+        let mut row = ticket::new();
+        row.id = Set(id.into());
+        row.project_id = Set("p1".into());
+        row.title = Set(title.into());
+        row.activity_log = Set(history.to_string());
+        row.try_into_model().expect("a ticket")
+    }
+
+    #[test]
+    fn only_what_a_run_wrote_counts_as_its_answer() {
+        let history = json!([
+            {"field": "description", "run_id": "run_2"},
+            {"field": "comment", "run_id": "run_1"},
+            {"field": "title"},
+        ]);
+        let one = ticket("KAN-1", "One", &history);
+        assert!(written_by(&one, "run_2"));
+        assert!(!written_by(&one, "run_1"), "a comment answers nothing");
+    }
+
+    #[test]
+    fn the_pm_is_told_every_ticket_of_the_release_and_which_are_started() {
+        let mut row = release::new();
+        row.ticket_id = Set("KAN-9".into());
+        row.project_id = Set("p1".into());
+        row.version = Set("5.12".into());
+        row.branch = Set("release/5.12".into());
+        let release = row.try_into_model().expect("a release");
+        let tickets = [(ticket("KAN-1", "Done one", &json!([])), false), (ticket("KAN-2", "Next", &json!([])), true)];
+        let told = plan_instruction(&release, &tickets);
+        assert!(told.contains("- KAN-1: Done one (started or done: leave it as it is)\n- KAN-2: Next\n"), "{told}");
     }
 }

@@ -56,6 +56,7 @@ const standing = (over: Partial<PlanStanding> = {}): PlanStanding => ({
   runId: null,
   team: null,
   why: null,
+  asksRunId: null,
   ...over,
 });
 
@@ -405,6 +406,63 @@ describe('plan.list', () => {
   it('is not sent away for a release that was approved before the page opened', () => {
     show(release({ state: 'running', approvedBy: 'Ha Nguyen', approvedAt: '2026-12-20T10:00:00Z' }));
     expect(words()).not.toContain('approved the plan just now');
+  });
+
+  it('a changed goal and no ticket read: each ticket offers “Read again”', async () => {
+    const paused = { state: 'paused' as const, pauseReason: { code: 'goal' as const, by: 'user', text: '' } };
+    show(release({ ...paused, tickets: four(UNREAD, UNREAD) }));
+    expect(words()).not.toContain('The reader did not finish');
+    const links = screen.getAllByRole('button', { name: 'Read again' });
+    expect(links).toHaveLength(4);
+    await act(async () => {
+      fireEvent.click(links[0]);
+    });
+    expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/check');
+  });
+
+  it('a reader that waits to start says why and can be stopped, and the plan stays', async () => {
+    const tickets = four(UNREAD, UNREAD);
+    const why = 'Waiting: 3 runs already work';
+    const view = show(release({ tickets, planning: standing({ state: 'checking' }) }));
+    noButton('Stop');
+    view.change(release({ tickets, planning: standing({ state: 'checking', why }) }));
+    says(why);
+    await press('Stop');
+    expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/plan/stop');
+    expect(stopped).not.toHaveBeenCalled();
+  });
+
+  it('says why the reader could not start', () => {
+    show(release({ tickets: four(UNREAD, UNREAD), planning: standing({ why: 'The team is paused' }) }));
+    says('The reader did not finish.', 'It could not start: The team is paused');
+  });
+
+  it('a question of the PM or the reader is shown with its way to answer', async () => {
+    show(release({ tickets: [], planning: standing({ state: 'planning', asksRunId: 'run-7' }) }));
+    says('The team asks you something.', 'Waits for your answer');
+    await press('Answer');
+    expect(http.get).toHaveBeenCalledWith('/projects/kan/questions', { params: { ticket: 'KAN-200' } });
+  });
+
+  it('while the BA writes: no second planning, no second read, and a Stop', async () => {
+    const tickets = four({ ...NOT_READY, fixing: true }, UNREAD);
+    show(release({ tickets, planning: standing({ state: 'answering' }) }));
+    expect(isOff(button('Plan it again'))).toBe(true);
+    expect(button('Plan it again').title).toBe('Wait for the BA');
+    noButton('Read again');
+    expect(isOff(button('Approve'))).toBe(false);
+    await press('Stop');
+    expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/plan/stop');
+    expect(stopped).not.toHaveBeenCalled();
+  });
+
+  it('the window before Approve keeps its words while the plan changes behind it', async () => {
+    const view = show(release({ tickets: four(NOT_READY) }));
+    await press('Approve');
+    view.change(release({ tickets: four() }));
+    says('Approve with 1 ticket not ready?', 'KAN-208 Ticket 4');
+    await press('Approve anyway');
+    expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/approve', { anyway: true });
   });
 
   it('keeps a question that the BA left open in sight, and lets the person read again', async () => {

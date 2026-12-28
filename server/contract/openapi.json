@@ -28090,6 +28090,131 @@
     }
    }
   },
+  "/releases/{key}/plan": {
+   "post": {
+    "summary": "Post Plan",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Key"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "409": {
+      "description": "Refused: detail"
+     }
+    }
+   }
+  },
+  "/releases/{key}/plan/stop": {
+   "post": {
+    "summary": "Post Plan Stop",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Key"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "409": {
+      "description": "Refused: detail"
+     }
+    }
+   }
+  },
+  "/releases/{key}/check": {
+   "post": {
+    "summary": "Post Check",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Key"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "409": {
+      "description": "Refused: detail"
+     }
+    }
+   }
+  },
+  "/releases/{key}/tickets/{ticket_id}/accept": {
+   "post": {
+    "summary": "Post Accept Anyway",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Key"
+      }
+     },
+     {
+      "name": "ticket_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Ticket Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "409": {
+      "description": "Refused: detail"
+     }
+    }
+   }
+  },
   "/tickets/{ticket_id}/release": {
    "get": {
     "summary": "Get Release Of Ticket",

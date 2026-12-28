@@ -84,8 +84,10 @@ export interface PlanStanding {
   runId: string | null;
   /** The team of the run the state is about. */
   team: string | null;
-  /** Why the run that was asked waits. */
+  /** Why the run that was asked waits, or why the newest one could not start. */
   why: string | null;
+  /** The planning or reader run that asks the owner something; null when none does. */
+  asksRunId: string | null;
 }
 
 /** What stands in the way of Approve, as far as it is known before the click. */

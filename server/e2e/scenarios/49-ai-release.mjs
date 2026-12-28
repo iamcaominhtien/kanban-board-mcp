@@ -959,10 +959,23 @@ export default {
       await page.getByText("3 ready, 1 not ready").waitFor();
       await page.getByText("“Example” is empty").waitFor();
       await page.getByText("Criterion 3 has no check").waitFor();
+      // the pictures are taken once nothing is fading in any more
+      const still = () =>
+        p.evaluate(() =>
+          Promise.allSettled(
+            document
+              .getAnimations()
+              .filter((a) => a.effect.getTiming().iterations !== Infinity)
+              .map((a) => a.finished),
+          ),
+        );
+      await still();
       await s.shot("plan-not-ready");
       await page.getByRole("button", { name: "Approve", exact: true }).click();
       const ask = p.getByRole("dialog", { name: "Approve with 1 ticket not ready?" });
       await ask.getByText(`${last} Keep filter number 4`).waitFor();
+      await still();
+      await s.shot("plan-confirm");
       await ask.getByRole("button", { name: "Cancel" }).click();
       if ((await api("GET", `/releases/${release.key}`)).state !== "draft") throw new Error("Cancel approved");
       await api("PATCH", `/tickets/${last}`, { description: whole.description });

@@ -305,7 +305,8 @@ pub struct PrepareOpts<'a> {
 const PLANNING_DISALLOWED: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
 
 /// The tools a run that only reads (mode `ask`) does without: nothing that writes a file or runs a command.
-const READ_ONLY_DISALLOWED: [&str; 4] = ["Edit", "Write", "NotebookEdit", "Bash"];
+const READ_ONLY_DISALLOWED: [&str; 7] =
+    ["Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Monitor", "EnterWorktree"];
 
 /// Adds the tools a run does without for what it is: one that only reads, or one that plans a release.
 fn disallow_for(disallowed: &mut Vec<String>, mode: &str, planning: bool) {
@@ -426,7 +427,13 @@ pub async fn prepare(
         return Err(Error::Runtime(cli::missing("claude", profile.cli_path.as_deref()).await));
     };
     let debug_file = path_text(&folder.join("debug.log"));
-    let mcp_shown = mcp_config(&config, RUN_TOKEN_SHOWN, Some(opts.cwd), config_dir.as_deref(), opts.board_url);
+    let mut mcp_shown = mcp_config(&config, RUN_TOKEN_SHOWN, Some(opts.cwd), config_dir.as_deref(), opts.board_url);
+    // the board can refuse what a run that only reads asks of it, and of no other server: it gets the board alone
+    if run.mode == "ask"
+        && let Some(servers) = mcp_shown["mcpServers"].as_object_mut()
+    {
+        servers.retain(|name, _| name == "kanban");
+    }
     let mut mcp_real = mcp_shown.clone();
     mcp_real["mcpServers"]["kanban"]["headers"]["Authorization"] = json!(format!("Bearer {}", opts.token));
     let mut disallowed: Vec<String> = match config.get("disallowed_tools").filter(|v| pyjson::truthy(v)) {

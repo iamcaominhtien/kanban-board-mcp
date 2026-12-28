@@ -247,7 +247,6 @@ async fn post_ticket(Path(key): Path<String>, Body(body): Body<TicketBody>) -> A
 async fn post_plan(Path(key): Path<String>) -> ApiResult<Json<Value>> {
     only_a_person()?;
     ready::plan(&key, &by()).await.map_err(refused)?;
-    stop_the_question(&key, "The release is being planned").await;
     read(&key).await
 }
 
