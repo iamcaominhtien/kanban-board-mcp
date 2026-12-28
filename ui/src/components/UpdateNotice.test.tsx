@@ -41,6 +41,7 @@ describe('updates on Linux (link only)', () => {
     render(<UpdateSettingsSection />);
     expect(await screen.findByText('Download it from the releases page.', { exact: false })).toBeTruthy();
     expect(screen.getByText(/On Linux, get new versions from the releases page/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open releases page' })).toBeTruthy();
   });
 });
 

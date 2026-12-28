@@ -78,7 +78,7 @@ export function UpdateSettingsSection() {
         </button>
         <button type="button" className={styles.btn} onClick={() => void api.openReleasesPage?.()}>
           <SIcon d={ICONS.external} size={14} />
-          Release notes
+          {api.platform === 'linux' ? 'Open releases page' : 'Release notes'}
         </button>
       </div>
       {result?.kind === 'latest' && (

@@ -648,6 +648,7 @@ export default {
       const card = q.getByTestId('update-settings');
       await card.getByText('Download it from the releases page.').waitFor();
       await card.getByText('On Linux, get new versions from the releases page').waitFor();
+      await card.getByRole('button', { name: 'Open releases page' }).waitFor();
       await q.close();
     });
 

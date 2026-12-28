@@ -4,7 +4,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { buildBackendLaunchSpec, buildExportCommand, prepareProgramsPath } = require('../main-helpers');
+const {
+  buildBackendLaunchSpec,
+  buildExportCommand,
+  linuxStdioPaths,
+  prepareProgramsPath,
+  shouldRecordUploadsDir,
+  withoutAppImageEnv,
+} = require('../main-helpers');
+const { registerMcpServer } = require('../vscode-setup');
 
 /** A mounted AppImage's Resources and an empty data folder, both temporary. */
 function mounted(files = ['kanban-server', 'kanban-mcp-stdio']) {
@@ -37,15 +45,22 @@ test('an AppImage copies its programs to the data folder, executable, and they o
   }
 });
 
-test('the copy is replaced for a new version or a missing file, and kept otherwise', () => {
+test('the copy is replaced for a new build or a missing file, and kept otherwise', () => {
   const { args } = mounted();
   prepareProgramsPath(args);
   const source = path.join(args.resourcesPath, 'kanban-mcp-stdio', 'kanban-server');
-  fs.writeFileSync(source, 'kanban-server two');
+  // an unchanged mount is not copied again
+  const copy = path.join(args.userDataPath, 'kanban-mcp-stdio', 'kanban-server');
+  fs.writeFileSync(copy, 'left alone');
   prepareProgramsPath(args);
-  assert.equal(read(args.userDataPath, 'kanban-server'), 'kanban-server one');
+  assert.equal(read(args.userDataPath, 'kanban-server'), 'left alone');
+  // another build under the same version number: its program differs
+  fs.writeFileSync(source, 'kanban-server rebuilt');
+  prepareProgramsPath(args);
+  assert.equal(read(args.userDataPath, 'kanban-server'), 'kanban-server rebuilt');
+  fs.writeFileSync(copy, 'stale');
   prepareProgramsPath({ ...args, version: '1.0.1' });
-  assert.equal(read(args.userDataPath, 'kanban-server'), 'kanban-server two');
+  assert.equal(read(args.userDataPath, 'kanban-server'), 'kanban-server rebuilt');
   fs.rmSync(path.join(args.userDataPath, 'kanban-mcp-stdio', 'kanban-mcp-stdio'));
   prepareProgramsPath({ ...args, version: '1.0.1' });
   assert.equal(read(args.userDataPath, 'kanban-mcp-stdio'), 'kanban-mcp-stdio one');
@@ -58,6 +73,10 @@ test('when the copy fails the mounted programs are used', () => {
   console.warn = () => {};
   try {
     assert.equal(prepareProgramsPath({ ...args, fsImpl: full }), args.resourcesPath);
+    // a copy that stops halfway leaves no temporary file behind
+    const half = { ...fs, renameSync: () => { throw new Error('ENOSPC'); } };
+    assert.equal(prepareProgramsPath({ ...args, fsImpl: half }), args.resourcesPath);
+    assert.deepEqual(fs.readdirSync(path.join(args.userDataPath, 'kanban-mcp-stdio')), []);
   } finally {
     console.warn = warn;
   }
@@ -116,6 +135,68 @@ test('the release builds Linux on the oldest hosted ubuntu, starts the AppImage,
   assert.match(release, /os: \[macos-latest, windows-latest, ubuntu-22\.04\]/);
   assert.match(release, /fail-fast: false/);
   assert.match(release, /smoke-appimage\.sh dist-desktop\/\*\.AppImage/);
+  assert.match(release, /sudo dpkg -r kanban-board\n/);
   assert.match(release, /dist-desktop\/\*\.AppImage\n\s+dist-desktop\/\*\.deb/);
   assert.match(release, /add-to-release\.sh [^\n]*\*\.AppImage dist-desktop\/\*\.deb/);
+});
+
+test('the server gets none of what the AppImage adds to the environment', () => {
+  const mount = '/tmp/.mount_abc';
+  const env = {
+    APPIMAGE: '/a/K.AppImage', APPDIR: mount, ARGV0: './K.AppImage', OWD: '/a',
+    PATH: `${mount}:${mount}/usr/sbin:/usr/bin:/bin`,
+    LD_LIBRARY_PATH: `${mount}/usr/lib:`,
+    XDG_DATA_DIRS: `${mount}/usr/share:/usr/share`,
+    GSETTINGS_SCHEMA_DIR: `${mount}/usr/share/glib-2.0/schemas:`,
+    HOME: '/home/me',
+  };
+  assert.deepEqual(withoutAppImageEnv(env), { PATH: '/usr/bin:/bin', XDG_DATA_DIRS: '/usr/share', HOME: '/home/me' });
+  assert.equal(env.APPIMAGE, '/a/K.AppImage'); // the app's own environment stays
+  const own = { LD_LIBRARY_PATH: '/opt/mine:', PATH: '/usr/bin' };
+  assert.equal(withoutAppImageEnv(own), own);
+  const spec = buildBackendLaunchSpec({
+    isPackaged: true, platform: 'linux', resourcesPath: `${mount}/resources`, userDataPath: '/d', desktopDir: '/x', baseEnv: env,
+  });
+  assert.equal(spec.options.env.LD_LIBRARY_PATH, undefined);
+  assert.equal(spec.options.env.APPIMAGE, undefined);
+});
+
+test('on Linux the keys stay in the file the web version reads; macOS and Windows use the keychain', () => {
+  const spec = (platform) =>
+    buildBackendLaunchSpec({ isPackaged: true, platform, resourcesPath: '/r', userDataPath: '/d', desktopDir: '/x', baseEnv: {} });
+  assert.equal(spec('linux').options.env.KANBAN_SECRET_STORE, undefined);
+  for (const platform of ['darwin', 'win32']) assert.equal(spec(platform).options.env.KANBAN_SECRET_STORE, 'keychain');
+});
+
+test('on Linux the app does not tell the shared config where its uploads are', () => {
+  assert.equal(shouldRecordUploadsDir('linux'), false);
+  assert.equal(shouldRecordUploadsDir('darwin'), true);
+  assert.equal(shouldRecordUploadsDir('win32'), true);
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /if \(shouldRecordUploadsDir\(process\.platform\)\) recordUploadsDir\(/);
+});
+
+test('a VS Code entry that names the other Linux package is moved to the running one', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanban-vscode-'));
+  const config = path.join(dir, 'mcp.json');
+  const [deb, appImage] = linuxStdioPaths({ platform: 'linux', userDataPath: '/home/me/.config/kanban-board-desktop' });
+  assert.equal(deb, '/opt/Kanban Board/resources/kanban-mcp-stdio/kanban-mcp-stdio');
+  assert.equal(appImage, '/home/me/.config/kanban-board-desktop/kanban-mcp-stdio/kanban-mcp-stdio');
+  assert.deepEqual(linuxStdioPaths({ platform: 'win32', userDataPath: '/d' }), []);
+  const register = (command) =>
+    registerMcpServer(command, '/d/kanban.db', { getConfigPath: () => config, migrateFromCommand: ['/legacy', deb, appImage] });
+  const write = (command) => fs.writeFileSync(config, JSON.stringify({ servers: { 'kanban-board': { command } } }));
+  const command = () => JSON.parse(fs.readFileSync(config, 'utf8')).servers['kanban-board'].command;
+  write(appImage);
+  assert.equal(register(deb), 'registered');
+  assert.equal(command(), deb);
+  write('/my/own/program');
+  assert.equal(register(deb), 'not-stale');
+  assert.equal(command(), '/my/own/program');
+});
+
+test('an app started without the sandbox draws its export the same way', () => {
+  const args = { isPackaged: true, execPath: '/opt/k', desktopDir: '/d', env: { APPIMAGE: '/a/K.AppImage' } };
+  assert.deepEqual(buildExportCommand({ ...args, noSandbox: true }), ['/a/K.AppImage', '--no-sandbox']);
+  assert.deepEqual(buildExportCommand(args), ['/a/K.AppImage']);
 });

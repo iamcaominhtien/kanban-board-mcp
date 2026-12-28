@@ -140,6 +140,17 @@ jobs:
           command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y xvfb; }
           xvfb-run -a bash desktop/scripts/smoke-appimage.sh dist-desktop/*.AppImage
 
+      # the deb installs with its dependencies, and removing it leaves the board's data alone
+      - name: Install and remove the deb (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p ~/.kanban-board && echo keep > ~/.kanban-board/ci-canary
+          sudo apt-get update && sudo apt-get install -y ./dist-desktop/*.deb
+          test -x '/opt/Kanban Board/kanban-board'
+          sudo dpkg -r kanban-board
+          test "$(cat ~/.kanban-board/ci-canary)" = keep
+
       - name: Keep the installers as files of the run
         if: inputs.installers_only
         uses: actions/upload-artifact@v4

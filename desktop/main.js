@@ -25,6 +25,8 @@ const {
   openPathSafely,
   parseReadyPort,
   prepareProgramsPath,
+  shouldRecordUploadsDir,
+  linuxStdioPaths,
   readPreferences,
   shouldRunVscodeSetup,
   shouldWriteSetupFlag,
@@ -76,7 +78,7 @@ function packagedProgramsPath() {
 }
 
 function exportCommandForHere() {
-  return buildExportCommand({ isPackaged: app.isPackaged, execPath: process.execPath, desktopDir: __dirname, env: process.env });
+  return buildExportCommand({ isPackaged: app.isPackaged, execPath: process.execPath, desktopDir: __dirname, env: process.env, noSandbox: app.commandLine.hasSwitch('no-sandbox') });
 }
 
 function startBackend() {
@@ -95,7 +97,7 @@ function startBackend() {
       configPath,
       apiSecret,
     });
-    recordUploadsDir(configPath, spec.options.env.KANBAN_UPLOADS_DIR);
+    if (shouldRecordUploadsDir(process.platform)) recordUploadsDir(configPath, spec.options.env.KANBAN_UPLOADS_DIR);
 
     // Strip macOS quarantine attribute from packaged binary so it can be spawned
     if (process.platform === 'darwin' && app.isPackaged) {
@@ -627,7 +629,10 @@ function launchBackend() {
       } else if (app.isPackaged) {
         // Older versions registered the single-file binary, which is now a folder.
         registerMcpServer(getMcpStdioBinaryPath(binaryOptions), dbPath, {
-          migrateFromCommand: getLegacyMcpStdioBinaryPath(binaryOptions),
+          migrateFromCommand: [
+            getLegacyMcpStdioBinaryPath(binaryOptions),
+            ...linuxStdioPaths({ platform: process.platform, userDataPath: app.getPath('userData') }),
+          ],
           exportCommand,
         });
       }

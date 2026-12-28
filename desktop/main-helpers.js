@@ -89,31 +89,73 @@ function getBinaryExtension(platform) {
  *
  * Normally that is the app's Resources. An AppImage runs from a temporary mount that is gone once the app quits, while
  * AI clients keep the program's path, so for an AppImage (`env.APPIMAGE`) the folder is first copied into the data folder.
- * The copy is replaced when the app's version changes; each file is renamed into place, so a client that is running the
- * old program is not disturbed. When the copy fails the mounted folder is used.
+ * The copy is replaced when the app's version or a program's size or time changes; each file is renamed into place, so a
+ * client that is running the old program is not disturbed. When the copy fails the mounted folder is used.
  */
 function prepareProgramsPath({ env, isPackaged, resourcesPath, userDataPath, version, fsImpl = fs }) {
   if (!isPackaged || !env || !env.APPIMAGE) return resourcesPath;
   const source = path.join(resourcesPath, 'kanban-mcp-stdio');
   const target = path.join(userDataPath, 'kanban-mcp-stdio');
   const marker = path.join(userDataPath, 'kanban-mcp-stdio.version');
+  let tmp = null;
   try {
     const names = fsImpl.readdirSync(source);
-    const current = fsImpl.existsSync(marker) && fsImpl.readFileSync(marker, 'utf8') === version;
+    // two builds can carry one version number: the programs themselves say whether the copy is theirs
+    const stamp = [version, ...names.map((name) => {
+      const { size, mtimeMs } = fsImpl.statSync(path.join(source, name));
+      return `${name}:${size}:${Math.round(mtimeMs)}`;
+    })].join('\n');
+    const current = fsImpl.existsSync(marker) && fsImpl.readFileSync(marker, 'utf8') === stamp;
     if (current && names.every((name) => fsImpl.existsSync(path.join(target, name)))) return userDataPath;
     fsImpl.mkdirSync(target, { recursive: true });
     for (const name of names) {
-      const tmp = path.join(target, `${name}.${process.pid}.tmp`);
+      tmp = path.join(target, `${name}.${process.pid}.tmp`);
       fsImpl.copyFileSync(path.join(source, name), tmp);
       fsImpl.chmodSync(tmp, 0o755);
       fsImpl.renameSync(tmp, path.join(target, name));
     }
-    fsImpl.writeFileSync(marker, version, 'utf8');
+    fsImpl.writeFileSync(marker, stamp, 'utf8');
     return userDataPath;
   } catch (err) {
     console.warn('[appimage] could not copy the programs to the data folder:', err.message);
+    try {
+      if (tmp) fsImpl.rmSync(tmp, { force: true });
+    } catch { /* the next start writes over it */ }
     return resourcesPath;
   }
+}
+
+/**
+ * The environment without what an AppImage's start script adds for Electron itself (its mount in PATH and the library
+ * and data folders, the variables that name it). The server starts `git` and the AI CLIs in project folders: a library
+ * folder list with an empty entry would make them load libraries from that folder. Without `APPIMAGE`, `env` as it is.
+ */
+function withoutAppImageEnv(env) {
+  if (!env || !env.APPIMAGE) return env;
+  const clean = { ...env };
+  const mount = env.APPDIR;
+  for (const name of ['PATH', 'LD_LIBRARY_PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR']) {
+    if (clean[name] === undefined) continue;
+    const kept = clean[name].split(':').filter((entry) => entry && !(mount && (entry === mount || entry.startsWith(`${mount}/`))));
+    if (kept.length) clean[name] = kept.join(':');
+    else delete clean[name];
+  }
+  for (const name of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete clean[name];
+  return clean;
+}
+
+/**
+ * Whether the app writes the uploads folder it serves into the shared config file (see recordUploadsDir). Not on Linux:
+ * the web version there may read the same file, and it would then serve the app's folder instead of its own.
+ */
+function shouldRecordUploadsDir(platform) {
+  return platform !== 'linux';
+}
+
+/** Where the Linux packages put the stdio program: an MCP client's entry may name the other package's copy. */
+function linuxStdioPaths({ platform, userDataPath }) {
+  if (platform !== 'linux') return [];
+  return ['/opt/Kanban Board/resources', userDataPath].map((dir) => path.posix.join(dir, 'kanban-mcp-stdio', 'kanban-mcp-stdio'));
 }
 
 function buildBackendLaunchSpec({
@@ -131,8 +173,11 @@ function buildBackendLaunchSpec({
 }) {
   const dbPath = path.join(userDataPath, 'kanban.db');
   const uploadsDir = resolveConfiguredUploadsDir(userDataPath, configPath);
-  // API keys are encrypted with a key the server keeps in the OS keychain (the server's secret store)
-  const env = { ...baseEnv, KANBAN_DB_PATH: dbPath, KANBAN_UPLOADS_DIR: uploadsDir, KANBAN_SECRET_STORE: 'keychain' };
+  // API keys are encrypted with a key the server keeps in the OS keychain on macOS and Windows (the secret store)
+  const env = { ...withoutAppImageEnv(baseEnv), KANBAN_DB_PATH: dbPath, KANBAN_UPLOADS_DIR: uploadsDir };
+  // Linux keeps the key in the file next to config.json, as the web version does: the two share that folder, moving the
+  // key into the keychain would leave the web version unable to read its secrets, and many desktops have no keychain
+  if (platform !== 'linux') env.KANBAN_SECRET_STORE = 'keychain';
   // lets the server ask this app (headless) to draw a diagram's SVG with the draw.io editor
   if (exportCommand) env.KANBAN_EXPORT_CMD = JSON.stringify(exportCommand);
   // The secret only this app's window knows (the server's API secret module) goes to the server on its standard input, not in
@@ -205,9 +250,10 @@ function getDevBinaryPath(name, { platform, desktopDir, env = {} }) {
  * The command the server runs (plus `--export-svg ...`) to draw a diagram with the editor: this app's own executable,
  * or, in development, Electron pointed at the desktop folder.
  */
-function buildExportCommand({ isPackaged, execPath, desktopDir, env = {} }) {
-  // inside an AppImage the running program sits in a temporary mount: the AppImage file is what stays
-  if (isPackaged) return [env.APPIMAGE || execPath];
+function buildExportCommand({ isPackaged, execPath, desktopDir, env = {}, noSandbox = false }) {
+  // inside an AppImage the running program sits in a temporary mount: the AppImage file is what stays. An app that was
+  // started without Chromium's sandbox needs the same switch for the headless export
+  if (isPackaged) return [env.APPIMAGE || execPath, ...(noSandbox ? ['--no-sandbox'] : [])];
   return [execPath, desktopDir];
 }
 
@@ -556,6 +602,9 @@ module.exports = {
   StartupProfiler,
   buildBackendLaunchSpec,
   prepareProgramsPath,
+  withoutAppImageEnv,
+  shouldRecordUploadsDir,
+  linuxStdioPaths,
   buildExportCommand,
   getBinaryExtension,
   SERVER_DIR,
