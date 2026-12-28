@@ -73,6 +73,24 @@ They are drawn as their boards show them (`design/board-ai/README.md`): `.home.i
 - What stands on a page of the app (the line on a ticket, the chip, the note, the chat) keeps the app’s look.
 - The sample day is Wednesday 14 October 2026, 08:12 for the desk and 15:02 for the teams. Its tickets are invented and are the same on every page.
 - The keys ↑ ↓ Y N U are named on the desk at 1280 only, and work at every width.
+- Two columns are 7 to 5 parts of the width; from 1100 px down there is one, in the order of the page. Edge lengths, rings, the scene and the switch have their sizes in `boardai.css`, words and times of the moves in `states.json`, everything else in the tables of `<screen>.md`.
+- The tables of states name a state by the last part of its id: `normal` under "Part: desk.page" is `desk.page.normal`.
+- Some of the invented tickets (KAN-131, 138, 151, 158, 163, 171) have other titles on the older pages. They are different examples, not the same tickets.
+
+### Which ticket builds what
+
+| Ticket | Builds | Where it stands until #540 (C5) |
+|---|---|---|
+| #535 (C1) | The look and the round: `desk.panel.*` about the round, “How often” and “What it looks for” (`desk.panel.schedule`) | The Board health panel |
+| #536 (C2) | Suggestions and what was done: `suggestion.*`, `desk.panel.suggestion` and its answers, “How much it may do” (`desk.panel.settings`) | The Board health panel |
+| #537 (C3) | Asking a team: `team.ticket`, `suggestion.open.team_blocked` and `.restart`, `desk.panel.teams`, `desk.panel.team_rows` | The ticket, and the Board health panel |
+| #538 (C4a) | `log.page`, `log.entry` | A tab “Log” on the page of the AI team, without the head of Board AI |
+| #539 (C4b) | `log.check`, `aisettings.log` | On the same tab |
+| #540 (C5) | `desk.*`, `firstlook.*`, `aisettings.*`, `team.talk`: the page with its head, its four tabs and the parts above moved into it | |
+| #541 (C6a) | `answer.*` | The chat of the app |
+| #542 (C6b) | `requests.*`, `answer.chat.request` | |
+
+A state with two tickets is built in two steps: the first one builds the part, #540 the page around it. Who tests the first ticket compares only the part.
 
 ## Where a part differs from the app's
 
@@ -107,7 +125,7 @@ A state that nothing leaves has `leaves_by: ["none: <the rule>"]` and `moves: []
 
 ## Check it
 
-    node design/detail/check.mjs            # everything, about 90 seconds
+    node design/detail/check.mjs            # everything, about two minutes
     node design/detail/check.mjs --write    # after a change: makes states.js, the texts of the moves and the tables again
     node --test design/detail/check.test.mjs    # that the check finds each kind of fault
 

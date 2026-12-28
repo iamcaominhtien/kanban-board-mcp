@@ -204,6 +204,7 @@
   --size-dialog: 480px;
   --size-column: 720px; /* the main column of the ticket window at 1280 */
   --size-panel: 1040px; /* the ticket window, TicketModal .panelDetail */
+  --size-health: 960px; /* the panel Board health, BoardHealth.tsx */
   --width-390: 390px;
   --width-820: 820px;
   --width-1280: 1280px;

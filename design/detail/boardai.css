@@ -88,11 +88,13 @@
 .ai-top > .home-h3 { flex: 1; min-width: var(--space-0); }
 .ai-count { font-family: var(--font-head); font-size: var(--text-22); font-weight: var(--weight-800); }
 .ai-rows { display: flex; flex-direction: column; list-style: none; }
-.ai-row { display: flex; align-items: flex-start; gap: var(--space-12); padding: var(--space-14) var(--space-0); border-top: var(--edge) solid var(--line); }
+.ai-row { border-radius: var(--space-0); display: flex; align-items: flex-start; gap: var(--space-12); padding: var(--space-14) var(--space-0); border-top: var(--edge) solid var(--line); }
 .ai-card:not(.is-white) .ai-row { border-color: var(--ai-edge); }
 .ai-row > .grow { display: flex; flex-direction: column; gap: var(--space-4); }
 .ai-row .btn { flex-shrink: 0; }
 .ai-row.is-focus { outline-offset: var(--space-0); border-radius: var(--radius-10); }
+/* a button on a coloured card: its edge has 3:1 against the card */
+.home .ai-card.is-paper .btn:not(.btn-primary) { border-color: var(--muted); }
 .ai-acts { display: flex; flex-shrink: 0; gap: var(--space-8); }
 [data-w='390'] .home .ai-row,
 .home.ai-panel .ai-row { flex-wrap: wrap; row-gap: var(--space-12); }
@@ -196,7 +198,13 @@
 .ai-opt[aria-disabled='true'][aria-checked='true'] { background-color: var(--off-bg); color: var(--off-ink); font-weight: var(--weight-700); box-shadow: inset 0 0 0 var(--edge) var(--line-strong); }
 .ai-pick { position: relative; flex-shrink: 0; }
 .ai-filters .pop,
+[data-w='820'] .row > .ai-pick .pop,
+[data-w='390'] .row > .ai-pick .pop,
 [data-w='390'] .ai-row .pop { right: auto; left: var(--space-0); }
+
+[data-w='390'] .ai-card .ai-pick.is-up .pop,
+[data-w='390'] .ai-filters > .ai-pick:nth-child(4) .pop { right: var(--space-0); left: auto; }
+.ai-pick.is-up > .pop { top: auto; bottom: calc(100% + var(--space-4)); }
 
 /* the log */
 .ai-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-10); padding: var(--space-20) var(--space-40); border-bottom: var(--edge) solid var(--ai-line); background-color: var(--surface-quiet); }
@@ -315,3 +323,19 @@ textarea.ai-wish { width: 100%; min-height: var(--size-84); padding: var(--space
 .ai-suggested { padding: var(--space-2) var(--space-10); border-radius: var(--radius-round); background-color: var(--ai-ink); color: var(--note-paper); font-size: var(--text-12); font-weight: var(--weight-700); }
 .ai-choice .ai-top > .ai-open-title { flex: 0 1 auto; }
 .is-first > .home-cols { display: none; }
+/* what is broken stands first when the columns lie under each other */
+[data-w='390'] .home-cols:has(.is-alarm),
+[data-w='820'] .home-cols:has(.is-alarm) { display: flex; flex-direction: column; }
+[data-w='390'] .home-cols:has(.is-alarm) > .home-side,
+[data-w='820'] .home-cols:has(.is-alarm) > .home-side { order: -1; }
+
+/* the panel Board health of the app, until C5 */
+.ai-health { max-width: var(--size-health); }
+.ai-health-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); padding: var(--space-16) var(--space-20); border-bottom: var(--edge) solid var(--line-soft); }
+.ai-health-head > .row { gap: var(--space-8); }
+.ai-health-head .btn.is-here { border-color: var(--accent-line); background-color: var(--accent-soft); }
+[data-w='820'] .ai-health-head > .grow { flex-basis: calc(100% - var(--size-56)); }
+[data-w='390'] .ai-health-head { padding: var(--space-14) var(--space-12); }
+[data-w='390'] .ai-health-head > .grow { flex-basis: calc(100% - var(--size-56)); }
+.home.ai-in-panel { display: flex; flex-direction: column; gap: var(--space-20); max-width: none; padding: var(--space-20); border-radius: var(--radius-12); }
+[data-w='390'] .home.ai-in-panel { padding: var(--space-14) var(--space-12); }
