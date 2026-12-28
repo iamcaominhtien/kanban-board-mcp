@@ -137,7 +137,7 @@ KB.start({
     [`${S}started`]: () => page('start', { card: ended('', 'The Frontend team works on KAN-174', 'You said yes at 08:14. Undo stops the team; what it wrote so far stays in its branch.', `${next()}${btn('Undo', { icon: 'undo', to: 'desk.ask.stop_asks', el: 'undo' })}`) }),
     [`${S}offline`]: () => page('priority', { off: OFFLINE, focus: false, note: P.note('Not connected. This is what the board last said, at 08:12.', 'warn') }),
     [`${S}no_right`]: () => page('priority', { off: RIGHT, focus: false, note: P.note(`${RIGHT} A member who can change it answers here.`, '', { icon: 'lock' }) }),
-    [`${S}changed`]: () => page({ ...KINDS.priority, why: 'It is due tomorrow and two tickets wait for it.', proof: chain(ticket('KAN-162', 'Export with files', 'Due Thursday 15 Oct, not started'), ticket('KAN-170', 'Share an export by link', 'Waits for KAN-162'), ticket('KAN-171', 'Export test cases', 'Waits for KAN-162')) }, { note: AI.changedNow('An Nguyen moved the date to 15 Oct') }),
+    [`${S}changed`]: () => page({ ...KINDS.priority, why: 'It is due tomorrow and two tickets wait for it.', proof: chain(ticket('KAN-162', 'Export with files', 'Due Thursday 15 Oct, not started'), ticket('KAN-170', 'Share an export by link', 'Waits for KAN-162'), ticket('KAN-171', 'Export test cases', 'Waits for KAN-162')) }, { note: AI.changedNow('An Nguyen moved the date to 15 Oct', 'the event `ticket`') }),
     [`${S}loading`]: () => bare(skeleton()),
     [`${S}load_failed`]: () => bare(failed('this suggestion', `${S}loading`)),
     [`${S}long`]: () => page(LONG),

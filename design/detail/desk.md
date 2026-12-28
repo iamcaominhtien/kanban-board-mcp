@@ -41,6 +41,7 @@ How to read this page: open `desk.html` in a browser, no server or network neede
 - The number in the head of a part is the total, also when fewer rows are shown.
 - A row of “Done for you” whose Undo is over keeps its place until the page is opened again, with one line that says what happened. The number beside “Done for you” counts what is still done.
 - A finding stays when its suggestion was answered, with what is true now (“Due on Friday, not started.”); the next look takes it away when it is no fault any more.
+- The name in “Put back by Ha My at 08:20” comes from the event `board_ai.action`, or from the answer 409; the time is `undone_at`.
 - When somebody else has answered one, the heading of the card says how many are left: “The other two have not happened yet.”, with one left “The other one has not happened yet.”.
 - “The page is opened again” leads to `desk.page.normal`, the first example of the day, in most states. In the app what was answered stays answered; `desk.ask.after_no` shows it. In the same way the Undo of a second answer plays with the other two suggestions of the example.
 - Undo of a Yes: the old value is back and the suggestion does not come back for 30 days.
@@ -304,10 +305,10 @@ How to read this page: open `desk.html` in a browser, no server or network neede
 | Fact, value | – | 0 | – | – | text --ink | --text-15, --weight-600, --leading-text | – | default | not clickable | not reached | its words | digest.done, digest.in_progress, digest.blocked, digest.stale_pages | none |
 | Ask Board AI | – | --space-24 --space-40 | --space-10 | – | text --ink; ground --surface-quiet | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | 390 px: padding: --space-20 --space-14 |
 | Field | width 100%; min-height --size-touch | --space-6 --space-10 | – | --radius-12 | text --ink; ground transparent; edge --edge solid --line-strong; edge colour transparent | --text-16, --weight-400, --leading-text | – | default | at least 44 × 44 px, 44 px high | in reading order | the words of its label | text | keyboard focus: outline: --edge-focus solid --focus |
-| Changed just now | – | 0 | – | – | text --board-ink | --text-14, --weight-700, --leading-text | – | default | not clickable | not reached | its words (status) | needs_yes.total | none |
+| Changed just now | – | 0 | – | – | text --board-ink | --text-14, --weight-700, --leading-text | – | default | not clickable | not reached | its words (status) | state, decided_by, decided_at | none |
 | Suggestion, what went wrong | – | 0 | – | – | text --board-ink | --text-14, --weight-700, --leading-text | – | default | not clickable | not reached | its words (alert) | fixed words | none |
 | Dialog | width --size-dialog; max-width 100% | --space-20 | --space-14 | --radius-12 | text --ink; ground --surface; edge --edge solid --line; shadow --shadow-pop | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | “Start the Frontend team on KAN-174?” (dialog) | fixed words | none |
-| Done row, what Undo did | – | 0 | – | – | text --board-ink | --text-14, --weight-700, --leading-text | – | default | not clickable | not reached | its words (status) | done.items[].state, done.items[].change | none |
+| Done row, what Undo did | – | 0 | – | – | text --board-ink | --text-14, --weight-700, --leading-text | – | default | not clickable | not reached | its words (status) | done.items[].state, done.items[].change, done.items[].undone_at | none |
 | Mark, off | width --size-22; height --size-22 | 0 | – | --radius-round | text --grey-ink; ground --grey-bg | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
 
 ## Part: desk.done
@@ -402,7 +403,7 @@ How to read this page: open `desk.html` in a browser, no server or network neede
 | Ask Board AI | – | --space-24 --space-40 | --space-10 | – | text --ink; ground --surface-quiet | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | 390 px: padding: --space-20 --space-14 |
 | Field | width 100%; min-height --size-touch | --space-6 --space-10 | – | --radius-12 | text --ink; ground transparent; edge --edge solid --line-strong; edge colour transparent | --text-16, --weight-400, --leading-text | – | default | at least 44 × 44 px, 44 px high | in reading order | the words of its label | text | keyboard focus: outline: --edge-focus solid --focus |
 | Mark, off | width --size-22; height --size-22 | 0 | – | --radius-round | text --grey-ink; ground --grey-bg | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
-| Done row, what Undo did | – | 0 | – | – | text --board-ink | --text-14, --weight-700, --leading-text | – | default | not clickable | not reached | its words (status) | done.items[].state, done.items[].change | none |
+| Done row, what Undo did | – | 0 | – | – | text --board-ink | --text-14, --weight-700, --leading-text | – | default | not clickable | not reached | its words (status) | done.items[].state, done.items[].change, done.items[].undone_at | none |
 
 ## Part: desk.found
 

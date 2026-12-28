@@ -127,7 +127,7 @@ KB.start({
     [`${S}error`]: () => page({ last: 'The last round counted, but its AI part failed: the answer could not be read. It is tried again tomorrow at 08:00.' }),
     [`${S}paused`]: () => page({ note: P.note('This project is paused. Nothing runs until it goes on.', 'warn'), next: 'Next look when the project goes on.' }),
     [`${S}no_team`]: () => page({ ask: false, askO: { why: 'This project has no AI team' }, askLine: '<p class="ai-small">This project has no AI team, so there is nobody to ask.</p>' }),
-    [`${S}changed`]: () => page({ every: 'Every 2 hours', note: AI.changedNow('An Nguyen changed how often it looks'), next: 'Next look today at 10:00. Next round tomorrow at 08:00.' }),
+    [`${S}changed`]: () => page({ every: 'Every 2 hours', note: AI.changedNow('An Nguyen changed how often it looks', 'the event `settings`'), next: 'Next look today at 10:00. Next round tomorrow at 08:00.' }),
     [`${S}offline`]: () => page({ off: OFFLINE, note: P.note('Not connected. This is what the board last said, at 08:12.', 'warn') }),
     [`${S}no_right`]: () => page({ off: RIGHT, note: P.note(`${RIGHT}.`, '', { icon: 'lock' }) }),
     [`${S}loading`]: () => page({ left: skeleton(), figure: 'rest' }),

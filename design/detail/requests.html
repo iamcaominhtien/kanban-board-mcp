@@ -97,7 +97,7 @@ KB.start({
     [`${L}ai_off`]: () => page({ row: { noChange: 'AI help is off' }, note: P.note('Standing requests need AI help, and it is off. They keep their words and wait.', '', { after: link('Turn it on in Settings', { to: 'aisettings.page.ai_off' }) }), show: { why: 'AI help is off', lock: true } }),
     [`${L}no_account`]: () => page({ row: { noChange: 'No Claude account is connected' }, note: P.note('No Claude account is connected, so no request runs. They wait.', 'warn', { after: link('Connect an account', { to: 'aisettings.page.no_account' }) }), show: { why: 'No Claude account is connected', lock: true } }),
     [`${L}author_left`]: () => page({ list: [FRI, { ...MON, by: 'Minh', on: false, said: '', bad: 'It is off: Minh wrote it and is not in this project any more.', why: '<p>Turn it on, and it is yours.</p>' }, DOCS] }),
-    [`${L}changed`]: () => page({ list: [FRI, { ...MON, on: false, state: 'An Nguyen turned it off at 08:13.' }, DOCS], note: AI.changedNow('An Nguyen turned off a request') }),
+    [`${L}changed`]: () => page({ list: [FRI, { ...MON, on: false, state: 'An Nguyen turned it off at 08:13.' }, DOCS], note: AI.changedNow('An Nguyen turned off a request', 'the event `board_request`') }),
     [`${L}loading`]: () => page({ left: skeleton(), figure: 'rest' }),
     [`${L}load_failed`]: () => page({ left: failed('the standing requests', `${L}loading`), figure: 'stuck' }),
     [`${L}offline`]: () => page({ off: OFFLINE, note: P.note('Not connected. This is what the board last said, at 08:12.', 'warn'), show: { why: OFFLINE, lock: true } }),
