@@ -19,7 +19,7 @@ mod run;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use kb_db::entities::{
     ai_project_settings, ai_run, ai_run_command, ai_team, ai_worktree, project, ticket, ticket_check,
@@ -375,7 +375,7 @@ pub async fn folder_info(ticket_id: &str) -> Result<Value, Error> {
 /// The lock that keeps two starts of one ticket apart; another ticket's slow repository holds nobody up.
 pub(crate) fn turn_of(ticket_id: &str) -> Arc<tokio::sync::Mutex<()>> {
     static TURNS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
-    let mut turns = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut turns = TURNS.lock().unwrap_or_else(PoisonError::into_inner);
     turns.entry(ticket_id.to_string()).or_default().clone()
 }
 
@@ -393,19 +393,19 @@ pub(crate) async fn after_the_checks(ticket_id: &str, status: &str) -> Result<bo
         return Ok(true);
     }
     let key = (ticket_id.to_string(), status.to_string());
-    if !WAITING.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone()) {
+    if !WAITING.lock().unwrap_or_else(PoisonError::into_inner).insert(key.clone()) {
         return Ok(false);
     }
     run::publish(ticket_id, "handover").await;
     let waited = wait_for_folder(ticket_id, status).await;
-    WAITING.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+    WAITING.lock().unwrap_or_else(PoisonError::into_inner).remove(&key);
     waited
 }
 
 /// Whether the hand-over of a move of the ticket to `status` waits for its folder.
 pub(crate) fn move_waits(ticket_id: &str, status: &str) -> bool {
     let key = (ticket_id.to_string(), status.to_string());
-    WAITING.lock().unwrap_or_else(|e| e.into_inner()).contains(&key)
+    WAITING.lock().unwrap_or_else(PoisonError::into_inner).contains(&key)
 }
 
 async fn wait_for_folder(ticket_id: &str, status: &str) -> Result<bool, DbErr> {
