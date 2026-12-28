@@ -66,6 +66,11 @@
     '2fe30ae3df58b7f0fb47872718da114a': 'triage_work_fe.webp',
     'd31ed4a1689c95e4e4fe6dfc96e31206': 'writer_work_do.webp',
     'b0430cc42de0b13ae27b67fbed53dfed': 'writer_work_fe.webp',
+    'c0ca357ecb1e65cb268408748ee9fd04': 'boardai_work.webp',
+    'dc0ec4ae544337cb147c8315d78f306e': 'boardai_ask.webp',
+    '2425fbc2f71b457967ff28cd3793c871': 'boardai_done.webp',
+    '1b9d59e300d84d15a23e196befca3194': 'boardai_rest.webp',
+    '9ececfa8ac0a388a3a1dabb6474a74ea': 'boardai_stuck.webp',
   };
   const local = (text) => text.replace(/\/_blob\/([0-9a-f]{32})/g, (all, id) => (BLOBS[id] ? ART + BLOBS[id] : all));
 

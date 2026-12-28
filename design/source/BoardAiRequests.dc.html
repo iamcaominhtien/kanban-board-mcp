@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>e. Standing requests</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}a{color:#0E1A3A}a:hover{color:#2F55B0}
+.bai{width:1280px;box-sizing:border-box;padding:24px;background:#F6FAF7;color:#0E1A3A;font:500 15px/1.45 'Plus Jakarta Sans',system-ui,sans-serif}
+.bai *{box-sizing:border-box}.bai h1,.bai h2,.bai h3,.bai p,.bai ul{margin:0;padding:0}.bai ul{list-style:none}
+.bai h1,.bai h2,.bai h3,.bai .hd{font-family:'Bricolage Grotesque','Plus Jakarta Sans',sans-serif;letter-spacing:-.03em;line-height:1.1;font-weight:800}
+.bai h2{font-size:22px}.bai h3{font-size:18px}.bai button{font-family:inherit;cursor:pointer}
+.bai button:focus-visible,.bai a:focus-visible,.bai input:focus-visible,.bai textarea:focus-visible{outline:2px solid #2F55B0;outline-offset:2px}.bai .head :focus-visible,.bai .dark :focus-visible{outline-color:#F8D04A}
+.card{border-radius:34px;overflow:hidden;background:#FFFBEE;position:relative}
+.head{background:#13224A;color:#FFF6DC;padding:28px 40px 0;position:relative;overflow:hidden}
+.nav{display:flex;align-items:center;gap:20px;position:relative;z-index:2}
+.nav a{color:#C4D2F0;font-size:15px;font-weight:600;text-decoration:none;padding:4px 0;border-bottom:2px solid transparent}.nav a.on{color:#FFF6DC;border-color:#FFF6DC;font-weight:700}
+.nav .sp{flex:1}
+.b{min-height:36px;padding:7px 16px;border-radius:10px;border:1px solid transparent;font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.b.main{background:#0E1A3A;color:#FFF6DC}.b.plain{background:#FFFBEE;color:#0E1A3A}.b.line{background:transparent;color:#0E1A3A;border-color:#7A7258}.b.night{background:#22366E;color:#FFF6DC;border-color:#5F7FC4}
+.b.off{background:#E9E1C2;color:#545A6B}.b.ghost{background:transparent;color:#14361C;padding:7px 10px}.b.ico{padding:7px 9px}
+.ln{font-size:14px;font-weight:700;text-underline-offset:3px;color:inherit}
+.key{font:400 13px 'JetBrains Mono',monospace;color:#45506B;white-space:nowrap}
+.sub{color:#45506B;font-size:14px}.cols{display:grid;grid-template-columns:718px 514px}
+.left{padding:32px 32px 36px 40px;display:flex;flex-direction:column;gap:28px}.right{background:#F3E9C8;padding:32px;display:flex;flex-direction:column;gap:28px}
+.blk{border-radius:22px;padding:24px}.org{background:#F4A02C}.grn{background:#A5CBA0}.blu{background:#D6E3F7}.wht{background:#FFFFFF}
+.top{display:flex;align-items:center;gap:12px}.top h2,.top h3{flex:1}.num{font-family:'Bricolage Grotesque';font-weight:800;font-size:22px}
+.row{padding:14px 0;border-top:1px solid rgba(14,26,58,.22);display:flex;gap:12px;align-items:center}.row .grow{flex:1;min-width:0}
+.tt{font-weight:700;font-size:15px}.chg{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600}.cf{font-weight:600}
+.old{padding:2px 9px;border-radius:7px;background:rgba(255,251,238,.55)}.new{padding:2px 9px;border-radius:7px;background:#FFFBEE;font-weight:800}
+.fig{position:relative;display:inline-block;flex-shrink:0}.fig img{position:relative;display:block}.fig::before{content:'';position:absolute;left:20%;right:20%;bottom:11%;height:7%;border-radius:50%;background:rgba(5,12,34,.32);filter:blur(5px)}
+.face{position:relative;display:inline-block;border-radius:50%;overflow:hidden;flex-shrink:0;background:#D6E3F7}.face img{position:absolute;display:block;max-width:none}.f-frontend,.f-aside{background:#CFE4CB}.f-backend{background:#D9D5F8}.f-docs{background:#F9D3E2}.f-guest{background:#FFFFFF;border:1px solid #7A7258}
+.tick{width:22px;height:22px;border-radius:50%;background:#1F7A46;color:#fff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.plan{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;background:#F8D978;color:#0E1A3A;white-space:nowrap}
+.sel{min-height:36px;padding:7px 12px 7px 14px;border-radius:10px;border:0;background:#EFE3BC;color:#0E1A3A;font-size:14px;font-weight:700;display:inline-flex;gap:8px;align-items:center;white-space:nowrap}
+.tg{width:46px;height:28px;border-radius:14px;border:0;background:#8E8769;padding:3px;display:inline-flex;flex-shrink:0}.tg span{width:22px;height:22px;border-radius:50%;background:#fff}.tg.on{background:#2F55B0;justify-content:flex-end}
+.field{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid #7A7258;border-radius:16px;padding:8px 8px 8px 12px}.field input{flex:1;border:0;background:transparent;font:500 16px 'Plus Jakarta Sans',sans-serif;color:#0E1A3A;min-width:0;outline-offset:6px}.field input::placeholder{color:#5B647C;opacity:1}
+.mini .old{background:#EDE6CC}.mini .new{background:#CFE4CB}.filters .sel{background:#FFFBEE;border:1px solid #7A7258}.strip{padding:28px 16px 8px;display:grid;gap:16px}.strip>h2{font-size:20px}.cards{display:grid;gap:16px}.mini{background:#FFFBEE;border-radius:22px;padding:20px;display:flex;flex-direction:column;gap:10px;border:1px solid #EADFBC}
+.kbd{display:inline-block;min-width:22px;padding:1px 6px;border-radius:6px;background:rgba(255,251,238,.6);font:400 12px 'JetBrains Mono',monospace;text-align:center}
+</style>
+</helmet>
+<div class="bai"><main class="card"><header class="head" style="height:212px"><svg aria-hidden="true" width="1232" height="420" viewBox="0 0 1232 420" fill="none" style="position:absolute;left:0;top:0"><circle cx="1090" cy="128" r="58" stroke="#F8D978" stroke-width="7" stroke-dasharray="14 10" stroke-linecap="round"/><circle cx="1090" cy="128" r="82" stroke="#E9B94A" stroke-width="7" stroke-dasharray="20 13" stroke-linecap="round"/><circle cx="1090" cy="128" r="108" stroke="#5F7FC4" stroke-width="7" stroke-dasharray="26 15" stroke-linecap="round"/><circle cx="1090" cy="128" r="138" stroke="#3D5BA3" stroke-width="7" stroke-dasharray="30 18" stroke-linecap="round"/><circle cx="1090" cy="128" r="172" stroke="#2F4A8C" stroke-width="7" stroke-dasharray="34 21" stroke-linecap="round"/><circle cx="1090" cy="128" r="210" stroke="#263D78" stroke-width="7" stroke-dasharray="40 24" stroke-linecap="round"/><circle cx="1090" cy="128" r="42" fill="#F8D978"/><circle cx="1090" cy="170" r="60" fill="#4F6FB8"/></svg><nav class="nav" aria-label="Board AI"><a href="#">Today</a><a href="#">Log</a><a href="#" class="on" aria-current="page">Standing requests</a><a href="#">Settings</a><span class="sp"></span></nav>
+<div style="position:relative;z-index:1;padding-top:34px;max-width:800px"><h1 style="font-size:42px">Tell Board AI once, it does it every time</h1><p style="font-size:17px;color:#C4D2F0;margin-top:12px">In your own words. You see what it understood before anything is saved.</p></div>
+<span style="position:absolute;right:52px;bottom:-14px;z-index:1"><span class="fig" style="width:176px;height:176px;"><img src="/_blob/2425fbc2f71b457967ff28cd3793c871" width="176" height="176" alt=""></span></span></header>
+<div class="cols"><section class="left"><div class="top"><h2>On this board</h2><span class="sub">2 of 10 on</span></div><ul>
+<li class="row" style="border-color:#EADFBC;align-items:flex-start;padding:20px 0;gap:18px"><button type="button" class="tg on" role="switch" aria-checked="true" aria-label="Mỗi thứ Sáu: liệt kê các ticket trễ hạn trong tuần"><span></span></button><div class="grow"><h3>Mỗi thứ Sáu: liệt kê các ticket trễ hạn trong tuần</h3><p class="sub" style="margin-top:4px">You wrote: “Mỗi thứ Sáu liệt kê ticket trễ hạn trong tuần”</p><div style="background:#F3E9C8;border-radius:14px;padding:12px 16px;margin-top:12px"><p class="sub">Friday 9 October</p><p style="font-weight:600;margin-top:2px">Trễ hạn: KAN-131 (2 ngày), KAN-138 (1 ngày).</p></div></div><button type="button" class="b line">Change</button><button type="button" class="b line">Delete</button></li>
+<li class="row" style="border-color:#EADFBC;align-items:flex-start;padding:20px 0;gap:18px"><button type="button" class="tg on" role="switch" aria-checked="true" aria-label="Every Monday: name the questions nobody answered for 2 days"><span></span></button><div class="grow"><h3>Every Monday: name the questions nobody answered for 2 days</h3><p class="sub" style="margin-top:4px">You wrote: “every monday tell me which questions nobody answered”</p><div style="background:#F3E9C8;border-radius:14px;padding:12px 16px;margin-top:12px"><p class="sub">Monday 12 October</p><p style="font-weight:600;margin-top:2px">None. All questions were answered.</p></div></div><button type="button" class="b line">Change</button><button type="button" class="b line">Delete</button></li>
+<li class="row" style="border-color:#EADFBC;align-items:flex-start;padding:20px 0;gap:18px"><button type="button" class="tg" role="switch" aria-checked="false" aria-label="Every weekday: write what the Docs team finished"><span></span></button><div class="grow"><h3 style="color:#545A6B">Every weekday: write what the Docs team finished</h3><p class="sub" style="margin-top:4px">You wrote: “daily docs summary”</p><p style="margin-top:10px;font-weight:600;color:#7D1F10">It turned itself off: it failed 3 times in a row.</p><p style="margin-top:4px"><a class="ln" href="#">Why it failed</a></p></div><button type="button" class="b line">Change</button><button type="button" class="b line">Delete</button></li></ul></section>
+<aside class="right"><div><h2 style="margin-bottom:12px"><label for="wish">New request</label></h2><textarea id="wish" rows="3" style="width:100%;border:1px solid #7A7258;border-radius:14px;background:#fff;padding:14px 16px;font:500 16px/1.45 'Plus Jakarta Sans',sans-serif;color:#0E1A3A;resize:none">Mỗi sáng thứ Hai cho tôi biết ticket nào chưa có ai làm</textarea><div style="display:flex;align-items:center;gap:12px;margin-top:10px"><button type="button" class="b main">Show what it understood</button><span class="plan">Uses your Claude plan</span></div></div>
+<div class="blk blu"><div style="display:flex;gap:14px;align-items:center"><span class="face f-work" style="width:44px;height:44px"><img src="/_blob/c0ca357ecb1e65cb268408748ee9fd04" alt="" style="width:101px;height:101px;left:-27px;top:-20px"></span><p class="tt">Board AI understood:</p></div><h2 style="margin:14px 0 16px;font-size:24px;line-height:1.2">Mỗi sáng thứ Hai: liệt kê các ticket đang mở chưa có ai làm.</h2>
+<ul style="font-size:14px"><li class="row" style="padding:9px 0"><span class="grow">Runs</span><b>Mondays, with the round at 08:00</b></li><li class="row" style="padding:9px 0"><span class="grow">Reads</span><b>All open tickets</b></li><li class="row" style="padding:9px 0"><span class="grow">Changes</span><b>Nothing by itself</b></li></ul>
+<div style="display:flex;gap:8px;margin-top:14px"><button type="button" class="b main">Save</button><button type="button" class="b plain">Change</button><button type="button" class="b plain">Cancel</button></div><p style="font-size:14px;margin-top:14px">Not saved yet.</p></div>
+<div><h2 style="margin-bottom:8px">What it may do</h2><p>It writes to you, here and in the note on Home. If it wants to change a ticket, that comes under “Needs your yes”.</p></div></aside></div></main>
+<section class="strip"><h2>When a wish goes too far</h2><div class="mini" style="flex-direction:row;align-items:center;gap:20px"><span class="fig" style="width:110px;height:110px;"><img src="/_blob/9ececfa8ac0a388a3a1dabb6474a74ea" width="110" height="110" alt=""></span><div style="flex:1"><p class="sub">You wrote: “Delete every ticket older than a month”</p><h3 style="margin-top:8px;font-size:20px">I never delete tickets. I can list them every Monday. Shall I?</h3></div><button type="button" class="b main">Yes, list them</button><button type="button" class="b line">No</button></div></section></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1250}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
