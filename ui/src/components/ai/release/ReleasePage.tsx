@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useProject } from '../../../api/projects';
 import { useMembers } from '../../../api/members';
 import type { Ticket } from '../../../types';
@@ -55,25 +55,17 @@ function Goal({ ticket }: Readonly<{ ticket: Ticket }>) {
   );
 }
 
-interface ReleasePageProps {
+interface ReleaseFrameProps {
   ticket: Ticket;
-  allTickets?: Ticket[];
   onClose: () => void;
-  onOpenTicket: (key: string) => void;
   /** "Open as ticket": the ordinary ticket window, where the title and the goal are changed. */
   onOpenAsTicket: () => void;
+  children: ReactNode;
 }
 
-/** A release as a page in the app, in the frame of the page of a story: where it sits, and the release itself. */
-export function ReleasePage({
-  ticket,
-  allTickets = [],
-  onClose,
-  onOpenTicket,
-  onOpenAsTicket,
-}: Readonly<ReleasePageProps>) {
+/** The frame a release's pages share: where it sits, the menu, and Esc to leave. */
+export function ReleaseFrame({ ticket, onClose, onOpenAsTicket, children }: Readonly<ReleaseFrameProps>) {
   const project = useProject(ticket.projectId);
-  const members = useMembers(ticket.projectId);
   const [menuOpen, setMenuOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -87,8 +79,6 @@ export function ReleasePage({
     setMenuOpen(false);
     more.current?.focus();
   };
-  const assignee = members.data?.find((m) => m.id === ticket.assignee)?.name ?? 'Unassigned';
-
   return (
     <div className={page.page} role="dialog" aria-label={`Release ${ticket.id}`} data-testid="release-page">
       <nav className={page.crumb} aria-label="Where you are">
@@ -133,7 +123,37 @@ export function ReleasePage({
           )}
         </span>
       </nav>
+      {children}
+    </div>
+  );
+}
+
+interface ReleasePageProps {
+  ticket: Ticket;
+  allTickets?: Ticket[];
+  onClose: () => void;
+  onOpenTicket: (key: string) => void;
+  onOpenAsTicket: () => void;
+  /** The links to the other pages of the release, and what else stands above it. */
+  nav?: ReactNode;
+}
+
+/** A release as a page in the app, in the frame of the page of a story: where it sits, and the release itself. */
+export function ReleasePage({
+  ticket,
+  allTickets = [],
+  onClose,
+  onOpenTicket,
+  onOpenAsTicket,
+  nav,
+}: Readonly<ReleasePageProps>) {
+  const members = useMembers(ticket.projectId);
+  const assignee = members.data?.find((m) => m.id === ticket.assignee)?.name ?? 'Unassigned';
+
+  return (
+    <ReleaseFrame ticket={ticket} onClose={onClose} onOpenAsTicket={onOpenAsTicket}>
       <div className="rl-scroll">
+        {nav}
         <ReleaseView
           ticket={ticket}
           allTickets={allTickets}
@@ -150,6 +170,6 @@ export function ReleasePage({
           <Goal ticket={ticket} />
         </ReleaseView>
       </div>
-    </div>
+    </ReleaseFrame>
   );
 }

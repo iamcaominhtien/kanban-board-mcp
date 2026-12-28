@@ -1843,6 +1843,8 @@ CREATE TABLE "release" (
 	pr_number INTEGER, 
 	pr_url VARCHAR, 
 	created_at VARCHAR NOT NULL, 
+	goal VARCHAR, 
+	points VARCHAR, 
 	PRIMARY KEY (ticket_id)
 );
 

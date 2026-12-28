@@ -745,5 +745,64 @@ export default {
         if ((await rowOf(key)).state !== "open") throw new Error(`a press beside the choice answered ${key}`);
       }
     });
+
+    // The goal of a release (issue #495), journey 1: one sentence, the PM, two clicks, and it may be planned.
+    await s.step("goal: type one sentence, ask the PM, answer two points, and Plan it turns on", async () => {
+      const point = (text, yes, no) => ({
+        text,
+        options: [
+          { label: yes, suggested: true, line: `Decided: ${yes}` },
+          { label: no, line: `Decided: ${no}` },
+        ],
+      });
+      const written = {
+        goal: { for_whom: "People who open the same board every day.", done_when: ["Reload: the filters are on"] },
+        said: "The board remembers how you left it.",
+        points: [
+          point("Are filters kept for each project?", "For each project", "One for all"),
+          point("Someone may not see the board. What do they get?", "A clear message", "The sign-in page"),
+        ],
+      };
+      const made = await api("GET", "/projects");
+      const pid = (made.projects ?? made)[0].id;
+      await api("POST", `/projects/${pid}/ai/teams`, {
+        name: "Product team",
+        working_dir: s.server.dirs.repo,
+        pack_key: "feature_ui",
+      });
+      const release = await api("POST", "/releases", { project_id: pid, title: "Filters that stay", version: "7.0" });
+      s.server.fake({ FAKE_CLAUDE_MODE: "v2", FAKE_CLAUDE_GOAL: JSON.stringify(written) });
+      const page = p.getByTestId("release-page");
+      const off = async (button) => (await button.getAttribute("aria-disabled")) === "true";
+      const open = async () => {
+        await home(s);
+        await p
+          .getByRole("button", { name: new RegExp(`${release.key} `) })
+          .first()
+          .click();
+        await page.getByRole("heading", { name: "Release 7.0, Filters that stay" }).waitFor();
+      };
+      await open();
+      await page.getByText("No goal yet").waitFor();
+      const plan = page.getByRole("button", { name: "Plan it" });
+      if (!(await off(plan))) throw new Error("an empty goal can be planned");
+      const goal = page.getByRole("textbox", { name: "The goal" });
+      await goal.fill("People keep their filters when they come back tomorrow.");
+      await goal.press("Enter");
+      await page.getByText("Not asked yet", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Ask the PM" }).click();
+      await page.getByText("2 points are not clear yet").waitFor({ timeout: 40000 });
+      await page.getByText("Works when both points are answered.").waitFor();
+      await page.getByRole("button", { name: /For each project/ }).click();
+      await page.getByText("1 point is not clear yet").waitFor();
+      await page.getByRole("button", { name: /A clear message/ }).click();
+      await page.getByText("Nothing is open. Smaller choices are taken for you and marked.").waitFor();
+      await open();
+      await page.getByText("Clear", { exact: true }).waitFor();
+      for (const line of ["Reload: the filters are on", "Decided: For each project", "Decided: A clear message"]) {
+        await page.getByRole("button", { name: line }).waitFor();
+      }
+      if (await off(plan)) throw new Error("Plan it is off although no point is open");
+    });
   },
 };

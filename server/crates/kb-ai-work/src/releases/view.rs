@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use kb_db::entities::{ai_account_state, ai_run, ai_team, release, release_ticket, ticket};
+use kb_board::tickets::goal;
+use kb_db::entities::{ai_account_state, ai_run, ai_team, member, release, release_ticket, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use kb_db::{Session, database};
 use serde_json::{Value, json};
@@ -68,6 +69,43 @@ async fn blocked(session: &Session, release: &release::Model, tickets: usize) ->
     Ok(json!({"code": code, "text": text}))
 }
 
+/// Where the last "Ask the PM" stands.
+async fn asking(session: &Session, points: &goal::Points) -> Result<(&'static str, Option<String>), DbErr> {
+    let Some(asked) = points.asked.as_deref() else { return Ok(("idle", None)) };
+    let Some(run) = ai_run::Entity::find_by_id(asked).one(session).await? else { return Ok(("idle", None)) };
+    let state = match run.state.as_str() {
+        "queued" | "starting" | "running" | "needs_input" => "asking",
+        // stopped by a person: nothing went wrong
+        "cancelled" => "idle",
+        _ if points.wrote.as_deref() == Some(asked) => "idle",
+        _ => "failed",
+    };
+    Ok((state, Some(run.member_id)))
+}
+
+/// The AI teams of a project whose roles have a PM: the ones that can be asked about a goal.
+///
+/// # Errors
+/// A database error.
+pub async fn pm_teams(session: &Session, project_id: &str) -> Result<Vec<member::Model>, DbErr> {
+    let members = member::Entity::find()
+        .filter(member::Column::ProjectId.eq(project_id))
+        .filter(member::Column::Kind.eq("ai"))
+        .order_by_asc(member::Column::CreatedAt)
+        .all(session)
+        .await?;
+    let mut out = Vec::new();
+    for found in members {
+        let Some(team) = ai_team::Entity::find_by_id(found.id.as_str()).one(session).await? else { continue };
+        let config = serde_json::from_str::<serde_json::Map<String, Value>>(&team.config).unwrap_or_default();
+        let roles = kb_ai_know::roles::roles_for(Some(session), project_id, team.pack_key.as_deref(), &config).await?;
+        if roles.iter().any(|role| role.get("key").and_then(Value::as_str) == Some("pm")) {
+            out.push(found);
+        }
+    }
+    Ok(out)
+}
+
 /// What `GET /api/releases/{key}` answers.
 ///
 /// # Errors
@@ -91,8 +129,21 @@ pub async fn view(key: &str) -> Result<Value, Error> {
     let left = rows.iter().filter(|row| row.state != TicketState::MovedOut.name()).count();
     let approves = matches!(rows::release_state(&release)?, ReleaseState::Draft | ReleaseState::Paused);
     let settings = kb_ai::store::get_settings(&session, &release.project_id).await?;
+    let (page, points) = goal::page_of(&release);
+    let (asking, asked_team) = asking(&session, &points).await?;
+    let teams: Vec<Value> = pm_teams(&session, &release.project_id)
+        .await?
+        .into_iter()
+        .map(|team| json!({"id": team.id, "name": team.name}))
+        .collect();
     Ok(json!({
         "key": release.ticket_id,
+        "goal": page.fields(),
+        "said": points.said,
+        "points": points.points,
+        "asking": asking,
+        "asked_team": asked_team,
+        "pm_teams": teams,
         "title": known.get(key).map(|ticket| ticket.title.as_str()).unwrap_or_default(),
         "project_id": release.project_id,
         "version": release.version,

@@ -54,7 +54,44 @@ export interface ReleaseBlocked {
   text: string;
 }
 
+/** The parts of the goal page (issue #495). The lists hold one entry per line. */
+export interface ReleaseGoal {
+  goal: string;
+  forWhom: string;
+  example: string;
+  doneWhen: string[];
+  notThisTime: string[];
+  rejectIf: string[];
+  mustNotBreak: string[];
+}
+
+export interface PointOption {
+  key: string;
+  label: string;
+  cost: string;
+  suggested: boolean;
+  /** The line that goes into "Done when" while this is the answer. */
+  line: string;
+}
+
+/** Something the PM cannot decide. */
+export interface GoalPoint {
+  id: string;
+  text: string;
+  options: PointOption[];
+  answer: { key: string | null; text: string; by: string; at: string; line: string } | null;
+}
+
 export interface Release {
+  goal: ReleaseGoal;
+  /** The goal in the PM's own words. */
+  said: string;
+  points: GoalPoint[];
+  /** Whether the PM is reading the goal now, or its last run failed. */
+  asking: 'idle' | 'asking' | 'failed';
+  askedTeam: string | null;
+  /** The teams of the project that have a PM. */
+  pmTeams: { id: string; name: string }[];
   key: string;
   title: string;
   projectId: string;

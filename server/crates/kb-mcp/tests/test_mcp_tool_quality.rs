@@ -215,9 +215,11 @@ async fn test_the_tool_list_stays_compact() {
     // Ticket gh-490 (a criterion's check and result, review findings: record_result, finding add/list/update and their
     // parameters): 54,653 measured.
     // Ticket gh-492 (the `ask_person` tool and its parameters, about +1,900): 56,559 measured.
+    // Ticket gh-495 (the goal of a release: item='goal' with read and write, and `goal`, `said` and `points`, about
+    // +1,050): 57,610 measured.
     // The bounds leave some room; raise them on purpose, with what was added, never by reflex.
-    assert!(default < 57_000, "default tool list is {default} characters (about {} tokens)", default / 4);
-    assert!(full < 59_900, "full tool list is {full} characters (about {} tokens)", full / 4);
+    assert!(default < 58_000, "default tool list is {default} characters (about {} tokens)", default / 4);
+    assert!(full < 60_900, "full tool list is {full} characters (about {} tokens)", full / 4);
     if target() == Target::Python {
         assert!(default < full);
         // the measure is the Python test's: the numbers of its comment, within the bounds

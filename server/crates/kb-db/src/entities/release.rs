@@ -27,6 +27,10 @@ pub struct Model {
     pub pr_number: Option<i32>,
     pub pr_url: Option<String>,
     pub created_at: String,
+    /// JSON: the goal page (`kb_board::tickets::goal`); `None` while nobody wrote a part of it
+    pub goal: Option<String>,
+    /// JSON: what the PM said and the points it cannot decide
+    pub points: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -50,5 +54,7 @@ pub fn new() -> ActiveModel {
         pr_number: Set(None),
         pr_url: Set(None),
         created_at: Set(kb_base::time::now_iso()),
+        goal: Set(None),
+        points: Set(None),
     }
 }

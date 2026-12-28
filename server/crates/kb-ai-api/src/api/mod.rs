@@ -7,6 +7,7 @@ pub mod ai_accounts;
 pub mod ai_board;
 pub mod ai_checks;
 pub mod ai_code;
+pub mod ai_goal;
 pub mod ai_hooks;
 pub mod ai_knowledge;
 pub mod ai_power;
@@ -25,6 +26,7 @@ pub fn routes() -> Routes {
         .merge(ai_knowledge::routes())
         .merge(ai_code::routes())
         .merge(ai_checks::routes())
+        .merge(ai_goal::routes())
         .merge(ai_releases::routes())
         .merge(ai_tools::routes())
         .merge(ai_board::routes())

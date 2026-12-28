@@ -155,6 +155,9 @@ export default {
         await shot("release-new");
         await p.getByRole("button", { name: "Create Ticket" }).click();
         await page().waitFor();
+        // a draft opens on its goal (issue #495); its tickets are on the next page
+        await page().getByText("No goal yet").waitFor();
+        await page().getByRole("button", { name: "Release", exact: true }).click();
         await page().getByText("No tickets yet.").waitFor();
         release = await page()
           .locator(".rl-second .rl-mono")

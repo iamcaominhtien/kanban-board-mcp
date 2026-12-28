@@ -1,0 +1,493 @@
+/* The goal page of a release, with the values of design/detail/tokens.css and parts.css. Its buttons, links, notes,
+   chips and fields are those of the release screen (../ai/release/release.css). */
+
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-weight: 200 800;
+  src: url(./fonts/bricolage-grotesque-latin-ext-wght-normal.woff2) format('woff2');
+  unicode-range:
+    U+100-101, U+104-10F, U+112-127, U+12A-130, U+132-148, U+14A-151, U+154-17E, U+1CD-1CE, U+1E80-1E85, U+1E9E,
+    U+1EF2-1EF9;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-weight: 200 800;
+  src: url(./fonts/bricolage-grotesque-vietnamese-wght-normal.woff2) format('woff2');
+  unicode-range:
+    U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+300-301, U+303-304, U+308-309, U+323,
+    U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-weight: 200 800;
+  src: url(./fonts/bricolage-grotesque-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212;
+}
+
+.gl-home {
+  --gl-head: 'Bricolage Grotesque', var(--font-body);
+
+  display: grid;
+  grid-template-areas:
+    'head side'
+    'main side';
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  grid-template-rows: auto 1fr;
+  width: 100%;
+  max-width: 1600px;
+  margin-inline: auto;
+  border: 1px solid #e3e8e5;
+  border-radius: 34px;
+  background-color: #f6faf7;
+  overflow: clip;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.gl-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 34px 40px;
+}
+
+.gl-head,
+.gl-main,
+.gl-side {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.gl-head {
+  grid-area: head;
+  padding: 34px 40px 0;
+}
+
+.gl-main {
+  grid-area: main;
+  padding: 24px 40px 34px;
+}
+
+.gl-side {
+  grid-area: side;
+  gap: 20px;
+  padding: 32px 34px;
+  background-color: #fbfcfb;
+}
+
+.gl-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gl-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.gl-muted,
+.gl .gl-muted {
+  color: #5b6b60;
+}
+
+.gl .rl-field {
+  width: 100%;
+  font-size: 14px;
+}
+
+.gl textarea.rl-field {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.gl .rl-chip {
+  min-height: 24px;
+  font-size: 12px;
+}
+
+/* ---- the three pages */
+
+.gl-above {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 12px;
+}
+
+.gl-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  font-weight: 700;
+}
+
+.gl .gl-nav button {
+  min-height: 34px;
+  font-size: 13px;
+}
+
+.gl .gl-nav button[aria-disabled='true'] {
+  color: #5b6b60;
+  font-weight: 400;
+  text-decoration: none;
+  cursor: default;
+}
+
+.gl-nav-here {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  border-bottom: 2px solid #1e2a22;
+}
+
+/* ---- the goal */
+
+.gl-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gl .gl-title h1,
+.gl .gl-h3,
+.gl .gl-goal,
+.gl .gl-plan .rl-btn {
+  margin: 0;
+  font-family: var(--gl-head);
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.gl .gl-title h1 {
+  font-size: 18px;
+}
+
+.gl .gl-h3 {
+  font-size: 19px;
+}
+
+.gl .gl-label,
+.gl h2.gl-label {
+  margin: 0;
+  color: #5b6b60;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.gl .gl-goal {
+  font-size: 42px;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.gl .gl-text,
+.gl .gl-goal {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.gl .gl-edit {
+  width: calc(100% + 12px);
+  min-height: 30px;
+  margin-inline: -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: text;
+}
+
+.gl .gl-edit.gl-text {
+  font: inherit;
+}
+
+.gl .is-none {
+  color: #5b6b60;
+}
+
+.gl-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 7fr);
+  gap: 24px;
+}
+
+.gl .gl-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gl .gl-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 30px;
+  margin: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+}
+
+.gl-line > i {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  border: 2px solid #7d8f84;
+  border-radius: 50%;
+}
+
+.gl button.gl-line {
+  cursor: pointer;
+}
+
+.gl button.gl-line:hover {
+  background-color: #f1f5f2;
+}
+
+.gl button.gl-line:active {
+  background-color: #e8efea;
+}
+
+/* ---- the PM */
+
+.gl-bubble,
+.gl-point {
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px;
+  background-color: #fff;
+  padding: 16px 20px;
+}
+
+.gl-bubble {
+  gap: 6px;
+  font-size: 17px;
+}
+
+.gl-bubble > b {
+  color: #5b6b60;
+  font-size: 14px;
+}
+
+.gl-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background-color: #e2ecf5;
+  color: #2f6fb0;
+}
+
+.gl-point {
+  gap: 12px;
+  border: 2px solid #f0dfa8;
+}
+
+.gl .gl-point h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.gl-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.gl .gl-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #e3e8e5;
+  border-radius: 10px;
+  background-color: #fff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gl .gl-option:hover {
+  border-color: #2e6f40;
+  background-color: #f6faf7;
+}
+
+.gl .gl-option:active,
+.gl .gl-option.is-chosen {
+  border-color: #2e6f40;
+  background-color: #f1f8f3;
+}
+
+.gl .gl-option[aria-disabled='true'] {
+  cursor: default;
+}
+
+.gl .gl-option[aria-disabled='true']:not(.is-chosen) {
+  border-color: #e3e8e5;
+  background-color: #eef3ef;
+}
+
+.gl-option-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.gl-option-cost {
+  display: block;
+  color: #5b6b60;
+  font-size: 12px;
+}
+
+.gl .gl-answer {
+  font-weight: 700;
+}
+
+.gl-own {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.gl-own-label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 160px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gl-working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
+
+.gl-done-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background-color: #e6f2ea;
+  color: #1f5a31;
+  font-weight: 700;
+}
+
+.gl .gl-done-box .rl-link {
+  color: inherit;
+}
+
+.gl .gl-plan .rl-btn {
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 24px;
+  border-radius: 16px;
+  font-size: 19px;
+}
+
+@media (max-width: 1100px) {
+  .gl-home {
+    grid-template-areas:
+      'head'
+      'main'
+      'side';
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    border-radius: 22px;
+  }
+
+  .gl-head {
+    padding: 24px 28px 0;
+  }
+
+  .gl-main,
+  .gl-side {
+    padding: 24px 28px;
+  }
+
+  .gl .rl-btn,
+  .gl .rl-link,
+  .gl .gl-nav button,
+  .gl .gl-nav-here,
+  .gl .gl-edit,
+  .gl .gl-line,
+  .gl .rl-field {
+    min-height: 44px;
+  }
+
+  .gl .rl-link {
+    min-width: 44px;
+  }
+
+  .gl .gl-line {
+    align-items: center;
+  }
+
+  .gl-line > i {
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 599px) {
+  /* what needs the person comes before the goal on a phone */
+  .gl-needs-you {
+    grid-template-areas:
+      'head'
+      'side'
+      'main';
+  }
+
+  .gl-head {
+    padding: 20px 14px 0;
+  }
+
+  .gl-main,
+  .gl-side,
+  .gl-loading {
+    gap: 16px;
+    padding: 20px 14px;
+  }
+
+  .gl-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gl .gl-goal {
+    font-size: 27px;
+  }
+}
