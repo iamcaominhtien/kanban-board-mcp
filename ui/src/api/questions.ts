@@ -34,6 +34,15 @@ export function keepRow(qc: QueryClient, row: Question) {
   );
 }
 
+/**
+ * Reads every list of questions again. A list whose first read is still on its way starts over: an invalidation alone
+ * waits for that read, which may have left the server before the question was asked, and takes its answer as fresh.
+ */
+export async function readQuestionsAgain(qc: QueryClient) {
+  await qc.cancelQueries({ queryKey: questionKeys.all, predicate: (q) => q.state.data === undefined });
+  await qc.invalidateQueries({ queryKey: questionKeys.all });
+}
+
 export const questionsApi = {
   answer: async (id: string, body: AnswerBody) => (await client.post<Question>(`/questions/${id}/answer`, body)).data,
   undo: async (id: string) => (await client.post<Question>(`/questions/${id}/undo`)).data,
@@ -45,6 +54,6 @@ export function useQuestionRows() {
   const qc = useQueryClient();
   return {
     keep: (row: Question) => keepRow(qc, row),
-    refresh: () => void qc.invalidateQueries({ queryKey: questionKeys.all }),
+    refresh: () => void readQuestionsAgain(qc),
   };
 }
