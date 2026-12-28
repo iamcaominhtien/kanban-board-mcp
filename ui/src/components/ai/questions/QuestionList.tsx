@@ -54,7 +54,9 @@ function ListCard(props: ListCardProps) {
   const { members } = useAiBoardState();
   const ticket = useTicketQuestions(projectId, listed ? null : row.ticketId);
   const question = (listed ? row : ticket.data?.find((q) => q.id === row.id)) ?? row;
-  const lost = !listed && (!row.ticketId || (!!ticket.data && !ticket.data.some((q) => q.id === row.id)));
+  // not while it is read again: a ticket opened earlier left a list from before the question was asked
+  const read = !ticket.isFetching && !!ticket.data;
+  const lost = !listed && (!row.ticketId || (read && !ticket.data.some((q) => q.id === row.id)));
   const [held, setHeld] = useState(false);
   let delay = lost ? 0 : leavesAfter(question);
   if (held) delay = null;
