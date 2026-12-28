@@ -40,6 +40,9 @@ export interface Comment {
   notified?: { id: string; name: string }[];
   /** Set on comments an AI member posted: its run and what the comment is. */
   ai?: AiCommentMeta;
+  /** The board's note of a question a run asked (`question`), and that run. */
+  kind?: string;
+  runId?: string;
   /** The role of the AI team that wrote the comment (Reviewer, QA...): "Reviewer · Team An". */
   role?: string;
   /** A note the board itself posted (e.g. a mention that was not delivered). */

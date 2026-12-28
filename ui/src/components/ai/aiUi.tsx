@@ -206,12 +206,15 @@ export function RunStateChip({
   state,
   suffix,
   label,
+  warn,
 }: {
   state: RunState | 'in_ai_review' | 'paused';
   suffix?: ReactNode;
   label?: string;
+  /** In the colours of something that waits for the person. */
+  warn?: boolean;
 }) {
-  const c = RUN_CHIPS[state];
+  const c = warn ? { ...RUN_CHIPS[state], bg: '#FEF3D9', color: '#7A5A06' } : RUN_CHIPS[state];
   return (
     <span className="ai-chip" style={{ background: c.bg, color: c.color, border: `1px solid ${c.bg}` }}>
       {state === 'running' && (

@@ -66,6 +66,19 @@ pub trait Runs: Send + Sync {
         self.deliver_to_ticket(ticket_id, text, by).await
     }
 
+    /// A person's chat message for the ticket's team: `note` is what the team is told. A run of it that waits for an
+    /// answer takes `text`, their own words, as the answer to its questions; refused, the questions are as before.
+    /// The default knows no questions.
+    async fn deliver_from_chat(
+        &self,
+        ticket_id: &str,
+        by: &str,
+        _text: &str,
+        note: &str,
+    ) -> Result<Value, DeliverError> {
+        self.deliver_to_ticket(ticket_id, note, by).await
+    }
+
     /// `await messaging.deliver_to_page(page_id, note, by=by, depth=depth)`: a note to the assistant of a page
     /// (the `delivered` key of its answer is in the returned dict). The default says it is not connected.
     async fn deliver_to_page(

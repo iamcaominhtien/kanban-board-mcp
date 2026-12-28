@@ -135,7 +135,9 @@ pub fn board_rules(
         ],
     );
     lines.push(format!(
-        "Ask a person with ai_run(action='ask') and stop; the board resumes you with the answer.{}",
+        "Ask a person with ai_run(action='ask') and stop; the board resumes you with the answer. Give options they \
+         can click, each with its cost, one suggested; level='can_wait' when you can go on with it meanwhile, \
+         reversible=true when it can be changed later.{}",
         if live { " Messages people send you arrive while you work." } else { "" }
     ));
     fixed(

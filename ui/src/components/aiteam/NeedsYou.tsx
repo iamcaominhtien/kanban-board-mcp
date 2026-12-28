@@ -4,7 +4,7 @@ import { extractError } from '../../api/extractError';
 import { useNotificationList } from '../../api/notifications';
 import type { AiRun, AiTeam } from '../../types/ai';
 import type { NotificationRow } from '../../types/notifications';
-import { QuestionCard } from '../ai/QuestionCard';
+import { QuestionList } from '../ai/questions/QuestionList';
 import { useToast } from '../Toast';
 import { useNotificationAction } from '../notifications/NotificationsHost';
 import { Icon, type IconName } from '../notifications/notificationUi';
@@ -97,22 +97,20 @@ function heldBy(runs: AiRun[], teamId: string): { reason: string; runs: AiRun[] 
 }
 
 /**
- * AI Team › Now › Needs you: everything that waits for a person, each with its one action. Questions come from the
- * runs (they carry the answer box); failed, timed-out and stuck runs, and signed-out accounts, from the board's
- * notifications (the same rows, the same actions); a paused team or a limit from the teams themselves.
+ * AI Team › Now › Needs you: everything that waits for a person, each with its one action. The open questions come
+ * first (`QuestionList`); failed, timed-out and stuck runs, and signed-out accounts, from the board's notifications
+ * (the same rows, the same actions); a paused team or a limit from the teams themselves.
  */
 export function NeedsYou({
   projectId,
   teams,
   active,
-  asking,
   onOpenTicket,
   onOpenMember,
 }: {
   projectId: string;
   teams: AiTeam[];
   active: AiRun[];
-  asking: AiRun[];
   onOpenTicket: (ticketId: string) => void;
   onOpenMember: (memberId: string) => void;
 }) {
@@ -198,22 +196,8 @@ export function NeedsYou({
     }
   }
 
-  if (!items.length && !asking.length) {
-    return (
-      <section data-testid="at-needs-you-empty" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <h2 className="at-h">Needs you</h2>
-        <div className="at-plain">Nothing waits for you.</div>
-      </section>
-    );
-  }
   return (
-    <section data-testid="at-needs-you" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <h2 className="at-h">
-        Needs you <span>· {items.length + asking.length}</span>
-      </h2>
-      {asking.map((r) => (
-        <QuestionCard key={r.id} run={r} variant="strip" />
-      ))}
+    <QuestionList projectId={projectId} others={items.length}>
       {items.length > 0 && (
         <div className="at-needs">
           {items.map((it) => (
@@ -246,6 +230,6 @@ export function NeedsYou({
           ))}
         </div>
       )}
-    </section>
+    </QuestionList>
   );
 }

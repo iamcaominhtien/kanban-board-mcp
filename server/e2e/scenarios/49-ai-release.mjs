@@ -1,7 +1,14 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { home, ensureProject, createTicket, openTicket } from "../lib/ui.mjs";
+import {
+  ensureProject,
+  createTicket,
+  openTicket,
+  closeTicket,
+  home,
+  pick,
+} from "../lib/ui.mjs";
 
 // The checks the board runs itself (issue #493), on a second ticket: run them and see them pass on the shown commit;
 // break a test, commit and run again, with the failing line visible; commit after a pass and see the old result marked
@@ -307,9 +314,11 @@ async function releaseChecks(s) {
 }
 
 export default {
-  name: "AI release: criteria keep their results, a review its findings, the board runs the checks itself",
+  name: "AI release: criteria keep their results, a review its findings, the board runs the checks, questions take one click",
   group: "ai",
   soft: !!process.env.E2E_SOFT,
+  // the last step lets the board's clock pass the wait of a question
+  clock: true,
   async run(s) {
     const p = s.page;
     const dlg = () => p.getByRole("dialog", { name: /^Ticket / });
@@ -358,6 +367,35 @@ export default {
         body,
       );
     };
+    let team;
+    let project;
+    // A run that stops with one question: two choices, the first suggested, the work can be undone.
+    const askFrom = async (title, key, question) => {
+      s.server.fake({
+        FAKE_CLAUDE_MODE: "v2",
+        FAKE_CLAUDE_V2_ASKS: JSON.stringify([
+          {
+            text: question,
+            reversible: true,
+            options: [
+              { label: "Leave it for 5.13", cost: "The others go out.", suggested: true },
+              { label: "Try once more", cost: "An hour more." },
+            ],
+          },
+        ]),
+      });
+      await home(s);
+      await createTicket(s, { title });
+      await api("PATCH", `/tickets/${key}`, { assignee: team });
+      await openTicket(s, key);
+      const card = dlg().getByRole("article", { name: "Frontend team asks" });
+      await card.getByText(question).waitFor({ timeout: 40000 });
+      return card;
+    };
+    const choice = (card, label) =>
+      card.getByRole("button", { name: new RegExp(`^(\\S+ )?${label}`) });
+    const rowOf = async (key) =>
+      (await api("GET", `/projects/${project}/questions?ticket=${key}`))[0];
     const words = "What must be true";
     const how = "How to check it";
 
@@ -414,7 +452,7 @@ export default {
           .waitFor();
         await dlg()
           .getByRole("checkbox", { name: "An old link opens" })
-          .and(p.locator(":checked"))
+          .and(p.locator(':checked'))
           .waitFor();
         await p.keyboard.press("Escape");
       },
@@ -436,7 +474,7 @@ export default {
           .waitFor();
         await dlg()
           .getByRole("checkbox", { name: "An old link still opens" })
-          .and(p.locator(":not(:checked)"))
+          .and(p.locator(':not(:checked)'))
           .waitFor();
         await dlg()
           .getByRole("button", { name: "Passed", exact: true })
@@ -491,9 +529,175 @@ export default {
         if (pop.x < 0 || pop.x + pop.width > 390)
           throw new Error(`the note leaves the window: ${JSON.stringify(pop)}`);
         await p.keyboard.press("Escape");
+        await p.setViewportSize({ width: 1440, height: 900 });
+        await closeTicket(s);
       },
     );
 
     await releaseChecks(s);
+
+    await s.step("a team asks a question: one click answers it, Undo takes it back", async () => {
+      s.server.signIn();
+      project = (await api("GET", "/projects"))[0].id;
+      team = (
+        await api("POST", `/projects/${project}/ai/teams`, {
+          name: "Frontend team",
+          working_dir: s.server.dirs.repo,
+        })
+      ).id;
+      const card = await askFrom("Release notes", "ALP-3", "Leave the note for 5.13?");
+      await card.getByText("Stops the work").waitFor();
+      await card.getByText("Suggested").waitFor();
+      await pick(choice(card, "Leave it for 5.13"));
+      await card.getByText(/^Sent in \d+ s$/).waitFor();
+      await card.getByRole("button", { name: "Undo" }).click();
+      await choice(card, "Try once more").and(p.locator(":not([aria-disabled=true])")).waitFor();
+      if ((await rowOf("ALP-3")).state !== "open") throw new Error("Undo left the answer in");
+      await s.shot("undone");
+    });
+
+    await s.step("the second answer goes out after ten seconds and the run goes on", async () => {
+      const card = dlg().getByRole("article", { name: "Frontend team asks" });
+      await pick(choice(card, "Try once more"));
+      await card.getByText(/^Sent in \d+ s$/).waitFor();
+      await card.getByText("Sent", { exact: true }).waitFor({ timeout: 30000 });
+      // the page counts the ten seconds itself; the board sends at its next look
+      let row;
+      for (let i = 0; i < 40; i++) {
+        row = await rowOf("ALP-3");
+        if (row.state !== "answering") break;
+        await p.waitForTimeout(250);
+      }
+      if (row.state !== "answered" || row.answer?.label !== "Try once more")
+        throw new Error(`not answered: ${row.state} ${JSON.stringify(row.answer)}`);
+      await s.shot("sent");
+      await closeTicket(s);
+    });
+
+    await s.step("with no answer the board takes the suggestion after its wait", async () => {
+      const card = await askFrom("Upgrade guide", "ALP-4", "Ship the guide now?");
+      await card.getByText(/At \d\d:\d\d it goes on with the suggestion\./).waitFor();
+      await s.clock.forward(0.2);
+      await card.getByText("Went on with the suggestion").waitFor({ timeout: 40000 });
+      const row = await rowOf("ALP-4");
+      if (row.state !== "defaulted" || row.answer?.label !== "Leave it for 5.13")
+        throw new Error(`not defaulted: ${JSON.stringify(row)}`);
+      await s.shot("defaulted");
+    });
+
+    await s.step("a question that arrives moves nothing under the pointer, and Show it goes to its card", async () => {
+      await closeTicket(s);
+      const ask = async (key, question) => {
+        s.server.fake({
+          FAKE_CLAUDE_MODE: "v2",
+          FAKE_CLAUDE_V2_ASKS: JSON.stringify([
+            { text: question, options: [{ label: "Yes, do it" }, { label: "No, leave it" }] },
+          ]),
+        });
+        await api("POST", `/tickets/${key}/ai/run`, { team_id: team });
+        for (let i = 0; i < 80; i++) {
+          if ((await rowOf(key))?.state === "open") return;
+          await p.waitForTimeout(250);
+        }
+        throw new Error(`${key} asked nothing`);
+      };
+      for (const title of ["First", "Second", "Third"]) await createTicket(s, { title });
+      await ask("ALP-5", "Number one?");
+      await p.getByRole("button", { name: /^AI Team/ }).click();
+      const list = p.getByTestId("at-needs-you");
+      const option = list.getByRole("button", { name: "No, leave it" });
+      await option.waitFor();
+      const places = () =>
+        list.locator("article, [data-option]").evaluateAll((all) =>
+          all.map((el) => {
+            const { left, top, width, height } = el.getBoundingClientRect();
+            return [left, top, width, height].map(Math.round).join(" ");
+          }),
+        );
+      const focusedCard = () =>
+        p.evaluate(() => document.activeElement?.matches("article") && document.activeElement.textContent);
+
+      for (const [size, key, question, byKey] of [
+        [{ width: 1440, height: 900 }, "ALP-6", "Number two?", false],
+        [{ width: 390, height: 844 }, "ALP-7", "Number three?", true],
+      ]) {
+        await p.setViewportSize(size);
+        await list.getByRole("button", { name: "No, leave it" }).first().hover();
+        const before = await places();
+        // the run starts, works and asks: the first card stays where it is all that time, not only at the end
+        await list.locator("article").first().evaluate((card) => {
+          window.__tops = [];
+          const look = () => {
+            const top = Math.round(card.getBoundingClientRect().top);
+            if (window.__tops.at(-1) !== top) window.__tops.push(top);
+            window.__look = requestAnimationFrame(look);
+          };
+          look();
+        });
+        await ask(key, question);
+        const show = list.getByRole("button", { name: "Show it" });
+        await show.waitFor();
+        const after = await places();
+        const tops = await p.evaluate(() => (cancelAnimationFrame(window.__look), window.__tops));
+        if (tops.length > 1) throw new Error(`the first card moved while the question arrived: ${tops}`);
+        if (before.join() !== after.join()) throw new Error(`the cards moved: ${before} to ${after}`);
+        await s.shot(`held-${size.width}`);
+        // the counts above the list change with every question: at no width do more digits add a line to them
+        const grown = await p.getByTestId("at-counts").evaluate((row) => {
+          const numbers = [...row.querySelectorAll("b")];
+          const said = numbers.map((b) => b.firstChild.data);
+          const tall = (n) => {
+            for (const b of numbers) b.firstChild.data = n;
+            return row.getBoundingClientRect().height;
+          };
+          const wrong = [];
+          for (let width = 220; width <= 620; width += 5) {
+            row.style.width = `${width}px`;
+            if (tall("0") !== tall("88")) wrong.push(width);
+          }
+          row.style.width = "";
+          numbers.forEach((b, i) => (b.firstChild.data = said[i]));
+          return wrong;
+        });
+        if (grown.length) throw new Error(`more digits add a line to the counts at the widths ${grown}`);
+        if (byKey) {
+          await show.focus();
+          await p.keyboard.press("Enter");
+        } else await show.click();
+        await list.getByText(question).waitFor();
+        const card = await focusedCard();
+        if (!card || !card.includes(question)) throw new Error(`the focus is not on the new card: ${card}`);
+        // a space to scroll on answers nothing
+        await p.keyboard.press("Space");
+        await p.waitForTimeout(300);
+        if ((await rowOf(key)).state !== "open") throw new Error("a space answered the new question");
+      }
+      await p.setViewportSize({ width: 1440, height: 900 });
+
+      // an answer given with the mouse: its card leaves, and a space to scroll on does not answer the next one
+      await pick(list.locator("article", { hasText: "Number one?" }).getByRole("button", { name: "No, leave it" }));
+      await list.getByText("Number one?").waitFor({ state: "detached", timeout: 30000 });
+      const next = await focusedCard();
+      if (!next) throw new Error("the focus is not on the next card itself");
+      await p.waitForTimeout(700);
+      await p.keyboard.press("Space");
+      await p.waitForTimeout(300);
+      for (const key of ["ALP-6", "ALP-7"]) {
+        if ((await rowOf(key)).state !== "open") throw new Error(`a space answered the question of ${key}`);
+      }
+
+      // a press that ends beside the choice sends nothing, and leaves nothing for a space to send
+      await list.getByRole("button", { name: "No, leave it" }).first().hover();
+      await p.waitForTimeout(700);
+      await p.mouse.down();
+      await p.mouse.move(5, 5);
+      await p.mouse.up();
+      await p.waitForTimeout(700);
+      await p.keyboard.press("Space");
+      await p.waitForTimeout(300);
+      for (const key of ["ALP-6", "ALP-7"]) {
+        if ((await rowOf(key)).state !== "open") throw new Error(`a press beside the choice answered ${key}`);
+      }
+    });
   },
 };

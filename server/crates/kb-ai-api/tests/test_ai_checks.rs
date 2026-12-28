@@ -106,6 +106,12 @@ async fn folder_of(b: &Board) -> Value {
     b.f.c.get(&format!("/tickets/{}/checks/folder", b.ticket)).await.json()
 }
 
+/// A question of the ticket as the API shows it.
+async fn question_of(b: &Board, id: &str) -> Value {
+    let all = b.f.c.get(&format!("/questions?ticket={}", b.ticket)).await.json();
+    all.as_array().expect("list").iter().find(|q| q["id"] == id).cloned().expect("the question")
+}
+
 async fn row_state(c: &Client, ticket: &str, index: usize) -> String {
     c.get(&url(ticket)).await.json()[index]["state"].as_str().unwrap_or("").to_string()
 }
@@ -498,6 +504,95 @@ async fn test_nothing_is_handed_over_and_no_answer_is_taken_while_a_check_works_
     std::fs::write(&go, "").expect("go");
     assert_eq!(ended(c, &b.ticket).await[0]["state"], "passed");
     c.post(&format!("{worktree}/remove"), json!({"force": true})).await.assert_status(200);
+}
+
+#[tokio::test]
+async fn test_a_clicked_answer_waits_for_the_check_in_the_folder_and_then_starts_the_run() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (started, go) = (dir.path().join("started"), dir.path().join("go"));
+    let Some(b) = board("checks_clicked_answer", commands(&waits_for(&started, &go), "", "")).await else { return };
+    let (c, server) = (&b.f.c, &b.f.server);
+    let team_id = team(server, &b.pid, "Claude Code · Backend", json!({})).await;
+    let asking = run(server, &b.pid, &team_id, &b.ticket, "needs_input", None).await;
+    insert(
+        server,
+        "ai_question",
+        &json!({"id": "q1", "project_id": b.pid, "ticket_id": b.ticket, "run_id": asking,
+                "asker": "{\"kind\": \"team\"}", "level": "stops", "text": "Go on?", "reversible": false,
+                "options": "[{\"key\": \"yes\", \"label\": \"Yes\"}]", "state": "open", "asked_at": common::NOW}),
+    )
+    .await;
+    c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    until(20, async || started.exists()).await;
+    c.post("/questions/q1/answer", json!({"key": "yes"})).await.assert_status(200);
+
+    // past its ten seconds, and past a few more passes: the answer stands and has not started the run
+    let sent = "SELECT COUNT(*) FROM ai_question WHERE id = ? AND delivered_at IS NOT NULL";
+    let state = "SELECT state FROM ai_run WHERE id = ?";
+    until(20, async || {
+        scalar(server, "SELECT COUNT(*) FROM ai_question WHERE id = ? AND state = 'answered'", &[json!("q1")]).await
+            == 1
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(scalar(server, state, &[json!(asking)]).await, "needs_input");
+    assert_eq!(scalar(server, sent, &[json!("q1")]).await, 0);
+    // and the person is told why nothing happens
+    assert_eq!(question_of(&b, "q1").await["waits_for_check"], true);
+    assert_eq!(folder_of(&b).await["words_wait"], json!([asking]));
+
+    std::fs::write(&go, "").expect("go");
+    assert_eq!(ended(c, &b.ticket).await[0]["state"], "passed");
+    until(20, async || scalar(server, sent, &[json!("q1")]).await == 1).await;
+    assert_ne!(scalar(server, state, &[json!(asking)]).await, "needs_input");
+    assert_eq!(scalar(server, "SELECT answer FROM ai_run WHERE id = ?", &[json!(asking)]).await, "Yes");
+    assert_eq!(question_of(&b, "q1").await["waits_for_check"], false);
+    let ticket = c.get(&format!("/tickets/{}", b.ticket)).await.json();
+    let answers = ticket["comments"].as_array().expect("comments").iter().filter(|x| x["text"] == "**Answer:** Yes");
+    assert_eq!(answers.count(), 1, "started once: {}", ticket["comments"]);
+}
+
+#[tokio::test]
+async fn test_a_chat_message_refused_during_a_check_leaves_the_question_and_the_chat_as_they_were() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (started, go) = (dir.path().join("started"), dir.path().join("go"));
+    let Some(b) = board("checks_chat_answer", commands(&waits_for(&started, &go), "", "")).await else { return };
+    let (c, server) = (&b.f.c, &b.f.server);
+    let team_id = team(server, &b.pid, "Claude Code · Backend", json!({})).await;
+    c.patch(&format!("/tickets/{}", b.ticket), json!({"assignee": team_id})).await.assert_status(200);
+    let asking = run(server, &b.pid, &team_id, &b.ticket, "needs_input", None).await;
+    let question = |id: &str, state: &str, answer: Value| {
+        json!({"id": id, "project_id": b.pid, "ticket_id": b.ticket, "run_id": asking,
+               "asker": "{\"kind\": \"team\"}", "level": "stops", "text": "Go on?", "reversible": false,
+               "options": "[{\"key\": \"yes\", \"label\": \"Yes\"}]", "state": state, "asked_at": common::NOW,
+               "answer": answer, "answered_at": if state == "open" { Value::Null } else { json!(common::NOW) }})
+    };
+    let click = json!("{\"key\": \"yes\", \"label\": \"Yes\"}");
+    insert(server, "ai_question", &question("clicked", "answered", click)).await;
+    insert(server, "ai_question", &question("asked", "open", Value::Null)).await;
+    let chat = c.post_empty(&format!("/ai/scopes/ticket/{}/chat", b.ticket)).await.json();
+    let messages = format!("/ai/assist/chats/{}/messages", chat["id"].as_str().expect("id"));
+    c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    until(20, async || started.exists()).await;
+
+    let said = json!({"text": "Use SQLite", "mode": "ask"});
+    let refused = c.post(&messages, said.clone()).await;
+    assert!((400..500).contains(&refused.status), "{}: {}", refused.status, refused.text());
+    assert!(refused.text().contains("check"), "{}", refused.text());
+    let asked = question_of(&b, "asked").await;
+    assert_eq!((&asked["state"], &asked["answer"]), (&json!("open"), &Value::Null), "{asked}");
+    assert_eq!(question_of(&b, "clicked").await["state"], "answered");
+    assert_eq!(scalar(server, "SELECT COUNT(*) FROM ai_chat_message WHERE id <> ?", &[json!("")]).await, 0);
+
+    // the same words again, after the check: the run gets them, with the click
+    std::fs::write(&go, "").expect("go");
+    ended(c, &b.ticket).await;
+    let sent = c.post(&messages, said).await;
+    assert!(sent.status < 300, "{}: {}", sent.status, sent.text());
+    assert_eq!(question_of(&b, "asked").await["answer"], json!({"text": "Use SQLite"}));
+    let told = scalar(server, "SELECT answer FROM ai_run WHERE id = ?", &[json!(asking)]).await;
+    let told = told.as_str().expect("the run's answer");
+    assert!(told.contains("Yes") && told.contains("Use SQLite"), "{told}");
 }
 
 #[tokio::test]

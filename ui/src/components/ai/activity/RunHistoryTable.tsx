@@ -3,6 +3,7 @@ import { useTicketRuns } from '../../../api/ai';
 import type { AiRun, RunState } from '../../../types/ai';
 import type { Ticket } from '../../../types';
 import { money, useAiBoardState, useNow } from '../aiUi';
+import { waitsFor } from '../questions/words';
 import { elapsedWords, isLive, startedByWords, statusName } from './runFormat';
 import './design/designBlocks.css';
 
@@ -37,9 +38,13 @@ const CHIPS: Record<RunState, Chip> = {
   timed_out: { label: 'Timed out', bg: '#FDF3E3', color: '#B4571F', border: '#EBD3A4', icon: 'clock' },
 };
 
+const WAITS_CHIP: Omit<Chip, 'label'> = { bg: '#FEF3D9', color: '#7A5A06', border: '#F0DFA8', icon: 'pause' };
+
 /** A run's state as a chip, in the design's colours: Queued, Starting, Running, Needs input, Finished, Failed... */
-export function RunChip({ state }: { state: RunState }) {
-  const chip = CHIPS[state] ?? CHIPS.failed;
+export function RunChip({ state, waits = 0 }: Readonly<{ state: RunState; waits?: number }>) {
+  // a run stopped on questions says so where it is opened; `waits` is how many
+  const chip =
+    state === 'needs_input' && waits > 0 ? { ...WAITS_CHIP, label: waitsFor(waits) } : (CHIPS[state] ?? CHIPS.failed);
   return (
     <span
       className="ai-chip"

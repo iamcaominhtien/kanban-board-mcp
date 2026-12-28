@@ -18,7 +18,6 @@ import { useRunStepsCount } from '../../api/runCounters';
 // The run view and its parts live in RunView.tsx; the ticket's AI activity in activity/AiActivity.tsx
 export { RunView } from './RunView';
 export { RunTree as RunSteps } from './run/RunTree';
-export { QuestionCard } from './QuestionCard';
 
 /**
  * Sparkle Run button for the ticket header, with a pulsing dot while a run is active. Its menu starts a run now,
