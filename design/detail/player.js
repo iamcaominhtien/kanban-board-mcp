@@ -7,7 +7,7 @@ const KB = (() => {
   const asked = query.get('motion');
   const S = { rate: Number(query.get('rate')) || 1, reduced: asked ? asked === 'reduced' : matchMedia('(prefers-reduced-motion: reduce)').matches, theme: query.get('theme') === 'dark' ? 'dark' : 'light', width: query.get('width'), before: query.get('before') === '1', id: null };
   const still = query.get('still') === '1';
-  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null, had = null, clock = null, from = null, last = null; // last: what had the focus on the stage before the bar took it
+  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, leaving = false, timer = null, had = null, clock = null, from = null, last = null; // last: what had the focus on the stage before the bar took it
   const came = new Map(); // state → the state it was opened from, and what had the focus there
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -50,7 +50,7 @@ const KB = (() => {
     tick();
   }
   /** How an element looks, without what the eye cannot see: where it leads and whether it is off behind a window. */
-  const looks = (node) => node.outerHTML.replace(/ (?:data-to|data-pick|data-focus|inert|tabindex)="[^"]*"/g, '');
+  const looks = (node) => node.outerHTML.replace(/ (?:data-to|data-pick|data-then|data-focus|inert|tabindex)="[^"]*"/g, '');
   /** The element alone, without what is in it: the same before and after when only its content changed. */
   const box = (node) => looks(node.cloneNode(false));
   /** What differs under `node` from `was`. An element whose box is new, or with nothing left of its content, is taken whole. */
@@ -86,7 +86,7 @@ const KB = (() => {
       if (!S.reduced || c.property === 'count') animate(c, turn, c.repeat, limited ? done ?? 0 : 0);
       if (!c.then) continue;
       clock = { done: done ?? 0, since: performance.now(), rate: S.rate };
-      timer = setTimeout(() => go(c.then, false), (c.ms - clock.done) / S.rate);
+      timer = setTimeout(over, (c.ms - clock.done) / S.rate);
     }
   }
   /** What has the focus on the stage, so that it can be found again after the state is drawn anew. */
@@ -149,6 +149,41 @@ const KB = (() => {
     renderTools();
     remember();
   }
+  /** The clock of this state is over. The stage can say where that leads and what is drawn there; otherwise the list does. */
+  function over() {
+    const auto = stage.querySelector('[data-then]');
+    const to = auto?.dataset.then ?? byId.get(S.id).runs?.find((c) => c.then)?.then;
+    if (!to) return undefined;
+    S.picked = auto?.dataset.pick;
+    return go(to, false);
+  }
+  /** A state opened by itself, from the bar, the address or the check: nothing chosen before counts. */
+  function open(id) {
+    S.picked = undefined;
+    show(id);
+  }
+  /**
+   * A click on a control. It can say what the state it leads to is drawn from: the answer its Undo brings back, the one
+   * chosen. While the state it stands on is still leaving, that state is over already: the click counts on the same
+   * control of the state that comes, so that no choice made a moment before is lost.
+   */
+  function press(control) {
+    let now = control;
+    if (busy && leaving && control.dataset.pick) {
+      show(busy, true);
+      now = stage.querySelector(`[data-el="${control.dataset.el}"][data-to]`);
+      if (!now) return;
+    }
+    const { to, pick } = now.dataset;
+    if (busy && pick) show(busy, true); // with what it was drawn from, before the new choice counts
+    S.picked = pick;
+    go(to);
+  }
+  /** A move played from the bar: as its control on the stage would play it, with what that control leads to. */
+  function play(m) {
+    S.picked = stage.querySelector(`[data-to="${m.to}"], [data-then="${m.to}"]`)?.dataset.pick;
+    go(m.to, person(m), last);
+  }
   /** The same state after a change in the bar: a clock that runs goes on, and a move that plays shows its end. */
   function again() {
     if (busy) {
@@ -174,12 +209,14 @@ const KB = (() => {
     stop();
     const mine = turn;
     busy = to;
+    leaving = true;
     renderTools();
     const was = new Set([...stage.querySelectorAll('[data-el="content"] *')].flatMap((n) => [looks(n), box(n)]));
     await Promise.all(move.changes.filter((c) => c.on === 'from').flatMap((c) => animate(c, mine)));
     if (mine !== turn) return;
     stop();
     const next = turn;
+    leaving = false;
     draw(to);
     await Promise.all(move.changes.filter((c) => c.on === 'to').flatMap((c) => animate(c, next, false, 0, was)));
     if (next === turn) show(to, true, by);
@@ -243,13 +280,13 @@ const KB = (() => {
     const row = byId.get(S.id) ?? { moves: [] };
     const at = Math.max(0, rows.indexOf(row));
     const toggle = (text, on, act, off) => el('button', { type: 'button', 'aria-pressed': String(on), disabled: off, onclick: act }, text);
-    const select = el('select', { 'aria-label': 'State', onchange: (e) => show(e.target.value) }, S.id ? null : el('option', { selected: true, disabled: true }, 'Pick a state'), ...rows.map((r) => el('option', { value: r.id, selected: r.id === S.id }, r.id)));
+    const select = el('select', { 'aria-label': 'State', onchange: (e) => open(e.target.value) }, S.id ? null : el('option', { selected: true, disabled: true }, 'Pick a state'), ...rows.map((r) => el('option', { value: r.id, selected: r.id === S.id }, r.id)));
     const kept = tools.contains(document.activeElement) ? document.activeElement : null;
     tools.replaceChildren(...[
       el('b', {}, page.title),
       el('span', { class: 'kb-group' },
-        el('button', { type: 'button', onclick: () => show(rows.at(at - 1).id) }, 'Previous'), select,
-        el('button', { type: 'button', onclick: () => show(rows[(at + 1) % rows.length].id) }, 'Next')),
+        el('button', { type: 'button', onclick: () => open(rows.at(at - 1).id) }, 'Previous'), select,
+        el('button', { type: 'button', onclick: () => open(rows[(at + 1) % rows.length].id) }, 'Next')),
       el('span', { class: 'kb-group' },
         toggle('Normal speed', S.rate === 1, () => { S.rate = 1; again(); }), toggle('One tenth', S.rate !== 1, () => { S.rate = 0.1; again(); }),
         toggle('Reduced motion', S.reduced, () => { S.reduced = !S.reduced; again(); })),
@@ -261,7 +298,7 @@ const KB = (() => {
         ]),
         toggle('Before', S.before, () => { S.before = !S.before; again(); }, !page.before)),
       S.id && el('span', { class: 'kb-group kb-moves' }, !row.moves.length ? 'No move leaves this state.' : byHand(row) ? 'Play:' : 'It waits for the board or a clock. Play what comes:',
-        ...row.moves.map((m) => toggle(`${m.start} → ${m.to.split('.').slice(m.to.startsWith(`${row.screen}.${row.part}.`) ? 2 : 1).join('.')}`, busy === m.to, () => go(m.to, person(m), last), S.before))),
+        ...row.moves.map((m) => toggle(`${m.start} → ${m.to.split('.').slice(m.to.startsWith(`${row.screen}.${row.part}.`) ? 2 : 1).join('.')}`, busy === m.to, () => play(m), S.before))),
     ].filter(Boolean));
     // the bar is made anew each time: what had the focus in it keeps it
     if (kept) ([...tools.querySelectorAll('button, select')].find((b) => b.tagName === kept.tagName && (b.tagName === 'SELECT' || b.textContent === kept.textContent)) ?? tools.querySelector('.kb-moves button') ?? tools.querySelector('select')).focus();
@@ -293,12 +330,13 @@ const KB = (() => {
     stage.addEventListener('click', (e) => {
       const control = e.target.closest('[data-to]');
       if (!control || S.before) return;
-      // a control can say what the state it leads to is drawn from: the answer its Undo brings back, the one chosen
-      S.picked = control.dataset.pick;
-      go(control.dataset.to);
+      press(control);
     });
     addEventListener('keydown', (e) => {
-      const away = e.key === 'Escape' && byId.get(S.id)?.moves.find((m) => /\bEsc\b/.test(m.start));
+      const ways = e.key === 'Escape' ? byId.get(S.id)?.moves.filter((m) => /\bEsc\b/.test(m.start)) ?? [] : [];
+      const control = (m) => stage.querySelector(`[data-to="${m.to}"]`);
+      const away = ways.find(control) ?? ways[0]; // of two ways out, the one this moment has a control for
+      if (away) S.picked = control(away)?.dataset.pick;
       if (away) go(away.to, true, () => undefined); // also with the focus in the bar: the opener gets it
     });
     const wanted = query.get('state') ?? rows[0].id;
@@ -315,6 +353,6 @@ const KB = (() => {
     show(wanted, query.get('live') === '1');
     if (query.get('from')) arrive(query.get('from'), wanted);
   }
-  return { start, show, go, set, ids: () => Object.keys(page.render), state: S, picked: () => S.picked };
+  return { start, show: open, go, set, redraw: again, over, ids: () => Object.keys(page.render), state: S, picked: () => S.picked };
 })();
 window.KB = KB;

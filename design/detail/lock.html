@@ -71,12 +71,14 @@ const WIDE = { '1x1': 140, '2x1': 294, '4x1': 602 };
 const BOARD_WIDGETS = [['your_turn', '1x1'], ['review', '1x1'], ['overdue', '1x1'], ['claude_usage', '2x1'], ['done_today', '1x1']];
 const NUMBER_WIDGETS = [['at_work', '2x1'], ['your_turn', '1x1'], ['review', '1x1'], ['overdue', '1x1'], ['done_today', '1x1'], ['claude_usage', '1x1']];
 const widgetPlaces = (box, list, lift = 0) => place(box, list.map(([, sz]) => WIDE[sz]), box.H - 260 - lift);
-/** The widgets of Home (B7a), as pictures. o: {answers (the count of To answer), lift (px above their usual row)} */
+/** The widgets of Home (B7a), as pictures. o: {answers (how many wait for an answer), lift (px above their usual row)} */
 function widgets(box, list, o = {}) {
   const places = widgetPlaces(box, list, o.lift);
   const drawn = list.map(([kind, sz], i) => {
     const html = pictureOf(D.widget(kind, sz, 'normal', places[i].x, places[i].y, { hit: false }));
-    return kind === 'your_turn' && o.answers ? html.replace(/(<span class="wg-n[^>]*>)1</, `$1${o.answers}<`) : html;
+    if (!o.answers) return html;
+    if (kind === 'at_work') return html.replace('1 waits for you', `${o.answers} wait for you`);
+    return kind === 'your_turn' ? html.replace(/(<span class="wg-n[^>]*>)1</, `$1${o.answers}<`) : html;
   });
   return `<div data-el="tiles">${drawn.join('')}</div>`;
 }
@@ -114,12 +116,15 @@ const subHidden = (c, whole, half) => {
 /** A card without its title: a whole one keeps its number, a half one who has it and what it waits for. */
 const noTitle = (c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who] ?? c.who}`, sub: subHidden(c, c.sub, howOf(c) ?? '') });
 /** The CallLock board without its titles. */
-const callHidden = CAST.CALL_BOARD.map(([status, list, total]) => [status, list.map((c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who]}`, sub: subHidden(c, '', howOf(c) ?? c.sub) })), total]);
+const callHidden = CAST.CALL_BOARD.map(([status, list, total]) => [status, list.map((c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who]}`, sub: subHidden(c, '', c.sub || howOf(c)) })), total]);
 
+const askWidths = (o) => [756, ...(o.others ?? [SEC, REV, CC]).map(() => 140), ...(o.more ? [140] : [])];
+/** How far the counts stand above their usual row while somebody waits: over the character in the banner, however many rows the faces take. */
+const liftOver = (box, o) => box.H - 72 - Math.min(...place(box, askWidths(o), box.H - 252).map((p) => p.y));
 /** Who waits: the first with its question, the others beside it, all one row that comes and goes together. */
 function asks(box, o = {}) {
   const others = o.others ?? [SEC, REV, CC];
-  const widths = [756, ...others.map(() => 140), ...(o.more ? [140] : [])];
+  const widths = askWidths(o);
   const places = place(box, widths, box.H - 252);
   const figure = CAST.figure({ role: PM.role, team: PM.team, state: 'ask', size: 214, label: PM.who, still: true });
   const age = o.age === false ? '' : '<span>2 min</span>';
@@ -139,7 +144,7 @@ const scene = (o = {}) => (box) => {
   let body = '';
   if (look === 'board') body = boardOf(box, { columns: typeof o.columns === 'function' ? o.columns(box) : o.columns, cast: Boolean(o.asks), asks: Boolean(o.asks) }) + (o.asks ? '' : widgets(box, BOARD_WIDGETS, o));
   // while somebody waits, the counts stand above the question
-  if (look === 'numbers') body = widgets(box, NUMBER_WIDGETS, { ...o, lift: o.asks ? 180 : 0 });
+  if (look === 'numbers') body = widgets(box, NUMBER_WIDGETS, { ...o, answers: o.asks ? 3 : o.answers, lift: o.asks ? liftOver(box, o.asks) : 0 });
   if (look === 'rest') body = rest(box);
   return (o.clock === false ? '' : clock(box, o.time, o.asOf)) + body + (o.asks ? asks(box, o.asks) : '')
     + (o.note ? line(box, o.note, o.noteEl, o.noteTop?.(box)) : '') + (o.pass === false ? '' : pass(box));
@@ -147,10 +152,17 @@ const scene = (o = {}) => (box) => {
 const locked = (o) => D.screen(scene(o), { dock: false });
 const CALLED = { columns: CAST.CALL_BOARD, asks: {} };
 
-const unlocked = () => D.screen((box) => D.header(box) + D.board(box) + D.shelf(box)
-  + '<div class="dim" data-el="dim" data-v="Home behind a caller"></div>'
-  + CAST.figure({ role: PM.role, team: PM.team, state: 'ask', size: 460, el: 'caller', cls: 'caller', x: Math.max(20, Math.round((box.W - 1600) / 2) + 70), y: box.H - 670, shadow: true, label: PM.who })
-  + CAST.ask({ call: PM, x: Math.max(20, Math.round((box.W - 1600) / 2) + 520), y: box.H - 580, to: {} }));
+/** Home as it opens: the first of the call page, `call.caller.asking`, whose clicks are described there. */
+const unlocked = () => D.screen((box) => {
+  const { caller, card, row, take } = CAST.places(box);
+  const board = CAST.castOn(D.board(box, { columns: CAST.boardOf(new Set(['KAN-211', 'KAN-208', 'KAN-207'])) }));
+  return D.header(box) + board + D.shelf(box, CAST.yourTurn(3))
+    + '<div class="dim" data-el="dim" data-v="Home behind a caller"></div>'
+    + CAST.figure({ role: PM.role, team: PM.team, state: 'ask', size: 460, el: 'caller', cls: 'caller', x: caller[0], y: caller[1], shadow: true, label: PM.who })
+    + CAST.ask({ call: PM, x: card[0], y: card[1], side: CAST.upright(box) ? 'top' : 'left', to: {} })
+    + [SEC, REV, CC].map((c, i) => CAST.waiter(c, { x: row[0] + i * 136, y: row[1] })).join('')
+    + `<button type="button" class="take-all" style="left:${take[0]}px;top:${take[1]}px"${at({ v: 'Take all', el: 'takeall', f: 'questions[].options' })}>Take all 3 suggestions</button>`;
+});
 
 // ---- Settings, Lock screen (LkEdit)
 const SHOW = {
@@ -168,10 +180,21 @@ function preview(show, hidden) {
   const look = scene({ look: show, columns: hidden ? (box) => homeColumns(box, noTitle) : undefined });
   return `<div class="lock-preview" data-el="preview" data-v="Preview of the lock screen" aria-hidden="true"><div class="lock-mini">${D.picture()}${inert(look(MINI))}</div></div>`;
 }
+/** What two thumbnails of LkEdit show that the sample data of Home has too little for: three runs, and three rows of a day. */
+const hours = (kind, ...pairs) => pairs.map(([from, to]) => ({ kind, from: `2026-10-14T${from}:00Z`, to: `2026-10-14T${to}:00Z` }));
+const THUMBS = {
+  context: `${D.rings([{ key: 'KAN-145', percent: 84 }, { key: 'KAN-140', percent: 47 }, { key: 'KAN-158', percent: 31 }])}${D.h('Context used', '%')}`,
+  day_so_far: `${D.timeline([
+    { name: 'Frontend', spans: [...hours('work', ['08:30', '09:36'], ['10:18', '11:30'], ['12:36', '14:18']), ...hours('waited', ['11:42', '12:24'])] },
+    { name: 'Backend', spans: [...hours('work', ['08:54', '10:54'], ['11:54', '14:18']), ...hours('failed', ['11:30', '11:36'])] },
+    { name: 'You', spans: hours('work', ['08:18', '08:48'], ['11:06', '11:30'], ['13:06', '14:18']) },
+  ], '2026-10-14T14:32:00Z')}<h2 class="wg-h"><span>Day so far</span><span class="t-yellow">yellow: waited for you</span></h2>`,
+};
 /** The thumbnails of LkEdit: one for each widget that can stand on the lock screen. */
 function picks(o) {
   // the widgets are picked for the board alone: Numbers has its own counts and Picture none
-  if ((o.show ?? 'board') !== 'board') return '<p class="set-name">Widgets</p><p class="lock-help">They stand under the board. Choose Board to pick them.</p>';
+  if (o.show === 'picture') return '';
+  if (o.show === 'numbers') return '<div class="lock-head"><p class="set-name">Widgets</p><p class="lock-help">They stand under the board. Choose Board to pick them.</p></div>';
   const shown = o.full ? [0, 1, 2, 3, 4, 6] : [1, 2, 3, 4, 6];
   const used = shown.reduce((sum, i) => sum + SQUARES[PICKS[i][2]], 0);
   const full = shown.length >= 6;
@@ -184,10 +207,10 @@ function picks(o) {
     let to;
     if (!o.off && !none) to = on ? E('board') : E('full');
     const why = o.off ?? (none ? 'No room' : undefined);
-    return `<button type="button" class="lock-pick" aria-pressed="${on}"${at({ v: 'Widget to show', el: `pick-${i}`, to, why, label: `${name}, ${sz}, ${state}` })}><span class="lock-thumb sz-${sz}" aria-hidden="true"><span>${inert(D.widget(kind, sz, 'normal', 0, 0, { hit: false }))}</span></span><b>${esc(name)}</b><small>${state}</small></button>`;
+    return `<button type="button" class="lock-pick" aria-pressed="${on}"${at({ v: 'Widget to show', el: `pick-${i}`, to, why, label: `${name}, ${sz}, ${state}` })}><span class="lock-thumb sz-${sz}" aria-hidden="true"><span>${inert(D.widget(kind, sz, 'normal', 0, 0, { hit: false, ...(THUMBS[kind] ? { body: THUMBS[kind] } : {}) }))}</span></span><b>${esc(name)}</b><small>${state}</small></button>`;
   }).join('');
   const room = full ? 'Six widgets is the most: hide one to add another.' : `Room for ${10 - used} more squares.`;
-  return `<p class="set-name">Widgets</p><p class="lock-help">Tap to show or hide. ${used} of 10 squares used. ${room}</p><div class="lock-picks">${tiles}</div>`;
+  return `<div class="lock-head"><p class="set-name">Widgets</p><p class="lock-help">Tap to show or hide. ${used} of 10 squares used. ${room}</p></div><div class="lock-picks">${tiles}</div>`;
 }
 /**
  * Settings, Lock screen. o: {show, hidden, full, look and focus (of the Numbers choice), line (HTML under the choices),
@@ -200,11 +223,12 @@ function settings(o = {}) {
   const which = o.screens ? `<div data-el="screens"><p class="set-name">Screen</p>${seg('Screen', [{ name: 'Screen 1', on: true }, { name: 'Screen 2', on: false }])}</div>` : '';
   const said = o.hidden ? 'Cards keep the ticket number, who works on it and how far it is.' : 'Anyone who passes your screen can read them.';
   return D.screen((box) => D.header(box) + D.board(box) + D.shelf(box) + D.veil()
-    + D.panel({ x: Math.max(16, Math.round((box.W - 1480) / 2)), y: Math.max(16, Math.round((box.H - 920) / 2)), w: Math.min(box.W - 32, 1480), h: Math.min(box.H - 32, 920), title: 'Lock screen', head: D.bt('Done', { el: 'done', to: Q('leaving') }) },
+    + D.panel({ x: Math.max(16, Math.round((box.W - 1480) / 2)), y: Math.max(16, Math.round((box.H - 920) / 2)), w: Math.min(box.W - 32, 1480), h: Math.min(box.H - 32, 920), title: 'Lock screen', head: D.bt('Done', { el: 'done', to: 'layouts.settings.open' }) },
       `<div class="lock-scroll"><div class="lock-cols">${preview(show, o.hidden)}<div class="lock-side">`
-      + `<p class="set-name">What it shows</p>${seg('What it shows', [choice('Numbers', 'numbers'), choice('Board', 'board'), choice('Picture', 'picture')])}<p class="lock-help">${SHOW[show]}</p>`
-      + `<p class="set-name">Ticket titles</p>${seg('Ticket titles', titles)}<p class="lock-help">${said}</p>${which}`
-      + '<p class="set-name">On this screen</p><p class="lock-help">You can look, but not click. To answer a question, unlock first: Home opens on it.</p>'
+      + `<div><p class="set-name">What it shows</p>${seg('What it shows', [choice('Numbers', 'numbers'), choice('Board', 'board'), choice('Picture', 'picture')])}<p class="lock-help">${SHOW[show]}</p></div>`
+      // titles are a choice of the board alone (LkEdit)
+      + (show === 'board' ? `<div><p class="set-name">Ticket titles</p>${seg('Ticket titles', titles)}<p class="lock-help">${said}</p></div>` : '') + which
+      + '<div><p class="set-name">On this screen</p><p class="lock-help">You can look, but not click. To answer a question, unlock first: Home opens on it.</p></div>'
       + `${o.line ?? ''}</div></div>${picks(o)}</div>`));
 }
 const failedSave = () => settings({ line: D.line("Couldn't save the lock screen settings.", { bad: true, after: D.bt('Try again', { el: 'retry', to: E('saving'), focus: true }) }) });
@@ -264,7 +288,7 @@ const RENDER = {
   'settings.saving': () => settings({ line: D.line('Saving…') }),
   'settings.failed': () => failedSave(),
   'settings.offline': () => settings({ off: 'Not connected', line: D.line('Not connected. Trying again. Changes are off until then.', { bad: true }) }),
-  'settings.changed': () => settings({ hidden: true, line: D.line('Changed on another computer just now.', { after: D.bt('Close', { sand: true, el: 'close', to: E('board'), focus: true }) }) }),
+  'settings.changed': () => settings({ hidden: true, line: D.line('Changed on another computer just now.', { after: D.bt('Close', { sand: true, el: 'close', to: E('hidden'), focus: true }) }) }),
   'settings.two_screens': () => settings({ screens: true }),
   'settings.managed': () => settings({ show: 'picture', off: 'Set by your organisation', line: D.line('Your organisation sets the lock screen picture. This setting is off.') }),
 

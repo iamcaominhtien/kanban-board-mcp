@@ -18,14 +18,37 @@
 <script src="art.js"></script>
 <script src="desk.js"></script>
 <script src="cast.js"></script>
+<script src="flow.js"></script>
 <script>
 'use strict';
 const { esc, at } = P;
+const { lead, then } = FLOW;
 const SEC = CAST.CALLS[1];
 const W = (s) => `corner.window.${s}`;
 const T = (s) => `corner.tab.${s}`;
 const O = (s) => `corner.settings.${s}`;
 const SIZE = { w: 860, h: 460, foot: 48 };
+
+// ---- who waits, and where a click leads: the moments of flow.js, the same as on Home
+const SHOWN = { front: 'sec', row: ['rev', 'q1'] };
+const TABBED = { row: ['sec', 'rev', 'q1'] };
+/** The moment on the stage, for check.mjs: the window shows only the one in front. */
+const said = (m) => `<i hidden data-moment="${esc(FLOW.write(m))}"></i>`;
+/** The states for a moment in which nobody is in front: the tab, with the line of an answer just given, or nothing. */
+function closed(m) {
+  if (!m.row.length) return [m.lines.length ? W('sent') : W('leaving'), W('away')];
+  return [m.lines.length && T('sent'), T(['one', 'two', 'three'][m.row.length - 1] ?? 'nine')];
+}
+const opened = (m) => [m, [m.lines.length ? W('after') : W('shown')]];
+/** What each control does at the moment `m`: the table in call.md. The next one comes only when the tab is clicked. */
+const DO = {
+  answer: (m, a) => [FLOW.answer(m, a), [W('answered')]],
+  later: (m) => { const n = FLOW.putOff(m); return [n, closed(n)]; },
+  aside: (m) => { const n = FLOW.moment({ ...m, front: null, row: [...m.row, m.front] }); return [n, closed(n)]; },
+  undo: (m, q) => opened(FLOW.undo(m, q)),
+  open: (m) => opened(FLOW.next(m)),
+  shut: (m) => { const n = FLOW.moment({ ...m, lines: [] }); return [n, m.front ? [W('shown')] : closed(n)]; },
+};
 
 /** Another app over the whole screen, with its taskbar: what a call comes on top of. */
 const app = (keys) => `<div class="appwin" data-v="Another app" tabindex="-1"${keys ? '' : ' data-focus'}><p class="appwin-bar">Your code editor</p><div class="appwin-lines" aria-hidden="true">${'<i></i>'.repeat(30)}</div><div class="appwin-task"></div></div>`;
@@ -37,16 +60,39 @@ const over = (draw) => D.screen((box) => {
 }, { dock: false });
 /**
  * The window of a call, at the lower right above the taskbar. o: {card (options of the card; false none), figure
- * (state of the caller; false none), lift (how far above its usual place), inside (HTML at the end)}
+ * (state of the caller; false none), still (it does not move), lift (how far above its usual place), inside (HTML at the end),
+ * m (the moment, else SHOWN), id (the state, for where its controls lead)}
  */
 function win(box, o = {}) {
   const left = box.W - SIZE.w, top = box.H - SIZE.h - SIZE.foot - (o.lift ?? 0);
-  const card = o.card === false ? '' : CAST.ask({ call: SEC, x: 8, bottom: 60, w: 560, side: 'right', to: { yes: W('answered'), no: W('answered') }, laterTo: W('leaving'), ...o.card });
-  const figure = o.figure === false ? '' : CAST.figure({ role: 'sec', team: SEC.team, state: o.figure ?? 'ask', size: 300, el: 'caller', cls: 'caller', x: SIZE.w - 300 + 8, y: SIZE.h - 300 + 26, label: SEC.who });
+  const m = FLOW.moment(o.m ?? SHOWN);
+  const call = FLOW.PEOPLE[m.front ?? m.lines[0]?.q ?? 'sec'];
+  const card = o.card === false ? '' : ask(o.id, m, call, o.card);
+  const figure = o.figure === false ? '' : CAST.figure({ role: call.role, team: call.team, state: o.figure ?? 'ask', still: o.still, size: 300, el: 'caller', cls: 'caller', x: SIZE.w - 300 + 8, y: SIZE.h - 300 + 26, label: call.who });
   return `<div class="corner-win${o.lift ? ' is-dragged' : ''}" data-el="win" data-v="Window of a call" style="left:${left}px;top:${top}px;width:${SIZE.w}px;height:${SIZE.h}px">${card}${figure}${o.inside ?? ''}</div>`;
 }
-const shown = (card, o = {}) => over((box) => win(box, { card, ...o }));
-const answer = () => over((box) => win(box, { card: false, figure: 'done', inside: CAST.toast(SEC.said, { x: 8, y: SIZE.h - 130, to: W('shown') }) }));
+/** The card in the window. Its answers and Later lead where the moment says, unless it is off. o.again: it could not be sent, so an answer is sent again. */
+function ask(id, m, call, o = {}) {
+  const html = CAST.ask({ call, x: 8, bottom: 60, w: 560, side: 'right', ...o });
+  if (o.off || !m.front) return html;
+  const goes = (a) => (o.again ? [m, [W('sending')]] : DO.answer(m, a));
+  return [['opt-yes', goes(0)], ['opt-no', goes(1)], ['later', DO.later(m)]].reduce((all, [el, goal]) => lead(all, id, el, goal), html);
+}
+const SUFFIX = ['', '-b', '-c'];
+/** The answers that can be undone, the newest lowest, each at the same place of the window whatever stands beside it. */
+const lines = (id, m, y) => m.lines.slice(0, 3).map((l, i) => lead(CAST.toast(FLOW.said(l), { line: l.q, x: 8, y: y - i * 68, seconds: l.s, n: SUFFIX[i] }), id, `undo${SUFFIX[i]}`, DO.undo(m, l.q))).join('');
+/** The window with the one in front at the moment a click led to, or `usual` when the state is opened by itself. */
+const shown = (card, o = {}, usual = SHOWN) => (id) => over((box) => {
+  const m = FLOW.read(usual);
+  const goes = m.lines.length ? DO.shut(m) : DO.aside(m);
+  return win(box, { card, m, id, ...o, inside: lines(id, m, 28) }) + said(m) + then(id, goes);
+});
+/** Nobody is in front: what stands there while an answer can be undone. o: {cheer (the one who asked is still there)} */
+const answered = (usual, o = {}) => (id) => over((box) => {
+  const m = FLOW.read(usual);
+  return win(box, { card: false, m, figure: o.cheer ? 'done' : false, inside: lines(id, m, SIZE.h - 130) }) + said(m)
+    + (m.row.length && !o.cheer ? tab(box, { m, id }) : '') + then(id, o.cheer ? [m, closed(m)] : DO.shut(m));
+});
 /** A note of this design page, not a part of the app: it says what the picture cannot show. */
 const chip = (box, text, el, y) => `<div class="calm-row" data-el="${el}" data-v="Line about calls" style="left:${box.W - 520}px;top:${y}px"><output class="calm-note">${esc(text)}</output></div>`;
 /** Two screens: the window goes to the one you work on, never to one that shows only a picture. */
@@ -59,15 +105,20 @@ const twoScreens = () => D.screen((box) => {
 const why = (words) => ({ off: words, note: words });
 const field = (html) => `<div class="ask-options" data-v="Answers of a call">${html}</div>`;
 
-/** The tab at the right edge. o: {n (number that waits), look, focus, waving} */
+/** The tab at the right edge, with the face of the next one and how many it can open. o: {m (the moment), id, look, focus, waving} */
 function tab(box, o = {}) {
   const x = box.W - 92, y = box.H - 84 - 118 - SIZE.foot;
   // CallTab: the whole figure with its letters, still until a reminder is due
-  const face = CAST.figure({ role: 'sec', team: SEC.team, state: 'ask', size: 118, still: !o.waving, el: 'tab-cast', label: SEC.who });
-  return `<button type="button" class="call-tab${o.look ? ` is-${o.look}` : ''}${o.waving ? ' is-waving' : ''}" style="left:${x}px;top:${y}px"${at({ v: 'Tab of calls', el: 'tab', to: W('shown'), focus: o.focus, label: `${o.n} waiting: open the call` })}>${face}</button>`
-    + `<span class="call-badge" data-el="badge" data-v="Number that waits" data-f="questions[]" style="left:${x - 14}px;top:${y - 16}px">${o.n}</span>`;
+  const n = o.m.row.length;
+  const next = FLOW.PEOPLE[o.m.row[0]];
+  const face = CAST.figure({ role: next.role, team: next.team, state: 'ask', size: 118, still: !o.waving, el: 'tab-cast', label: next.who });
+  return lead(`<button type="button" class="call-tab${o.look ? ` is-${o.look}` : ''}${o.waving ? ' is-waving' : ''}" style="left:${x}px;top:${y}px"${at({ v: 'Tab of calls', el: 'tab', focus: o.focus, label: `${n} waiting: open the call` })}>${face}</button>`, o.id, 'tab', DO.open(o.m))
+    + `<span class="call-badge" data-el="badge" data-v="Number that waits" data-f="questions[]" style="left:${x - 14}px;top:${y - 16}px">${n}</span>`;
 }
-const tabbed = (o) => over((box) => tab(box, o));
+const tabbed = (usual, o = {}) => (id) => over((box) => {
+  const m = FLOW.read(usual);
+  return tab(box, { m, id, ...o }) + said(m);
+});
 
 const UNTIL = ['30 minutes', '1 hour', 'Until 18:00', 'Until tomorrow 8:00'];
 /** Settings, the part about calls over other apps. o: {over (on or off), quiet, choosing, shortcut, line, look, focus} */
@@ -93,35 +144,38 @@ const notice = (plain) => over((box) => `<div class="sys-note" data-el="notice" 
 const RENDER = {
   'window.away': () => over(() => ''),
   'window.coming': () => over((box) => win(box, { card: false })),
-  'window.shown': () => shown({}),
-  'window.hover': () => shown({ look: { yes: 'hover' } }),
-  'window.pressed': () => shown({ look: { yes: 'pressed' } }),
-  'window.focus': () => shown({ look: { yes: 'focus' }, focus: 'yes' }),
-  'window.answered': () => answer(),
-  'window.leaving': () => shown(false, { figure: 'done' }),
-  'window.dragged': () => shown({ note: 'It opens here next time' }, { lift: 120 }),
-  'window.moved': () => shown({}, { lift: 300 }),
-  'window.long': () => shown({ text: CAST.LONG_TEXT, long: true }),
-  'window.vi': () => shown({ text: 'Giữ liên kết cũ thêm một phiên bản?', options: [['Giữ thêm một bản', 'Gợi ý. Người dùng cũ không bị đứt liên kết.'], ['Đổi ngay', 'Ai có liên kết cũ sẽ thấy trang trống.']] }),
-  'window.no_options': () => shown({ text: 'What should the guide call the filter bar?', field: field(D.bt('Answer in the app', { el: 'open', to: W('leaving'), focus: true })) }),
-  'window.sending': () => shown({ ...why('Sending your answer…'), focus: 'yes' }),
-  'window.failed': () => shown({ note: "Couldn't send your answer. Nothing was sent. Choose again.", bad: true, focus: 'yes', to: { yes: W('sending'), no: W('sending') } }),
-  'window.offline': () => shown(why('Not connected. Trying again. You can answer when the board is back.')),
-  'window.loading': () => shown({ text: '', options: null, note: 'Reading the question…' }),
+  'window.shown': shown({}),
+  'window.after': shown({}, {}, { front: 'rev', row: ['q1'], lines: [{ q: 'sec', a: 0, s: 7 }] }),
+  'window.hover': shown({ look: { yes: 'hover' } }),
+  'window.pressed': shown({ look: { yes: 'pressed' } }),
+  'window.focus': shown({ look: { yes: 'focus' }, focus: 'yes' }),
+  'window.answered': answered({ row: ['rev', 'q1'], lines: [{ q: 'sec', a: 0, s: 10 }] }, { cheer: true }),
+  'window.sent': answered({ lines: [{ q: 'sec', a: 0, s: 9 }] }),
+  'window.leaving': () => over((box) => { const m = FLOW.read({ later: ['sec'] }); return win(box, { card: false, still: true, m: { front: m.later.at(-1) ?? 'sec' } }) + said(m); }),
+  'window.dragged': shown({ note: 'It opens here next time' }, { lift: 120 }),
+  'window.moved': shown({}, { lift: 300 }),
+  'window.long': shown({ text: CAST.LONG_TEXT, long: true }),
+  'window.vi': shown({ text: 'Giữ liên kết cũ thêm một phiên bản?', options: [['Giữ thêm một bản', 'Gợi ý. Người dùng cũ không bị đứt liên kết.'], ['Đổi ngay', 'Ai có liên kết cũ sẽ thấy trang trống.']] }),
+  'window.no_options': shown({ text: 'What should the guide call the filter bar?', field: field(D.bt('Answer in the app', { el: 'open', to: W('leaving'), focus: true })) }),
+  'window.sending': shown({ ...why('Sending your answer…'), focus: 'yes' }),
+  'window.failed': shown({ note: "Couldn't send your answer. Nothing was sent. Choose again.", bad: true, focus: 'yes', again: true }),
+  'window.offline': shown(why('Not connected. Trying again. You can answer when the board is back.')),
+  'window.loading': shown({ text: '', options: null, note: 'Reading the question…' }),
   'window.silent': () => over((box) => chip(box, 'No window while you present. The question waits on Home.', 'held-note', box.H - 120)),
   'window.offer': () => over((box) => win(box, { card: false, figure: false, inside: `<section class="ask ask-offer" data-el="ask" data-v="Question card of a call" aria-label="Calls over other apps"><p class="ask-text">An AI can call you over other apps</p><p class="ask-sub">It comes to the lower right when a question stops the work.</p><div class="btns" data-v="Buttons of a question">${D.bt('Turn on', { el: 'yes', to: W('shown'), focus: true })}${D.bt('Not now', { sand: true, el: 'no', to: O('off') })}</div></section>` })),
   'window.notification': () => notice(false),
   'window.notification_plain': () => notice(true),
   'window.two_screens': () => twoScreens(),
 
-  'tab.three': () => tabbed({ n: 3 }),
-  'tab.two': () => tabbed({ n: 2 }),
-  'tab.one': () => tabbed({ n: 1 }),
-  'tab.nine': () => tabbed({ n: 9 }),
-  'tab.hover': () => tabbed({ n: 3, look: 'hover' }),
-  'tab.pressed': () => tabbed({ n: 3, look: 'pressed' }),
-  'tab.focus': () => tabbed({ n: 3, look: 'focus', focus: true }),
-  'tab.reminder': () => tabbed({ n: 3, waving: true }),
+  'tab.three': tabbed(TABBED),
+  'tab.two': tabbed({ row: ['rev', 'q1'], later: ['sec'] }),
+  'tab.sent': answered({ row: ['rev', 'q1'], lines: [{ q: 'sec', a: 0, s: 9 }] }),
+  'tab.one': tabbed({ row: ['rev'] }),
+  'tab.nine': tabbed({ row: ['pm', 'sec', 'rev', 'q0', 'q1', 'q2', 'q3', 'q4', 'pm_type'] }),
+  'tab.hover': tabbed(TABBED, { look: 'hover' }),
+  'tab.pressed': tabbed(TABBED, { look: 'pressed' }),
+  'tab.focus': tabbed(TABBED, { look: 'focus', focus: true }),
+  'tab.reminder': tabbed(TABBED, { waving: true }),
   'tab.gone': () => over(() => ''),
 
   'settings.on': () => settings(),
@@ -136,8 +190,14 @@ const RENDER = {
   'settings.failed': () => settings({ line: D.line("Couldn't save the setting.", { bad: true, after: D.bt('Try again', { el: 'retry', to: O('on'), focus: true }) }) }),
   'settings.unknown': () => settings({ line: D.line('This computer does not say when Focus is on') }),
 };
-const render = Object.fromEntries(Object.entries(RENDER).map(([k, v]) => [`corner.${k}`, v]));
+const render = Object.fromEntries(Object.entries(RENDER).map(([k, v]) => [`corner.${k}`, () => v(`corner.${k}`)]));
 KB.start({ screen: 'corner', title: 'Home: a call while another app covers it', render });
+/** The 10 s of a line are over: it goes, and with the last one the state goes on. */
+FLOW.clock((line) => {
+  line.removeAttribute('data-line');
+  if (document.querySelector('.stage [data-line]') || KB.state.id === W('answered')) line.remove();
+  else KB.over();
+});
 </script>
 </body>
 </html>

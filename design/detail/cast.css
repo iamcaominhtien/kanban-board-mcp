@@ -81,7 +81,7 @@
 .ask-none .ask-point { display: none; }
 .ask-top .ask-point { left: var(--space-96); top: calc(var(--space-13) * -1); }
 .ask-scroll[tabindex] { mask-image: var(--mask-fade); }
-.ask-stack { flex-direction: column; }
+.ask-stack { flex-direction: column; min-height: var(--space-0); overflow: auto; }
 .ask > :not(.ask-point) { position: relative; }
 .ask-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-14); font-size: var(--text-16); }
 .ask-head b { font-weight: var(--weight-700); }
@@ -109,6 +109,8 @@
 .ask-field input { flex: 1; min-width: var(--space-0); }
 .desk .waiter { position: absolute; display: flex; flex-direction: column; align-items: center; width: var(--size-126); padding: var(--space-0); border-radius: var(--radius-18); z-index: var(--layer-panel); }
 .waiter > .cast { margin: var(--space-0) var(--space-0) calc(var(--space-10) * -1) calc(var(--space-26) * -1); }
+/* the figure is wider than its button: only the button takes the click, so nobody is chosen for a neighbour */
+.waiter > .cast { pointer-events: none; }
 .waiter-tag { position: relative; padding: var(--space-7) var(--space-6); border-radius: var(--radius-12); background-color: var(--paper); color: var(--night); font-size: var(--text-14); font-weight: var(--weight-700); text-align: center; }
 .tag-news { background-color: var(--navy); color: var(--cream); }
 .desk .waiter:hover .waiter-tag, .desk .waiter.is-hover .waiter-tag { background-color: var(--butter); color: var(--night); }
@@ -199,7 +201,9 @@
 .lock-help { margin-top: var(--space-6); font-size: var(--text-14); line-height: var(--leading-note); color: var(--quiet); }
 .lock-scroll { overflow: auto; min-height: var(--space-0); }
 .lock-cols { display: flex; flex-wrap: wrap; gap: var(--space-24); margin-top: var(--space-12); }
-.lock-side { flex: 1; min-width: var(--size-340); }
+.lock-side { flex: 1; display: flex; flex-direction: column; gap: var(--space-24); min-width: var(--size-340); }
+.lock-side .set-name { margin-bottom: var(--space-8); }
+.lock-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-0) var(--space-16); margin-top: var(--space-16); }
 .lock-preview { position: relative; flex-shrink: 0; width: calc(var(--size-board) * var(--scale-mini)); height: calc(var(--size-1000) * var(--scale-mini)); border-radius: var(--radius-18); overflow: hidden; background-color: var(--night); }
 .lock-mini { position: absolute; width: var(--size-board); height: var(--size-1000); transform: scale(var(--scale-mini)); transform-origin: top left; }
 .lock-mini > img { width: 100%; height: 100%; object-fit: cover; }

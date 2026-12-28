@@ -69,18 +69,19 @@ const CAST = (() => {
   function ask(o) {
     const c = o.call;
     const why = o.off;
+    const many = (o.options === undefined ? c.options : o.options)?.length > 3;
     const option = ([name, cost], i) => {
       const k = i ? 'no' : 'yes';
-      // the suggested answer is orange; with no suggestion, and for news, both are alike
-      const paint = c.news || o.neutral ? 'no' : k;
-      return `<button type="button" class="opt opt-${paint}${o.look?.[k] ? ` is-${o.look[k]}` : ''}"${at({ v: i ? 'Answer, the other one' : 'Answer, suggested', el: `opt-${k}`, f: 'questions[].options', to: why ? undefined : o.to?.[k], focus: o.focus === k, why })}><b>${esc(name)}</b>${cost ? `<span>${esc(cost)}</span>` : ''}</button>`;
+      // the suggested answer is orange; with no suggestion, and for news, all are alike
+      const paint = c.news || c.none ? 'no' : k;
+      return `<button type="button" class="opt opt-${paint}${o.look?.[k] ? ` is-${o.look[k]}` : ''}"${at({ v: paint === 'no' ? 'Answer, the other one' : 'Answer, suggested', el: i > 1 ? `opt-${i}` : `opt-${k}`, f: 'questions[].options', to: why ? undefined : o.to?.[k], focus: o.focus === k, why })}><b>${esc(name)}</b>${cost ? `<span>${esc(cost)}</span>` : ''}</button>`;
     };
     const later = o.later === false || c.news ? '' : `<button type="button" class="ask-later${o.look?.later ? ` is-${o.look.later}` : ''}"${at({ v: 'Later', el: 'later', to: why ? undefined : o.laterTo, focus: o.focus === 'later', why })}>Later, remind me in 10 min</button>`;
     const options = o.options === undefined ? c.options : o.options;
-    const body = o.field ?? (options ? `<div class="ask-options" data-v="Answers of a call">${options.map(option).join('')}</div>` : '');
+    const body = o.field ?? (options ? `<div class="ask-options${many ? ' ask-stack' : ''}" data-v="Answers of a call">${options.map(option).join('')}</div>` : '');
     const note = o.note ? `<p class="ask-note${o.bad ? ' ask-bad' : ''}" role="${o.bad ? 'alert' : 'status'}" data-v="Line under a question" data-el="note">${esc(o.note)}</p>` : '';
     // bottom instead of y: a card that hangs from the foot of its window, whatever its height.
-    const place = `left:${o.x}px;${o.bottom === undefined ? `top:${o.y}px` : `bottom:${o.bottom}px`};width:${o.w ?? 620}px`;
+    const place = `left:${o.x}px;${o.bottom === undefined ? `top:${o.y}px` : `bottom:${o.bottom}px`};width:${o.w ?? 620}px${o.max ? `;max-height:${o.max}px` : ''}`;
     return `<section class="ask ask-${o.side ?? 'left'}${o.busy ? ' is-busy' : ''}" style="${place}" aria-label="${esc(`${c.who} asks`)}" data-v="Question card of a call" data-el="ask">`
       + `<i class="ask-point" aria-hidden="true"></i><div class="ask-head"><b data-v="Who asks" data-f="questions[].asker">${esc(c.who)}</b>${later}</div>`
       + `<p class="ask-sub" data-v="Which ticket" data-f="questions[].ticket_id">${esc(o.sub ?? c.sub)}</p>`
@@ -94,7 +95,7 @@ const CAST = (() => {
   /** The tile for those the row has no room for. */
   const more = (n, o) => `<button type="button" class="more-tile${o.look ? ` is-${o.look}` : ''}" style="left:${o.x}px;top:${o.y}px"${at({ v: 'More who wait', el: 'more', to: o.to, focus: o.focus })}>+${n} more</button>`;
   /** "Sent in 10 s · Undo": the words, the seconds left (a move counts them down) and the button. */
-  const toast = (words, o) => `<output class="toast-call" style="left:${o.x}px;top:${o.y}px" data-el="toast${o.n ?? ''}" data-v="Line after an answer"><span data-v="Words of the line"><b data-f="questions[].answer">${esc(words)}</b>, sent in <span data-el="count${o.n ?? ''}" data-f="questions[].undo_until">${o.seconds ?? 10}</span> s</span><button type="button" class="bt${o.look ? ` is-${o.look}` : ''}"${at({ v: 'Button, main', el: `undo${o.n ?? ''}`, to: o.to, focus: o.focus })}>Undo</button></output>`;
+  const toast = (words, o) => `<output class="toast-call"${o.line ? ` data-line="${o.line}"` : ''} style="left:${o.x}px;top:${o.y}px" data-el="toast${o.n ?? ''}" data-v="Line after an answer"><span data-v="Words of the line"><b data-f="questions[].answer">${esc(words)}</b>, sent in <span data-count data-el="count${o.n ?? ''}" data-f="questions[].undo_until">${o.seconds ?? 10}</span> s</span><button type="button" class="bt${o.look ? ` is-${o.look}` : ''}"${at({ v: 'Button, main', el: `undo${o.n ?? ''}`, to: o.to, focus: o.focus })}>Undo</button></output>`;
 
   /** Puts HTML inside the card `key` of `html` and marks the card, so that its words leave the character room. */
   function onCard(html, key, inside, cls = 'tk-cast', said) {
@@ -152,6 +153,33 @@ const CAST = (() => {
     return out;
   }
 
-  return { CALL_BOARD, half, whole, castOn, figure, face, letter, ask, waiter, more, toast, onCard, moving, CALLS, LONG_TEXT, ROLES, STATE_WORDS, FRAMES, nameOf };
+  // ---- Home behind a call: CallTry, also where the lock screen opens
+  /** What a card says once its question is answered and the work goes on. */
+  const AT_WORK = { 'KAN-211': 'Sent back twice', 'KAN-208': 'Step 4 of 6', 'KAN-207': 'Review round 1' };
+  /** The board of CallTry with the ticket of the PM in Review. asks: the cards whose question waits. */
+  function boardOf(asks) {
+    const own = (c) => {
+      if (asks.has(c.key)) return { ...c, why: 'waits', line: 'Waits for you' };
+      if (AT_WORK[c.key]) return { ...c, why: 'running', line: AT_WORK[c.key] };
+      return c.key === 'KAN-161' ? { ...c, why: 'idle' } : c;
+    };
+    const pm = whole('KAN-211', 'Note about hidden tickets', 'Frontend team', 'Waits for you', { why: 'waits' });
+    return CALL_BOARD.map(([status, list, total]) => (status === 'review' ? [status, [pm, ...list].map(own), total + 1] : [status, list.map(own), total]));
+  }
+  const upright = (box) => box.W < 1340;
+
+  /** Your turn with how many wait for an answer. */
+  const yourTurn = (n) => ({ opts: { your_turn: { tone: 'cream', body: `${D.n(String(n), 'questions.length')}${D.b(n ? 'waiting for your answer' : 'Nothing waits for you', '', ' b-25 low')}` } } });
+  /** Where the parts of a call stand: CallTry at 1600×1000, moved with the window; an upright screen stacks them. */
+  function places(box) {
+    if (upright(box)) {
+      const rowX = Math.round((box.W - 4 * 136) / 2);
+      return { caller: [20, box.H - 1240], card: [Math.round((box.W - 620) / 2), box.H - 780], foot: 386, row: [rowX, box.H - 370], take: [rowX, box.H - 150], line: [Math.round((box.W - 560) / 2), box.head - 126], list: [Math.round((box.W - 640) / 2), box.H - 1140] };
+    }
+    const dx = Math.round((box.W - 1600) / 2), dy = box.H - 1000;
+    return { caller: [70 + dx, 330 + dy], card: [520 + dx, 420 + dy], foot: 210, row: [1172 + dx, 664 + dy], take: [520 + dx, 806 + dy], line: [520 + dx, 60], list: [520 + dx, 300 + Math.max(dy, -200)] };
+  }
+
+  return { CALL_BOARD, boardOf, places, upright, yourTurn, half, whole, castOn, figure, face, letter, ask, waiter, more, toast, onCard, moving, CALLS, LONG_TEXT, ROLES, STATE_WORDS, FRAMES, nameOf };
 })();
 window.CAST = CAST;

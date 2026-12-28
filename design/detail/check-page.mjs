@@ -105,6 +105,27 @@ export function audit({ width, words, touch, typed }) {
   for (const svg of stage.querySelectorAll('svg')) { const box = svg.getBoundingClientRect(); const s = style(svg); if (s.display !== 'none' && s.visibility !== 'hidden' && svg.checkVisibility() && (box.width < 1 || box.height < 1)) faults.push(`a drawing of ${name(svg.parentElement)} has no size, so nobody sees it`); }
   if (document.documentElement.scrollWidth > width) faults.push(`the page is ${document.documentElement.scrollWidth} px wide, more than the window`);
 
+  // ---- what stands in front of Home: each control takes the click on itself, and nobody who waits covers a number
+  const FRONT = '.ask, .take-all, .waiter, .more-tile, .toast-call, .calm-row, .panel, .call-tab';
+  const usable = (el) => el.closest(FRONT) && !el.closest('[inert]') && !hidden(el) && el.getAttribute('aria-disabled') !== 'true' && !el.disabled;
+  const scroller = (el) => { let node = el.parentElement; while (node && node !== stage && !/auto|scroll/.test(style(node).overflowY)) node = node.parentElement; return node === stage ? null : node; };
+  for (const el of stage.querySelectorAll('.desk button, .desk input')) {
+    if (!usable(el)) continue;
+    const box = el.getBoundingClientRect();
+    // what a scrolling box hides is not covered: the person scrolls to it
+    const port = scroller(el)?.getBoundingClientRect() ?? all;
+    const points = [0.5, 0.12, 0.88].flatMap((x) => [0.5, 0.2, 0.8].map((y) => [box.left + box.width * x, box.top + box.height * y]))
+      .filter(([x, y]) => x > port.left && x < port.right && y > port.top && y < port.bottom && x >= 0 && y >= 0 && x < innerWidth && y < innerHeight);
+    const cover = points.map(([x, y]) => document.elementFromPoint(x, y)).find((top) => top && !el.contains(top) && !top.contains(el));
+    if (cover) faults.push(`the control ${name(el)} is partly under ${name(cover.closest('[data-v]') ?? cover)}: a click there does something else`);
+  }
+  const waiting = [...stage.querySelectorAll('.lock-asks, .lock-face')].filter((el) => !el.closest('.lock-mini'));
+  const behindThem = [...stage.querySelectorAll('.wg, .tk, .lock-time, .lock-pass')].filter((el) => !el.closest('.lock-mini'));
+  for (const el of waiting) for (const other of behindThem) {
+    const [p, q] = [el.getBoundingClientRect(), other.getBoundingClientRect()];
+    if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) faults.push(`${name(el)} covers ${name(other)}`);
+  }
+
   // ---- the area that can be clicked
   if (touch) for (const el of stage.querySelectorAll('button, input, textarea, a, [tabindex="0"]')) {
     if (behind(el) || hidden(el)) continue;
@@ -127,7 +148,7 @@ export function audit({ width, words, touch, typed }) {
     faults: [...new Set(faults)], fields: [...new Set([...stage.querySelectorAll('[data-f]')].flatMap((el) => el.dataset.f.split(', ')))], parts: [...new Set([...stage.querySelectorAll('[data-el]')].map((el) => el.dataset.el))],
     goals: [...new Set([...stage.querySelectorAll('[data-to]')].map((el) => el.dataset.to))],
     goOff: stage.querySelector('[data-el="go"] > [aria-disabled]') !== null,
-    picture: stage.innerHTML.replace(/ data-(?:to|pick|focus|el|f|v)(?:="[^"]*")?/g, ''),
+    picture: stage.innerHTML.replace(/ data-(?:to|pick|then|focus|el|f|v)(?:="[^"]*")?/g, ''),
   };
 }
 
@@ -205,8 +226,8 @@ export function measure({ rows }) {
   return [...done.values()].map((d) => ({ part: d.part, cells: [d.name, d.v.size, d.v.padding, d.v.gap, d.v.radius, d.v.colours, d.v.type, d.v.layer, d.v.cursor || 'default', d.area || 'not clickable', d.tab ? 'in reading order' : 'not reached', d.says, [...d.fields].join(', ') || 'fixed words', d.shift || 'none'] }));
 }
 
-/** Plays every move of this page fast, to its end and then again with a jump in the middle. Returns the ones that end wrong. */
-export async function play() {
+/** Plays every move of this page fast, to its end and then again with a jump in the middle. Returns the ones that end wrong. `part` of `of`: only every so manieth state, for several pages at once. */
+export async function play({ part = 0, of = 1 } = {}) {
   const { KB, STATES } = window;
   const stage = document.querySelector('.stage');
   const wrong = [];
@@ -214,7 +235,7 @@ export async function play() {
   const drawn = () => stage.innerHTML;
   const left = () => stage.getAnimations({ subtree: true }).length;
   KB.state.rate = 60;
-  for (const row of STATES.filter((r) => ids.has(r.id))) for (const m of row.moves.filter((x) => ids.has(x.to))) {
+  for (const row of STATES.filter((r) => ids.has(r.id)).filter((_, i) => i % of === part)) for (const m of row.moves.filter((x) => ids.has(x.to))) {
     KB.show(m.to);
     const goal = drawn();
     KB.show(row.id);
@@ -274,4 +295,35 @@ export async function feet(url) {
     return low.length ? { x: (Math.min(...low) + Math.max(...low) + 1) / 2, y } : { x: NaN, y: NaN };
   };
   return { first: ground(0), last: ground(img.width / 320 - 1) };
+}
+
+/**
+ * What a call shows just now, read from the page alone: who is in front, how many stand in the row, are being sent or
+ * wait for later, and the controls a person can press, with those that do nothing. `press` presses the control of that
+ * number first; `clock` lets the time of the state be over.
+ */
+export async function onCall({ press = null, clock = false } = {}) {
+  const stage = document.querySelector('.stage');
+  const FRONT = '.ask, .take-all, .waiter, .more-tile, .toast-call, .calm-row, .panel, .call-tab, .lock-face';
+  const usable = () => [...stage.querySelectorAll('button')].filter((b) => b.closest(FRONT) && !b.closest('[inert], .is-busy') && b.getAttribute('aria-disabled') !== 'true');
+  if (press !== null) usable()[press].click();
+  if (clock) await window.KB.over();
+  // a click is over after its own microtasks: motion is off here
+  await new Promise((done) => { setTimeout(done, 0); });
+  const count = (css) => stage.querySelectorAll(css).length;
+  const number = (el) => Number(/\d+/.exec(el?.textContent ?? '')?.[0] ?? 0);
+  const later = [...stage.querySelectorAll('.calm-chip, .panel .ask-line')].find((el) => /for later/.test(el.textContent));
+  const list = stage.querySelector('[data-modal]');
+  const tab = stage.querySelector('.call-badge');
+  const controls = usable();
+  // the window over another app shows only the one in front: the page says who else waits (corner.html)
+  const told = stage.querySelector('[data-moment]');
+  const moment = told ? JSON.parse(told.dataset.moment) : null;
+  const waits = { row: count('.waiter') + number(stage.querySelector('.more-tile')) + number(tab), later: number(later) };
+  return {
+    state: stage.dataset.state, listed: Boolean(list),
+    front: stage.querySelector('.ask .ask-head b')?.textContent ?? '', news: Boolean(stage.querySelector('.ask')) && !stage.querySelector('.ask-later'),
+    row: moment && !tab ? moment.row.length : waits.row, lines: count('[data-line]'), later: moment ? moment.later.length : waits.later,
+    controls: controls.map((b) => ({ words: b.getAttribute('aria-label') ?? b.textContent, el: b.dataset.el ?? '', leads: Boolean(b.dataset.to) })),
+  };
 }

@@ -490,11 +490,11 @@ const D = (() => {
 
   const TICKETS_NOW = inProgress.map((c) => `${c.key} ${c.title}`);
 
-  return { ART, TICKETS_NOW, size, screen, picture, header, board, card, CARDS, BOARD, columnOf, column, shelfRows, fill, since, cardOf, widget, alone, shelf, fits, inside, slot, SHELF, SHELF_UP, SHELVES, WIDGETS, ticketBody, ticketOf, art, moon, road, releaseBody, PITCH, CELL, deadline, veil, panel, bt, select, toggle, setRow, section, line, settings, xy, h, s, b, n, rows, grow, bar, an, link, btns, skel, LONG, apps, folded };
+  return { ART, TICKETS_NOW, size, screen, picture, header, board, card, CARDS, BOARD, columnOf, column, shelfRows, fill, since, cardOf, widget, alone, shelf, fits, inside, slot, SHELF, SHELF_UP, SHELVES, WIDGETS, ticketBody, ticketOf, art, moon, road, releaseBody, PITCH, CELL, deadline, veil, panel, bt, select, toggle, setRow, section, line, settings, xy, h, s, b, n, rows, grow, bar, an, link, btns, skel, LONG, apps, folded, rings, timeline };
 })();
 window.D = D;
 // the window has another shape: the screen is drawn again at its new design size
-addEventListener('resize', () => { if (window.KB?.state.id) window.KB.show(window.KB.state.id); });
+addEventListener('resize', () => { if (window.KB?.state.id) window.KB.redraw(); });
 /** Parts that only the gallery, the menus and the first-time pages use. */
 Object.assign(D, (() => {
   const { esc, at } = P;

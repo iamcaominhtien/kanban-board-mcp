@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { audit } from './check-page.mjs';
+import { faults, lost, wander } from './check.mjs';
 import { groundFaults } from './rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -215,6 +217,56 @@ describe('the ground point', () => {
     const points = sheets({});
     delete points.pm.stuck;
     assert.deepEqual(groundFaults(points, NO_SHIFT), ['pm_stuck: there is no sheet']);
+  });
+});
+
+describe('what stands in front of Home', () => {
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  let browser;
+  before(async () => { browser = await chromium.launch({ args: ['--allow-file-access-from-files'] }); });
+  after(() => browser.close());
+  /** The page of `state`, its clocks still. */
+  async function open(state, width = 1080, height = 1920) {
+    const page = await browser.newPage({ viewport: { width, height } });
+    const file = pathToFileURL(path.join(HERE, `${state.split('.')[0]}.html`)).href;
+    await page.goto(`${file}?bar=0&still=1&state=${state}`);
+    await page.evaluate(() => document.fonts.ready);
+    return page;
+  }
+  const audited = async (page, css) => {
+    if (css) await page.addStyleTag({ content: css });
+    return (await page.evaluate(audit, { width: 1080, words: [], touch: false })).faults.join('\n');
+  };
+  /** What clicking about finds on the call page once `change` was run in it. */
+  async function walked(change) {
+    const page = await open('call.caller.asking', 1600, 1000);
+    await page.evaluate(change);
+    faults.length = 0;
+    await wander(page, 'call', { width: 1600, height: 1000 }, 25);
+    return faults.splice(0).join('\n');
+  }
+  it('finds an answer under one who waits', async () => {
+    const page = await open('call.caller.options');
+    assert.equal(await audited(page, ''), '');
+    assert.match(await audited(page, '.stage .ask { translate: 0 176px; }'), /the control “Answer, the other one” .* is partly under/);
+  });
+  it('finds a question that covers a widget of the lock screen', async () => {
+    const page = await open('lock.page.asks_numbers');
+    assert.equal(await audited(page, ''), '');
+    assert.match(await audited(page, '.lock-asks { translate: 0 -150px; }'), /“Question on the lock screen”.* covers /);
+  });
+  it('finds a click that loses a question', async () => {
+    assert.match(await walked(() => { const { putOff } = window.FLOW; window.FLOW.putOff = (m) => ({ ...putOff(m), later: [] }); }), /\d were on the page and \d are after “Later/);
+  });
+  it('finds a control that does nothing', async () => {
+    assert.match(await walked(() => { const row = window.STATES.find((r) => r.id === 'call.row.switched'); row.moves = row.moves.filter((m) => !m.to.startsWith('call.take_all')); }), /“Take all \d suggestions” does nothing in call\.row\.switched/);
+  });
+  it('knows what may go: news that was read, and answers whose 10 s are over', () => {
+    const seen = { state: 'call.caller.news', listed: false, front: 'x', news: true, row: 0, lines: 1, later: 1 };
+    assert.equal(lost(seen, { ...seen, front: '', news: false }, { el: 'opt-yes', words: 'Open the page' }), null);
+    assert.match(lost(seen, { ...seen, front: '', later: 0 }, { el: 'opt-yes', words: 'Open the page' }), /3 were on the page and 1 are after/);
+    const sent = { ...seen, state: 'call.take_all.sent', front: '', news: false, lines: 3 };
+    assert.equal(lost(sent, { ...sent, lines: 0 }, { el: 'clock', words: 'the time passes' }), null);
   });
 });
 

@@ -26,7 +26,7 @@ const HELD = 'Import retries after a dropped connection';
 function cardOf(o = {}) {
   const half = o.whole === false;
   // a half card has no room for initials beside the face: the title takes both lines
-  return { ...D.CARDS[145], team: o.team ?? 'Backend team', title: o.title ?? D.CARDS[145].title, line: o.line ?? 'Step 2 of 6', step: '', total: 0, whole: o.whole ?? true, ...(half ? { who: '', sub: '', why: 'running' } : {}) };
+  return { ...D.CARDS[145], team: o.team ?? 'Backend team', title: o.title ?? D.CARDS[145].title, line: o.line ?? 'Step 2 of 6', why: o.why ?? 'running', step: '', total: 0, whole: o.whole ?? true, ...(half ? { who: '', sub: '', why: 'running' } : {}) };
 }
 const { onCard } = CAST;
 const still = (o) => CAST.figure({ size: 118, el: 'cast-other', ...o });
@@ -133,8 +133,8 @@ function onWidget(o) {
 
 const SPEC = {
   'card.work': () => state('work'),
-  'card.ask': () => state('ask', { card: { line: 'Waits for you' } }),
-  'card.stuck': () => state('stuck', { card: { line: 'Set aside, needs a decision' } }),
+  'card.ask': () => state('ask', { card: { line: 'Waits for you', why: 'waits' } }),
+  'card.stuck': () => state('stuck', { card: { line: 'Set aside, needs a decision', why: 'waits' } }),
   'card.done': () => state('done', { card: { line: 'Just finished' } }),
   'card.rest': () => state('rest', { card: { line: 'No run' } }),
   'card.handover': () => state('work', { cast: { role: 'rev' } }),
