@@ -277,6 +277,73 @@ async fn look_for_lost_joins(session: &Session) -> Result<(), Error> {
     Ok(())
 }
 
+/// Pauses a running release whose branch is gone or does not hold what joined any more: a person changed it in git, and
+/// no row may say "In" for code that is not there. It is looked at again when the branch has moved.
+async fn pause_without_code(session: &Session, release: &release::Model) -> Result<(), Error> {
+    static SEEN: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
+    let Some(tree) = ai_worktree::Entity::find_by_id(release.ticket_id.as_str()).one(session).await? else {
+        return Ok(());
+    };
+    // with the number of joins: a branch set back right after a join may be on a commit that was seen before it
+    let joined = rows::tickets_of(session, &release.ticket_id).await?;
+    let joined = joined.iter().filter(|row| row.state == TicketState::In.name()).count();
+    let seen = git::tip(&tree.repo, &release.branch).await?.map(|tip| format!("{tip} {joined}"));
+    if seen.is_some() && locked(&SEEN).get(&release.ticket_id) == seen.as_ref() {
+        return Ok(());
+    }
+    // the rows are read before the branch, so a join in between cannot look like a loss
+    let Some(text) = lost_code(session, release).await? else {
+        if let Some(seen) = seen {
+            locked(&SEEN).insert(release.ticket_id.clone(), seen);
+        }
+        return Ok(());
+    };
+    locked(&SEEN).remove(&release.ticket_id);
+    let mut change = Change::open(&release.ticket_id).await?;
+    if change.state()? != ReleaseState::Running {
+        return Ok(());
+    }
+    tracing::warn!(target: "kanban.ai.releases", "Release {} is paused: {text}", release.version);
+    change.fire(ReleaseEvent::CouldNotRun, Some(Why::new("branch", "", text)))?;
+    change.save().await
+}
+
+/// What the branch of the release has lost, as a sentence that says how to bring it back; `None` when it holds the code
+/// of every ticket that is in.
+pub(super) async fn lost_code(session: &Session, release: &release::Model) -> Result<Option<String>, Error> {
+    let mut joined: Vec<(String, String, String)> = rows::tickets_of(session, &release.ticket_id)
+        .await?
+        .into_iter()
+        .filter(|row| row.state == TicketState::In.name())
+        .filter_map(|row| Some((row.joined_at.unwrap_or_default(), row.ticket_id, row.joined_commit?)))
+        .collect();
+    joined.sort();
+    let Some(tree) = ai_worktree::Entity::find_by_id(release.ticket_id.as_str()).one(session).await? else {
+        return Ok(None);
+    };
+    let branch = &release.branch;
+    let last = joined.last().map(|(_, _, commit)| commit.as_str());
+    let Some(tip) = git::tip(&tree.repo, branch).await? else {
+        let from = last.unwrap_or(&release.base_branch);
+        return Ok(Some(format!(
+            "The branch {branch} is gone. Bring it back with git branch {branch} {from}, then go on. Or close this \
+             release."
+        )));
+    };
+    let mut lost = Vec::new();
+    for (_, ticket_id, commit) in &joined {
+        if !git::holds(&tree.repo, &tip, commit).await? {
+            lost.push(ticket_id.clone());
+        }
+    }
+    let Some(last) = last.filter(|_| !lost.is_empty()) else { return Ok(None) };
+    Ok(Some(format!(
+        "The branch {branch} was changed in git and does not hold the code of {} any more. Bring it back with git merge \
+         {last} in the folder of the release, then go on. Or close this release.",
+        git::named(&lost)
+    )))
+}
+
 /// Starts a try for every ticket that waits to join and does not rest.
 async fn look_once() -> Result<(), Error> {
     let session = database::session();
@@ -284,6 +351,9 @@ async fn look_once() -> Result<(), Error> {
     tell_lost_ends(SAID_BY_NOW).await?;
     let running =
         release::Entity::find().filter(release::Column::State.eq(ReleaseState::Running.name())).all(&session).await?;
+    for release in &running {
+        pause_without_code(&session, release).await?;
+    }
     let waiting = release_ticket::Entity::find()
         .filter(release_ticket::Column::ReleaseId.is_in(running.iter().map(|release| release.ticket_id.as_str())))
         .filter(
@@ -806,10 +876,6 @@ impl Try {
         let _one = turn.lock().await;
         git::clean_up(&row.path).await?;
         worktrees::set_aside(&row).await?;
-        if !active_runs(&self.session, &self.ticket.id).await?.is_empty() {
-            // started while the checks ran, it waits for them; its work belongs in the release too
-            return end(End::Busy(TEAM_AT_WORK.into()));
-        }
         let whose = format!("The folder of release {}", release.version);
         in_the_way(git::ready(&row.path, &release.branch, &whose).await)?;
         Ok(row)
@@ -834,6 +900,10 @@ impl Try {
                 "A run is at work in the folder of release {}. The ticket joins when it has ended.",
                 release.version
             )));
+        }
+        if !active_runs(&self.session, &self.ticket.id).await?.is_empty() {
+            // started while the checks ran, it waits for them; its work belongs in the release too
+            return end(End::Busy(TEAM_AT_WORK.into()));
         }
         let whose = format!("The folder of release {}", release.version);
         in_the_way(git::ready(&row.path, &release.branch, &whose).await)?;

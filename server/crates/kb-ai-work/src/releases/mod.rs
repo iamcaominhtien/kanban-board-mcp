@@ -430,6 +430,9 @@ pub async fn go_on(key: &str) -> Result<(), Error> {
     if !change.has_tickets() {
         return refuse(ADD_FIRST);
     }
+    if let Some(lost) = joining::lost_code(&session, &change.release).await? {
+        return refuse(lost);
+    }
     change.fire(ReleaseEvent::GoOn, None)?;
     change.settle()?;
     change.save().await?;
@@ -527,15 +530,8 @@ async fn carried(session: &Session, ticket_id: &str) -> Result<Option<release::M
 /// more, and the other tickets' work would go along. `None` for every other ticket; the folder of one that held such
 /// code before is compared with the base branch again.
 pub(crate) async fn held_back(session: &Session, ticket_id: &str) -> Result<Option<String>, Error> {
-    if let Some(release) = carried(session, ticket_id).await? {
-        let row = rows::tickets_of(session, &release.ticket_id).await?.into_iter().find(|r| r.ticket_id == ticket_id);
-        if row.is_some_and(|row| row.state == TicketState::In.name()) {
-            return Ok(Some(format!(
-                "{ticket_id} joined release {}, which was closed. Its code is on the branch {}.",
-                release.version, release.branch
-            )));
-        }
-        return Ok(Some(foreign_code(ticket_id, &release)));
+    if let Some(why) = why_held_back(session, ticket_id).await? {
+        return Ok(Some(why));
     }
     let Some(tree) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(None) };
     let was_in =
@@ -550,6 +546,19 @@ pub(crate) async fn held_back(session: &Session, ticket_id: &str) -> Result<Opti
         compare_with(session, &[ticket_id.to_string()], &release.base_branch).await?;
     }
     Ok(None)
+}
+
+/// What [`held_back`] says, and it changes nothing.
+pub(crate) async fn why_held_back(session: &Session, ticket_id: &str) -> Result<Option<String>, Error> {
+    let Some(release) = carried(session, ticket_id).await? else { return Ok(None) };
+    let row = rows::tickets_of(session, &release.ticket_id).await?.into_iter().find(|r| r.ticket_id == ticket_id);
+    if row.is_some_and(|row| row.state == TicketState::In.name()) {
+        return Ok(Some(format!(
+            "{ticket_id} joined release {}, which was closed. Its code is on the branch {}.",
+            release.version, release.branch
+        )));
+    }
+    Ok(Some(foreign_code(ticket_id, &release)))
 }
 
 fn foreign_code(ticket_id: &str, release: &release::Model) -> String {
@@ -640,7 +649,7 @@ async fn may_be_in(change: &Change, ticket: &ticket::Model) -> Result<(), Error>
         _ => {}
     }
     match ticket.status.as_str() {
-        "done" => return refuse(format!("{key} is done already.")),
+        "done" => return refuse(format!("{key} is done already. To add it, set it back to In progress first.")),
         "wont_do" => return refuse(format!("{key} will not be done. Open it again first.")),
         _ => {}
     }

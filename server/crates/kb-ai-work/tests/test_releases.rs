@@ -559,7 +559,10 @@ async fn test_a_ticket_is_in_one_open_release_and_only_where_it_belongs() {
     assert_eq!(add(b.id(0)).await, "It is in this release already.");
     assert_eq!(add(&b.key).await, "A release cannot be in a release.");
     let done = common::ticket(&b.pid, "Done", "done").await;
-    assert_eq!(add(&done.id).await, format!("{} is done already.", done.id));
+    assert_eq!(
+        add(&done.id).await,
+        format!("{} is done already. To add it, set it back to In progress first.", done.id)
+    );
     let (elsewhere, _) = common::project().await;
     let foreign = common::ticket(&elsewhere, "Foreign", "todo").await;
     assert!(add(&foreign.id).await.contains("another project"));
@@ -845,6 +848,48 @@ async fn test_a_merge_that_was_made_but_not_written_down_is_found_again() {
 }
 
 #[tokio::test]
+async fn test_a_release_whose_branch_lost_what_joined_is_paused_and_says_how_to_go_on() {
+    let _g = common::init().await;
+    let b = running("rel_lost", 3, "true").await;
+    releases::start();
+    // long enough that the board has seen the branch before the join
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    b.work(0, &[("a.txt", "a")]).await;
+    b.join(0).await.expect("joined");
+    let merge = b.release_tip();
+    let paused = async || b.state().await == "paused";
+    let because = async || b.view().await["pause_reason"]["text"].as_str().expect("why").to_string();
+
+    // somebody takes it out in git
+    common::git(&b.release_folder(), &["reset", "-q", "--hard", "main"]);
+    common::until(20, paused).await;
+    let why = because().await;
+    let said = format!("does not hold the code of {} any more. Bring it back with git merge {merge} in", b.id(0));
+    assert!(why.contains(&said), "{why}");
+    assert_eq!(refused(releases::go_on(&b.key).await), why, "nothing goes on without it");
+    common::git(&b.release_folder(), &["merge", "-q", &merge]);
+    releases::go_on(&b.key).await.expect("goes on");
+    b.work(1, &[("b.txt", "b")]).await;
+    common::until(20, async || b.at(1).await.0 == "in").await;
+    let merge = b.release_tip();
+
+    // or deletes the branch
+    common::git(&b.repo, &["worktree", "remove", "--force", &b.release_folder().to_string_lossy()]);
+    common::git(&b.repo, &["branch", "-qD", "release/5.12"]);
+    common::until(20, paused).await;
+    let why = because().await;
+    assert!(why.contains(&format!("is gone. Bring it back with git branch release/5.12 {merge}")), "{why}");
+    common::git(&b.repo, &["branch", "release/5.12", &merge]);
+    releases::go_on(&b.key).await.expect("goes on");
+    b.work(2, &[("c.txt", "c")]).await;
+    common::until(20, async || b.at(2).await.0 == "in").await;
+    for file in ["a.txt", "b.txt", "c.txt"] {
+        assert!(b.on_release().contains(&file.to_string()), "{file}");
+    }
+    b.untouched();
+}
+
+#[tokio::test]
 async fn test_a_merge_made_by_hand_does_not_stand_for_the_checks() {
     let _g = common::init().await;
     let b = running("rel_by_hand", 1, "test -f right.txt").await;
@@ -884,6 +929,10 @@ async fn test_a_ticket_that_leaves_takes_no_code_of_the_release_along() {
         b.id(1)
     );
     assert_eq!(said, json!({"merged": false, "refused": wanted, "release": true}));
+    let card = async |n: usize| {
+        kb_ai_work::worktrees::not_handed_over(&database::session(), b.id(n)).await.expect("an answer")
+    };
+    assert_eq!((card(1).await, card(2).await), (Some(wanted), None), "its card says it before anybody presses Merge");
     assert_eq!(tip(&b.repo, "main"), b.main);
     assert_eq!(kb_ai_work::worktrees::on_review(b.id(1)).await.expect("nothing"), None);
     assert!(b.ticket(1).await.work_log.contains("also holds code of release 5.12"), "it is said on the ticket");

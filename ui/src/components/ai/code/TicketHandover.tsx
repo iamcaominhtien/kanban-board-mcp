@@ -157,6 +157,8 @@ export function TicketHandover({ ticket }: { ticket: Ticket }) {
   };
   const conflict = w.state === 'conflict';
   const merged = w.state === 'merged';
+  // merged work has nothing to hand over; work of a release joins it by itself
+  const handsOver = !merged && !joins;
 
   return (
     <div className="dz dz-tw" data-testid="ticket-handover" data-ticket={ticket.id} data-route={eff}>
@@ -250,11 +252,18 @@ export function TicketHandover({ ticket }: { ticket: Ticket }) {
           </div>
         )}
 
-        {merged ? (
+        {merged && (
           <div className="st-hint" style={{ fontSize: 12.5 }}>
             Merged. The worktree is removed and its port is given back.
           </div>
-        ) : joins ? null : (
+        )}
+        {handsOver && w.heldBack && (
+          <Box tone="amber" testId="handover-held-back">
+            <b>The board hands this branch over to nobody</b>
+            <span>{w.heldBack}</span>
+          </Box>
+        )}
+        {handsOver && !w.heldBack && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }} data-testid="ready-to-hand-over">
             <div style={{ fontSize: 13, lineHeight: 1.55 }} data-testid="handover-route">
               This ticket hands over by <b>{ROUTE_VERB[eff]}</b>.{' '}
@@ -323,6 +332,11 @@ export function TicketHandover({ ticket }: { ticket: Ticket }) {
           </div>
         )}
 
+        {joins && w.prUrl && !merged && (
+          <div className="st-hint" style={{ fontSize: 12.5 }} data-testid="handover-pr-rests">
+            The pull request stays open, but the board does nothing with it while the ticket is in the release.
+          </div>
+        )}
         {w.prUrl && (
           <a href={w.prUrl} target="_blank" rel="noreferrer" className="mc-link" data-testid="handover-pr">
             Pull request{w.prNumber ? ` #${w.prNumber}` : ''}

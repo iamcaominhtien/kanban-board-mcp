@@ -78,6 +78,21 @@ describe('TicketHandover', () => {
     expect(await screen.findByTestId('merge-btn')).toBeTruthy();
   });
 
+  it('says that an older pull request rests while the ticket is in a release', async () => {
+    const release = { key: 'KAN-200', version: '5.12', state: 'running', ticketState: 'waiting' };
+    setup(wt({ route: 'pr', prUrl: 'https://x/pr/7', prNumber: 7 } as never), 'pr', release);
+    renderIt();
+    expect((await screen.findByTestId('handover-pr-rests')).textContent).toContain('the board does nothing with it');
+  });
+
+  it('says why the board hands a branch with the code of a release over to nobody', async () => {
+    const why = 'The branch of KAN-1 also holds code of release 5.12 that is not in main.';
+    setup(wt({ route: 'pr', heldBack: why } as never));
+    renderIt();
+    expect((await screen.findByTestId('handover-held-back')).textContent).toContain(why);
+    expect(screen.queryByTestId('ready-to-hand-over')).toBeNull();
+  });
+
   it('renders nothing without a worktree or after it is removed', async () => {
     setup(null);
     const { container, unmount } = renderIt();

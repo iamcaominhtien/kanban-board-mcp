@@ -338,6 +338,13 @@ describe('release.paused', () => {
     expect(settings).toHaveBeenCalledWith({ page: 'ai', setting: 'ai-repos' });
   });
 
+  it('branch: says what the branch lost and how to bring it back', async () => {
+    const text = 'The branch release/5.12 is gone. Bring it back with git branch release/5.12 1a2b3c4, then go on.';
+    show(paused({ code: 'branch', by: '', text }));
+    await shows(text);
+    expect(button('Go on')).toBeTruthy();
+  });
+
   it('stopped', async () => {
     const rows = RUN().map((t) => (t.state === 'at_work' ? { ...t, state: 'waiting' as const, working: false } : t));
     show(paused({ code: 'stopped' }, { tickets: rows }));

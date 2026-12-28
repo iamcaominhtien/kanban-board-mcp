@@ -6,7 +6,7 @@ export type ReleaseTicketState = 'waiting' | 'at_work' | 'checking' | 'in' | 'se
 
 /** Why a release is paused or closed. */
 export interface PauseReason {
-  code: 'paused' | 'stopped' | 'goal' | 'team' | 'could_not_run' | 'nothing_left' | 'closed';
+  code: 'paused' | 'stopped' | 'goal' | 'team' | 'could_not_run' | 'branch' | 'nothing_left' | 'closed';
   /** Who did it; empty when the board did. */
   by: string;
   /** The sentence, where the code does not say all of it. */

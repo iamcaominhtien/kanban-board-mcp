@@ -35,7 +35,8 @@ mod handover;
 mod outputs;
 
 pub use handover::{
-    Handover, after_run, clear_deferred, guess_route, merge, on_review, on_status, route_for, set_handover, tidy_later,
+    Handover, after_run, clear_deferred, guess_route, merge, not_handed_over, on_review, on_status, route_for,
+    set_handover, tidy_later,
 };
 pub(crate) use handover::{last_run, review_pushes};
 pub use outputs::{

@@ -125,6 +125,18 @@ async fn joins_a_release(ticket_id: &str) -> Result<Option<String>, Error> {
     crate::releases::held_back(&session, ticket_id).await.map_err(|err| Error::Other(err.to_string()))
 }
 
+/// Why the board hands the ticket's branch over to nobody, for its card: the branch holds the code of a release the ticket
+/// is not in any more. `None` when it hands it over, and for a ticket in an open release, whose card says that itself.
+///
+/// # Errors
+/// A database error, or git could not be asked.
+pub async fn not_handed_over(session: &kb_db::Session, ticket_id: &str) -> Result<Option<String>, Error> {
+    if kb_board::tickets::releases::no_handover(session, ticket_id).await?.is_some() {
+        return Ok(None);
+    }
+    crate::releases::why_held_back(session, ticket_id).await.map_err(|err| Error::Other(err.to_string()))
+}
+
 /// `on_review` at the end of the run `ended_run`, which the commit of what it left counts for.
 async fn on_review_ending(ticket_id: &str, ended_run: Option<&str>) -> Result<Option<Value>, Error> {
     // a ticket of a release goes to its branch, and a release goes on with Go: neither is pushed by itself,

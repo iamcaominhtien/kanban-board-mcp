@@ -81,7 +81,7 @@ pub enum ReleaseEvent {
     GoalChanged,
     /// A team of one of its tickets is gone.
     TeamGone,
-    /// A command of the checks does not exist.
+    /// The board cannot go on: a command of the checks does not exist, or the branch lost what joined.
     CouldNotRun,
     /// A person stops it, the runs of its tickets too.
     Stop,
