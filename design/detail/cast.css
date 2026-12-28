@@ -124,6 +124,8 @@
 .take-row b { display: block; font-size: var(--text-18); }
 .take-rows { max-height: var(--size-360); overflow: auto; }
 .take-rows-all { max-height: var(--size-640); }
+/* a list with more below than it shows fades at its foot */
+.take-rows-more { mask-image: var(--mask-fade); }
 .desk button.take-pick { display: flex; width: 100%; text-align: left; border-radius: var(--radius-12); }
 .desk button.take-pick:hover, .desk button.take-pick.is-hover { background-color: var(--sand-soft); }
 .desk button.take-pick:active, .desk button.take-pick.is-pressed { background-color: var(--sand); }

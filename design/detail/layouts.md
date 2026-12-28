@@ -4,6 +4,8 @@ Built by #512 (B8b). Boards: `HaMenu`, `HaSet`, `HaWish`, `HaShelf`, `HaSide`, `
 
 How to read this page: open `layouts.html` in a browser, no server or network needed; `layouts.html?state=<id>` shows one state. `README.md` says how the pages of Home fit together and what wins when two texts differ.
 
+The lock screen’s own settings panel, which the row “Lock screen” opens, is drawn in `lock.html` (`lock.md`).
+
 ## Decided here
 
 | What | Decided | The other choice, and why not |

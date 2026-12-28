@@ -48,7 +48,9 @@ const front = (box, call, o = {}) => {
 };
 function card(box, call, o = {}) {
   const [x, y] = places(box).card;
-  return CAST.ask({ call, x, y: y + (o.dy ?? 0), side: upright(box) ? 'top' : 'left', to: { yes: K('answered'), no: K('answered') }, laterTo: K('put_off'), ...o });
+  // a tall card grows upwards from just above Take all, so that neither covers the other
+  const bottom = o.tall ? box.H - places(box).take[1] + 16 : undefined;
+  return CAST.ask({ call, x, y, bottom, side: upright(box) ? 'top' : 'left', to: { yes: K('answered'), no: K('answered') }, laterTo: K('put_off'), ...o });
 }
 function row(box, calls, o = {}) {
   const [x, y] = places(box).row;
@@ -60,18 +62,20 @@ const takeAll = (box, n = 3, o = {}) => {
   return `<button type="button" class="take-all${o.look ? ` is-${o.look}` : ''}" style="left:${x}px;top:${y}px"${at({ v: 'Take all', el: 'takeall', f: 'questions[].options', to: o.to ?? T('list'), focus: o.focus })}>Take all ${n} suggestions</button>`;
 };
 const dim = '<div class="dim" data-el="dim" data-v="Home behind a caller"></div>';
+/** The top of the i-th line in the column of lines: it grows down, on an upright screen up. */
+const lineTop = (box, i) => places(box).toast[1] + i * (upright(box) ? -68 : 68);
 /** The lines after answers, the newest on top; each has its own Undo. list: [call, seconds left, where Undo leads] */
 function toasts(box, list) {
-  const [x, y] = places(box).toast;
-  return list.map(([c, seconds, to], i) => CAST.toast(c.said, { x, y: y + i * (upright(box) ? -68 : 68), to, seconds, n: ['', '-b', '-c'][i] })).join('');
+  const [x] = places(box).toast;
+  return list.map(([c, seconds, to], i) => CAST.toast(c.said, { x, y: lineTop(box, i), to, seconds, n: ['', '-b', '-c'][i] })).join('');
 }
 /** A line at the middle of the foot, above the shelf: what waits, and why nothing happens. */
 const foot = (box, html, el = 'held-note') => `<div class="calm-row" data-el="${el}" data-v="Line about calls" style="left:${Math.round(box.W / 2) - 220}px;top:${box.head - 62}px">${html}</div>`;
 const chip = (text) => `<output class="calm-chip">${esc(text)}</output>`;
 /** A note of this design page, not a part of Home: it says what the picture cannot show. */
 const note0 = (text) => `<output class="calm-note">${esc(text)}</output>`;
-/** Where the line about who waits for later stands while a caller is in front: under the header, out of its way. */
-const waitLine = (box, n) => `<div class="calm-row" data-el="later-line" data-v="Line about calls" style="left:${upright(box) ? Math.round(box.W / 2) - 110 : box.right - 640}px;top:${box.head - 62}px">${chip(n === 1 ? '1 waits for later' : `${n} wait for later`)}</div>`;
+/** How many wait for later, while a caller is in front: the next line of the column, after the Undo lines. */
+const waitLine = (box, n, lines) => `<div class="calm-row" data-el="later-line" data-v="Line about calls" style="left:${places(box).toast[0]}px;top:${lineTop(box, lines)}px">${chip(n === 1 ? '1 waits for later' : `${n} wait for later`)}</div>`;
 /** Where a card of the board stands: [left, top] as D.board put it. */
 function cardAt(box, key) {
   const m = D.board(box, { columns: BOARD }).match(new RegExp(`style="left:(-?[\\d.]+)px;top:(-?[\\d.]+)px"[^>]*data-el="card-${key}"`));
@@ -116,7 +120,7 @@ function scene(o = {}) {
       + (waiting ? row(box, waiting, o.row) : '')
       + (take === false ? '' : takeAll(box, take, o.takeLook))
       + (o.lines ? toasts(box, o.lines) : '')
-      + (o.later ? waitLine(box, o.later) : '')
+      + (o.later ? waitLine(box, o.later, o.lines?.length ?? 0) : '')
       + (o.extra?.(box) ?? '');
   });
 }
@@ -136,10 +140,10 @@ function list(o = {}) {
     const rows = calls.map((c) => `<div class="take-row" data-v="Answer in the list">${CAST.face({ role: c.role, team: c.team, state: 'ask', size: 48, label: c.who })}<p>${esc(c.text)}<b>${esc(c.options[0][0])}</b></p></div>`).join('');
     const changed = o.note ? `<p class="ask-note" role="status" data-el="note" data-v="Line under a question">${esc(o.note)}</p>` : '';
     return D.panel({ x, y: calls.length > 3 ? Math.max(24, y - 200) : y, w: 640, title: `These ${NUMBERS[calls.length - 2]} answers go out`, label: 'Take all suggestions', modal: true },
-      `<div class="take-rows">${rows}</div>${changed}<div class="btns" data-v="Buttons of a question">${D.bt(`Send all ${calls.length}`, { el: 'send', to: o.sent ?? T('sent'), focus: true })}${D.bt('Back', { sand: true, el: 'back', to: o.back ?? (calls.length === 3 ? T('offered') : T('two')) })}</div>`);
+      `<div class="take-rows${calls.length > 5 ? ' take-rows-more" tabindex="0" role="region" aria-label="The answers' : ''}">${rows}</div>${changed}<div class="btns" data-v="Buttons of a question">${D.bt(`Send all ${calls.length}`, { el: 'send', to: o.sent ?? T('sent'), focus: true })}${D.bt('Back', { sand: true, el: 'back', to: o.back ?? (calls.length === 3 ? T('offered') : T('two')) })}</div>`);
   } });
 }
-const OPTIONS4 = [['Keep it one version', 'Old links keep working.'], ['Change now', 'Old links show an empty page.'], ['Ask the owner', 'The release waits a day.'], ['Show a notice', 'Old links open with a warning.']];
+const OPTIONS4 = [['Keep it one version', 'Suggested. Old links keep working.'], ['Change now', 'Old links show an empty page.'], ['Ask the owner', 'The release waits a day.'], ['Show a notice', 'Old links open with a warning.']];
 const textField = (focus) => `<div class="ask-field"><input class="field${focus ? ' is-focus' : ''}" data-el="field" data-v="Field of an answer" aria-label="Your answer" placeholder="Your answer"${focus ? ' value="Filter bar" data-focus' : ` data-to="${K('typing')}"`}>${D.bt('Send', focus ? { el: 'send', to: K('answered') } : { el: 'send', off: 'Write an answer first' })}</div>`;
 const NAME_Q = 'What should the guide call the filter bar?';
 
@@ -175,9 +179,9 @@ const SPEC = {
   'caller.elsewhere': () => scene({ dim: false, take: 2, ask: off('Answered by Ha My.') }),
   'caller.withdrawn': () => scene({ call: null, dim: false, waiting: [SEC, REV, CC], extra: (box) => foot(box, chip('The question was withdrawn.'), 'calm') }),
   'caller.withdrawn_last': () => D.screen((box) => home(box) + foot(box, chip('The question was withdrawn.'), 'calm')),
-  'caller.long': () => scene({ dim: false, ask: { text: CAST.LONG_TEXT, long: true, dy: -200 } }),
+  'caller.long': () => scene({ dim: false, ask: { text: CAST.LONG_TEXT, long: true, tall: true } }),
   'caller.vi': () => scene({ dim: false, ask: { text: 'Giữ liên kết cũ thêm một phiên bản?', options: [['Giữ thêm một bản', 'Gợi ý. Người dùng cũ không bị đứt liên kết.'], ['Đổi ngay', 'Ai có liên kết cũ sẽ thấy trang trống.']] } }),
-  'caller.options': () => scene({ dim: false, ask: { dy: -120, options: null, extra: `<div class="ask-options ask-stack" data-v="Answers of a call">${OPTIONS4.map(([n, c], i) => `<button type="button" class="opt opt-no"${at({ v: 'Answer, the other one', el: `opt-${i}`, to: K('answered') })}><b>${esc(n)}</b><span>${esc(c)}</span></button>`).join('')}</div>` } }),
+  'caller.options': () => scene({ dim: false, ask: { tall: true, options: null, extra: `<div class="ask-options ask-stack" data-v="Answers of a call">${OPTIONS4.map(([n, c], i) => `<button type="button" class="opt opt-${i ? 'no' : 'yes'}"${at({ v: i ? 'Answer, the other one' : 'Answer, suggested', el: `opt-${i}`, to: K('answered') })}><b>${esc(n)}</b><span>${esc(c)}</span></button>`).join('')}</div>` } }),
   'caller.no_options': () => scene({ dim: false, ask: { text: NAME_Q, field: textField(false) } }),
   'caller.typing': () => scene({ dim: false, ask: { text: NAME_Q, field: textField(true) } }),
   'caller.held_typing': () => D.screen((box) => home(box) + D.veil() + D.panel({ x: Math.round((box.W - 560) / 2), y: 220, w: 560, title: 'New ticket' }, `<input class="field is-focus" data-v="Field of an answer" aria-label="New ticket title" placeholder="New ticket title" value="Fix the export of" data-focus><p class="ask-line">New ticket title</p>`) + foot(box, note0('1 question waits for you to finish typing'))),
@@ -200,7 +204,13 @@ const SPEC = {
   'take_all.pressed': () => scene({ dim: false, takeLook: { look: 'pressed' } }),
   'take_all.focus': () => scene({ dim: false, takeLook: { look: 'focus', focus: true } }),
   'take_all.list': () => list(),
-  'take_all.list_many': () => list({ calls: ALL.slice(0, 10), back: W('eight'), sent: T('gone') }),
+  'take_all.list_many': () => list({ calls: ALL.slice(0, 10), back: W('eight'), sent: T('sent_many') }),
+  // from four answers the lines are one box: each answer keeps its own Undo
+  'take_all.sent_many': () => scene({ call: null, ask: false, dim: false, waiting: false, take: false, extra: (box) => {
+    const [x] = places(box).toast;
+    const rows = ALL.slice(0, 10).map((c, i) => `<div class="take-row" data-v="Answer in the list"><p><b>${esc(c.who)}</b>${esc(c.options[0][0])}</p>${D.bt('Undo', { sand: true, el: `undo-${i}`, to: K('asking') })}</div>`).join('');
+    return D.panel({ x, y: Math.max(24, box.head - 62), w: 640, title: '10 answers sent' }, `<p class="ask-line">Undo within <span data-el="count">10</span> s</p><div class="take-rows take-rows-more" tabindex="0" role="region" aria-label="The answers sent">${rows}</div>`);
+  } }),
   'take_all.changed': () => list({ calls: [PM, SEC], note: 'One was answered elsewhere. These two go out.' }),
   'take_all.sent': () => scene({ call: null, dim: false, waiting: [CC], take: false, lines: [[PM, 10, T('undo_one')], [SEC, 10, T('undo_one')], [REV, 10, T('undo_one')]] }),
   'take_all.undo_one': () => scene({ call: SEC, dim: false, waiting: [CC], take: false, ask: { to: { yes: K('news_alone'), no: K('news_alone') }, laterTo: K('calm_one') }, lines: [[PM, 7, K('asking')], [REV, 7, K('asking')]] }),

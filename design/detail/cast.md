@@ -10,7 +10,7 @@ How to read this page: open `cast.html` in a browser, no server or network neede
 |---|---|---|
 | Which state may follow which | Fourteen pairs, listed below. Each has a move on `cast.card` | Any pair: five sheets give twenty moves, six of them for changes a run cannot make |
 | Where a character stands | The ground point is the lowest row of the drawing and the middle of its feet. `work`, `ask` and `done` meet it within 4 px; `rest` and `stuck` are drawn with `--foot-sit`, which brings them to it | Draw each sheet at its own place: the character jumps when its state changes |
-| When a change is seen | At the start of the next loop (frame 0), at most 1.44 s later | At once, mid-loop: the two pictures stand at different heights |
+| When a change is seen | At the end of the running loop, then the move plays: at most 1.84 s later (rest and stuck; work 1.44 s, ask 1.04 s) | At once, mid-loop: the two pictures stand at different heights |
 | Size on a card | 118 px at the right of the whole card, over the step line’s end (`AutoHome`, #513) | 160 px of `CastMeet`: it covers the title of a 294 px card |
 | A team without a colour | The grey `#4A5878` of a team with none | A colour from a list: it reads as a team somebody chose |
 | A very light team colour | Darkened until white letters have 4.5:1 | Dark letters on light teams: two kinds of cast side by side |
@@ -21,10 +21,21 @@ How to read this page: open `cast.html` in a browser, no server or network neede
 | A card that Home shows at half size | The face alone, one line of text kept | The whole figure: it covers the title |
 | Who says it for a screen reader | The card’s label carries role and state; the picture on the card is hidden from it. The full role and team are in the title | The picture labelled too: the same words twice |
 | More than six moving at once | The six that changed last move, counted over cards, shelf, road and widgets (not the call); ties by ticket number. The others show frame 0 | All move: the page is never still |
-| Calm, battery saving, a hidden page | As with reduced motion: frame 0 | Slower movement: still movement |
+| Calm, on battery, a hidden page | As with reduced motion: frame 0 | Slower movement: still movement |
 | The road | The lead of the first team at work, else of the first team not all in, stands on the stone; it walks in 600 ms | One per team on the stone: the road is one line |
 | Done | Its sheet plays once and holds; then the card is as the others (#513), unless the server still says rest | Loop: it asks for attention for good |
 | The shelf | Above the widgets at the right, by name, three at most, then “+n teams rest”, which takes no click | Under the board: it pushes the cards up |
+| A half card and the team’s name | The face has the team’s colour; the name is in its title on pointing and in the card’s label. A whole card and a call write it | A third line on a half card: it has room for two |
+| The team on the road | The counts line of the release ends “Lead: Frontend team” | A tag under the lead: it covers the stones |
+| Whose lead walks | Of the teams with work in the release, the first by name | The newest: the lead changes under the person’s eyes |
+| The lead when the release is ready | Plays `done` once and holds its last frame while the release is ready | Back to rest after 5 s: a finished release looks asleep |
+| Other widget sizes | Characters stand only on Your turn 2x2, Ticket 2x1 and the release road; other sizes are as B7a and B7b draw them | A small figure on each: nothing is left for the words |
+| Calm, battery, a covered window | Calm is the “Movement” setting of Home; battery means the computer runs on battery, not only a low one; a window covered by another counts as a hidden page | Move on battery: the ticket says hold still |
+| What counts towards the six | Every character that would move, the cheering, resting and stuck ones too, newest change first; a half card shows a still face and takes no place. “Changed” is when the server’s state or role of the run last changed, ties by ticket number, lowest first | Working ones first: a new question could stand still |
+| Which cards have a character | A card with a run. After `done` it rests (the ticket’s journey); a card with no run has none | A resting one on every card: it reads as a run |
+| A sheet that does not load | That role and state show the letter; the next reading tries again, each time | Give up after one: a moment offline lasts until a restart |
+| A role the user made | The letters, colour and tool of `CastMeet`’s team settings are built by no ticket of 5.x: the plain sheet | A picker now: a new feature |
+| A shelf with no room | The leads stand above the widgets only where nothing else does; if not one fits, only the “+n teams rest” line. A click opens the project Home shows | A smaller lead: under 60 px it is a face |
 
 ## Sizes
 
@@ -32,7 +43,9 @@ How to read this page: open `cast.html` in a browser, no server or network neede
 |---|---|
 | In front on Home (a call) | 460 px |
 | The window over another app | 300 px |
-| The shelf | 200 px |
+| The shelf | 166 px |
+| Your turn 2x2 | 138 px |
+| The Ticket widget | 72 px |
 | One who waits, at the foot of Home | 176 px |
 | The banner of the lock screen | 214 px; the others there 96 px |
 | A whole card | 118 px |
@@ -80,7 +93,7 @@ How to read this page: open `cast.html` in a browser, no server or network neede
 | `offline` | the board cannot be reached: still pictures of the last reading | the board is back → work | at | Tab reaches each card; the character is part of the card and takes no focus of its own |
 | `moved` | somebody else moved the ticket: the character goes with its card | the ticket comes back to In progress → work | columns[].tickets[] status | Tab reaches each card; the character is part of the card and takes no focus of its own |
 | `outside` | your own outside AI works on a ticket: its character is the MCP one | it stops → work | columns[].tickets[].worker.role mcp | Tab reaches each card; the character is part of the card and takes no focus of its own |
-| `held` | calm, a low battery or a hidden page: every character holds its first frame | the page is seen again → work | preference calm, system | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `held` | calm, running on battery or a hidden page: every character holds its first frame | the page is seen again → work | preference calm, system | Tab reaches each card; the character is part of the card and takes no focus of its own |
 | `turn_widget` | the Your turn widget: the one who asks stands on it | the question is answered → work | questions[0].asker | Tab reaches each card; the character is part of the card and takes no focus of its own |
 | `ticket_widget` | a Ticket widget: the one at work on that ticket stands on it | the run ends → work | columns[].tickets[].worker | Tab reaches each card; the character is part of the card and takes no focus of its own |
 

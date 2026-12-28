@@ -105,7 +105,8 @@ const STONES = window.SNAPSHOT.release.stones;
 function road(o = {}) {
   return D.screen((box) => {
     const stones = o.stones ?? STONES;
-    const counts = o.counts ?? '7 of 11 in, 3 at work, 1 set aside';
+    // the team of the lead is written beside it: the lead alone does not name it
+    const counts = `${o.counts ?? '7 of 11 in, 3 at work, 1 set aside'} · Lead: Frontend team`;
     const [x, y] = [box.left, box.H - 86 - D.CELL];
     const body = D.releaseBody(stones, 'Release 5.12, Filters that stay', counts, stones.length).replace(/<svg class="svg-lead"[\s\S]*?<\/svg>/, '');
     const step = 790 / Math.max(stones.length - 1, 1);
@@ -153,7 +154,7 @@ const SPEC = {
   'card.offline': () => state('work', { cast: { still: true } }, (box) => `<span class="cast-note" data-el="cast-note" data-v="Line under the board" role="status" style="left:${box.left}px;top:${box.H - 150}px">Not connected. Trying again. As of 14:32.</span>`),
   'card.moved': () => state('work', { place: 'testing' }),
   'card.outside': () => state('work', { outside: true }),
-  'card.held': () => state('work', { cast: { still: true } }, (box) => note0(box, 'Calm, low battery or a hidden page: every character holds still')),
+  'card.held': () => state('work', { cast: { still: true } }, (box) => note0(box, 'Calm, on battery or a hidden page: every character holds still')),
   'card.turn_widget': () => onWidget({ kind: 'your_turn', size: '2x2', who: { role: 'pm', team: 'Frontend team', state: 'ask', size: 138 }, at: [156, -4] }),
   'card.ticket_widget': () => onWidget({ kind: 'ticket', size: '2x1', who: { role: 'dev', team: 'Backend team', state: 'work', size: 72 }, at: [208, -62] }),
   'shelf.resting': () => shelf(),

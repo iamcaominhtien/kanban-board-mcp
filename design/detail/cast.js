@@ -97,13 +97,16 @@ const CAST = (() => {
   const toast = (words, o) => `<output class="toast-call" style="left:${o.x}px;top:${o.y}px" data-el="toast${o.n ?? ''}" data-v="Line after an answer"><span data-v="Words of the line"><b data-f="questions[].answer">${esc(words)}</b>, sent in <span data-el="count${o.n ?? ''}" data-f="questions[].undo_until">${o.seconds ?? 10}</span> s</span><button type="button" class="bt${o.look ? ` is-${o.look}` : ''}"${at({ v: 'Button, main', el: `undo${o.n ?? ''}`, to: o.to, focus: o.focus })}>Undo</button></output>`;
 
   /** Puts HTML inside the card `key` of `html` and marks the card, so that its words leave the character room. */
-  function onCard(html, key, inside, cls = 'tk-cast') {
+  function onCard(html, key, inside, cls = 'tk-cast', said) {
     const at0 = html.indexOf(`data-el="card-${key}"`);
     if (at0 < 0) return html;
     const open = html.lastIndexOf('<button', at0);
     const close = html.indexOf('</button>', at0);
     const tag = html.slice(open, at0).replace('class="tk ', `class="tk ${cls} `);
-    return `${html.slice(0, open)}${tag}${html.slice(at0, close)}${inside}${html.slice(close)}`;
+    // the card speaks for its character: one text for each card, the picture itself is hidden
+    const rest = said ? html.slice(at0, close).replace(/ aria-label="([^"]*)"/, (m, label) => ` aria-label="${label}. ${esc(said)}"`) : html.slice(at0, close);
+    const picture = said ? inside.replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"') : inside;
+    return `${html.slice(0, open)}${tag}${rest}${picture}${html.slice(close)}`;
   }
 
   // ---- the board of design/source/CallTry and CallLock, with the characters on their cards
@@ -137,9 +140,13 @@ const CAST = (() => {
     const tall = (key) => /class="tk [^>]*tk-whole[^>]*$/.test(out.slice(0, out.indexOf(`data-el="card-${key}"`)));
     for (const [key, [role, team, state]] of Object.entries(WHOLE_CAST)) {
       const who = { role, team, state: o.states?.[key] ?? state };
-      out = tall(key) ? onCard(out, key, figure({ ...who, size: 118, still: o.still, el: `card-cast-${key}` })) : onCard(out, key, face({ ...who, size: 48, el: `card-cast-${key}` }), 'tk-face');
+      const said = nameOf(who);
+      out = tall(key) ? onCard(out, key, figure({ ...who, size: 118, still: o.still, el: `card-cast-${key}` }), 'tk-cast', said) : onCard(out, key, face({ ...who, size: 48, el: `card-cast-${key}` }), 'tk-face', said);
     }
-    for (const [key, [role, team, state]] of Object.entries(HALF_CAST)) out = onCard(out, key, face({ role, team, state: o.states?.[key] ?? state, size: 48, el: `card-face-${key}` }), 'tk-face');
+    for (const [key, [role, team, state]] of Object.entries(HALF_CAST)) {
+      const who = { role, team, state: o.states?.[key] ?? state };
+      out = onCard(out, key, face({ ...who, size: 48, el: `card-face-${key}` }), 'tk-face', nameOf(who));
+    }
     for (const key of ['KAN-159', 'KAN-153', 'KAN-154']) out = onCard(out, key, TICK, 'tk-face');
     return out;
   }

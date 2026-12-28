@@ -42,7 +42,9 @@ function boardOf(box, o) {
   const dx = upright ? 0 : Math.round((box.W - (count * 308 - 14)) / 2) - box.left;
   // LkNames starts its columns 722 above the foot of a 1000 high screen; CallLock, with a question, 778
   const head = upright ? box.head : Math.max(200, box.H - (o.asks ? 778 : 722));
-  const html = D.board({ ...box, head }, { columns: o.columns, shelfRows: 1 });
+  // the look Board says what happens in the lock screen's words; a question keeps the words of CallLock
+  const columns = o.asks ? o.columns : (o.columns ?? homeColumns(box, (c) => c)).map(([name, list, total]) => [name, list.map(lockWords), total]);
+  const html = D.board({ ...box, head }, { columns, shelfRows: 1 });
   // the characters go onto the cards while these are still buttons; then the whole board becomes a picture
   return `<div class="lock-board" data-el="lock-board" style="left:${dx}px">${pictureOf(o.cast ? CAST.castOn(html, { still: true }) : html)}</div>`;
 }
@@ -94,10 +96,17 @@ const HOW = { 'KAN-152': 'Changed yesterday', 'KAN-160': 'Changed 5 days ago', '
 /** The columns of Home with each card changed by `change`. */
 const homeColumns = (box, change) => (box.cols >= 12 ? ['backlog', 'todo', 'in-progress', 'review', 'testing', 'done'] : ['todo', 'in-progress', 'review', 'testing', 'done'])
   .map((status) => { const [name, keys, total] = D.columnOf(status); return [name, keys.map((k) => change(D.CARDS[k])), total]; });
+/** The words a locked screen uses for what happens on a card (LkNames): “Working” for the step, and when it changed. */
+const lockWords = (c) => {
+  if (c.whole) return c.why === 'running' || c.why === 'own' ? { ...c, line: 'Working' } : c;
+  return c.sub === c.key && HOW[c.key] ? { ...c, sub: `${c.key}, ${HOW[c.key].toLowerCase()}` } : c;
+};
+/** What a half card says without its title. */
+const howOf = (c) => (c.why === 'waits' ? 'Waits for your answer' : HOW[c.key]);
 /** A card without its title: a whole one keeps its number, a half one who has it and what it waits for. */
-const noTitle = (c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who] ?? c.who}`, sub: c.whole ? c.sub : (HOW[c.key] ?? '') });
+const noTitle = (c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who] ?? c.who}`, sub: c.whole ? c.sub : (howOf(c) ?? '') });
 /** The CallLock board without its titles. */
-const callHidden = CAST.CALL_BOARD.map(([status, list, total]) => [status, list.map((c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who]}`, sub: c.whole ? '' : (HOW[c.key] ?? c.sub) })), total]);
+const callHidden = CAST.CALL_BOARD.map(([status, list, total]) => [status, list.map((c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who]}`, sub: c.whole ? '' : (howOf(c) ?? c.sub) })), total]);
 
 /** Who waits: the first with its question, the others beside it, all one row that comes and goes together. */
 function asks(box, o = {}) {
@@ -153,6 +162,8 @@ function preview(show, hidden) {
 }
 /** The thumbnails of LkEdit: one for each widget that can stand on the lock screen. */
 function picks(o) {
+  // the widgets are picked for the board alone: Numbers has its own counts and Picture none
+  if ((o.show ?? 'board') !== 'board') return '<p class="set-name">Widgets</p><p class="lock-help">They stand under the board. Choose Board to pick them.</p>';
   const shown = o.full ? [0, 1, 2, 3, 4, 6] : [1, 2, 3, 4, 6];
   const used = shown.reduce((sum, i) => sum + SQUARES[PICKS[i][2]], 0);
   const full = shown.length >= 6;
