@@ -108,8 +108,9 @@ function startBackend() {
       } catch { /* attribute may not exist — non-fatal */ }
     }
 
-    // Ensure binary is executable (electron-builder may drop +x bit on some builds)
-    if (process.platform !== 'win32' && app.isPackaged) {
+    // Ensure binary is executable (electron-builder may drop +x bit on some builds). An AppImage's copy in the data
+    // folder already has its own mode, for this user only
+    if (process.platform !== 'win32' && app.isPackaged && packagedProgramsPath() === process.resourcesPath) {
       try { fs.chmodSync(spec.command, 0o755); } catch { /* non-fatal */ }
     }
 

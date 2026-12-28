@@ -53,8 +53,12 @@ function buildMenuTemplate(ctx) {
   const sep = (id) => ({ id, type: 'separator' });
   const BACKEND = ['window', 'backend'];
 
+  // Linux does not install it: the app only says that there is one
+  const updateLabel = platform === 'linux'
+    ? `Update ${update.availableVersion} Available…`
+    : `Install Update ${update.availableVersion}…`;
   const checkForUpdates = update.availableVersion
-    ? command('check-updates', platform === 'linux' ? `Update ${update.availableVersion} Available…` : `Install Update ${update.availableVersion}…`, {
+    ? command('check-updates', updateLabel, {
         needs: ['window'],
         // opens Settings › Updates, which has the download button
         payload: { page: 'updates' },
