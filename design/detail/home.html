@@ -154,7 +154,7 @@ const SPEC = {
   'card.pressed': () => home({ board: { looks: { 'KAN-155': 'pressed' } } }),
   'card.focus': () => home({ board: { looks: { 'KAN-155': 'focus' }, focus: 'KAN-155', to: { 'KAN-155': to('card', 'opening') } } }),
   'card.opening': () => home({ board: { looks: { 'KAN-155': 'pressed' } }, extra: (box) => note(box, 'KAN-155 opens in the app', { el: 'opening' }) }),
-  'card.arrived': () => home({ columns: set(rest(), 'todo', [160, 152, NEW]) }),
+  'card.arrived': () => home({ columns: set(rest(), 'todo', [152, 160, NEW]) }),
   'card.moved': () => home({ columns: moved() }),
   'card.grown': () => home({ columns: set(rest(), 'in-progress', [140, WAITS, 145]) }),
   'card.left': () => home({ columns: set(rest(), 'done', [138]) }),

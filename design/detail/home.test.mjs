@@ -155,17 +155,38 @@ describe('what the second reviews found', () => {
       const states = JSON.parse(fs.readFileSync(path.join(HERE, 'states.json'), 'utf8'));
       const heights = async (id) => {
         await open(id);
-        return Object.fromEntries(await page.locator('[data-el^="card-"]').evaluateAll((all) => all.map((n) => [n.dataset.el, n.offsetHeight])));
+        return Object.fromEntries(await page.locator('[data-el^="card-"]').evaluateAll((all) => all.map((n) => [n.dataset.el, { height: n.offsetHeight, place: `${n.offsetLeft},${n.offsetTop}` }])));
       };
       for (const state of states.filter((s) => /^home\.(card|board)\./.test(s.id))) {
         const from = await heights(state.id);
         for (const move of (state.moves ?? []).filter((m) => m.to.startsWith('home.') && !m.changes.some((c) => c.part === 'content'))) {
           const to = await heights(move.to);
-          for (const part of Object.keys(from).filter((p) => p in to && to[p] !== from[p])) {
-            const faded = move.changes.filter((c) => c.part === part && c.property === 'opacity').map((c) => c.on).sort();
-            assert.deepEqual(faded, ['from', 'to'], `${state.id} → ${move.to}: ${part} changes size without fading`);
+          for (const part of Object.keys(from).filter((p) => p in to)) {
+            const own = move.changes.filter((c) => c.part === part);
+            const faded = own.filter((c) => c.property === 'opacity').map((c) => c.on).sort();
+            if (to[part].height !== from[part].height) assert.deepEqual(faded, ['from', 'to'], `${state.id} → ${move.to}: ${part} changes size without fading`);
+            // and none takes another place in one frame
+            else if (to[part].place !== from[part].place) assert.ok(own.length > 0, `${state.id} → ${move.to}: ${part} jumps to another place`);
           }
         }
+      }
+
+      // a move that redraws the content fades only what differs: the rest of the screen stays
+      for (const [id, to, stays, fades] of [
+        ['home.board.normal', 'home.board.long', '[data-el="w-checks"]', '[data-el="card-KAN-1400"]'],
+        ['desktop.layer.on', 'desktop.layer.icons_hidden', '[data-el="card-KAN-140"]', null],
+        ['gallery.arrange.drag', 'gallery.arrange.drag_change', '.tk-moving, [data-el="w-checks"]', null],
+      ]) {
+        await page.goto(`${pathToFileURL(path.join(HERE, `${id.split('.')[0]}.html`))}?state=${id}&bar=0&still=1&rate=0.01`);
+        await page.evaluate((goal) => { window.KB.go(goal); }, to);
+        await page.waitForFunction((goal) => document.querySelector('[data-state]').dataset.state === goal, to);
+        const opacity = (selector) => page.locator(selector).first().evaluate((node) => {
+          let all = 1;
+          for (let n = node; n; n = n.parentElement) all *= Number(getComputedStyle(n).opacity);
+          return all;
+        });
+        assert.ok(await opacity(stays) > 0.99, `${id} → ${to}: ${stays} blinks`);
+        if (fades) assert.ok(await opacity(fades) < 0.5, `${id} → ${to}: ${fades} does not fade in`);
       }
 
       // a third row of widgets changes three cards: the rest of Home does not blink

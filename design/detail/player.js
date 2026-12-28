@@ -48,9 +48,20 @@ const KB = (() => {
     };
     tick();
   }
-  /** `done`: how many of its ms are over already. */
-  function animate(c, mine, repeat, done = 0) {
-    return pick(c.part).map((node) => {
+  /** How an element looks, without what the eye cannot see: where it leads and whether it is off behind a window. */
+  const looks = (node) => node.outerHTML.replace(/ (?:data-to|data-focus|inert|tabindex)="[^"]*"/g, '');
+  /** The element alone, without what is in it: the same before and after when only its content changed. */
+  const box = (node) => looks(node.cloneNode(false));
+  /** What differs under `node` from `was`. An element whose box is new, or with nothing left of its content, is taken whole. */
+  const changed = (node, was) => [...node.children].flatMap((kid) => {
+    if (was.has(looks(kid))) return [];
+    return was.has(box(kid)) && [...kid.children].some((grand) => was.has(looks(grand))) ? changed(kid, was) : [kid];
+  });
+  /** `done`: how many of its ms are over already. `was`: what stood on the state that was left, for the part `content`. */
+  function animate(c, mine, repeat, done = 0, was = null) {
+    // `content` is only what differs between the two states: what is the same on both stays as it is
+    const nodes = c.part === 'content' && was ? pick(c.part).flatMap((n) => changed(n, was)) : pick(c.part);
+    return nodes.map((node) => {
       if (c.property === 'count') return count(node, c, mine, done);
       const a = node.animate(frames(node, c), { duration: c.ms, delay: c.delay ?? 0, easing: token(`--curve-${c.curve}`), fill: 'both', iterations: repeat ? Infinity : 1 });
       a.playbackRate = S.rate;
@@ -161,12 +172,13 @@ const KB = (() => {
     const mine = turn;
     busy = to;
     renderTools();
+    const was = new Set([...stage.querySelectorAll('[data-el="content"] *')].flatMap((n) => [looks(n), box(n)]));
     await Promise.all(move.changes.filter((c) => c.on === 'from').flatMap((c) => animate(c, mine)));
     if (mine !== turn) return;
     stop();
     const next = turn;
     draw(to);
-    await Promise.all(move.changes.filter((c) => c.on === 'to').flatMap((c) => animate(c, next)));
+    await Promise.all(move.changes.filter((c) => c.on === 'to').flatMap((c) => animate(c, next, false, 0, was)));
     if (next === turn) show(to, true, by);
   }
 
