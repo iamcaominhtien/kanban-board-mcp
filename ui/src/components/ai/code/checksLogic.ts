@@ -39,7 +39,8 @@ export interface ChipView {
 }
 
 export interface OutputView {
-  lines: { text: string; red: boolean }[];
+  /** `at` is the place of a line in the output, which never changes. */
+  lines: { at: number; text: string; red: boolean }[];
   /** Only the end of the output was kept. */
   cut: boolean;
   /** Shown without a click: a command that ended with another number than 0, or ran out of time. */
@@ -133,7 +134,7 @@ function outputOf(row: Check): OutputView | null {
     row.state === 'failed' &&
     (row.reason?.code === 'timeout' || (!row.reason?.files && row.exitCode !== null && row.exitCode !== 0));
   return {
-    lines: text.split('\n').map((line) => ({ text: line, red: RED.test(line) })),
+    lines: text.split('\n').map((line, at) => ({ at, text: line, red: RED.test(line) })),
     cut: row.cut,
     openByItself,
   };
