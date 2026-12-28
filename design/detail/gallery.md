@@ -10,7 +10,7 @@ How to read this page: open `gallery.html` in a browser, no server or network ne
 |---|---|---|
 | Where a new widget goes | The first free place, from the bottom left; when there is none but the board can give a row, it gives one | Ask where: one more step for each widget |
 | No free place | One line says which size has no room and what to do | Turn “Add” off: nobody learns why |
-| Drop on another widget | The two change places when both fit there; else it goes back with “No room there” | Push the others along: the whole shelf moves |
+| Drop on another widget | The two change places; when the other does not fit there it takes the first free place (#511); when it fits nowhere, the dragged one goes back with “No room there” | Push the others along: the whole shelf moves |
 | A change on the board during a drag | Cards and the other widgets follow at once; what is under the hand stays | Hold every change until the drop: the board looks dead |
 | Keyboard | Arrows move, Shift and arrows size, Delete takes off, Ctrl or Cmd and Z puts back up to 20 steps | A menu for each widget: slower, and the board shows none |
 | Twice on Home | Only Ticket and One column; adding any other again moves the eye to where it is | Allow all: two equal widgets say nothing new |
