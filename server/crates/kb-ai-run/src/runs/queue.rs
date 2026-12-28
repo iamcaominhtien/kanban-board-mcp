@@ -241,6 +241,12 @@ async fn blocking_reason(
         "runner_missing" => return Ok(Some("Runner not detected".to_string())),
         _ => {}
     }
+    // the checks' commands change files and put them back: an AI in the same folder would be mixed with them
+    if let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) {
+        if kb_ai_work::checks::holds_folder(session, ticket_id).await? {
+            return Ok(Some("Waiting for the checks in this ticket's folder to end".to_string()));
+        }
+    }
     if let Some(own_retry) = parse_iso(run.retry_at.as_deref()) {
         let now = kb_base::time::now();
         if own_retry > now {
@@ -448,6 +454,7 @@ pub async fn recover_on_startup() -> Result<(), DbErr> {
 pub(crate) async fn start(session: &Session, run: ai_run::Model) -> Result<(), DbErr> {
     let token = guard::new_token();
     let started_at = run.started_at.clone().filter(|s| !s.is_empty()).unwrap_or_else(now_iso);
+    let (was_started, last_output) = (run.started_at.clone(), run.last_output_at.clone());
     let mut row = kb_db::edit(run);
     row.waiting_reason = Set(None);
     row.state = Set("starting".to_string());
@@ -456,6 +463,19 @@ pub(crate) async fn start(session: &Session, run: ai_run::Model) -> Result<(), D
     row.token_hash = Set(Some(guard::token_hash(&token)));
     let run = row.update(session).await?;
     session.commit().await?;
+    // the run is written first and the checks are looked at second; a check does the same the other way round
+    if let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) {
+        if kb_ai_work::checks::holds_folder(session, ticket_id).await? {
+            let mut row = kb_db::edit(run);
+            row.state = Set("queued".to_string());
+            row.token_hash = Set(None);
+            row.started_at = Set(was_started);
+            row.last_output_at = Set(last_output);
+            row.update(session).await?;
+            session.commit().await?;
+            return Ok(());
+        }
+    }
     RT.inner().waiting.remove(&run.id);
     spawn_execute(&run.id, token, None);
     publish_dict(&run).await;

@@ -6,6 +6,7 @@ import { useToast } from '../Toast';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { TicketQuestions, useTicketCards } from './questions/TicketQuestions';
 import { waitsFor } from './questions/words';
+import { WordsWait } from './code/WordsWait';
 import { RunTree } from './run/RunTree';
 import {
   AiAvatar,
@@ -377,6 +378,9 @@ export function RunView({ runId }: { runId: string }) {
         >
           {ended}
         </div>
+      )}
+      {run.state === 'needs_input' && run.question && !run.answer && (
+        <WordsWait ticketId={run.ticketId} runId={run.id} />
       )}
       <TicketQuestions projectId={run.projectId} ticketId={run.ticketId} runId={run.id} />
       <RunReportCard run={run} />

@@ -380,6 +380,23 @@ impl Outbox {
         Ok(as_read)
     }
 
+    /// Undo [`Outbox::write`] in the caller's transaction: the rows are again as they were read.
+    pub(crate) async fn take_back(&self, session: &Session) -> Result<(), DbErr> {
+        for row in self.send.iter().chain(&self.close) {
+            ai_question::Entity::update_many()
+                .col_expr(ai_question::Column::State, Expr::value(row.state.clone()))
+                .col_expr(ai_question::Column::Answer, Expr::value(row.answer.clone()))
+                .col_expr(ai_question::Column::AnsweredAt, Expr::value(row.answered_at.clone()))
+                .col_expr(ai_question::Column::AnsweredBy, Expr::value(row.answered_by.clone()))
+                .col_expr(ai_question::Column::DeliveredAt, Expr::value(row.delivered_at.clone()))
+                .col_expr(ai_question::Column::RemindAt, Expr::value(row.remind_at.clone()))
+                .filter(ai_question::Column::Id.eq(row.id.as_str()))
+                .exec(session)
+                .await?;
+        }
+        Ok(())
+    }
+
     /// Tell the screens, after the commit.
     pub(crate) async fn publish(&self) {
         for row in self.send.iter().chain(&self.close) {
@@ -514,8 +531,11 @@ async fn resume_waiting(run_id: &str) -> Result<(), RunError> {
     let by = rows.iter().filter_map(|r| r.answered_by.clone()).next_back().unwrap_or_else(|| "board".to_string());
     let said = compose(&rows);
     let outbox = Outbox { send: rows, ..Outbox::default() };
-    runs::resume_run(run_id, &by, &said.comment, &said.answer, said.note, outbox).await?;
-    Ok(())
+    match runs::resume_run(run_id, &by, &said.comment, &said.answer, said.note, outbox).await {
+        // a check works in the ticket's folder: the answers stay as they are and go out on a later pass
+        Err(err) if err.to_string() == kb_ai_work::checks::BUSY_FOLDER => Ok(()),
+        other => other.map(drop),
+    }
 }
 
 /// What a resumed run and the ticket's comments are told.

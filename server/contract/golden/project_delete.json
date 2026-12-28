@@ -5,6 +5,10 @@
    "where": "ai_question.project_id = 'P'"
   },
   {
+   "table": "ticket_check",
+   "where": "ticket_check.ticket_id IN (SELECT ticket.id FROM ticket WHERE ticket.project_id = 'P')"
+  },
+  {
    "table": "review_finding",
    "where": "review_finding.ticket_id IN (SELECT ticket.id FROM ticket WHERE ticket.project_id = 'P')"
   },

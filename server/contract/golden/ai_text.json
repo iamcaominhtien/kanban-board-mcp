@@ -770,6 +770,7 @@
    "lint": "",
    "build": ""
   },
+  "check_minutes": 30,
   "checks_off": [],
   "env_path": [],
   "knowledge_shared": false,
@@ -803,6 +804,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -836,6 +838,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -869,6 +872,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -902,6 +906,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -935,6 +940,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -968,6 +974,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1001,6 +1008,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1027,6 +1035,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1060,6 +1069,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1094,6 +1104,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [
      "lint"
     ],
@@ -1129,6 +1140,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1167,6 +1179,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1193,6 +1206,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1226,6 +1240,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [
      "/opt/bin"
@@ -1267,6 +1282,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1305,6 +1321,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [
      "/opt/bin"
@@ -1346,6 +1363,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1385,6 +1403,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1423,6 +1442,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [
      "test"
     ],
@@ -1463,6 +1483,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1497,6 +1518,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1531,6 +1553,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1560,6 +1583,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1589,6 +1613,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1635,6 +1660,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,

@@ -47,8 +47,9 @@ const run = (over: Partial<AiRunFull> = {}): AiRunFull =>
     ...over,
   }) as unknown as AiRunFull;
 
-function setup(current: AiRunFull, older: AiRunFull[] = [], questions: Question[] = []) {
+function setup(current: AiRunFull, older: AiRunFull[] = [], questions: Question[] = [], folder: unknown = {}) {
   http.get.mockImplementation((url: string) => {
+    if (url === '/tickets/KAN-1/checks/folder') return Promise.resolve({ data: folder });
     if (url === '/tickets/KAN-1/ai/runs') return Promise.resolve({ data: [current, ...older] });
     if (url === `/ai/runs/${current.id}`) return Promise.resolve({ data: current });
     if (url.endsWith('/messages')) return Promise.resolve({ data: [] });
@@ -95,6 +96,19 @@ describe('the run on a ticket', () => {
     fireEvent.change(await screen.findByTestId('run-message-input'), { target: { value: 'use the new API' } });
     fireEvent.click(screen.getByTestId('run-message-send'));
     await waitFor(() => expect(http.post).toHaveBeenCalledWith('/ai/runs/r2/message', { text: 'use the new API' }));
+  });
+
+  it('says above the question that words sent to the run wait for the checks, only while they do', async () => {
+    const asks = run({ state: 'needs_input', live: false, question: { text: 'Which port?', options: [] } as never });
+    setup(asks, [], [], { wordsWait: ['r2'] });
+    expect((await screen.findByTestId('words-wait')).textContent).toBe(
+      'Words sent to this run wait until the checks in this folder have ended. There is no need to send them again.',
+    );
+    cleanup();
+    setup(asks, [], [], { wordsWait: ['r1'] });
+    await screen.findByTestId('run-view');
+    await waitFor(() => expect(http.get).toHaveBeenCalledWith('/tickets/KAN-1/checks/folder'));
+    expect(screen.queryByTestId('words-wait')).toBeNull();
   });
 
   it('has no message box once the run ended, and offers Run again', async () => {

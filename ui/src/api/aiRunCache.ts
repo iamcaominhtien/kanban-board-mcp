@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import camelcaseKeys from 'camelcase-keys';
 import type { AiMessageEvent, AiRun, AiRunEvent, AiRunFull, AiStepEvent, BoardRun, RunStep } from '../types/ai';
 import { aiKeys, type AiBoardData } from './ai';
+import { checkKeys } from './aiChecks';
 import { questionKeys } from './questions';
 import { resetRunCounters, setRunCounter } from './runCounters';
 
@@ -216,6 +217,18 @@ export function applyMessageEvent(qc: QueryClient, ev: AiMessageEvent): void {
   void qc.invalidateQueries({ queryKey: aiKeys.runMessages(ev.runId), exact: true });
 }
 
+/** `ai.check`: something about a ticket's checks changed; its rows and its folder are read again. */
+function refreshChecks(qc: QueryClient, data: string) {
+  if (!AI_TYPED.test(data) || !data.includes('"ai.check"')) return;
+  try {
+    const event = JSON.parse(data) as { type?: unknown; ticket_id?: unknown };
+    if (event.type !== 'ai.check' || typeof event.ticket_id !== 'string') return;
+    void qc.invalidateQueries({ queryKey: checkKeys.ticket(event.ticket_id) });
+  } catch {
+    // not JSON: nothing to refresh
+  }
+}
+
 // `{"type": "ai.…"` at the start: how the server writes a typed AI event (events.publish_typed)
 const AI_TYPED = /^\{\s*"type"\s*:\s*"ai\./;
 const AI_QUESTION = /^\{\s*"type"\s*:\s*"ai\.question"/;
@@ -233,7 +246,10 @@ export function applyAiEvent(qc: QueryClient, data: string): boolean {
     return true;
   }
   const ev = parseAiEvent(data);
-  if (!ev) return AI_TYPED.test(data);
+  if (!ev) {
+    refreshChecks(qc, data);
+    return AI_TYPED.test(data);
+  }
   if (ev.type === 'ai.step') applyStepEvent(qc, ev);
   else if (ev.type === 'ai.run') applyRunEvent(qc, ev);
   else if (ev.type === 'ai.message') applyMessageEvent(qc, ev);

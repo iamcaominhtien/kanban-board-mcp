@@ -4,6 +4,7 @@ import { extractError } from '../../../api/extractError';
 import type { AiRunFull, RunStep } from '../../../types/ai';
 import { useToast } from '../../Toast';
 import { TicketQuestions, useTicketCards } from '../questions/TicketQuestions';
+import { WordsWait } from '../code/WordsWait';
 import { RunMessageBox, RunMessages, RunReportCard } from '../RunView';
 import { RunChip } from './RunHistoryTable';
 import { LineIcon } from '../../ui/LineIcon';
@@ -820,6 +821,9 @@ export function RunPanel({ runId }: { runId: string }) {
           <Notice tone={run.state === 'finished' ? 'blue' : run.state === 'cancelled' ? 'grey' : 'red'}>
             {run.endedReason}
           </Notice>
+        )}
+        {run.state === 'needs_input' && run.question && !run.answer && (
+          <WordsWait ticketId={run.ticketId} runId={run.id} />
         )}
         <TicketQuestions projectId={run.projectId} ticketId={run.ticketId} runId={run.id} />
         <RunReportCard run={run} />

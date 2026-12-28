@@ -120,7 +120,7 @@ async fn post_remove_worktree(Path(ticket_id): Path<String>, Body(body): Body<Re
 
 /// Move the outputs left in the worktree (untracked screenshots, logs, reports) to the ticket's Workspace.
 async fn post_move_outputs(Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
-    let result = svc_worktrees::move_outputs(&ticket_id).await.map_err(uncaught)?;
+    let result = svc_worktrees::move_outputs(&ticket_id).await.map_err(conflict)?;
     svc_worktrees::log_tidy(&ticket_id, &result, Some(&by())).await.map_err(uncaught)?;
     Ok(Json(result.to_value()))
 }
