@@ -56,6 +56,7 @@ export function sentLine(q: Question): string {
   }
   if (q.level === 'can_wait' || q.changed) return 'The team gets it as a message.';
   if (q.waitsForOther) return 'The team goes on when its other question has an answer too.';
+  if (q.waitsForCheck) return 'The team goes on when the checks in its folder have ended.';
   return 'The team goes on.';
 }
 

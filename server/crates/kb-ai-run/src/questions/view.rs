@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use kb_db::Session;
 use kb_db::database;
-use kb_db::entities::{ai_question, ticket};
+use kb_db::entities::{ai_question, ai_run, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::{Value, json};
 
@@ -65,7 +65,7 @@ async fn project_of(session: &Session, project_id: &str) -> Result<Project, DbEr
     Ok(Project { waiting, tickets, wait_minutes: wait_minutes(session, project_id).await? })
 }
 
-fn json_of(row: &ai_question::Model, project: &Project, waits_for_other: bool) -> Value {
+fn json_of(row: &ai_question::Model, project: &Project, waits: &Waits) -> Value {
     let ticket_deleted =
         row.state == "withdrawn" && row.ticket_id.as_deref().is_some_and(|t| !project.tickets.contains(t));
     let action = row.action.as_deref().map(|a| Value::Object(object(Some(a))));
@@ -98,7 +98,8 @@ fn json_of(row: &ai_question::Model, project: &Project, waits_for_other: bool) -
         "answered_at": row.answered_at,
         "answered_by": row.answered_by.as_deref().map(super::person),
         "undo_until": undo_until(row).map(iso),
-        "waits_for_other": waits_for_other,
+        "waits_for_other": waits.other,
+        "waits_for_check": waits.check,
         "ticket_deleted": ticket_deleted,
     })
 }
@@ -116,12 +117,35 @@ async fn waits_for_other(session: &Session, row: &ai_question::Model) -> Result<
         .is_some())
 }
 
+/// Whether the answer is given and waits only for a check that works in the ticket's folder: the run does not start
+/// again before it has ended.
+async fn waits_for_check(session: &Session, row: &ai_question::Model) -> Result<bool, DbErr> {
+    let given = matches!(row.state.as_str(), "answered" | "defaulted") && row.delivered_at.is_none();
+    let (Some(run_id), Some(ticket_id)) = (row.run_id.as_deref(), row.ticket_id.as_deref()) else { return Ok(false) };
+    if !given || row.level != "stops" {
+        return Ok(false);
+    }
+    let run = ai_run::Entity::find_by_id(run_id).one(session).await?;
+    Ok(run.is_some_and(|run| run.state == "needs_input")
+        && kb_ai_work::checks::holds_folder(session, ticket_id).await?)
+}
+
+/// What an answer that was given still waits for.
+struct Waits {
+    other: bool,
+    check: bool,
+}
+
+async fn waits_of(session: &Session, row: &ai_question::Model) -> Result<Waits, DbErr> {
+    Ok(Waits { other: waits_for_other(session, row).await?, check: waits_for_check(session, row).await? })
+}
+
 /// One question as the API shows it.
 pub async fn view_of(row: &ai_question::Model) -> Result<Value, DbErr> {
     let session = database::session();
     let project = project_of(&session, &row.project_id).await?;
-    let other = waits_for_other(&session, row).await?;
-    Ok(json_of(row, &project, other))
+    let waits = waits_of(&session, row).await?;
+    Ok(json_of(row, &project, &waits))
 }
 
 /// The questions of a project (none: of every project), most blocking first, then oldest.
@@ -147,8 +171,8 @@ pub async fn list(project: Option<&str>, state: Option<&str>, ticket: Option<&st
             let read = project_of(&session, &row.project_id).await?;
             projects.insert(row.project_id.clone(), read);
         }
-        let other = waits_for_other(&session, &row).await?;
-        let view = json_of(&row, &projects[&row.project_id], other);
+        let waits = waits_of(&session, &row).await?;
+        let view = json_of(&row, &projects[&row.project_id], &waits);
         out.push((view["blocks"].as_u64().unwrap_or(0), view));
     }
     // stable: equal ones stay oldest first

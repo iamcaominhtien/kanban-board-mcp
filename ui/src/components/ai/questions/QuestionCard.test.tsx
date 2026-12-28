@@ -129,6 +129,7 @@ describe('an open question', () => {
   });
 
   it('"Later" sets the reminder and says when both happen', async () => {
+    fireEvent.keyDown(document.body, { key: 'Tab' }); // a person at the keyboard
     const q = question();
     await open(q);
     fireEvent.click(button('Later, remind me in 10 min'));
@@ -198,6 +199,7 @@ describe('answering', () => {
   });
 
   it('Undo opens the question again, puts the focus back and keeps the typed words', async () => {
+    fireEvent.keyDown(document.body, { key: 'Tab' }); // a person at the keyboard
     await open(question());
     fireEvent.change(field(), { target: { value: 'half a thought' } });
     fireEvent.click(button(OTHER));
@@ -206,6 +208,15 @@ describe('answering', () => {
     expect(http.post).toHaveBeenLastCalledWith('/questions/q1/undo');
     expect(document.activeElement).toBe(button(OTHER));
     expect(field().value).toBe('half a thought');
+  });
+
+  it('after the mouse the focus goes to the card, not to a choice a space would send', async () => {
+    await open(question());
+    fireEvent.pointerDown(button(OTHER));
+    fireEvent.click(button(OTHER));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await screen.findByText('Not sent. The question is open again.');
+    expect(document.activeElement).toBe(screen.getByRole('article'));
   });
 
   it('a question that could wait says it goes on as before after Undo', async () => {
@@ -283,6 +294,7 @@ describe('answering', () => {
 
   it.each([
     [{ waitsForOther: true }, 'The team goes on when its other question has an answer too.'],
+    [{ waitsForCheck: true }, 'The team goes on when the checks in its folder have ended.'],
     [{ level: 'can_wait' as const }, 'The team gets it as a message.'],
   ])('says what happens after "Sent": %o', async (over, line) => {
     await open(answering(over));
@@ -327,6 +339,7 @@ const taken = (over: Partial<Question> = {}) =>
 
 describe('after the answer', () => {
   it('a suggestion that was taken can be changed; Keep it and Esc leave it', async () => {
+    fireEvent.keyDown(document.body, { key: 'Tab' }); // a person at the keyboard
     await open(taken());
     expect(text()).toContain('Went on with the suggestion');
     fireEvent.click(button('Change'));

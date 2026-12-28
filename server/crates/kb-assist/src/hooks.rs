@@ -51,8 +51,17 @@ impl seams::Runs for CoreRuns {
         self.deliver_to_ticket_with(ticket_id, text, by, "message", 0).await
     }
 
-    async fn answered_in_chat(&self, ticket_id: &str, by: &str, text: &str) -> Result<(), DeliverError> {
-        kb_ai_run::questions::answered_in_chat(ticket_id, by, text).await.map_err(deliver_error)
+    async fn deliver_from_chat(
+        &self,
+        ticket_id: &str,
+        by: &str,
+        text: &str,
+        note: &str,
+    ) -> Result<Value, DeliverError> {
+        kb_ai_run::questions::deliver_from_chat(ticket_id, by, text, note)
+            .await
+            .map(Value::Object)
+            .map_err(deliver_error)
     }
 
     async fn deliver_to_ticket_with(

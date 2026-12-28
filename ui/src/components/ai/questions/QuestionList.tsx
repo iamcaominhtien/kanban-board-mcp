@@ -16,7 +16,7 @@ import { AiAvatar, hhmm, useAiBoardState } from '../aiUi';
 import { EMPTY_MEMORY, leave, remember, showHeld, type ListMemory } from './list';
 import { QuestionCard, SENT_MS } from './QuestionCard';
 import css from './questionCard.module.css';
-import { giveFocus } from './steady';
+import { focusCard, giveFocus } from './steady';
 import { askerName, OWNER } from './words';
 
 /** How long a card another person answered stays, so it can be read. */
@@ -183,6 +183,12 @@ export function QuestionList({ projectId, children, others = 0 }: QuestionListPr
     moved.current = !!card?.contains(active) || (lastRow.current === id && active === document.body);
     setMemory((m) => leave(m, id));
   }, []);
+  const focusRow = useCallback((id: string) => {
+    const at = (what: string) => list.current?.querySelector<HTMLElement>(what);
+    const line = at(`[data-line="${id}"]`);
+    if (line) giveFocus(line);
+    else focusCard(at(`[data-row="${id}"] article`));
+  }, []);
   // "Show it" gives the card itself the focus, not a choice on it: a space to scroll on must not answer it
   const wanted = useRef<ReadonlySet<string>>(new Set());
   const show = () => {
@@ -193,21 +199,25 @@ export function QuestionList({ projectId, children, others = 0 }: QuestionListPr
     if (!wanted.current.size) return;
     const row = memory.shown.find((q) => wanted.current.has(q.id)) ?? memory.shown[0];
     wanted.current = new Set();
-    const at = (what: string) => list.current?.querySelector<HTMLElement>(what);
-    const line = row && at(`[data-line="${row.id}"]`);
-    const card = row && at(`[data-row="${row.id}"] article`);
-    if (!line && card) card.tabIndex = -1;
-    giveFocus(line ?? card);
-  }, [memory]);
+    if (row) focusRow(row.id);
+  }, [memory, focusRow]);
   useEffect(() => {
     if (!moved.current) return;
     moved.current = false;
     const cards = list.current?.querySelectorAll<HTMLElement>('[data-row]:not([hidden])');
     const card = cards?.[Math.min(OPEN_CARDS, cards.length) - 1];
-    giveFocus(card?.querySelector<HTMLElement>('[data-option], input'));
+    // the card itself: nobody asked for this move, so whatever key comes next must send nothing
+    focusCard(card?.querySelector<HTMLElement>('article'));
   }, [memory.shown]);
 
+  // the line that was pressed is gone once its card is open, and the other way round: the focus stays on the question
+  const toggled = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (toggled.current) focusRow(toggled.current);
+    toggled.current = null;
+  }, [opened, focusRow]);
   const toggle = useCallback((id: string) => {
+    toggled.current = id;
     setOpened((old) => {
       const next = new Set(old);
       if (!next.delete(id)) next.add(id);

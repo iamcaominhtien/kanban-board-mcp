@@ -95,6 +95,25 @@ describe('a click on a choice', () => {
     expect(sent).toHaveBeenCalledTimes(1);
   });
 
+  it('counts for each tap of a finger in the same place, but not for the second of a double tap', () => {
+    render(<Card />);
+    wait(2000);
+    const tap = () => {
+      for (const name of ['pointerover', 'pointerdown']) {
+        const event = new MouseEvent(name, { clientX: 50, clientY: 120, bubbles: true });
+        fireEvent(yes(), Object.assign(event, { pointerType: 'touch' }));
+      }
+      fireEvent.click(yes(), { detail: 1 });
+    };
+    tap();
+    wait(2000);
+    tap();
+    expect(sent).toHaveBeenCalledTimes(2);
+    wait(200);
+    tap();
+    expect(sent).toHaveBeenCalledTimes(2);
+  });
+
   it('counts when the button went down on it in time', () => {
     render(<Card />);
     wait(2000);

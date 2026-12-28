@@ -380,9 +380,11 @@ impl Outbox {
         Ok(as_read)
     }
 
-    /// Undo [`Outbox::write`] in the caller's transaction: the rows are again as they were read.
+    /// Undo [`Outbox::write`] in the caller's transaction: the rows are again as they were read, but for one that a
+    /// person has changed since.
     pub(crate) async fn take_back(&self, session: &Session) -> Result<(), DbErr> {
         for row in self.send.iter().chain(&self.close) {
+            let written = if row.state == "defaulted" { "defaulted" } else { "answered" };
             ai_question::Entity::update_many()
                 .col_expr(ai_question::Column::State, Expr::value(row.state.clone()))
                 .col_expr(ai_question::Column::Answer, Expr::value(row.answer.clone()))
@@ -391,6 +393,7 @@ impl Outbox {
                 .col_expr(ai_question::Column::DeliveredAt, Expr::value(row.delivered_at.clone()))
                 .col_expr(ai_question::Column::RemindAt, Expr::value(row.remind_at.clone()))
                 .filter(ai_question::Column::Id.eq(row.id.as_str()))
+                .filter(ai_question::Column::State.eq(written))
                 .exec(session)
                 .await?;
         }
@@ -774,6 +777,20 @@ mod tests {
         set(&row, ai_question::Column::State, "answering").await;
         let words = Outbox { close: vec![row], words: "No".to_string(), ..Outbox::default() };
         assert!(!writes(words).await);
+        // a check held the folder: what was written is taken back, but not what a person changed since
+        let (clicked, open) = (insert("r1", "answering", Some(click)).await, insert("r1", "open", None).await);
+        let taken = insert("r1", "defaulted", Some(click)).await;
+        let outbox =
+            Outbox { send: vec![clicked.clone(), taken.clone()], close: vec![open.clone()], words: "No".to_string() };
+        let session = database::session();
+        assert!(outbox.write(&session, "user").await.expect("write"));
+        session.commit().await.expect("commit");
+        assert_eq!(now(&open).await.state, "answered");
+        set(&taken, ai_question::Column::State, "answering").await;
+        outbox.take_back(&session).await.expect("take back");
+        session.commit().await.expect("commit");
+        assert_eq!((now(&clicked).await, now(&open).await), (clicked, open));
+        assert_eq!(now(&taken).await.state, "answering");
 
         // the board closed under a run: the open question goes, the answer given stays and is delivered
         let session = database::session();

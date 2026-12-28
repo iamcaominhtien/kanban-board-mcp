@@ -96,9 +96,11 @@ describe('Needs you', () => {
     fireEvent.click(screen.getByRole('button', { name: /Question number 4\?/ }));
     expect(screen.getAllByRole('article')).toHaveLength(4);
     const fourth = screen.getAllByRole('article')[3];
+    expect(document.activeElement).toBe(fourth);
     fireEvent.change(fourth.querySelector('input')!, { target: { value: 'kept' } });
     fireEvent.click(screen.getByRole('button', { name: 'Question number 4?' }));
     expect(screen.getAllByRole('article')).toHaveLength(3);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Question number 4\?/ }));
     fireEvent.click(screen.getByRole('button', { name: /Question number 4\?/ }));
     expect(screen.getAllByRole('article')[3].querySelector('input')!.value).toBe('kept');
   });
@@ -195,7 +197,8 @@ describe('Needs you', () => {
     expect(cards()).toEqual(['Question number 2?', 'Question number 1?']);
   });
 
-  it('gives the focus to the next card when the control that had it is gone before the card leaves', async () => {
+  it('gives the focus to the next card itself, not to a choice, when the card that had it leaves', async () => {
+    fireEvent.keyDown(document.body, { key: 'Tab' });
     open([numbered(1), numbered(2)]);
     await screen.findByText('Question number 1?');
     act(() => screen.getAllByRole('button', { name: /Leave it/ })[0].focus());
@@ -207,7 +210,7 @@ describe('Needs you', () => {
     expect(document.activeElement).toBe(document.body);
     await tick(3300);
     await waitFor(() => expect(cards()).toEqual(['Question number 2?']));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Leave it/ }));
+    expect(document.activeElement).toBe(screen.getByRole('article'));
   });
 
   it('takes no focus when the person has clicked elsewhere before the card leaves', async () => {

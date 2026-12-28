@@ -125,12 +125,21 @@ pub async fn send(
             let note = team_note(by, &ai.id, text);
             let sent = match seams::runs() {
                 Some(runs) => {
-                    let failed = |err| match err {
-                        seams::DeliverError::Run(message) => Error::Value(message),
-                        seams::DeliverError::Other(message) => Error::Other(message),
-                    };
-                    runs.answered_in_chat(&scope_id, by, text).await.map_err(failed)?;
-                    runs.deliver_to_ticket(&scope_id, &note, by).await.map_err(failed)?
+                    match runs.deliver_from_chat(&scope_id, by, text, &note).await {
+                        Ok(sent) => sent,
+                        Err(err) => {
+                            // nobody got it: it leaves the chat, which else would wait for an answer for ever
+                            for id in [&user.id, &ai.id] {
+                                ai_chat_message::Entity::delete_by_id(id.as_str()).exec(session).await?;
+                            }
+                            session.commit().await?;
+                            return Err(match err {
+                                // for the person to read, who still has their words
+                                seams::DeliverError::Run(message) => AssistError::new("conflict", message).into(),
+                                seams::DeliverError::Other(message) => Error::Other(message),
+                            });
+                        }
+                    }
                 }
                 None => {
                     return Err(Error::Other(

@@ -643,6 +643,18 @@ export default {
         if ((await rowOf(key)).state !== "open") throw new Error("a space answered the new question");
       }
       await p.setViewportSize({ width: 1440, height: 900 });
+
+      // an answer given with the mouse: its card leaves, and a space to scroll on does not answer the next one
+      await pick(list.locator("article", { hasText: "Number one?" }).getByRole("button", { name: "No, leave it" }));
+      await list.getByText("Number one?").waitFor({ state: "detached", timeout: 30000 });
+      const next = await focusedCard();
+      if (!next) throw new Error("the focus is not on the next card itself");
+      await p.waitForTimeout(700);
+      await p.keyboard.press("Space");
+      await p.waitForTimeout(300);
+      for (const key of ["ALP-6", "ALP-7"]) {
+        if ((await rowOf(key)).state !== "open") throw new Error(`a space answered the question of ${key}`);
+      }
     });
   },
 };

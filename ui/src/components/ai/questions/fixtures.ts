@@ -42,6 +42,7 @@ export const question = (over: Partial<Question> = {}): Question => ({
   answeredBy: null,
   undoUntil: null,
   waitsForOther: false,
+  waitsForCheck: false,
   ...over,
 });
 

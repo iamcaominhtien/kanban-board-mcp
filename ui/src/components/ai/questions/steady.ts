@@ -36,6 +36,7 @@ const focused = new WeakMap<Element, number>();
 /** When a control came under a pointer that did not move: what lay over it has gone. */
 const uncovered = new WeakMap<Element, number>();
 let pointer = { x: NaN, y: NaN };
+let lastPress = -Infinity;
 const cards = new Set<HTMLElement>();
 let timer: number | undefined;
 
@@ -74,11 +75,18 @@ const follow = (e: PointerEvent) => {
   pointer = { x: e.clientX, y: e.clientY };
 };
 
+const press = (e: PointerEvent) => {
+  lastPress = performance.now();
+  follow(e);
+};
+
 function comesUnder(e: PointerEvent) {
   const control = (e.target as Element).closest?.(SENDS);
   const resting = Math.abs(e.clientX - pointer.x) <= MOVED_PX && Math.abs(e.clientY - pointer.y) <= MOVED_PX;
+  // a finger rests nowhere: each tap arrives anew, and only one right after another can be meant for what was there
+  const again = e.pointerType !== 'touch' || performance.now() - lastPress < STEADY_MS;
   // from one part of the control to another is no arrival
-  if (control && resting && !control.contains(e.relatedTarget as Node | null)) {
+  if (control && resting && again && !control.contains(e.relatedTarget as Node | null)) {
     uncovered.set(control, performance.now());
   }
   follow(e);
@@ -88,7 +96,7 @@ function watch(card: HTMLElement): () => void {
   if (!cards.size) {
     document.addEventListener('pointerover', comesUnder, true);
     document.addEventListener('pointermove', follow, true);
-    document.addEventListener('pointerdown', follow, true);
+    document.addEventListener('pointerdown', press, true);
   }
   cards.add(card);
   lookAtAll();
@@ -100,7 +108,7 @@ function watch(card: HTMLElement): () => void {
     timer = undefined;
     document.removeEventListener('pointerover', comesUnder, true);
     document.removeEventListener('pointermove', follow, true);
-    document.removeEventListener('pointerdown', follow, true);
+    document.removeEventListener('pointerdown', press, true);
   };
 }
 
@@ -109,6 +117,24 @@ export function giveFocus(control: HTMLElement | null | undefined, options?: Foc
   if (!control) return;
   focused.set(control, performance.now());
   control.focus(options);
+}
+
+/** Whether the person last pressed a key: then a ring shows where the focus is. After the mouse none does. */
+let keys = false;
+document.addEventListener('keydown', () => (keys = true), true);
+document.addEventListener('pointerdown', () => (keys = false), true);
+
+/** Gives a card itself the focus: a space pressed to scroll on answers nothing, and Tab goes to its first choice. */
+export function focusCard(card: HTMLElement | null | undefined, options?: FocusOptions): void {
+  if (card) card.tabIndex = -1;
+  giveFocus(card, options);
+}
+
+/** Gives a choice (or a field) the focus; after the mouse its card, for nobody would see that a space sends it. */
+export function focusChoice(choice: HTMLElement | null | undefined, options?: FocusOptions): void {
+  const card = keys || !choice?.matches(SENDS) ? null : choice.closest<HTMLElement>('[data-question]');
+  if (card) focusCard(card, options);
+  else giveFocus(choice, options);
 }
 
 /** Whether a card may take the focus by itself: never from a field someone types in, nor from another place. */

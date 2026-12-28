@@ -50,6 +50,8 @@ export interface Question {
   answeredBy: string | null;
   undoUntil: string | null;
   waitsForOther: boolean;
+  /** The answer is given; the run goes on when a check in its folder has ended. */
+  waitsForCheck: boolean;
   ticketDeleted?: boolean;
 }
 

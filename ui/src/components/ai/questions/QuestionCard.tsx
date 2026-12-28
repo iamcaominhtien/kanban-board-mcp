@@ -6,7 +6,7 @@ import { hhmm, useNow } from '../aiUi';
 import { Answered, Head, Note, OwnWords, Options, Said, Sending, TenSeconds, TryAgain } from './parts';
 import css from './questionCard.module.css';
 import { ReasonDialog } from './ReasonDialog';
-import { giveFocus, mayTakeFocus, useSteady } from './steady';
+import { focusChoice, mayTakeFocus, useSteady } from './steady';
 import { useCardActions, type CardActions } from './useCardActions';
 import { useReadOnly } from './useReadOnly';
 import {
@@ -73,7 +73,7 @@ function focusOption(card: HTMLElement | null, key: string | undefined) {
   if (!mayTakeFocus(card)) return;
   const options = [...(card?.querySelectorAll<HTMLElement>('[data-option]') ?? [])];
   const at = options.find((o) => o.dataset.option === key) ?? card?.querySelector<HTMLElement>('input');
-  giveFocus(at);
+  focusChoice(at);
 }
 
 interface BodyProps {
@@ -271,6 +271,7 @@ function Defaulted({ question: q, actions, off, draft }: BodyProps & { draft: Dr
       </div>
     );
   }
+  const waits = q.waitsForOther || q.waitsForCheck;
   const change = canChange && !off && (
     <button type="button" className={css.button} onClick={() => draft.setChanging(true)}>
       Change
@@ -280,11 +281,11 @@ function Defaulted({ question: q, actions, off, draft }: BodyProps & { draft: Dr
     <>
       {actions.failure?.kind === 'send' && <SendFailed actions={actions} body={actions.failure.body} />}
       <Answered
-        lead={q.waitsForOther ? 'Took the suggestion' : 'Went on with the suggestion'}
+        lead={waits ? 'Took the suggestion' : 'Went on with the suggestion'}
         words={answerWords(q.answer)}
         icon="clock"
         action={change}
-        line={q.waitsForOther ? sentLine(q) : undefined}
+        line={waits ? sentLine(q) : undefined}
       />
     </>
   );
@@ -365,7 +366,7 @@ export function QuestionCard(props: QuestionCardProps) {
   const later = async () => {
     const set = await actions.later();
     if (set && mayTakeFocus(card.current)) {
-      giveFocus(card.current?.querySelector<HTMLElement>('[data-option], input'));
+      focusChoice(card.current?.querySelector<HTMLElement>('[data-option], input'));
     }
     return set;
   };

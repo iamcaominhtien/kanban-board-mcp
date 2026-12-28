@@ -27,7 +27,7 @@ pub(crate) use delivery::{Outbox, RESUME, outbox_for_words};
 pub use delivery::{after_wake, recover, register_action, tick};
 pub use view::{list, view_of};
 
-use crate::runs::RunError;
+use crate::runs::{self, RunError};
 
 /// How long an answer can be taken back.
 pub const UNDO_SECONDS: i64 = 10;
@@ -595,11 +595,12 @@ pub async fn withdraw_for_ticket(ticket_id: &str) -> Result<(), DbErr> {
 
 /// A person wrote the answer in words in the ticket chat: every open question of the run that stops its work closes
 /// with those words, without the ten seconds. A question already answered by a click keeps that answer, which goes
-/// with the resume.
-pub(crate) async fn close_for_run(run_id: &str, by: &str, text: &str) -> Result<(), DbErr> {
+/// with the resume. Returns what was written, to take it back when the words are refused.
+async fn close_for_run(run_id: &str, by: &str, text: &str) -> Result<Outbox, DbErr> {
     let outbox = outbox_for_words(run_id, text).await?;
     let session = database::session();
-    Outbox { send: Vec::new(), ..outbox }.write(&session, by).await?;
+    let mut closed = Outbox { send: Vec::new(), ..outbox };
+    closed.write(&session, by).await?;
     for row in waiting(&session, ai_question::Column::RunId, run_id).await? {
         if row.level != "stops" || row.state != "answering" {
             continue;
@@ -610,23 +611,51 @@ pub(crate) async fn close_for_run(run_id: &str, by: &str, text: &str) -> Result<
             .filter(ai_question::Column::State.eq("answering"))
             .exec(&session)
             .await?;
+        closed.send.push(row);
     }
     session.commit().await?;
+    publish_run_rows(run_id).await?;
+    Ok(closed)
+}
+
+async fn publish_run_rows(run_id: &str) -> Result<(), DbErr> {
+    let session = database::session();
     for row in ai_question::Entity::find().filter(ai_question::Column::RunId.eq(run_id)).all(&session).await? {
         publish(&row.id, &row.state).await;
     }
     Ok(())
 }
 
-/// The ticket chat hands `text` to the team that waits on this ticket: its questions close with these words (the
-/// run then gets the chat's note as its answer).
-pub async fn answered_in_chat(ticket_id: &str, by: &str, text: &str) -> Result<(), RunError> {
-    let session = database::session();
-    let waiting = kb_ai::store::active_runs(&session, None, Some(ticket_id)).await?;
-    if let Some(run) = waiting.into_iter().next().filter(|r| r.state == "needs_input") {
-        close_for_run(&run.id, by, text).await?;
+/// Give a ticket's team the chat's `note`. When its run waits for an answer, the person's own words `text` close its
+/// questions, and the note answers it.
+///
+/// # Errors
+/// What [`runs::deliver_to_ticket`] refuses (a check works in the folder, for one): a run that still waits then has
+/// its questions as they were, so the same words can be sent again.
+pub async fn deliver_from_chat(
+    ticket_id: &str,
+    by: &str,
+    text: &str,
+    note: &str,
+) -> Result<Map<String, Value>, RunError> {
+    let asking = kb_ai::store::active_runs(&database::session(), None, Some(ticket_id)).await?;
+    let closed = match asking.into_iter().next().filter(|run| run.state == "needs_input") {
+        Some(run) => Some((close_for_run(&run.id, by, text).await?, run.id)),
+        None => None,
+    };
+    let delivered = runs::deliver_to_ticket(ticket_id, note, by, "message", 0).await;
+    if let (Err(_), Some((closed, run_id))) = (&delivered, closed) {
+        // no resume may read the rows while they go back
+        let _one = RESUME.lock().await;
+        let session = database::session();
+        let run = ai_run::Entity::find_by_id(run_id.as_str()).one(&session).await?;
+        if run.is_some_and(|run| run.state == "needs_input") {
+            closed.take_back(&session).await?;
+            session.commit().await?;
+            publish_run_rows(&run_id).await?;
+        }
     }
-    Ok(())
+    delivered
 }
 
 /// The ticket's row, for the comment of an answer.

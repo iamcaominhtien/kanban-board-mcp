@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { requestAnswerFocus, useAnswerFocus } from './answerFocus';
@@ -28,6 +28,7 @@ describe('“Answer” on a notice', () => {
     // jsdom lays nothing out: say the card is drawn
     vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
     HTMLElement.prototype.scrollIntoView = vi.fn();
+    fireEvent.keyDown(document.body, { key: 'Tab' }); // a person at the keyboard
     render(<Card />);
     act(() => requestAnswerFocus('KAN-1'));
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Yes' }));

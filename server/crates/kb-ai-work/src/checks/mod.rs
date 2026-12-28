@@ -22,7 +22,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use kb_db::entities::{
-    ai_project_settings, ai_run, ai_run_command, ai_team, ai_worktree, project, ticket, ticket_check,
+    ai_project_settings, ai_question, ai_run, ai_run_command, ai_team, ai_worktree, project, ticket, ticket_check,
 };
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use kb_db::{Session, database};
@@ -215,8 +215,8 @@ pub async fn holds_folder(session: &Session, ticket_id: &str) -> Result<bool, Db
     Ok(batch_rows(session, &queued.batch).await?.iter().any(|row| row.started_at.is_some()))
 }
 
-/// The runs of the ticket that ask something and for which words lie with the runner: it gives them to the run when the
-/// check in the folder has ended.
+/// The runs of the ticket that ask something and whose answer is there: words that lie with the runner, or a choice for
+/// every question that stops them. They get it when the check in the folder has ended.
 async fn words_wait(session: &Session, ticket_id: &str) -> Result<Vec<String>, DbErr> {
     let asking = ai_run::Entity::find()
         .filter(ai_run::Column::TicketId.eq(ticket_id))
@@ -232,7 +232,21 @@ async fn words_wait(session: &Session, ticket_id: &str) -> Result<Vec<String>, D
         .filter(ai_run_command::Column::TakenAt.is_null())
         .all(session)
         .await?;
-    let runs: HashSet<String> = left.into_iter().map(|command| command.run_id).collect();
+    let mut runs: HashSet<String> = left.into_iter().map(|command| command.run_id).collect();
+    let questions = ai_question::Entity::find()
+        .filter(ai_question::Column::RunId.is_in(asking.iter().map(|run| run.id.as_str())))
+        .filter(ai_question::Column::Level.eq("stops"))
+        .filter(ai_question::Column::DeliveredAt.is_null())
+        .all(session)
+        .await?;
+    let of = |run_id: &str, states: [&str; 2]| {
+        questions.iter().any(|q| q.run_id.as_deref() == Some(run_id) && states.contains(&q.state.as_str()))
+    };
+    for run in &asking {
+        if of(&run.id, ["answered", "defaulted"]) && !of(&run.id, ["open", "answering"]) {
+            runs.insert(run.id.clone());
+        }
+    }
     Ok(runs.into_iter().collect())
 }
 
