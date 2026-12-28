@@ -24,6 +24,7 @@ use kb_base::ctx;
 
 use super::message::{self, Incoming};
 use super::{error, invalid_request_parameters};
+use crate::outside::ClientIdentity;
 
 /// Serve the process's standard input and output until the input ends.
 pub async fn serve() {
@@ -64,6 +65,8 @@ where
     let (finished, mut done) = mpsc::unbounded_channel::<String>();
 
     let mut initialized = false;
+    // who this program serves: one random id for as long as it runs, and the name its client gives at `initialize`
+    let mut client = ClientIdentity { id: Some(kb_base::time::uuid4()), name: None };
     let mut in_flight: HashMap<String, JoinHandle<()>> = HashMap::new();
     let mut reader = BufReader::new(input);
     let mut raw_line = Vec::new();
@@ -97,6 +100,12 @@ where
                     continue;
                 }
                 if method == "initialize" {
+                    client.name = params
+                        .as_ref()
+                        .and_then(|p| p.get("clientInfo"))
+                        .and_then(|info| info.get("name"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
                     // answered by the session itself, before anything else is read
                     let _ = out.send(super::handle_request(&id, &method, params.as_ref()).await);
                     initialized = true;
@@ -109,7 +118,9 @@ where
                 }
                 let key = id_key(&id);
                 let (out, finished, task_key) = (out.clone(), finished.clone(), key.clone());
+                let client = client.clone();
                 let task = ctx::spawn(async move {
+                    let _client = ctx::set(client);
                     let reply = super::handle_request(&id, &method, params.as_ref()).await;
                     let _ = out.send(reply);
                     let _ = finished.send(task_key);

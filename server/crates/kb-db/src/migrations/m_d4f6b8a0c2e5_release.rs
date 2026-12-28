@@ -5,7 +5,7 @@ use sea_orm::ConnectionTrait;
 
 use super::ops::{self, Kind, StepResult};
 
-/// `upgrade()` of revision `b7d9f1a3c5e8`.
+/// `upgrade()` of revision `d4f6b8a0c2e5`.
 pub(super) async fn upgrade<C: ConnectionTrait>(conn: &C) -> StepResult {
     ops::create_table_if_missing(
         conn,

@@ -41,6 +41,8 @@ export interface Comment {
   mentions?: string[];
   /** Who this comment notified (reporter, assignee, earlier commenters, mentions). */
   notified?: { id: string; name: string }[];
+  /** The name of the AI from outside (over MCP) that wrote it. */
+  clientLabel?: string;
   /** Set on comments an AI member posted: its run and what the comment is. */
   ai?: AiCommentMeta;
   /** The board's note of a question a run asked (`question`), and that run. */
@@ -134,6 +136,8 @@ export interface ActivityEntry {
   at: string; // ISO datetime
   /** Who made the change: 'user', 'agent', or a name. Absent on older entries. */
   actor?: string;
+  /** The name of the AI from outside that made the change. */
+  clientLabel?: string;
   /** Subject of the change, e.g. a test case code or branch name. */
   ref?: string;
   /** Set when an AI member made the change: the person it acted for and its run. */
@@ -160,6 +164,8 @@ export interface DebugAttachment {
 export interface WorkLogEntry {
   id: string;
   author: string;
+  /** The name of the AI from outside that wrote it. */
+  clientLabel?: string;
   role: WorkLogRole | string;
   note: string;
   at: string; // ISO datetime

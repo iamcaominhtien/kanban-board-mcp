@@ -23,6 +23,20 @@ struct Ai(Option<Value>);
 struct Suggested(Option<String>);
 #[derive(Clone)]
 struct Origin(Option<String>);
+/// Set while an AI from outside the board's teams acts: the name it shows.
+#[derive(Clone)]
+struct Client(Option<String>);
+
+/// Mark the changes of the current task as made by the AI from outside called `label`; returns a token for
+/// `ctx::reset`.
+pub fn set_client(label: Option<&str>) -> ctx::Token {
+    ctx::set(Client(label.map(str::to_string)))
+}
+
+/// The name of the AI from outside the current task acts for, if it is one.
+pub fn current_client() -> Option<String> {
+    ctx::get::<Client>().and_then(|c| c.0)
+}
 
 /// Mark the current request as coming through `origin`; returns a token for `ctx::reset`.
 pub fn set_origin(origin: Option<&str>) -> ctx::Token {
@@ -110,6 +124,9 @@ pub fn entry(
     }
     if let Some(suggested) = ctx::get::<Suggested>().and_then(|s| s.0).filter(|s| !s.is_empty()) {
         out.insert("suggested_by".into(), json!(suggested));
+    }
+    if let Some(label) = current_client() {
+        out.insert("client_label".into(), json!(label));
     }
     Value::Object(out)
 }

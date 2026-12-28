@@ -9,6 +9,10 @@
    "where": "release.project_id = 'P'"
   },
   {
+   "table": "mcp_client",
+   "where": "mcp_client.project_id = 'P'"
+  },
+  {
    "table": "ai_question",
    "where": "ai_question.project_id = 'P'"
   },

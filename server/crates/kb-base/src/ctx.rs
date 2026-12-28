@@ -30,7 +30,12 @@ where
     F::Output: Send + 'static,
 {
     let values = snapshot();
-    tokio::spawn(VALUES.scope(RefCell::new(values), fut))
+    tokio::spawn(VALUES.scope(RefCell::new(values), async move {
+        // a task of its own is the board's work: it must not write under the name of the outside AI whose call
+        // started it
+        let _ = crate::activity::set_client(None);
+        fut.await
+    }))
 }
 
 fn snapshot() -> Values {

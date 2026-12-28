@@ -55,7 +55,7 @@ mod m_b5c6d7e8f9a0_docs_edit_policy;
 mod m_b5e7d9f1a3c4_wave5_pinned_wave_and_run_retention;
 mod m_b6d8f0a2c4e7_review_findings_and_board_commits;
 mod m_b7c8d9e0f1a2_ai_auto_trip;
-mod m_b7d9f1a3c5e8_release;
+mod m_b7d9f1a3c5e8_mcp_client;
 mod m_b8c2d4e6f801_ai_run_report_back;
 mod m_b8c9d0e1f2a3_canvas;
 mod m_b8d0f2a4c678_ai_resources;
@@ -82,6 +82,7 @@ mod m_d3e4f5a6b7c8_ai_members_polish;
 mod m_d4a6c8e0b2f4_idea_advice_facts;
 mod m_d4e5f6a7b8c9_add_start_date;
 mod m_d4e6f8a0b123_ai_origin;
+mod m_d4f6b8a0c2e5_release;
 mod m_d5e6f7a8b9c0_add_project_repo_path;
 mod m_d5f7b9c1e3a4_ai_chat_seen_at;
 mod m_d7a9c1e3f5b8_ai_memory_notes;
@@ -341,7 +342,8 @@ async fn apply<C: ConnectionTrait>(conn: &C, id: &str) -> ops::StepResult {
         "b6d8f0a2c4e7" => m_b6d8f0a2c4e7_review_findings_and_board_commits::upgrade(conn).await,
         "a5c8e1f3b7d2" => m_a5c8e1f3b7d2_ticket_check::upgrade(conn).await,
         "e2a4c6f8b0d3" => m_e2a4c6f8b0d3_ai_question::upgrade(conn).await,
-        "b7d9f1a3c5e8" => m_b7d9f1a3c5e8_release::upgrade(conn).await,
+        "b7d9f1a3c5e8" => m_b7d9f1a3c5e8_mcp_client::upgrade(conn).await,
+        "d4f6b8a0c2e5" => m_d4f6b8a0c2e5_release::upgrade(conn).await,
         other => Err(DatabaseError::Other(format!("Migration {other} is not part of this app."))),
     }
 }
@@ -462,7 +464,8 @@ mod tests {
                 "b6d8f0a2c4e7",
                 "a5c8e1f3b7d2",
                 "e2a4c6f8b0d3",
-                "b7d9f1a3c5e8"
+                "b7d9f1a3c5e8",
+                "d4f6b8a0c2e5"
             ]
         );
     }

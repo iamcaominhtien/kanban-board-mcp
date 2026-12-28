@@ -1,5 +1,5 @@
 //! The questions the AI (and the board) asks a person: the lists, an answer with ten seconds to take it back, and
-//! "later". The rules are in `kb_ai_run::questions`.
+//! "later". The rules are in `kb_ai_run::questions`. Also the list of the AIs from outside that may ask.
 
 use axum::Json;
 use kb_ai_run::questions::{self, Error};
@@ -16,6 +16,7 @@ pub fn routes() -> Routes {
     Routes::new()
         .get("/projects/{project_id}/questions", get_project_questions)
         .get("/questions", get_questions)
+        .get("/projects/{project_id}/outside-ais", get_outside_ais)
         .post("/questions/{question_id}/answer", post_answer)
         .post("/questions/{question_id}/undo", post_undo)
         .post("/questions/{question_id}/later", post_later)
@@ -63,11 +64,23 @@ async fn get_project_questions(
     Path(project_id): Path<String>,
     Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Value>> {
-    let session = kb_db::session();
-    if project::Entity::find_by_id(project_id.as_str()).one(&session).await?.is_none() {
-        return Err(ApiError::not_found("Project not found"));
-    }
+    known_project(&project_id).await?;
     listed(Some(&project_id), query).await
+}
+
+async fn known_project(project_id: &str) -> Result<(), ApiError> {
+    let session = kb_db::session();
+    match project::Entity::find_by_id(project_id).one(&session).await? {
+        Some(_) => Ok(()),
+        None => Err(ApiError::not_found("Project not found")),
+    }
+}
+
+/// The AIs from outside the board's teams that have called it, newest call first. The page shows those of the
+/// last 24 hours.
+async fn get_outside_ais(Path(project_id): Path<String>) -> ApiResult<Json<Value>> {
+    known_project(&project_id).await?;
+    Ok(Json(json!(kb_ai_run::outside::list(&project_id).await?)))
 }
 
 /// The questions of every project.

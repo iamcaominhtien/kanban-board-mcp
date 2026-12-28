@@ -3002,6 +3002,105 @@
     "idempotentHint": false,
     "openWorldHint": false
    }
+  },
+  {
+   "name": "ask_person",
+   "description": "Ask a person a question that the board shows on a ticket, and read the answer later. For an AI that is not a run the board started\n    (a run uses ai_run(action='ask')). ask returns {id, state} at once; check returns {id, state, answer}, waiting up to\n    wait_seconds. While the state is 'open', check again later or go on with other work: never stop only to wait. A defaulted answer can still be changed by\n    the person later, as a comment on the ticket.",
+   "inputSchema": {
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "ask",
+       "check"
+      ],
+      "default": "ask",
+      "description": "ask: put the question on the board. check: read its state and answer."
+     },
+     "question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "ask: the question, in the person's words."
+     },
+     "ticket_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "ask: the ticket it is about, e.g. 'IAM-3'. Without it the question goes to the project of your last ticket."
+     },
+     "options": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "ask: up to 6 of {key, label, cost, suggested}; cost says what choosing it brings."
+     },
+     "level": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "ask: stops (you cannot go on, the default) or can_wait."
+     },
+     "reversible": {
+      "type": "boolean",
+      "default": false,
+      "description": "ask: true lets the board take your suggestion when nobody answers in time (state defaulted)."
+     },
+     "id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "check: the id that ask returned."
+     },
+     "wait_seconds": {
+      "type": "integer",
+      "default": 0,
+      "description": "check: how long to wait for an answer, at most 50."
+     }
+    },
+    "type": "object",
+    "additionalProperties": false
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+   }
   }
  ]
 }

@@ -28111,6 +28111,47 @@
     }
    }
   },
+  "/projects/{project_id}/outside-ais": {
+   "get": {
+    "tags": [
+     "questions"
+    ],
+    "summary": "Get Outside Ais",
+    "description": "The AIs from outside the board's teams that have called it, newest call first.",
+    "operationId": "get_outside_ais",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/questions/{question_id}/answer": {
    "post": {
     "tags": [
