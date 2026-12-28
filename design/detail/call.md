@@ -18,7 +18,7 @@ How to read this page: open `call.html` in a browser, no server or network neede
 | Undo | Each answer has its own, for 10 s; the newest stands on top | One Undo for the last: an earlier slip cannot be taken back |
 | A click meant for the card before | For 400 ms after an answer or “Later” changed the caller in front, the card takes no click; its colours stay, so it does not look disabled. Undo, the row and Take all work at once | Take clicks at once: the second of two quick clicks answers a question nobody read |
 | Later | The caller goes back toward its card, which gets “Waits for later”. A line counts them; when nobody is in front, “Show again” brings them back. Take all does not answer them | Hide them: nobody remembers a question they cannot see |
-| News (something ready, nothing stops) | Waits in the row and comes forward only when nobody else waits. “Later” counts do not include it | In its turn by time: a note would stand before a run that is stopped |
+| News (something ready, nothing stops) | A tag on its ticket card for 6 s (`call.levels.news`). While a call stands it also waits in the row, and comes forward only when no question is in front or in the row; those put off do not hold it back, and “Show again” is there once the news is read. “Later” counts do not include it | In its turn by time: a note would stand before a run that is stopped |
 | The words under one who waits | “5.12 waits” when it holds up that release, else “KAN-208 waits” with the number of its ticket; news says “ready to read” | The age: it changes while it is read |
 | Answered somewhere else | “Answered by Ha My.” on the card, whose buttons are off; when a time limit answered, “Answered by the clock.” in the same place | “Gone”: the person cannot tell whether it was answered |
 | More than three options | They stack, one under the other, the suggested one first and orange; its line begins “Suggested.”, also when it has no cost. With none suggested all are sand, and Take all does not count that question | A list to open: the choices are hidden |
@@ -64,7 +64,8 @@ Every click changes only the question it names; the others keep their places, an
 | “Send all”, then Undo within the 10 s | Nobody steps forward for these 10 s, so the one taken back comes in front; the next ones join the row |
 | Several lines, and the 10 s of one are over | That line goes in 180 ms and those under it move up; the others keep their own seconds |
 | The list of Take all is open and questions go away | With two or more left the list says what changed. With one left the list closes and that card stands in front. With none, “Nothing waits for you” |
-| 10 min after Later, while another is in front | No wave over the card: it takes its place in the row and waves when nobody is in front |
+| 10 min after Later, while another is in front | No wave over the card: it takes its place in the row and comes forward in its turn |
+| “Send all”, and one answer does not reach the board | Its line goes and it is back like after Undo: in front when nobody is there, else in the row. Its card says why, as in `call.caller.failed`. The other answers stay sent |
 | A call while the computer is locked | The lock screen shows it; unlocking opens Home with it in front, with no sound then |
 
 <!-- made by check.mjs --write: do not edit below -->
