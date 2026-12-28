@@ -50,7 +50,7 @@ function boardOf(box, o) {
 }
 const clock = (box, time = '14:32', asOf) => `<div class="lock-time" data-halo data-el="clock" data-v="Clock of the lock screen" style="left:${Math.round(box.W / 2) - 170}px;top:${box.ratio === '9x16' ? box.head - 240 : 54}px"><span class="lock-clock" data-el="digits">${time}</span><span class="lock-date">Tuesday 14 October${asOf ? ` <span data-el="asof">· as of ${asOf}</span>` : ''}</span></div>`;
 const pass = (box) => `<div class="lock-pass" data-v="Where the system draws its password field" style="left:${Math.round(box.W / 2) - 162}px;top:${box.H - 88}px">Password, drawn by the system</div>`;
-const line = (box, text, el = 'asof', top) => `<div class="lock-line" data-el="${el}" data-v="Line on the lock screen" style="left:${Math.round(box.W / 2) - 260}px;top:${top ?? box.H - 160}px">${esc(text)}</div>`;
+const line = (box, text, el = 'asof', top) => `<div class="lock-line" data-el="${el}" data-v="Line on the lock screen" style="left:${Math.round(box.W / 2)}px;top:${top ?? box.H - 160}px;translate:-50% 0;width:max-content;max-width:${box.W - 40}px">${esc(text)}</div>`;
 
 /** The places of a row of things of these widths, centred, wrapping onto rows above when the window is narrow. */
 function place(box, widths, y, gap = 14) {
@@ -103,10 +103,18 @@ const lockWords = (c) => {
 };
 /** What a half card says without its title. */
 const howOf = (c) => (c.why === 'waits' ? 'Waits for your answer' : HOW[c.key]);
+/**
+ * The second line of a card with its title hidden: only a half card draws it. Your own AI's card is a whole one that a low
+ * column draws as a half one, so it says who has it and how far it is here.
+ */
+const subHidden = (c, whole, half) => {
+  if (c.why === 'own') return `${WHO[c.who]}, ${HOW[c.key]}`;
+  return c.whole ? whole : half;
+};
 /** A card without its title: a whole one keeps its number, a half one who has it and what it waits for. */
-const noTitle = (c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who] ?? c.who}`, sub: c.whole ? c.sub : (howOf(c) ?? '') });
+const noTitle = (c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who] ?? c.who}`, sub: subHidden(c, c.sub, howOf(c) ?? '') });
 /** The CallLock board without its titles. */
-const callHidden = CAST.CALL_BOARD.map(([status, list, total]) => [status, list.map((c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who]}`, sub: c.whole ? '' : (howOf(c) ?? c.sub) })), total]);
+const callHidden = CAST.CALL_BOARD.map(([status, list, total]) => [status, list.map((c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who]}`, sub: subHidden(c, '', howOf(c) ?? c.sub) })), total]);
 
 /** Who waits: the first with its question, the others beside it, all one row that comes and goes together. */
 function asks(box, o = {}) {
@@ -116,7 +124,7 @@ function asks(box, o = {}) {
   const figure = CAST.figure({ role: PM.role, team: PM.team, state: 'ask', size: 214, label: PM.who, still: true });
   const age = o.age === false ? '' : '<span>2 min</span>';
   const head = o.hidden ? '<div class="lock-asks-head"><span>PM, Frontend team waits</span></div>' : `<div class="lock-asks-head"><span>PM, Frontend team asks</span>${age}</div><p class="lock-asks-text" data-f="questions[].text">${esc(PM.text)}</p>`;
-  const banner = `<div class="lock-asks" data-v="Question on the lock screen" style="left:${places[0].x}px;top:${places[0].y}px">${figure}${head}<p class="lock-asks-foot">Unlock to answer. Home opens on it.</p></div>`;
+  const banner = `<div class="lock-asks" data-v="Question on the lock screen" style="left:${places[0].x}px;top:${places[0].y}px">${figure}${head}<p class="lock-asks-foot">${esc(o.foot ?? 'Unlock to answer. Home opens on it.')}</p></div>`;
   const face = (c, p) => `<div class="lock-face${c.news ? ' is-news' : ''}" data-v="One who waits, on the lock screen" style="left:${p.x}px;top:${p.y}px">${CAST.figure({ role: c.role, team: c.team, state: c.news ? 'done' : 'ask', size: 96, label: c.who, still: true })}<span>${esc(c.tag)}</span></div>`;
   const more = o.more ? `<div class="lock-face" data-v="More who wait" style="left:${places[widths.length - 1].x}px;top:${places[widths.length - 1].y}px"><span>+${o.more} wait</span></div>` : '';
   return `<div class="lock-row" data-el="banner">${banner}${others.map((c, i) => face(c, places[i + 1])).join('')}${more}</div>`;
@@ -192,7 +200,7 @@ function settings(o = {}) {
   const which = o.screens ? `<div data-el="screens"><p class="set-name">Screen</p>${seg('Screen', [{ name: 'Screen 1', on: true }, { name: 'Screen 2', on: false }])}</div>` : '';
   const said = o.hidden ? 'Cards keep the ticket number, who works on it and how far it is.' : 'Anyone who passes your screen can read them.';
   return D.screen((box) => D.header(box) + D.board(box) + D.shelf(box) + D.veil()
-    + D.panel({ x: Math.max(16, Math.round((box.W - 1480) / 2)), y: Math.max(16, Math.round((box.H - 920) / 2)), w: Math.min(box.W - 32, 1480), h: Math.min(box.H - 32, 920), title: 'Lock screen', head: D.bt('Done', { el: 'done' }) },
+    + D.panel({ x: Math.max(16, Math.round((box.W - 1480) / 2)), y: Math.max(16, Math.round((box.H - 920) / 2)), w: Math.min(box.W - 32, 1480), h: Math.min(box.H - 32, 920), title: 'Lock screen', head: D.bt('Done', { el: 'done', to: Q('leaving') }) },
       `<div class="lock-scroll"><div class="lock-cols">${preview(show, o.hidden)}<div class="lock-side">`
       + `<p class="set-name">What it shows</p>${seg('What it shows', [choice('Numbers', 'numbers'), choice('Board', 'board'), choice('Picture', 'picture')])}<p class="lock-help">${SHOW[show]}</p>`
       + `<p class="set-name">Ticket titles</p>${seg('Ticket titles', titles)}<p class="lock-help">${said}</p>${which}`
@@ -263,7 +271,9 @@ const RENDER = {
   'quiet.off': () => quiet({ never: true }),
   'quiet.set': () => quiet(),
   'quiet.choosing': () => quiet({ choosing: true }),
-  'quiet.showing': () => D.screen((box) => `<div class="lock-board" data-el="quiet">${scene({ pass: false, note: 'Not locked. Any key or move closes this.', noteEl: 'held-note', noteTop: (b) => b.H - 76 })(box)}</div>`, { dock: false }),
+  'quiet.showing': () => D.screen((box) => `<div class="lock-board" data-el="quiet" style="left:0;width:${box.W}px;height:${box.H}px">${scene({ pass: false, note: 'Not locked. Any key or move closes this.', noteEl: 'held-note', noteTop: (b) => b.H - 76 })(box)}</div>`, { dock: false }),
+  // nothing is locked here, so the words never ask to unlock
+  'quiet.asks': () => D.screen((box) => `<div class="lock-board" data-el="quiet" style="left:0;width:${box.W}px;height:${box.H}px">${scene({ pass: false, columns: CAST.CALL_BOARD, asks: { foot: 'It waits on Home: close this to answer.' }, note: 'Not locked. Any key or move closes this.', noteEl: 'held-note', noteTop: (b) => b.H - 76 })(box)}</div>`, { dock: false }),
   'quiet.leaving': () => D.screen((box) => D.header(box) + D.board(box) + D.shelf(box)),
   'quiet.held': () => quiet({ line: D.line('Not while a video or a full-screen app runs.', { el: 'held-note' }) }),
   'quiet.no_picture': () => quiet({ line: D.line('This system has no lock screen picture. The quiet screen works.', { after: D.bt('Close', { sand: true, el: 'close', to: Q('set'), focus: true }) }) }),
@@ -287,6 +297,8 @@ const RENDER = {
   'password.unanswered': () => live('Off. The question was not answered before the next lock.', { to: PW('trial'), extra: retry() }),
   'password.crashed': () => live('Off. The last lock did not end well, so the page was turned off.', { to: PW('trial'), extra: retry() }),
   'password.unsupported': () => live('Off. This version of macOS is not known to the app: the page stays off.', { why: 'This version of macOS' }),
+  // no way to draw on the lock screen works: no switch at all
+  'password.no_way': () => panelled('Lock screen (Beta)', `<div data-el="line">${D.line('This Mac cannot show the page on the lock screen. The quiet screen works.')}</div>`),
 };
 const render = Object.fromEntries(Object.entries(RENDER).map(([k, v]) => [`lock.${k}`, v]));
 KB.start({ screen: 'lock', title: 'Home on the lock screen', render });

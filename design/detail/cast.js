@@ -104,8 +104,9 @@ const CAST = (() => {
     const close = html.indexOf('</button>', at0);
     const tag = html.slice(open, at0).replace('class="tk ', `class="tk ${cls} `);
     // the card speaks for its character: one text for each card, the picture itself is hidden
-    const rest = said ? html.slice(at0, close).replace(/ aria-label="([^"]*)"/, (m, label) => ` aria-label="${label}. ${esc(said)}"`) : html.slice(at0, close);
-    const picture = said ? inside.replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"') : inside;
+    const spoken = said === undefined ? /role="img" aria-label="([^"]*)"/.exec(inside)?.[1] : esc(said);
+    const rest = spoken ? html.slice(at0, close).replace(/ aria-label="([^"]*)"/, (m, label) => ` aria-label="${label}. ${spoken}"`) : html.slice(at0, close);
+    const picture = spoken ? inside.replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"') : inside;
     return `${html.slice(0, open)}${tag}${rest}${picture}${html.slice(close)}`;
   }
 

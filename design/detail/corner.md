@@ -18,6 +18,9 @@ How to read this page: open `corner.html` in a browser, no server or network nee
 | Moving it | Drag the ground of its card or the character (a grab cursor) | A title bar: the window has none on the boards |
 | Later while others wait | The tab, with how many wait | The next one at once: “Later” was pressed to get back to work |
 | How long “quiet” can be set | 30 minutes, 1 hour, until 18:00, until tomorrow 8:00 | A time picker: four clicks for a common choice |
+| Clicks beside the character and the card | Go through to the app below (#520): the window has no ground of its own | A window that takes every click in its square: its empty corners block the work under it |
+| Name of the switch | “Calls over other apps”, on or off. Off is the “Not over other apps” of #520 | A switch named by what it stops: on would mean no |
+| Width of the question card | 560 px, beside a character of 300 px | 620 px, as on Home: it does not fit the 860 px window |
 
 <!-- made by check.mjs --write: do not edit below -->
 
@@ -146,9 +149,8 @@ How to read this page: open `corner.html` in a browser, no server or network nee
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Another app | – | 0 | – | – | text --app-ink; ground --app-ground | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Tab of calls | width --size-92; height --size-118 | 0 | – | --radius-26 0 0 --radius-26 | text --night; ground --orange; edge 0 solid transparent; shadow --shadow-tab | --text-14, --weight-400, --leading-body | --layer-panel | pointer | at least 44 × 44 px, grows with its text | in reading order | “3 waiting: open the call” | fixed words | pointer over: colours: text --night; ground --butter; edge 0 solid transparent; shadow --shadow-tab. pressed: colours: text --night; ground --sand; edge 0 solid transparent; shadow --shadow-tab. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Character, 72 px | width --size-72; height --size-72 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | “Security, Backend team” (img) | columns[].tickets[].worker.role | none |
+| Character, 118 px | width --size-118; height --size-118 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | “Security, Backend team” (img) | columns[].tickets[].worker.role | none |
 | Number that waits | height --size-30 | 0 --space-6 | – | --radius-round | text --night; ground --paper; shadow --shadow-widget | --text-16, --weight-800, --leading-body | --layer-dialog | default | not clickable | not reached | its words | questions[] | none |
-| Character, 96 px | width --size-96; height --size-96 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | “Security, Backend team” (img) | columns[].tickets[].worker.role | none |
 
 ## Part: corner.settings
 

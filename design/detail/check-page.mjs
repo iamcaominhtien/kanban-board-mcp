@@ -50,6 +50,8 @@ export function audit({ width, words, touch, typed }) {
     const el = node.parentElement;
     if (!node.textContent.trim() || hidden(el) || behind(el)) continue;
     legible(el);
+    // what a script writes when it has nothing to say; a page that writes about such a word quotes it
+    if (/(?<![“"])(?:\bundefined\b|\bNaN\b|\[object )/.test(node.textContent)) faults.push(`${name(el)} says what no person wrote`);
     // text of a control that no rule gives a type is in the browser's own small one, which no table says
     if (typed && style(el).fontSize === '13.3333px') faults.push(`${name(el)} is drawn in the browser’s own type size, not in one of tokens.css`);
     const range = document.createRange();
@@ -61,12 +63,16 @@ export function audit({ width, words, touch, typed }) {
       letters.setEnd(node, index + word.length);
       if (new Set([...letters.getClientRects()].map((b) => Math.round(b.top))).size > 1) { faults.push(`the word “${word}” of ${name(el)} is broken in the middle`); break; }
     }
-    let cut = false, floats = false;
+    let cut = false, floats = false, shown = boxes;
     for (let n = el; n && n !== stage.parentElement; n = n.parentElement) {
       const s = style(n);
       if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && s.display !== 'inline') { if (n.scrollWidth > n.clientWidth + 1 && n.clientWidth < 60) faults.push(`the text ${name(el)} is cut to ${n.clientWidth} px, which nobody can read`); cut = true; break; }
       if (s.webkitLineClamp !== 'none' && s.overflowY !== 'visible') { cut = true; break; } // cut after so many lines, on purpose
-      if (/auto|scroll/.test(`${s.overflowY} ${s.overflowX}`) ) { if (n.scrollWidth > n.clientWidth + 1) faults.push(`${name(n)} scrolls sideways`); if (n.scrollHeight > n.clientHeight + 1 && n.clientHeight < 40) faults.push(`the text ${name(el)} scrolls in a box of ${n.clientHeight} px, which nobody can read`); cut = true; break; }
+      if (/auto|scroll/.test(`${s.overflowY} ${s.overflowX}`) ) { if (n.scrollWidth > n.clientWidth + 1) faults.push(`${name(n)} scrolls sideways`); if (n.scrollHeight > n.clientHeight + 1 && n.clientHeight < 40) faults.push(`the text ${name(el)} scrolls in a box of ${n.clientHeight} px, which nobody can read`);
+        // what the box shows of the text can still stand on another text
+        const port = n.getBoundingClientRect();
+        shown = boxes.map((b) => ({ left: Math.max(b.left, port.left), right: Math.min(b.right, port.right), top: Math.max(b.top, port.top), bottom: Math.min(b.bottom, port.bottom) })).filter((b) => b.right > b.left && b.bottom > b.top);
+        cut = true; break; }
       if (s.display === 'inline' || s.display === 'contents') continue;
       const box = n.getBoundingClientRect();
       const bad = boxes.find((b) => b.left < box.left - 1 || b.right > box.right + 1 || b.top < box.top - 4 || b.bottom > box.bottom + 4);
@@ -74,7 +80,8 @@ export function audit({ width, words, touch, typed }) {
       if (s.position === 'absolute') { floats = true; break; }
     }
     if (!cut && boxes.some((b) => b.left < 0 || b.right > width + 1)) faults.push(`the text ${name(el)} is outside the window`);
-    if (!cut) texts.push({ el, boxes, layer: el.closest('.pop, .dialog, .toast, .panel, .tray, .screen-num, .ask, .take-all, .waiter, .calm-row, .card-tag, .toast-call, .sys-note, .more-tile'), floats });
+    if (!cut && el.closest('.desk') && !el.closest('[inert]') && boxes.some((b) => b.bottom > stage.getBoundingClientRect().bottom + 1)) faults.push(`the text ${name(el)} runs off the foot of the window`);
+    if (!cut || shown !== boxes) texts.push({ el, boxes: shown, layer: el.closest('.pop, .dialog, .toast, .panel, .tray, .screen-num, .ask, .take-all, .waiter, .calm-row, .card-tag, .toast-call, .sys-note, .more-tile'), floats });
   }
   for (let i = 0; i < texts.length; i += 1) for (let j = i + 1; j < texts.length; j += 1) {
     const [a, b] = [texts[i], texts[j]];
@@ -120,7 +127,7 @@ export function audit({ width, words, touch, typed }) {
     faults: [...new Set(faults)], fields: [...new Set([...stage.querySelectorAll('[data-f]')].flatMap((el) => el.dataset.f.split(', ')))], parts: [...new Set([...stage.querySelectorAll('[data-el]')].map((el) => el.dataset.el))],
     goals: [...new Set([...stage.querySelectorAll('[data-to]')].map((el) => el.dataset.to))],
     goOff: stage.querySelector('[data-el="go"] > [aria-disabled]') !== null,
-    picture: stage.innerHTML.replace(/ data-(?:to|focus|el|f|v)(?:="[^"]*")?/g, ''),
+    picture: stage.innerHTML.replace(/ data-(?:to|pick|focus|el|f|v)(?:="[^"]*")?/g, ''),
   };
 }
 

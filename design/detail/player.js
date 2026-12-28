@@ -50,7 +50,7 @@ const KB = (() => {
     tick();
   }
   /** How an element looks, without what the eye cannot see: where it leads and whether it is off behind a window. */
-  const looks = (node) => node.outerHTML.replace(/ (?:data-to|data-focus|inert|tabindex)="[^"]*"/g, '');
+  const looks = (node) => node.outerHTML.replace(/ (?:data-to|data-pick|data-focus|inert|tabindex)="[^"]*"/g, '');
   /** The element alone, without what is in it: the same before and after when only its content changed. */
   const box = (node) => looks(node.cloneNode(false));
   /** What differs under `node` from `was`. An element whose box is new, or with nothing left of its content, is taken whole. */
@@ -291,8 +291,11 @@ const KB = (() => {
     addEventListener('resize', () => { if (!S.width) { fit(); renderTools(); } });
     stage.addEventListener('focusin', () => { last = held(); });
     stage.addEventListener('click', (e) => {
-      const to = e.target.closest('[data-to]')?.dataset.to;
-      if (to && !S.before) go(to);
+      const control = e.target.closest('[data-to]');
+      if (!control || S.before) return;
+      // a control can say what the state it leads to is drawn from: the answer its Undo brings back, the one chosen
+      S.picked = control.dataset.pick;
+      go(control.dataset.to);
     });
     addEventListener('keydown', (e) => {
       const away = e.key === 'Escape' && byId.get(S.id)?.moves.find((m) => /\bEsc\b/.test(m.start));
@@ -312,6 +315,6 @@ const KB = (() => {
     show(wanted, query.get('live') === '1');
     if (query.get('from')) arrive(query.get('from'), wanted);
   }
-  return { start, show, go, set, ids: () => Object.keys(page.render), state: S };
+  return { start, show, go, set, ids: () => Object.keys(page.render), state: S, picked: () => S.picked };
 })();
 window.KB = KB;

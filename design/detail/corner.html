@@ -63,8 +63,8 @@ const field = (html) => `<div class="ask-options" data-v="Answers of a call">${h
 function tab(box, o = {}) {
   const x = box.W - 92, y = box.H - 84 - 118 - SIZE.foot;
   // CallTab: the whole figure with its letters, still until a reminder is due
-  const face = CAST.figure({ role: 'sec', team: SEC.team, state: 'ask', size: o.waving ? 96 : 72, still: !o.waving, el: 'tab-cast', label: SEC.who });
-  return `<button type="button" class="call-tab${o.look ? ` is-${o.look}` : ''}" style="left:${x}px;top:${y}px"${at({ v: 'Tab of calls', el: 'tab', to: W('shown'), focus: o.focus, label: `${o.n} waiting: open the call` })}>${face}</button>`
+  const face = CAST.figure({ role: 'sec', team: SEC.team, state: 'ask', size: 118, still: !o.waving, el: 'tab-cast', label: SEC.who });
+  return `<button type="button" class="call-tab${o.look ? ` is-${o.look}` : ''}${o.waving ? ' is-waving' : ''}" style="left:${x}px;top:${y}px"${at({ v: 'Tab of calls', el: 'tab', to: W('shown'), focus: o.focus, label: `${o.n} waiting: open the call` })}>${face}</button>`
     + `<span class="call-badge" data-el="badge" data-v="Number that waits" data-f="questions[]" style="left:${x - 14}px;top:${y - 16}px">${o.n}</span>`;
 }
 const tabbed = (o) => over((box) => tab(box, o));

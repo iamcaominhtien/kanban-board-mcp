@@ -94,6 +94,8 @@
 .ask-text { font-size: var(--text-29); font-weight: var(--weight-800); letter-spacing: var(--tracking-head); line-height: var(--leading-question); overflow-wrap: anywhere; }
 .ask-note { margin-top: var(--space-12); font-size: var(--text-15); font-weight: var(--weight-700); color: var(--night); }
 .ask-bad { color: var(--red-ink); }
+/* desk.css lifts every [data-el="note"]; the line under a question stays where the card puts it */
+.desk .ask-note { bottom: auto; }
 .ask-options { display: flex; gap: var(--space-12); margin-top: var(--space-22); }
 .desk button.opt { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: var(--space-4); min-height: var(--size-56); padding: var(--space-15) var(--space-18) var(--space-16); border-radius: var(--radius-18); }
 .opt b { font-size: var(--text-19); letter-spacing: var(--tracking-big); line-height: var(--leading-tight); }
@@ -162,8 +164,9 @@
 .desk button.call-tab { position: absolute; width: var(--size-92); height: var(--size-118); padding: var(--space-0); border-radius: var(--radius-26) var(--space-0) var(--space-0) var(--radius-26); background-color: var(--orange); box-shadow: var(--shadow-tab); overflow: hidden; z-index: var(--layer-panel); }
 .desk button.call-tab:hover, .desk button.call-tab.is-hover { background-color: var(--butter); }
 .desk button.call-tab:active, .desk button.call-tab.is-pressed { background-color: var(--sand); }
-.call-tab > .cast { position: absolute; left: var(--space-10); top: var(--space-22); }
-.call-tab > .cast-96 { left: calc(var(--space-2) * -1); top: var(--space-10); }
+.call-tab > .cast { position: absolute; left: calc(var(--space-13) * -1); top: var(--space-0); }
+/* the reminder: it hops up in its tab, so the wave is seen in a still picture too */
+.call-tab.is-waving > .cast { top: calc(var(--space-6) * -1); }
 .call-badge { position: absolute; display: grid; place-items: center; min-width: var(--size-30); height: var(--size-30); padding: var(--space-0) var(--space-6); border-radius: var(--radius-round); background-color: var(--paper); color: var(--night); font-size: var(--text-16); font-weight: var(--weight-800); box-shadow: var(--shadow-widget); z-index: var(--layer-dialog); }
 
 /* ---- the lock screen: design/source/LkNames, CallLock and LkEdit ---- */

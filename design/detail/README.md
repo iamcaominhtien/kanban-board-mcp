@@ -108,6 +108,7 @@ The parts are those of the app (`ui/src/components/ai/ai.css`). These values are
 | `states.js` | `states.json` for a page without a server. Made by the check |
 | `desk.css`, `desk.js` | The parts of Home, each once |
 | `day.js`, `home.test.mjs` | The sample day of Home and its test |
+| `call.test.mjs` | The call pages played by clicking: Later, Undo and what follows an answer |
 | `fonts/` | The two typefaces of the app and the heading type of the team’s pages (Bricolage Grotesque), with their licences, so that a page measures the same on every computer |
 
 A row of `states.json`: `id` is `<screen>.<part>.<state>`; `tickets` who builds it; `enters_by`, `leaves_by`; `data` the fields it depends on; `words` the texts, separated by ` | `, which the check looks for on the page; `keyboard`; `moves`. A move has `to`, `start` (what starts it), `changes`, `meanwhile` (what can be done while it plays), `interrupted`, `reduced`. A change has the `part` (the element with this `data-el`), `on` (`from`: it plays on the state that is left; `to`: on the one that is reached), `property`, `from`, `to`, `ms`, `delay`, `curve`. A move plays first all its changes `on: from`, then those `on: to`. The part `content` stands for what differs between the two states: only that fades in, a part that is the same on both (a card, a widget, the header) stays as it is, and what is gone goes at once unless the move names it. `runs` is what goes on moving while the state is shown. `opens: true` marks a state the page can open in (the board was already so when the person came), so no move has to lead there. `motion` is the text of the moves, made by the check.
@@ -120,6 +121,7 @@ A state that nothing leaves has `leaves_by: ["none: <the rule>"]` and `moves: []
     node design/detail/check.mjs --write    # after a change: makes states.js, the texts of the moves and the tables again
     node --test design/detail/check.test.mjs    # that the check finds each kind of fault
     node --test design/detail/home.test.mjs     # the sample day of Home
+    node --test design/detail/call.test.mjs     # the call pages, clicked through
 
 It needs Playwright with Chromium (`NODE_PATH=$(npm root -g)` when it is installed for the whole computer). It takes a picture of every state into `shots/`, which is not committed: `<id>.png` (1280 px, light), `<id>.390.png`, `<id>.dark.png`; for the pages of Home, which have one look, `<id>.png` (2560 × 1080) and `<id>.small.png` (1280 × 800).
 

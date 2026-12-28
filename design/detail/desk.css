@@ -217,6 +217,7 @@
 .up-14 { margin-top: var(--space-14); }
 .wg-n.up-14 { margin-top: calc(var(--space-14) + var(--num-trim)); }
 .w-180 { max-width: var(--size-180); }
+.w-150 { max-width: var(--size-150); }
 .w-200 { max-width: var(--size-200); }
 /* a field and the button under it do not touch */
 .wg-k-your_turn .field + .wg-btns { margin-top: var(--space-8); }

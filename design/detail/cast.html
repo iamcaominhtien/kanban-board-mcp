@@ -46,7 +46,7 @@ function board(box, o = {}) {
 const home = (o = {}, extra = () => '') => D.screen((box) => D.header(box) + board(box, o) + extra(box));
 const state = (name, o = {}, extra) => home({ cast: { state: name }, ...o }, extra);
 /** The words a pointer shows: the role, the team and the state, as the system draws a title. */
-const tip = (box, text) => `<span class="cast-tip" data-v="Words on pointing" style="left:${box.left + 340}px;top:${box.head + 186}px">${esc(text)}</span>`;
+const tip = (box, text) => `<span class="cast-tip" data-v="Words on pointing" style="left:${box.left + 616}px;top:${box.head + 282}px">${esc(text)}</span>`;
 /** A note of this design page, not a part of Home: it says what the picture cannot show. */
 const note0 = (box, text, x = box.left, y = box.H - 80) => `<span class="calm-note cast-note0" data-el="cast-note" data-v="Line about calls" style="left:${x}px;top:${y}px">${esc(text)}</span>`;
 

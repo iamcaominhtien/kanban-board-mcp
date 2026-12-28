@@ -37,6 +37,9 @@ How to read this page: open `lock.html` in a browser, no server or network neede
 | Nobody works, other counts | The widget of Home for “done today” (`widgets.md`) draws the count. With no next run the line is left out; a run on another day says its day, “next run tomorrow at 08:00” | An empty line: it reads as a fault |
 | The preview in Settings | Always a 16:10 sketch of the look, whatever this screen’s shape; the panel scrolls to the widgets on a low or upright window | A preview in each shape: it leaves no room for the choices |
 | `renderLockImage(width, height)` | A PNG of exactly that size. It carries no title in its file name or metadata. It has no clock, no running times and no password field; a whole card says “3 of 5”, and “as of 14:32” stays when the board could not be reached | A picture with the times: they are wrong a minute later |
+| Somebody waits while the quiet screen is up | The same row, with “It waits on Home: close this to answer.” | “Unlock to answer”: nothing is locked |
+| No way to draw on the Mac’s lock screen works (B18) | No switch; Settings says so and that the quiet screen works | A switch that is off: it looks as if it could be turned on |
+| Frame of the lock screen’s Settings | The Settings panel these pages share | The frame of `LkEdit`: a second look for Settings |
 
 <!-- made by check.mjs --write: do not edit below -->
 
@@ -146,20 +149,20 @@ How to read this page: open `lock.html` in a browser, no server or network neede
 
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
-| `board` | Settings, Lock screen | click Numbers → numbers; click Picture → picture; click Hidden → hidden; click a widget marked Add → full; the pointer is over a choice → hover; Tab reaches a choice → focus; the settings are saved → saving; they cannot be saved → failed; the board cannot be reached → offline; somebody changes it on another computer → changed; a second screen is set up → two_screens; a company policy fixes the picture → managed | preference lock | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
-| `numbers` | Numbers is chosen | click Board → board | preference lock.show numbers | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
-| `picture` | Picture is chosen | click Board → board | preference lock.show picture | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
-| `hidden` | titles hidden | click Shown → board | preference lock.titles | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
-| `full` | six widgets are shown, the most there can be: the others say there is no room | click a widget marked Shown → board | preference lock.widgets | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
-| `hover` | the pointer is over a choice | the pointer leaves → board; it is pressed → pressed | preference lock | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
-| `pressed` | the pointer button is down on a choice | the button is released → numbers | preference lock | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
-| `focus` | Tab reaches a choice | Tab moves on → board | preference lock | the choice has the focus; arrows move, Space chooses |
-| `saving` | the choice is being saved | it is saved → board | preference lock: show, titles, widgets | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
-| `failed` | the choice could not be saved | click Try again → saving | error | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
-| `offline` | the board cannot be reached: nothing can be saved | the board is back → board | connection | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
-| `changed` | changed on another computer meanwhile | the line is closed → board | preference lock: show, titles, widgets | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
-| `two_screens` | two screens set up: each has its own look | the second screen is removed → board | preference screens[].lock | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
-| `managed` | a company policy fixes the lock picture: the setting is off with its reason | the policy is lifted → board | system policy | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `board` | Settings, Lock screen | click Numbers → numbers; click Picture → picture; click Hidden → hidden; click a widget marked Add → full; the pointer is over a choice → hover; Tab reaches a choice → focus; the settings are saved → saving; they cannot be saved → failed; the board cannot be reached → offline; somebody changes it on another computer → changed; a second screen is set up → two_screens; a company policy fixes the picture → managed; click Done or press Esc → leaving | preference lock | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `numbers` | Numbers is chosen | click Board → board; click Done or press Esc → leaving | preference lock.show numbers | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `picture` | Picture is chosen | click Board → board; click Done or press Esc → leaving | preference lock.show picture | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `hidden` | titles hidden | click Shown → board; click Done or press Esc → leaving | preference lock.titles | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `full` | six widgets are shown, the most there can be: the others say there is no room | click a widget marked Shown → board; click Done or press Esc → leaving | preference lock.widgets | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `hover` | the pointer is over a choice | the pointer leaves → board; it is pressed → pressed; click Done or press Esc → leaving | preference lock | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `pressed` | the pointer button is down on a choice | the button is released → numbers; click Done or press Esc → leaving | preference lock | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `focus` | Tab reaches a choice | Tab moves on → board; click Done or press Esc → leaving | preference lock | the choice has the focus; arrows move, Space chooses |
+| `saving` | the choice is being saved | it is saved → board; click Done or press Esc → leaving | preference lock: show, titles, widgets | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `failed` | the choice could not be saved | click Try again → saving; click Done or press Esc → leaving | error | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `offline` | the board cannot be reached: nothing can be saved | the board is back → board; click Done or press Esc → leaving | connection | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `changed` | changed on another computer meanwhile | the line is closed → board; click Done or press Esc → leaving | preference lock: show, titles, widgets | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `two_screens` | two screens set up: each has its own look | the second screen is removed → board; click Done or press Esc → leaving | preference screens[].lock | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
+| `managed` | a company policy fixes the lock picture: the setting is off with its reason | the policy is lifted → board; click Done or press Esc → leaving | system policy | Tab goes through What it shows, Ticket titles, the widgets and Done; arrows move inside a choice; Esc is Done |
 
 ### The seventeen kinds
 
@@ -237,7 +240,8 @@ How to read this page: open `lock.html` in a browser, no server or network neede
 | `picture_one` | two screens, and the system takes one picture for all of them | click the switch → picture_restored | system | Tab reaches the switch |
 | `picture_restored` | turned off: the old lock picture is put back | click the switch → picture_on; the old picture file is gone → picture_gone | the old picture kept at turning on | the switch keeps the focus |
 | `picture_gone` | turned off, but the old picture file is gone | click the switch → picture_on | the old picture kept at turning on | Tab reaches the switch |
-| `showing` | the quiet screen: the lock page filling the screen; it is not a lock | a key is pressed or the pointer moves → leaving | as lock.page | any key or pointer move closes the quiet screen and is not passed on |
+| `showing` | the quiet screen: the lock page filling the screen; it is not a lock | a key is pressed or the pointer moves → leaving; a question arrives → asks | as lock.page | any key or pointer move closes the quiet screen and is not passed on |
+| `asks` | the quiet screen is up and somebody waits: it never says to unlock | a key is pressed or the pointer moves → leaving | questions[0] | any key or pointer move closes the quiet screen and is not passed on |
 | `leaving` | it goes; the desktop is as before | 5 minutes pass without input → showing | home.board | Home: focus is where it was |
 | `held` | a video or a full-screen app runs: no quiet screen | it ends → set | home-state | Tab reaches the choice |
 | `no_picture` | a system without a lock picture shows only the quiet screen in Settings | the line is closed → set | system | Tab reaches the choice |
@@ -307,6 +311,12 @@ How to read this page: open `lock.html` in a browser, no server or network neede
 | Line in a panel | – | --space-10 --space-14 | --space-10 | --radius-14 | text --night; ground --sand-soft | --text-14, --weight-600, --leading-body | – | default | not clickable | not reached | its words (status) | fixed words | none |
 | Clock of the lock screen | width --size-340 | 0 | – | – | text --cream | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
 | Line on the lock screen | – | --space-8 --space-18 | – | --radius-round | text --cream; ground --navy; shadow --shadow-widget | --text-16, --weight-700, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| Character, 118 px | width --size-118; height --size-118 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | columns[].tickets[].worker.role | none |
+| Face, 48 px | width --size-48; height --size-48 | 0 | – | 50% | text --night; ground --sky | --text-14, --weight-800, --leading-body | – | default | not clickable | not reached | nothing | columns[].tickets[].worker.role | none |
+| Question on the lock screen | width --size-756; height --size-140 | --space-14 --space-18 --space-14 --space-204 | – | --radius-24 | text --night; ground --orange; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| Character, 214 px | width --size-214; height --size-214 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | “PM, Frontend team” (img) | columns[].tickets[].worker.role | none |
+| One who waits, on the lock screen | width --size-140; height --size-140 | 0 | – | --radius-24 | text --night; ground --orange; shadow --shadow-widget | --text-14, --weight-700, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| Character, 96 px | width --size-96; height --size-96 | 0 | – | – | text --night | --text-14, --weight-700, --leading-body | – | default | not clickable | not reached | “Security, Backend team” (img) | columns[].tickets[].worker.role | none |
 | Button, quiet | min-height --size-46 | 0 --space-18 | --space-8 | --radius-14 | text --night; ground --sand; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 46 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --sand-soft; edge 0 solid transparent; edge colour --line-field. pressed: colours: text --night; ground --line-paper; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: colours: text --quiet; ground --sand-soft; edge 0 solid transparent, cursor: default |
 
 ## Part: lock.password
@@ -328,7 +338,8 @@ How to read this page: open `lock.html` in a browser, no server or network neede
 | `off` | you said no | click Try again → trial | preference live lock | Tab reaches Try again |
 | `unanswered` | no answer before the next lock: the feature turned itself off | click Try again → trial | preference live lock | Tab reaches Try again |
 | `crashed` | the last lock did not end well: the feature turned itself off | click Try again → trial | the mark left by the last lock | Tab reaches Try again |
-| `unsupported` | a macOS version the app does not know, or a call it needs is missing | an update of the app knows this version → never | system version | Tab reaches the switch, which is off and says why |
+| `unsupported` | a macOS version the app does not know, or a call it needs is missing | an update of the app knows this version → never; no way to draw on the lock screen works → no_way | system version | Tab reaches the switch, which is off and says why |
+| `no_way` | no way to draw on the lock screen works on this Mac: there is no switch | an update of the app finds a way → never | system | Tab goes through Settings; nothing here to reach |
 
 ### The seventeen kinds
 
