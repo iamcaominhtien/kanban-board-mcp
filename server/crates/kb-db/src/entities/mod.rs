@@ -86,6 +86,7 @@ pub mod review_finding;
 pub mod sketch;
 pub mod story;
 pub mod ticket;
+pub mod ticket_check;
 pub mod workspace_settings;
 
 /// Every table of the app, in the order the Python metadata sorts them (parents before children).
@@ -174,6 +175,7 @@ pub const TABLES: &[&str] = &[
     "story",
     "board_commit",
     "review_finding",
+    "ticket_check",
 ];
 
 /// A column of a table, as the Python metadata described it.
@@ -9415,6 +9417,139 @@ pub const META: &[TableMeta] = &[
             },
             ColumnMeta {
                 name: "at",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+        ],
+    },
+    TableMeta {
+        name: "ticket_check",
+        columns: &[
+            ColumnMeta {
+                name: "id",
+                kind: "str",
+                nullable: false,
+                primary_key: true,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "ticket_id",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: Some(("ticket", "id")),
+            },
+            ColumnMeta {
+                name: "batch",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "commit",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "kind",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "command",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "state",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "exit_code",
+                kind: "int",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "tail",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "pid",
+                kind: "int",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "pid_started_at",
+                kind: "bigint",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "started_at",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "ended_at",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "asked_by",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "reason",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "created_at",
                 kind: "str",
                 nullable: false,
                 primary_key: false,

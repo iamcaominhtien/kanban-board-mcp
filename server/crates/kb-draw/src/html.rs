@@ -333,24 +333,22 @@ impl<H: Handler> Parser<'_, H> {
                 break;
             }
             // a `<` here
-            let k: isize;
-            if self.raw.get(i + 1).is_some_and(|&c| ascii_alpha(c)) {
-                k = self.parse_starttag(i);
+            let mut k = if self.raw.get(i + 1).is_some_and(|&c| ascii_alpha(c)) {
+                self.parse_starttag(i)
             } else if starts(&self.raw, i, "</") {
-                k = self.parse_endtag(i);
+                self.parse_endtag(i)
             } else if starts(&self.raw, i, "<!--") {
-                k = self.parse_comment(i);
+                self.parse_comment(i)
             } else if starts(&self.raw, i, "<?") {
-                k = self.parse_pi(i);
+                self.parse_pi(i)
             } else if starts(&self.raw, i, "<!") {
-                k = self.parse_html_declaration(i);
+                self.parse_html_declaration(i)
             } else if i + 1 < n || end {
                 self.h.handle_data("<");
-                k = (i + 1) as isize;
+                (i + 1) as isize
             } else {
                 break;
-            }
-            let mut k = k;
+            };
             if k < 0 {
                 if !end {
                     break;

@@ -75,10 +75,10 @@ pub async fn guess_route(repo: &str) -> Result<String, Error> {
     Ok("branch".to_string())
 }
 
-/// The hand-over route of a ticket: its own override, else the project's, guessed when auto.
-pub async fn route_for(session: &kb_db::Session, row: &ai_worktree::Model) -> Result<String, Error> {
+/// The hand-over route set for a ticket: its own override, else the project's; `None` when it is to be guessed.
+async fn set_route(session: &kb_db::Session, row: &ai_worktree::Model) -> Result<Option<String>, Error> {
     if let Some(own) = row.handover.as_deref().filter(|h| !h.is_empty() && *h != "auto") {
-        return Ok(own.to_string());
+        return Ok(Some(own.to_string()));
     }
     let settings = kb_ai::store::get_settings(session, &row.project_id).await?;
     let all = kb_ai::ops::get(Some(&settings));
@@ -87,9 +87,25 @@ pub async fn route_for(session: &kb_db::Session, row: &ai_worktree::Model) -> Re
         .and_then(|w| w.get("handover"))
         .filter(|h| kb_base::pyjson::truthy(h))
         .and_then(Value::as_str)
-        .unwrap_or("auto")
-        .to_string();
-    if chosen != "auto" { Ok(chosen) } else { guess_route(&row.repo).await }
+        .unwrap_or("auto");
+    Ok((chosen != "auto").then(|| chosen.to_string()))
+}
+
+/// The hand-over route of a ticket: its own override, else the project's, guessed when auto.
+pub async fn route_for(session: &kb_db::Session, row: &ai_worktree::Model) -> Result<String, Error> {
+    match set_route(session, row).await? {
+        Some(route) => Ok(route),
+        None => guess_route(&row.repo).await,
+    }
+}
+
+/// Whether a move to Review pushes something: not on the route `local`. Asks only this machine, unlike [`route_for`],
+/// so a page may ask it often.
+pub(crate) async fn review_pushes(session: &kb_db::Session, row: &ai_worktree::Model) -> Result<bool, Error> {
+    match set_route(session, row).await? {
+        Some(route) => Ok(route != "local"),
+        None => Ok(!pytext::strip(&git_try(&row.repo, &["remote", "get-url", "origin"]).await?.stdout).is_empty()),
+    }
 }
 
 static PULL_NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/pull/(\d+)").expect("a fixed pattern"));
@@ -101,6 +117,10 @@ pub async fn on_review(ticket_id: &str) -> Result<Option<Value>, Error> {
 
 /// `on_review` at the end of the run `ended_run`, which the commit of what it left counts for.
 async fn on_review_ending(ticket_id: &str, ended_run: Option<&str>) -> Result<Option<Value>, Error> {
+    // a check in the folder changes files for a while: none of them belongs in a commit
+    if !crate::checks::after_the_checks(ticket_id, "review").await? {
+        return Ok(None);
+    }
     let (row, ticket, route) = {
         let session = kb_db::session();
         let row = ai_worktree::Entity::find_by_id(ticket_id).one(&session).await?;
@@ -187,6 +207,9 @@ pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
         let Some(row) = row.filter(|r| matches!(r.state.as_str(), "active" | "conflict" | "kept")) else {
             return Ok(json!({"merged": false, "refused": "This ticket has no worktree to merge."}));
         };
+        if crate::checks::holds_folder(&session, ticket_id).await? {
+            return Ok(json!({"merged": false, "refused": crate::checks::BUSY_FOLDER}));
+        }
         let route = route_for(&session, &row).await?;
         (row, route)
     };
@@ -368,7 +391,19 @@ pub fn on_status(ticket_id: &str, status: &str, previous: &str, by_ai: bool) {
                 deferred_discard(&ticket_id);
                 call_on_review(&ticket_id, None).await?;
             } else {
-                call_merge(&ticket_id, "person").await?;
+                // a move to Review that still waits for the checks gives up now that the ticket is Done: its push and
+                // its pull request are made here, before the merge that needs them
+                let review_waits = crate::checks::move_waits(&ticket_id, "review");
+                // a check may start again between the wait and the merge: the merge then says so and waits once more
+                while crate::checks::after_the_checks(&ticket_id, "done").await? {
+                    if review_waits {
+                        call_on_review(&ticket_id, None).await?;
+                    }
+                    let merged = call_merge(&ticket_id, "person").await?;
+                    if merged["refused"] != json!(crate::checks::BUSY_FOLDER) {
+                        break;
+                    }
+                }
             }
             Ok(())
         }

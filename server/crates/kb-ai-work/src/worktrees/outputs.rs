@@ -176,6 +176,10 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
         let Some(row) = row.filter(|r| r.state != "removed" && Path::new(&r.path).is_dir()) else {
             return Ok(MoveOutcome::NoWorktree);
         };
+        // a command of a check may be writing these files
+        if crate::checks::holds_folder(&session, ticket_id).await? {
+            return fail(crate::checks::BUSY_FOLDER);
+        }
         let found = outputs_in(&porcelain(&row.path).await?);
         if found.is_empty() {
             return Ok(MoveOutcome::Nothing);
@@ -321,6 +325,9 @@ pub async fn log_tidy(ticket_id: &str, result: &MoveOutcome, by: Option<&str>) -
 pub async fn commit_now(ticket_id: &str, by: &str) -> Result<Value, Error> {
     let row = {
         let session = kb_db::session();
+        if crate::checks::holds_folder(&session, ticket_id).await? {
+            return fail(crate::checks::BUSY_FOLDER);
+        }
         ai_worktree::Entity::find_by_id(ticket_id).one(&session).await?
     };
     let Some(row) = row.filter(|r| r.state != "removed" && Path::new(&r.path).is_dir()) else {

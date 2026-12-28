@@ -57,6 +57,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 sea-orm = { version = "2.0", default-features = false, features = ["macros", "with-json", "sqlx-sqlite", "sqlx-postgres", "sqlx-mysql", "runtime-tokio-rustls", "sqlite-use-returning-for-3_35"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }

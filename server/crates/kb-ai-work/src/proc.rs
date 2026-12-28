@@ -96,8 +96,10 @@ pub struct Spec<'a> {
     pub shell: bool,
 }
 
+/// Stops a child that was started in a process group of its own, with everything it started: its group on macOS and
+/// Linux, its tree on Windows.
 #[cfg(unix)]
-async fn kill_group(pid: Option<u32>) {
+pub async fn kill_group(pid: Option<u32>) {
     if let Some(pid) = pid {
         let _ = Command::new("kill")
             .args(["-KILL", "--", &format!("-{pid}")])
@@ -109,8 +111,20 @@ async fn kill_group(pid: Option<u32>) {
     }
 }
 
+/// Stops a child that was started in a process group of its own, with everything it started: its group on macOS and
+/// Linux, its tree on Windows.
 #[cfg(not(unix))]
-async fn kill_group(_pid: Option<u32>) {}
+pub async fn kill_group(pid: Option<u32>) {
+    if let Some(pid) = pid {
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await;
+    }
+}
 
 fn decode(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(bytes);
