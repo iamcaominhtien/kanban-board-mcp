@@ -42,7 +42,11 @@ export class Normalizer {
     if (v === null || typeof v !== 'object') return typeof v === 'string' ? this.str(v) : v;
     if (Array.isArray(v)) return v.map((x) => this.json(x));
     const o = {};
-    for (const k of Object.keys(v).sort()) o[this.str(k)] = k === 'request_id' && typeof v[k] === 'string' ? '<REQID>' : this.json(v[k]);
+    for (const k of Object.keys(v).sort()) {
+      if (k === 'request_id' && typeof v[k] === 'string') o[k] = '<REQID>';
+      else if (k === 'undo_left_ms' && typeof v[k] === 'number') o[k] = '<MS>'; // what is left differs in every run
+      else o[this.str(k)] = this.json(v[k]);
+    }
     return o;
   }
   // path with query: ids normalized, query parameters sorted

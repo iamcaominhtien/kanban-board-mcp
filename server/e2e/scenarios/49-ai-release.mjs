@@ -588,6 +588,8 @@ export default {
           const card = dlg().getByRole("article", { name: "Frontend team asks" });
           await pick(choice(card, "Try once more"));
           const first = await seconds(other.its);
+          // whole seconds: without a wait a quick reload could show the same one
+          await p.waitForTimeout(1200);
           other.its = await other.openIt();
           const later = await seconds(other.its);
           if (later >= first) throw new Error(`the reload starts the count again: ${first}, then ${later}`);
