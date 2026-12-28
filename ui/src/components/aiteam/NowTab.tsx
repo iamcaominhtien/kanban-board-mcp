@@ -190,14 +190,13 @@ export function NowTab({ projectId, actions }: { projectId: string; actions: Now
   const teams = teamsQ.data;
   const byId = new Map(teams.map((t) => [t.id, t]));
   const active = activeQ.data ?? [];
-  const asking = active.filter((r) => r.state === 'needs_input' && r.question && !r.answer);
   const counts = overview.data?.runs ?? {};
   // a project with no team shows only what has nothing to count: no counts, no Recent, no Spend today
   const hasTeams = teams.length > 0;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18, paddingBottom: 24 }} data-testid="at-now">
       {hasTeams && (
-        <div style={{ display: 'flex', gap: 24, fontSize: 13, flexWrap: 'wrap' }} data-testid="at-counts">
+        <div className="at-counts" data-testid="at-counts">
           <span>
             <b>{(counts.running ?? 0) + (counts.starting ?? 0)}</b> running
           </span>
@@ -219,7 +218,6 @@ export function NowTab({ projectId, actions }: { projectId: string; actions: Now
         projectId={projectId}
         teams={teams}
         active={active}
-        asking={asking}
         onOpenTicket={actions.onOpenTicket}
         onOpenMember={actions.onOpenMember}
       />

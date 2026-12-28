@@ -673,6 +673,7 @@
       ]
     },
     "kinds": [
+      "ai.question",
       "ai.run",
       "ai.step"
     ]

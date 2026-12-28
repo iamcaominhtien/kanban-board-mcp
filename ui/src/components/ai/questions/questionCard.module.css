@@ -1,0 +1,574 @@
+/* The values of design/detail/tokens.css that the question card uses; the look is design/detail/parts.css. */
+.scope {
+  --ink: #1e2a22;
+  --body: #3a4a3e;
+  --muted: #5b6b60;
+  --surface: #ffffff;
+  --surface-quiet: #fbfcfb;
+  --tint: #f6faf7;
+  --tint-pressed: #e8efea;
+  --line: #e3e8e5;
+  --line-soft: #eef3ef;
+  --line-strong: #7d8f84;
+  --line-dashed: #c7d2cb;
+  --accent: #2e6f40;
+  --accent-hover: #275e37;
+  --accent-pressed: #1f4d2c;
+  --accent-soft: #f1f8f3;
+  --on-accent: #ffffff;
+  --focus: #2e6f40;
+  --off-bg: #eef3ef;
+  --off-ink: #5b6b60;
+  --ok-bg: #e6f2ea;
+  --ok-ink: #1f5a31;
+  --bad-bg: #fdece8;
+  --bad-ink: #a5321e;
+  --bad-line: #f0c4b8;
+  --warn-bg: #fef3d9;
+  --warn-ink: #7a5a06;
+  --warn-line: #f0dfa8;
+  --ask-bg: #f6f9fc;
+  --ask-line: #b8c4d2;
+  --ask-muted: #526275;
+  --work-dot: #2f6fb0;
+  --work-bg: #dcebf8;
+  --work-ink: #244e78;
+  --shimmer: #dce6df;
+  --out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --in: cubic-bezier(0.4, 0, 1, 1);
+  --settle: cubic-bezier(0.2, 0.9, 0.3, 1);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.scope *,
+.scope {
+  box-sizing: border-box;
+}
+.scope p,
+.scope h2 {
+  margin: 0;
+}
+.scope button,
+.scope input,
+.scope textarea {
+  font-family: inherit;
+}
+.scope button:focus-visible,
+.scope input:focus-visible,
+.scope textarea:focus-visible,
+/* it gets the focus by itself: seen after the mouse too, or a space would take the answer back unnoticed */
+.scope .undo:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.scope svg {
+  flex-shrink: 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--ask-line);
+  border-radius: 12px;
+  background: var(--ask-bg);
+}
+.card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+/* on a narrow card the chip goes under the name, so that the name is never cut mid-word */
+.head .grow {
+  flex-basis: 120px;
+}
+.who {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.when {
+  color: var(--ask-muted);
+  font-size: 12px;
+}
+.text {
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+button.text {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: opacity 120ms var(--out);
+}
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  white-space: pre-wrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--out),
+    border-color 120ms var(--out);
+}
+.option:hover {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+.option:active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.option[aria-disabled='true'] {
+  border-color: var(--line);
+  background: var(--off-bg);
+  cursor: default;
+}
+.option.chosen,
+.option.chosen[aria-disabled='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  cursor: default;
+}
+.optionName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.cost {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.chipOk {
+  background: var(--ok-bg);
+  color: var(--ok-ink);
+}
+.chipWarn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.chipWork {
+  background: var(--work-bg);
+  color: var(--work-ink);
+}
+.chipPlain {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--body);
+}
+.own {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.label {
+  display: block;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.field {
+  width: 100%;
+  min-height: 34px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.field::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+textarea.field {
+  display: block;
+  min-height: 72px;
+  resize: none;
+}
+.button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  margin: 0;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color 120ms var(--out);
+}
+.button:hover {
+  background: var(--tint);
+}
+.button:active {
+  background: var(--tint-pressed);
+}
+.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.primary:hover {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+.primary:active {
+  border-color: var(--accent-pressed);
+  background: var(--accent-pressed);
+}
+.button[aria-disabled='true'],
+.button[aria-disabled='true']:hover {
+  border-color: var(--line);
+  background: var(--off-bg);
+  color: var(--off-ink);
+  cursor: default;
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.link:hover {
+  color: var(--accent-hover);
+}
+.link:active {
+  color: var(--accent-pressed);
+}
+.said {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--ask-muted);
+  font-size: 12px;
+  animation: fade 180ms var(--out);
+}
+.sent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: pre-wrap;
+  animation: rise 240ms var(--out);
+}
+.line {
+  display: block;
+  color: var(--ask-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ring {
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+}
+.ring circle:last-child {
+  transition: stroke-dashoffset 1s linear;
+}
+.spin {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--line-dashed);
+  border-top-color: var(--work-dot);
+  border-radius: 999px;
+  animation: spin 700ms linear infinite;
+}
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-quiet);
+  color: var(--body);
+  font-size: 12px;
+  animation: fade 180ms var(--out);
+}
+.note svg {
+  margin-top: 2px;
+}
+.note .link {
+  color: inherit;
+}
+.bad {
+  border-color: var(--bad-line);
+  background: var(--bad-bg);
+  color: var(--bad-ink);
+}
+.warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.dim {
+  opacity: 0.6;
+}
+.arrives {
+  animation: arrive 280ms var(--settle);
+}
+.leaving {
+  animation: leave 180ms var(--in) forwards;
+}
+
+/* ---- the list of Needs you ---- */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.top {
+  position: relative;
+}
+/* over the free half of the heading's row, so that it moves nothing when it comes and goes */
+.held {
+  position: absolute;
+  right: 0;
+  bottom: -6px;
+  gap: 10px;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+.folded {
+  composes: option;
+  align-items: center;
+}
+.strong {
+  font-weight: 700;
+}
+.muted {
+  color: var(--muted);
+}
+.skeleton {
+  height: 11px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--line-soft);
+}
+.skeleton i {
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: var(--shimmer);
+  animation: shimmer 1400ms linear infinite;
+}
+
+/* ---- the window that asks for a reason ---- */
+.scrim {
+  position: fixed;
+  z-index: 1300;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(30 42 34 / 45%);
+  animation: fade 180ms var(--out);
+}
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(460px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: var(--surface);
+  animation: arrive 240ms var(--out);
+}
+.dialog h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+.missing {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--body);
+}
+.end {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+@keyframes arrive {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+@keyframes leave {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (max-width: 1100px) {
+  .button,
+  .field {
+    min-height: 44px;
+  }
+  .link {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .note {
+    align-items: center;
+  }
+  .held {
+    padding: 0 10px;
+  }
+}
+@media (max-width: 600px) {
+  /* no room beside the heading: over the gap above it */
+  .held {
+    bottom: calc(100% + 2px);
+  }
+  .card {
+    padding: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scope *,
+  .scope {
+    animation: none !important;
+    transition: none !important;
+  }
+  .ring {
+    display: none;
+  }
+}
+
+/* ---- a question among the comments ---- */
+.entry {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0;
+}
+.entryBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.entryHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}

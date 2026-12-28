@@ -85,6 +85,11 @@ async fn a_ticket_chat_with_a_team_goes_to_the_team_and_its_reply_fills_the_answ
     *runs.refuse.lock().expect("lock") = Some(seams::DeliverError::Run("Ticket not found.".into()));
     let refused = chat::send(&s, &c.id, BY, "Once more", SendOpts::default()).await.expect_err("refused");
     assert_eq!(refused.to_string(), "Ticket not found.");
+    // it is not in the chat, which is free for the same words again
+    let detail = chat::detail(&s, &c.id, BY).await.expect("detail");
+    assert_eq!(detail["messages"].as_array().expect("messages").last().expect("a message")["id"], waiting["ai"]["id"]);
+    *runs.refuse.lock().expect("lock") = None;
+    chat::send(&s, &c.id, BY, "Once more", SendOpts::default()).await.expect("sent again");
     seams::set_runs(None);
 }
 

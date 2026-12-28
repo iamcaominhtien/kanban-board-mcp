@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use kb_ai::store::{active_runs, loads, now_iso};
+use kb_ai::store::{active_runs, now_iso};
 use kb_ai::{audit, guard, runner_link, steps, transcripts};
 use kb_board::tickets as svc_tickets;
 use kb_db::entities::{ai_run, ai_run_message, ticket};
@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use super::describe::publish_run;
 use super::execute::{Failure, execute_cli, in_task_of};
 use super::{ENDED, EndOpts, NewRun, RT, RunError, clip, create_run, defers_to_runner, end, refuse, spawn_execute};
-use crate::resources;
+use crate::{questions, resources};
 
 /// Stop a run from any active state; files stay as they are.
 pub async fn cancel(
@@ -322,7 +322,7 @@ async fn folder_is_busy(session: &Session, run: &ai_run::Model) -> Result<bool, 
     }
 }
 
-/// Writes the parts of a run that its answer changes, only while it is still in state `from`: `false` when somebody
+/// Writes the parts of a run that its answer changes and commits, only while it is still in state `from`: `false` when somebody
 /// else, a Stop say, was first.
 async fn swap_answer(session: &Session, from: &str, to: &ai_run::Model) -> Result<bool, DbErr> {
     let done = ai_run::Entity::update_many()
@@ -336,25 +336,6 @@ async fn swap_answer(session: &Session, from: &str, to: &ai_run::Model) -> Resul
         .await?;
     session.commit().await?;
     Ok(done.rows_affected > 0)
-}
-
-/// Writes the answer on the run's ticket as a comment, and ends the ticket's Pending. An error means that there is no
-/// comment: once it is written the answer stands, so a Pending that cannot be ended is only logged.
-async fn note_answer(session: &Session, run: &ai_run::Model, by: &str, text: &str) -> Result<(), RunError> {
-    let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) else { return Ok(()) };
-    let mut meta = Map::new();
-    meta.insert("answer_to_run".into(), json!(run.id));
-    svc_tickets::add_comment(session, ticket_id, &format!("**Answer:** {text}"), by, Some(&meta)).await?;
-    let ticket = ticket::Entity::find_by_id(ticket_id).one(session).await?;
-    if let Some(ticket) = ticket.filter(|t| t.pending) {
-        let why = Some("Answered the AI's question");
-        if let Err(err) = svc_tickets::reopen::clear_pending(session, &ticket.id, why, false, None).await {
-            tracing::error!(target: "kanban.ai", "Could not end the Pending of {ticket_id} after an answer: {err}");
-            return Ok(session.rollback().await?);
-        }
-    }
-    session.commit().await?;
-    Ok(())
 }
 
 /// Answer the lead's question: the answer is a comment on the ticket and the run resumes its conversation.
@@ -384,7 +365,8 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
         let session = database::session();
         return Ok(ai_run::Entity::find_by_id(run_id).one(&session).await?);
     }
-    let (run, token, asked) = {
+    let _one = questions::RESUME.lock().await;
+    let asked = {
         let session = database::session();
         let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
             return refuse("Run not found.");
@@ -396,48 +378,120 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
         if folder_is_busy(&session, &run).await? {
             return refuse(kb_ai_work::checks::BUSY_FOLDER);
         }
-        let mut q = match loads(run.question.as_deref(), json!({})) {
-            Value::Object(map) => map,
-            _ => Map::new(),
-        };
-        let asked = match q.get("text") {
+        match questions::object(run.question.as_deref()).get("text") {
             Some(Value::String(s)) => s.clone(),
             Some(other) => kb_base::pyjson::py_str(other),
             None => String::new(),
+        }
+    };
+    // (an Undo or a click can land while the answers are read: read them again)
+    for _ in 0..3 {
+        let outbox = questions::outbox_for_words(run_id, text).await?;
+        // answers already given by a click and not yet sent go with this one
+        let earlier: String = outbox
+            .send
+            .iter()
+            .filter_map(|q| questions::answer_of(q).map(|a| format!("\n“{}”:\n{}", q.text, a.words())))
+            .collect();
+        // the choices came first, so they are said first: the words are the later thing and may change them
+        let said = if earlier.is_empty() {
+            format!("{by} answered your question “{asked}”:\n{text}")
+        } else {
+            format!(
+                "{by} answered your questions. Chosen first:{earlier}\n\nThen written:\n{text}\n\n\
+                 Both count; where they differ, go by what was written."
+            )
         };
+        let note = format!("{said}\n\nContinue the work with this answer and finish as instructed.");
+        // kept on the run in the same order: a board stopped while starting repeats all of it
+        let answer = format!("{}\n\n{text}", earlier.trim_start()).trim_start().to_string();
+        let started = resume_run(run_id, by, &format!("**Answer:** {text}"), &answer, note, outbox).await?;
+        if started.is_some() {
+            return Ok(started);
+        }
+    }
+    refuse("Another answer is just arriving: send this one again.")
+}
+
+/// Resume a run that waits: `note` is what its conversation hears, and the answer is a comment on its ticket. The
+/// run starts again and `outbox` is written in one transaction. The caller holds `questions::RESUME`.
+/// `None`: an answer changed since `outbox` was read, so nothing was written and the run still waits. Refused with
+/// `BUSY_FOLDER` while a check works in the folder: the run and its questions are as before, to be given again.
+pub(crate) async fn resume_run(
+    run_id: &str,
+    by: &str,
+    comment: &str,
+    answer: &str,
+    note: String,
+    outbox: questions::Outbox,
+) -> Result<Option<ai_run::Model>, RunError> {
+    let (run, token) = {
+        let session = database::session();
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
+            return refuse("Run not found.");
+        };
+        if folder_is_busy(&session, &run).await? {
+            return refuse(kb_ai_work::checks::BUSY_FOLDER);
+        }
+        let waiting = run;
+        let mut q = questions::object(waiting.question.as_deref());
         q.insert("answered_at".into(), json!(now_iso()));
         q.insert("answered_by".into(), json!(by));
         let token = guard::new_token();
-        let waiting = run;
-        let run = ai_run::Model {
-            question: Some(kb_base::pyjson::dumps(&Value::Object(q))),
-            answer: Some(text.to_string()),
-            state: "starting".to_string(),
-            token_hash: Some(guard::token_hash(&token)),
-            ..waiting.clone()
-        };
-        if !swap_answer(&session, &waiting.state, &run).await? {
+        // only a run that still waits: one cancelled a moment ago stays cancelled
+        let started = ai_run::Entity::update_many()
+            .col_expr(ai_run::Column::Question, Expr::value(Some(kb_base::pyjson::dumps(&Value::Object(q)))))
+            .col_expr(ai_run::Column::Answer, Expr::value(Some(answer.to_string())))
+            .col_expr(ai_run::Column::State, Expr::value("starting"))
+            .col_expr(ai_run::Column::TokenHash, Expr::value(Some(guard::token_hash(&token))))
+            .filter(ai_run::Column::Id.eq(run_id))
+            .filter(ai_run::Column::State.eq("needs_input"))
+            .exec(&session)
+            .await?;
+        if started.rows_affected == 0 {
             return refuse("This run is not waiting for an answer.");
         }
-        // a check may have started since the look above: the run goes back to waiting for its answer, and as nothing
-        // was written on the ticket yet, the same answer can be given again
+        if !outbox.write(&session, by).await? {
+            session.rollback().await?;
+            return Ok(None);
+        }
+        session.commit().await?;
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
+            return refuse("Run not found.");
+        };
+        // a check may have started since the look above: the run goes back to waiting, its questions to what they were
         if folder_is_busy(&session, &run).await? {
+            outbox.take_back(&session).await?;
             swap_answer(&session, &run.state, &waiting).await?;
             return refuse(kb_ai_work::checks::BUSY_FOLDER);
         }
-        if let Err(err) = note_answer(&session, &run, by, text).await {
-            session.rollback().await?;
-            swap_answer(&session, &run.state, &waiting).await?;
-            return Err(err);
-        }
-        (run, token, asked)
+        (run, token)
     };
-    let note = format!(
-        "{by} answered your question “{asked}”:\n{text}\n\nContinue the work with this answer and finish as instructed."
-    );
+    outbox.publish().await;
+    // the run is on its way: a failure to write the note on the ticket must not take that back
+    if let Err(err) = note_on_ticket(&run, by, comment).await {
+        tracing::error!(target: "kanban.ai.runs", "The answer of run {run_id} was not written on its ticket: {err}");
+    }
     spawn_execute(run_id, token, Some(note));
     publish_run(run_id).await?;
     Ok(Some(run))
+}
+
+/// The answer as a comment on the run's ticket, which no longer waits for a person.
+async fn note_on_ticket(run: &ai_run::Model, by: &str, comment: &str) -> Result<(), RunError> {
+    let Some(ticket_id) = run.ticket_id.as_deref().filter(|t| !t.is_empty()) else { return Ok(()) };
+    let session = database::session();
+    let mut meta = Map::new();
+    meta.insert("answer_to_run".into(), json!(run.id));
+    svc_tickets::add_comment(&session, ticket_id, comment, by, Some(&meta)).await?;
+    let ticket = ticket::Entity::find_by_id(ticket_id).one(&session).await?;
+    if let Some(ticket) = ticket.filter(|t| t.pending) {
+        svc_tickets::reopen::clear_pending(&session, &ticket.id, Some("Answered the AI's question"), false, None)
+            .await?;
+    }
+    session.commit().await?;
+    questions::ticket_changed().await;
+    Ok(())
 }
 
 /// A new run on the same ticket and team, continuing the conversation.

@@ -7,6 +7,7 @@ import { ToastProvider } from '../Toast';
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 vi.mock('../../api/client', () => ({ client: http }));
 
+import { question } from '../ai/questions/fixtures';
 import { AiTeamView } from './AiTeamView';
 import { AiBoardContext } from '../ai/aiUi';
 
@@ -87,6 +88,8 @@ function mount() {
       return Promise.resolve({
         data: { totals: { touches: 0, needed: 0, avoidable: 0, unmarked: 0, tickets: 0, runs: 0, perTicket: null } },
       });
+    if (url === '/projects/p1/questions')
+      return Promise.resolve({ data: [question({ ticketId: 'KAN-1', runId: 'r2', text: 'Which database?' })] });
     return Promise.resolve({ data: [] });
   });
   render(
@@ -110,7 +113,8 @@ describe('AI Team › Now', () => {
     mount();
     expect((await screen.findByTestId('at-counts')).textContent).toContain('1 waiting for you');
     expect(screen.getByTestId('team-card-Team An').textContent).toContain('Standard feature');
-    expect((await screen.findByTestId('at-needs-you')).textContent).toContain('Which database?');
+    expect(await screen.findByText('Which database?')).toBeTruthy();
+    expect(screen.getByTestId('at-needs-you').textContent).toContain('Needs you · 1');
     expect((await screen.findAllByTestId('active-run')).length).toBe(2);
     expect((await screen.findByTestId('live-steps')).textContent).toContain('Ran the tests');
   });

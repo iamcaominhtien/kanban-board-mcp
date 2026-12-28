@@ -49,6 +49,9 @@ pub fn defaults() -> Map<String, Value> {
         "knowledge_shared": false,
         // auto: red CI the PR's own change caused, and review comments on it, go to the ticket's Dev by themselves (D21)
         "github": {"on": false, "poll_min": 5, "auto": true},
+        // After so many minutes a question that stops the work, can be undone and has a suggestion is answered with
+        // the suggestion (ai_question). 0: never.
+        "question_wait_minutes": 10,
     });
     match value {
         Value::Object(map) => map,

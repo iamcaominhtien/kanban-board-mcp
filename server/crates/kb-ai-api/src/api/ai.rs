@@ -867,7 +867,8 @@ async fn post_compact(Path(ticket_id): Path<String>) -> ApiResult<Json<Map<Strin
 /// Answer the lead's question; the run resumes its conversation.
 async fn post_answer(Path(run_id): Path<String>, Body(body): Body<TextBody>) -> ApiResult<Json<Map<String, Value>>> {
     let session = kb_db::session();
-    run_of(&session, &run_id).await?;
+    let run = run_of(&session, &run_id).await?;
+    super::ai_questions::may_answer_in(&session, &run.project_id).await?;
     let run = svc_runs::answer(&run_id, &by(), &body.text).await.map_err(|e| run_value(e, 409))?;
     invalidate().await;
     run_dict(run)
@@ -876,7 +877,11 @@ async fn post_answer(Path(run_id): Path<String>, Body(body): Body<TextBody>) -> 
 /// Tell the run something: live when its lead runs, else its next turn.
 async fn post_message(Path(run_id): Path<String>, Body(body): Body<TextBody>) -> ApiResult<Json<Map<String, Value>>> {
     let session = kb_db::session();
-    run_of(&session, &run_id).await?;
+    let run = run_of(&session, &run_id).await?;
+    // to a run that waits, the message is the answer
+    if run.state == "needs_input" {
+        super::ai_questions::may_answer_in(&session, &run.project_id).await?;
+    }
     let out = svc_runs::send_message(&run_id, &body.text, &by(), None, true).await.map_err(|e| run_value(e, 422))?;
     Ok(Json(out))
 }
