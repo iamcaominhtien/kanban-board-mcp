@@ -1770,6 +1770,34 @@ CREATE TABLE review_finding (
 
 CREATE INDEX ix_review_finding_ticket_id ON review_finding (ticket_id);
 
+CREATE TABLE ai_question (
+	id VARCHAR(255) NOT NULL, 
+	project_id VARCHAR(255) NOT NULL, 
+	ticket_id VARCHAR(255), 
+	run_id VARCHAR(255), 
+	asker LONGTEXT NOT NULL, 
+	action LONGTEXT, 
+	level LONGTEXT NOT NULL, 
+	text LONGTEXT NOT NULL, 
+	options LONGTEXT NOT NULL, 
+	reversible BOOL NOT NULL, 
+	state LONGTEXT NOT NULL, 
+	answer LONGTEXT, 
+	asked_at LONGTEXT NOT NULL, 
+	default_at LONGTEXT, 
+	remind_at LONGTEXT, 
+	answered_at LONGTEXT, 
+	answered_by LONGTEXT, 
+	delivered_at LONGTEXT, 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_ai_question_project_id ON ai_question (project_id);
+
+CREATE INDEX ix_ai_question_run_id ON ai_question (run_id);
+
+CREATE INDEX ix_ai_question_ticket_id ON ai_question (ticket_id);
+
 CREATE TABLE `release` (
 	ticket_id VARCHAR(255) NOT NULL, 
 	project_id VARCHAR(255) NOT NULL, 

@@ -1790,6 +1790,34 @@ CREATE INDEX ix_ticket_check_state ON ticket_check (state);
 
 CREATE INDEX ix_ticket_check_ticket_id ON ticket_check (ticket_id);
 
+CREATE TABLE ai_question (
+	id VARCHAR NOT NULL, 
+	project_id VARCHAR NOT NULL, 
+	ticket_id VARCHAR, 
+	run_id VARCHAR, 
+	asker VARCHAR NOT NULL, 
+	action VARCHAR, 
+	level VARCHAR NOT NULL, 
+	text VARCHAR NOT NULL, 
+	options VARCHAR NOT NULL, 
+	reversible BOOLEAN NOT NULL, 
+	state VARCHAR NOT NULL, 
+	answer VARCHAR, 
+	asked_at VARCHAR NOT NULL, 
+	default_at VARCHAR, 
+	remind_at VARCHAR, 
+	answered_at VARCHAR, 
+	answered_by VARCHAR, 
+	delivered_at VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_ai_question_project_id ON ai_question (project_id);
+
+CREATE INDEX ix_ai_question_run_id ON ai_question (run_id);
+
+CREATE INDEX ix_ai_question_ticket_id ON ai_question (ticket_id);
+
 CREATE TABLE "release" (
 	ticket_id VARCHAR NOT NULL, 
 	project_id VARCHAR NOT NULL, 

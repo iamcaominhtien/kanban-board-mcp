@@ -95,8 +95,31 @@ pub static REPORT_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
             },
             "asks": {
                 "type": "array",
-                "items": {"type": "string"},
-                "description": "Questions a person must answer before the work can continue",
+                "items": {"anyOf": [
+                    {"type": "string"},
+                    {
+                        "type": "object",
+                        "properties": {
+                            "text": {"type": "string"},
+                            "options": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "label": {"type": "string"},
+                                        "cost": {"type": "string", "description": "What this choice costs"},
+                                        "suggested": {"type": "boolean"},
+                                    },
+                                    "required": ["label"],
+                                },
+                            },
+                            "level": {"type": "string", "enum": ["stops", "can_wait"]},
+                            "reversible": {"type": "boolean"},
+                        },
+                        "required": ["text"],
+                    },
+                ]},
+                "description": "Questions for a person, each with the choices they can click (one suggested). With status question, one whose level is stops (default) makes you wait for the answer.",
             },
             "skills": {
                 "type": "array",

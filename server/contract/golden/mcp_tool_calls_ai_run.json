@@ -129,10 +129,10 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"posted\":true,\"to\":\"An Nguyen\",\"next\":\"Stop now and end your turn. The board resumes this run with the answer.\"}"
+        "text": "Error executing tool ai_run: At most 6 options."
       }
     ],
-    "isError": false
+    "isError": true
   },
   "ask: a parameter it does not use": {
     "content": [

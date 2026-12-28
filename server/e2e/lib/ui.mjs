@@ -209,3 +209,24 @@ export async function toIdeaList(p) {
   if (await back.count()) await back.click();
   await p.getByTestId('idea-space').waitFor();
 }
+
+// Clicks a choice or Send of a question card as a person does: the card drops a click on one that appeared or moved
+// less than half a second ago, so it waits until the button has stood still.
+export async function pick(button) {
+  await button.evaluate(
+    (el) =>
+      new Promise((done) => {
+        let since = Date.now();
+        let last = el.getBoundingClientRect().top;
+        const look = () => {
+          const { top } = el.getBoundingClientRect();
+          if (top !== last) since = Date.now();
+          last = top;
+          if (Date.now() - since > 700) done();
+          else setTimeout(look, 50);
+        };
+        look();
+      }),
+  );
+  await button.click();
+}

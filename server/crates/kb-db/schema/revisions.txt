@@ -86,4 +86,5 @@ c1e3a5b7d9f2 a9c3e5b7d1f4 c1e3a5b7d9f2_idea_weekly_grooming_off.py
 d4a6c8e0b2f4 c1e3a5b7d9f2 d4a6c8e0b2f4_idea_advice_facts.py
 b6d8f0a2c4e7 d4a6c8e0b2f4 b6d8f0a2c4e7_review_findings_and_board_commits.py
 a5c8e1f3b7d2 b6d8f0a2c4e7 a5c8e1f3b7d2_ticket_check.py
-b7d9f1a3c5e8 a5c8e1f3b7d2 b7d9f1a3c5e8_release.py
+e2a4c6f8b0d3 a5c8e1f3b7d2 e2a4c6f8b0d3_ai_question.py
+b7d9f1a3c5e8 e2a4c6f8b0d3 b7d9f1a3c5e8_release.py

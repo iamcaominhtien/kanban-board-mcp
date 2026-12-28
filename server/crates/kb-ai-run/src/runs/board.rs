@@ -15,57 +15,37 @@ use kb_db::sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, Qu
 use serde_json::{Map, Value, json};
 
 use super::{NewRun, RT, RunError, cancel, cancel_for_ticket, clip, create_run, refuse, send_message};
+use crate::questions::{self, Ask, Level};
 use crate::touches;
 
-/// `str(value or "")`.
-fn text_or_empty(value: Option<&Value>) -> String {
-    match value.filter(|v| pyjson::truthy(v)) {
-        Some(Value::String(s)) => s.clone(),
-        Some(other) => pyjson::py_str(other),
-        None => String::new(),
-    }
-}
-
-/// The labels and details of a question's options.
-pub fn question_options(options: Option<&[Value]>) -> (Vec<String>, Vec<Value>) {
-    let mut labels: Vec<String> = Vec::new();
-    let mut details: Vec<Value> = Vec::new();
-    for o in options.unwrap_or(&[]) {
-        let (label, description, recommended) = match o {
-            Value::Object(map) => {
-                let named = map.get("label").filter(|v| pyjson::truthy(v)).or_else(|| map.get("text"));
-                (
-                    clip(pytext::strip(&text_or_empty(named)), 200),
-                    clip(pytext::strip(&text_or_empty(map.get("description"))), 300),
-                    map.get("recommended").is_some_and(pyjson::truthy),
-                )
-            }
-            Value::String(s) => (clip(pytext::strip(s), 200), String::new(), false),
-            other => (clip(pytext::strip(&pyjson::py_str(other)), 200), String::new(), false),
-        };
-        if !label.is_empty() {
-            details.push(json!({"label": label, "description": description, "recommended": recommended}));
-            labels.push(label);
-        }
-    }
-    labels.truncate(6);
-    details.truncate(6);
-    (labels, details)
-}
-
-/// The lead asks a person (ai_run ask): the run parks in Needs input when its process stops.
-pub async fn record_question(
-    ctx: &RunContext,
-    text: &str,
-    options: Option<&[Value]>,
-) -> Result<Map<String, Value>, RunError> {
-    let text = pytext::strip(text);
+/// The lead asks a person (ai_run ask). A question that stops the work parks the run in Needs input when its process
+/// stops; one that can wait leaves it going.
+///
+/// # Errors
+/// `Value` when there is no text, more than six options, or nothing suggested on a question that can wait.
+pub async fn record_question(ctx: &RunContext, ask: Ask) -> Result<Map<String, Value>, RunError> {
+    let mut ask = ask;
+    let text = pytext::strip(&ask.text);
     if text.is_empty() {
         return Err(RunError::Value("ai_run(action='ask') needs `question`.".to_string()));
     }
-    let (labels, details) = question_options(options);
+    ask.text = clip(text, 1000);
+    if ask.options.len() > questions::MAX_OPTIONS {
+        return Err(RunError::Value("At most 6 options.".to_string()));
+    }
+    if ask.level == Level::CanWait && !ask.options.iter().any(|o| o.suggested) {
+        return Err(RunError::Value(
+            "A question that can wait needs one suggested option: you go on with it.".to_string(),
+        ));
+    }
+    let labels: Vec<&str> = ask.options.iter().map(|o| o.label.as_str()).collect();
+    let details: Vec<Value> = ask
+        .options
+        .iter()
+        .map(|o| json!({"label": o.label, "description": o.cost, "recommended": o.suggested}))
+        .collect();
     let mut q = Map::new();
-    q.insert("text".into(), json!(clip(text, 1000)));
+    q.insert("text".into(), json!(ask.text));
     q.insert("options".into(), json!(labels));
     q.insert("option_details".into(), json!(details));
     q.insert("to".into(), json!(ctx.on_behalf_of));
@@ -75,11 +55,14 @@ pub async fn record_question(
         let Some(run) = ai_run::Entity::find_by_id(ctx.run_id.as_str()).one(&session).await? else {
             return Err(RunError::Value("Run not found.".to_string()));
         };
-        q.insert("previous".into(), json!(touches::carry_answer(run.question.as_deref(), run.answer.as_deref())));
-        let mut row = kb_db::edit(run);
-        row.question = Set(Some(pyjson::dumps(&Value::Object(q.clone()))));
-        row.update(&session).await?;
-        session.commit().await?;
+        questions::add_for_run(&session, &run, std::slice::from_ref(&ask)).await?;
+        if ask.level == Level::Stops {
+            q.insert("previous".into(), json!(touches::carry_answer(run.question.as_deref(), run.answer.as_deref())));
+            let mut row = kb_db::edit(run);
+            row.question = Set(Some(pyjson::dumps(&Value::Object(q.clone()))));
+            row.update(&session).await?;
+            session.commit().await?;
+        }
     }
     let mut detail = Map::new();
     detail.insert("question".into(), q.get("text").cloned().unwrap_or(Value::Null));
@@ -100,7 +83,11 @@ pub async fn record_question(
     let mut out = Map::new();
     out.insert("posted".into(), json!(true));
     out.insert("to".into(), json!(ctx.on_behalf_of));
-    out.insert("next".into(), json!("Stop now and end your turn. The board resumes this run with the answer."));
+    let next = match ask.level {
+        Level::Stops => "Stop now and end your turn. The board resumes this run with the answer.",
+        Level::CanWait => "Go on with your suggestion; the person can change it.",
+    };
+    out.insert("next".into(), json!(next));
     Ok(out)
 }
 
@@ -138,6 +125,7 @@ pub async fn before_ticket_change(
     let by = by.filter(|b| !b.is_empty()).unwrap_or("board");
     if deleting {
         cancel_for_ticket(ticket_id, by, "The ticket was deleted.", Some("deleted")).await?;
+        questions::withdraw_for_ticket(ticket_id).await?;
         return Ok(());
     }
     if let NewAssignee::To(assignee) = assignee {
