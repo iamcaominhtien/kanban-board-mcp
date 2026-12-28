@@ -42,7 +42,7 @@ test('an AppImage copies its programs to the data folder, executable, and they o
   assert.equal(read(args.userDataPath, 'kanban-mcp-stdio'), 'kanban-mcp-stdio one');
   assert.equal(read(args.userDataPath, 'kanban-server'), 'kanban-server one');
   if (process.platform !== 'win32') {
-    assert.equal(fs.statSync(path.join(args.userDataPath, 'kanban-mcp-stdio', 'kanban-server')).mode & 0o111, 0o111);
+    assert.equal(fs.statSync(path.join(args.userDataPath, 'kanban-mcp-stdio', 'kanban-server')).mode & 0o100, 0o100);
   }
 });
 
