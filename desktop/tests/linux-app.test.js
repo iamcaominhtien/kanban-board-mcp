@@ -107,6 +107,9 @@ test('the Linux app carries the server and MCP programs, an icon and its desktop
   assert.equal(pkg.build.linux.publish, null);
   assert.ok(fs.existsSync(path.join(__dirname, '..', pkg.build.linux.icon)));
   assert.equal(pkg.desktopName, `${pkg.build.linux.executableName}.desktop`);
+  // the window's class is the executable's name (seen with xprop on the installed deb); a panel groups the window
+  // under the menu entry only when the two match
+  assert.equal(pkg.build.linux.desktop.entry.StartupWMClass, pkg.build.linux.executableName);
 });
 
 test('the release builds Linux on the oldest hosted ubuntu, starts the AppImage, and keeps and uploads both files', () => {

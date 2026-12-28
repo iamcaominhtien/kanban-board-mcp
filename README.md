@@ -138,7 +138,7 @@ If it stops with a message about FUSE, start it with `./Kanban-Board-<version>.A
 
 When a new version is out, the app says so and links to the release page. It does not update itself: install the new file the same way.
 
-**Coming from the web version?** The app reads the same settings file, `~/.kanban-board/config.json`. A data folder you chose in the web version (Settings), or a PostgreSQL or MySQL database, is used by the app too, so you see the same board. If you chose neither, the app starts with an empty board in `~/.config/Kanban Board/`: in the web version, choose a data folder in Settings first (for example `~/.kanban-board/data`), stop the web version, then open the app. Removing the app keeps both folders.
+**Coming from the web version?** The app reads the same settings file, `~/.kanban-board/config.json`. A data folder you chose in the web version (Settings), or a PostgreSQL or MySQL database, is used by the app too, so you see the same board. If you chose neither, the app starts with an empty board in `~/.config/kanban-board-desktop/`: in the web version, choose a data folder in Settings first (for example `~/.kanban-board/data`), stop the web version, then open the app. Removing the app keeps both folders.
 
 ## More Docs
 

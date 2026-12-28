@@ -143,6 +143,11 @@
       ],
       "executableName": "kanban-board",
       "publish": null,
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "kanban-board"
+        }
+      },
       "category": "Office",
       "icon": "build/icon.png",
       "synopsis": "Kanban board for you and your AI agents",
