@@ -29,17 +29,19 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: questions[] | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty; click In the URL → sent; the pointer is over an answer → hover; Tab reaches an answer → focus; a question without choices arrives → text_field; click In memory after the run ended → answer_failed | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; the last item goes → empty; the pointer is over an answer → hover; Tab reaches an answer → focus; click In the URL → sent; a question without choices arrives → text_field; click In memory after the run ended → answer_failed; three more questions arrive → several | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: questions[] | Try again has the focus; Enter reads again |
-| `hover` | the pointer comes over an answer | the button is pressed → pressed; the pointer leaves → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
-| `pressed` | an answer is held down | the pointer releases the button → sent | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `hover` | the pointer comes over an answer | it is pressed → pressed; the pointer leaves → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `pressed` | an answer is held down | the pointer releases it → sent | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `focus` | Tab reaches an answer | press Enter → sent; Tab moves on → normal | home snapshot: questions[] | the first answer has the focus; Enter sends it |
-| `sent` | an answer is chosen; it goes after 10 s | click Undo → normal; the 10 s are over → answered | home snapshot: questions[] | Undo has the focus |
-| `answered` | the 10 s passed and the answer went | click Show the next question → normal | home snapshot: questions[] | the link has the focus |
+| `sent` | an answer is chosen; it goes after 10 s | click Undo → normal; the 10 s are over → sending | home snapshot: questions[] | Undo has the focus |
+| `sending` | the 10 s passed: the answer is on its way | the server takes the answer → answered; the run has ended meanwhile → answer_failed | home snapshot: questions[] | nothing to press |
+| `answered` | the answer went | click Show the next question → normal | home snapshot: questions[] | the link has the focus |
 | `answer_failed` | the answer could not be sent; why stays for 6 s | the 6 s are over → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
-| `text_field` | the question has no choices | press Enter → sent | home snapshot: questions[] | Send has the focus; Enter in the field sends too |
+| `text_field` | the question has no choices | press Enter → sent | home snapshot: questions[] | Send has the focus; the field takes it only when clicked; Enter in the field sends |
+| `several` | more questions wait: the heading counts them; the widget shows the oldest | click In the URL → sent | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 
 ### The seventeen kinds
 
@@ -50,13 +52,13 @@ New: the app has no widgets today.
 | normal | `widgets.your_turn_2x2.normal` |
 | long text | `widgets.your_turn_2x2.long` |
 | Vietnamese text | `widgets.your_turn_2x2.long` |
-| many | `widgets.your_turn_2x2.long` |
+| many | `widgets.your_turn_2x2.several` |
 | too many | `widgets.your_turn_2x2.long` |
 | pointer over | `widgets.your_turn_2x2.hover` |
 | pressed | `widgets.your_turn_2x2.pressed` |
 | keyboard focus | `widgets.your_turn_2x2.focus` |
-| disabled with its reason | none: it has no control that can be off |
-| at work | `widgets.your_turn_2x2.sent` |
+| disabled with its reason | `home.board.offline` |
+| at work | `widgets.your_turn_2x2.sending` |
 | done | `widgets.your_turn_2x2.answered` |
 | failed | `widgets.your_turn_2x2.failed` |
 | not connected | none: one state for all of Home, home.board.offline: each widget keeps what it showed |
@@ -68,18 +70,18 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x2 | width --size-294; height --size-294 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Your turn” | fixed words | none |
+| Widget, 2x2 | width --size-294; height --size-294 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Your turn” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Your turn” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Main sentence of a widget | – | 0 | – | – | text --night | --text-26, --weight-700, --leading-big | – | default | not clickable | not reached | its words | questions[].text, done_today.length, questions[].options, questions[].answer | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | questions[].title | none |
-| Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --navy; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --night; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge --edge solid --night | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --butter; edge --edge solid --night. pressed: colours: text --night; ground --sand; edge --edge solid --night. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Your turn” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Main sentence of a widget | – | 0 | – | – | text --night | --text-25, --weight-700, --leading-big | – | default | not clickable | not reached | its words | questions[].text, done_today, questions[].answer | none |
+| Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --night; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | questions[].options | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --navy; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | questions[].options | pointer over: colours: text --night; ground --butter; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Big number | – | 0 | – | – | text --night | --text-58, --weight-800, --leading-num | – | default | not clickable | not reached | its words | questions.length | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Field of an answer | width 100%; min-height --size-touch | 0 --space-14 | – | --radius-14 | text --night; ground --paper; edge --edge solid --line-field | --text-15, --weight-400, --leading-body | – | default | at least 44 × 44 px, 44 px high | in reading order | “Your answer” | fixed words | keyboard focus: outline: --space-3 solid --yellow |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | questions[].options | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Field of an answer | width 100%; min-height --size-touch | 0 --space-14 | – | --radius-14 | text --night; ground --paper; edge --edge solid --line-field | --text-15, --weight-400, --leading-body | --layer-widget | default | at least 44 × 44 px, 44 px high | in reading order | “Your answer” | fixed words | keyboard focus: outline: --space-3 solid --yellow |
 
 ## Part: widgets.your_turn_3x1
 
@@ -88,10 +90,15 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: questions[] | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; the last item goes → empty; click In the URL → sent; a question without choices arrives → text_field; click In memory after the run ended → answer_failed | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: questions[] | Try again has the focus; Enter reads again |
+| `sent` | an answer is chosen; it goes after 10 s | click Undo → normal; the 10 s are over → sending | home snapshot: questions[] | Undo has the focus |
+| `sending` | the 10 s passed: the answer is on its way | the server takes the answer → answered; the run has ended meanwhile → answer_failed | home snapshot: questions[] | nothing to press |
+| `answered` | the answer went | click Show the next question → normal | home snapshot: questions[] | the link has the focus |
+| `answer_failed` | the answer could not be sent; why stays for 6 s | the 6 s are over → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `text_field` | the question has no choices | press Enter → sent | home snapshot: questions[] | Send has the focus; the field takes it only when clicked; Enter in the field sends |
 
 ### The seventeen kinds
 
@@ -107,12 +114,12 @@ New: the app has no widgets today.
 | pointer over | none: its look is in the Values table, column Changes, measured from desk.css |
 | pressed | none: its look is in the Values table, column Changes, measured from desk.css |
 | keyboard focus | `widgets.your_turn_3x1.failed` |
-| disabled with its reason | none: it has no control that can be off |
-| at work | none: it reports what the board knows and starts nothing |
-| done | none: nothing is finished from here |
+| disabled with its reason | `home.board.offline` |
+| at work | `widgets.your_turn_3x1.sending` |
+| done | `widgets.your_turn_3x1.answered` |
 | failed | `widgets.your_turn_3x1.failed` |
 | not connected | none: one state for all of Home, home.board.offline: each widget keeps what it showed |
-| changed by somebody else meanwhile | none: the next read draws it anew, with no state of its own |
+| changed by somebody else meanwhile | `widgets.your_turn_3x1.answer_failed` |
 | no right to change | none: the owner of the computer may use everything on Home |
 
 ### Values
@@ -120,16 +127,17 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 3x1 | width --size-448; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Your turn” | fixed words | none |
+| Widget, 3x1 | width --size-448; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Your turn” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Your turn” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Main sentence of a widget | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-big | – | default | not clickable | not reached | its words | questions[].text, done_today.length | none |
-| Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --navy; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --night; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge --edge solid --night | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --butter; edge --edge solid --night. pressed: colours: text --night; ground --sand; edge --edge solid --night. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Your turn” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Main sentence of a widget | max-width --size-300 | 0 | – | – | text --night | --text-17, --weight-700, --leading-big | – | default | not clickable | not reached | its words | questions[].text, done_today, questions[].answer | none |
+| Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --night; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | questions[].options | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --navy; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | questions[].options | pointer over: colours: text --night; ground --butter; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | questions[].options | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Field of an answer | width 100%; min-height --size-touch | 0 --space-14 | – | --radius-14 | text --night; ground --paper; edge --edge solid --line-field | --text-15, --weight-400, --leading-body | --layer-widget | default | at least 44 × 44 px, 44 px high | in reading order | “Your answer” | fixed words | keyboard focus: outline: --space-3 solid --yellow |
 
 ## Part: widgets.your_turn_1x1
 
@@ -170,15 +178,15 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 1x1 | width --size-140; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Your turn” | fixed words | none |
+| Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Your turn” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Your turn” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Big number | – | 0 | – | – | text --night | --text-44, --weight-800, --leading-num | – | default | not clickable | not reached | its words | questions.length | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Your turn” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Big number | – | 0 | – | – | text --night | --text-58, --weight-800, --leading-num | – | default | not clickable | not reached | its words | questions.length | none |
 | Main sentence of a widget | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-12, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.review_1x1
 
@@ -219,15 +227,15 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 1x1 | width --size-140; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Review” | fixed words | none |
+| Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Review” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Review” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Big number | – | 0 | – | – | text --night | --text-44, --weight-800, --leading-num | – | default | not clickable | not reached | its words | reviews.length | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Review” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Big number | – | 0 | – | – | text --night | --text-58, --weight-800, --leading-num | – | default | not clickable | not reached | its words | reviews.length | none |
 | Main sentence of a widget | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-12, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.review_2x1
 
@@ -268,14 +276,15 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Review” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Review” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Review” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Main sentence of a widget | – | 0 | – | – | text --night | --text-20, --weight-700, --leading-big | – | default | not clickable | not reached | its words | reviews.length, reviews[].title | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | reviews[].key, reviews.length | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Review” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Row in a widget | – | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | reviews[] | none |
+| Main sentence of a widget | – | 0 | – | – | text --night | --text-16, --weight-700, --leading-big | – | default | not clickable | not reached | its words | reviews[].title | none |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | reviews[].by, reviews[].since | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.overdue_1x1
 
@@ -316,15 +325,15 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 1x1 | width --size-140; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Overdue” | fixed words | none |
+| Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Overdue” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Overdue” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Big number | – | 0 | – | – | text --night | --text-44, --weight-800, --leading-num | – | default | not clickable | not reached | its words | overdue.length | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Overdue” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Big number | – | 0 | – | – | text --night | --text-58, --weight-800, --leading-num | – | default | not clickable | not reached | its words | overdue.length | none |
 | Main sentence of a widget | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-12, --weight-500, --leading-body | – | default | not clickable | not reached | its words | overdue[].due | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | overdue[].due | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.next_up_2x1
 
@@ -333,12 +342,16 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: next_up | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty; click Start with Frontend team → confirm; the team is deleted → no_team | home snapshot: next_up | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; the last item goes → empty; the pointer is over the widget → hover; Tab reaches the widget → focus; click the widget → confirm; the run cannot start → start_failed; the team is deleted → no_team | home snapshot: next_up | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: next_up | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: next_up | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: next_up | Try again has the focus; Enter reads again |
-| `confirm` | Start is clicked: it asks first | click Start → started; click Not now → normal | home snapshot: next_up | Start has the focus |
+| `hover` | the pointer comes over the widget | it is pressed → pressed; the pointer leaves → normal | home snapshot: next_up | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `pressed` | the widget is held down | the pointer releases it → confirm | home snapshot: next_up | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `focus` | Tab reaches the widget | press Enter → confirm; Tab moves on → normal | home snapshot: next_up | the widget has the focus; Enter asks |
+| `confirm` | the widget is clicked: it asks first | click Start → started; click Not now → normal | home snapshot: next_up | Start has the focus |
 | `started` | Start is clicked in the question | the next ticket comes up → normal | home snapshot: next_up | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `start_failed` | the run cannot start: the reason of the app stays for 6 s | the 6 s are over → normal | home snapshot: next_up | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `no_team` | no team can take the ticket | a team is set up → normal | home snapshot: next_up | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 
 ### The seventeen kinds
@@ -352,10 +365,10 @@ New: the app has no widgets today.
 | Vietnamese text | `widgets.next_up_2x1.long` |
 | many | `widgets.next_up_2x1.long` |
 | too many | `widgets.next_up_2x1.long` |
-| pointer over | none: its look is in the Values table, column Changes, measured from desk.css |
-| pressed | none: its look is in the Values table, column Changes, measured from desk.css |
-| keyboard focus | `widgets.next_up_2x1.failed` |
-| disabled with its reason | `widgets.next_up_2x1.no_team` |
+| pointer over | `widgets.next_up_2x1.hover` |
+| pressed | `widgets.next_up_2x1.pressed` |
+| keyboard focus | `widgets.next_up_2x1.focus` |
+| disabled with its reason | `widgets.next_up_2x1.no_team`, `home.board.offline` |
 | at work | none: it reports what the board knows and starts nothing |
 | done | `widgets.next_up_2x1.started` |
 | failed | `widgets.next_up_2x1.failed` |
@@ -368,16 +381,16 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Next up” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Next up” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Next up” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Main sentence of a widget | – | 0 | – | – | text --night | --text-20, --weight-700, --leading-big | – | default | not clickable | not reached | its words | next_up.title | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | next_up.why | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --navy; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --night; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge --edge solid --night | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --butter; edge --edge solid --night. pressed: colours: text --night; ground --sand; edge --edge solid --night. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Start the next ticket” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Main sentence of a widget | max-width --size-200 | 0 | – | – | text --night | --text-20, --weight-700, --leading-big | – | default | not clickable | not reached | its words | next_up.title | none |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | next_up.priority | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --night; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --navy; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --butter; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.ready_to_close_2x1
 
@@ -386,15 +399,16 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: ready_to_close | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty; click Close ticket → confirm; the pointer is over Close ticket → hover; Tab reaches Close ticket → focus | home snapshot: ready_to_close | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; the last item goes → empty; the pointer is over the widget → hover; Tab reaches the widget → focus; click the widget → confirm; the server refuses to close it → close_failed | home snapshot: ready_to_close | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: ready_to_close | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: ready_to_close | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: ready_to_close | Try again has the focus; Enter reads again |
-| `hover` | the pointer comes over Close ticket | the link is pressed → pressed; the pointer leaves → normal | home snapshot: ready_to_close | Tab reaches the whole widget, then its buttons; Enter does what a click does |
-| `pressed` | Close ticket is held down | the pointer releases the link → confirm | home snapshot: ready_to_close | Tab reaches the whole widget, then its buttons; Enter does what a click does |
-| `focus` | Tab reaches Close ticket | press Enter → confirm; Tab moves on → normal | home snapshot: ready_to_close | Close ticket has the focus; Enter asks |
-| `confirm` | Close ticket is clicked: it asks first | click Close → closed; click Keep → normal | home snapshot: ready_to_close | Close has the focus |
+| `hover` | the pointer comes over the widget | it is pressed → pressed; the pointer leaves → normal | home snapshot: ready_to_close | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `pressed` | the widget is held down | the pointer releases it → confirm | home snapshot: ready_to_close | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `focus` | Tab reaches the widget | press Enter → confirm; Tab moves on → normal | home snapshot: ready_to_close | the widget has the focus; Enter asks |
+| `confirm` | the widget is clicked: it asks first | click Close → closed; click Keep → normal | home snapshot: ready_to_close | Close has the focus |
 | `closed` | Close is clicked | another ticket is finished → normal | home snapshot: ready_to_close | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `close_failed` | the server refuses; why stays for 6 s and nothing changes | the 6 s are over → normal | home snapshot: ready_to_close | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 
 ### The seventeen kinds
 
@@ -410,12 +424,12 @@ New: the app has no widgets today.
 | pointer over | `widgets.ready_to_close_2x1.hover` |
 | pressed | `widgets.ready_to_close_2x1.pressed` |
 | keyboard focus | `widgets.ready_to_close_2x1.focus` |
-| disabled with its reason | none: it has no control that can be off |
+| disabled with its reason | `home.board.offline` |
 | at work | none: it reports what the board knows and starts nothing |
 | done | `widgets.ready_to_close_2x1.closed` |
 | failed | `widgets.ready_to_close_2x1.failed` |
 | not connected | none: one state for all of Home, home.board.offline: each widget keeps what it showed |
-| changed by somebody else meanwhile | none: the next read draws it anew, with no state of its own |
+| changed by somebody else meanwhile | `widgets.ready_to_close_2x1.close_failed` |
 | no right to change | none: the owner of the computer may use everything on Home |
 
 ### Values
@@ -423,16 +437,16 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Ready to close” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Ready to close” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Ready to close” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Main sentence of a widget | – | 0 | – | – | text --night | --text-20, --weight-700, --leading-big | – | default | not clickable | not reached | its words | ready_to_close.title | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | ready_to_close.checks | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --navy; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --night; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge --edge solid --night | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --butter; edge --edge solid --night. pressed: colours: text --night; ground --sand; edge --edge solid --night. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Close the ticket” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Main sentence of a widget | max-width --size-180 | 0 | – | – | text --night | --text-20, --weight-700, --leading-big | – | default | not clickable | not reached | its words | ready_to_close[].title | none |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | ready_to_close[].criteria_done, ready_to_close[].tests_pass | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --night; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --navy; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --butter; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.away_2x1
 
@@ -441,7 +455,7 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: away | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty | home snapshot: away | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; 5 minutes pass after you came back → empty | home snapshot: away | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: away | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: away | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: away | Try again has the focus; Enter reads again |
@@ -473,14 +487,14 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “While you were away” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “While you were away” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open While you were away” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Main sentence of a widget | – | 0 | – | – | text --night | --text-20, --weight-700, --leading-big | – | default | not clickable | not reached | its words | away.moved, away.questions, away.failed | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open While you were away” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Big number | – | 0 | – | – | text --blue | --text-50, --weight-800, --leading-num | – | default | not clickable | not reached | its words | away.moved, away.questions, away.failed_runs | none |
 | Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.waiting_on_2x1
 
@@ -521,14 +535,14 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Waiting on someone” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Waiting on someone” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Waiting on someone” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Row in a widget | – | 0 | --space-8 | – | text --night | --text-13, --weight-600, --leading-body | – | default | not clickable | not reached | its words | waiting_on[] | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Waiting on someone” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Row in a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | waiting_on[] | none |
 | Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.ticket_2x1
 
@@ -537,14 +551,14 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: ticket | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty; the run asks a question → waits; the run edits a file → editing; no step for 25 min → idle; the tests do not start → tests_failed; the run ends well → finished | home snapshot: ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; the last item goes → empty; the run asks a question → waits; your own Claude Code takes the ticket → own; no step for 25 min → quiet; the tests do not start → failed_run; the run ends well → finished | home snapshot: ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: ticket | Try again has the focus; Enter reads again |
 | `waits` | the run asks a question | the run goes on → normal | home snapshot: ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
-| `editing` | the run edits a file | the run goes on → normal | home snapshot: ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
-| `idle` | no step for 25 min | the run goes on → normal | home snapshot: ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
-| `tests_failed` | the tests do not start | the run goes on → normal | home snapshot: ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `own` | your own Claude Code works on it | the run goes on → normal | home snapshot: ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `quiet` | no step for 25 min | the run goes on → normal | home snapshot: ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `failed_run` | the tests do not start | the run goes on → normal | home snapshot: ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `finished` | the run ends well | the run goes on → normal | home snapshot: ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 
 ### The seventeen kinds
@@ -574,15 +588,14 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Ticket” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Ticket” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Ticket” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Main sentence of a widget | – | 0 | – | – | text --night | --text-20, --weight-700, --leading-big | – | default | not clickable | not reached | its words | ticket.title | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Ticket” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Main sentence of a widget | – | 0 | – | – | text --night | --text-18, --weight-700, --leading-big | – | default | not clickable | not reached | its words | ticket.title | none |
 | Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | ticket.note | none |
-| Bar | height --size-10 | 0 | – | --radius-6 | text --night; ground --paper; edge --edge solid --line-field | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.at_work_2x1
 
@@ -623,14 +636,15 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “At work” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --cream; ground --blue; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “At work” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open At work” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Row in a widget | – | 0 | --space-8 | – | text --cream | --text-13, --weight-600, --leading-body | – | default | not clickable | not reached | its words | runs[] | none |
-| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open At work” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Big number | – | 0 | – | – | text --cream | --text-74, --weight-800, --leading-num | – | default | not clickable | not reached | its words | columns[].tickets[].run_id | none |
+| Main sentence of a widget | – | 0 | – | – | text --cream | --text-18, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
+| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | questions.length | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.at_work_2x2
 
@@ -671,14 +685,15 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x2 | width --size-294; height --size-294 | --space-15 --space-18 --space-14 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “At work” | fixed words | none |
+| Widget, 2x2 | width --size-294; height --size-294 | 0 | – | --radius-24 | text --cream; ground --blue; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “At work” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open At work” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Row in a widget | – | 0 | --space-8 | – | text --cream | --text-13, --weight-600, --leading-body | – | default | not clickable | not reached | its words | runs[] | none |
-| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | ticket.note | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open At work” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Row in a widget | – | 0 | --space-12 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | columns[].tickets[] | none |
+| Main sentence of a widget | – | 0 | – | – | text --cream | --text-16, --weight-700, --leading-big | – | default | not clickable | not reached | its words | ticket.title | none |
+| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | ticket.worker.name | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.checks_2x1
 
@@ -719,14 +734,13 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Checks” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Checks” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Checks” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Row in a widget | – | 0 | --space-8 | – | text --cream | --text-13, --weight-600, --leading-body | – | default | not clickable | not reached | its words | checks[] | none |
-| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Checks” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Small line of a widget | width --size-94 | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | pulls[].number, pulls[].state | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.waiting_to_start_2x1
 
@@ -767,14 +781,15 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Waiting to start” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Waiting to start” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Waiting to start” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Row in a widget | – | 0 | --space-8 | – | text --night | --text-13, --weight-600, --leading-body | – | default | not clickable | not reached | its words | queue[] | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Waiting to start” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Row in a widget | – | 0 | --space-12 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | queue[] | none |
+| Main sentence of a widget | – | 0 | – | – | text --night | --text-15, --weight-700, --leading-big | – | default | not clickable | not reached | its words | queue[].title | none |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | queue[].reason, queue[].after | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.just_now_2x1
 
@@ -815,14 +830,14 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Just now” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Just now” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Just now” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Row in a widget | – | 0 | --space-8 | – | text --night | --text-13, --weight-600, --leading-body | – | default | not clickable | not reached | its words | recent[] | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Just now” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Row in a widget | – | 0 | --space-10 | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | recent[] | none |
 | Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.day_so_far_4x1
 
@@ -863,14 +878,13 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 4x1 | width --size-602; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Day so far” | fixed words | none |
-| Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
-| Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Widget, 4x1 | width --size-602; height --size-140 | 0 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Day so far” | fixed words | none |
+| Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
+| Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Day so far” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Big number | – | --space-4 --space-8 | – | --radius-8 | text --night; ground --sand-soft | --text-44, --weight-800, --leading-num | – | default | not clickable | not reached | its words | day | none |
-| Small line of a widget | – | --space-4 --space-8 | – | --radius-8 | text --night; ground --sand-soft | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Day so far” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.claude_usage_2x1
 
@@ -879,12 +893,14 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: claude_usage | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty; there is no reading → no_reading; the 5 hours open again → opens | home snapshot: claude_usage | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; the last item goes → empty; there is no reading → no_reading; the 5 hours open again → opens; the reading gets old → old_reading; a second account is used → two_accounts | home snapshot: claude_usage | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: claude_usage | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: claude_usage | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: claude_usage | Try again has the focus; Enter reads again |
 | `no_reading` | no run reported the usage yet | a run reports the usage → normal | home snapshot: claude_usage | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `opens` | the 5 hours open again | a run uses some of it → normal | home snapshot: claude_usage | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `old_reading` | no run reported for over an hour: the widget says when it was read | a run reports the usage → normal | home snapshot: claude_usage | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `two_accounts` | two accounts report: the one used last is shown, the other is in the tooltip | one account is removed → normal | home snapshot: claude_usage | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 
 ### The seventeen kinds
 
@@ -913,15 +929,14 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Claude usage” | fixed words | none |
-| Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
-| Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Claude usage” | fixed words | none |
+| Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
+| Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Claude usage” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Big number | – | 0 | – | – | text --night | --text-44, --weight-800, --leading-num | – | default | not clickable | not reached | its words | usage[].used | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | usage[].opens, usage[].week | none |
-| Bar | height --size-10 | 0 | – | --radius-6 | text --night; ground --paper; edge --edge solid --line-field | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | usage[].used | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Claude usage” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Big number | – | 0 | – | – | text --cream | --text-56, --weight-800, --leading-num | – | default | not clickable | not reached | its words | usage[].five_hour.used | none |
+| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | usage[].five_hour.resets_at, usage[].seven_day.used, usage[].read_at, usage[].account | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.claude_usage_1x1
 
@@ -962,15 +977,14 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 1x1 | width --size-140; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Claude usage” | fixed words | none |
-| Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
-| Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Claude usage” | fixed words | none |
+| Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
+| Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Claude usage” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Big number | – | 0 | – | – | text --night | --text-44, --weight-800, --leading-num | – | default | not clickable | not reached | its words | usage[].used | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-12, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Bar | height --size-10 | 0 | – | --radius-6 | text --night; ground --paper; edge --edge solid --line-field | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | usage[].used | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Claude usage” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Big number | – | 0 | – | – | text --cream | --text-42, --weight-800, --leading-num | – | default | not clickable | not reached | its words | usage[].five_hour.used | none |
+| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | usage[].five_hour.resets_at | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.tokens_2x1
 
@@ -1011,15 +1025,13 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Tokens this week” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Tokens this week” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Tokens this week” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Days of a week | – | 0 | --space-6 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Day | – | 0 | --space-4 | – | text --night | --text-12, --weight-600, --leading-body | – | default | not clickable | not reached | its words | tokens_by_day[] | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Tokens this week” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.context_2x1
 
@@ -1060,15 +1072,13 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Context used” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Context used” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Context used” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Row in a widget | – | 0 | --space-8 | – | text --cream | --text-13, --weight-600, --leading-body | – | default | not clickable | not reached | its words | context[] | none |
-| Bar | height --size-10 | 0 | – | --radius-6 | text --cream; ground --paper; edge --edge solid --line-field; edge colour --line-navy | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | context[].used | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Context used” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.board_6x2
 
@@ -1109,16 +1119,17 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 6x2 | width --size-910; height --size-294 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Board” | fixed words | none |
+| Widget, 6x2 | width --size-910; height --size-294 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Board” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Board” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Small columns | min-height 0 | 0 | --space-8 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Small column | – | 0 | --space-4 | – | text --night | --text-12, --weight-600, --leading-body | – | default | not clickable | not reached | its words | columns[] | none |
-| Small card | – | --space-4 --space-8 | – | --radius-8 | text --night; ground --sand-soft | --text-12, --weight-600, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Board” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Main sentence of a widget | – | 0 | – | – | text --night | --text-19, --weight-700, --leading-big | – | default | not clickable | not reached | its words | project.name | none |
+| Small columns | – | 0 | --space-12 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Small column | – | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | columns[] | none |
+| Small card | min-height --size-52 | --space-10 --space-11 | – | --radius-12 | text --night; ground --white | --text-14, --weight-400, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.one_column_2x2
 
@@ -1159,16 +1170,14 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x2 | width --size-294; height --size-294 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “One column” | fixed words | none |
+| Widget, 2x2 | width --size-294; height --size-294 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “One column” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open One column” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Small columns | min-height 0 | 0 | --space-8 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Small column | – | 0 | --space-4 | – | text --night | --text-12, --weight-600, --leading-body | – | default | not clickable | not reached | its words | columns[] | none |
-| Small card | – | --space-4 --space-8 | – | --radius-8 | text --night; ground --sand-soft | --text-12, --weight-600, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open One column” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Small card | – | --space-10 --space-11 | – | --radius-12 | text --night; ground --white | --text-14, --weight-400, --leading-tight | – | default | not clickable | not reached | its words | columns[].tickets[] | none |
 | Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.done_today_1x1
 
@@ -1209,15 +1218,15 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 1x1 | width --size-140; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Done today” | fixed words | none |
-| Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
-| Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --cream; ground --paint-cypress; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Done today” | fixed words | none |
+| Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
+| Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Done today” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Big number | – | 0 | – | – | text --night | --text-44, --weight-800, --leading-num | – | default | not clickable | not reached | its words | done_today | none |
-| Main sentence of a widget | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-12, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Done today” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Big number | – | 0 | – | – | text --cream | --text-58, --weight-800, --leading-num | – | default | not clickable | not reached | its words | done_today | none |
+| Main sentence of a widget | – | 0 | – | – | text --cream | --text-17, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
+| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.people_2x1
 
@@ -1258,14 +1267,14 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “People” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “People” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open People” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Row in a widget | – | 0 | --space-8 | – | text --night | --text-13, --weight-600, --leading-body | – | default | not clickable | not reached | its words | people[] | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open People” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Person | width --size-78 | 0 | – | – | text --night | --text-13, --weight-400, --leading-tight | – | default | not clickable | not reached | its words | people[] | none |
 | Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.board_ai_2x1
 
@@ -1274,12 +1283,13 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: board_ai | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty; click Ask the board → field; a change waits for your yes → needs_yes | home snapshot: board_ai | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; the last item goes → empty; click Ask about this board → field; a change waits for your yes → needs_yes; the server has no day of the board yet → no_day | home snapshot: board_ai | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: board_ai | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: board_ai | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: board_ai | Try again has the focus; Enter reads again |
-| `field` | Ask the board is clicked | click Send → needs_yes; press Esc → normal | home snapshot: board_ai | Send has the focus; Enter in the field sends too |
-| `needs_yes` | Board AI wants to change something | click Yes → normal | home snapshot: board_ai | Yes has the focus |
+| `field` | Ask about this board is clicked: the field takes the words | click Send, and the app opens its Board AI panel with the answer; or press Esc → normal | home snapshot: board_ai | Send has the focus; Enter in the field sends too |
+| `needs_yes` | Board AI waits for your yes: the count opens its page in the app | click 1 needs your yes: the app opens the Board AI page → normal | home snapshot: board_ai | the count has the focus; Enter opens the page |
+| `no_day` | GET /api/projects/{id}/board-ai answers 404 (story C is not there yet): only the field | click Ask about this board → field | home snapshot: board_ai | the field has the focus; Enter opens it |
 
 ### The seventeen kinds
 
@@ -1308,16 +1318,16 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Board AI” | fixed words | none |
-| Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
-| Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --cream; ground --paint-cypress; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Board AI” | fixed words | none |
+| Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
+| Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Board AI” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | board_ai.wish | none |
-| Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --navy; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --night; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Field of an answer | width 100%; min-height --size-touch | 0 --space-14 | – | --radius-14 | text --night; ground --paper; edge --edge solid --line-field | --text-15, --weight-400, --leading-body | – | default | at least 44 × 44 px, 44 px high | in reading order | “Ask about the board” | fixed words | keyboard focus: outline: --space-3 solid --yellow |
-| Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge --edge solid --night | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --butter; edge --edge solid --night. pressed: colours: text --night; ground --sand; edge --edge solid --night. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Board AI” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Main sentence of a widget | max-width --size-214 | 0 | – | – | text --cream | --text-19, --weight-700, --leading-big | – | default | not clickable | not reached | its words | board_ai, C5:day.text | none |
+| Field of Board AI | width 100%; min-height --size-touch | 0 --space-13 | – | --radius-14 | text --night; ground --paint-leaf-paper; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --white; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | C5:needs_yes.total | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --night; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --navy; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.apps_2x1
 
@@ -1326,10 +1336,12 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: apps | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty | home snapshot: apps | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; the last item goes → empty; only three apps are chosen → three; a ninth app is added → nine | home snapshot: apps | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: apps | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: apps | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: apps | Try again has the focus; Enter reads again |
+| `three` | fewer than eight apps are chosen | more apps are chosen → normal | home snapshot: apps | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `nine` | more than eight apps: seven and the count of the rest | two apps are removed → normal | home snapshot: apps | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 
 ### The seventeen kinds
 
@@ -1340,7 +1352,7 @@ New: the app has no widgets today.
 | normal | `widgets.apps_2x1.normal` |
 | long text | `widgets.apps_2x1.long` |
 | Vietnamese text | `widgets.apps_2x1.long` |
-| many | `widgets.apps_2x1.long` |
+| many | `widgets.apps_2x1.nine` |
 | too many | `widgets.apps_2x1.long` |
 | pointer over | none: its look is in the Values table, column Changes, measured from desk.css |
 | pressed | none: its look is in the Values table, column Changes, measured from desk.css |
@@ -1358,16 +1370,16 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --cream; ground --navy-deep; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Apps” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --cream; ground --navy-deep; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Apps” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Apps” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Apps in a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-400, --leading-body | --layer-raised | default | not clickable | not reached | its words | fixed words | none |
-| App | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --navy; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | “Open Mail” | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --night; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| All apps | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge --edge solid --night | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | “All apps” | fixed words | pointer over: colours: text --night; ground --butter; edge --edge solid --night. pressed: colours: text --night; ground --sand; edge --edge solid --night. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Apps” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Apps in a widget | height 100% | 0 | --space-16 | – | text --cream | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| App | width --size-48; height --size-48 | 0 | – | --radius-8 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 48 px high | in reading order | “Open Browser” | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| All apps | width --size-48; height --size-48 | 0 | – | --radius-8 | text --cream; ground --navy; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 48 px high | in reading order | “All apps” | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.apps_1x1
 
@@ -1376,10 +1388,11 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: apps | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty | home snapshot: apps | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; the last item goes → empty; one app is removed → eight | home snapshot: apps | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: apps | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: apps | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: apps | Try again has the focus; Enter reads again |
+| `eight` | eight apps: one place stays empty | one app is added → normal | home snapshot: apps | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 
 ### The seventeen kinds
 
@@ -1408,15 +1421,14 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 1x1 | width --size-140; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --cream; ground --navy-deep; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Apps” | fixed words | none |
+| Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --cream; ground --navy-deep; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Apps” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Apps” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Folded apps | height 100% | 0 | --space-4 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | apps[] | none |
-| Folded app | width --size-30; height --size-30 | 0 | – | --radius-8 | text --cream; ground --navy | --text-12, --weight-700, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Small line of a widget | – | 0 | – | – | text --cream | --text-12, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Apps” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Folded apps | height 100% | 0 | --space-6 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | apps[] | none |
+| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.open_board_2x1
 
@@ -1425,12 +1437,11 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: open_board | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty; the pointer is over the widget → hover; Tab reaches the widget → focus | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
-| `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the last item goes → empty; the pointer is over the widget → hover; Tab reaches the widget → focus | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: open_board | Try again has the focus; Enter reads again |
-| `hover` | the pointer comes over the widget | the widget is pressed → pressed; the pointer leaves → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
-| `pressed` | the widget is held down | the pointer releases the widget: the board opens in the app → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `hover` | the pointer comes over the widget | it is pressed → pressed; the pointer leaves → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `pressed` | the widget is held down | the pointer releases it: the board opens in the app → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `focus` | Tab reaches the widget | Tab moves on → normal | home snapshot: open_board | the widget has the focus; Enter opens the board in the app |
 
 ### The seventeen kinds
@@ -1440,10 +1451,10 @@ New: the app has no widgets today.
 | empty | `widgets.open_board_2x1.empty` |
 | loading | `widgets.open_board_2x1.loading` |
 | normal | `widgets.open_board_2x1.normal` |
-| long text | `widgets.open_board_2x1.long` |
-| Vietnamese text | `widgets.open_board_2x1.long` |
-| many | `widgets.open_board_2x1.long` |
-| too many | `widgets.open_board_2x1.long` |
+| long text | none: it holds fixed words |
+| Vietnamese text | none: it holds fixed words |
+| many | none: it holds fixed words |
+| too many | none: it holds fixed words |
 | pointer over | `widgets.open_board_2x1.hover` |
 | pressed | `widgets.open_board_2x1.pressed` |
 | keyboard focus | `widgets.open_board_2x1.focus` |
@@ -1460,14 +1471,14 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 2x1 | width --size-294; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Open board” | fixed words | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --cream; ground --blue; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Open board” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Open board” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | project.name | none |
-| Main sentence of a widget | – | 0 | – | – | text --cream | --text-20, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Open board” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Main sentence of a widget | – | 0 | – | – | text --cream | --text-27, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
+| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.open_board_1x1
 
@@ -1476,8 +1487,7 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: open_board | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
-| `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the last item goes → empty | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: open_board | Try again has the focus; Enter reads again |
 
@@ -1488,10 +1498,10 @@ New: the app has no widgets today.
 | empty | `widgets.open_board_1x1.empty` |
 | loading | `widgets.open_board_1x1.loading` |
 | normal | `widgets.open_board_1x1.normal` |
-| long text | `widgets.open_board_1x1.long` |
-| Vietnamese text | `widgets.open_board_1x1.long` |
-| many | `widgets.open_board_1x1.long` |
-| too many | `widgets.open_board_1x1.long` |
+| long text | none: it holds fixed words |
+| Vietnamese text | none: it holds fixed words |
+| many | none: it holds fixed words |
+| too many | none: it holds fixed words |
 | pointer over | none: its look is in the Values table, column Changes, measured from desk.css |
 | pressed | none: its look is in the Values table, column Changes, measured from desk.css |
 | keyboard focus | `widgets.open_board_1x1.failed` |
@@ -1508,14 +1518,14 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 1x1 | width --size-140; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Open board” | fixed words | none |
+| Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --cream; ground --blue; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Open board” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Open board” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Main sentence of a widget | – | 0 | – | – | text --cream | --text-17, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
-| Small line of a widget | – | 0 | – | – | text --cream | --text-12, --weight-500, --leading-body | – | default | not clickable | not reached | its words | project.name | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Open board” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Main sentence of a widget | – | 0 | – | – | text --cream | --text-20, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
+| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.new_ticket_1x1
 
@@ -1524,8 +1534,7 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: new_ticket | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty | home snapshot: new_ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
-| `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: new_ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the last item goes → empty | home snapshot: new_ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: new_ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: new_ticket | Try again has the focus; Enter reads again |
 
@@ -1536,10 +1545,10 @@ New: the app has no widgets today.
 | empty | `widgets.new_ticket_1x1.empty` |
 | loading | `widgets.new_ticket_1x1.loading` |
 | normal | `widgets.new_ticket_1x1.normal` |
-| long text | `widgets.new_ticket_1x1.long` |
-| Vietnamese text | `widgets.new_ticket_1x1.long` |
-| many | `widgets.new_ticket_1x1.long` |
-| too many | `widgets.new_ticket_1x1.long` |
+| long text | none: it holds fixed words |
+| Vietnamese text | none: it holds fixed words |
+| many | none: it holds fixed words |
+| too many | none: it holds fixed words |
 | pointer over | none: its look is in the Values table, column Changes, measured from desk.css |
 | pressed | none: its look is in the Values table, column Changes, measured from desk.css |
 | keyboard focus | `widgets.new_ticket_1x1.failed` |
@@ -1556,15 +1565,14 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 1x1 | width --size-140; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “New ticket” | fixed words | none |
+| Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “New ticket” | fixed words | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open New ticket” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Big number | – | 0 | – | – | text --night | --text-44, --weight-800, --leading-num | – | default | not clickable | not reached | its words | fixed words | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open New ticket” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Main sentence of a widget | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-12, --weight-500, --leading-body | – | default | not clickable | not reached | its words | project.name | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: widgets.release_6x1
 
@@ -1573,13 +1581,14 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: release | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty; the release holds more than 14 tickets → many; the release holds more than 30 tickets → too_many; every ticket is in → ready | home snapshot: release | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; the last item goes → empty; the release holds more than 14 tickets → many; the release holds more than 30 tickets → too_many; every ticket is in → ready; a second release runs → two_releases | home snapshot: release | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: release | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: release | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: release | Try again has the focus; Enter reads again |
 | `many` | the release has more than 14 tickets: the stones are smaller | tickets leave the release → normal | home snapshot: release | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `too_many` | the release has more than 30 tickets: one bar | tickets leave the release → normal | home snapshot: release | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `ready` | every ticket is in | a ticket is added → normal | home snapshot: release | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `two_releases` | two releases run: the one that changed last is shown, the other is in the tooltip | one of them ends → normal | home snapshot: release | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 
 ### The seventeen kinds
 
@@ -1608,12 +1617,10 @@ New: the app has no widgets today.
 | Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Widget, 6x1 | width --size-910; height --size-140 | --space-15 --space-18 --space-14 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Release” | fixed words | none |
-| Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
+| Widget, 6x1 | width --size-910; height --size-140 | 0 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Release” | fixed words | none |
+| Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | release.version, release.name | none |
 | Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Release” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-3 currentColor. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow inset 0 0 0 --space-5 currentColor. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Main sentence of a widget | – | 0 | – | – | text --cream | --text-20, --weight-700, --leading-big | – | default | not clickable | not reached | its words | release.in, release.total | none |
-| Bar | height --size-10 | 0 | – | --radius-6 | text --cream; ground --paper; edge --edge solid --line-field; edge colour --line-navy | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | release.in, release.total | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Release” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-raised | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |

@@ -13,50 +13,82 @@
 <script src="states.js"></script>
 <script src="parts.js"></script>
 <script src="player.js"></script>
+<script src="snapshot.js"></script>
+<script src="art.js"></script>
 <script src="desk.js"></script>
 <script>
 'use strict';
-const { an, b, btns, bar, grow, h, link, n, rows, s, LONG } = D;
+const { an, b, btns, grow, h, link, n, s, skel, LONG } = D;
 const to = (part, state) => `widgets.${part}.${state}`;
-const answers = (o = {}) => btns(an('In the URL', o.first ?? {}), an('In memory', { soft: true, ...o.second }));
-const question = () => `${h('Frontend team asks', 'KAN-140')}${grow}${b('Keep the filter state in the URL, or only in memory?', 'questions[].text')}${s('Filter bar keeps its state', 'questions[].title')}`;
-const ticket = (line, o = {}) => `${h('KAN-145 · Backend team', o.step ?? '2 of 4')}${b('Export a board as CSV', 'ticket.title', ' wg-b-one')}${s(line, 'ticket.note')}${grow}${bar(o.done ?? 50, 'ticket.tasks_done, ticket.tasks_total')}`;
-const stones = (count) => `<span class="stones" aria-hidden="true">${Array.from({ length: count }, (_, i) => `<i class="${i < count * 0.6 ? 'in' : ''}"></i>`).join('')}</span>`;
-const sent = (part) => `${h('Frontend team asks', 'KAN-140')}${grow}${b('In the URL', 'questions[].options')}<span class="wg-s" data-v="Small line of a widget" role="status">Sent in <b data-el="countdown">10</b> s</span>${link('Undo', { el: 'undo', to: to(part, 'normal'), focus: true })}`;
+const S = window.SNAPSHOT;
+const Q = S.questions[0];
+const card = D.ticketOf('KAN-145');
+const ticket = (state, line, o = {}) => D.ticketBody(card, state, { line, ...o });
+const art = (name, z = '2x1') => D.art(z, ART[name]);
+const answers = (o = {}) => btns(an(Q.options[0].label, o.first ?? {}), an(Q.options[1].label, { soft: true }));
+/** The question as Your turn draws it, in the 2×2 and the 3×1 size, with what stands under it. */
+const question = (z, under, head) => `${art(z === '3x1' ? 'sun_3x1' : 'sun_2x2', z)}${h(`${Q.asker.team} asks`, head)}${b(Q.text, 'questions[].text', z === '3x1' ? ' b-17 up-5 w-300' : ' b-25 wg-ask')}${under}`;
+const why = (text) => `<span class="wg-s t-red" data-v="Small line of a widget" role="alert">${text}</span><span class="sr" aria-hidden="true" data-el="why-clock">6</span>`;
+const line = (text, f) => `<span class="wg-s" data-v="Small line of a widget" role="status"${f ? ` data-f="${f}"` : ''}>${text}</span>`;
+const sent = (z) => question(z, `${line(`${Q.options[0].label}: sent in <b data-el="countdown">10</b> s`, 'questions[].options')}${link('Undo', { el: 'undo', to: to(`your_turn_${z}`, 'normal'), focus: true })}`);
+const sending = (z) => question(z, line(`${Q.options[0].label}: sending`, 'questions[].options'));
+const answered = (z) => `${h('Your turn', '1 more')}${grow}${b('Answered. Frontend team goes on.', 'questions[].answer', z === '3x1' ? ' wg-b-one' : '')}${link('Show the next question', { to: to(`your_turn_${z}`, 'normal'), focus: true })}`;
+const failedAnswer = (z) => question(z, `${why('Not sent: the run ended first.')}${answers()}`);
+const textField = (z) => {
+  const field = `<input class="field wg-over" data-v="Field of an answer" aria-label="Your answer" placeholder="Your answer">${btns(an('Send', { to: to(`your_turn_${z}`, 'sent'), focus: true }))}`;
+  return `${h('Backend team asks', 'KAN-145')}${z === '3x1' ? '' : grow}${b('What should the file be called?', 'questions[].text', z === '3x1' ? ' wg-b-one' : '')}${z === '3x1' ? `<span class="field-row">${field}</span>` : field}`;
+};
+const ready = (under, title = S.ready_to_close[0].title) => `${art('ticks')}${h('Ready to close')}${b(title, 'ready_to_close[].title', ' b-20 up-8 w-180')}${under}`;
+const next = (under) => `${art('arrow')}${h('Next up')}${b(S.next_up.title, 'next_up.title', ' b-20 up-8 w-200')}${under}`;
+const boardAi = (body) => `${art('rings_ai')}${h('Board AI')}${body}`;
+const askField = (o = {}) => `<button type="button" class="wg-ask-field wg-over${o.look ? ` is-${o.look}` : ''}" data-v="Field of Board AI"${o.to ? ` data-to="${o.to}"` : ''}${o.focus ? ' data-focus="1"' : ''}>Ask about this board</button>`;
+const stones = (count, done, atWork) => Array.from({ length: count }, (_, i) => (i < done ? 'in' : i < done + atWork ? 'at_work' : 'waiting'));
+const release = (list, total, counts, title = `Release ${S.release.version}, ${S.release.name}`) => D.releaseBody(list, title, counts, total);
 
 /** The states that are more than the five every widget has: [kind, size, state] → what is drawn. */
-const EXTRA = {
-  'your_turn_2x2.hover': { opts: { look: 'hover', answer: to('your_turn_2x2', 'sent') } },
-  'your_turn_2x2.pressed': { opts: { look: 'pressed', answer: to('your_turn_2x2', 'sent') } },
-  'your_turn_2x2.focus': { opts: { look: 'focus', focus: true, answer: to('your_turn_2x2', 'sent') } },
-  'your_turn_2x2.sent': { opts: { body: sent('your_turn_2x2'), hit: false } },
-  'your_turn_2x2.answered': { opts: { body: `${h('Your turn', '1 more')}${grow}${b('Answered. Frontend team goes on.', 'questions[].answer')}${link('Show the next question', { to: to('your_turn_2x2', 'normal'), focus: true })}`, tone: 'paper', hit: false } },
-  'your_turn_2x2.answer_failed': { opts: { body: `${question()}<span class="wg-s" data-v="Small line of a widget" role="alert">Not sent: the run ended first.</span>${answers()}`, hit: false } },
-  'your_turn_2x2.text_field': { opts: { body: `${h('Backend team asks', 'KAN-145')}${grow}${b('What should the file be called?', 'questions[].text')}<input class="field" data-v="Field of an answer" aria-label="Your answer" placeholder="Your answer">${btns(an('Send', { to: to('your_turn_2x2', 'sent'), focus: true }))}`, hit: false } },
-  'ready_to_close_2x1.hover': { opts: { look: 'hover', act: to('ready_to_close_2x1', 'confirm') } },
-  'ready_to_close_2x1.pressed': { opts: { look: 'pressed', act: to('ready_to_close_2x1', 'confirm') } },
-  'ready_to_close_2x1.focus': { opts: { look: 'focus', focus: true, act: to('ready_to_close_2x1', 'confirm') } },
-  'ready_to_close_2x1.confirm': { opts: { body: `${h('Close KAN-138?')}${s('It moves to Done and leaves this widget.')}${grow}${btns(an('Close', { to: to('ready_to_close_2x1', 'closed'), focus: true }), an('Keep', { soft: true, to: to('ready_to_close_2x1', 'normal') }))}`, hit: false } },
-  'ready_to_close_2x1.closed': { opts: { body: `${h('Ready to close')}${grow}${b('KAN-138 is closed.', 'ready_to_close.title')}${s('No other ticket is waiting.')}`, hit: false } },
-  'next_up_2x1.confirm': { opts: { body: `${h('Start with Frontend team?', 'KAN-160')}${s('It uses your Claude plan.')}${grow}${btns(an('Start', { to: to('next_up_2x1', 'started'), focus: true }), an('Not now', { soft: true, to: to('next_up_2x1', 'normal') }))}`, hit: false } },
-  'next_up_2x1.started': { opts: { body: `${h('Next up', 'KAN-160')}${grow}${b('Frontend team started.', 'next_up.title')}${s('The card moved to In progress.')}`, tone: 'work', hit: false } },
-  'next_up_2x1.no_team': { opts: { body: `${h('Next up', 'KAN-160')}${b('Shortcut to jump between columns', 'next_up.title', ' wg-b-one')}${s('No team can take it: set one up.')}`, hit: false } },
-  'claude_usage_2x1.no_reading': { opts: { body: `${h('Claude usage')}${grow}${s('No reading yet. It comes with the next AI run.')}`, hit: false } },
-  'claude_usage_2x1.opens': { opts: { body: `${h('Claude usage')}${grow}${n('0%', 'usage[].used', ' wg-n-mid')}${s('The 5 hours opened again at 16:40.')}${bar(0, 'usage[].used')}` } },
-  'ticket_2x1.waits': { opts: { body: ticket('Waits for your answer'), tone: 'orange' } },
-  'ticket_2x1.editing': { opts: { body: ticket('Editing docs/filters.md') } },
-  'ticket_2x1.idle': { opts: { body: ticket('No step for 25 min'), tone: 'paper' } },
-  'ticket_2x1.tests_failed': { opts: { body: ticket('Tests did not start'), tone: 'late' } },
-  'ticket_2x1.finished': { opts: { body: ticket('Finished, now in Review', { done: 100, step: '4 of 4' }), tone: 'yellow' } },
-  'release_6x1.many': { opts: { body: `${h('Release 5.13', 'Go needs 8 more')}${b('14 of 22 in, 3 at work', 'release.in, release.total', ' wg-b-one')}${grow}${stones(22)}` } },
-  'release_6x1.too_many': { opts: { body: `${h('Release 5.13', 'Go needs 17 more')}${b('24 of 41 in, 6 at work', 'release.in, release.total', ' wg-b-one')}${grow}${bar(58, 'release.in, release.total')}` } },
-  'release_6x1.ready': { opts: { body: `${h('Release 5.13', 'Ready')}${b('11 of 11 in. Go can start.', 'release.in, release.total', ' wg-b-one')}${grow}${bar(100, 'release.in, release.total')}`, tone: 'green' } },
-  'board_ai_2x1.field': { opts: { body: `<input class="field" data-v="Field of an answer" aria-label="Ask about the board" placeholder="Ask about the board">${grow}${btns(an('Send', { to: to('board_ai_2x1', 'needs_yes'), focus: true }))}`, hit: false } },
-  'board_ai_2x1.needs_yes': { opts: { body: `${h('Board AI', '1 needs your yes')}${s('Move KAN-152 to next week?')}${grow}${btns(an('Yes', { to: to('board_ai_2x1', 'normal'), focus: true }), an('No', { soft: true }))}`, hit: false } },
-  'open_board_2x1.hover': { opts: { hitLook: 'hover' } },
-  'open_board_2x1.pressed': { opts: { hitLook: 'pressed' } },
-  'open_board_2x1.focus': { opts: { hitLook: 'focus' } },
-};
+const EXTRA = {};
+/** Adds the drawing of one state: the options the widget is drawn with. */
+const extra = (part, state, opts) => { EXTRA[`${part}.${state}`] = { opts }; };
+const own = (part, state, body, o = {}) => extra(part, state, { body, hit: false, ...o });
+for (const state of ['hover', 'pressed', 'focus']) {
+  extra('your_turn_2x2', state, { look: state, focus: state === 'focus', answer: to('your_turn_2x2', 'sent') });
+  extra('ready_to_close_2x1', state, { look: state, focus: state === 'focus', act: to('ready_to_close_2x1', 'confirm') });
+  extra('next_up_2x1', state, { look: state, focus: state === 'focus', act: to('next_up_2x1', 'confirm') });
+  extra('open_board_2x1', state, { hitLook: state });
+}
+for (const z of ['2x2', '3x1']) {
+  own(`your_turn_${z}`, 'sent', sent(z));
+  own(`your_turn_${z}`, 'sending', sending(z));
+  own(`your_turn_${z}`, 'answered', answered(z), { tone: 'paper' });
+  own(`your_turn_${z}`, 'answer_failed', failedAnswer(z));
+  own(`your_turn_${z}`, 'text_field', textField(z));
+}
+extra('your_turn_2x2', 'several', { body: question('2x2', answers({ first: { to: to('your_turn_2x2', 'sent') } }), '3 more') });
+own('ready_to_close_2x1', 'confirm', `${h('Close KAN-156?')}${s('It moves to Done and leaves this widget.')}${grow}${btns(an('Close', { to: to('ready_to_close_2x1', 'closed'), focus: true }), an('Keep', { soft: true, to: to('ready_to_close_2x1', 'normal') }))}`);
+own('ready_to_close_2x1', 'closed', `${h('Ready to close')}${grow}${b('KAN-156 is closed.', 'ready_to_close[].title')}${s('No other ticket is waiting.')}`);
+extra('ready_to_close_2x1', 'close_failed', { body: ready(why('Not closed: a criterion was added.')), act: to('ready_to_close_2x1', 'confirm') });
+own('next_up_2x1', 'confirm', `${h('Start with Frontend team?', 'KAN-160')}${s('It uses your Claude plan.')}${grow}${btns(an('Start', { to: to('next_up_2x1', 'started'), focus: true }), an('Not now', { soft: true, to: to('next_up_2x1', 'normal') }))}`);
+own('next_up_2x1', 'started', `${h('Next up', 'KAN-160')}${grow}${b('Frontend team started.', 'next_up.title')}${s('The card moved to In progress.')}`, { tone: 'work' });
+extra('next_up_2x1', 'start_failed', { body: next(why('Not started: Claude is not signed in.')), act: to('next_up_2x1', 'confirm') });
+own('next_up_2x1', 'no_team', next(s('No team can take it: set one up.', '', ' low')));
+own('claude_usage_2x1', 'no_reading', `${h('Claude usage')}${grow}${s('No reading yet. It comes with the next AI run.')}`);
+extra('claude_usage_2x1', 'opens', { body: `${D.art('2x1', D.moon(0, 232, 72, 38))}${h('Claude, 5 hours')}${n('0%', 'usage[].five_hour.used', ' n-56 up-14')}${s('opened again at 16:40, week 41%', 'usage[].five_hour.resets_at, usage[].seven_day.used', ' low')}` });
+extra('claude_usage_2x1', 'old_reading', { body: `${D.art('2x1', D.moon(62, 232, 72, 38))}${h('Claude, 5 hours')}${n('62%', 'usage[].five_hour.used', ' n-56 up-14')}${s('read 3 h ago, week 41%', 'usage[].read_at, usage[].seven_day.used', ' low')}` });
+extra('claude_usage_2x1', 'two_accounts', { body: `${D.art('2x1', D.moon(62, 232, 72, 38))}${h('Claude, 5 hours')}${n('62%', 'usage[].five_hour.used', ' n-56 up-14')}${s('main, week 41%', 'usage[].account, usage[].seven_day.used', ' low')}<span class="sr" data-f="usage[].account">Account work: 5 hours 12%, week 80%</span>`, hitTitle: 'Account work: 5 hours 12%, week 80%' });
+for (const [state, text, kind] of [['waits', 'Waits for your answer', 'waits'], ['own', 'Your Claude Code is editing docs/filters.md', 'own'], ['quiet', 'No step for 25 min', 'quiet'], ['failed_run', 'Tests did not start', 'failed'], ['finished', 'Finished, now in Review', 'finished']]) {
+  extra('ticket_2x1', state, { body: ticket(kind, text, kind === 'finished' ? { part: 1, step: '5 of 5' } : {}), tone: { waits: 'orange', own: 'own', quiet: 'sky', failed: 'failed', finished: 'green' }[kind] });
+}
+extra('release_6x1', 'many', { body: release(stones(22, 14, 3), 22, '14 of 22 in, 3 at work, 0 set aside') });
+extra('release_6x1', 'too_many', { body: release(stones(41, 24, 6), 41, '24 of 41 in, 6 at work, 0 set aside') });
+extra('release_6x1', 'ready', { body: release(stones(11, 11, 0), 11, '11 of 11 in. Go can start.'), tone: 'green' });
+extra('release_6x1', 'two_releases', { body: `${release(S.release.stones, S.release.total, '7 of 11 in, 1 at work, 1 set aside', 'Release 5.12, Filters that stay, and 1 more')}<span class="sr">Also running: Release 6.0, A new look</span>`, hitTitle: 'Also running: Release 6.0, A new look' });
+own('board_ai_2x1', 'no_day', boardAi(askField({ to: to('board_ai_2x1', 'field'), focus: true })));
+own('board_ai_2x1', 'field', `${art('rings_ai')}${h('Board AI')}<input class="wg-ask-field wg-over" data-v="Field of Board AI" aria-label="Ask about this board" value="What is stuck?">${btns(an('Send', { to: to('board_ai_2x1', 'normal'), focus: true }))}`);
+own('board_ai_2x1', 'needs_yes', `${art('rings_ai')}<h2 class="wg-h" data-v="Heading of a widget"><span>Board AI</span>${link('1 needs your yes', { focus: true, f: 'C5:needs_yes.total' })}</h2>${b('KAN-140 is stuck on your answer.', 'C5:day.text', ' wg-b-one b-19 w-215')}${askField()}`);
+extra('apps_2x1', 'three', { body: D.apps({}, 3) });
+extra('apps_2x1', 'nine', { body: D.apps({}, 9) });
+extra('apps_1x1', 'eight', { body: D.folded(8) });
+
 const BASE = ['normal', 'long', 'loading', 'empty', 'failed'];
 function draw(part, state) {
   const [, kind, size] = /^(.+)_(\dx\d)$/.exec(part);

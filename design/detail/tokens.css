@@ -489,6 +489,7 @@
   --size-602: 602px;
   --space-96: 96px;
   --column-back: -308px; /* one column to the left: a card travels in from there */
+  --column-on: 308px; /* one column to the right: a card travels back from there */
   --row-up: -77px; /* one half card and its gap */
   --row-down: 77px;
   --row-down-two: 154px; /* one row of the shelf */
@@ -550,6 +551,62 @@
   --amber-ink: #7a4300;
   --label: #b9c9ea; /* a label on navy */
   --checks-ink: #eaf1ff;
+  /* the drawings of WidgetKit, the cards and the avatars */
+  --paint-cypress: #1d3b30;
+  --paint-wave-night: #20366f;
+  --paint-wave-dim: #2a407a;
+  --paint-house: #3a5590;
+  --paint-wave-mid: #3d5fa8;
+  --paint-wave: #4a74cf;
+  --paint-wave-light: #6f95db;
+  --paint-wave-pale: #8aa9e8;
+  --paint-wave-sky: #8fb0e8;
+  --paint-leaf: #7fa36f;
+  --paint-leaf-dim: #4c7a5b;
+  --paint-lime: #d9d38d;
+  --paint-sun-pale: #fff3c4;
+  --paint-sun-soft: #fbe08a;
+  --paint-sun-deep: #f7b93e;
+  --paint-amber: #efa92b;
+  --paint-roof-bad: #d9482b;
+  --paint-red: #b5371b;
+  --paint-rust: #b5531b;
+  --paint-ochre: #b8620a;
+  --paint-brown: #a35200;
+  --paint-coral: #ff7a5c;
+  --paint-coral-soft: #ff9c80;
+  --paint-mint: #b9e3b0;
+  --paint-mist: #eaf1ff;
+  --paint-slate: #5b6f95;
+  --paint-moss: #5b6b60;
+  --paint-grey: #8c96a8;
+  --paint-violet: #a98be8;
+  --paint-indigo: #4a48b8;
+  --paint-leaf-paper: #f2f7e6;
+  --paint-fern: #2e6f40;
+  --paint-umber: #8a3b12;
+  --paint-umber-dark: #8a3b00;
+  --paint-lamp: #fffbea;
+  --paint-sand: #e6c79a;
+  --paint-clock: #fff1d2;
+  --app-blue: #2f6fb0;
+  --app-indigo: #3e489c;
+  --app-slate: #4a5c50;
+  --app-rust: #b4571f;
+  --app-violet: #6d5dd3;
+  --app-red: #a33420;
+  --app-gold: #8a6a0a;
+  --paint-failed: #f6d3c6;
+  --paint-waiting: #c3d6f2;
+  --white: #ffffff;
+  --dash-rest: rgb(14 26 58 / 20%); /* a step not done yet, on a card */
+  --size-7: 7px;
+  --size-180: 180px;
+  --size-214: 214px;
+  --space-92: 92px;
+  --text-25: 25px;
+  --text-74: 74px;
+  --num-trim: -0.18em; /* a big number's line is taller than the boards draw it: it is taken back above and below */
   --card-todo: #f7f0d8;
   --line-paper: #d9cca0; /* the edge of a field on paper */
   --line-field: #8a7c4c; /* 3:1 on paper for the edge of a field or a switch that is off */
@@ -558,6 +615,9 @@
   --drop: rgba(248, 208, 74, 0.22); /* where a dragged widget lands */
   --shadow-widget: 0 10px 24px rgba(5, 12, 34, 0.42); /* every thing on the painting: it keeps text readable */
   --shadow-panel: 0 20px 50px rgba(5, 12, 34, 0.6);
+  --shadow-none: 0 0 0 0 transparent; /* a move from no shadow */
+  --shadow-hit: inset 0 0 0 3px currentColor; /* the pointer is over a whole widget */
+  --shadow-hit-pressed: inset 0 0 0 5px currentColor;
   --ring: #2f55b0; /* the focus ring on paper */
 }
 

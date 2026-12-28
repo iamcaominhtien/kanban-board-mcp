@@ -10,14 +10,16 @@
   const MS = { fade: 240, travel: 420, close: 280 };
   /** The board at the start: per column, top to bottom. */
   const START = [['160', '152'], ['140', '145', '158'], ['155', '156'], [], ['138', '131']];
+  /** The cards that are whole at the start: they wait for you or run. */
+  const WHOLE_AT_START = ['140', '145'];
   /** [second, what happens, card, column it goes to, place in that column] */
   const EVENTS = [
     [4, 'go', '156', 4, 0],
     [12, 'go', '145', 2, 1],
-    [19, 'grow', '140'],
+    [19, 'grow', '158'],
     [27, 'come', '161', 0, 2],
     [34, 'leave', '131'],
-    [41, 'shrink', '140'],
+    [41, 'shrink', '158'],
     [48, 'go', '158', 2, 2],
   ];
   const clone = (board) => ({ cols: board.cols.map((c) => [...c]), whole: new Set(board.whole) });
@@ -57,7 +59,10 @@
     next.cols[was.col] = next.cols[was.col].filter((k) => k !== key);
     next.cols[col].splice(at, 0, key);
     const goal = places(next).get(key);
-    const free = goal.y === was.y && [...places(board)].every(([k, p]) => k === key || p.col !== col || p.y + p.h <= was.y || p.y >= was.y + was.h);
+    // a whole card that leaves In progress turns into a half card: it goes and comes back in that form
+    const shrinks = board.whole.has(key) && col !== 1;
+    if (shrinks) next.whole.delete(key);
+    const free = !shrinks && goal.y === was.y && [...places(board)].every(([k, p]) => k === key || p.col !== col || p.y + p.h <= was.y || p.y >= was.y + was.h);
     if (!free) return [[MS.fade, board, board, { [key]: 'out' }], [MS.close, board, next, { [key]: 'gone' }], [MS.fade, next, next, { [key]: 'in' }]];
     // across first, at its own height; the column it left closes up after
     const across = clone(board);
@@ -67,7 +72,7 @@
   }
   /** Every card at `second` (0 to 60): {key, x (from the first column), y, h, opacity, whole}. */
   function frame(second) {
-    let board = { cols: START.map((c) => [...c]), whole: new Set() };
+    let board = { cols: START.map((c) => [...c]), whole: new Set(WHOLE_AT_START) };
     for (const event of EVENTS) {
       const list = steps(board, event);
       let since = (second - event[0]) * 1000;
@@ -90,7 +95,7 @@
       return { key, x: lerp(start.x, end.x, p), y: lerp(start.y, end.y, p), h: end.h, whole: end.whole, opacity };
     });
   }
-  const api = { frame, EVENTS, START, SECONDS: 60 };
+  const api = { frame, EVENTS, START, WHOLE_AT_START, SECONDS: 60 };
   if (typeof module === 'object') module.exports = api;
   else window.DAYPLAN = api;
 })();

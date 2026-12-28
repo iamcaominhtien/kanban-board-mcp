@@ -13,6 +13,8 @@
 <script src="states.js"></script>
 <script src="parts.js"></script>
 <script src="player.js"></script>
+<script src="snapshot.js"></script>
+<script src="art.js"></script>
 <script src="desk.js"></script>
 <script>
 'use strict';
@@ -41,7 +43,7 @@ function gallery(o = {}) {
     const cat = o.cat ?? 'now';
     const items = o.items ?? LIST.filter(([, c, , why]) => (cat === 'now' ? why : c === cat));
     const title = o.title ?? CATS.find(([k]) => k === cat)[1];
-    const side = `<div class="gal-side"><h2 class="panel-title" data-v="Title of a panel">Widgets</h2><input class="field" data-v="Field to find a widget" aria-label="Find a widget" placeholder="Find a widget" value="${esc(o.query ?? '')}">${CATS.map(([k, name, count]) => `<button type="button" class="cat${o.catLook === k ? ` is-${o.look}` : ''}${o.catFocus === k ? ' is-focus' : ''}" aria-pressed="${k === cat}"${at({ v: 'Category', to: o.catTo?.[k], focus: o.catFocus === k })}><span>${name}</span><span>${count}</span></button>`).join('')}</div>`;
+    const side = `<div class="gal-side"><h2 class="panel-title" data-v="Title of a panel">Widgets</h2><input class="field" data-v="Field to find a widget" aria-label="Find a widget" placeholder="Find a widget" value="${esc(o.query ?? '')}">${CATS.map(([k, name, count]) => `<button type="button" class="cat${o.catLook === k ? ` is-${o.look}` : ''}${o.catFocus === k ? ' is-focus' : ''}" aria-pressed="${k === cat}"${at({ v: 'Category', el: `cat-${k}`, to: o.catTo?.[k], focus: o.catFocus === k })}><span>${name}</span><span>${count}</span></button>`).join('')}</div>`;
     const main = `<div class="gal-main" data-el="body"><div class="panel-head"><div><h3 class="gal-title" data-v="Title of a category">${esc(title)}</h3><p class="gal-why" data-v="Hint of the gallery">Drag one down to its place, or press Add.</p></div><span class="btns">${D.bt('Arrange', { sand: true, to: o.arrangeTo })}${D.bt('Done', { to: o.doneTo })}</span></div>${o.extra ?? ''}<div class="gal-grid" data-v="Items of the gallery">${items.map((x) => item(x, { on: SHOWN, why: cat === 'now' || o.query, ...o })).join('')}</div></div>`;
     const panel = `<div class="panel gallery" role="dialog" aria-label="Widgets" data-el="panel" data-v="Gallery" style="left:${box.left}px;width:${box.right - box.left}px;height:${Math.min(box.H - 240, 640)}px">${side}${main}</div>`;
     return D.board(box) + D.shelf(box, o.shelf) + panel;

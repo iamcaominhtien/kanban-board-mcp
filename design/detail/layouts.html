@@ -13,6 +13,8 @@
 <script src="states.js"></script>
 <script src="parts.js"></script>
 <script src="player.js"></script>
+<script src="snapshot.js"></script>
+<script src="art.js"></script>
 <script src="desk.js"></script>
 <script>
 'use strict';
@@ -35,7 +37,7 @@ const BOARDED = { full: 2, board: 1 };
 /** Home in one layout. */
 function home(box, name) {
   const top = D.header(box, { layoutsFocus: name !== 'asked', layoutsTo: m('open'), widgetsTo: 'gallery.open.now', gearTo: c('open') });
-  const places = LAYS[name].filter((place) => D.fits(box, place));
+  const places = LAYS[name].filter((place) => (BOARDED[name] ? D.fits(box, place) : D.inside(box, place)));
   const tiles = places.map(([kind, sz, col, row], i) => D.widget(kind, sz, 'normal', ...D.slot(box, col, row, sz), { el: `w-${kind}-${i}`, hit: false })).join('');
   return (BOARDED[name] ? D.board(box, { shelfRows: BOARDED[name] }) : '') + tiles + top;
 }
@@ -50,7 +52,7 @@ function thumb(name) {
   const cols = BOARDED[name] ? [0, 1, 2, 3, 4].map((k) => `<i class="top" ${D.xy(5 + k * 28, 14, `;width:${COLUMN}px;height:${name === 'full' ? 40 : 56}px`)}></i>`).join('') : '';
   return `<span class="thumb" aria-hidden="true">${cols}${marks}</span>`;
 }
-const tiles = (o) => `<div class="tiles" data-v="Layout tiles">${NAMES.map(([k, title, sub]) => `<button type="button" class="tile${o.tileLook === k ? ` is-${o.look ?? 'focus'}` : ''}" aria-pressed="${k === (o.current ?? 'full')}"${at({ v: 'Layout tile', label: `${title}. ${sub}`, to: o.to?.[k], focus: o.tileFocus === k })}>${thumb(k)}<b>${title}</b><span class="tile-sub">${sub}</span></button>`).join('')}</div>`;
+const tiles = (o) => `<div class="tiles" data-v="Layout tiles">${NAMES.map(([k, title, sub]) => `<button type="button" class="tile${o.tileLook === k ? ` is-${o.look ?? 'focus'}` : ''}" aria-pressed="${k === (o.current ?? 'full')}"${at({ v: 'Layout tile', el: `tile-${k}`, label: `${title}. ${sub}`, to: o.to?.[k], focus: o.tileFocus === k })}>${thumb(k)}<b>${title}</b><span class="tile-sub">${sub}</span></button>`).join('')}</div>`;
 /** The Layouts menu under its button, over Home. o: {suggest, wish, off, ...} */
 function menu(o = {}) {
   return D.screen((box) => {
@@ -70,7 +72,7 @@ const reset = () => D.screen((box) => home(box, 'full') + D.ask(box, { title: 'R
 function settings(o = {}) {
   return D.screen((box) => {
     const v = { background: 'The Starry Night', movement: 'Full', start: 'The last one shown', days: '7 days', layout: 'Board and shelf', displays: 'Picture', lock: 'Board', ...o.values };
-    const sel = (name, key) => D.select(v[key], { name, to: o.toSelect?.[key], focus: o.focus === key, look: o.focus === key ? 'focus' : undefined });
+    const sel = (name, key) => D.select(v[key], { name, el: `sel-${key}`, to: o.toSelect?.[key], focus: o.focus === key, look: o.focus === key ? 'focus' : undefined });
     const sw = (key, name) => D.toggle(!(o.off ?? []).includes(key), name, { to: o.toSwitch?.[key], focus: o.focus === key });
     const computer = o.web ? '' : `${D.section('Computer')}${D.setRow('Gather desktop icons in Apps', 'No file is moved or renamed.', sw('gather', 'Gather desktop icons in Apps'))}${D.setRow('Lock screen', 'What it shows, and when.', sel('Lock screen', 'lock'))}`;
     const body = o.bare ?? `${o.note ?? ''}<div data-el="body">${D.section('Look')}${D.setRow('Background', 'The widgets change paint with it.', sel('Background', 'background'))}${D.setRow('Movement', 'Always calm on battery.', sel('Movement', 'movement'))}${D.section('Active board')}${D.setRow('Project at start', 'Separate from the project open in the app.', sel('Project at start', 'start'))}${D.setRow('Show changes from', 'Work in progress and what waits for you always show.', sel('Show changes from', 'days'))}${D.setRow('Backlog column', 'On screens of 12 squares or more.', sw('backlog', 'Backlog column'))}${D.section('Layouts')}${D.setRow('Start with', 'Each layout keeps its own changes.', sel('Start with', 'layout'))}${D.setRow('Suggest a layout', 'A line in the Layouts menu. Uses no tokens.', sw('suggest', 'Suggest a layout'))}${D.setRow('Ask AI for a layout', 'Only when you send a wish. Uses your Claude plan.', sw('ai', 'Ask AI for a layout'))}${D.setRow('Other displays', 'The board shows on the main one.', sel('Other displays', 'displays'))}${computer}</div>`;

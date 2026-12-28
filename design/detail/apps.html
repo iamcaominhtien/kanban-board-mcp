@@ -13,6 +13,8 @@
 <script src="states.js"></script>
 <script src="parts.js"></script>
 <script src="player.js"></script>
+<script src="snapshot.js"></script>
+<script src="art.js"></script>
 <script src="desk.js"></script>
 <script>
 'use strict';
@@ -22,7 +24,7 @@ const g = (state) => `apps.gather.${state}`;
 const HOME = 'home.board.normal';
 const APPS = ['Mail', 'Calendar', 'Terminal', 'Editor', 'Browser', 'Files', 'Music', 'Notes', 'Photos', 'Chat', 'Maps', 'Clock', 'Camera', 'Books', 'Design', 'Database'];
 const initials = (name) => name.slice(0, 2);
-const tile = (name, o = {}) => `<button type="button" class="app-tile${o.gone ? ' gone' : ''}${o.look ? ` is-${o.look}` : ''}" role="listitem"${at({ v: 'App in the tray', label: o.gone ? `${name}, not found` : `Open ${name}`, to: o.to, focus: o.focus })}><i aria-hidden="true">${esc(initials(name))}</i><span class="app-name">${esc(name)}</span>${o.gone ? '<span class="gal-why">Not found</span>' : ''}</button>`;
+const tile = (name, o = {}) => `<button type="button" class="app-tile${o.gone ? ' gone' : ''}${o.look ? ` is-${o.look}` : ''}" role="listitem"${at({ v: 'App in the tray', el: `app-${name}`, label: o.gone ? `${name}, not found` : `Open ${name}`, to: o.to, focus: o.focus })}><i aria-hidden="true">${esc(initials(name))}</i><span class="app-name">${esc(name)}</span>${o.gone ? '<span class="gal-why">Not found</span>' : ''}</button>`;
 const grid = (names, o = {}) => `<div class="app-grid" role="list" data-el="grid" data-v="Apps of the tray">${names.map((n) => tile(n, { ...o[n] })).join('')}</div>`;
 /** The tray over Home: a search field and every chosen app. o: {query, body, gatherTo} */
 function tray(o = {}) {

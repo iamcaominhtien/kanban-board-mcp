@@ -13,6 +13,8 @@
 <script src="states.js"></script>
 <script src="parts.js"></script>
 <script src="player.js"></script>
+<script src="snapshot.js"></script>
+<script src="art.js"></script>
 <script src="desk.js"></script>
 <script src="day.js"></script>
 <script>
@@ -24,7 +26,7 @@ const set = (columns, status, list, total) => columns.map((c) => (c[0] === statu
 const NEW = { key: 'KAN-161', title: 'Export the filter as a link', sub: 'KAN-161 · new', who: 'AN' };
 const half = (key, title, who = 'AN', why) => ({ key, title, sub: `${key} · changed today`, who, why });
 const many = (from, count, why) => Array.from({ length: count }, (_, i) => half(`KAN-${from + i}`, ['Tidy the sidebar', 'Faster search', 'Label colours', 'Undo archive', 'Print a ticket'][i % 5], i % 2 ? 'HM' : 'AN', why));
-const note = (box, text, o = {}) => `<div class="hello hello-top${o.wrap ? ' hello-wrap' : ''}" data-el="${o.el ?? 'connection'}" data-v="Line under the project" role="status" style="left:${box.left + 340}px${o.wrap ? `;max-width:${box.right - box.left - 340}px` : ''}">${esc(text)}${o.button ?? ''}</div>`;
+const note = (box, text, o = {}) => `<div class="hello hello-top${o.wrap ? ' hello-wrap' : ''}" data-el="${o.el ?? 'connection'}" data-v="Line under the project" role="${o.alert ? 'alert' : 'status'}" style="left:${box.left + (o.after ?? 340)}px${o.wrap ? `;max-width:${box.right - box.left - 340}px` : ''}">${esc(text)}${o.button ?? ''}</div>`;
 
 /** Home: header, board and shelf. o: {columns, board, header, shelf, extra(box)} */
 const home = (o = {}) => D.screen((box) => D.header(box, { projectTo: to('menu', 'project'), ...o.header }) + D.board(box, { columns: o.columns, ...o.board }) + D.shelf(box, typeof o.shelf === 'function' ? o.shelf(box) : o.shelf) + (o.extra?.(box) ?? ''));
@@ -34,31 +36,39 @@ const menu = (box, label, x, items) => `<div class="panel panel-menu" data-el="p
 /** Where a place of the day's board is on this screen: an upright screen has two bands of three columns. */
 const dayPlace = (box, x, y) => {
   const column = x / 308;
-  if (box.ratio !== '9x16' || column <= 2) return [box.left + x, y];
-  return [box.left + x - 3 * 308, y + 560];
+  const down = box.head - 158; // the day is written for the board of 1600 × 1000
+  if (box.ratio !== '9x16' || column <= 2) return [box.left + x, y + down];
+  return [box.left + x - 3 * 308, y + down + 462];
 };
 /** The cards of the sample day at `second`, placed by translate only. */
 function dayCards(box, second) {
   return window.DAYPLAN.frame(second).map((c) => {
     const base = c.key === '161' ? NEW : D.CARDS[c.key];
-    const item = c.key === '140' && !c.whole ? { key: 'KAN-140', title: base.title, sub: 'KAN-140 · at work', who: 'FE', why: 'running' } : base;
-    return `<div class="day-card" data-day="${c.key}" data-whole="${c.whole}" style="transform:translate(${dayPlace(box, c.x, c.y).join('px,')}px);opacity:${c.opacity}">${D.card(item, 0, 0)}</div>`;
+    const own = c.key === '140' || c.key === '158' ? {} : { why: c.x >= 3.5 * 308 ? 'done' : base.why };
+    return `<div class="day-card" data-day="${c.key}" data-whole="${c.whole}" style="transform:translate(${dayPlace(box, c.x, c.y).join('px,')}px);opacity:${c.opacity}">${D.card({ ...base, ...own, whole: c.whole }, 0, 0)}</div>`;
   }).join('');
 }
 const DAY_COLUMNS = ['todo', 'in-progress', 'review', 'testing', 'done'];
 /** How many cards a column of the day holds; a card on its way counts where it is nearer. */
 const count = (frame, i) => frame.filter((c) => Math.round(c.x / 308) === i && c.opacity > 0).length;
+/** What the shelf says at this moment of the day: the reviews that wait, and whether a ticket is ready to close. */
+const dayShelf = (frame) => {
+  const reviews = count(frame, 2);
+  const ready = frame.some((c) => c.key === '156' && c.x < 3.5 * 308);
+  return { key: `${reviews} ${ready}`, opts: { state: ready ? {} : { ready_to_close: 'empty' }, opts: { review: { body: `${D.art('1x1', ART.sheet_1x1)}${D.n(String(reviews), 'reviews.length')}${D.b('to review', '', ' b-17 low')}` } } } };
+};
 function day(second, play) {
   return D.screen((box) => {
     const frame = window.DAYPLAN.frame(second);
     const heads = D.board(box, { totals: true, columns: DAY_COLUMNS.map((st, i) => [st, [], count(frame, i)]) });
-    return `${D.header(box)}${heads}<div data-el="day"${play ? ' data-play="1"' : ''}>${dayCards(box, second)}</div>${D.shelf(box)}`;
+    const shelf = dayShelf(frame);
+    return `${D.header(box)}${heads}<div data-el="day"${play ? ' data-play="1"' : ''}>${dayCards(box, second)}</div><div data-el="day-shelf" data-key="${shelf.key}">${D.shelf(box, shelf.opts)}</div>`;
   });
 }
 /** Plays the day from `from` seconds; `at` shows one second and stops. */
 let running = 0;
 /** Puts every card where it is at `second`. A card that stays is only translated and faded; the cards are made
- * again only when one arrives, leaves or changes its size. */
+ * again only when one arrives, leaves or changes its size, and the shelf only when what it says changes. */
 const paint = (second) => {
   const box = D.size();
   const holder = document.querySelector('[data-el="day"]');
@@ -69,6 +79,12 @@ const paint = (second) => {
     const now = String(count(frame, i));
     if (total && total.textContent !== now) total.textContent = now;
   });
+  const shelfHolder = document.querySelector('[data-el="day-shelf"]');
+  const shelf = dayShelf(frame);
+  if (shelfHolder && shelfHolder.dataset.key !== shelf.key) {
+    shelfHolder.dataset.key = shelf.key;
+    shelfHolder.innerHTML = D.shelf(box, shelf.opts);
+  }
   const cards = [...holder.children];
   const same = cards.length === frame.length && frame.every((c, i) => cards[i].dataset.day === c.key && cards[i].dataset.whole === String(c.whole));
   if (!same) { holder.innerHTML = dayCards(box, second); return; }
@@ -93,8 +109,16 @@ new MutationObserver((list) => {
 }).observe(document.body, { childList: true, subtree: true });
 
 const rest = () => clone();
-/** The shelf with two widgets in a third row; an upright screen has its own places. */
-const third = (box) => ({ places: box.ratio === '9x16' ? [...D.SHELF_UP, ['at_work', '2x1', 2, 3], ['just_now', '2x1', 4, 3]] : [...D.SHELF, ['at_work', '2x1', 0, 2], ['just_now', '2x1', 2, 2]] });
+/** The shelf with two widgets more: a third row, a fourth on an upright screen. */
+const third = (box) => ({ places: box.ratio === '9x16' ? [...D.SHELF_UP, ['at_work', '2x1', 0, 3], ['just_now', '2x1', 2, 3]] : [...D.SHELVES[box.ratio], ['at_work', '2x1', 0, 2], ['just_now', '2x1', 2, 2]] });
+const thirdBoard = (box) => ({ shelfRows: box.ratio === '9x16' ? 4 : 3 });
+/** No connection: the buttons that answer, close and start are off. */
+const offShelf = () => ({ opts: { your_turn: { off: true }, ready_to_close: { off: true }, next_up: { off: true } } });
+/** HaEmpty: the project of Notes has no change in the period. */
+const emptyCard = (box) => `<div class="empty-card" data-el="empty" data-v="Card, nothing changed" role="status" ${D.xy(box.left, box.head)}><h2 data-v="Heading of the empty card">Nothing changed in 7 days</h2><p data-v="Line of the empty card">4 older tickets in Notes.</p><span><button type="button" class="bt"${at({ v: 'Button, main', to: to('board', 'all') })}>Show all</button><button type="button" class="bt bt-sand"${at({ v: 'Button, quiet', to: to('board', 'new_ticket') })}>New ticket</button></span></div>`;
+const NOTES = { project: 'Notes', other: '1 waits in Kanban Redesign', otherTo: to('board', 'normal') };
+const older = (key, title) => ({ key, title, sub: `${key} · 3 weeks ago`, who: 'AN' });
+const notesColumns = () => [['todo', [older('NOT-2', 'Reading list for the summer'), older('NOT-4', 'Sổ tay công thức nấu ăn của mẹ')], 2], ['in-progress', [older('NOT-3', 'Sort the photos of 2025')], 1], ['review', [], 0], ['testing', [], 0], ['done', [older('NOT-1', 'Back up the old laptop')], 1]];
 const WAITS = { key: 'KAN-145', title: 'Export a board as CSV', why: 'running', whole: true, team: 'Backend team', step: '2 of 4, 12 min', line: 'Running cargo test', done: 2, total: 4 };
 const moved = () => set(set(rest(), 'in-progress', [140, 158]), 'review', [155, 156, { ...D.CARDS[145], whole: false, why: 'review', sub: 'KAN-145 · to review', who: 'BE' }]);
 const SIXTY = () => set(set(set(set(rest(), 'todo', many(300, 5), 18), 'in-progress', [140, 145, 158], 9), 'review', many(400, 5, 'review'), 12), 'done', many(500, 3, 'done'), 19);
@@ -102,20 +126,22 @@ const forty = () => set(set(set(rest(), 'todo', many(600, 5), 14), 'review', man
 
 const SPEC = {
   'board.loading': () => D.screen((box) => D.header(box, { project: 'Loading', period: '' }) + ['To do', 'In progress', 'Review', 'Testing', 'Done'].map((name, i) => `<div class="col-head" data-v="Column head, loading" ${D.xy(box.left + (i % (box.ratio === '9x16' ? 3 : 6)) * 308, box.ratio === '9x16' && i > 2 ? 718 : 158)}><b>${name}</b></div><div class="tk tk-skel" data-el="skeleton" data-v="Card, loading" aria-hidden="true" ${D.xy(box.left + (i % (box.ratio === '9x16' ? 3 : 6)) * 308, box.ratio === '9x16' && i > 2 ? 795 : 235)}></div>`).join('') + D.shelf(box, { state: allStates('loading') }) + '<span class="sr">Loading</span>'),
-  'board.normal': () => home({ header: { otherTo: to('board', 'switched') } }),
-  'board.empty': () => home({ columns: rest().map(([st]) => [st, [], 0]), shelf: { state: allStates('empty') }, extra: (box) => note(box, 'Nothing changed in 7 days. 4 older tickets in Notes. 1 waits in Kanban Redesign', { el: 'empty', wrap: true, button: `<button type="button"${at({ v: 'Button in the line', to: to('menu', 'days') })}>Show all</button><button type="button"${at({ v: 'Button in the line', to: to('board', 'normal') })}>New ticket</button>` }) }),
-  'board.failed': () => home({ columns: rest().map(([st]) => [st, [], 0]), shelf: { state: allStates('failed') }, extra: (box) => note(box, "Couldn't read the board.", { button: `<button type="button"${at({ v: 'Button in the line', to: to('board', 'loading'), focus: true })}>Try again</button>` }) }),
-  'board.offline': () => home({ extra: (box) => note(box, 'Not connected since 14:32') }),
+  'board.normal': () => home(),
+  'board.empty': () => D.screen((box) => D.header(box, { projectTo: to('menu', 'project'), ...NOTES }) + emptyCard(box) + D.shelf(box)),
+  'board.all': () => home({ header: { ...NOTES, period: 'all time' }, columns: notesColumns() }),
+  'board.new_ticket': () => D.screen((box) => D.header(box, NOTES) + emptyCard(box) + D.shelf(box) + note(box, 'A new ticket opens in the app', { el: 'opening', after: 700 })),
+  'board.failed': () => home({ columns: rest().map(([st]) => [st, [], null]), shelf: { state: allStates('failed') }, extra: (box) => note(box, "Couldn't read the board.", { alert: true, button: `<button type="button"${at({ v: 'Button in the line', to: to('board', 'loading'), focus: true })}>Try again</button>` }) }),
+  'board.offline': () => home({ shelf: offShelf(), extra: (box) => note(box, 'Not connected since 14:32') }),
   'board.waiting': () => home({ board: { looks: { 'KAN-145': 'hover' } }, extra: (box) => note(box, '1 change waits while the pointer is on the board', { el: 'waiting' }) }),
-  'board.third_row': () => home({ shelf: third, board: { shelfRows: 3 } }),
+  'board.third_row': () => D.screen((box) => D.header(box) + D.board(box, thirdBoard(box)) + D.shelf(box, third(box))),
   'board.many': () => home({ columns: SIXTY() }),
   'board.forty': () => D.screen((box) => `${D.header(box)}<div data-el="rest">${D.board(box, { columns: forty() })}</div>${D.shelf(box)}`),
   'board.long': () => home({ header: { project: 'Cửa hàng trực tuyến của gia đình chúng tôi ở Đà Nẵng', period: '30 days' }, columns: set(rest(), 'todo', [{ key: 'KAN-1400', title: D.LONG, sub: 'SHP-1400 · đã đổi hôm qua', who: 'HM' }], 41) }),
   'board.other_waits': () => home({ header: { other: '1 waits in Cửa hàng', otherTo: to('board', 'switched') } }),
   'board.switched': () => home({ header: { project: 'Cửa hàng', other: '', projectFocus: true }, columns: set(set(set(rest(), 'todo', [half('SHP-41', 'Phí giao hàng theo quận', 'HM')], 12), 'in-progress', [{ key: 'SHP-38', title: 'Trang thanh toán', why: 'waits', whole: true, team: 'Frontend team', step: '1 of 3, 1 min', line: 'Waits for your answer', done: 1, total: 3 }]), 'review', []) }),
   'board.period': () => home({ header: { period: 'today' }, columns: set(rest(), 'done', [138], 1) }),
-  'menu.project': () => home({ header: { projectOpen: true, projectTo: to('board', 'normal') }, extra: (box) => menu(box, 'Project', box.left, [['Kanban Redesign', to('board', 'normal'), true], ['Cửa hàng trực tuyến, 1 waits', to('board', 'switched')], ['Notes'], ['Backlog, 2 tickets', undefined], ['Show changes from: 7 days', to('menu', 'days')]]) }),
-  'menu.days': () => home({ header: { projectOpen: true }, extra: (box) => menu(box, 'Show changes from', box.left, [['Today', to('board', 'period')], ['3 days'], ['7 days', to('board', 'normal'), true], ['30 days']]) }),
+  'menu.project': () => home({ header: { projectOpen: true, projectTo: to('board', 'normal') }, extra: (box) => menu(box, 'Project', box.left, [['Kanban Redesign', to('board', 'normal'), true], ['Cửa hàng trực tuyến, 1 waits', to('board', 'switched')], ['Notes'], ['Backlog, 2 tickets', to('head', 'opening')], ['Show changes from: 7 days', to('menu', 'days')]]) }),
+  'menu.days': () => home({ header: { projectOpen: true }, extra: (box) => menu(box, 'Show changes from', box.left, [['Today', to('board', 'period')], ['7 days', to('board', 'normal'), true], ['14 days'], ['30 days']]) }),
   'card.rest': () => home({ board: { to: { 'KAN-155': to('card', 'opening') } } }),
   'card.hover': () => home({ board: { looks: { 'KAN-155': 'hover' }, to: { 'KAN-155': to('card', 'opening') } } }),
   'card.pressed': () => home({ board: { looks: { 'KAN-155': 'pressed' } } }),
@@ -129,7 +155,7 @@ const SPEC = {
   'head.pressed': () => home({ board: { heads: { review: 'pressed' } } }),
   'head.focus': () => home({ board: { heads: { review: 'focus' }, headTo: { review: to('head', 'opening') } } }),
   'head.count': () => home({ columns: SIXTY(), board: { headTo: { todo: to('head', 'opening') } } }),
-  'head.opening': () => home({ extra: (box) => note(box, 'The column Review opens in the app', { el: 'opening' }) }),
+  'head.opening': () => home({ extra: (box) => note(box, 'The column opens in the app', { el: 'opening' }) }),
   'day.start': () => day(0, false),
   'day.playing': () => day(0, true),
 };

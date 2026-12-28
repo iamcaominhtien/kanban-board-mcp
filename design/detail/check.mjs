@@ -367,7 +367,8 @@ async function main() {
   checkKinds(kinds, rows);
   for (const name of dark.keys()) if (!light.has(name)) fault('design/detail/tokens.css', `${name} is there for the dark look only`);
   if (!fs.existsSync(file('states.js')) || read('states.js') !== states(rows)) fault('design/detail/states.js', 'is not made from this states.json: run check.mjs --write');
-  const sources = fs.readdirSync(HERE).filter((f) => /\.(?:html|css|js)$/.test(f) && !['tokens.css', 'states.js'].includes(f));
+  // states.js is made from states.json and snapshot.js is the board's data (a test keeps it equal to the sample): neither styles anything
+  const sources = fs.readdirSync(HERE).filter((f) => /\.(?:html|css|js)$/.test(f) && !['tokens.css', 'states.js', 'snapshot.js'].includes(f));
   for (const f of sources) checkSource(f, light);
   const screens = Object.keys(SCREENS).filter((s) => !only || s === only);
   const shots = file('shots');

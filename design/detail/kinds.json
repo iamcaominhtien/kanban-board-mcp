@@ -1893,7 +1893,7 @@
    "widgets.your_turn_2x2.long"
   ],
   "many": [
-   "widgets.your_turn_2x2.long"
+   "widgets.your_turn_2x2.several"
   ],
   "too many": [
    "widgets.your_turn_2x2.long"
@@ -1907,9 +1907,11 @@
   "keyboard focus": [
    "widgets.your_turn_2x2.focus"
   ],
-  "disabled with its reason": "none: it has no control that can be off",
+  "disabled with its reason": [
+   "home.board.offline"
+  ],
   "at work": [
-   "widgets.your_turn_2x2.sent"
+   "widgets.your_turn_2x2.sending"
   ],
   "done": [
    "widgets.your_turn_2x2.answered"
@@ -1950,14 +1952,22 @@
   "keyboard focus": [
    "widgets.your_turn_3x1.failed"
   ],
-  "disabled with its reason": "none: it has no control that can be off",
-  "at work": "none: it reports what the board knows and starts nothing",
-  "done": "none: nothing is finished from here",
+  "disabled with its reason": [
+   "home.board.offline"
+  ],
+  "at work": [
+   "widgets.your_turn_3x1.sending"
+  ],
+  "done": [
+   "widgets.your_turn_3x1.answered"
+  ],
   "failed": [
    "widgets.your_turn_3x1.failed"
   ],
   "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
-  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "changed by somebody else meanwhile": [
+   "widgets.your_turn_3x1.answer_failed"
+  ],
   "no right to change": "none: the owner of the computer may use everything on Home"
  },
  "widgets.your_turn_1x1": {
@@ -2130,13 +2140,18 @@
   "too many": [
    "widgets.next_up_2x1.long"
   ],
-  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
-  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "pointer over": [
+   "widgets.next_up_2x1.hover"
+  ],
+  "pressed": [
+   "widgets.next_up_2x1.pressed"
+  ],
   "keyboard focus": [
-   "widgets.next_up_2x1.failed"
+   "widgets.next_up_2x1.focus"
   ],
   "disabled with its reason": [
-   "widgets.next_up_2x1.no_team"
+   "widgets.next_up_2x1.no_team",
+   "home.board.offline"
   ],
   "at work": "none: it reports what the board knows and starts nothing",
   "done": [
@@ -2180,7 +2195,9 @@
   "keyboard focus": [
    "widgets.ready_to_close_2x1.focus"
   ],
-  "disabled with its reason": "none: it has no control that can be off",
+  "disabled with its reason": [
+   "home.board.offline"
+  ],
   "at work": "none: it reports what the board knows and starts nothing",
   "done": [
    "widgets.ready_to_close_2x1.closed"
@@ -2189,7 +2206,9 @@
    "widgets.ready_to_close_2x1.failed"
   ],
   "not connected": "none: one state for all of Home, home.board.offline: each widget keeps what it showed",
-  "changed by somebody else meanwhile": "none: the next read draws it anew, with no state of its own",
+  "changed by somebody else meanwhile": [
+   "widgets.ready_to_close_2x1.close_failed"
+  ],
   "no right to change": "none: the owner of the computer may use everything on Home"
  },
  "widgets.away_2x1": {
@@ -2887,7 +2906,7 @@
    "widgets.apps_2x1.long"
   ],
   "many": [
-   "widgets.apps_2x1.long"
+   "widgets.apps_2x1.nine"
   ],
   "too many": [
    "widgets.apps_2x1.long"
@@ -2954,18 +2973,10 @@
   "normal": [
    "widgets.open_board_2x1.normal"
   ],
-  "long text": [
-   "widgets.open_board_2x1.long"
-  ],
-  "Vietnamese text": [
-   "widgets.open_board_2x1.long"
-  ],
-  "many": [
-   "widgets.open_board_2x1.long"
-  ],
-  "too many": [
-   "widgets.open_board_2x1.long"
-  ],
+  "long text": "none: it holds fixed words",
+  "Vietnamese text": "none: it holds fixed words",
+  "many": "none: it holds fixed words",
+  "too many": "none: it holds fixed words",
   "pointer over": [
    "widgets.open_board_2x1.hover"
   ],
@@ -2995,18 +3006,10 @@
   "normal": [
    "widgets.open_board_1x1.normal"
   ],
-  "long text": [
-   "widgets.open_board_1x1.long"
-  ],
-  "Vietnamese text": [
-   "widgets.open_board_1x1.long"
-  ],
-  "many": [
-   "widgets.open_board_1x1.long"
-  ],
-  "too many": [
-   "widgets.open_board_1x1.long"
-  ],
+  "long text": "none: it holds fixed words",
+  "Vietnamese text": "none: it holds fixed words",
+  "many": "none: it holds fixed words",
+  "too many": "none: it holds fixed words",
   "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
   "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
   "keyboard focus": [
@@ -3032,18 +3035,10 @@
   "normal": [
    "widgets.new_ticket_1x1.normal"
   ],
-  "long text": [
-   "widgets.new_ticket_1x1.long"
-  ],
-  "Vietnamese text": [
-   "widgets.new_ticket_1x1.long"
-  ],
-  "many": [
-   "widgets.new_ticket_1x1.long"
-  ],
-  "too many": [
-   "widgets.new_ticket_1x1.long"
-  ],
+  "long text": "none: it holds fixed words",
+  "Vietnamese text": "none: it holds fixed words",
+  "many": "none: it holds fixed words",
+  "too many": "none: it holds fixed words",
   "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
   "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
   "keyboard focus": [
@@ -3131,7 +3126,9 @@
   "keyboard focus": [
    "home.card.focus"
   ],
-  "disabled with its reason": "none: the board on Home is read only: nothing on it is turned off for lack of a right",
+  "disabled with its reason": [
+   "home.board.offline"
+  ],
   "at work": [
    "home.board.normal"
   ],

@@ -13,6 +13,8 @@
 <script src="states.js"></script>
 <script src="parts.js"></script>
 <script src="player.js"></script>
+<script src="snapshot.js"></script>
+<script src="art.js"></script>
 <script src="desk.js"></script>
 <script>
 'use strict';
@@ -25,7 +27,7 @@ const WIDE = { key: 's2', name: 'DELL U3423WE', size: '3440 × 1440', cls: ' mon
 const TALL = { key: 's3', name: 'DELL P2419H', size: '1080 × 1920', cls: ' mon-tall' };
 
 /** The screens as they stand on the desk. */
-const map = (list, chosen, o = {}) => `<div class="desk-map" data-el="map" data-v="Desk map">${list.map((m, i) => `<button type="button" class="mon${m.cls ?? ''}${m.off ? ' mon-off' : ''}${o.look === m.key ? ' is-hover' : ''}${o.focus === m.key ? ' is-focus' : ''}" aria-pressed="${m.key === chosen}"${at({ v: m.off ? 'Screen, not connected' : 'Screen on the desk', f: 'screens[].name, screens[].match', to: o.to?.[m.key], label: `${m.name}, ${m.size}` })}>${o.numbers ? `<span class="mon-num" data-v="Number on a screen">${i + 1}</span>` : ''}<b data-v="Name of a screen">${esc(m.name)}</b><span data-v="Size of a screen">${m.size}</span></button>`).join('')}</div>`;
+const map = (list, chosen, o = {}) => `<div class="desk-map" data-el="map" data-v="Desk map">${list.map((m, i) => `<button type="button" class="mon${m.cls ?? ''}${m.off ? ' mon-off' : ''}${o.look === m.key ? ' is-hover' : ''}${o.focus === m.key ? ' is-focus' : ''}" aria-pressed="${m.key === chosen}"${at({ v: m.off ? 'Screen, not connected' : 'Screen on the desk', el: `mon-${m.key}`, f: 'screens[].name, screens[].match', to: o.to?.[m.key], label: `${m.name}, ${m.size}` })}>${o.numbers ? `<span class="mon-num" data-v="Number on a screen">${i + 1}</span>` : ''}<b data-v="Name of a screen">${esc(m.name)}</b><span data-v="Size of a screen">${m.size}</span></button>`).join('')}</div>`;
 
 /** The setup of the chosen screen. */
 function setup(o = {}) {
@@ -65,7 +67,7 @@ function fresh(o = {}) {
     if (o.gone) return '<span class="sr">This screen shows the painting only</span>';
     const inner = o.ask
       ? `<span data-v="Words of the line">Is this Screen 2?</span><button type="button"${at({ v: 'Button in the line', to: o.yes, focus: true })}>Yes</button><button type="button"${at({ v: 'Button in the line', to: o.no })}>No</button>`
-      : `<span data-v="Words of the line">New screen</span><button type="button" class="${o.look ? `is-${o.look}` : ''}"${at({ v: 'Button in the line', to: o.to, focus: o.focus })}>Set up this screen</button>`;
+      : `<span data-v="Words of the line">New screen</span><button type="button" class="${o.look ? `is-${o.look}` : ''}"${at({ v: 'Button in the line', el: 'hello-button', to: o.to, focus: o.focus })}>Set up this screen</button>`;
     return `<div class="hello" data-el="hello" data-v="Line on a new screen" role="status" style="left:${left}px">${inner}</div>`;
   }, { dock: false });
 }

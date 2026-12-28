@@ -13,6 +13,8 @@
 <script src="states.js"></script>
 <script src="parts.js"></script>
 <script src="player.js"></script>
+<script src="snapshot.js"></script>
+<script src="art.js"></script>
 <script src="desk.js"></script>
 <script>
 'use strict';
@@ -36,7 +38,7 @@ function layer(o = {}) {
 /** The Computer part of Settings, where the switch stands. o: {on, hidden, note, look} */
 function switchPage(o = {}) {
   return D.screen((box) => {
-    const row = o.hidden ? '' : D.setRow('Home on the desktop', 'Home stands behind your icons, in place of the wallpaper.', D.toggle(Boolean(o.on), 'Home on the desktop', { to: o.to, focus: o.focus, look: o.look }));
+    const row = o.hidden ? '' : D.setRow('Home on the desktop', 'Home stands behind your icons, in place of the wallpaper.', D.toggle(Boolean(o.on), 'Home on the desktop', { el: 'switch', to: o.to, focus: o.focus, look: o.look }));
     const body = `${D.section('Computer')}<div data-el="body">${row}${o.note ?? ''}${D.setRow('Gather desktop icons in Apps', 'No file is moved or renamed.', D.toggle(false, 'Gather desktop icons in Apps'))}${D.setRow('Lock screen', 'What it shows, and when.', D.select('Board', { name: 'Lock screen' }))}</div>`;
     return D.header(box, {}) + D.board(box) + D.shelf(box) + D.settings(box, body, { doneTo: 'home.board.normal', h: 520 });
   });
@@ -46,7 +48,7 @@ const FIRST = { title: 'Home on the desktop', lines: ['Home will stand behind yo
 /** The menu of the tray or menu bar icon, at the bottom right. o: {paused, look, focus, to} */
 const tray = (o = {}) => (box) => {
   const entries = [['open', 'Open board'], ['pause', o.paused ? 'Resume Home' : 'Pause Home'], ['off', 'Home off'], ['quit', 'Quit']];
-  return `<div class="tray" role="menu" aria-label="Kanban" data-el="tray" data-v="Menu of the tray icon" ${D.xy(box.right - 260, box.H - 300)}>${entries.map(([k, name]) => `<button type="button" class="sel${o.look === k ? ' is-hover' : ''}${o.focus === k ? ' is-focus' : ''}" role="menuitem"${at({ v: 'Entry of a list', to: o.to?.[k], focus: o.focus === k })}><span>${name}</span></button>`).join('')}</div>`;
+  return `<div class="tray" role="menu" aria-label="Kanban" data-el="tray" data-v="Menu of the tray icon" ${D.xy(box.right - 260, box.H - 300)}>${entries.map(([k, name]) => `<button type="button" class="sel${o.look === k ? ' is-hover' : ''}${o.focus === k ? ' is-focus' : ''}" role="menuitem"${at({ v: 'Entry of a list', el: `tray-${k}`, to: o.to?.[k], focus: o.focus === k })}><span>${name}</span></button>`).join('')}</div>`;
 };
 const newsLine = (text, buttons = '', o = {}) => (box) => D.news(box, text, buttons, o);
 const SPEC = {

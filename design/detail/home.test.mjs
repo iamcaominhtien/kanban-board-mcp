@@ -2,6 +2,7 @@
 //   node --test design/detail/home.test.mjs
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -11,6 +12,14 @@ const require = createRequire(import.meta.url);
 const { frame, EVENTS, SECONDS } = require('./day.js');
 const WIDTH = 294; // a column is 308 px and the gap 14 px
 const TIMES = Array.from({ length: SECONDS * 50 + 1 }, (_, i) => i / 50);
+
+describe('the sample data of the pages', () => {
+  it('is design/home/home-snapshot.json, with nothing added or changed', () => {
+    const window = {};
+    new Function('window', fs.readFileSync(path.join(HERE, 'snapshot.js'), 'utf8'))(window);
+    assert.deepEqual(window.SNAPSHOT, JSON.parse(fs.readFileSync(path.join(HERE, '..', 'home', 'home-snapshot.json'), 'utf8')));
+  });
+});
 
 describe('the sample day', () => {
   it('has cards that arrive, move, change size, finish and leave', () => {

@@ -1,17 +1,23 @@
 // The parts of Home, the live desktop, as functions that return HTML. A part is drawn here once and used by every Home
-// page. The attributes are those of parts.js (data-el, data-v, data-f, data-to). The sample data is that of
-// design/home/home-snapshot.json and the words are those of design/source/WidgetKit and design/home/README.md.
+// page. The attributes are those of parts.js (data-el, data-v, data-f, data-to). The data is that of
+// design/home/home-snapshot.json (snapshot.js), the drawings and the words are those of design/source/WidgetKit,
+// BoardRules, HaFull and design/home/README.md.
 'use strict';
 const D = (() => {
   const { esc, at } = P;
+  const S = window.SNAPSHOT;
   const query = new URLSearchParams(location.search);
   const PAINT = '../../ui/src/home/assets/paintings/starry-night';
-  const CELL = 140, GAP = 14, PITCH = CELL + GAP;
+  const CELL = 140, GAP = 14, PITCH = CELL + GAP, HALF = 63, STEP = HALF + GAP;
   /** The design size of each ratio and the number of squares across. */
   const RATIOS = { '16x10': [1600, 1000, 10], '16x9': [1920, 1080, 12], '21x9': [2560, 1080, 16], '9x16': [1080, 1920, 6] };
-  /** Where the stars of the sky are in each painting, in its own pixels: strip, x, y, size (starry-night.json). */
+  const STRIPS = ['star-gold-large', 'star-gold', 'star-white-large', 'star-white', 'star-green', 'moon'];
+  /** Where the stars and the moon are in each painting, in its own pixels: strip, x, y, size (starry-night.json). */
   const STARS = {
-    '16x10': [2880, 1800, [['star-gold-large', 171, -52, 262], ['star-gold', 503, -21, 169], ['star-white', 937, -35, 223], ['star-gold', 1127, 18, 203], ['star-green', 1509, -3, 330], ['star-white-large', 1770, 296, 244], ['star-white', 865, 501, 182], ['star-white', 47, 718, 189]]],
+    '16x10': [2880, 1800, [[0, 171, -52, 262], [1, 503, -21, 169], [3, 937, -35, 223], [1, 1127, 18, 203], [4, 1509, -3, 330], [2, 1770, 296, 244], [3, 865, 501, 182], [3, 47, 718, 189], [1, 261, 767, 189], [2, 890, 755, 407], [2, 2263, 627, 262], [1, 1991, 873, 203], [5, 2332, 15, 601]]],
+    '16x9': [3840, 2160, [[1, -45, 81, 270], [0, 239, -70, 326], [1, 635, -34, 225], [3, 1272, -60, 306], [1, 1514, 4, 279], [4, 2006, 8, 368], [4, 2665, 34, 400], [4, 957, 210, 360], [2, 2288, 344, 326], [3, 1169, 596, 225], [3, 75, 861, 234], [1, 344, 914, 243], [2, 1254, 909, 481], [2, 3035, 746, 326], [1, 2667, 1038, 252], [5, 3150, -6, 780]]],
+    '21x9': [3440, 1440, [[1, -41, 45, 201], [0, 233, -57, 247], [1, 514, -24, 143], [4, 923, -45, 280], [3, 1233, -38, 201], [1, 1414, -2, 201], [4, 1748, 2, 255], [1, 2226, 81, 244], [1, 227, 210, 201], [1, 43, 330, 215], [2, 1932, 222, 235], [3, 2207, 351, 215], [3, 1094, 406, 143], [3, 100, 576, 158], [3, 913, 545, 244], [2, 1253, 620, 309], [3, 2211, 653, 251], [3, 2559, 487, 258], [3, 2838, 435, 158], [1, 2815, 675, 179], [5, 2953, -43, 582]]],
+    '9x16': [1440, 2560, [[3, 848, -26, 168], [1, 176, 78, 156], [2, 628, 124, 248], [2, 1258, 88, 233], [3, -46, 206, 180], [3, 324, 288, 180], [1, 125, 385, 150], [4, 758, 338, 256], [0, -54, 582, 233], [1, 346, 736, 204], [0, 87, 837, 238], [0, 56, 1372, 196], [1, 280, 1406, 108], [3, 420, 1390, 156], [1, 528, 1422, 144], [1, 772, 1412, 216], [1, 1170, 1572, 180], [3, 916, 1584, 204], [3, 414, 1742, 108], [3, 2, 1870, 132], [2, 398, 1912, 227], [5, 1069, 405, 441]]],
   };
 
   /** The design box for the window as it is: ratio, scale (0.8 to 1.6, times the text zoom) and the size in board pixels. */
@@ -22,18 +28,21 @@ const D = (() => {
     const [dw, dh, cols] = RATIOS[ratio];
     const s = Math.min(1.6, Math.max(0.8, Math.min(w / dw, h / dh)));
     const W = Math.round(w / s), H = Math.round(h / s);
-    // with the text zoomed the design box can be narrower than its ratio asks: then fewer squares, never a cut one
+    // with the text zoomed or a small window the design box is narrower than its ratio asks: fewer squares, never a cut one
     const fit = Math.min(cols, Math.max(6, Math.floor((W - 2 * 37 + GAP) / PITCH)));
     const left = Math.round((W - (fit * PITCH - GAP)) / 2);
-    return { ratio, cols: fit, W, H, z: s * zoom, left, right: left + fit * PITCH - GAP };
+    // the board keeps room for five half cards over two rows of widgets; an upright screen has two bands of three columns
+    const head = Math.max(158, ratio === '9x16' ? H - 86 - 6 * PITCH + GAP - 462 : H - 86 - 5 * PITCH + GAP);
+    return { ratio, cols: fit, W, H, z: s * zoom, left, right: left + fit * PITCH - GAP, head };
   }
   const xy = (x, y, extra = '') => `style="left:${x}px;top:${y}px${extra}"`;
 
   function painting(box) {
     const live = query.get('still') !== '1' && query.get('motion') !== 'reduced';
-    const [pw, ph, stars] = STARS['16x10'];
+    const [pw, ph, stars] = STARS[box.ratio];
     const k = Math.max(box.W / pw, box.H / ph);
-    const sky = box.ratio === '16x10' ? stars.map(([name, x, y, s], i) => `<span class="strip${i % 2 ? ' strip-slow' : ''}" data-el="star" ${xy(Math.round(x * k + (box.W - pw * k) / 2), Math.round(y * k + (box.H - ph * k) / 2), `;width:${Math.round(s * k)}px;height:${Math.round(s * k)}px`)}><img alt="" src="${PAINT}-${name}.webp"></span>`).join('') : '';
+    // every star runs in step: 16 frames in 2 s; the moon's strip is the same length
+    const sky = stars.map(([n, x, y, side]) => `<span class="strip" data-el="star" ${xy(Math.round(x * k + (box.W - pw * k) / 2), Math.round(y * k + (box.H - ph * k) / 2), `;width:${Math.round(side * k)}px;height:${Math.round(side * k)}px`)}><img alt="" src="${PAINT}-${STRIPS[n]}.webp"></span>`).join('');
     return { live, html: `<img class="desk-paint" data-el="painting" alt="" src="${PAINT}-${box.ratio}.webp">${sky}` };
   }
   /** The whole screen: the painting and what stands on it. `draw` gets the box. */
@@ -41,185 +50,370 @@ const D = (() => {
     const box = size();
     const paint = painting(box);
     const touch = window.KB?.state.touch || matchMedia('(pointer: coarse)').matches;
-    return `<div class="desk${paint.live ? ' is-live' : ''}${touch ? ' is-touch' : ''}" data-v="Home" data-el="desk" style="width:${box.W}px;height:${box.H}px;zoom:${box.z};--desk-z:${box.z}">${paint.html}${draw(box)}${o.dock === false ? '' : `<div class="dock" data-v="Dock of the system, a mock" style="left:${Math.round((box.W - 420) / 2)}px">Dock or taskbar</div>`}</div>`;
+    return `<div class="desk${paint.live ? ' is-live' : ''}${touch ? ' is-touch' : ''}" data-v="Home" data-el="desk" style="width:${box.W}px;height:${box.H}px;zoom:${box.z};--desk-z:${box.z}">${paint.html}<div data-el="content">${draw(box)}</div>${o.dock === false ? '' : `<div class="dock" data-v="Dock of the system, a mock" style="left:${Math.round((box.W - 420) / 2)}px">Dock or taskbar</div>`}</div>`;
   }
+
+  // ---- icons
+  const svg = (cls, body, view = '0 0 24 24') => `<svg class="${cls}" viewBox="${view}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  const gear = svg('i-18', '<circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>');
+  const PROJECT = svg('i-18 i-sun', '<path d="M4 4h16v12h-6v-6h-4v10H4z"/>');
+  const PLUS = svg('i-18 i-sun', '<path d="M12 5v14M5 12h14"/>');
+  const GRID = svg('i-18 i-sun', '<path d="M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z"/>');
+  const DOWN = svg('i-16', '<path d="M6 9l6 6 6-6"/>');
 
   // ---- header
   function header(box, o = {}) {
-    const chip = (x, y, w, html, k) => `<button type="button" class="dchip${k.cls ? ` ${k.cls}` : ''}${k.look ? ` is-${k.look}` : ''}" ${xy(x, y, w ? `;width:${w}px` : '')}${at(k)}>${html}</button>`;
+    const chip = (x, y, w, html, k) => `<button type="button" class="dchip${k.cls ? ` ${k.cls}` : ''}${k.look ? ` is-${k.look}` : ''}" ${xy(x, y, w ? `;width:${w}px` : '')}${at(k)}${k.expanded === undefined ? '' : ` aria-expanded="${k.expanded}"`}>${html}</button>`;
     const x = box.right - 48;
+    const y = box.head - 62;
+    const project = o.project ?? S.project.name;
     return [
-      chip(box.left, 96, 324, `<b>${esc(o.project ?? 'Kanban Redesign')}</b><span>${esc(o.period ?? 'last 7 days')}</span>`, { cls: 'dchip-proj', v: 'Project and period', el: 'project', f: 'project.name, days', to: o.projectTo, look: o.projectLook, focus: o.projectFocus, open: o.projectOpen }),
-      o.other ? chip(box.left + 338, 96, 0, `${esc(o.other)}`, { cls: 'dchip-alert', v: 'Another project waits', el: 'other', f: 'projects[].waits', to: o.otherTo }) : '',
-      chip(x - 10 - 133 - 10 - 134, 48, 134, 'Widgets', { v: 'Header button', el: 'widgets', to: o.widgetsTo, look: o.widgetsLook }),
-      chip(x - 10 - 133, 48, 133, 'Layouts', { v: 'Header button', el: 'layouts', focus: o.layoutsFocus, to: o.layoutsTo, look: o.layoutsLook }),
+      chip(box.left, y, 0, `${PROJECT}<b>${esc(project)}</b><span>${esc(o.period ?? `last ${S.days} days`)}</span>${DOWN}`, { cls: 'dchip-proj', v: 'Project and period', el: 'project', f: 'project.name, days', to: o.projectTo, look: o.projectLook, focus: o.projectFocus, expanded: Boolean(o.projectOpen) }),
+      o.other ? chip(box.left + 340, y, 0, esc(o.other), { cls: 'dchip-alert', v: 'Another project waits', el: 'other', f: 'projects[].waits', to: o.otherTo, look: o.otherLook }) : '',
+      chip(x - 10 - 133 - 10 - 134, 48, 134, `${PLUS}Widgets`, { v: 'Header button', el: 'widgets', to: o.widgetsTo, look: o.widgetsLook }),
+      chip(x - 10 - 133, 48, 133, `${GRID}Layouts`, { v: 'Header button', el: 'layouts', focus: o.layoutsFocus, to: o.layoutsTo, look: o.layoutsLook }),
       chip(x, 48, 48, gear, { cls: 'dchip-round', v: 'Settings button', el: 'gear', label: 'Settings, Home and lock screen', to: o.gearTo, look: o.gearLook }),
     ].join('');
   }
-  const gear = '<svg class="i-18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>';
 
   // ---- the board
-  const COLS = { todo: ['To do', 'todo'], 'in-progress': ['In progress', 'in-progress'], review: ['Review', 'review'], testing: ['Testing', 'testing'], done: ['Done', 'done'], backlog: ['Backlog', 'backlog'] };
-  const person = { AN: 'An Nguyen', HM: 'Ha My', FE: 'Frontend team', BE: 'Backend team', CC: 'Claude Code 2' };
-  /** A card: {key, title, sub, who, why, whole, team, step, line, done, total}. why: waits, running, own, review, done. */
+  const NAMES = Object.fromEntries(S.columns.map((c) => [c.status, c.name]));
+  const TEAMS = { 'Frontend team': 'FE', 'Backend team': 'BE' };
+  const NOW = Date.parse(S.at);
+  /** How long since a time of the data, the way Home says it: "2 min", "5 h", "3 d". */
+  const since = (time) => {
+    const min = Math.floor((NOW - Date.parse(time)) / 60000);
+    if (min < 60) return `${min} min`;
+    return min < 1440 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} d`;
+  };
+  const RANK = { waits: 0, running: 1, own: 1, failed: 2, review: 3 };
+  /** One ticket of the data as a card: its colour (why), who is on it and the lines under its title. */
+  function cardOf(t) {
+    const w = t.worker;
+    const own = w?.kind === 'outside';
+    const why = t.why === 'running' && own ? 'own' : { waits: 'waits', running: 'running', review: 'review' }[t.why] ?? { done: 'done', 'in-progress': 'idle' }[t.status];
+    const who = own ? 'CC' : (w && TEAMS[w.name]) || t.person?.initials || '';
+    const short = t.title.length <= 27;
+    let sub = short ? t.key : '';
+    if (short && why === 'review' && S.reviews.some((r) => r.key === t.key)) sub = `${t.key}, asks for your review`;
+    return {
+      key: t.key, title: t.title, why, who, sub, whole: why === 'waits' || why === 'running' || why === 'own', team: w?.name, line: t.note,
+      step: t.started_at ? `${t.tasks_done} of ${t.tasks_total}, ${since(t.started_at)}` : '', done: t.tasks_done, total: t.tasks_total, updated: t.updated_at,
+    };
+  }
+  const ordered = (list) => [...list].sort((a, b) => (RANK[a.why] ?? 4) - (RANK[b.why] ?? 4) || b.updated.localeCompare(a.updated));
+  const CARDS = Object.fromEntries(S.columns.flatMap((c) => c.tickets).map((t) => [t.key.split('-')[1], cardOf(t)]));
+  /** The columns of the board: [status, card numbers in order, how many there are in the period]. */
+  const columnOf = (status) => {
+    const found = S.columns.find((c) => c.status === status);
+    return [status, ordered(found.tickets.map(cardOf)).map((c) => Number(c.key.split('-')[1])), found.total];
+  };
+  const BOARD = ['todo', 'in-progress', 'review', 'testing', 'done'].map(columnOf);
+  const WHO = { FE: 'Frontend team', BE: 'Backend team', CC: 'Your Claude Code', AN: 'An Nguyen', HM: 'Ha My', TV: 'Tran Vu' };
+  const STAR = '<svg class="tk-star" viewBox="0 0 28 28" aria-hidden="true"><g><circle cx="14" cy="14" r="9" fill="none" stroke="var(--yellow)" stroke-width="4.2" stroke-linecap="round" stroke-dasharray="3.8 7.5"/></g><circle class="art-tw" cx="14" cy="14" r="6" fill="var(--orange)"/></svg>';
+  /** The line of a whole card: one dash for each step, the star after the last one done. */
+  const dashes = (c) => {
+    if (!c.total) return '';
+    const width = Math.max(12, Math.round((222 - 6 * c.total) / c.total));
+    return `<span class="tk-brush" data-v="Steps on a whole card" data-f="ticket.tasks_done, ticket.tasks_total" aria-hidden="true">${Array.from({ length: c.total }, (_, i) => `<i class="${i < c.done ? 'on' : 'off'} ${i % 2 ? 'tilt-b' : 'tilt-a'}" style="width:${width}px"></i>${i === c.done - 1 ? STAR : ''}`).join('')}</span>`;
+  };
+  /** A card. why: waits, running, own, failed, idle (in progress with no run), review, done, or none. */
   function card(c, x, y, o = {}) {
     const cls = `tk${c.why ? ` tk-${c.why}` : ''}${c.whole ? ' tk-whole' : ''}${o.moving ? ' tk-moving' : ''}${o.look ? ` is-${o.look}` : ''}`;
+    const sub = c.sub ? `<span class="ts" data-v="Second line of a card" data-f="ticket.key, ticket.note">${esc(c.sub)}</span>` : '';
+    const who = c.who ? `<span class="dc dc-${c.who}" data-v="Who works on it" title="${WHO[c.who] ?? c.who}" aria-hidden="true">${c.who === 'CC' ? '&gt;_' : c.who}</span>` : '';
+    const bar = c.why === 'running' || c.why === 'own' ? (c.total ? `<span class="tk-progress" data-v="Progress of a half card" data-f="ticket.tasks_done, ticket.tasks_total" aria-hidden="true" style="width:${Math.round((100 * c.done) / c.total)}%"></span>` : '') : '';
     const body = c.whole
-      ? `<span class="tk-row"><b>${esc(c.team)}</b><span>${esc(c.step)}</span></span><span class="tt" data-v="Title on a card" data-f="ticket.title">${esc(c.title)}</span><span class="tl" data-v="Line on a whole card" data-f="ticket.note">${esc(c.line)}</span><span class="tk-brush" aria-hidden="true"><i style="width:${Math.round((100 * c.done) / c.total)}%"></i></span>`
-      : `<span class="tk-words"><span class="tt" data-v="Title on a card" data-f="ticket.title">${esc(c.title)}</span><span class="ts" data-v="Second line of a card" data-f="ticket.key, ticket.note">${esc(c.sub)}</span></span><span class="dc${c.who === 'FE' || c.who === 'BE' || c.who === 'CC' ? ' dc-ai' : ''}" data-v="Who works on it" title="${person[c.who] ?? c.who}" aria-hidden="true">${c.who}</span>`;
-    return `<button type="button" class="${cls}" ${xy(x, y)}${at({ v: c.whole ? 'Card, whole' : 'Card, half', el: o.el ?? `card-${c.key}`, f: 'ticket.key, ticket.why', to: o.to, focus: o.focus, label: `${c.key}, ${c.title}. ${c.whole ? `${c.team}, ${c.line}` : c.sub}` })}>${body}</button>`;
+      ? `<span class="tk-row"><b data-f="ticket.worker.name">${esc(c.team)}</b><span data-f="ticket.tasks_done, ticket.tasks_total, ticket.started_at">${esc(c.step)}</span></span><span class="tt" data-v="Title on a card" data-f="ticket.title">${esc(c.title)}</span><span class="tl" data-v="Line on a whole card" data-f="ticket.note">${esc(c.line)}</span>${dashes(c)}`
+      : `<span class="tk-words"><span class="tt${sub ? '' : ' tt-two'}" data-v="Title on a card" data-f="ticket.title">${esc(c.title)}</span>${sub}</span>${who}${bar}`;
+    return `<button type="button" class="${cls}" ${xy(x, y)}${at({ v: c.whole ? 'Card, whole' : 'Card, half', el: o.el ?? `card-${c.key}`, f: 'ticket.key, ticket.why', to: o.to, focus: o.focus, label: `${c.key}, ${c.title}. ${[c.whole ? c.team : WHO[c.who], c.whole ? c.line : c.sub.replace(c.key, '')].filter(Boolean).join(', ')}` })}>${body}</button>`;
   }
-  const CARDS = {
-    152: { key: 'KAN-152', title: 'Fix ghost card after a cancelled drag', sub: 'KAN-152 · changed yesterday', who: 'HM' },
-    160: { key: 'KAN-160', title: 'Shortcut to jump between columns', sub: 'KAN-160 · high', who: 'AN' },
-    140: { key: 'KAN-140', title: 'Filter bar keeps its state', why: 'waits', whole: true, team: 'Frontend team', step: '3 of 5, 2 min', line: 'Waits for your answer', done: 3, total: 5 },
-    145: { key: 'KAN-145', title: 'Export a board as CSV', why: 'running', whole: true, team: 'Backend team', step: '2 of 4, 12 min', line: 'Running cargo test', done: 2, total: 4 },
-    158: { key: 'KAN-158', title: 'Keyboard shortcuts in the docs', why: 'own', sub: 'Editing docs/filters.md', who: 'CC' },
-    155: { key: 'KAN-155', title: 'Drag a card between projects', why: 'review', sub: 'KAN-155 · review asked of you', who: 'AN' },
-    156: { key: 'KAN-156', title: 'Undo after a bulk move', why: 'review', sub: 'KAN-156 · review asked of you', who: 'HM' },
-    138: { key: 'KAN-138', title: 'Dark mode for the board', why: 'done', sub: 'KAN-138 · 4 of 4, tests pass', who: 'BE' },
-    131: { key: 'KAN-131', title: 'Attach files to a ticket', why: 'done', sub: 'KAN-131 · today', who: 'AN' },
-  };
-  const BOARD = [['todo', [160, 152], 2], ['in-progress', [140, 145, 158], 3], ['review', [155, 156], 2], ['testing', [], 0], ['done', [138, 131], 2]];
+  /** The statuses a narrow window keeps, the first ones longest. */
+  const KEEP = ['in-progress', 'review', 'todo', 'testing', 'done', 'backlog'];
+  /** The columns this window shows: a sixth for Backlog from 12 squares, fewer than five when they would be cut. */
+  function shownColumns(box, columns) {
+    let list = columns ?? (box.cols >= 12 ? [columnOf('backlog'), ...BOARD] : BOARD);
+    const room = box.ratio === '9x16' ? 6 : Math.floor(box.cols / 2);
+    if (list.length <= room) return list;
+    const kept = new Set(KEEP.filter((s) => list.some((c) => c[0] === s)).slice(0, room));
+    return list.filter((c) => kept.has(c[0]));
+  }
   /** Where column i stands, and where its cards start. Upright screens have two bands of three. */
   function column(box, i) {
     const perBand = box.ratio === '9x16' ? 3 : 6;
     const band = Math.floor(i / perBand);
-    return { x: box.left + (i % perBand) * 308, head: 158 + band * 560, cards: 235 + band * 560 };
+    return { x: box.left + (i % perBand) * 308, head: box.head + band * 462, cards: box.head + 77 + band * 462 };
   }
-  /** The board. o: {columns: [[status, [card or number], total, shown]], looks, heads, to} */
+  /** The rows of widgets that leave a column room for two half cards: a low or zoomed window drops the upper one. */
+  function shelfRows(box, asked = box.ratio === '9x16' ? 3 : 2) {
+    let rows = asked;
+    while (rows > 0 && box.head + 77 + 2 * STEP > box.H - 86 - rows * PITCH + GAP) rows -= 1;
+    return rows;
+  }
+  /** Which of a column's cards are drawn: as many half cards as fit, then the waiting and running ones grow from the
+   * top while all of them still fit. Returns [card, whole] pairs. */
+  function fill(list, room, status) {
+    const max = status === 'done' ? 3 : Infinity;
+    const shown = list.slice(0, Math.min(max, Math.floor(Math.max(0, room) / STEP)));
+    let used = shown.length * STEP;
+    return shown.map((item) => {
+      const whole = Boolean(item.whole) && used + STEP <= room;
+      if (whole) used += STEP;
+      return [item, whole];
+    });
+  }
+  /** The board. o: {columns: [[status, [card or number], total]], looks, heads, to, headTo, shelfRows, totals} */
   function board(box, o = {}) {
-    const columns = o.columns ?? (box.cols >= 12 ? [['backlog', [], 2], ...BOARD] : BOARD);
+    const rows = shelfRows(box, o.shelfRows);
     // the cards stop above the shelf; what does not fit is counted in the head, "5 of 18"
-    const floor = box.H - 86 - CELL - ((o.shelfRows ?? (box.ratio === '9x16' ? 4 : 2)) - 1) * PITCH - GAP;
-    return columns.map(([status, list, total, shown], i) => {
+    const floor = box.H - 86 - rows * PITCH + GAP - (rows ? 0 : PITCH);
+    return shownColumns(box, o.columns).map(([status, list, total], i) => {
       const c = column(box, i);
-      const name = COLS[status][0];
+      const name = NAMES[status];
+      const end = box.ratio === '9x16' && i < 3 ? box.head + 462 - GAP + GAP : floor;
+      const fits = fill(list.map((k) => (typeof k === 'number' ? CARDS[k] : k)), end - c.cards, status);
+      const count = o.totals || status === 'done' || total <= fits.length || total === null ? String(total ?? '') : `${fits.length} of ${total}`;
       let y = c.cards;
-      const fits = list.map((k) => (typeof k === 'number' ? CARDS[k] : k)).filter((item) => {
-        const tall = item.whole ? CELL : 63;
-        const ok = y + tall <= floor + GAP;
-        if (ok) y += tall + GAP;
-        return ok;
-      });
-      const count = !o.totals && total > fits.length ? `${fits.length} of ${total}` : String(total);
-      y = c.cards;
-      const cards = fits.map((item) => {
-        const html = card(item, c.x, y, { look: o.looks?.[item.key], to: o.to?.[item.key], focus: o.focus === item.key, moving: o.moving === item.key });
-        y += (item.whole ? 140 : 63) + GAP;
+      const cards = fits.map(([item, whole]) => {
+        const html = card({ ...item, whole }, c.x, y, { look: o.looks?.[item.key], to: o.to?.[item.key], focus: o.focus === item.key, moving: o.moving === item.key });
+        y += (whole ? CELL : HALF) + GAP;
         return html;
       }).join('');
-      return `<button type="button" class="col-head${o.heads?.[status] ? ` is-${o.heads[status]}` : ''}" ${xy(c.x, c.head)}${at({ v: 'Column head', el: `head-${status}`, f: 'columns[].name, columns[].total', to: o.headTo?.[status], label: `${name}, ${count}` })}><b>${name}</b><span>${count}</span><i class="bar-${status}" aria-hidden="true"></i></button>${cards}`;
+      return `<button type="button" class="col-head${o.heads?.[status] ? ` is-${o.heads[status]}` : ''}" ${xy(c.x, c.head)}${at({ v: 'Column head', el: `head-${status}`, f: 'columns[].name, columns[].total', to: o.headTo?.[status], label: count ? `${name}, ${count}` : name })}><b>${name}</b><span>${count}</span><i class="bar-${status}" aria-hidden="true"></i></button>${cards}`;
     }).join('');
   }
 
-  // ---- widgets
+  // ---- widgets: design/source/WidgetKit
+  const SIZES = { '1x1': [140, 140], '2x1': [294, 140], '3x1': [448, 140], '2x2': [294, 294], '4x1': [602, 140], '6x1': [910, 140], '6x2': [910, 294] };
+  /** A drawing that lies under the words of a widget. */
+  const art = (sz, body) => `<svg class="wg-art" viewBox="0 0 ${SIZES[sz].join(' ')}" aria-hidden="true">${body}</svg>`;
   const skel = () => '<span class="wg-skel" data-v="Loading bars"><i></i><i></i><i></i></span><span class="sr">Loading</span>';
   const h = (a, b) => `<h2 class="wg-h" data-v="Heading of a widget"><span>${esc(a)}</span>${b ? `<span>${esc(b)}</span>` : ''}</h2>`;
-  const s = (t, f) => `<span class="wg-s" data-v="Small line of a widget"${at({ f })}>${esc(t)}</span>`;
+  const s = (t, f, cls = '') => `<span class="wg-s${cls}" data-v="Small line of a widget"${at({ f })}>${esc(t)}</span>`;
   const b = (t, f, cls = '') => `<span class="wg-b${cls}" data-v="Main sentence of a widget"${at({ f })}>${esc(t)}</span>`;
   const n = (t, f, cls = '') => `<span class="wg-n${cls}" data-v="Big number" ${at({ f })}>${esc(t)}</span>`;
-  const rows = (list, f) => `<span class="wg-rows">${list.map(([a, c]) => `<span class="wg-row" data-v="Row in a widget"${at({ f })}><span>${esc(a)}</span><b>${esc(c)}</b></span>`).join('')}</span>`;
+  const rows = (list, f) => `<span class="wg-rows wg-low">${list.map(([a, c, d]) => `<span class="wg-row" data-v="Row in a widget"${at({ f })}><span class="wg-two"><b>${esc(a)}</b>${d ? `<span>${esc(d)}</span>` : ''}</span><em>${esc(c)}</em></span>`).join('')}</span>`;
   const grow = '<span class="wg-grow"></span>';
   const bar = (pct, f) => `<span class="wg-bar" data-v="Bar" aria-hidden="true"${at({ f })}><i style="width:${pct}%"></i></span>`;
   const an = (t, o = {}) => `<button type="button" class="an${o.soft ? ' an-soft' : ''}${o.look ? ` is-${o.look}` : ''}"${at({ v: o.soft ? 'Answer button, second' : 'Answer button', ...o })}>${esc(t)}</button>`;
   const link = (t, o = {}) => `<button type="button" class="wg-link wg-over${o.look ? ` is-${o.look}` : ''}"${at({ v: 'Link in a widget', ...o })}>${esc(t)}</button>`;
   const btns = (...x) => `<span class="wg-btns">${x.join('')}</span>`;
   const LONG = 'Giữ trạng thái bộ lọc khi người dùng tải lại trang hoặc đổi dự án';
-  const week = (values) => `<span class="wg-grow"></span><span class="wg-days" data-v="Days of a week">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => `<span class="wg-day" data-v="Day" data-f="tokens_by_day[]"><i class="h-${values[i]}" aria-hidden="true"></i>${d}</span>`).join('')}</span>`;
-  const APPS = ['Mail', 'Maps', 'Figma', 'Term', 'Music', 'Notes', 'Code', 'Chat'];
-  const apps = (o, more) => `<span class="btns wg-over" data-v="Apps in a widget">${APPS.slice(0, 7).map((a) => `<button type="button" class="an wg-mini" data-v="App" aria-label="Open ${a}">${a.slice(0, 2)}</button>`).join('')}<button type="button" class="an an-soft wg-mini"${at({ v: 'All apps', label: 'All apps', to: o.to })}>${more ?? '…'}</button></span>`;
+  const k = (value) => (value > 999 ? `${(value / 1000).toFixed(value > 99999 ? 0 : 1).replace(/\.0$/, '')}k` : String(value));
+  const clock = (time) => time.slice(11, 16);
+  const weekday = (day) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(`${day.slice(0, 10)}T00:00:00Z`).getUTCDay()];
 
-  /** Nine places folded into one square; the whole square is the button. */
-  const folded = (more) => `<span class="folded" data-v="Folded apps" data-f="apps[]" aria-hidden="true">${[...APPS, 'Web'].slice(0, more ? 8 : 9).map((a) => `<i data-v="Folded app">${a.slice(0, 2)}</i>`).join('')}${more ? `<i data-v="Folded app">${more}</i>` : ''}</span>`;
-  /** Every widget: its name, sizes, the ticket that builds it, its tone, what it shows and the words of its empty and failed states. */
-  const WIDGETS = {
-    your_turn: { name: 'Your turn', sizes: ['2x2', '3x1', '1x1'], ticket: 'B7a', tone: 'orange', what: 'your questions', empty: ['Your turn', 'No question waits for you.'],
-      none: (z) => z === '1x1' ? `${n('0', 'questions.length')}${b('to answer')}` : `${h('Next up')}${grow}${z === '2x2' ? `${n('0', 'questions.length')}${b('to answer')}` : ''}${b('2 done today', 'done_today.length', ' wg-b-one')}`,
-      normal: (z, o) => z === '1x1' ? `${n('1', 'questions.length')}${b('question for you')}` : `${h('Frontend team asks', 'KAN-140')}${z === '2x2' ? grow : ''}${b('Keep the filter state in the URL, or only in memory?', 'questions[].text')}${z === '2x2' ? s('Filter bar keeps its state', 'questions[].title') : ''}${btns(an('In the URL', { to: o.answer, look: o.look, focus: o.focus }), an('In memory', { soft: true, to: o.answer }))}`,
-      long: (z) => z === '1x1' ? `${n('1.2k', 'questions.length')}${b('questions for you')}` : `${h('Nhóm Giao diện người dùng asks', 'KAN-1400')}${b(`${LONG}, hay chỉ trong bộ nhớ của trang?`, 'questions[].text')}${btns(an('In the URL'), an('In memory', { soft: true }))}` },
-    review: { name: 'Review', sizes: ['1x1', '2x1'], ticket: 'B7a', tone: 'yellow', what: 'your reviews', empty: ['Review', 'Nothing to review.'],
-      normal: (z) => z === '1x1' ? `${n('2', 'reviews.length')}${b('to review')}` : `${h('Review')}${b('2 to review', 'reviews.length', ' wg-b-one')}${s('KAN-155 · KAN-156, asked of you', 'reviews[].key')}`,
-      long: (z) => z === '1x1' ? `${n('1.2k', 'reviews.length')}${b('to review')}` : `${h('Review')}${b(LONG, 'reviews[].title')}${s('1.2k reviews are asked of you', 'reviews.length')}` },
-    overdue: { name: 'Overdue', sizes: ['1x1'], ticket: 'B7a', tone: 'late', what: 'due dates', empty: ['Overdue', 'Nothing is overdue.'],
-      normal: () => `${n('1', 'overdue.length')}${b('overdue')}${s('since Monday', 'overdue[].due')}`,
-      long: () => `${n('1.2k', 'overdue.length')}${b('overdue')}${s('từ thứ Hai', 'overdue[].due')}` },
-    next_up: { name: 'Next up', sizes: ['2x1'], ticket: 'B7a', tone: 'paper', what: 'the next ticket', empty: ['Next up', 'No ticket waits to start.'],
-      normal: (z, o) => `${h('Next up', 'KAN-160')}${b('Shortcut to jump between columns', 'next_up.title', ' wg-b-one')}${s('High, ready to start', 'next_up.why')}${link('Start with Frontend team', { to: o.act, look: o.look, focus: o.focus })}`,
-      long: () => `${h('Next up', 'KAN-1400')}${b(LONG, 'next_up.title')}${link('Start with Frontend team')}` },
-    ready_to_close: { name: 'Ready to close', sizes: ['2x1'], ticket: 'B7a', tone: 'green', what: 'finished tickets', empty: ['Ready to close', 'No ticket is finished and still open.'],
-      normal: (z, o) => `${h('Ready to close', 'KAN-138')}${b('Dark mode for the board', 'ready_to_close.title', ' wg-b-one')}${s('4 of 4 criteria, tests pass', 'ready_to_close.checks')}${link('Close ticket', { to: o.act, look: o.look, focus: o.focus })}`,
-      long: () => `${h('Ready to close', 'KAN-1400')}${b(LONG, 'ready_to_close.title')}${link('Close ticket')}` },
-    away: { name: 'While you were away', sizes: ['2x1'], ticket: 'B7b', tone: 'sky', what: 'what happened', empty: ['While you were away', 'Nothing changed while you were away.'],
-      normal: () => `${h('While you were away', '2 h 10 min')}${grow}${b('3 moved · 1 question · 1 failed run', 'away.moved, away.questions, away.failed')}`,
-      long: () => `${h('While you were away', '12 d 4 h')}${grow}${b('1.2k moved · 140 questions · 96 failed runs', 'away.moved, away.questions, away.failed')}` },
-    waiting_on: { name: 'Waiting on someone', sizes: ['2x1'], ticket: 'B7a', tone: 'paper', what: 'who you wait for', empty: ['0, Nobody waits for you', 'You wait for nobody either.'],
-      normal: () => `${h('Waiting on someone')}${grow}${rows([['Ha My · review of KAN-131', '3 d'], ['An Nguyen · answer on KAN-149', '1 d']], 'waiting_on[]')}`,
-      long: () => `${h('Waiting on someone', '12')}${grow}${rows([['Nguyễn Thị Phương Thảo · ' + LONG, '96 d'], ['An Nguyen · answer on KAN-149', '1 d'], ['and 10 more', '']], 'waiting_on[]')}` },
-    ticket: { name: 'Ticket', sizes: ['2x1'], ticket: 'B7a', tone: 'work', what: 'this ticket', empty: ['Ticket', 'No ticket is chosen.'],
-      normal: () => `${h('KAN-145 · Backend team', '2 of 4')}${b('Export a board as CSV', 'ticket.title', ' wg-b-one')}${s('Running cargo test', 'ticket.note')}${grow}${bar(50, 'ticket.tasks_done, ticket.tasks_total')}`,
-      long: () => `${h('KAN-1400 · Nhóm Máy chủ', '2 of 40')}${b(LONG, 'ticket.title')}${s('Running cargo test', 'ticket.note')}` },
-    at_work: { name: 'At work', sizes: ['2x1', '2x2'], ticket: 'B7b', tone: 'navy', what: 'the runs', empty: ['At work', 'Nobody is working right now.'],
-      normal: (z) => `${h('At work', '3')}${grow}${rows([['Backend team · KAN-145', '12 min'], ['Frontend team · KAN-140', 'waits'], ['Claude Code 2 · KAN-158', '4 min']].slice(0, z === '2x1' ? 3 : 3), 'runs[]')}${z === '2x2' ? `${grow}${s('Running cargo test', 'ticket.note')}${s('Waits for your answer', 'ticket.note')}${s('Editing docs/filters.md', 'ticket.note')}` : ''}`,
-      long: () => `${h('At work', '1.2k')}${grow}${rows([['Nhóm Giao diện người dùng · ' + LONG, '9 h'], ['Backend team · KAN-145', '12 min'], ['and 1.2k more', '']], 'runs[]')}` },
-    checks: { name: 'Checks', sizes: ['2x1'], ticket: 'B7b', tone: 'navy', what: 'the checks', empty: ['Checks', 'This project has no checks.'],
-      normal: () => `${h('Checks of 212', 'KAN-145')}${grow}${rows([['Build', 'passed'], ['Tests', 'running'], ['Lint', 'passed']], 'checks[]')}`,
-      long: () => `${h('Checks of 212', 'KAN-1400')}${grow}${rows([['Build and package for every system we support', 'failed'], ['Kiểm thử không chạy được', 'failed'], ['and 14 more', '']], 'checks[]')}` },
-    waiting_to_start: { name: 'Waiting to start', sizes: ['2x1'], ticket: 'B7b', tone: 'paper', what: 'the queue', empty: ['Waiting to start', 'The queue is empty.'],
-      normal: () => `${h('Waiting to start', '2')}${grow}${rows([['KAN-152 · Fix ghost card', '1st'], ['KAN-160 · Jump between columns', '2nd']], 'queue[]')}`,
-      long: () => `${h('Waiting to start', '1.2k')}${grow}${rows([[LONG, '1st'], ['KAN-160 · Jump between columns', '2nd'], ['and 1.2k more', '']], 'queue[]')}` },
-    just_now: { name: 'Just now', sizes: ['2x1'], ticket: 'B7b', tone: 'paper', what: 'the latest changes', empty: ['Just now', 'Nothing changed in 7 days.'],
-      normal: () => `${h('Just now')}${grow}${rows([['KAN-138 moved to Done', '2 min'], ['KAN-140 asks a question', '2 min'], ['KAN-156 moved to Review', '1 h']], 'recent[]')}`,
-      long: () => `${h('Just now')}${grow}${rows([['KAN-1400 · ' + LONG, '96 d'], ['KAN-140 asks a question', '2 min']], 'recent[]')}` },
-    day_so_far: { name: 'Day so far', sizes: ['4x1'], ticket: 'B7b', tone: 'sky', what: 'today', empty: ['Day so far', 'Nothing happened today yet.'],
-      normal: () => `${h('Day so far', 'since 08:00')}${grow}<span class="btns">${[['3', 'moved'], ['1', 'question'], ['2', 'reviews'], ['1', 'failed run']].map(([a, c]) => `<span class="wg-col">${n(a, 'day', ' wg-n-mid')}${s(c)}</span>`).join('')}</span>`,
-      long: () => `${h('Day so far', 'từ 00:00 hôm nay')}${grow}<span class="btns">${[['1.2k', 'moved'], ['140', 'questions'], ['96', 'reviews'], ['12', 'failed runs']].map(([a, c]) => `<span class="wg-col">${n(a, 'day', ' wg-n-mid')}${s(c)}</span>`).join('')}</span>` },
-    claude_usage: { name: 'Claude usage', sizes: ['2x1', '1x1'], ticket: 'B7b', tone: 'paper', what: 'the usage', empty: ['Claude usage', 'No reading yet.'],
-      normal: (z) => z === '1x1' ? `${n('62%', 'usage[].used', ' wg-n-mid')}${grow}${s('of 5 hours')}${bar(62, 'usage[].used')}` : `${h('Claude usage')}${grow}${n('62%', 'usage[].used', ' wg-n-mid')}${s('opens 16:40, week 41%', 'usage[].opens, usage[].week')}${bar(62, 'usage[].used')}`,
-      long: (z) => z === '1x1' ? `${n('100%', 'usage[].used', ' wg-n-mid')}${grow}${s('dùng hết')}${bar(100, 'usage[].used')}` : `${h('Claude usage')}${grow}${n('100%', 'usage[].used', ' wg-n-mid')}${s('mở lại thứ Năm 16:40, tuần 100%', 'usage[].opens, usage[].week')}${bar(100, 'usage[].used')}` },
-    tokens: { name: 'Tokens this week', sizes: ['2x1'], ticket: 'B7b', tone: 'paper', what: 'the tokens', empty: ['Tokens this week', 'No tokens used this week.'],
-      normal: () => `${h('Tokens this week', '535k')}${week([20, 32, 48, 32, 20, 10, 10])}`,
-      long: () => `${h('Tokens this week', '1.2M, tuần này')}${week([48, 48, 48, 48, 48, 48, 48])}` },
-    context: { name: 'Context used', sizes: ['2x1'], ticket: 'B7b', tone: 'navy', what: 'the runs', empty: ['Context used', 'No run is open.'],
-      normal: () => `${h('Context used', '2 runs')}${grow}${rows([['Backend team', '84%']], 'context[]')}${bar(84, 'context[].used')}${rows([['Frontend team', '41%']], 'context[]')}${bar(41, 'context[].used')}`,
-      long: () => `${h('Context used', '14 runs')}${grow}${rows([['Nhóm Giao diện người dùng · ' + LONG, '100%']], 'context[]')}${bar(100, 'context[].used')}${rows([['and 13 more', '']], 'context[]')}` },
-    board: { name: 'Board', sizes: ['6x2'], ticket: 'B7b', tone: 'paper', what: 'the board', empty: ['Board', 'This project has no tickets.'],
-      normal: () => `${h('Kanban Redesign', 'Board')}${mini([['To do 2', ['Jump between columns', 'Ghost card']], ['In progress 3', ['ask:Filter bar state', 'on:Export as CSV', 'on:Shortcuts in docs']], ['Review 2', ['Drag between projects', 'Undo a bulk move']], ['Testing 0', []], ['Done 2', ['Dark mode', 'Attach files']]])}`,
-      long: () => `${h('Cửa hàng trực tuyến của gia đình', 'Board')}${mini([['To do 1.2k', [LONG, LONG]], ['In progress 140', [`ask:${LONG}`, `on:${LONG}`]], ['Review 96', [LONG]], ['Testing 12', [LONG]], ['Done 1.2k', [LONG]]])}` },
-    one_column: { name: 'One column', sizes: ['2x2'], ticket: 'B7b', tone: 'paper', what: 'the column', empty: ['Review 0', 'No ticket is in Review.'],
-      normal: () => `${h('Review 2', 'Kanban Redesign')}${mini([['KAN-155', ['Drag a card between projects']], ['KAN-156', ['Undo after a bulk move']]])}`,
-      long: () => `${h('Review 1.2k', 'Cửa hàng trực tuyến')}${mini([['KAN-1400', [LONG, LONG, LONG]]])}` },
-    done_today: { name: 'Done today', sizes: ['1x1'], ticket: 'B7b', tone: 'green', what: 'today', empty: ['Done today', 'Nothing done yet.'],
-      normal: () => `${n('2', 'done_today')}${b('done today')}`,
-      long: () => `${n('1.2k', 'done_today')}${b('xong hôm nay')}` },
-    people: { name: 'People', sizes: ['2x1'], ticket: 'B7b', tone: 'paper', what: 'the members', empty: ['People', 'Only you are in this project.'],
-      normal: () => `${h('People')}${grow}${rows([['An Nguyen', '3 open'], ['Ha My', '2 open'], ['Minh Trần', '1 open']], 'people[]')}`,
-      long: () => `${h('People', '140')}${grow}${rows([['Nguyễn Thị Phương Thảo, người kiểm thử chính', '1.2k open'], ['An Nguyen', '3 open'], ['and 138 more', '']], 'people[]')}` },
-    board_ai: { name: 'Board AI', sizes: ['2x1'], ticket: 'B7b', tone: 'own', what: 'Board AI', empty: ['Board AI', 'No AI account is connected.'],
-      normal: (z, o) => `${h('Board AI')}${s('Ask about tickets, or say what to change.')}${grow}${btns(an('Ask the board', { to: o.act, look: o.look, focus: o.focus }))}`,
-      long: () => `${h('Board AI', '12 need your yes')}${s('Chuyển mọi vé quá hạn sang tuần sau và báo cho người làm.', 'board_ai.wish')}${grow}${btns(an('Ask the board'))}` },
-    apps: { name: 'Apps', sizes: ['2x1', '1x1'], ticket: 'B15', tone: 'deep', what: 'your apps', empty: ['Apps', 'No app is chosen.'],
-      normal: (z, o) => z === '2x1' ? apps(o) : folded(),
-      long: (z, o) => z === '2x1' ? apps(o, '+505') : folded('+504') },
-    open_board: { name: 'Open board', sizes: ['2x1', '1x1'], ticket: 'B6', tone: 'navy', what: 'the project', empty: ['Open board', 'No project yet.'],
-      normal: (z) => z === '2x1' ? `${s('Kanban Redesign', 'project.name')}${grow}${b('Open board', '', ' wg-b-one')}` : `${grow}${b('Open board')}`,
-      long: (z) => z === '2x1' ? `${s('Cửa hàng trực tuyến của gia đình chúng tôi ở Đà Nẵng', 'project.name')}${grow}${b('Open board', '', ' wg-b-one')}` : `${s('Cửa hàng', 'project.name')}${grow}${b('Mở bảng')}` },
-    new_ticket: { name: 'New ticket', sizes: ['1x1'], ticket: 'B6', tone: 'butter', what: 'the project', empty: ['New ticket', 'No project yet.'],
-      normal: () => `${n('+', '')}${grow}${b('New ticket')}`,
-      long: () => `${n('+', '')}${grow}${s('Cửa hàng trực tuyến', 'project.name')}${b('New ticket')}` },
-    release: { name: 'Release', sizes: ['6x1'], ticket: 'B7b', tone: 'navy', what: 'the release', empty: ['No release is running', 'Plan one in the app.'],
-      normal: () => `${h('Release 5.13', 'Go needs 3 more')}${b('7 of 11 in, 1 at work, 1 set aside', 'release.in, release.total', ' wg-b-one')}${grow}${bar(64, 'release.in, release.total')}`,
-      long: () => `${h('Release 5.13 · Bản phát hành mùa đông', 'Go needs 140 more')}${b('1.2k of 1.4k in, 96 at work, 12 set aside', 'release.in, release.total', ' wg-b-one')}${grow}${bar(86, 'release.in, release.total')}` },
+  const Q = S.questions[0];
+  const asker = Q.asker.team;
+  const tickets = Object.values(CARDS);
+  const ticketOf = (key) => tickets.find((c) => c.key === key);
+  const inProgress = columnOf('in-progress')[1].map((n2) => CARDS[n2]);
+  const answerButtons = (o) => btns(an(Q.options[0].label, { to: o.answer, look: o.look, focus: o.focus, el: 'answer', f: 'questions[].options' }), an(Q.options[1].label, { soft: true, to: o.answer, f: 'questions[].options' }));
+  const reviews = [...S.reviews].sort((a, c) => a.since.localeCompare(c.since));
+  const away = () => {
+    const min = Math.floor((NOW - Date.parse(S.away.since)) / 60000);
+    return `${Math.floor(min / 60)} h ${min % 60} min`;
   };
-  const mini = (cols) => `<span class="wg-cols" data-v="Small columns">${cols.map(([head, cards]) => `<span class="wg-col" data-v="Small column" data-f="columns[]"><b>${esc(head)}</b>${cards.map((c) => { const [a, t] = c.includes(':') ? c.split(':') : ['', c]; return `<span class="${a}" data-v="Small card">${esc(t)}</span>`; }).join('')}</span>`).join('')}</span>`;
+  const stat = (value, word, tone, f) => `<span class="wg-stat"><span class="wg-n n-50 ${tone}" data-v="Big number"${at({ f })}>${esc(value)}</span>${s(word)}</span>`;
+
+  /** The brush line of a ticket: done as far as `part` (0 to 1), dotted to the end, with the star at its tip. */
+  function brush(part, state) {
+    const y = (x) => (114 + 6 * Math.sin((x - 20) / 21)).toFixed(1);
+    const path = (from, to) => `M${from} ${y(from)}${Array.from({ length: Math.floor((to - from) / 4) }, (_, i) => `L${from + 4 * (i + 1)} ${y(from + 4 * (i + 1))}`).join('')}`;
+    const tip = Math.round(20 + 250 * part);
+    const color = { waits: 'paint-brown', own: 'paint-indigo', quiet: 'paint-slate', failed: 'paint-red', finished: 'paint-cypress' }[state] ?? 'blue';
+    const ring = (r, c, dash) => `<circle cx="${tip}" cy="${y(tip)}" r="${r}" fill="none" stroke="var(--${c})" stroke-width="4" stroke-linecap="round" stroke-dasharray="${dash} 7.5"/>`;
+    const dot = (r, c) => `<circle cx="${tip}" cy="${y(tip)}" r="${r}" fill="var(--${c})"/>`;
+    const mark = (d) => `<path d="${d}" transform="translate(${tip} ${y(tip)})" fill="none" stroke="var(--cream)" stroke-width="3" stroke-linecap="round"/>`;
+    const end = state === 'failed' ? dot(11, 'paint-red') + mark('M-4 -4l8 8m0 -8l-8 8')
+      : state === 'finished' ? dot(11, 'night') + mark('M-5 0l4 4l6 -7')
+        : state === 'quiet' ? `<circle cx="${tip}" cy="${y(tip)}" r="9" fill="var(--sky)" stroke="var(--paint-slate)" stroke-width="4"/>`
+          : state === 'waits' ? `<g>${ring(11, 'orange', 6.3)}${ring(17, 'yellow', 10.3)}</g>${dot(8, 'cream')}` : `<g>${ring(10, 'paint-sun-pale', 5.1)}${ring(16, 'yellow', 12.6)}</g>${dot(7, 'orange')}`;
+    return `${tip < 262 ? `<path d="${path(tip, 270)}" fill="none" stroke="var(--night)" opacity=".2" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 10"/>` : ''}<path d="${path(20, tip)}" fill="none" stroke="var(--${color})" stroke-width="7" stroke-linecap="round" stroke-dasharray="22 9"/>${end}`;
+  }
+  const TICKET = { waits: 'waiting', own: 'own', quiet: 'sky', failed: 'failed', finished: 'green' };
+  /** A ticket widget of one of its states: working, waits, own, quiet, failed, finished. */
+  const ticketBody = (c, state, o = {}) => {
+    const line = o.line ?? c.line;
+    return `${art('2x1', brush(o.part ?? c.done / c.total, state))}${h(c.team === 'Your Claude Code' || c.who === 'CC' ? 'Your Claude Code' : c.team, o.step ?? c.step)}${b(o.title ?? c.title, 'ticket.title', ' wg-b-one b-18 up-6')}${s(line, 'ticket.note', state === 'waits' ? ' t-brown' : state === 'failed' ? ' t-red' : '')}`;
+  };
+  /** A small house for each pull request: the roof and the window say its state. */
+  const houses = (pulls) => art('2x1', pulls.slice(0, 3).map((p, i) => {
+    const [roof, pane, mark] = { failed: ['paint-roof-bad', 'paint-coral-soft', 'M27 41l10 10m0 -10l-10 10'], running: ['paint-wave-sky', 'yellow', 'M32 40v7h5'], passed: ['green', 'paint-mint', 'M26 46l4.5 5l8 -9'] }[p.state];
+    return `<g transform="translate(${20 + 92 * i} 62)"><path d="M4 26L32 4L60 26" fill="none" stroke="var(--${roof})" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><rect x="10" y="26" width="44" height="42" fill="var(--paint-house)"/><rect x="22" y="36" width="20" height="20" rx="3" fill="var(--${pane})"/><path d="${mark}" fill="none" stroke="var(--night)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+  }).join(''));
+  const STATE_WORD = { failed: 'failed', running: 'runs', passed: 'passed' };
+  const pullWords = (pulls) => `<span class="wg-pulls">${pulls.slice(0, 3).map((p) => `<span class="wg-s" data-v="Small line of a widget" data-f="pulls[].number, pulls[].state"><b>${p.number}</b> ${STATE_WORD[p.state]}</span>`).join('')}</span>`;
+  /** The moon of the 5 hours: the lit part is what is left of them. */
+  const moon = (used, cx, cy, ring) => {
+    const id = `moon-${cx}-${used}`;
+    const rings = [[ring, 'paint-wave-mid', 9.6], [ring + 7, 'paint-wave-light', 10.2], [ring + 14, 'paint-lime', 9.7]].map(([r, c, d]) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--${c})" stroke-width="4.6" stroke-linecap="round" stroke-dasharray="${d} 7.5"/>`).join('');
+    const r = ring - 8;
+    return `<g>${rings}</g><clipPath id="${id}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath><circle cx="${cx}" cy="${cy}" r="${r}" fill="var(--orange)"/><circle clip-path="url(#${id})" cx="${cx - Math.round((2 * r * (100 - used)) / 100)}" cy="${cy}" r="${r}" fill="var(--paint-wave-night)"/>`;
+  };
+  /** A cypress for each day: the highest is red, today is blue. */
+  const cypresses = (days) => {
+    const max = Math.max(...days.map((d) => d.tokens), 1);
+    return art('2x1', days.map((d, i) => {
+      const x = 18 + 37.5 * i;
+      const tall = Math.round(14 + (56 * d.tokens) / max);
+      const tone = d.tokens === max ? 'paint-red' : i === days.length - 1 ? 'paint-wave' : 'paint-cypress';
+      const vein = d.tokens === max ? 'orange' : i === days.length - 1 ? 'sky' : 'paint-leaf';
+      return `<path d="M${x} 118C${x - 3} ${118 - 0.35 * tall} ${x + 6} ${118 - 0.55 * tall} ${x + 15} ${118 - tall}C${x + 21.6} ${118 - 0.55 * tall} ${x + 32.4} ${118 - 0.4 * tall} ${x + 30} 118Z" fill="var(--${tone})"/><path d="M${x + 10} 114C${x + 9} ${114 - 0.2 * tall} ${x + 15} ${114 - 0.3 * tall} ${x + 16} ${114 - 0.5 * tall}" fill="none" stroke="var(--${vein})" stroke-width="2.6" stroke-linecap="round"/><text x="${x + 15}" y="133" text-anchor="middle" class="svg-day">${weekday(d.day)[0]}</text>`;
+    }).join(''));
+  };
+  /** A ring for how full each run is: orange from 80%. */
+  const rings = (list) => art('2x1', list.slice(0, 3).map((c, i) => {
+    const x = 54 + 93 * i;
+    const tone = c.percent >= 80 ? 'orange' : i === 2 ? 'own' : 'work';
+    return `<circle cx="${x}" cy="76" r="29" fill="none" stroke="var(--paint-wave-dim)" stroke-width="9"/><circle cx="${x}" cy="76" r="29" fill="none" stroke="var(--${tone})" stroke-width="9" stroke-dasharray="${Math.round((182 * c.percent) / 100)} 999" transform="rotate(-90 ${x} 76)"/><text x="${x}" y="82" text-anchor="middle" class="svg-ring">${c.percent}</text><text x="${x}" y="128" text-anchor="middle" class="svg-key">${c.key.split('-')[1]}</text>`;
+  }).join(''));
+  const HOURS = (time) => Number(time.slice(11, 13)) + Number(time.slice(14, 16)) / 60;
+  /** The day as a line for each team: yellow is the time it waited for you, red a failed run. */
+  const timeline = (list, now) => {
+    const x = (time) => Math.round(91 + 40 * (HOURS(time) - 8));
+    const lines = list.slice(0, 3).map((row, i) => {
+      const y = 56 + 24 * i;
+      const spans = row.spans.map((sp) => `<path d="M${x(sp.from)} ${y}H${Math.max(x(sp.from) + 1, x(sp.to))}" stroke="var(--${{ waited: 'yellow', failed: 'paint-coral' }[sp.kind] ?? 'work'})" stroke-width="11" stroke-linecap="round"/>`).join('');
+      return `<text x="18" y="${y + 5}" class="svg-row">${esc(row.name)}</text>${spans}`;
+    }).join('');
+    const axis = [8, 10, 12, 14, 16].map((hour) => `<text x="${91 + 40 * (hour - 8)}" y="128" text-anchor="middle" class="svg-hour">${hour}:00</text>`).join('');
+    const mark = x(now);
+    return art('4x1', `${lines}${axis}<path d="M${mark} 34V112" stroke="var(--yellow)" stroke-width="2.5"/><circle cx="${mark}" cy="30" r="6" fill="var(--orange)"/>`);
+  };
+  /** The road of a release: a stone for each ticket, ticked when it is in, and the flag at the end. */
+  const road = (stones, total = stones.length) => {
+    const step = 790 / Math.max(total - 1, 1);
+    const at2 = (i) => [Math.round(34 + step * i), Math.round(93 + 8 * Math.sin(i / 1.4))];
+    const tone = { in: 'green', at_work: 'work', waiting: 'work', set_aside: 'orange' };
+    const small = total > 14;
+    const marks = total > 30 ? `<rect x="34" y="88" width="790" height="12" rx="6" fill="var(--paint-wave-dim)"/><rect x="34" y="88" width="${Math.round((790 * stones.filter((st) => st === 'in').length) / total)}" height="12" rx="6" fill="var(--green)"/>` : stones.map((st, i) => {
+      const [x, y] = at2(i);
+      return `<ellipse cx="${x}" cy="${y}" rx="${small ? 10 : 14}" ry="${small ? 7 : 9}" fill="var(--${tone[st]})"/>${st === 'in' ? `<path d="M${x - 5} ${y}l3.5 3.5l6 -6.5" fill="none" stroke="var(--night)" stroke-width="2.6" stroke-linecap="round"/>` : ''}`;
+    }).join('');
+    const lead = stones.indexOf('at_work');
+    return art('6x1', `<path d="M20 ${at2(0)[1]}${Array.from({ length: 41 }, (_, i) => `L${20 + 20 * i} ${Math.round(93 + 8 * Math.sin((20 * i - 14) / (1.4 * step)))}`).join('')}" fill="none" stroke="var(--road-band)" stroke-width="28" stroke-linecap="round"/>${marks}<path d="M862 104V52" stroke="var(--paint-sand)" stroke-width="4" stroke-linecap="round"/><path d="M864 52l30 9l-30 10Z" fill="var(--yellow)"/>${lead >= 0 && total <= 30 ? `<image href="../../ui/src/home/assets/characters/lead_work_art.webp" x="${at2(lead)[0] - 36}" y="${at2(lead)[1] - 66}" class="svg-lead"/>` : ''}`);
+  };
+  const cols6 = (list) => `<span class="wg-cols" data-v="Small columns">${list.map(([status, total, cards]) => `<span class="wg-col" data-v="Small column" data-f="columns[]"><span class="wg-col-h"><b>${esc(NAMES[status] ?? status)}</b><b>${total}</b></span><i class="wg-col-bar bar-${status}"></i>${cards.map((c) => `<span class="wg-card" data-v="Small card"><b>${esc(c)}</b></span>`).join('')}</span>`).join('')}</span>`;
+  const columnList = (list) => `<span class="wg-list">${list.map(([title, who]) => `<span class="wg-card" data-v="Small card" data-f="columns[].tickets[]"><b>${esc(title)}</b>${who ? `<span>${esc(who)}</span>` : ''}</span>`).join('')}</span>`;
+  const person = (p) => `<span class="wg-person" data-v="Person" data-f="people[]"><i class="dc-${p.initials}">${p.initials}</i><b>${esc(p.name)}</b><span>in ${p.key.split('-')[1]}</span></span>`;
+
+  /** The apps of a computer as the boards draw them: name, glyph (of WidgetKit) and colour. */
+  const APPS = [['Browser', 'blue'], ['Code', 'indigo'], ['Terminal', 'slate'], ['Mail', 'rust'], ['Design', 'violet'], ['Music', 'red'], ['Files', 'grey'], ['Notes', 'gold'], ['Downloads', 'slate']];
+  const icon = (i) => `<i class="app-${APPS[i][1]}">${ART.glyphs[i]}</i>`;
+  /** The 2×1 of Apps: up to eight apps; with more, seven and "+n" that opens the list. */
+  const apps = (o, count = 8) => {
+    const shown = count > 8 ? 7 : count;
+    const tiles = Array.from({ length: shown }, (_, i) => `<button type="button" class="wg-app" data-v="App" aria-label="Open ${APPS[i % APPS.length][0]}">${icon(i % APPS.length)}</button>`).join('');
+    const rest = count > 8 ? `<button type="button" class="wg-app wg-app-more"${at({ v: 'All apps', label: 'All apps', to: o.to })}>+${count - shown}</button>` : '';
+    return `<span class="wg-apps wg-apps-8 wg-over" data-v="Apps in a widget">${tiles}${rest}</span>`;
+  };
+  /** Nine places folded into one square; the whole square is the button. */
+  const folded = (count = 9) => {
+    const shown = count > 9 ? 8 : count;
+    const rest = count > 9 ? `<i class="app-more">+${count - shown}</i>` : '';
+    return `<span class="wg-apps wg-apps-9" data-v="Folded apps" data-f="apps[]" aria-hidden="true">${Array.from({ length: shown }, (_, i) => icon(i)).join('')}${rest}</span>`;
+  };
+
+  /** Every widget: its name, sizes, the ticket that builds each size, its tone, what it shows and the words of its
+   * empty and failed states. normal and long give the body; `tone` may be a function of the size. */
+  const WIDGETS = {
+    your_turn: { name: 'Your turn', sizes: ['2x2', '3x1', '1x1'], tickets: { '2x2': ['B7a'], '3x1': ['B7b'], '1x1': ['B7b'] }, tone: 'orange', what: 'your questions', empty: ['Your turn', 'No question waits for you.'],
+      none: (z) => z === '1x1' ? `${n(String(0), 'questions.length')}${b('to answer', '', ' b-17 low')}` : `${h('Next up')}${grow}${z === '2x2' ? `${n('0', 'questions.length')}${b('to answer', '', ' b-17')}` : ''}${b(`${S.done_today} done today`, 'done_today', ' wg-b-one b-17')}`,
+      normal: (z, o) => z === '1x1' ? `${art(z, ART.sun_1x1)}${n('1', 'questions.length')}${b('to answer', '', ' b-17 low')}`
+        : z === '3x1' ? `${art(z, ART.sun_3x1)}${h(`${asker} asks`)}${b(Q.text, 'questions[].text', ' b-17 up-5 w-300')}${answerButtons(o)}`
+          : `${art(z, ART.sun_2x2)}${h(`${asker} asks`)}${b(Q.text, 'questions[].text', ' b-25 wg-ask')}${answerButtons(o)}`,
+      long: (z) => z === '1x1' ? `${art(z, ART.sun_1x1)}${n('1.2k', 'questions.length')}${b('to answer', '', ' b-17 low')}`
+        : `${art(z, z === '3x1' ? ART.sun_3x1 : ART.sun_2x2)}${h('Nhóm Giao diện người dùng asks')}${b(`${LONG}, hay chỉ trong bộ nhớ của trang?`, 'questions[].text', z === '3x1' ? ' b-17 up-5 w-300' : ' b-25 wg-ask')}${btns(an('In the URL'), an('In memory', { soft: true }))}` },
+    review: { name: 'Review', sizes: ['1x1', '2x1'], tickets: { '1x1': ['B7a'], '2x1': ['B7b'] }, tone: 'yellow', what: 'your reviews', empty: ['Review', 'Nothing to review.'],
+      normal: (z) => z === '1x1' ? `${art(z, ART.sheet_1x1)}${n(k(S.reviews.length), 'reviews.length')}${b('to review', '', ' b-17 low')}`
+        : `${art(z, ART.sheet_2x1)}${h('To review', String(S.reviews.length))}<span class="wg-list wg-low w-200">${reviews.slice(0, 2).map((r) => `<span data-v="Row in a widget" data-f="reviews[]">${b(r.title, 'reviews[].title', ' wg-b-one b-16')}${s(`${r.by}, ${since(r.since)}`, 'reviews[].by, reviews[].since')}</span>`).join('')}</span>`,
+      long: (z) => z === '1x1' ? `${art(z, ART.sheet_1x1)}${n('1.2k', 'reviews.length')}${b('to review', '', ' b-17 low')}`
+        : `${art(z, ART.sheet_2x1)}${h('To review', '1.2k')}<span class="wg-list wg-low w-200"><span data-v="Row in a widget">${b(LONG, 'reviews[].title', ' wg-b-one b-16')}${s('Nguyễn Thị Phương Thảo, 96 d', 'reviews[].by')}</span><span data-v="Row in a widget">${b('Keyboard reorder for columns', 'reviews[].title', ' wg-b-one b-16')}${s('Tran Vu, 1 d', 'reviews[].by')}</span></span>` },
+    overdue: { name: 'Overdue', sizes: ['1x1'], tickets: { '1x1': ['B7a'] }, tone: 'late', what: 'due dates', empty: ['Overdue', 'Nothing is overdue.'],
+      normal: (z) => `${art(z, ART.clock)}${n(k(S.overdue.length), 'overdue.length')}<span class="wg-low">${b('overdue', '', ' b-17')}${s(`since ${weekday(S.overdue[0].due)}`, 'overdue[].due')}</span>`,
+      long: (z) => `${art(z, ART.clock)}${n('1.2k', 'overdue.length')}<span class="wg-low">${b('overdue', '', ' b-17')}${s('since Wednesday', 'overdue[].due')}</span>` },
+    next_up: { name: 'Next up', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'butter', what: 'the next ticket', empty: ['Next up', 'No ticket waits to start.'],
+      normal: (z) => `${art(z, ART.arrow)}${h('Next up')}${b(S.next_up.title, 'next_up.title', ' b-20 up-8 w-200')}${s(`${S.next_up.priority === 'high' ? 'High' : 'Medium'}, nothing blocks it`, 'next_up.priority', ' low')}`,
+      long: (z) => `${art(z, ART.arrow)}${h('Next up')}${b(LONG, 'next_up.title', ' b-20 up-8 w-200')}${s('Medium, nothing blocks it', 'next_up.priority', ' low')}` },
+    ready_to_close: { name: 'Ready to close', sizes: ['2x1'], tickets: { '2x1': ['B7a'] }, tone: 'green', what: 'finished tickets', empty: ['Ready to close', 'No ticket is finished and still open.'],
+      normal: (z) => `${art(z, ART.ticks)}${h('Ready to close')}${b(S.ready_to_close[0].title, 'ready_to_close[].title', ' b-20 up-8 w-180')}${s(`${S.ready_to_close[0].criteria_done} of ${S.ready_to_close[0].criteria_total} criteria${S.ready_to_close[0].tests_pass ? ', tests pass' : ''}`, 'ready_to_close[].criteria_done, ready_to_close[].tests_pass', ' low')}`,
+      long: (z) => `${art(z, ART.ticks)}${h('Ready to close')}${b(LONG, 'ready_to_close[].title', ' b-20 up-8 w-180')}${s('14 of 14 criteria, tests pass', 'ready_to_close[].criteria_done', ' low')}` },
+    away: { name: 'While you were away', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'cream', what: 'what happened', empty: ['While you were away', 'Nothing changed while you were away.'],
+      normal: () => `${h('While you were away', away())}<span class="wg-stats">${stat(String(S.away.moved), 'moved', 't-blue', 'away.moved')}${stat(String(S.away.questions), 'question', 't-ochre', 'away.questions')}${stat(String(S.away.failed_runs), 'failed run', 't-red', 'away.failed_runs')}</span>`,
+      long: () => `${h('While you were away', '12 d 4 h')}<span class="wg-stats">${stat('1.2k', 'moved', 't-blue', 'away.moved')}${stat('140', 'questions', 't-ochre', 'away.questions')}${stat('96', 'failed runs', 't-red', 'away.failed_runs')}</span>` },
+    waiting_on: { name: 'Waiting on someone', sizes: ['2x1'], tickets: { '2x1': ['B7a'] }, tone: 'sky', what: 'who you wait for', empty: ['0, Nobody waits for you', 'You wait for nobody either.'],
+      normal: () => `${h('Waiting on someone', String(S.waiting_on.length))}${rows(S.waiting_on.map((w) => [w.title, since(w.since), w.person]), 'waiting_on[]')}`,
+      long: () => `${h('Waiting on someone', '12')}${rows([[LONG, '96 d', 'Nguyễn Thị Phương Thảo'], ['Payment test account', '1 d', 'Tran Vu']], 'waiting_on[]')}` },
+    ticket: { name: 'Ticket', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'work', what: 'this ticket', empty: ['Ticket', 'No ticket is chosen.'],
+      normal: () => ticketBody(ticketOf('KAN-145'), 'working'),
+      long: () => ticketBody({ ...ticketOf('KAN-145'), team: 'Nhóm Máy chủ và Dữ liệu' }, 'working', { title: LONG, step: '2 of 40, 9 h', part: 0.05 }) },
+    at_work: { name: 'At work', sizes: ['2x1', '2x2'], tickets: { '2x1': ['B7b'], '2x2': ['B7b'] }, tone: 'blue', what: 'the runs', empty: ['At work', 'Nobody is working right now.'],
+      normal: (z) => z === '2x1' ? `${art(z, ART.rings_work)}${n(String(inProgress.length), 'columns[].tickets[].run_id', ' n-74')}<span class="wg-low">${b('at work', '', ' b-18')}${s(`${inProgress.filter((c) => c.why === 'waits').length} waits for you`, 'questions.length')}</span>`
+        : `${art(z, ART.waves_work)}${h('At work', String(inProgress.length))}<span class="wg-runs">${inProgress.map((c, i) => `<span class="wg-run" data-v="Row in a widget" data-f="columns[].tickets[]"><em class="t-run-${i}">${c.done}/${c.total}</em><span>${b(c.title, 'ticket.title', ' b-16')}${s(c.team, 'ticket.worker.name')}</span></span>`).join('')}</span>`,
+      long: (z) => z === '2x1' ? `${art(z, ART.rings_work)}${n('1.2k', 'columns[].tickets[].run_id', ' n-74')}<span class="wg-low">${b('at work', '', ' b-18')}${s('96 wait for you', 'questions.length')}</span>`
+        : `${art(z, ART.waves_work)}${h('At work', '1.2k')}<span class="wg-runs">${[0, 1, 2].map((i) => `<span class="wg-run" data-v="Row in a widget"><em class="t-run-${i}">9/40</em><span>${b(LONG, 'ticket.title', ' b-16')}${s('Nhóm Giao diện người dùng', 'ticket.worker.name')}</span></span>`).join('')}</span>` },
+    checks: { name: 'Checks', sizes: ['2x1'], tickets: { '2x1': ['B7a'] }, tone: 'navy', what: 'the checks', empty: ['Checks', 'This project has no checks.'],
+      normal: () => `${houses(S.pulls)}${h('Checks', 'PR and CI')}${pullWords(S.pulls)}`,
+      long: () => `${houses([{ state: 'failed' }, { state: 'failed' }, { state: 'running' }])}${h('Checks', 'PR and CI')}${pullWords([{ number: 12096, state: 'failed' }, { number: 12097, state: 'failed' }, { number: 12098, state: 'running' }])}` },
+    waiting_to_start: { name: 'Waiting to start', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'queue', what: 'the queue', empty: ['Waiting to start', 'The queue is empty.'],
+      normal: () => `${h('Waiting to start', String(S.queue.length))}<span class="wg-rows wg-low">${S.queue.map((q) => `<span class="wg-queue" data-v="Row in a widget" data-f="queue[]"><em>${q.at ? clock(q.at) : 'next'}</em><span>${b(q.title, 'queue[].title', ' wg-b-one b-15')}${s(q.reason === 'limit' ? 'limit opens' : `after ${q.after}`, 'queue[].reason, queue[].after')}</span></span>`).join('')}</span>`,
+      long: () => `${h('Waiting to start', '1.2k')}<span class="wg-rows wg-low">${[['16:40', 'limit opens'], ['next', 'after KAN-1400']].map(([a, c]) => `<span class="wg-queue" data-v="Row in a widget"><em>${a}</em><span>${b(LONG, 'queue[].title', ' wg-b-one b-15')}${s(c, 'queue[].after')}</span></span>`).join('')}</span>` },
+    just_now: { name: 'Just now', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'cream', what: 'the latest changes', empty: ['Just now', 'Nothing changed in 7 days.'],
+      normal: () => `${h('Just now')}<span class="wg-rows wg-low">${S.recent.slice(0, 3).map((r) => `<span class="wg-s wg-event" data-v="Row in a widget" data-f="recent[]"><b>${clock(r.at)}</b><span>${esc(r.text)}</span></span>`).join('')}</span>`,
+      long: () => `${h('Just now')}<span class="wg-rows wg-low">${[LONG, 'Nhóm Giao diện người dùng started its tests', 'An asks for your review'].map((t) => `<span class="wg-s wg-event" data-v="Row in a widget" data-f="recent[]"><b>14:31</b><span>${esc(t)}</span></span>`).join('')}</span>` },
+    day_so_far: { name: 'Day so far', sizes: ['4x1'], tickets: { '4x1': ['B7b'] }, tone: 'navy', what: 'today', empty: ['Day so far', 'Nothing happened today yet.'],
+      normal: () => `${timeline(S.day.rows, S.at)}<h2 class="wg-h" data-v="Heading of a widget"><span>Day so far</span><span class="t-yellow">yellow: waited for you</span></h2>`,
+      long: () => `${timeline([{ name: 'Nhóm Giao diện', spans: S.day.rows[0].spans }, { name: 'Backend', spans: S.day.rows[0].spans }, { name: 'You', spans: [] }], S.at)}<h2 class="wg-h" data-v="Heading of a widget"><span>Day so far</span><span class="t-yellow">yellow: waited for you</span></h2>` },
+    claude_usage: { name: 'Claude usage', sizes: ['2x1', '1x1'], tickets: { '2x1': ['B7a'], '1x1': ['B7b'] }, tone: 'navy', what: 'the usage', empty: ['Claude usage', 'No reading yet.'],
+      normal: (z) => z === '1x1' ? `${art(z, moon(S.usage[0].five_hour.used, 112, 30, 26))}${h('Claude')}${n(`${S.usage[0].five_hour.used}%`, 'usage[].five_hour.used', ' n-42 wg-pct')}${s(`opens ${clock(S.usage[0].five_hour.resets_at)}`, 'usage[].five_hour.resets_at', ' low')}`
+        : `${art(z, moon(S.usage[0].five_hour.used, 232, 72, 38))}${h('Claude, 5 hours')}${n(`${S.usage[0].five_hour.used}%`, 'usage[].five_hour.used', ' n-56 up-14')}${s(`opens ${clock(S.usage[0].five_hour.resets_at)}, week ${S.usage[0].seven_day.used}%`, 'usage[].five_hour.resets_at, usage[].seven_day.used', ' low')}`,
+      long: (z) => z === '1x1' ? `${art(z, moon(100, 112, 30, 26))}${h('Claude')}${n('100%', 'usage[].five_hour.used', ' n-42 wg-pct')}${s('opens 16:40', 'usage[].five_hour.resets_at', ' low')}`
+        : `${art(z, moon(100, 232, 72, 38))}${h('Claude, 5 hours')}${n('100%', 'usage[].five_hour.used', ' n-56 up-14')}${s('opens Thu 16:40, week 100%', 'usage[].five_hour.resets_at, usage[].seven_day.used', ' low')}` },
+    tokens: { name: 'Tokens this week', sizes: ['2x1'], tickets: { '2x1': ['B7a'] }, tone: 'sky', what: 'the tokens', empty: ['Tokens this week', 'No tokens used this week.'],
+      normal: () => `${cypresses(S.tokens_by_day)}${h('Tokens this week', k(S.tokens_by_day.reduce((a, d) => a + d.tokens, 0)))}`,
+      long: () => `${cypresses(S.tokens_by_day.map((d) => ({ ...d, tokens: 99000000 })))}${h('Tokens this week', '693M')}` },
+    context: { name: 'Context used', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'navy', what: 'the runs', empty: ['Context used', 'No run is open.'],
+      normal: () => `${rings(S.context)}${h('Context used', '%')}<span class="sr" data-f="context[].key, context[].percent">${S.context.map((c) => `${c.key} ${c.percent}%`).join(', ')}</span>`,
+      long: () => `${rings([{ key: 'KAN-1400', percent: 100 }, { key: 'KAN-145', percent: 84 }, { key: 'KAN-158', percent: 31 }])}${h('Context used, 14 runs', '%')}` },
+    board: { name: 'Board', sizes: ['6x2'], tickets: { '6x2': ['B7b'] }, tone: 'cream', what: 'the board', empty: ['Board', 'This project has no tickets.'],
+      normal: () => `${b(S.project.name, 'project.name', ' b-19')}${cols6(S.columns.map((c) => [c.status, c.total, columnOf(c.status)[1].slice(0, 3).map((num) => CARDS[num].title)]))}`,
+      long: () => `${b('Cửa hàng trực tuyến của gia đình', 'project.name', ' b-19')}${cols6([['backlog', '1.2k', [LONG]], ['todo', '1.2k', [LONG, LONG]], ['in-progress', 140, [LONG, LONG, LONG]], ['review', 96, [LONG]], ['testing', 12, [LONG]], ['done', '1.2k', [LONG]]])}` },
+    one_column: { name: 'One column', sizes: ['2x2'], tickets: { '2x2': ['B7b'] }, tone: 'cream', what: 'the column', empty: ['In progress', 'No ticket is in this column.'],
+      normal: () => `${h(NAMES['in-progress'], String(inProgress.length))}<i class="wg-col-bar bar-in-progress"></i>${columnList(inProgress.map((c) => [c.title, c.team]))}`,
+      long: () => `${h(NAMES['in-progress'], '1.2k')}<i class="wg-col-bar bar-in-progress"></i>${columnList([[LONG, 'Nhóm Giao diện người dùng'], [LONG, 'Backend team'], [LONG, 'Your Claude Code']])}` },
+    done_today: { name: 'Done today', sizes: ['1x1'], tickets: { '1x1': ['B7b'] }, tone: 'cypress', what: 'today', empty: ['Done today', 'Nothing done yet.'],
+      normal: (z) => `${art(z, ART.stars_done)}${n(k(S.done_today), 'done_today')}${b('done today', '', ' b-17 low')}`,
+      long: (z) => `${art(z, ART.stars_done)}${n('1.2k', 'done_today')}${b('done today', '', ' b-17 low')}` },
+    people: { name: 'People', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'work', what: 'the members', empty: ['People', 'Only you are in this project.'],
+      normal: () => `<span class="wg-people">${S.people.slice(0, 3).map(person).join('')}</span>`,
+      long: () => `<span class="wg-people">${[{ initials: 'HM', name: 'Nguyễn Thị Phương Thảo', key: 'KAN-1400' }, { initials: 'AN', name: 'An Nguyen', key: 'KAN-160' }, { initials: 'TV', name: 'Tran Vu', key: 'KAN-138' }].map(person).join('')}</span>` },
+    board_ai: { name: 'Board AI', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'cypress', what: 'Board AI', empty: ['Board AI', 'No AI account is connected.'],
+      normal: (z, o) => `${art(z, ART.rings_ai)}${h('Board AI')}${b(`${Q.ticket_id} is stuck on your answer.`, 'board_ai', ' b-19 up-8 w-215')}<button type="button" class="wg-ask-field wg-over${o.look ? ` is-${o.look}` : ''}"${at({ v: 'Field of Board AI', to: o.act, focus: o.focus })}>Ask about this board</button>`,
+      long: (z) => `${art(z, ART.rings_ai)}${h('Board AI')}${b('Chuyển mọi vé quá hạn sang tuần sau và báo cho người làm.', 'board_ai', ' b-19 up-8 w-215')}<button type="button" class="wg-ask-field wg-over" data-v="Field of Board AI">Ask about this board</button>` },
+    apps: { name: 'Apps', sizes: ['2x1', '1x1'], tickets: { '2x1': ['B7b', 'B15'], '1x1': ['B7a', 'B15'] }, tone: 'deep', what: 'your apps', empty: ['Apps', 'No app is chosen.'],
+      normal: (z, o) => z === '2x1' ? apps(o) : folded(),
+      long: (z, o) => z === '2x1' ? apps(o, 200) : folded(200) },
+    open_board: { name: 'Open board', sizes: ['2x1', '1x1'], tickets: { '2x1': ['B6'], '1x1': ['B7b'] }, tone: 'blue', what: 'the project', empty: ['Open board', 'No project yet.'],
+      normal: (z) => z === '2x1' ? `${art(z, ART.waves_open)}${b('Open board', '', ' wg-b-one b-27 low')}` : `${art(z, ART.waves_open_s)}${b('Open board', '', ' b-20 low')}`,
+      long: (z) => z === '2x1' ? `${art(z, ART.waves_open)}${b('Open board', '', ' wg-b-one b-27 low')}` : `${art(z, ART.waves_open_s)}${b('Open board', '', ' b-20 low')}` },
+    new_ticket: { name: 'New ticket', sizes: ['1x1'], tickets: { '1x1': ['B6'] }, tone: 'cream', what: 'the project', empty: ['New ticket', 'No project yet.'],
+      normal: (z) => `${art(z, ART.plus)}${b('New ticket', '', ' b-17 low')}`,
+      long: (z) => `${art(z, ART.plus)}${b('New ticket', '', ' b-17 low')}` },
+    release: { name: 'Release', sizes: ['6x1'], tickets: { '6x1': ['B7b'] }, tone: 'navy', what: 'the release', empty: ['No release is running', 'Plan one in the app.'],
+      normal: () => releaseBody(S.release.stones, `Release ${S.release.version}, ${S.release.name}`, `${S.release.in} of ${S.release.total} in, ${S.release.at_work} at work, ${S.release.set_aside} set aside`),
+      long: () => releaseBody(S.release.stones, 'Release 5.13, Bản phát hành mùa đông của cửa hàng', '7 of 11 in, 1 at work, 1 set aside') },
+  };
+  const releaseBody = (stones, title, counts, total) => `${road(stones, total)}<h2 class="wg-h" data-v="Heading of a widget" data-f="release.version, release.name"><span>${esc(title)}</span><span data-f="release.in, release.total, release.at_work, release.set_aside">${esc(counts)}</span></h2>`;
 
   const slot = (box, col, row, sz) => {
     const tall = Number(sz.split('x')[1]);
     return [box.left + col * PITCH, box.H - 86 - CELL - (row + tall - 1) * PITCH];
   };
+  const DARK = new Set(['navy', 'deep', 'cypress', 'blue']);
   /**
    * One widget at x, y. state: normal, long, loading, empty, failed. o: {answer, act, look, focus, retry, hit, moving,
-   * body (HTML of its own), tone, words for the hit button}
+   * body (HTML of its own), tone, hitTo, hitLook}
    */
   function widget(kind, sz, state, x, y, o = {}) {
     const w = WIDGETS[kind];
@@ -234,26 +428,38 @@ const D = (() => {
       else if (state === 'long') body = w.long(sz, o);
       else body = w.normal(sz, o);
     }
-    if (state === 'loading' || state === 'empty' || state === 'failed') tone = tone === 'navy' || tone === 'deep' ? tone : 'paper';
-    const hit = o.hit === false || state === 'loading' || state === 'failed' ? '' : `<button type="button" class="wg-hit${o.hitLook ? ` is-${o.hitLook}` : ''}"${at({ v: 'Whole widget, to open it', label: `Open ${w.name}`, to: o.hitTo })}></button>`;
-    return `<section class="wg wg-${sz} t-${tone}${o.moving ? ' wg-moving' : ''}" ${xy(x, y)}${at({ v: `Widget, ${sz}`, el: o.el ?? `w-${kind}` })} aria-label="${w.name}">${hit}<div class="wg-rows wg-grow" data-el="body">${body}</div></section>`;
+    if ((state === 'loading' || state === 'empty' || state === 'failed') && !DARK.has(tone)) tone = 'paper';
+    // on these two the whole widget is the button that acts
+    const whole = kind === 'next_up' || kind === 'ready_to_close';
+    const hit = o.hit === false || state === 'loading' || state === 'failed' ? '' : `<button type="button"${o.off && whole ? ' disabled' : ''} class="wg-hit${(whole ? o.look ?? o.hitLook : o.hitLook) ? ` is-${whole ? o.look ?? o.hitLook : o.hitLook}` : ''}"${at({ v: 'Whole widget, to open it', el: 'hit', title: o.hitTitle, label: whole ? (kind === 'next_up' ? 'Start the next ticket' : 'Close the ticket') : `Open ${w.name}`, to: whole ? o.act ?? o.hitTo : o.hitTo, focus: whole && o.focus })}></button>`;
+    // no connection: every button that acts is off
+    if (o.off) body = body.replaceAll('<button type="button" class="an', '<button type="button" disabled class="an');
+    return `<section class="wg wg-${sz} wg-k-${kind} t-${tone}${o.moving ? ' wg-moving' : ''}" ${xy(x, y)}${at({ v: `Widget, ${sz}`, el: o.el ?? `w-${kind}` })} aria-label="${w.name}">${hit}<div class="wg-p" data-el="body">${body}</div></section>`;
   }
   /** One widget alone on the painting, in the middle: the page of the widgets. */
   const alone = (kind, sz, state, o = {}) => screen((box) => {
     const [a, c] = sz.split('x').map(Number);
     return widget(kind, sz, state, Math.round((box.W - (a * PITCH - GAP)) / 2), Math.round((box.H - (c * PITCH - GAP)) / 2), { el: 'widget', ...o });
   });
-  /** The default shelf, Board and shelf: [kind, size, column, row from the bottom]. */
-  const SHELF = [['your_turn', '2x2', 0, 0], ['ready_to_close', '2x1', 2, 0], ['checks', '2x1', 2, 1], ['claude_usage', '2x1', 4, 0], ['waiting_on', '2x1', 4, 1], ['tokens', '2x1', 6, 0], ['review', '1x1', 6, 1], ['overdue', '1x1', 7, 1], ['open_board', '2x1', 8, 0], ['apps', '1x1', 8, 1], ['new_ticket', '1x1', 9, 1]];
-  const SHELF_UP = [['your_turn', '2x2', 0, 0], ['ready_to_close', '2x1', 2, 0], ['checks', '2x1', 2, 1], ['claude_usage', '2x1', 4, 0], ['waiting_on', '2x1', 4, 1], ['tokens', '2x1', 0, 2], ['review', '1x1', 2, 2], ['overdue', '1x1', 3, 2], ['open_board', '2x1', 4, 2], ['apps', '1x1', 0, 3], ['new_ticket', '1x1', 1, 3]];
-  /** Whether a place ends inside the columns this window has: what does not fit is not drawn. */
-  const fits = (box, [, sz, col]) => col + Number(sz.split('x')[0]) <= box.cols;
-  /** The shelf. o: {places, state: per kind, opts: per kind} */
+  /** The default shelf, Board and shelf, of HaFull, Ha169, Ha219 and Ha916: [kind, size, column, row from the bottom]. */
+  const LEFT = [['your_turn', '2x2', 0, 0], ['checks', '2x1', 2, 1], ['ready_to_close', '2x1', 2, 0], ['waiting_on', '2x1', 4, 1], ['claude_usage', '2x1', 4, 0]];
+  const SHELF = [...LEFT, ['review', '1x1', 6, 1], ['overdue', '1x1', 7, 1], ['tokens', '2x1', 6, 0], ['apps', '1x1', 8, 1], ['new_ticket', '1x1', 9, 1], ['open_board', '2x1', 8, 0]];
+  const SHELF_UP = [['your_turn', '2x2', 0, 1], ['checks', '2x1', 2, 2], ['waiting_on', '2x1', 4, 2], ['ready_to_close', '2x1', 2, 1], ['claude_usage', '2x1', 4, 1], ['tokens', '2x1', 0, 0], ['review', '1x1', 2, 0], ['overdue', '1x1', 3, 0], ['open_board', '2x1', 4, 0]];
+  const SHELVES = {
+    '16x10': SHELF,
+    '16x9': [...LEFT, ['next_up', '2x1', 6, 1], ['tokens', '2x1', 6, 0], ['review', '1x1', 8, 1], ['overdue', '1x1', 9, 1], ['context', '2x1', 8, 0], ['done_today', '1x1', 10, 1], ['new_ticket', '1x1', 11, 1], ['open_board', '1x1', 10, 0], ['apps', '1x1', 11, 0]],
+    '21x9': [...LEFT, ['next_up', '2x1', 6, 1], ['tokens', '2x1', 6, 0], ['day_so_far', '4x1', 8, 0], ['people', '2x1', 8, 1], ['just_now', '2x1', 10, 1], ['review', '1x1', 12, 1], ['overdue', '1x1', 13, 1], ['context', '2x1', 12, 0], ['done_today', '1x1', 14, 1], ['new_ticket', '1x1', 15, 1], ['open_board', '1x1', 14, 0], ['apps', '1x1', 15, 0]],
+    '9x16': SHELF_UP,
+  };
+  /** Whether a place ends inside the columns and rows this window has: what does not fit is not drawn. The shelf may
+   * hold three rows, four on an upright screen; a low or zoomed window holds fewer. */
+  const fits = (box, [, sz, col, row]) => col + Number(sz.split('x')[0]) <= box.cols && row + Number(sz.split('x')[1]) <= shelfRows(box, box.ratio === '9x16' ? 4 : 3);
+  /** Whether a place of a layout of its own is inside the window: under the header, inside the columns. */
+  const inside = (box, [, sz, col, row]) => col + Number(sz.split('x')[0]) <= box.cols && slot(box, col, row, sz)[1] >= 96;
+  /** The shelf. o: {places, free: the places are a column of their own, not rows under the board, state: per kind, opts: per kind} */
   function shelf(box, o = {}) {
-    let places = o.places ?? (box.ratio === '9x16' ? SHELF_UP : SHELF);
-    if (!o.places && box.cols >= 12) places = [...places, ['at_work', '2x1', 10, 0], ['just_now', '2x1', 10, 1]];
-    if (!o.places && box.cols >= 16) places = [...places, ['people', '2x1', 12, 0], ['day_so_far', '4x1', 12, 1], ['context', '2x1', 14, 0]];
-    return places.filter((place) => fits(box, place)).map(([kind, sz, col, row]) => widget(kind, sz, o.state?.[kind] ?? 'normal', ...slot(box, col, row, sz), o.opts?.[kind])).join('');
+    const places = o.places ?? SHELVES[box.ratio];
+    return places.filter((place) => (o.free ? inside(box, place) : fits(box, place))).map(([kind, sz, col, row]) => widget(kind, sz, o.state?.[kind] ?? 'normal', ...slot(box, col, row, sz), o.opts?.[kind])).join('');
   }
 
   // ---- panels
@@ -271,7 +477,7 @@ const D = (() => {
   /** The Settings panel at its place, over the veil. */
   const settings = (box, body, o = {}) => veil() + panel({ x: Math.round((box.W - 700) / 2), y: 24, w: 700, h: Math.min(box.H - 48, o.h ?? 952), title: 'Settings, Home & lock screen', head: bt('Done', { el: 'done', to: o.doneTo }) }, body);
 
-  return { size, screen, header, board, card, CARDS, BOARD, column, widget, alone, shelf, fits, slot, SHELF, SHELF_UP, WIDGETS, PITCH, CELL, veil, panel, bt, select, toggle, setRow, section, line, settings, xy, h, s, b, n, rows, grow, bar, an, link, btns, skel, mini, LONG, apps };
+  return { size, screen, header, board, card, CARDS, BOARD, columnOf, column, shelfRows, fill, since, cardOf, widget, alone, shelf, fits, inside, slot, SHELF, SHELF_UP, SHELVES, WIDGETS, ticketBody, ticketOf, art, moon, road, releaseBody, PITCH, CELL, veil, panel, bt, select, toggle, setRow, section, line, settings, xy, h, s, b, n, rows, grow, bar, an, link, btns, skel, LONG, apps, folded };
 })();
 window.D = D;
 // the window has another shape: the screen is drawn again at its new design size

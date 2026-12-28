@@ -32,6 +32,7 @@ const KB = (() => {
       border: (v) => ({ borderColor: value(v) }),
       color: (v) => ({ color: value(v) }),
       outline: (v) => ({ outlineColor: value(v) }),
+      shadow: (v) => ({ boxShadow: value(v) }),
       ring: (v) => ({ strokeDashoffset: value(v) }),
       height: (v) => ({ height: v === 'auto' ? `${node.offsetHeight}px` : value(v), overflow: 'hidden' }),
     }[c.property];
