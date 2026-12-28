@@ -85,19 +85,25 @@ describe('the list of the AIs from outside', () => {
     expect(onOpenTicket).toHaveBeenCalledWith('KAN-158');
   });
 
-  it('takes a person from a question to its card', async () => {
+  it.each([
+    ['its first choice', '<button>Fold</button><button data-option="a">Yes, staging</button>'],
+    ['the field for an own answer', '<button>Fold</button><input aria-label="Own answer" />'],
+  ])('takes a person from a question to its card, on %s', async (_, inside) => {
     answer([ai({ questionId: 'q1' })]);
     const card = document.createElement('div');
     card.dataset.question = 'q1';
-    card.innerHTML = '<button>Yes, staging</button>';
+    card.innerHTML = inside;
     card.scrollIntoView = vi.fn();
     document.body.appendChild(card);
-    open();
-    expect(await screen.findByText('Waits for your answer')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
-    expect(card.scrollIntoView).toHaveBeenCalled();
-    expect(document.activeElement?.textContent).toBe('Yes, staging');
-    card.remove();
+    try {
+      open();
+      expect(await screen.findByText('Waits for your answer')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+      expect(card.scrollIntoView).toHaveBeenCalled();
+      expect(document.activeElement).toBe(card.lastElementChild);
+    } finally {
+      card.remove();
+    }
   });
 
   it('shows loading, then the failure with the way to try again', async () => {
