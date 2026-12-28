@@ -271,6 +271,8 @@
   --ai-frontend: #cfe4cb;
   --ai-docs: #f9d3e2;
   --ai-plan: #f8d978; /* “Uses your Claude plan” */
+  --ai-hover: #34477d; /* the pointer is over “Yes”; the ink itself is too dark to show a small step */
+  --ai-pressed: #45598f;
   --ai-edge: rgba(14, 26, 58, 0.22); /* between two rows on a coloured card */
   --ai-old: rgba(255, 251, 238, 0.55); /* the old value of a change, on orange */
   --ai-ring-1: #f8d978; /* the strokes around the star, from the inside out */

@@ -33,7 +33,7 @@ Every state of the team's screens and every change from one state to the next, e
 
 **What wins.** For look, words and motion the pages win over the general boards. For server times, limits, states, rights and data the ticket wins over the pages. A difference that somebody chose stands under "Decided here" in `<screen>.md`.
 
-**What is only of these pages:** the bar and the list under the state; the window around a part (only as much as is needed to see where it stands); the free room under a small window or a message. A control that leads on only in another state is drawn and does nothing here: the bar lists what the state plays (“More” in the rows of a whole release is played in `release.ticket.*`). The classes `is-hover`, `is-pressed` and `is-focus` stand for `:hover`, `:active` and `:focus-visible`, and `[data-w='390']` and `[data-w='820']` for media queries up to 600 px and up to 1100 px.
+**What is only of these pages:** the bar and the list under the state; the window around a part (only as much as is needed to see where it stands); the free room under a small window or a message. The list under a state has the moves of that state. A control that is not in it still works when another state of the same part plays it: it does the same, and the bar says from which state that is. For a control that no state plays, a line says so. Typing in a field is played from the bar. A window stands at the top of the page here; in the app it is in the middle of the window. The classes `is-hover`, `is-pressed` and `is-focus` stand for `:hover`, `:active` and `:focus-visible`, and `[data-w='390']` and `[data-w='820']` for media queries up to 600 px and up to 1100 px.
 
 The demo data of a screen is its own: the plan pages show a short release of four tickets so that every row can be read, the release page one of eleven.
 
@@ -75,22 +75,25 @@ They are drawn as their boards show them (`design/board-ai/README.md`): `.home.i
 - The keys ↑ ↓ Y N U are named on the desk at 1280 only, and work at every width.
 - Two columns are 7 to 5 parts of the width; from 1100 px down there is one, in the order of the page. Edge lengths, rings, the scene and the switch have their sizes in `boardai.css`, words and times of the moves in `states.json`, everything else in the tables of `<screen>.md`.
 - The tables of states name a state by the last part of its id: `normal` under "Part: desk.page" is `desk.page.normal`.
-- Some of the invented tickets (KAN-131, 138, 151, 158, 163, 171) have other titles on the older pages. They are different examples, not the same tickets.
+- Tickets that the day of Home has too (`design/home/home-snapshot.json`) keep their title from there. The others (KAN-164 to KAN-176, for example) are invented here; on the older pages a number can be another example.
+- A card in colour is paper: a menu, a field or a button on it is light in the dark look too. The line of a menu that is chosen has a tick and bold words.
 
 ### Which ticket builds what
 
 | Ticket | Builds | Where it stands until #540 (C5) |
 |---|---|---|
-| #535 (C1) | The look and the round: `desk.panel.*` about the round, “How often” and “What it looks for” (`desk.panel.schedule`) | The Board health panel |
-| #536 (C2) | Suggestions and what was done: `suggestion.*`, `desk.panel.suggestion` and its answers, “How much it may do” (`desk.panel.settings`) | The Board health panel |
-| #537 (C3) | Asking a team: `team.ticket`, `suggestion.open.team_blocked` and `.restart`, `desk.panel.teams`, `desk.panel.team_rows` | The ticket, and the Board health panel |
-| #538 (C4a) | `log.page`, `log.entry` | A tab “Log” on the page of the AI team, without the head of Board AI |
-| #539 (C4b) | `log.check`, `aisettings.log` | On the same tab |
-| #540 (C5) | `desk.*`, `firstlook.*`, `aisettings.*`, `team.talk`: the page with its head, its four tabs and the parts above moved into it | |
+| #535 (C1) | The look and the round: `desk.panel.*` about the round, `desk.found.kinds`, “How often” and “What it looks for” (`desk.panel.schedule`, and the parts of `aisettings.page` that name it) | The Board health panel |
+| #536 (C2) | Suggestions and what was done: `suggestion.*`, `desk.ask.*`, `desk.done.*`, `desk.panel.suggestion` and its answers, “How much it may do” (`desk.panel.settings`, `aisettings.may.*`) | The Board health panel |
+| #537 (C3) | Asking a team: `team.ticket`, `suggestion.open.team_blocked` and `.restart`, their rows in `desk.ask.kinds`, `desk.panel.teams`, `desk.panel.team_rows` | The ticket, and the Board health panel |
+| #538 (C4a) | `log.page`, `log.entry`: the filter bar and the left column, and `log.page.before_c4b` as a whole | A tab “Log” on the page of the AI team, without the head of Board AI, as `log.page.before_c4b` shows it |
+| #539 (C4b) | `log.check`: the right column of the log; `aisettings.log` | On the same tab |
+| #540 (C5) | `desk.*`, `firstlook.*`, `aisettings.*`, `log.*`, `team.talk`: the page with its head, its four tabs and the parts above moved into it | |
 | #541 (C6a) | `answer.*` | The chat of the app |
-| #542 (C6b) | `requests.*`, `answer.chat.request` | |
+| #542 (C6b) | `requests.*`, `answer.chat.request`, `aisettings.page.day_off`, `desk.note.request` | |
 
-A state with two tickets is built in two steps: the first one builds the part, #540 the page around it. Who tests the first ticket compares only the part.
+A state with two tickets is built in two steps: the first one builds the part, #540 the page around it. Who tests the first ticket compares only the part. In `log.*` that is the filter bar and the left column for #538, and the right column too for #539.
+
+The link “How I asked” on a ticket (`team.ticket.*`) leads to `team.talk`, so it comes with #540; #537 leaves it out.
 
 ## Where a part differs from the app's
 

@@ -15,8 +15,38 @@ Board AI looks after a board by itself: it finds what is stuck or late, tidies s
 - A **strip under a board** (outside the big card) shows other states of a part. It is a note for the reader, not part of the page.
 - **Pictures** are in `../images/board-ai/`, at twice the size. Build from the sources, not from the pictures.
 - **Colours, corners and type** are those of `.home` in [`../detail/tokens.css`](../detail/tokens.css). Orange needs you, green is done, blue is what the AI says, yellow uses your Claude plan.
-- **The day** is the one of [`../home/home-snapshot.json`](../home/home-snapshot.json), in the morning of Wednesday 14 October (board c: the afternoon). Invented for these boards: KAN-128, KAN-133, KAN-144 and KAN-170 to KAN-174. KAN-162 and KAN-163 wait in the queue of the AI teams there; they are not in the release that runs, which Board AI may not touch.
+- **The day** is the one of [`../home/home-snapshot.json`](../home/home-snapshot.json), in the morning of Wednesday 14 October (board c: the afternoon). Invented for these boards: KAN-128, KAN-133, KAN-144, KAN-164 to KAN-166 and KAN-170 to KAN-174. KAN-162 and KAN-163 wait in the queue of the AI teams there; they are not in the release that runs, which Board AI may not touch.
 - **The frame of the app** (sidebar, project switch) is left out, as on the boards of Home.
+
+## The seven boards as pictures
+
+**a. The desk**
+
+![a. The desk](../images/board-ai/BoardAiDesk.webp)
+
+**b. One suggestion open**
+
+![b. One suggestion open](../images/board-ai/BoardAiSuggestion.webp)
+
+**c. A team was asked, and answered**
+
+![c. A team was asked, and answered](../images/board-ai/BoardAiTeams.webp)
+
+**d. The log**
+
+![d. The log](../images/board-ai/BoardAiLog.webp)
+
+**e. Standing requests**
+
+![e. Standing requests](../images/board-ai/BoardAiRequests.webp)
+
+**f. Settings › AI › Board AI**
+
+![f. Settings › AI › Board AI](../images/board-ai/BoardAiSettings.webp)
+
+**g. The first look**
+
+![g. The first look](../images/board-ai/BoardAiFirst.webp)
 
 ## Change a board
 

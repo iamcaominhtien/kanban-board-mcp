@@ -15,6 +15,8 @@ How to read this page: open `firstlook.html` in a browser, no server or network 
 | No way to close it | Another tab of the app or the board leaves it, and it is there again the next time. Until then Board AI looks and changes nothing | “Later”: a fourth choice that means the same |
 | After a choice | The desk opens, before its first round, and the first round has a time | A message “Saved” |
 | Somebody else chose in the meantime | The page says who and what, and leads to the desk | The second choice wins without a word |
+| What “Help me” costs | “once a day, and when you press “Check the board now”. The same for each question to a team.” | “At most once a day”: a round by hand uses the plan too |
+| When the first round is | “With the first two, the first round is tomorrow at 08:00.” | For all three: “Not here” has no round |
 
 ## Rules
 
@@ -48,7 +50,7 @@ How to read this page: open `firstlook.html` in a browser, no server or network 
 | `focus` | Tab to “Help me” (from normal) | Enter → saving_help; Tab goes on → normal | chosen (null): once for each project; the choice is written to ops.board_ai | “Help me” has the focus; Enter chooses it |
 | `saving_tell` | click on “Only tell me” (from normal); or click on “Only tell me” (from failed); or click on “Only tell me” (from no_account); or click on “Only tell me” (from no_team) | the board has kept it → first_round; the request fails → failed | mode (`tell`) | the button keeps the focus |
 | `saving_help` | click on “Help me” (from normal); or the pointer is let go (from pressed); or Enter (from focus); or click on “Try again” (from failed); or click on “Help me” (from no_account); or click on “Help me” (from no_team) | the board has kept it → first_round; the request fails → failed | mode (`help`) | the button keeps the focus |
-| `saving_off` | click on “Not here” (from normal); or click on “Not here” (from failed); or click on “Not here” (from no_account); or click on “Not here” (from no_team) | the board has kept it → off; the request fails → failed | mode (`off`) | the button keeps the focus |
+| `saving_off` | click on “Not here” (from normal); or click on “Not here” (from failed); or click on “Not here” (from no_account); or click on “Not here” (from no_team) | the board has kept it → off_first; the request fails → failed | mode (`off`) | the button keeps the focus |
 | `failed` | the request fails (from saving_tell); or the request fails (from saving_help); or the request fails (from saving_off) | click on “Try again” → saving_help; click on “Only tell me” → saving_tell; click on “Not here” → saving_off | chosen (null): once for each project; the choice is written to ops.board_ai | the focus goes to “Try again”, which sends the same choice again |
 | `changed` | somebody else chooses (from normal) | click on “Open Board AI” → first_round | the event `settings`: chosen by another member | the focus goes to “Open Board AI” only when the person uses the page; else it stays |
 | `no_account` | the page opens while this is so | click on “Help me” → saving_help; click on “Only tell me” → saving_tell; click on “Not here” → saving_off | no Claude account is connected | the focus is on the heading; Tab goes from card to card, Enter chooses the one that has the focus; Esc does nothing: there is nothing to close |
@@ -74,7 +76,7 @@ How to read this page: open `firstlook.html` in a browser, no server or network 
 | keyboard focus | `firstlook.page.focus` |
 | disabled with its reason | `firstlook.page.no_right`, `firstlook.page.offline`, `firstlook.page.changed` |
 | at work | `firstlook.page.saving_tell`, `firstlook.page.saving_help`, `firstlook.page.saving_off` |
-| done | none: the choice leads to desk.page.first_round or desk.page.off |
+| done | none: the choice leads to desk.page.first_round or desk.page.off_first |
 | failed | `firstlook.page.failed`, `firstlook.page.load_failed` |
 | not connected | `firstlook.page.offline` |
 | changed by somebody else meanwhile | `firstlook.page.changed` |
@@ -95,7 +97,7 @@ How to read this page: open `firstlook.html` in a browser, no server or network 
 | Card, done | – | --space-24 | --space-14 | --radius-22 | text --board-ink; ground --ai-done | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | 390 px: padding: --space-16 --space-14 |
 | Suggested | – | --space-2 --space-10 | – | --radius-round | text --note-paper; ground --ai-ink | --text-12, --weight-700, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
 | Uses your Claude plan | – | --space-2 --space-8 | – | --radius-round | text --ai-ink; ground --ai-plan | --text-12, --weight-700, --leading-text | – | default | not clickable | not reached | its words | fixed words | none |
-| Button, main | width 100%; min-height --size-touch | --space-6 --space-16 | --space-6 | --radius-10 | text --on-accent; ground --accent; edge --edge solid --line; edge colour --accent | --text-14, --weight-700, --leading-tight | – | pointer | at least 44 × 44 px, 44 px high | in reading order | “Choose: Help me” | fixed words | pointer over: colours: text --on-accent; ground --accent-hover; edge --edge solid --line; edge colour --accent-hover. pressed: colours: text --on-accent; ground --accent-pressed; edge --edge solid --line; edge colour --accent-pressed. keyboard focus: outline: --edge-focus solid --focus. off: colours: text --off-ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default |
+| Button, main | width 100%; min-height --size-touch | --space-6 --space-16 | --space-6 | --radius-10 | text --on-accent; ground --accent; edge --edge solid --line; edge colour --accent | --text-14, --weight-700, --leading-tight | – | pointer | at least 44 × 44 px, 44 px high | in reading order | “Choose: Help me” | fixed words | pointer over: colours: text --on-accent; ground --ai-hover; edge --edge solid --line; edge colour --ai-hover. pressed: colours: text --on-accent; ground --ai-pressed; edge --edge solid --line; edge colour --ai-pressed. keyboard focus: outline: --edge-focus solid --focus. off: colours: text --off-ink; ground --off-bg; edge --edge solid --line; edge colour --line, cursor: default |
 | Card, plain | – | --space-24 | --space-14 | --radius-22 | text --ink; ground --surface-quiet; edge --edge solid --line | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | 390 px: padding: --space-16 --space-14 |
 | Page, left column | – | --space-32 --space-32 --space-34 --space-40 | --space-28 | – | text --night-ink | --text-15, --weight-400, --leading-text | – | default | not clickable | not reached | its words | fixed words | 820 px: padding: --space-24 --space-28. 390 px: padding: --space-20 --space-14, gap: --space-20 |
 | Line, failed | – | --space-8 --space-10 | --space-8 | --radius-8 | text --bad-ink; ground --bad-bg; edge --edge solid --line; edge colour --bad-line | --text-12, --weight-400, --leading-text | – | default | not clickable | not reached | its words (alert) | fixed words | none |

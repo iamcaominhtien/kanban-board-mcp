@@ -20,7 +20,7 @@ const { btn, link, failed, skeleton, windowOf, plainHead, esc } = P;
 const F = 'firstlook.page.';
 const CARDS = [
   { key: 'tell', tone: 'says', name: 'Only tell me', figure: 'work', says: 'It looks and suggests. Nothing happens without you.', does: ['Tells you what is stuck and late', 'Suggests changes, you say yes or no', 'Changes nothing by itself', 'Asks no team'], cost: 'Free. No AI is used.' },
-  { key: 'help', tone: 'done', name: 'Help me', figure: 'done', says: 'It does small things you can undo, and asks for the rest.', does: ['Looks every hour, tidies once a day at 08:00', 'Adds tags, links tickets, comments on what is missing', 'Asks you before anything else', 'Each change has Undo', 'Asks a team that is quiet how it goes'], cost: `${AI.plan()} once a day, when you press “Check the board now”, and for each question to a team.`, main: true },
+  { key: 'help', tone: 'done', name: 'Help me', figure: 'done', says: 'It does small things you can undo, and asks for the rest.', does: ['Looks every hour, tidies once a day at 08:00', 'Adds tags, links tickets, comments on what is missing', 'Asks you before anything else', 'Each change has Undo', 'Asks a team that is quiet how it goes'], cost: `${AI.plan()} once a day, and when you press “Check the board now”. The same for each question to a team.`, main: true },
   { key: 'off', tone: 'white', name: 'Not here', figure: 'rest', says: 'It leaves this board alone.', does: ['Does not look at this board by itself', 'Sends no message in the morning', 'You can still press “Check the board now”'], cost: 'Free.' },
 ];
 /** o: {off, busy: key, hot: key, look, focus, help: a line on the card “Help me”, note, foot} */

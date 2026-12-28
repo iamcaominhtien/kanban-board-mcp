@@ -162,5 +162,20 @@ tests.push(['the settings of the bar go along to the page of another screen', ()
 tests.push(['“Before” of the driver shows the ticket for the states of its Run button', () => onPage('drive.html?state=drive.start.asks&before=1', async (page) => {
   assert.match(await page.textContent('.stage'), /Today “Run” starts at once/);
 })]);
+// a control that is drawn in a state, but not in the list of that state, still answers
+tests.push(['a control that the state does not list plays as in the state that lists it, and the bar says so', () => onPage('requests.html?state=requests.list.ten&motion=reduced', async (page) => {
+  await page.locator('.stage').getByRole('button', { name: /^Change/ }).first().click();
+  await page.waitForSelector('.stage[data-state="requests.card.changing"]');
+  assert.match(await page.textContent('.kb-info'), /is not in the list of requests\.list\.ten\. It plays as in requests\.list\.normal/);
+})]);
+tests.push(['a tab that the state does not list opens the page of the other screen', () => onPage('desk.html?state=desk.page.offline&motion=reduced', async (page) => {
+  await page.locator('.ai-nav').getByText('Log', { exact: true }).click();
+  await page.waitForURL(/log\.html/);
+  assert.equal(new URL(page.url()).searchParams.get('state'), 'log.page.normal');
+})]);
+tests.push(['a control that nothing plays says so', () => onPage('desk.html?state=desk.panel.suggestion&motion=reduced', async (page) => {
+  await page.locator('.stage').getByRole('button', { name: /^Dismissed/ }).click();
+  assert.match(await page.textContent('.kb-info'), /It is not played a second time/);
+})]);
 
 describe('check.mjs', { concurrency: 4 }, () => { for (const [name, body] of tests) it(name, body); });

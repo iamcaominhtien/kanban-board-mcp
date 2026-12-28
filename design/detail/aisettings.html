@@ -41,14 +41,14 @@ const may = (o = {}) => `<section class="stack" data-el="may"><h2 class="home-h2
 
 const G = 'aisettings.log.';
 const HELD = [['30 days', `${G}shorter`, false], ['90 days', `${G}kept`, true], ['180 days', '', false], ['365 days', '', false], ['Keep everything', '', false]];
-/** The two rows about the log. o: {off, offWhy, kept, busy, line, daysFocus, menu, checked: [title, sentence], checking, checkFocus} */
+/** The two rows about the log. o: {bad: the check found something, off, offWhy, kept, busy, line, daysFocus, menu, checked: [title, sentence], checking, checkFocus} */
 function logOf(o = {}) {
   const days = AI.pick('90 days', 'Keep the text of entries for', { up: true, why: o.off, f: 'audit_retention_days', el: 'days', to: o.kept ? `${G}kept_open` : '', focus: o.daysFocus || Boolean(o.menu), menu: o.menu ? HELD : null });
   const yes = o.kept ? '' : btn('Empty after 90 days', { primary: true, to: `${G}confirm`, why: o.off, busy: o.busy, focus: o.yesFocus, el: 'keepyes' });
-  const [title, words] = o.checked ?? ['Checked today at 08:00', '4,812 entries in all projects, all in order.'];
+  const [title, words] = o.bad ? ['The log', ''] : o.checked ?? ['Checked today at 08:00', '4,812 entries in all projects, all in order.'];
   return AI.rows([
     AI.setting('Keep the text of entries for', o.kept ? 'You said yes on 14 October. The first texts are emptied on 30 December.' : 'Nothing is deleted yet. After your yes, older text is gone for good.', `<span class="ai-acts">${days}${yes}</span>`, { wide: true, more: o.line }),
-    AI.setting(title, words, `<span class="ai-acts">${o.shows ? btn('Open the log', { primary: true, to: 'log.check.broken', focus: true }) : ''}${btn(o.checking ? 'Checking the log' : 'Check the log now', { to: `${G}checking`, busy: o.checking, why: o.off, focus: o.checkFocus, el: 'checknow' })}</span>`, { wide: true, more: o.offWhy }),
+    AI.setting(title, words, `<span class="ai-acts">${o.shows ? btn('Open the log', { primary: true, to: 'log.check.broken', focus: true }) : ''}${btn(o.checking ? 'Checking the log' : 'Check the log now', { to: `${G}checking`, busy: o.checking, why: o.off, focus: o.checkFocus, el: 'checknow' })}</span>`, { wide: true, more: o.bad ? `<p class="ai-bad" role="alert" data-v="Setting, what is wrong" data-f="ai_audit_state.broken">${esc(o.bad)}</p>` : o.offWhy }),
   ]);
 }
 
@@ -125,7 +125,7 @@ KB.start({
     [`${G}never`]: () => page({ log: logOf({ checked: ['Never checked', 'The first check runs tomorrow at 08:00.'] }) }),
     [`${G}checking`]: () => page({ log: logOf({ checking: true, checkFocus: true, checked: ['Checking 4,812 entries', 'You can go on. Nothing is changed by a check.'] }) }),
     [`${G}checked`]: () => page({ log: logOf({ checkFocus: true, checked: ['Checked just now, 08:21', '4,812 entries in all projects, all in order.'] }) }),
-    [`${G}broken`]: () => page({ log: logOf({ shows: true, checked: ['One entry was changed', 'Entry 4,310 of 2 October, 02:11 was changed after it was written.'] }) }),
+    [`${G}broken`]: () => page({ log: logOf({ shows: true, bad: 'One entry was changed. Entry 4,310 of 2 October, 02:11 was changed after it was written.' }) }),
     [`${G}not_admin`]: () => page({ log: logOf({ off: 'Only an admin of this project can change this', offWhy: '<p class="ai-small">Only an admin of this project can change these two.</p>' }) }),
 
     [`${M}normal`]: () => page({ may: { hot: { kind: 'priority', at: 1, focus: true } } }),
