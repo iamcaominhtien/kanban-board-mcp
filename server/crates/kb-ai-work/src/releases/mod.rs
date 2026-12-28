@@ -452,8 +452,12 @@ pub async fn close(key: &str, by: &str) -> Result<(), Error> {
     // not in the middle of a merge, and with what has joined
     let turn = turn_of(key);
     let _one = turn.lock().await;
-    joining::write_what_joined(key).await?;
+    let known = joining::write_what_joined(key).await;
     let mut change = Change::open(key).await?;
+    if let Err(err) = known {
+        // a repository that is gone does not keep the release open; the note stays, and the board looks again
+        tracing::warn!(target: "kanban.ai.releases", "What joined {key} is not known: {err}");
+    }
     change.fire(ReleaseEvent::Close, Some(Why::new("closed", by, "")))?;
     let release = change.release.clone();
     // one that was moved out may be in another release by now
@@ -475,14 +479,22 @@ async fn leave(session: &Session, release: &release::Model, tickets: &[String]) 
     }
     let mut free = Vec::new();
     for ticket_id in tickets {
-        if !carries(session, release, ticket_id).await? {
-            free.push(ticket_id.clone());
-            continue;
-        }
-        let text = format!(
-            "{}. Until then the board hands it over to nobody.",
-            foreign_code(session, ticket_id, release).await?
-        );
+        let said = match carries(session, release, ticket_id).await {
+            Ok(false) => {
+                free.push(ticket_id.clone());
+                continue;
+            }
+            Ok(true) => foreign_code(session, ticket_id, release).await,
+            Err(err) => Err(err),
+        };
+        let text = match said {
+            Ok(text) => format!("{}. Until then the board hands it over to nobody.", text.trim_end_matches('.')),
+            // the ticket has left all the same; what its branch holds is looked at again at each hand-over
+            Err(err) => {
+                tracing::warn!(target: "kanban.ai.releases", "What {ticket_id} takes along is not known: {err}");
+                continue;
+            }
+        };
         say_on(session, ticket_id, &text).await?;
     }
     Ok(compare_with(session, &free, &release.base_branch).await?)
@@ -566,32 +578,39 @@ pub(crate) async fn why_held_back(session: &Session, ticket_id: &str) -> Result<
     foreign_code(session, ticket_id, &release).await.map(Some)
 }
 
-/// Says that the ticket's branch holds code of the release, with the command that takes it off.
+/// Says that the ticket's branch holds code of the release, and how it gets off. The command is named only when it takes
+/// all of that code off: a rebase that leaves some gives it new ids, and then nobody can tell whose it was.
 async fn foreign_code(session: &Session, ticket_id: &str, release: &release::Model) -> Result<String, Error> {
-    let (version, base) = (&release.version, &release.base_branch);
-    let from = what_to_take_off(session, ticket_id, release).await?;
-    Ok(format!(
-        "The branch of {ticket_id} also holds code of release {version} that is not in {base}. Take it off first: git \
-         rebase --onto {base} {from}"
-    ))
+    let (version, branch, base) = (&release.version, &release.branch, &release.base_branch);
+    let how = if one_rebase_is_enough(session, ticket_id, release).await? {
+        format!("Take it off first: git rebase --onto {base} {branch}")
+    } else {
+        format!("First make its branch new from {base}, with only the commits of {ticket_id}.")
+    };
+    Ok(format!("The branch of {ticket_id} also holds code of release {version} that is not in {base}. {how}"))
 }
 
-/// Where the code of the release ends in the ticket's branch: the branch of the release, or the last commit that joined
-/// when that branch is gone or was set back.
-async fn what_to_take_off(session: &Session, ticket_id: &str, release: &release::Model) -> Result<String, Error> {
-    let Some(tree) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else {
-        return Ok(release.branch.clone());
-    };
-    let mut joined = rows::tickets_of(session, &release.ticket_id).await?;
-    joined.sort_by(|a, b| b.joined_at.cmp(&a.joined_at));
-    for commit in joined.into_iter().filter_map(|row| row.joined_commit) {
-        if !git::holds(&tree.repo, &format!("refs/heads/{}", tree.branch), &commit).await? {
-            continue;
+/// Whether everything foreign in the ticket's branch is on the branch of this release: that branch is there with what
+/// joined, and the ticket carries no code of another release.
+async fn one_rebase_is_enough(session: &Session, ticket_id: &str, release: &release::Model) -> Result<bool, Error> {
+    let Some(tree) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(false) };
+    let Some(tip) = git::tip(&tree.repo, &release.branch).await? else { return Ok(false) };
+    for commit in rows::tickets_of(session, &release.ticket_id).await?.into_iter().filter_map(|row| row.joined_commit) {
+        if !git::holds(&tree.repo, &tip, &commit).await? {
+            return Ok(false);
         }
-        let there = git::holds(&tree.repo, &format!("refs/heads/{}", release.branch), &commit).await?;
-        return Ok(if there { release.branch.clone() } else { commit.get(..12).unwrap_or(&commit).to_string() });
     }
-    Ok(release.branch.clone())
+    let rows =
+        release_ticket::Entity::find().filter(release_ticket::Column::TicketId.eq(ticket_id)).all(session).await?;
+    for row in rows.into_iter().filter(|row| row.release_id != release.ticket_id) {
+        let other = release::Entity::find_by_id(row.release_id.as_str()).one(session).await?;
+        if let Some(other) = other {
+            if carries(session, &other, ticket_id).await? {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// Who asks for something.
@@ -706,7 +725,7 @@ pub async fn move_out(key: &str, ticket_id: &str) -> Result<(), Error> {
     // not in the middle of a merge, and not one that has joined
     let turn = turn_of(key);
     let _one = turn.lock().await;
-    joining::write_what_joined(key).await?;
+    let known = joining::write_what_joined(key).await;
     let mut change = Change::open(key).await?;
     let state = change.state()?;
     if matches!(state, ReleaseState::Released | ReleaseState::Closed) {
@@ -715,6 +734,11 @@ pub async fn move_out(key: &str, ticket_id: &str) -> Result<(), Error> {
     let place = change.row(ticket_id).map(rows::place_of).transpose()?;
     if place.is_none() {
         return Err(not_in(&change.session, &change.release, ticket_id).await);
+    }
+    if known.is_err() && change.row(ticket_id).is_some_and(|row| note_of(row).puts.is_some()) {
+        return refuse(
+            "The board cannot tell whether it has joined: the repository cannot be read. Bring it back first.",
+        );
     }
     let runs = active_runs(&change.session, ticket_id).await?;
     match place {
@@ -790,7 +814,14 @@ async fn from_run(
         Ok(_) => change.save().await,
         // set aside, it stays so; but the word of a person was for the code before this run
         Err(Error::Refused(_)) if event == TicketEvent::RunStarted && accepted => {
-            change.note(ticket_id, true, |note| note.accept = None)?;
+            change.note(ticket_id, true, |note| {
+                *note = Note {
+                    text: "A run worked on it after you accepted it. Look at it and accept it again.".into(),
+                    works: note.works,
+                    puts: note.puts.take(),
+                    ..Note::code("refused")
+                };
+            })?;
             change.save().await
         }
         Err(Error::Refused(_)) => Ok(()),

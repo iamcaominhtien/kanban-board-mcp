@@ -36,6 +36,12 @@ impl Why {
 pub(crate) struct Accept {
     pub by: String,
     pub reason: String,
+    /// The commit of the ticket's branch the word is for; the merges of the board on top of it move it along.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    /// What was in the folder without a commit at that moment has one by now: from here on any other commit is new.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
 }
 
 /// The folder the board works in for a ticket that joins now.

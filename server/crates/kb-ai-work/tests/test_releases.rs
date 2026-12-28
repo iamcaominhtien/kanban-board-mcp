@@ -506,12 +506,11 @@ async fn test_nothing_joins_a_paused_release_until_it_goes_on() {
     assert_eq!((b.at(0).await, b.release_tip()), (at("checking", 1), before));
     let session = database::session();
     assert_eq!(releases::paused_for(&session, b.id(0)).await.expect("read").as_deref(), Some("5.12"));
-    // a reason that comes now waits too
-    let got = releases::join(&b.key, b.id(0), ME, Asker::Person, Some("fine")).await.expect("kept");
-    assert_eq!(got, Joined::Going);
+    // the word of a person is not taken now either: it is for the code as it is when it joins
+    let accepted = releases::join(&b.key, b.id(0), ME, Asker::Person, Some("fine")).await;
+    assert_eq!(refused(accepted), "The release is paused. Let it go on first.");
     releases::go_on(&b.key).await.expect("goes on");
     b.join(0).await.expect("joined");
-    assert_eq!(b.view().await["tickets"][0]["reason"], json!({"code": "accepted", "by": ME, "text": "fine"}));
 }
 
 #[tokio::test]
@@ -865,9 +864,19 @@ async fn test_a_release_whose_branch_lost_what_joined_is_paused_and_says_how_to_
     common::until(20, paused).await;
     let why = because().await;
     let short = &merge[..12];
-    let said = format!("does not hold the code of {} any more. Bring it back with git merge {short} in", b.id(0));
+    let place = b.release_folder().display().to_string();
+    let command = format!("git -C {place:?} merge {short} in ");
+    let said = format!("does not hold the code of {} any more. Bring it back with {command}", b.id(0));
     assert!(why.contains(&said), "{why}");
     assert_eq!(refused(releases::go_on(&b.key).await), why, "nothing goes on without it");
+    // without the folder the command makes it first
+    common::git(&b.repo, &["worktree", "remove", "--force", &place]);
+    let why = refused(releases::go_on(&b.key).await);
+    assert!(
+        why.contains(&format!("git worktree add {place:?} release/5.12 && git -C {place:?} merge {short} in ")),
+        "{why}"
+    );
+    common::git(&b.repo, &["worktree", "add", "-q", &place, "release/5.12"]);
     common::git(&b.release_folder(), &["merge", "-q", &merge]);
     releases::go_on(&b.key).await.expect("goes on");
     b.work(1, &[("b.txt", "b")]).await;
@@ -960,6 +969,7 @@ async fn test_after_a_close_nothing_of_the_release_gets_to_the_base_branch() {
     let b = running("rel_close_held", 3, "true").await;
     b.work(0, &[("a.txt", "a")]).await;
     b.join(0).await.expect("joined");
+    let merge_of_a = b.release_tip();
     b.work(1, &[("b.txt", "b")]).await;
     releases::move_out(&b.key, b.id(2)).await.expect("moved out");
     let other = new_release(&b.pid, "5.13").await.expect("a release");
@@ -989,8 +999,14 @@ async fn test_after_a_close_nothing_of_the_release_gets_to_the_base_branch() {
     assert!(said.contains("also holds code of release 5.12"), "{said}");
     assert_eq!(tip(&b.repo, "main"), b.main);
 
-    // the command it names takes that code off, also with the branch of the release gone
-    let command = said.split("Take it off first: git ").nth(1).expect("a command").trim_end_matches('.');
+    // with the branch gone no command is named: what a person committed on it would stay, with new ids
+    assert!(
+        said.ends_with(&format!("First make its branch new from main, with only the commits of {}.", b.id(1))),
+        "{said}"
+    );
+    common::git(&b.repo, &["branch", "release/5.12", &merge_of_a]);
+    let said = merge(1).await["refused"].as_str().expect("refused").to_string();
+    let command = said.split("Take it off first: git ").nth(1).expect("a command");
     let folder = b.folder_of(1).await;
     common::git(&folder, &command.split(' ').collect::<Vec<_>>());
     assert!(folder.join("b.txt").exists() && !folder.join("a.txt").exists());
@@ -998,28 +1014,53 @@ async fn test_after_a_close_nothing_of_the_release_gets_to_the_base_branch() {
 }
 
 #[tokio::test]
-async fn test_the_word_of_a_person_is_not_for_what_a_later_run_writes() {
+async fn test_the_word_of_a_person_is_only_for_the_code_as_it_was() {
     let _g = common::init().await;
     let b = running("rel_word", 1, "false").await;
     b.work(0, &[("a.txt", "a")]).await;
     b.place(0, "set_aside").await;
-    releases::pause(&b.key, ME, Runs::GoOn).await.expect("paused");
     let accept = async || releases::join(&b.key, b.id(0), ME, Asker::Person, Some("Fine.")).await;
-    assert_eq!(accept().await.expect("written down"), Joined::Going);
     let before = b.release_tip();
+    let again = async |b: &Board, what: &str| {
+        let row = b.view().await["tickets"][0].clone();
+        assert_eq!((row["state"].as_str(), row["accepted"].is_null()), (Some("set_aside"), true), "{row}");
+        assert!(row["reason"]["text"].as_str().expect("a text").contains(what), "{row}");
+        assert_eq!(b.release_tip(), before);
+    };
+    releases::pause(&b.key, ME, Runs::GoOn).await.expect("paused");
+    assert_eq!(refused(accept().await), "The release is paused. Let it go on first.");
+    releases::go_on(&b.key).await.expect("goes on");
 
+    // something holds the join, so the word waits
+    let mine = b.release_folder().join("mine.txt");
+    std::fs::write(&mine, "mine").expect("write");
+    assert!(refused(accept().await).contains("mine.txt"));
     let run = common::run(&b.pid, &b.team.id, Some(b.id(0)), "running", |_| {}).await;
     releases::run_started(b.id(0), &run.id).await.expect("started");
+    again(&b, "A run worked on it after you accepted it.").await;
     assert!(refused(accept().await).contains("A run is at work on this ticket."), "not for what it still writes");
-    common::write_files(&b.folder_of(0).await, &[("later.txt", "nobody saw this")]);
     over(&run.id).await;
     releases::run_ended(b.id(0), &run.id, RunEnd::Well).await.expect("ended");
-    releases::go_on(&b.key).await.expect("goes on");
-    releases::start();
-    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-    assert_eq!(b.at(0).await.0, "set_aside", "the person is asked again");
-    assert_eq!(b.release_tip(), before);
 
+    // a commit, and a file without one, that came after the word
+    releases::start();
+    let folder = b.folder_of(0).await;
+    for commits in [true, false] {
+        assert!(refused(accept().await).contains("mine.txt"));
+        common::write_files(&folder, &[("later.txt", if commits { "1" } else { "2" })]);
+        if commits {
+            common::git(&folder, &["add", "-A"]);
+            common::git(&folder, &["commit", "-qm", "later"]);
+        }
+        std::fs::remove_file(&mine).expect("remove");
+        // the board looks at once after this
+        releases::pause(&b.key, ME, Runs::GoOn).await.expect("paused");
+        releases::go_on(&b.key).await.expect("goes on");
+        common::until(20, async || b.view().await["tickets"][0]["accepted"].is_null()).await;
+        again(&b, "Its code changed after you accepted it.").await;
+        std::fs::write(&mine, "mine").expect("write");
+    }
+    std::fs::remove_file(&mine).expect("remove");
     accept().await.expect("joined");
     assert!(b.on_release().contains(&"later.txt".to_string()));
 }
@@ -1045,6 +1086,47 @@ async fn test_a_release_without_its_repository_holds_up_no_other() {
     std::fs::rename(&away, &gone.repo).expect("back");
     releases::go_on(&gone.key).await.expect("goes on");
     common::until(20, async || gone.at(0).await.0 == "in").await;
+}
+
+#[tokio::test]
+async fn test_a_release_can_be_closed_without_its_repository() {
+    let _g = common::init().await;
+    let b = running("rel_close_gone", 3, "true").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    let head = common::git(&b.folder_of(0).await, &["rev-parse", "HEAD"]);
+    b.note(0, json!({"puts": head.trim()})).await;
+    std::fs::rename(&b.repo, b.repo.with_extension("away")).expect("moved");
+    assert!(refused(releases::move_out(&b.key, b.id(0)).await).contains("cannot tell whether it has joined"));
+    releases::move_out(&b.key, b.id(1)).await.expect("moved out");
+    releases::close(&b.key, ME).await.expect("closed");
+    assert_eq!(b.view().await["state"], "closed");
+}
+
+#[tokio::test]
+async fn test_no_command_is_named_that_leaves_code_of_another_release() {
+    let _g = common::init().await;
+    let b = running("rel_two_releases", 2, "true").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    b.join(0).await.expect("joined");
+    b.work(1, &[("b.txt", "b")]).await;
+    releases::move_out(&b.key, b.id(1)).await.expect("moved out");
+    let held = async || {
+        let said = kb_ai_work::worktrees::merge(b.id(1), ME).await.expect("an answer");
+        said["refused"].as_str().expect("refused").to_string()
+    };
+    assert!(held().await.contains("git rebase --onto main release/5.12"));
+    // another release takes the ticket, and its branch takes that one's code in
+    let other = new_release(&b.pid, "5.13").await.expect("a release");
+    releases::add(&other, b.id(1), Asker::Person).await.expect("added");
+    releases::approve(&other, ME, Confirm::NotAsked).await.expect("approved");
+    let theirs = b.release_folder().with_file_name("release-5.13");
+    common::write_files(&theirs, &[("c.txt", "c")]);
+    common::git(&theirs, &["add", "-A"]);
+    common::git(&theirs, &["commit", "-qm", "of 5.13"]);
+    common::git(&b.folder_of(1).await, &["merge", "-q", "--no-edit", "release/5.13"]);
+    releases::close(&other, ME).await.expect("closed");
+    let why = held().await;
+    assert!(why.contains("First make its branch new from main") && !why.contains("rebase"), "{why}");
 }
 
 #[tokio::test]
