@@ -198,7 +198,8 @@ export function StoryIcon({ size = 'sm', className, style, ...props }: IconProps
 /** Release type icon: a flag (design/detail/release.md). */
 export function ReleaseIcon({ size = 'sm', className, style, ...props }: IconProps) {
   const isSm = size === 'sm' || size === 15;
-  const dimension = typeof size === 'number' ? size : isSm ? 15 : 24;
+  const named = isSm ? 15 : 24;
+  const dimension = typeof size === 'number' ? size : named;
   return (
     <svg
       width={dimension}

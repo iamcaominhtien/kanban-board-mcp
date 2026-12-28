@@ -304,7 +304,7 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
     <Frame rootRef={root} onFocus={onFocus} fresh={waited}>
       <header className="rl-head">
         <span className="rl-flag">
-          <LineIcon name="flag" size={16} />
+          <LineIcon name="flag" size={16} color="#6D5DD3" />
         </span>
         <div className="rl-grow rl-stack">
           <div>

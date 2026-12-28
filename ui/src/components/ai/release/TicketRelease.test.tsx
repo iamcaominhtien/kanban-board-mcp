@@ -38,7 +38,7 @@ it('names the release, opens it, and says why there is no button Merge', async (
 
 it('says so when the ticket is in already', async () => {
   show({ ...release, ticketState: 'in' });
-  await screen.findByText(/This ticket is in release 5\.12\./);
+  expect(await screen.findByText(/This ticket is in release 5\.12\./)).toBeTruthy();
 });
 
 it('says nothing of a ticket that joins none, or that was moved out', async () => {
