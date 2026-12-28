@@ -76,7 +76,7 @@ export function PauseAllButton({
           )}
           <button
             type="button"
-            className="ai-btn ai-btn-sm ai-btn-danger-outline"
+            className="ai-btn ai-btn-sm ai-btn-danger-outline ai-pause-all"
             onClick={() => setDialog('pause')}
             data-testid="ai-pause-all"
           >
@@ -86,7 +86,7 @@ export function PauseAllButton({
             </svg>
             Pause all AI
             {running > 0 && (
-              <span className="ai-chip" style={{ height: 18, background: '#FBEEEA', color: '#C4432A' }}>
+              <span className="ai-chip ai-pause-count" data-testid="ai-pause-count">
                 {running} running
               </span>
             )}

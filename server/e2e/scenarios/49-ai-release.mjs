@@ -624,23 +624,42 @@ export default {
         await p.setViewportSize(size);
         await list.getByRole("button", { name: "No, leave it" }).first().hover();
         const before = await places();
+        // the run starts, works and asks: the first card stays where it is all that time, not only at the end
+        await list.locator("article").first().evaluate((card) => {
+          window.__tops = [];
+          const look = () => {
+            const top = Math.round(card.getBoundingClientRect().top);
+            if (window.__tops.at(-1) !== top) window.__tops.push(top);
+            window.__look = requestAnimationFrame(look);
+          };
+          look();
+        });
         await ask(key, question);
         const show = list.getByRole("button", { name: "Show it" });
         await show.waitFor();
         const after = await places();
+        const tops = await p.evaluate(() => (cancelAnimationFrame(window.__look), window.__tops));
+        if (tops.length > 1) throw new Error(`the first card moved while the question arrived: ${tops}`);
         if (before.join() !== after.join()) throw new Error(`the cards moved: ${before} to ${after}`);
         await s.shot(`held-${size.width}`);
-        // the counts above the list change with every question: more digits add no line that would push the cards down
+        // the counts above the list change with every question: at no width do more digits add a line to them
         const grown = await p.getByTestId("at-counts").evaluate((row) => {
-          const was = row.getBoundingClientRect().height;
           const numbers = [...row.querySelectorAll("b")];
           const said = numbers.map((b) => b.firstChild.data);
-          for (const b of numbers) b.firstChild.data = "88";
-          const now = row.getBoundingClientRect().height;
+          const tall = (n) => {
+            for (const b of numbers) b.firstChild.data = n;
+            return row.getBoundingClientRect().height;
+          };
+          const wrong = [];
+          for (let width = 220; width <= 620; width += 5) {
+            row.style.width = `${width}px`;
+            if (tall("0") !== tall("88")) wrong.push(width);
+          }
+          row.style.width = "";
           numbers.forEach((b, i) => (b.firstChild.data = said[i]));
-          return [was, now, row.scrollWidth - row.clientWidth];
+          return wrong;
         });
-        if (grown[0] !== grown[1] || grown[2] > 0) throw new Error(`the counts change their size: ${grown}`);
+        if (grown.length) throw new Error(`more digits add a line to the counts at the widths ${grown}`);
         if (byKey) {
           await show.focus();
           await p.keyboard.press("Enter");
