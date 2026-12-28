@@ -46,6 +46,7 @@ async function checkForUpdate() {
 }
 
 async function downloadInstaller(info, onProgress) {
+  if (info.linkOnly) throw new Error('Get the new version from the releases page');
   if (!isTrustedDownloadUrl(info.assetUrl)) throw new Error('Untrusted download URL');
   const dir = path.join(app.getPath('temp'), 'kanban-board-update');
   fs.mkdirSync(dir, { recursive: true });

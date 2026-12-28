@@ -132,6 +132,8 @@ test('Check for Updates is greyed and renamed while a check runs, and offers the
   const ready = byId(build('win32', { update: { checking: false, availableVersion: '3.16.0' } }), 'check-updates');
   assert.strictEqual(ready.label, 'Install Update 3.16.0…');
   assert.strictEqual(ready.enabled, true);
+  const linux = byId(build('linux', { update: { checking: false, availableVersion: '3.16.0' } }), 'check-updates');
+  assert.strictEqual(linux.label, 'Update 3.16.0 Available…');
 });
 
 test('clicking an item calls dispatch with its id and payload', () => {

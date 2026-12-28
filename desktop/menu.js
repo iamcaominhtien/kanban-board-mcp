@@ -54,7 +54,7 @@ function buildMenuTemplate(ctx) {
   const BACKEND = ['window', 'backend'];
 
   const checkForUpdates = update.availableVersion
-    ? command('check-updates', `Install Update ${update.availableVersion}…`, {
+    ? command('check-updates', platform === 'linux' ? `Update ${update.availableVersion} Available…` : `Install Update ${update.availableVersion}…`, {
         needs: ['window'],
         // opens Settings › Updates, which has the download button
         payload: { page: 'updates' },

@@ -59,8 +59,8 @@ when every check passed; the first failing step stops the run, prints the app's 
   and `close` (the OS never shows anything; `Notification.isSupported()` answers true), and `app.setBadgeCount` (recorded
   and passed on). A click is the `click` event of the recorded `Notification` object. "Not focused" is
   `BrowserWindow.blur()`, which works without a window manager.
-- `updater.js` asks GitHub through Electron's `net.fetch` and has no setting for another address, and it offers an
-  installer only on macOS and Windows. The check replaces `net.fetch` in the main process with a stand-in that serves a
+- `updater.js` asks GitHub through Electron's `net.fetch` and has no setting for another address, and it downloads an
+  installer only on macOS and Windows (on Linux it only links to the release page). The check replaces `net.fetch` in the main process with a stand-in that serves a
   release and its installer from memory, and says `win32` for the instant `updater.js` reads the release. The app's own
   IPC, checksum, menu and page are what run. It does not press "Install and restart" (that starts the installer and quits).
 

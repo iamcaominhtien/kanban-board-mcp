@@ -24,6 +24,10 @@ const {
   openExternalSafely,
   openPathSafely,
   parseReadyPort,
+  prepareProgramsPath,
+  programsAreTemporary,
+  shouldRecordUploadsDir,
+  linuxStdioPaths,
   readPreferences,
   shouldRunVscodeSetup,
   shouldWriteSetupFlag,
@@ -59,6 +63,25 @@ const keepAwakeOn = () => (preferences || (preferences = readPreferences(prefere
 // Polls the board while it is up and holds the computer awake while an AI runs; told when the computer wakes
 let powerKeeper = null;
 
+// Where the packaged programs are (an AppImage keeps a copy of them in the data folder)
+let programsPath = null;
+function packagedProgramsPath() {
+  if (!programsPath) {
+    programsPath = prepareProgramsPath({
+      env: process.env,
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      userDataPath: app.getPath('userData'),
+      version: app.getVersion(),
+    });
+  }
+  return programsPath;
+}
+
+function exportCommandForHere() {
+  return buildExportCommand({ isPackaged: app.isPackaged, execPath: process.execPath, desktopDir: __dirname, env: process.env, noSandbox: app.commandLine.hasSwitch('no-sandbox') });
+}
+
 function startBackend() {
   profiler.mark('backend-spawn-start');
   return new Promise((resolve, reject) => {
@@ -67,14 +90,15 @@ function startBackend() {
       isPackaged: app.isPackaged,
       platform: process.platform,
       resourcesPath: process.resourcesPath,
+      programsPath: packagedProgramsPath(),
       userDataPath: app.getPath('userData'),
       desktopDir: __dirname,
       baseEnv: process.env,
-      exportCommand: buildExportCommand({ isPackaged: app.isPackaged, execPath: process.execPath, desktopDir: __dirname }),
+      exportCommand: exportCommandForHere(),
       configPath,
       apiSecret,
     });
-    recordUploadsDir(configPath, spec.options.env.KANBAN_UPLOADS_DIR);
+    if (shouldRecordUploadsDir(process.platform)) recordUploadsDir(configPath, spec.options.env.KANBAN_UPLOADS_DIR);
 
     // Strip macOS quarantine attribute from packaged binary so it can be spawned
     if (process.platform === 'darwin' && app.isPackaged) {
@@ -172,6 +196,8 @@ function createWindow() {
       sandbox: true,
     },
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    // Linux takes the window's icon from here (macOS and Windows from the program itself)
+    ...(process.platform === 'linux' && app.isPackaged && { icon: path.join(process.resourcesPath, 'icon.png') }),
     show: false,
   });
 
@@ -589,14 +615,16 @@ function launchBackend() {
       const setupFlag = path.join(app.getPath('userData'), '.vscode-mcp-setup-done');
       const setupFlagExists = fs.existsSync(setupFlag);
       const dbPath = path.join(app.getPath('userData'), 'kanban.db');
-      const exportCommand = buildExportCommand({ isPackaged: app.isPackaged, execPath: process.execPath, desktopDir: __dirname });
+      const exportCommand = exportCommandForHere();
       const binaryOptions = {
         isPackaged: app.isPackaged,
         platform: process.platform,
-        resourcesPath: process.resourcesPath,
+        resourcesPath: packagedProgramsPath(),
         desktopDir: __dirname,
       };
-      if (shouldRunVscodeSetup({ isPackaged: app.isPackaged, setupFlagExists })) {
+      if (programsAreTemporary({ env: process.env, resourcesPath: process.resourcesPath, programsPath: binaryOptions.resourcesPath })) {
+        console.warn('[mcp] the programs are only in the AppImage mount: the editor entries are left as they are');
+      } else if (shouldRunVscodeSetup({ isPackaged: app.isPackaged, setupFlagExists })) {
         const result = registerMcpServer(getMcpStdioBinaryPath(binaryOptions), dbPath, { exportCommand });
         if (shouldWriteSetupFlag(result)) {
           try {
@@ -606,7 +634,10 @@ function launchBackend() {
       } else if (app.isPackaged) {
         // Older versions registered the single-file binary, which is now a folder.
         registerMcpServer(getMcpStdioBinaryPath(binaryOptions), dbPath, {
-          migrateFromCommand: getLegacyMcpStdioBinaryPath(binaryOptions),
+          migrateFromCommand: [
+            getLegacyMcpStdioBinaryPath(binaryOptions),
+            ...linuxStdioPaths({ platform: process.platform, userDataPath: app.getPath('userData') }),
+          ],
           exportCommand,
         });
       }
