@@ -15,9 +15,9 @@ How to read this page: open `gallery.html` in a browser, no server or network ne
 | Take off and size buttons | Only while arranging; the gallery has “Add”, “Take off” and the size buttons on each item | Also on the shelf behind the open gallery, as `WgTry` does: two places for one action, and the buttons crowd the widgets being looked at |
 | Columns of the gallery | 3 at 1600 px of design width | 4, as `WgTry`: the names of the items are cut |
 | Undo | A button in the bar while arranging, and Ctrl or Cmd and Z | The keys alone: a mouse or touch user cannot undo one step |
-| No room | One sentence for every case: “No room. Take one off or choose a smaller size.” (#511) | A sentence for each case: the ticket gives one |
+| No room | One sentence for every case: “No room. Take one off or choose a smaller size.” (#511, Edge cases); it replaces the boards’ “No room there”, “No room for that size” and “No room left for 2 × 2 squares. Take a widget off first.” | A sentence for each case, as the boards: the ticket gives one |
 | Is the gallery a window | No: Tab goes on into Home’s widgets, which the person arranges; Escape closes the gallery | Keep Tab inside: the widgets could not be reached by keyboard |
-| Keyboard | Arrows move, Shift and arrows size, Delete takes off, Ctrl or Cmd and Z puts back up to 20 steps | A menu for each widget: slower, and the board shows none |
+| Keyboard | Arrows move, Shift and arrows size, Delete takes off, Ctrl or Cmd and Z takes back up to 20 steps | A menu for each widget: slower, and the board shows none |
 | Twice on Home | Only Ticket and One column; adding any other again moves the eye to where it is | Allow all: two equal widgets say nothing new |
 | Two windows | The last save wins and the window says so | Merge two layouts: the result is one nobody made |
 

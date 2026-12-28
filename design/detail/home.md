@@ -10,7 +10,7 @@ How to read this page: open `home.html` in a browser, no server or network neede
 |---|---|---|
 | Text over the painting | No text stands on the painting. Every text is on an opaque ground (a column head, a card, a widget, a chip, a line) with `--shadow-widget`, so the brush strokes never touch a letter | A shadow under the letters: on a yellow star cream words still fail 4.5:1 |
 | A card changes column | It travels straight across at its height when that place is free, then the column it left closes up. When the place is taken it fades out and fades in | Always travel: it flies over other cards. Always fade: the eye loses the card |
-| A card grows or shrinks | It fades out, the cards below move, it fades in | Scale the card: its words stretch, and only transform and opacity may move |
+| A card grows or shrinks | It fades out, the cards below move, it fades in; a card that shrinks to make room fades with it | Scale the card: its words stretch, and only transform and opacity may move |
 | Forty cards change at once | Nothing travels: the columns and widgets fade out over 120 ms and the new ones fade in over 180 ms, with the new counts in the heads | Each card travels: forty at once cannot be followed |
 | Changes while the pointer is on the board | They wait, one line says how many (“1 change waits”, “2 changes wait”), and they are played when the pointer leaves or rests 10 s, or on “Show now” | Move under the pointer: a click lands on another card |
 | What does not fit a column | The head says “5 of 18”; cards never go under the shelf | A column that scrolls: Home has no scrolling |
@@ -233,8 +233,8 @@ New: the app has no Home today.
 | `focus` | Tab reaches a card | press Enter → opening; Tab moves on → rest | columns[].tickets[] | the card has the focus; Enter opens it in the app |
 | `opening` | a card is clicked: the ticket opens in the app | the app window comes to the front → rest | columns[].tickets[] | Tab reaches each card in column order; Enter opens the ticket in the app |
 | `arrived` | a new card arrives at the end of its column | the ticket is deleted → rest | columns[].tickets[] | Tab reaches each card in column order; Enter opens the ticket in the app |
-| `moved` | a card changes column: it travels across at its height, then the column it left closes up | the ticket goes back → rest | columns[].tickets[] | Tab reaches each card in column order; Enter opens the ticket in the app |
-| `grown` | a card changes size: the cards below make room, then it fades in whole | the question is answered → rest | columns[].tickets[] | Tab reaches each card in column order; Enter opens the ticket in the app |
+| `moved` | a card changes column: it travels across at its height and the column it left closes up; a card whose size changes with it fades out and in | the ticket goes back → rest | columns[].tickets[] | Tab reaches each card in column order; Enter opens the ticket in the app |
+| `grown` | a card grows and the card below shrinks to make room: both fade out, then both fade in at their new size | the question is answered → rest | columns[].tickets[] | Tab reaches each card in column order; Enter opens the ticket in the app |
 | `left` | a card leaves the board | the ticket comes back → rest | columns[].tickets[] | Tab reaches each card in column order; Enter opens the ticket in the app |
 
 ### The seventeen kinds

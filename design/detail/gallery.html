@@ -97,7 +97,7 @@ function arrange(o = {}) {
     }).join('');
     const free = freeSquares(box, places, o.moving).map(([col, row]) => `<span class="free" data-v="Free place" aria-hidden="true" ${D.xy(...D.slot(box, col, row, '1x1'))}><b>+</b></span>`).join('');
     const drop = o.drop && o.drop[0] + 1 < box.cols ? `<span class="drop" data-el="drop" data-v="Where it lands" aria-hidden="true" ${D.xy(...D.slot(box, o.drop[0], o.drop[1], '2x1'))}></span>` : '';
-    const bar = `<div class="panel arrange-bar" data-el="bar" data-v="Bar while arranging" style="left:${Math.round((box.W - 820) / 2)}px"><p data-v="Words of the bar"><b>Arrange widgets</b>Drag to move. Drop on another to swap.</p>${D.bt('Undo', { sand: true, to: o.undoTo })}${D.bt('Put back', { sand: true, to: o.backTo })}${D.bt('Add widgets', { sand: true, to: o.addTo })}${D.bt('Done', { to: o.doneTo, focus: o.doneFocus })}</div>`;
+    const bar = `<div class="panel arrange-bar" data-el="bar" data-v="Bar while arranging" style="left:${Math.round((box.W - 820) / 2)}px"><p data-v="Words of the bar"><b>Arrange widgets</b>Drag to move. Drop on another to swap.</p>${D.bt('Undo', { sand: true, to: o.undoTo })}${D.bt('Put back', { sand: true, to: o.backTo })}${D.bt('Add widgets', { sand: true, to: o.addTo })}${D.bt('Done', { to: o.doneTo ?? (o.moving ? undefined : 'home.board.normal'), focus: o.doneFocus })}</div>`;
     const note = o.note ? `<div class="hello" data-el="note" data-v="Line while arranging" role="status" style="left:${box.left}px"><span data-v="Words of the line">${esc(o.note)}</span>${o.after ?? ''}</div>` : '';
     return `<div class="dimmed" inert data-el="behind">${D.board(box, { columns: o.columns })}</div>` + free + shelf + drop + marks + bar + note;
   });

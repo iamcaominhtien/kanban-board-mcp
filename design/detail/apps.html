@@ -47,7 +47,7 @@ function choose(o = {}) {
       const move = (up) => `<button type="button" class="bt bt-sand bt-move"${at({ v: 'Button, quiet', el: `${up ? 'up' : 'down'}-${name}`, label: `Move ${name} ${up ? 'up' : 'down'}`, to: o.to?.[`${up ? 'up' : 'down'}-${name}`], focus: o.focus === name && up })}>${up ? '↑' : '↓'}</button>`;
       return `<div class="set-row" data-v="Row of Settings" data-el="row-${name}"><span class="btns">${sign(name)}<span class="set-name" data-v="Name of a setting">${name}</span></span><span class="btns">${move(true)}${move(false)}${D.toggle(on, `Show ${name} on Home`, { to: o.to?.[`sw-${name}`] })}</span></div>`;
     }).join('');
-    const panel = D.panel({ x: Math.round((box.W - 700) / 2), y: 120, w: 700, title: 'Choose apps', head: D.bt('Done', { el: 'done', to: y('open') }) }, `<p class="ask-line">The first 8 show on Home; the rest are in the list.</p><div class="app-choices" data-el="body">${o.body ?? rows}</div>${o.note ?? ''}`);
+    const panel = D.panel({ x: Math.round((box.W - 700) / 2), y: 120, w: 700, title: 'Choose apps', head: D.bt('Done', { el: 'done', to: o.doneTo ?? y('open') }) }, `<p class="ask-line">The first 8 show on Home; the rest are in the list.</p><div class="app-choices" data-el="body">${o.body ?? rows}</div>${o.note ?? ''}`);
     return behind + D.veil() + panel;
   });
 }
@@ -79,7 +79,7 @@ const SPEC = {
   'tray.new_file': () => tray({ body: grid([...APPS.slice(0, 7), 'report.pdf']) }),
   'choose.open': () => choose({ to: { 'up-Terminal': 'apps.choose.moved', 'sw-Mail': 'apps.choose.none' } }),
   'choose.moved': () => choose({ order: ['Mail', 'Terminal', 'Calendar', 'Editor', 'Browser', 'Files'], focus: 'Terminal', to: { 'down-Terminal': 'apps.choose.open' } }),
-  'choose.none': () => choose({ off: CHOICES, note: D.line('No app is chosen: the widget says so.') }),
+  'choose.none': () => choose({ doneTo: y('empty'), off: CHOICES, note: D.line('No app is chosen: the widget says so.') }),
   'choose.loading': () => choose({ body: D.skel() }),
   'choose.not_saved': () => choose({ note: D.line("Couldn't save your apps.", { bad: true, after: D.bt('Try again', { sand: true, to: 'apps.choose.open', focus: true }) }) }),
   'gather.off': () => computer({ to: g('ask') }),

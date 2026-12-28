@@ -150,6 +150,32 @@ describe('what the second reviews found', () => {
       await open('home.card.grown');
       assert.deepEqual(await texts('[data-el="card-KAN-158"] .tt'), before);
       assert.equal(await page.locator('[data-el="card-KAN-158"].tk-whole').count(), 1);
+
+      // a card whose size changes in a move fades out and in: it never jumps from one size to the other
+      const states = JSON.parse(fs.readFileSync(path.join(HERE, 'states.json'), 'utf8'));
+      const heights = async (id) => {
+        await open(id);
+        return Object.fromEntries(await page.locator('[data-el^="card-"]').evaluateAll((all) => all.map((n) => [n.dataset.el, n.offsetHeight])));
+      };
+      for (const state of states.filter((s) => /^home\.(card|board)\./.test(s.id))) {
+        const from = await heights(state.id);
+        for (const move of (state.moves ?? []).filter((m) => m.to.startsWith('home.') && !m.changes.some((c) => c.part === 'content'))) {
+          const to = await heights(move.to);
+          for (const part of Object.keys(from).filter((p) => p in to && to[p] !== from[p])) {
+            const faded = move.changes.filter((c) => c.part === part && c.property === 'opacity').map((c) => c.on).sort();
+            assert.deepEqual(faded, ['from', 'to'], `${state.id} → ${move.to}: ${part} changes size without fading`);
+          }
+        }
+      }
+
+      // a move that says "click Done" or "click Close" has that button on its page
+      for (const state of states) {
+        for (const move of (state.moves ?? []).filter((m) => /click (Done|Close) or press Esc/.test(m.start))) {
+          await open(state.id);
+          const [, name] = move.start.match(/click (Done|Close) or/);
+          assert.equal(await page.locator(`button[data-to="${move.to}"]`, { hasText: name }).count() > 0, true, `${state.id}: ${name} does not lead to ${move.to}`);
+        }
+      }
       await open('home.board.third_row');
       for (const half of await page.locator('.tk-waits:not(.tk-whole)').all()) {
         assert.match(await half.innerText(), /Waits for your answer/);
