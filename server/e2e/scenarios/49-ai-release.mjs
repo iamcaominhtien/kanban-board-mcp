@@ -49,6 +49,7 @@ async function releaseChecks(s) {
   const git = (cwd, ...a) =>
     execFileSync("git", a, { cwd, encoding: "utf8", env }).trim();
   let folder = "";
+  let project = "";
   const commit = (result) => {
     fs.writeFileSync(path.join(folder, "result.txt"), result);
     git(folder, "add", "-A");
@@ -95,7 +96,7 @@ async function releaseChecks(s) {
       await home(s);
       await createTicket(s, { title: "Fix add" });
       const projects = (await call("GET", "/projects")).json;
-      const project = (
+      project = (
         Array.isArray(projects) ? projects : projects.projects
       )[0].id;
       await p
@@ -271,6 +272,35 @@ async function releaseChecks(s) {
       await section
         .getByText(/^A merge is open in this folder/)
         .waitFor({ state: "detached", timeout: 20000 });
+      await d.getByRole("button", { name: "Close", exact: true }).click();
+    },
+  );
+
+  await s.step(
+    "Done while the checks run: the section says that the hand-over waits, and the work is merged when they have ended",
+    async () => {
+      const go = path.join(path.dirname(repo), "checks-go");
+      const url = `/projects/${project}/ai/settings`;
+      const { ops } = (await call("GET", url)).json;
+      ops.commands.test = `while [ ! -e "${go}" ]; do sleep 0.2; done`;
+      await call("PATCH", url, { ops });
+      const { d, section } = await checks();
+      await section.getByRole("button", { name: "Run the checks" }).click();
+      await section
+        .getByTestId("check-test")
+        .getByText(/^Running/)
+        .waitFor();
+      const done = await call("PATCH", "/tickets/ALP-2", { status: "done" });
+      if (done.status !== 200) throw new Error(`done: ${done.text}`);
+      const waits = section.getByText(
+        "The hand-over of this ticket waits until the checks have ended.",
+      );
+      await waits.waitFor();
+      await shot(section, "checks-handover-waits");
+      fs.writeFileSync(go, "");
+      await waits.waitFor({ state: "detached", timeout: 20000 });
+      await until(() => !fs.existsSync(folder), "the merge");
+      git(repo, "cat-file", "-e", "main:result.txt");
       await d.getByRole("button", { name: "Close", exact: true }).click();
     },
   );

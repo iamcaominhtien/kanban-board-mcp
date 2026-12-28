@@ -238,12 +238,16 @@ async fn words_wait(session: &Session, ticket_id: &str) -> Result<Vec<String>, D
 
 /// Whether the hand-over that the ticket's status asks for waits for its folder. One of a status that the ticket has
 /// left meanwhile does not happen any more, and Review hands nothing over on the route `local`.
-async fn handover_waits(session: &Session, ticket: &ticket::Model, row: &ai_worktree::Model) -> Result<bool, Error> {
+async fn handover_waits(session: &Session, ticket: &ticket::Model, row: &ai_worktree::Model) -> bool {
     if !move_waits(&ticket.id, &ticket.status) {
-        return Ok(false);
+        return false;
     }
-    Ok(ticket.status != "review"
-        || crate::worktrees::review_pushes(session, row).await.map_err(|err| Error::Other(err.to_string()))?)
+    // one line that cannot be decided does not take the rest of the answer away
+    ticket.status != "review"
+        || crate::worktrees::review_pushes(session, row).await.unwrap_or_else(|err| {
+            tracing::warn!(target: "kanban.ai.checks", "The hand-over route of {} is unknown: {err}", ticket.id);
+            false
+        })
 }
 
 /// Whether a run of the team is at work in the ticket's folder now.
@@ -339,7 +343,7 @@ pub async fn folder_info(ticket_id: &str) -> Result<Value, Error> {
         }
     }
     let handover = match &row {
-        Some(row) if busy => handover_waits(&session, &ticket, row).await?,
+        Some(row) if busy => handover_waits(&session, &ticket, row).await,
         _ => false,
     };
     let words = if busy { words_wait(&session, ticket_id).await? } else { Vec::new() };
