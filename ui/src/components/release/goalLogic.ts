@@ -16,6 +16,7 @@ export const FIELDS: Record<FieldKey, { name: string; label: string }> = {
 };
 
 export const NOT_WRITTEN = 'Not written yet';
+export const NO_LINE_YET = 'No line yet. Add how you will know it is done.';
 export const WRITE_FIRST = 'Write the goal first';
 export const WAIT_FOR_PM = 'Wait for the PM, or stop it';
 export const NO_PLAN_YET = 'The team does not write plans yet. Add the tickets here.';

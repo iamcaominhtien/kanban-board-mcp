@@ -1,6 +1,6 @@
 /** The pages of a release: its goal while it is planned, the release itself once it runs, and links between them. */
 import { useState } from 'react';
-import { useRelease } from '../../api/aiReleases';
+import { useOpenReleases, useRelease } from '../../api/aiReleases';
 import type { Ticket } from '../../types';
 import { ReleaseFrame, ReleasePage } from '../ai/release/ReleasePage';
 import { Note, TextLink } from '../ai/release/releaseParts';
@@ -37,6 +37,9 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
   const { ticket, onClose, onOpenAsTicket } = props;
   const query = useRelease(ticket.id);
   const release = query.data;
+  // while the release is on its way, or does not come, the list of the project knows its version
+  const listed = useOpenReleases(ticket.projectId, !release).data?.find((one) => one.key === ticket.id);
+  const title = listed ? `Release ${listed.version}, ${ticket.title}` : ticket.title;
   const [chosen, setChosen] = useState<ReleaseTab | null>(null);
   const [planned, setPlanned] = useState(false);
   // the page a release opens on is settled by its first answer: a later change does not take it away
@@ -72,10 +75,10 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
             onSeePlan={() => setChosen('release')}
           />
         )}
-        {!release && !query.isError && skeleton(ticket.title)}
+        {!release && !query.isError && skeleton(title)}
         {!release && query.isError && (
           <div className="gl-home gl-loading">
-            <h1>{ticket.title}</h1>
+            <h1>{title}</h1>
             <Note
               tone="bad"
               action={

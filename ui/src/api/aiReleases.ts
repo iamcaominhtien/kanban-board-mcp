@@ -13,6 +13,22 @@ export const releaseKeys = {
 /** A join runs the checks of the project and may take the server's 25 seconds to answer. */
 const JOIN_TIMEOUT_MS = 60_000;
 
+export interface LineEdit {
+  text: string;
+  was: string | null;
+  at?: number;
+}
+
+/** An answer the point offers, or words of one's own, with what the person read. */
+export type PointPick = { question: string } & ({ option: string; label: string } | { text: string });
+
+/** An open point with its suggestion, as the person read it. */
+export interface SeenPoint {
+  point: string;
+  question: string;
+  label: string;
+}
+
 const at = (key: string) => `/releases/${key}`;
 
 export const releaseApi = {
@@ -30,12 +46,22 @@ export const releaseApi = {
   /** One field of the goal; `was` is what it held when the person started. The field is named as the server names it. */
   writeGoal: async (key: string, field: string, value: string | string[], was: string | string[]) =>
     (await client.put<Release>(`${at(key)}/goal`, { field, value, was })).data,
+  /**
+   * One line of "Done when": `text` is what it says from now on, empty to take it away; `was` what it said, null for a
+   * line that is added, under an id made here; `at` where a new line goes. Sent twice it is done once.
+   */
+  writeLine: async (key: string, id: string, edit: LineEdit) =>
+    (await client.put<Release>(`${at(key)}/goal/lines/${id}`, edit)).data,
   ask: async (key: string, teamId: string) => (await client.post<Release>(`${at(key)}/ask`, { teamId })).data,
   stopAsking: async (key: string) => (await client.post<Release>(`${at(key)}/ask/stop`)).data,
-  answer: async (key: string, point: string, pick: { option: string } | { text: string }) =>
+  /** The question and the answer go along as they were read: a point the PM changed meanwhile is not answered. */
+  answer: async (key: string, point: string, pick: PointPick) =>
     (await client.post<Release>(`${at(key)}/points/${point}/answer`, pick)).data,
-  reopen: async (key: string, point: string) => (await client.post<Release>(`${at(key)}/points/${point}/reopen`)).data,
-  takeSuggestions: async (key: string) => (await client.post<Release>(`${at(key)}/points/take-suggestions`)).data,
+  /** `givenAt`: when the answer that is taken back was given; a newer one stays. */
+  reopen: async (key: string, point: string, givenAt: string) =>
+    (await client.post<Release>(`${at(key)}/points/${point}/reopen`, { at: givenAt })).data,
+  takeSuggestions: async (key: string, seen: SeenPoint[]) =>
+    (await client.post<Release>(`${at(key)}/points/take-suggestions`, { seen })).data,
   /** Adds a ticket; one that is set aside or was moved out is tried once more. */
   add: async (key: string, ticketId: string) =>
     (await client.post<Release>(`${at(key)}/tickets`, { key: ticketId })).data,
@@ -72,9 +98,9 @@ export function useRelease(key: string) {
   });
 }
 
-/** The open releases of a project: which tickets are taken. */
-export function useOpenReleases(projectId: string) {
-  return useQuery({ queryKey: releaseKeys.open(projectId), queryFn: () => releaseApi.open(projectId) });
+/** The open releases of a project: which tickets are taken. `enabled`: false keeps to what is known already. */
+export function useOpenReleases(projectId: string, enabled = true) {
+  return useQuery({ queryKey: releaseKeys.open(projectId), queryFn: () => releaseApi.open(projectId), enabled });
 }
 
 /** The open release a ticket is in, null when it is in none. */

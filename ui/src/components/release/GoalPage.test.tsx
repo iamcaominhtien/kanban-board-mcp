@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GoalPoint, Release, ReleaseGoal } from '../../types/aiReleases';
+import type { GoalLine, GoalPoint, Release, ReleaseGoal } from '../../types/aiReleases';
 import type { Ticket } from '../../types';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
@@ -26,6 +26,18 @@ const goal = (over: Partial<ReleaseGoal> = {}): ReleaseGoal => ({
 });
 const WRITTEN = goal({ goal: 'Filters stay', doneWhen: ['Reload keeps them', 'An old link opens'] });
 
+/** The lines as the server names them: here by what they said first, so a test can follow one through its changes. */
+const named = (...lines: [id: string, text: string][]): Partial<Release> => ({
+  goal: { ...WRITTEN, doneWhen: lines.map(([, text]) => text) },
+  lines: lines.map(([id, text]): GoalLine => ({ id, text })),
+});
+const RELOAD = 'Reload keeps them';
+const OLD_LINK = 'An old link opens';
+const BOTH: [string, string][] = [
+  ['reload', RELOAD],
+  ['link', OLD_LINK],
+];
+
 const point = (id: string, over: Partial<GoalPoint> = {}): GoalPoint => ({
   id,
   text: `Question ${id}?`,
@@ -37,7 +49,7 @@ const point = (id: string, over: Partial<GoalPoint> = {}): GoalPoint => ({
   ...over,
 });
 const answered = (id: string, by = 'user') =>
-  point(id, { answer: { key: `${id}-a`, text: `Yes ${id}`, by, at: '', line: `Line ${id}` } });
+  point(id, { answer: { key: `${id}-a`, text: `Yes ${id}`, by, at: 'then', line: `Line ${id}` } });
 
 function release(over: Partial<Release> = {}): Release {
   return {
@@ -58,6 +70,7 @@ function release(over: Partial<Release> = {}): Release {
     noChecks: false,
     canChange: true,
     goal: goal(),
+    lines: (over.goal?.doneWhen ?? []).map((text) => ({ id: text === RELOAD ? 'reload' : 'link', text })),
     said: '',
     points: [],
     asking: 'idle',
@@ -128,6 +141,7 @@ const type = (label: string | RegExp, value: string) =>
 
 const put = (next: Partial<ReleaseGoal>) =>
   http.put.mockImplementation(answers(asked({ goal: { ...WRITTEN, ...next } })));
+const sentTo = () => http.put.mock.calls.slice(-1)[0]?.[0];
 const sent = () => {
   const [call] = http.put.mock.calls.slice(-1);
   return call?.[1];
@@ -221,11 +235,15 @@ describe('goal.page with points', () => {
     expect(words()).not.toContain('PM and BA write the plan');
     http.post.mockImplementation(answers(asked({ points: [answered('p1'), point('p2')] })));
     await press(/Yes p1/);
-    expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/points/p1/answer', { option: 'p1-a' });
+    expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/points/p1/answer', {
+      option: 'p1-a',
+      label: 'Yes p1',
+      question: 'Question p1?',
+    });
     await shows('1 point is not clear yet', 'One point I cannot decide for you', 'Works when the point is answered.');
     http.post.mockImplementation(answers(asked()));
     await press('Change the answer of point 1');
-    expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/points/p1/reopen');
+    expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/points/p1/reopen', { at: 'then' });
   });
 
   it('takes words of one’s own, and every suggestion at once', async () => {
@@ -239,9 +257,14 @@ describe('goal.page with points', () => {
     await act(async () => {
       fireEvent.click(first.getByRole('button', { name: 'Send' }));
     });
-    expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/points/a/answer', { text: 'Only here' });
+    expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/points/a/answer', {
+      text: 'Only here',
+      question: 'Question a?',
+    });
     await press('Take all 5 suggestions');
-    expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/points/take-suggestions');
+    expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/points/take-suggestions', {
+      seen: five.map(({ id, text }) => ({ point: id, question: text, label: `Yes ${id}` })),
+    });
   });
 
   it('says why an answer was not kept', async () => {
@@ -310,15 +333,12 @@ describe('goal.field', () => {
     expect(http.put).not.toHaveBeenCalled();
     await press('Reload keeps them');
     type('Line of “Done when”', 'Reload: all on');
-    put({ doneWhen: ['Reload: all on', 'An old link opens'] });
+    http.put.mockImplementation(answers(asked(named(['reload', 'Reload: all on'], ['link', OLD_LINK]))));
     await act(async () => {
       fireEvent.keyDown(screen.getByLabelText('Line of “Done when”'), { key: 'Enter' });
     });
-    expect(sent()).toEqual({
-      field: 'done_when',
-      value: ['Reload: all on', 'An old link opens'],
-      was: WRITTEN.doneWhen,
-    });
+    expect(sentTo()).toBe('/releases/KAN-200/goal/lines/reload');
+    expect(sent()).toEqual({ text: 'Reload: all on', was: RELOAD });
     await shows('Reload: all on');
   });
 
@@ -327,20 +347,19 @@ describe('goal.field', () => {
     await shows('Reload keeps them');
     await press('Add a line');
     type('Line of “Done when”', 'Third');
-    put({ doneWhen: [...WRITTEN.doneWhen, 'Third'] });
+    http.put.mockImplementation(answers(asked(named(...BOTH, ['new', 'Third']))));
     await press('Save');
-    expect(sent()?.value).toEqual([...WRITTEN.doneWhen, 'Third']);
-    await press('Reload keeps them');
-    put({ doneWhen: ['An old link opens', 'Third'] });
+    expect(sentTo()).toMatch(/^\/releases\/KAN-200\/goal\/lines\/[0-9a-f]{32}$/);
+    expect(sent()).toEqual({ text: 'Third', was: null });
+    await press('An old link opens');
+    http.put.mockImplementation(answers(asked(named(['reload', RELOAD], ['new', 'Third']))));
     await press('Delete');
+    expect(sent()).toEqual({ text: '', was: OLD_LINK });
     await shows('Line deleted');
-    put({ doneWhen: [...WRITTEN.doneWhen, 'Third'] });
+    http.put.mockImplementation(answers(asked(named(...BOTH, ['new', 'Third']))));
     await press('Undo');
-    expect(sent()).toEqual({
-      field: 'done_when',
-      value: ['Reload keeps them', 'An old link opens', 'Third'],
-      was: ['An old link opens', 'Third'],
-    });
+    expect(sentTo()).toBe('/releases/KAN-200/goal/lines/link');
+    expect(sent()).toEqual({ text: OLD_LINK, was: null, at: 1 });
     await waitFor(() => expect(words()).not.toContain('Line deleted'));
   });
 
@@ -397,18 +416,163 @@ describe('goal.page keeps what was typed', () => {
     await shows('Reload keeps them');
     await press('Reload keeps them');
     type(LINE, 'My line');
-    board.release = asked({ goal: { ...WRITTEN, doneWhen: ['Their line', 'An old link opens'] } });
+    board.release = asked(named(['reload', 'Their line'], ['link', OLD_LINK]));
     refused();
     await press('Save');
     await shows('Changed by Ha Nguyen', 'The line now says: “Their line”');
     expect(value('Your words')).toBe('My line');
-    put({ doneWhen: ['My line', 'An old link opens'] });
     await press('Save mine');
-    expect(sent()).toEqual({
-      field: 'done_when',
-      value: ['My line', 'An old link opens'],
-      was: ['Their line', 'An old link opens'],
+    expect(sentTo()).toBe('/releases/KAN-200/goal/lines/reload');
+    expect(sent()).toEqual({ text: 'My line', was: 'Their line' });
+  });
+
+  it('a refusal says nothing about the line of now while this window does not know it', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    type(LINE, 'My line');
+    refused();
+    await press('Save');
+    await shows('Changed by Ha Nguyen', 'Your words are kept here.');
+    expect(words()).not.toContain('The line now says');
+    expect(value('Your words')).toBe('My line');
+  });
+
+  it('“Save mine” on a removed line adds it and touches no other line', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    type(LINE, 'My line');
+    board.release = asked(named(['link', OLD_LINK], ['more', 'Another one']));
+    refused();
+    await press('Save');
+    await shows('Changed by Ha Nguyen', 'The line was removed meanwhile.');
+    http.put.mockImplementation(
+      answers(asked(named(['link', OLD_LINK], ['more', 'Another one'], ['reload', 'My line']))),
+    );
+    await press('Save mine');
+    expect(sentTo()).toBe('/releases/KAN-200/goal/lines/reload');
+    expect(sent()).toEqual({ text: 'My line', was: null, at: 0 });
+    await shows(OLD_LINK, 'Another one', 'My line');
+  });
+
+  it('what is typed in one line stays while another is saved, deleted or refused', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    await press(OLD_LINK);
+    const [first, second] = screen.getAllByLabelText(LINE);
+    fireEvent.change(first, { target: { value: 'First, changed' } });
+    let answer = () => undefined as void;
+    http.put.mockImplementationOnce(async () => {
+      await new Promise<void>((done) => {
+        answer = done;
+      });
+      board.release = asked(named(['reload', 'First, changed'], ['link', OLD_LINK]));
+      return { data: board.release };
     });
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    });
+    fireEvent.change(second, { target: { value: 'Typed meanwhile' } });
+    await act(async () => answer());
+    await waitFor(() => expect(button('First, changed')).toBeTruthy());
+    expect(value(LINE)).toBe('Typed meanwhile');
+    http.put.mockImplementation(answers(asked(named(['reload', 'First, changed'], ['link', 'Typed meanwhile']))));
+    await press('Save');
+    expect(sentTo()).toBe('/releases/KAN-200/goal/lines/link');
+    expect(sent()).toEqual({ text: 'Typed meanwhile', was: OLD_LINK });
+  });
+
+  it('a line whose list moves under the hands keeps its field, its words and the focus', async () => {
+    show(asked());
+    await shows(OLD_LINK);
+    await press(OLD_LINK);
+    const field = screen.getByLabelText(LINE);
+    type(LINE, 'Half typed');
+    expect(document.activeElement).toBe(field);
+    await look(asked(named(['a', 'New on top'], ['b', 'And one more'])));
+    await waitFor(() => expect(button('New on top')).toBeTruthy());
+    expect(document.activeElement).toBe(screen.getByLabelText(LINE));
+    expect(value(LINE)).toBe('Half typed');
+  });
+
+  it('a line that could not be deleted keeps what was typed in it', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    type(LINE, 'Half typed');
+    http.put.mockRejectedValueOnce(new Error('Network Error'));
+    await press('Delete');
+    await shows("Couldn't save. Nothing was changed.");
+    expect(value(LINE)).toBe('Half typed');
+  });
+
+  it('words typed while the first goal is saved are kept', async () => {
+    show(release());
+    await shows('No goal yet');
+    type('The goal', 'Filters');
+    let answer = () => undefined as void;
+    http.put.mockImplementationOnce(async () => {
+      await new Promise<void>((done) => {
+        answer = done;
+      });
+      board.release = release({ goal: goal({ goal: 'Filters' }) });
+      return { data: board.release };
+    });
+    await act(async () => {
+      fireEvent.blur(screen.getByLabelText('The goal'));
+    });
+    expect((screen.getByLabelText('The goal') as HTMLTextAreaElement).readOnly).toBe(true);
+    // another look at the page shows the field again, open for typing
+    await press('Release');
+    await press('Goal');
+    await shows('For whom');
+    type('The goal', 'Filters stay');
+    await act(async () => answer());
+    await shows('Not asked yet');
+    expect(value('The goal')).toBe('Filters stay');
+    await press('Save');
+    expect(sent()).toEqual({ field: 'goal', value: 'Filters stay', was: 'Filters' });
+  });
+
+  it('an answer in one’s own words is there again after “Change”, after another tab and when the PM asks again', async () => {
+    const OWN = 'Or answer in your own words';
+    const mine = point('p1', { answer: { key: null, text: 'Only here', by: 'user', at: 'then', line: 'Only here' } });
+    show(asked({ points: [mine] }));
+    await shows('Only here');
+    http.post.mockImplementation(answers(asked({ points: [point('p1')] })));
+    await press('Change the answer of point 1');
+    expect((screen.getByLabelText(OWN) as HTMLInputElement).value).toBe('Only here');
+    fireEvent.change(screen.getByLabelText(OWN), { target: { value: 'Only here, and there' } });
+    await press('Release');
+    await press('Goal');
+    await shows('Question p1?');
+    expect((screen.getByLabelText(OWN) as HTMLInputElement).value).toBe('Only here, and there');
+    await look(asked({ points: [point('p2')] }));
+    await shows('The PM no longer asks “Question p1?” Your words were: “Only here, and there”');
+    await press('Clear');
+    expect(words()).not.toContain('Only here, and there');
+  });
+
+  it('words typed at a point that somebody else answers are shown', async () => {
+    show(asked());
+    await shows('Question p1?');
+    fireEvent.change(screen.getAllByLabelText('Or answer in your own words')[0], { target: { value: 'My answer' } });
+    await look(asked({ points: [answered('p1', 'Ha'), point('p2')] }));
+    await shows('Your words were not sent: “My answer”');
+  });
+
+  it('a refusal for another reason than a change offers no “Save mine”', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    type(LINE, 'My line');
+    http.put.mockRejectedValueOnce(refuse(409, 'The goal does not change while the release is ready or handed over.'));
+    await press('Save');
+    await shows('The goal does not change while');
+    noButton('Save mine');
+    expect(value(LINE)).toBe('My line');
   });
 
   it('an open line keeps its words when the line changes or goes underneath', async () => {
@@ -416,7 +580,7 @@ describe('goal.page keeps what was typed', () => {
     await shows('Reload keeps them');
     await press('Reload keeps them');
     type(LINE, 'Half typed');
-    await look(asked({ goal: { ...WRITTEN, doneWhen: ['An old link opens'] } }));
+    await look(asked(named(['link', OLD_LINK])));
     await waitFor(() => expect(screen.queryByText('Reload keeps them')).toBeNull());
     expect(value(LINE)).toBe('Half typed');
   });
@@ -522,8 +686,9 @@ describe('goal.page after the first tester round', () => {
     await shows('Reload keeps them');
     await press('Reload keeps them');
     type(LINE, ' ');
-    put({ doneWhen: ['An old link opens'] });
+    http.put.mockImplementation(answers(asked(named(['link', OLD_LINK]))));
     await press('Save');
+    expect(sent()).toEqual({ text: '', was: RELOAD });
     await shows('Line deleted', 'Undo');
   });
 
@@ -566,10 +731,22 @@ describe('goal.page after the first tester round', () => {
     await shows('Reload keeps them');
     await press('Reload keeps them');
     type(LINE, 'Mine');
-    board.release = asked({ goal: { ...WRITTEN, doneWhen: [] } });
+    board.release = asked(named());
     http.put.mockRejectedValueOnce(refuse(409, 'Changed by PM'));
     await press('Save');
     await shows('The line was removed meanwhile.');
+  });
+});
+
+describe('goal.field.empty', () => {
+  const EMPTY = 'No line yet. Add how you will know it is done.';
+  it('asks for a line once the page is written, and not before', async () => {
+    show(release({ goal: goal({ goal: 'Filters stay' }) }));
+    await shows('Not asked yet');
+    expect(words()).not.toContain(EMPTY);
+    cleanup();
+    show(asked(named()));
+    await shows(EMPTY);
   });
 });
 
@@ -624,8 +801,12 @@ describe('goal.page by the state of the release', () => {
   });
 
   it('load failed: says so and tries again', async () => {
+    const get = http.get.getMockImplementation();
+    http.get.mockImplementation(async (url: string) =>
+      url === '/releases' ? { data: [{ key: 'KAN-200', version: '5.12', state: 'draft', tickets: [] }] } : get?.(url),
+    );
     show(null);
-    await shows('Couldn’t load the goal.');
+    await shows('Couldn’t load the goal.', 'Release 5.12, Filters that stay');
     board.release = asked();
     await press('Try again');
     await shows('2 points are not clear yet');

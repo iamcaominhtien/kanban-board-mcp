@@ -117,10 +117,9 @@ export function GoalPage({ release, since, nav, onPlanned, onSeePlan }: Readonly
       </div>
       <div className="gl-main">
         <GoalFields
-          goal={release.goal}
+          release={release}
           read={read}
           actions={actions}
-          releaseKey={release.key}
           warn={release.state === 'running' || release.state === 'paused' ? PAUSES : null}
         />
       </div>

@@ -69,7 +69,8 @@ async fn blocked(session: &Session, release: &release::Model, tickets: usize) ->
     Ok(json!({"code": code, "text": text}))
 }
 
-/// The run that answers the last "Ask the PM": the one that was started, or the newest retry of it.
+/// The run that answers the last "Ask the PM": the one that was started, or the newest retry of such a run. A retry is
+/// known by how its instruction begins: a restart, or a request that joined the queue, adds to the end of it.
 ///
 /// # Errors
 /// A database error.
@@ -78,9 +79,8 @@ pub async fn asked_run(session: &Session, points: &goal::Points) -> Result<Optio
     let Some(run) = ai_run::Entity::find_by_id(asked).one(session).await? else { return Ok(None) };
     let retry = ai_run::Entity::find()
         .filter(ai_run::Column::TicketId.eq(run.ticket_id.clone()))
-        .filter(ai_run::Column::MemberId.eq(run.member_id.as_str()))
         .filter(ai_run::Column::Trigger.eq("retry"))
-        .filter(ai_run::Column::Instruction.eq(run.instruction.as_str()))
+        .filter(ai_run::Column::Instruction.starts_with(goal::ASK_LEAD))
         .filter(ai_run::Column::Number.gt(run.number))
         .order_by_desc(ai_run::Column::Number)
         .one(session)
@@ -180,6 +180,7 @@ pub async fn view(key: &str) -> Result<Value, Error> {
     Ok(json!({
         "key": release.ticket_id,
         "goal": page.fields(),
+        "lines": page.lines(),
         "said": points.said,
         "points": points.points,
         "asking": asking.state,

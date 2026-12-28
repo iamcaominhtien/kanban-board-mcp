@@ -1,15 +1,14 @@
 //! The goal page of a release (issue #495): write a field, answer the points, and ask the PM of a team. The rules are
 //! in [`kb_board::tickets::goal`]; every answer is the release as `GET /api/releases/{key}` gives it.
 //!
-//! A run may write a field of a draft, under the rules of an AI's write; everything else is a person's.
+//! Every route here is a person's. A run writes the goal of a draft through the board's MCP tool.
 
 use axum::Json;
-use kb_ai_run::launch::GOAL_ASK_LEAD;
 use kb_ai_run::runs::{self as svc_runs, RunError};
 use kb_ai_work::releases::{self, NOT_FOR_A_RUN};
-use kb_base::error::{Body, Path};
+use kb_base::error::{Body, OptionalBody, Path};
 use kb_base::{ApiError, ApiResult, Routes, activity, events, pyjson};
-use kb_board::tickets::goal::{self, Field, GoalError, Pick};
+use kb_board::tickets::goal::{self, ASK_LEAD, Field, GoalError, LineEdit, Pick, Seen};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -17,6 +16,7 @@ use serde_json::Value;
 pub fn routes() -> Routes {
     Routes::new()
         .put("/releases/{key}/goal", put_goal)
+        .put("/releases/{key}/goal/lines/{line_id}", put_line)
         .post("/releases/{key}/points/take-suggestions", post_take_suggestions)
         .post("/releases/{key}/points/{point_id}/answer", post_answer)
         .post("/releases/{key}/points/{point_id}/reopen", post_reopen)
@@ -91,13 +91,36 @@ async fn put_goal(Path(key): Path<String>, Body(body): Body<FieldBody>) -> ApiRe
     read(&key).await
 }
 
-/// The key of an answer the point offers, or words of one's own.
+/// One line of "Done when": what it says from now on (empty takes it away), what it said when the writer started (null
+/// for a new line), and where a new line goes.
+#[derive(Debug, Deserialize)]
+struct LineBody {
+    text: String,
+    #[serde(default)]
+    was: Option<String>,
+    #[serde(default)]
+    at: Option<usize>,
+}
+
+async fn put_line(Path((key, id)): Path<(String, String)>, Body(body): Body<LineBody>) -> ApiResult<Json<Value>> {
+    person(&key).await?;
+    let edit = LineEdit { id, text: body.text, was: body.was, at: body.at };
+    goal::write_line(&key, edit, &by()).await.map_err(refused)?;
+    read(&key).await
+}
+
+/// The key of an answer the point offers, or words of one's own; and the question and the answer as the person read
+/// them, so that an answer never lands on a question the PM has changed.
 #[derive(Debug, Deserialize)]
 struct AnswerBody {
     #[serde(default)]
     option: Option<String>,
     #[serde(default)]
     text: Option<String>,
+    #[serde(default)]
+    question: Option<String>,
+    #[serde(default)]
+    label: Option<String>,
 }
 
 async fn post_answer(
@@ -110,31 +133,67 @@ async fn post_answer(
         (None, Some(text)) => Pick::Words(text),
         _ => return Err(ApiError::bad_request("Give option or text, one of them.")),
     };
-    goal::answer(&key, &point_id, pick, &by()).await.map_err(refused)?;
+    let seen = Seen { question: body.question, label: body.label };
+    goal::answer(&key, &point_id, pick, seen, &by()).await.map_err(refused)?;
     read(&key).await
 }
 
-async fn post_reopen(Path((key, point_id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+/// When the answer that is taken back was given.
+#[derive(Debug, Default, Deserialize)]
+struct ReopenBody {
+    #[serde(default)]
+    at: Option<String>,
+}
+
+async fn post_reopen(
+    Path((key, point_id)): Path<(String, String)>,
+    OptionalBody(body): OptionalBody<ReopenBody>,
+) -> ApiResult<Json<Value>> {
     person(&key).await?;
-    goal::reopen(&key, &point_id, &by()).await.map_err(refused)?;
+    let at = body.and_then(|body| body.at);
+    goal::reopen(&key, &point_id, at.as_deref(), &by()).await.map_err(refused)?;
     read(&key).await
 }
 
-async fn post_take_suggestions(Path(key): Path<String>) -> ApiResult<Json<Value>> {
+/// A point with its suggestion, as the person read it.
+#[derive(Debug, Deserialize)]
+struct SeenPoint {
+    point: String,
+    question: String,
+    label: String,
+}
+
+/// The points whose suggestions are taken; without `seen`, every open one.
+#[derive(Debug, Default, Deserialize)]
+struct TakeBody {
+    #[serde(default)]
+    seen: Option<Vec<SeenPoint>>,
+}
+
+async fn post_take_suggestions(
+    Path(key): Path<String>,
+    OptionalBody(body): OptionalBody<TakeBody>,
+) -> ApiResult<Json<Value>> {
     person(&key).await?;
-    goal::take_suggestions(&key, &by()).await.map_err(refused)?;
+    let seen = body.and_then(|body| body.seen).map(|points| {
+        let one = |p: SeenPoint| (p.point, Seen { question: Some(p.question), label: Some(p.label) });
+        points.into_iter().map(one).collect()
+    });
+    goal::take_suggestions(&key, seen, &by()).await.map_err(refused)?;
     read(&key).await
 }
 
 /// What the PM is told when it is asked about the goal of release `version` on the ticket `key`.
 fn ask_instruction(key: &str, version: &str) -> String {
     format!(
-        "{GOAL_ASK_LEAD} {version} clear. You are its PM; do not plan or create any ticket and change no file.\n\
+        "{ASK_LEAD} {version} clear. You are its PM; do not plan or create any ticket and change no file.\n\
          1. Read the owner's words: ticket_items(item='goal', action='read', ticket_id=\"{key}\").\n\
          2. Read what you need of the code and the tickets.\n\
          3. Write the page with ticket_items(item='goal', action='write', ticket_id=\"{key}\", goal={{...}}, \
          said=\"...\", points=[...]). goal has goal, for_whom, example, done_when, not_this_time, reject_if and \
-         must_not_break (the last four are lists of lines); what the owner wrote is kept. said: the goal in your own \
+         must_not_break (the last four are lists of lines); what the owner wrote is kept. In done_when \
+         the owner's lines (done_when_by_owner) stay beside yours: send only yours, none that says the same as one of \
+         theirs or as one they removed (done_when_removed). said: the goal in your own \
          words, two sentences. points: only what you cannot decide yourself, each {{text, options: [{{label, cost, \
          suggested, line}}]}} with two options and one suggested; line is the sentence that goes into done_when when \
          the owner picks it. Never ask again what is answered. Every question for \

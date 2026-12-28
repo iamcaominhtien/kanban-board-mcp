@@ -82,6 +82,7 @@ function release(over: Partial<Release> = {}): Release {
   const approved = over.state !== 'draft';
   return {
     goal: { goal: '', forWhom: '', example: '', doneWhen: [], notThisTime: [], rejectIf: [], mustNotBreak: [] },
+    lines: [],
     said: '',
     points: [],
     asking: 'idle',

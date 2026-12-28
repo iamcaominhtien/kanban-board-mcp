@@ -1,7 +1,7 @@
 /** What a person does on the goal page: sends it, keeps the answer of the server, and says when it failed. */
 import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { releaseApi, releaseKeys } from '../../api/aiReleases';
+import { releaseApi, releaseKeys, type LineEdit, type PointPick, type SeenPoint } from '../../api/aiReleases';
 import { extractError } from '../../api/extractError';
 import { personWords } from '../ai/code/checksLogic';
 import type { Release } from '../../types/aiReleases';
@@ -18,8 +18,11 @@ function refusal(error: unknown): { said: string | null; conflict: boolean } {
   const sentence = [400, 403, 404, 409].includes(status) ? extractError(error) : null;
   // "Changed by user" is the board's own name for the owner
   const said = sentence?.replace(/^Changed by (\S+)$/, (_, name: string) => `Changed by ${personWords(name)}`) ?? null;
-  return { said, conflict: status === 409 };
+  return { said, conflict: status === 409 && (sentence?.startsWith('Changed by ') ?? false) };
 }
+
+/** How long a refusal waits for the page of now, so that it is shown beside what stands there. */
+const LOOK_MS = 3000;
 
 /** The requests of the goal page of one release. */
 export function useGoalActions(key: string) {
@@ -34,8 +37,10 @@ export function useGoalActions(key: string) {
         void qc.invalidateQueries({ queryKey: releaseKeys.all });
         return { ok: true };
       } catch (error) {
-        void qc.invalidateQueries({ queryKey: releaseKeys.all });
-        return { ok: false, ...refusal(error) };
+        const why = refusal(error);
+        const look = qc.invalidateQueries({ queryKey: releaseKeys.all });
+        if (why.conflict) await Promise.race([look, new Promise((done) => globalThis.setTimeout(done, LOOK_MS))]);
+        return { ok: false, ...why };
       }
     },
     [qc, key],
@@ -43,12 +48,12 @@ export function useGoalActions(key: string) {
   return {
     write: (field: FieldKey, value: FieldValue, was: FieldValue) =>
       send(() => releaseApi.writeGoal(key, FIELDS[field].name, value, was)),
+    writeLine: (id: string, edit: LineEdit) => send(() => releaseApi.writeLine(key, id, edit)),
     ask: (team: string) => send(() => releaseApi.ask(key, team)),
     stop: () => send(() => releaseApi.stopAsking(key)),
-    answer: (point: string, pick: { option: string } | { text: string }) =>
-      send(() => releaseApi.answer(key, point, pick)),
-    reopen: (point: string) => send(() => releaseApi.reopen(key, point)),
-    takeSuggestions: () => send(() => releaseApi.takeSuggestions(key)),
+    answer: (point: string, pick: PointPick) => send(() => releaseApi.answer(key, point, pick)),
+    reopen: (point: string, givenAt: string) => send(() => releaseApi.reopen(key, point, givenAt)),
+    takeSuggestions: (seen: SeenPoint[]) => send(() => releaseApi.takeSuggestions(key, seen)),
   };
 }
 

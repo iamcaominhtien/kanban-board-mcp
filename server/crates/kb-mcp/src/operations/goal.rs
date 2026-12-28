@@ -18,7 +18,7 @@ impl From<GoalError> for ToolError {
     }
 }
 
-/// The page of the draft release `ticket_id` as it is kept: `{goal, said, points}`.
+/// The page of the draft release `ticket_id` as it is kept: `{goal, done_when_by_owner, done_when_removed, said, points}`.
 async fn page(ticket_id: &str) -> Result<Value, ToolError> {
     let session = kb_db::session();
     let row = kb_board::tickets::releases::release_of(&session, ticket_id).await?;
@@ -33,7 +33,13 @@ async fn page(ticket_id: &str) -> Result<Value, ToolError> {
 
 fn json_of(row: &kb_db::entities::release::Model) -> Value {
     let (goal, points) = svc::page_of(row);
-    json!({"goal": goal.fields(), "said": points.said, "points": points.points})
+    json!({
+        "goal": goal.fields(),
+        "done_when_by_owner": goal.owners_lines(),
+        "done_when_removed": goal.removed_lines(),
+        "said": points.said,
+        "points": points.points,
+    })
 }
 
 async fn kept_page(ticket_id: &str) -> Result<Value, ToolError> {
@@ -47,8 +53,8 @@ pub async fn read_goal(ticket_id: &str) -> ToolResult {
     page(ticket_id).await
 }
 
-/// Write the goal page of a release that is still a draft. Fields a person wrote are kept and named in
-/// `kept_as_written`; answered points stay.
+/// Write the goal page of a release that is still a draft. Fields and lines a person wrote are
+/// kept, and the fields are named in `kept_as_written`; answered points stay.
 pub async fn write_goal(
     ticket_id: &str,
     fields: Option<Map<String, Value>>,

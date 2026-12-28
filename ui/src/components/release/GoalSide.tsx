@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { Button, Note, TextLink } from '../ai/release/releaseParts';
 import { LineIcon } from '../ui/LineIcon';
 import type { Release } from '../../types/aiReleases';
-import { PointCard } from './GoalPoints';
+import { LeftWords, PointCard } from './GoalPoints';
 import {
   COULD_NOT_SAVE,
   NO_PM_TEAM,
@@ -174,10 +174,13 @@ function Asked(props: Readonly<SideProps>) {
   const { team, setChosen } = useTeam(release);
   const open = openPoints(release);
   const failed = release.asking === 'failed';
-  const suggested = release.points.filter((p) => !p.answer && p.options.some((o) => o.suggested)).length;
+  const seen = release.points.flatMap((p) => {
+    const suggested = p.answer ? undefined : p.options.find((o) => o.suggested);
+    return suggested ? [{ point: p.id, question: p.text, label: suggested.label }] : [];
+  });
   const written = Boolean(release.said) || release.points.length > 0;
-  const take = !off && suggested > 0 && (
-    <TextLink onClick={() => void send(actions.takeSuggestions)}>{takeWords(suggested)}</TextLink>
+  const take = !off && seen.length > 0 && (
+    <TextLink onClick={() => void send(() => actions.takeSuggestions(seen))}>{takeWords(seen.length)}</TextLink>
   );
   const askAgain = () => {
     if (team) void send(() => actions.ask(team));
@@ -203,10 +206,18 @@ function Asked(props: Readonly<SideProps>) {
             </div>
           )}
           {release.points.map((point, i) => (
-            <PointCard key={point.id} point={point} number={i + 1} off={off} actions={actions} />
+            <PointCard
+              key={point.id}
+              releaseKey={release.key}
+              point={point}
+              number={i + 1}
+              off={off}
+              actions={actions}
+            />
           ))}
         </div>
       )}
+      <LeftWords releaseKey={release.key} points={release.points} />
       {written && open === 0 && (
         <p className="gl-muted">Nothing is open. Smaller choices are taken for you and marked.</p>
       )}

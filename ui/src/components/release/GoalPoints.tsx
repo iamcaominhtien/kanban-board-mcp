@@ -1,13 +1,33 @@
 /** The points the PM cannot decide: a question with its answers, or words of one's own (`goal.point.*`). */
 import { useEffect, useRef, useState } from 'react';
+import { chosenActor } from '../../api/actorHeader';
+import type { PointPick } from '../../api/aiReleases';
 import { Button, Note, TextLink } from '../ai/release/releaseParts';
 import type { GoalPoint } from '../../types/aiReleases';
 import { COULD_NOT_ANSWER } from './goalLogic';
 import type { GoalActions } from './useGoal';
+import { useKept } from './useKept';
 
-type Pick = { option: string } | { text: string };
+/** Words typed at a point and not sent, by the point's id, with the question they were typed for. */
+type Unsent = Record<string, { question: string; text: string }>;
+
+const NOTHING_TYPED: Unsent = {};
+
+const useUnsent = (releaseKey: string) => useKept<Unsent>(`${releaseKey}/own`, NOTHING_TYPED);
+
+/** Words that were typed for a question the PM does not ask any more: they stay until the person lets them go. */
+export function LeftWords({ releaseKey, points }: Readonly<{ releaseKey: string; points: GoalPoint[] }>) {
+  const [unsent, setUnsent] = useUnsent(releaseKey);
+  const left = Object.entries(unsent).filter(([id, { text }]) => text.trim() && !points.some((p) => p.id === id));
+  return left.map(([id, { question, text }]) => (
+    <Note key={id} action={<TextLink onClick={() => setUnsent(({ [id]: _, ...rest }) => rest)}>Clear</TextLink>}>
+      The PM no longer asks “{question}” Your words were: “{text}”
+    </Note>
+  ));
+}
 
 interface PointCardProps {
+  releaseKey: string;
   point: GoalPoint;
   number: number;
   /** Nothing can be picked: offline, or no right to change. */
@@ -16,9 +36,12 @@ interface PointCardProps {
 }
 
 /** One point: its question, the answers, and a field for words of one's own. */
-export function PointCard({ point, number, off, actions }: Readonly<PointCardProps>) {
-  const [own, setOwn] = useState('');
-  const [sending, setSending] = useState<Pick | null>(null);
+export function PointCard({ releaseKey, point, number, off, actions }: Readonly<PointCardProps>) {
+  const [unsent, setUnsent] = useUnsent(releaseKey);
+  const own = unsent[point.id]?.text ?? '';
+  const setOwn = (change: (now: string) => string) =>
+    setUnsent((all) => ({ ...all, [point.id]: { question: point.text, text: change(all[point.id]?.text ?? '') } }));
+  const [sending, setSending] = useState<PointPick | null>(null);
   const [trouble, setTrouble] = useState<{ said: string | null; again: () => void } | null>(null);
   // where the focus goes after what was just done in this window, once
   const [focusNext, setFocusNext] = useState<'first' | 'change' | null>(null);
@@ -33,7 +56,7 @@ export function PointCard({ point, number, off, actions }: Readonly<PointCardPro
     if (!saved.ok) setTrouble({ said: saved.said, again });
     return saved.ok;
   };
-  const pick = async (choice: Pick) => {
+  const pick = async (choice: PointPick) => {
     if (sending || answered || off) return;
     setSending(choice);
     const ok = await run(
@@ -42,15 +65,20 @@ export function PointCard({ point, number, off, actions }: Readonly<PointCardPro
     );
     setSending(null);
     if (!ok) return;
-    setOwn('');
+    // what was sent is kept now; words typed beside a picked answer come back with "Change"
+    if ('text' in choice) setOwn((now) => (now.trim() === choice.text ? '' : now));
     setFocusNext('change');
   };
   const change = async () => {
+    if (!answer) return;
     const ok = await run(
-      () => actions.reopen(point.id),
+      () => actions.reopen(point.id, answer.at),
       () => void change(),
     );
-    if (ok) setFocusNext('first');
+    if (!ok) return;
+    // an answer in one's own words is there to be changed, not to be typed again
+    if (answer.key === null) setOwn((now) => now || answer.text);
+    setFocusNext('first');
   };
 
   useEffect(() => {
@@ -79,7 +107,7 @@ export function PointCard({ point, number, off, actions }: Readonly<PointCardPro
             aria-pressed={chosen(option.key)}
             aria-disabled={locked || undefined}
             ref={i === 0 ? first : undefined}
-            onClick={() => void pick({ option: option.key })}
+            onClick={() => void pick({ option: option.key, label: option.label, question: point.text })}
           >
             <span>
               <span className="gl-option-name">
@@ -91,7 +119,10 @@ export function PointCard({ point, number, off, actions }: Readonly<PointCardPro
           </button>
         ))}
       </div>
-      {answer && answer.key === null && <p className="gl-answer">{answer.text}</p>}
+      {answer?.key === null && <p className="gl-answer">{answer.text}</p>}
+      {answer && answer.by !== (chosenActor() ?? 'user') && own.trim() && (
+        <p className="gl-muted">Your words were not sent: “{own.trim()}”</p>
+      )}
       {sending && (
         <output className="gl-working">
           <span className="ck-spin" />
@@ -130,7 +161,7 @@ export function PointCard({ point, number, off, actions }: Readonly<PointCardPro
           className="gl-own"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!sendWhy) void pick({ text: own.trim() });
+            if (!sendWhy) void pick({ text: own.trim(), question: point.text });
           }}
         >
           <label className="gl-own-label">
@@ -140,7 +171,10 @@ export function PointCard({ point, number, off, actions }: Readonly<PointCardPro
               placeholder="Type an answer…"
               value={own}
               readOnly={locked}
-              onChange={(e) => setOwn(e.target.value)}
+              onChange={(e) => {
+                const { value } = e.target;
+                setOwn(() => value);
+              }}
             />
           </label>
           <Button primary submit why={off ? 'Not to be answered now' : sendWhy}>

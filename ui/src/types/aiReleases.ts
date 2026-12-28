@@ -65,6 +65,12 @@ export interface ReleaseGoal {
   mustNotBreak: string[];
 }
 
+/** One line of "Done when". The id stays with the line as long as it is there, whatever it says. */
+export interface GoalLine {
+  id: string;
+  text: string;
+}
+
 export interface PointOption {
   key: string;
   label: string;
@@ -84,6 +90,8 @@ export interface GoalPoint {
 
 export interface Release {
   goal: ReleaseGoal;
+  /** `goal.doneWhen` with the id of each line: what a change of one line is sent with. */
+  lines: GoalLine[];
   /** The goal in the PM's own words. */
   said: string;
   points: GoalPoint[];

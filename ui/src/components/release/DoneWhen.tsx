@@ -1,0 +1,200 @@
+/** "Done when" on the goal page: a line each, changed, deleted with Undo, or added (`goal.field.*`). */
+import { useEffect, useRef, useState } from 'react';
+import { newRequestKey } from '../../api/requestKey';
+import { Note, TextLink } from '../ai/release/releaseParts';
+import type { GoalLine } from '../../types/aiReleases';
+import { Editor, afterSave, type Draft } from './GoalEditor';
+import { COULD_NOT_SAVE, NO_LINE_YET, NOT_WRITTEN } from './goalLogic';
+import type { GoalActions } from './useGoal';
+import { useKept } from './useKept';
+
+/** How long "Line deleted" keeps its Undo. */
+const UNDO_MS = 10_000;
+
+/**
+ * An open line. It is tied to the line by its id and never by its place, so whatever happens to the list meanwhile it
+ * is saved over its own line, or over nothing.
+ */
+interface OpenLine extends Draft {
+  id: string;
+  /** What the line said when the person opened it; null for a line they add. */
+  was: string | null;
+  /** Where it stood, for showing it when the line is gone. */
+  at: number;
+}
+
+const NOTHING_OPEN: OpenLine[] = [];
+
+interface DoneWhenProps {
+  lines: GoalLine[];
+  read: boolean;
+  actions: GoalActions;
+  releaseKey: string;
+  warn: string | null;
+  /** Nothing but the goal sentence is written yet, so no line is missing. */
+  untouched: boolean;
+}
+
+/** What stands in the list: the kept lines, the open ones whose line is gone where they stood, and new ones last. */
+function rowsOf(lines: GoalLine[], open: OpenLine[]) {
+  const drafts = new Map(open.map((one) => [one.id, one]));
+  const rows: { id: string; line: GoalLine | null; draft: OpenLine | null }[] = lines.map((line) => ({
+    id: line.id,
+    line,
+    draft: drafts.get(line.id) ?? null,
+  }));
+  const kept = new Set(lines.map((line) => line.id));
+  for (const draft of open) {
+    if (kept.has(draft.id)) continue;
+    rows.splice(draft.was === null ? rows.length : draft.at, 0, { id: draft.id, line: null, draft });
+  }
+  return rows;
+}
+
+/** The list. Every open line stays open with its words, whoever changes the others. */
+export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: Readonly<DoneWhenProps>) {
+  const [open, setOpen] = useKept<OpenLine[]>(`${releaseKey}/lines`, NOTHING_OPEN);
+  const [deleted, setDeleted] = useState<{ id: string; text: string; at: number } | null>(null);
+  const [trouble, setTrouble] = useState<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const add = useRef<HTMLDivElement>(null);
+  // the line whose editor the person has just opened, and the one that gets the focus when its editor is gone
+  const opened = useRef<string | null>(null);
+  const back = useRef<string | null>(null);
+  useEffect(() => {
+    if (!deleted) return;
+    const timer = globalThis.setTimeout(() => setDeleted(null), UNDO_MS);
+    return () => globalThis.clearTimeout(timer);
+  }, [deleted]);
+  useEffect(() => {
+    const target = back.current;
+    if (target === null) return;
+    back.current = null;
+    if (document.activeElement !== document.body) return;
+    const at = lines.findIndex((line) => line.id === target);
+    const row = at < 0 ? null : list.current?.children[at]?.querySelector<HTMLElement>('button.gl-line');
+    (row ?? add.current?.querySelector('button'))?.focus();
+  });
+
+  const change = (id: string, next: (now: OpenLine) => OpenLine | null) =>
+    setOpen((all) => all.map((one) => (one.id === id ? next(one) : one)).filter((one) => one !== null));
+  const close = (id: string) => {
+    back.current = id;
+    change(id, () => null);
+  };
+  const standing = (id: string) => lines.find((line) => line.id === id)?.text ?? null;
+  /** What an edit is made over: after a refusal the person has seen what stands there now. */
+  const basis = (one: OpenLine) => (one.trouble?.conflict ? standing(one.id) : one.was);
+
+  const remove = async (one: OpenLine) => {
+    const text = basis(one);
+    const at = lines.findIndex((line) => line.id === one.id);
+    if (text === null || at < 0) {
+      close(one.id);
+      return;
+    }
+    setTrouble(null);
+    const saved = await actions.writeLine(one.id, { text: '', was: text });
+    if (saved.ok) {
+      close(one.id);
+      setDeleted({ id: one.id, text, at });
+    } else if (saved.conflict) change(one.id, (now) => afterSave(now, one.text, one.was, saved));
+    else setTrouble(saved.said ?? COULD_NOT_SAVE);
+  };
+  const save = async (one: OpenLine) => {
+    const text = one.text.trim();
+    // a line saved empty is a deleted line, and can be put back
+    if (!text) {
+      await remove(one);
+      return;
+    }
+    const was = basis(one);
+    // a line that somebody removed goes back where it stood
+    const place = was === null && one.was !== null ? { at: one.at } : {};
+    const saved = await actions.writeLine(one.id, { text, was, ...place });
+    if (saved.ok) back.current = one.id;
+    change(one.id, (now) => afterSave(now, one.text, text, saved));
+  };
+  const undo = async () => {
+    if (!deleted) return;
+    setTrouble(null);
+    const saved = await actions.writeLine(deleted.id, { text: deleted.text, was: null, at: deleted.at });
+    if (saved.ok) setDeleted(null);
+    else setTrouble(saved.said ?? COULD_NOT_SAVE);
+  };
+  const start = (id: string, was: string | null, at: number) => {
+    opened.current = id;
+    setOpen((all) => [...all, { id, was, at, text: was ?? '', trouble: null }]);
+  };
+  const adding = open.some((one) => one.was === null && standing(one.id) === null);
+  const rows = rowsOf(lines, open);
+
+  return (
+    <div className="gl-stack">
+      <h2 className="gl-label">Done when</h2>
+      {trouble && <Note tone="bad">{trouble}</Note>}
+      {deleted && (
+        <Note
+          action={
+            <TextLink focus onClick={() => void undo()}>
+              Undo
+            </TextLink>
+          }
+        >
+          Line deleted
+        </Note>
+      )}
+      {rows.length === 0 && <p className="gl-muted">{untouched || read ? NOT_WRITTEN : NO_LINE_YET}</p>}
+      <ul className="gl-lines" ref={list}>
+        {rows.map(({ id, line, draft }, at) => (
+          <li key={id}>
+            {draft && (
+              <Editor
+                label="Line of “Done when”"
+                draft={draft}
+                // the same words as before: the change has not reached this window yet
+                now={line && line.text === draft.was ? null : (line?.text ?? '')}
+                tall={false}
+                multiline={false}
+                off={read}
+                focus={opened.current === id}
+                warn={warn}
+                onChange={(text) => change(id, (now) => ({ ...now, text }))}
+                onSave={() => save(draft)}
+                onClose={() => close(id)}
+                onDelete={line ? () => remove(draft) : undefined}
+              />
+            )}
+            {!draft && line && <Line text={line.text} read={read} onOpen={() => start(id, line.text, at)} />}
+          </li>
+        ))}
+      </ul>
+      {!read && (
+        <div className="gl-add" ref={add}>
+          <TextLink
+            onClick={() => {
+              if (!adding) start(newRequestKey(), null, lines.length);
+            }}
+          >
+            Add a line
+          </TextLink>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Line({ text, read, onOpen }: Readonly<{ text: string; read: boolean; onOpen: () => void }>) {
+  const words = (
+    <>
+      <i aria-hidden="true" />
+      <span>{text}</span>
+    </>
+  );
+  if (read) return <p className="gl-line">{words}</p>;
+  return (
+    <button type="button" className="gl-line" onClick={onOpen}>
+      {words}
+    </button>
+  );
+}
