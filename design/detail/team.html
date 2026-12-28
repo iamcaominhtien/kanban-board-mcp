@@ -32,7 +32,7 @@ function page(o = {}) {
     <section class="stack"><h3 class="home-h3">1. What the board knew at ${o.at ?? '15:00'}</h3>${o.facts ?? known()}<p>${esc(o.then ?? 'That did not explain it, so I asked.')}</p></section>
     ${o.talk ? `<section class="stack"><h3 class="home-h3">2. The question and the answer</h3><ul class="ai-talk">${o.talk}</ul></section>` : ''}${o.end ?? ''}`;
   const right = `${AI.card('says', `${AI.top('Asked earlier today')}${o.earlier === null ? '<p>No team was asked yet today.</p>' : `<ul class="ai-talk">${o.earlier ?? EARLIER}</ul>`}`, { el: 'earlier' })}<section class="stack"><h2 class="home-h2">When I ask</h2>${AI.rows(RULES.map((r) => `<li class="ai-row">${esc(r)}</li>`))}<p>Each question is one more turn for the team. ${AI.plan()}</p></section>`;
-  return AI.page(left, right, { head: AI.head({ tab: 'desk', title: o.calm ? 'I look first, and ask only when I must' : 'I asked, so you don’t have to', sub: o.sub ?? 'Wednesday 14 October, 15:02. I look first, ask second, and come to you only when you are needed.', figure: o.figure ?? 'work' }) });
+  return AI.page(left, right, { head: AI.head({ tab: 'desk', title: o.calm ? 'I look first, and ask only when I must' : 'I asked, so you don’t have to', subF: 'day.at, board_checkin.asked_at', sub: o.sub ?? 'Wednesday 14 October, 15:02. I look first, ask second, and come to you only when you are needed.', figure: o.figure ?? 'work' }) });
 }
 const question = (when = '15:00') => AI.say('board', when, ASK, { el: 'question' });
 const answer = (who, when, words, o) => AI.say(who, when, words, { el: 'answer', ...o });

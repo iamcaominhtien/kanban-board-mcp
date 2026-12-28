@@ -43,12 +43,12 @@ const G = 'aisettings.log.';
 /** The list of the days, once somebody has decided. old: there are texts that are older than the days */
 const held = (old) => [['30 days', `${G}${old ? 'shorter_old' : 'shorter'}`, false], ['90 days', `${G}${old ? 'kept_old' : 'kept'}`, true], ['180 days', `${G}${old ? 'longer_old' : 'longer'}`, false], ['365 days', '', false], ['Keep everything', `${G}kept_all`, false]];
 const HELD_ALL = [['30 days', '', false], ['90 days', `${G}confirm_all_old`, false], ['180 days', '', false], ['365 days', '', false], ['Keep everything', `${G}kept_all`, true]];
-const tonight = (n) => `${n} entries are older. Their text is emptied tonight at 03:00. Until then “Keep everything” keeps it.`;
+const tonight = (n) => `${n} entries are older. Their text is emptied tonight at 03:00. Until then “Keep everything” keeps it. Refusals keep theirs for 365 days.`;
 const KEEPS = 'You chose this on 14 October. Nothing is emptied any more. What is emptied already does not come back.';
 /** The sentence under “Keep the text of entries for”. */
 function keptWords(o) {
   if (o.all) return KEEPS;
-  if (o.kept) return `You said yes on 14 October. ${o.old ? tonight(o.old) : `The first texts are emptied on ${o.first ?? '30 December'}.`}`;
+  if (o.kept) return `You said yes on 14 October. ${o.old ? tonight(o.old) : `The first texts are emptied on ${o.first ?? '30 December'}. Refusals keep theirs for 365 days.`}`;
   return 'Nothing is deleted yet. After your yes, older text is gone for good.';
 }
 /** Where the list of the days opens. */
@@ -93,7 +93,7 @@ function page(o = {}) {
   ])}</section>`;
   const teams = `<section class="stack"><h2 class="home-h2">Teams</h2>${AI.rows([AI.setting('Ask teams that are quiet', 'After 25 minutes, one question.', toggle(o.ask ?? true, 'Ask teams that are quiet', { el: 'askteams', f: 'ops.board_ai.ask_teams', ...o.askO }), { plan: true, more: o.askLine })])}</section>`;
   const logs = `<section class="stack" data-el="log"><h2 class="home-h2">The log</h2>${o.log ?? logOf({ off })}</section>`;
-  return AI.page(`${o.note ?? ''}${o.left ?? `${often}${finds}${teams}${logs}`}`, o.left ? null : may({ off, ...o.may }), { cls: 'is-halves', head: AI.head({ tab: 'aisettings', title: 'Board AI', sub: 'Settings › AI › Board AI, for the project Kanban Redesign', figure: o.figure ?? 'work' }), band: o.left ? '' : mode('mode' in o ? o.mode : 1, { off, ...o.modeO }), over: o.dialog });
+  return AI.page(`${o.note ?? ''}${o.left ?? `${often}${finds}${teams}${logs}`}`, o.left ? null : may({ off, ...o.may }), { cls: 'is-halves', head: AI.head({ tab: 'aisettings', title: 'Board AI', subF: 'project.name', sub: 'Settings › AI › Board AI, for the project Kanban Redesign', figure: o.figure ?? 'work' }), band: o.left ? '' : mode('mode' in o ? o.mode : 1, { off, ...o.modeO }), over: o.dialog });
 }
 const saved = AI.word('Saved. It counts from the next look.', { el: 'saved' });
 const ALL = (n, over) => ({ ...Object.fromEntries(KINDS.map((k) => [k[0], n])), ...over });

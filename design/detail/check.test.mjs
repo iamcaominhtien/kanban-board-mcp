@@ -194,6 +194,24 @@ tests.push(['with older texts, every click on the days leads to the words for ol
     }
   }
 }]);
+tests.push(['the ways into older texts are there: after the save, after a failed one and from “Keep everything”', () => {
+  const list = JSON.parse(fs.readFileSync(path.join(HERE, 'states.json'), 'utf8'));
+  const to = (id) => list.find((row) => row.id === id).moves.map((move) => move.to);
+  for (const part of ['log.check', 'aisettings.log']) {
+    for (const [from, end] of [['saving', 'kept_old'], ['save_failed', 'confirm_old'], ['kept_all_open', 'confirm_all_old']]) assert.ok(to(`${part}.${from}`).includes(`${part}.${end}`), `${part}.${from} has no way to ${end}`);
+  }
+}]);
+tests.push(['the list of the days, pressed in the page, stays with the words for older texts', async () => {
+  for (const part of ['log.check', 'aisettings.log']) {
+    for (const [control, end] of [['30 days', 'shorter_old'], ['180 days', 'longer_old'], ['Keep everything', 'kept_all'], ['', 'kept_old']]) {
+      await onPage(`${part.split('.')[0]}.html?state=${part}.kept_old_open&motion=reduced`, async (page) => {
+        const list = page.locator('.stage .ai-pick', { has: page.locator('[role="menu"]') });
+        await (control ? list.getByRole('menuitemradio', { name: control }) : list.locator('button.ai-list')).click();
+        await page.waitForSelector(`.stage[data-state="${part}.${end}"]`, { timeout: 5000 });
+      });
+    }
+  }
+}]);
 tests.push(['a control that nothing plays says so', () => onPage('desk.html?state=desk.panel.suggestion&motion=reduced', async (page) => {
   await page.locator('.stage').getByRole('button', { name: /^Dismissed/ }).click();
   assert.match(await page.textContent('.kb-info'), /is drawn here and not played/);
