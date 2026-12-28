@@ -81,6 +81,9 @@ pub async fn add_comment(
     for (key, value) in meta.into_iter().flatten() {
         comment.insert(key.clone(), value.clone());
     }
+    if let Some(label) = act::current_client() {
+        comment.insert("client_label".into(), json!(label));
+    }
     comments.push(Value::Object(comment));
     act::record(
         &mut ticket.activity_log,

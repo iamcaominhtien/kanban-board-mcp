@@ -131,6 +131,7 @@ GET /ai/power
 POST /ai/power/wake
 GET /projects/{project_id}/questions
 GET /questions
+GET /projects/{project_id}/outside-ais
 POST /questions/{question_id}/answer
 POST /questions/{question_id}/undo
 POST /questions/{question_id}/later

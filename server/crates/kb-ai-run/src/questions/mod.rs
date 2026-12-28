@@ -5,6 +5,7 @@
 //! The clock that takes a suggestion, and the delivery of answers, run in [`tick`], in the process that owns the runs.
 
 mod delivery;
+mod outside;
 mod view;
 
 use std::collections::HashSet;
@@ -23,8 +24,9 @@ use kb_db::sea_orm::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-pub(crate) use delivery::{Outbox, RESUME, outbox_for_words};
+pub(crate) use delivery::{Outbox, RESUME, claim_read, outbox_for_words};
 pub use delivery::{after_wake, recover, register_action, tick};
+pub use outside::{Check, MAX_OPEN_PER_CLIENT, MAX_WAIT_SECONDS, OutsideAsk, ask_outside, check};
 pub use view::{list, view_of};
 
 use crate::runs::{self, RunError};
@@ -93,6 +95,9 @@ pub struct Answer {
     /// replaces the suggestion the board had taken
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub change: bool,
+    /// the AI from outside that asked was gone, so the answer is a comment on its ticket
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gone: bool,
 }
 
 impl Answer {
@@ -371,7 +376,7 @@ fn read_answer(row: &ai_question::Model, key: Option<&str>, text: Option<&str>) 
     match (choice.needs_reason, &text) {
         (true, None) => Err(Error::Invalid("This option needs a reason: send it as `text`.".to_string())),
         (false, Some(_)) => Err(Error::Invalid("Send `key` or `text`, not both.".to_string())),
-        _ => Ok(Answer { key: Some(choice.key), label: Some(choice.label), text, change: false }),
+        _ => Ok(Answer { key: Some(choice.key), label: Some(choice.label), text, ..Answer::default() }),
     }
 }
 

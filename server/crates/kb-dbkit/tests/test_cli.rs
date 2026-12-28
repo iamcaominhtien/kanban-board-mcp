@@ -171,7 +171,7 @@ async fn test_the_command_line_says_what_the_python_script_said() {
     assert_eq!(codes, [0, 0, 2, 2, 0, 0, 3, 3, 0, 2, 2, 2, 4, 0, 3, 2, 2, 2]);
     assert_eq!(
         ran[0].1,
-        "ok    A file on this computer · <dir>/source.db\nnote  Already holds a Kanban board · 104 tables, 4 tickets\n      Use it as it is (Use this database), or empty it in the next step to copy your data in."
+        "ok    A file on this computer · <dir>/source.db\nnote  Already holds a Kanban board · 105 tables, 4 tickets\n      Use it as it is (Use this database), or empty it in the next step to copy your data in."
     );
     assert_eq!(
         ran[2].1,
@@ -180,10 +180,10 @@ async fn test_the_command_line_says_what_the_python_script_said() {
     );
     assert_eq!(
         ran[4].1,
-        "Source   SQLite, 86 tables · about 1,000 rows, schema at head\n\
+        "Source   SQLite, 87 tables · about 1,000 rows, schema at head\n\
          Target   SQLite 3.X, empty\n\
          ok  target can create tables\n\
-         ok  copy order resolved from foreign keys (86 tables)\n\
+         ok  copy order resolved from foreign keys (87 tables)\n\
          note  Docs search is rebuilt\n\
          Dry run: nothing was written.  Exit 0"
     );
@@ -192,9 +192,9 @@ async fn test_the_command_line_says_what_the_python_script_said() {
     assert_eq!(
         copied[copied.len() - 8..],
         [
-            "copied    86 tables, 1,444 rows, N min N s",
-            "ok  Row counts · equal in all 86 tables",
-            "ok  Content · 840 rows read back and compared (500 at random per big table)",
+            "copied    87 tables, 1,448 rows, N min N s",
+            "ok  Row counts · equal in all 87 tables",
+            "ok  Content · 844 rows read back and compared (500 at random per big table)",
             "ok  Links between rows · the same 62 kinds of link on both sides (80 row(s) already pointed at a deleted row in the source and still do)",
             "ok  Counters · the next ticket number carries on from prefix 0 plain-2,147,483,648",
             "ok  Docs search · 3 of 1 pages indexed",
@@ -203,7 +203,7 @@ async fn test_the_command_line_says_what_the_python_script_said() {
         ]
     );
     assert!(ran[6].1.ends_with(
-        "The target is not empty (104 tables).\n\
+        "The target is not empty (105 tables).\n\
          Pass --empty-first to delete what it holds, or --resume to go on with an interrupted copy."
     ));
     assert!(ran[7].1.ends_with("Not confirmed; nothing was written."));
@@ -215,7 +215,7 @@ async fn test_the_command_line_says_what_the_python_script_said() {
          error      Data too long for column 'name' at row 1\n\
          column     project.name  (VARCHAR → VARCHAR)\n\
          value      70,000 characters\n\
-         30 of 86 tables are done. Fix the target, then run again with --resume."
+         30 of 87 tables are done. Fix the target, then run again with --resume."
     ));
     assert_eq!(
         ran[13].1,

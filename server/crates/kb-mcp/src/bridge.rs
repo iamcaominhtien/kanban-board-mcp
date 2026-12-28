@@ -14,9 +14,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kb_base::{pyjson, pytext};
+use reqwest::header::HeaderValue;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex;
+
+use crate::outside::{CLIENT_HEADER, ClientIdentity, NAME_HEADER};
 
 pub const URL_ENV: &str = "KANBAN_MCP_URL";
 pub const TOKEN_ENV: &str = "KANBAN_RUN_TOKEN";
@@ -81,16 +84,28 @@ fn failure(err: &reqwest::Error) -> String {
     }
 }
 
-/// Deliver one message and write what comes back.
-pub async fn forward(client: &reqwest::Client, out: &Output, message: Value, url: &str, token: &str) {
-    let sent = client
+/// Deliver one message, as the client `identity` says it is, and write what comes back.
+pub async fn forward(
+    client: &reqwest::Client,
+    out: &Output,
+    message: Value,
+    url: &str,
+    token: &str,
+    identity: &ClientIdentity,
+) {
+    let mut request = client
         .post(url)
         .header("Content-Type", "application/json")
         .header("Accept", "application/json, text/event-stream")
-        .header("Authorization", format!("Bearer {token}"))
-        .body(pyjson::dumps(&message))
-        .send()
-        .await;
+        .header("Authorization", format!("Bearer {token}"));
+    for (header, value) in [(CLIENT_HEADER, &identity.id), (NAME_HEADER, &identity.name)] {
+        // cleaned first: a header cannot hold a line break
+        let value = value.as_deref().and_then(kb_ai_run::outside::clean);
+        if let Some(value) = value.and_then(|v| HeaderValue::from_bytes(v.as_bytes()).ok()) {
+            request = request.header(header, value);
+        }
+    }
+    let sent = request.body(pyjson::dumps(&message)).send().await;
     let outcome = match sent {
         // `urlopen` raises for an answer that is not a success
         Ok(response) if !response.status().is_success() => {
@@ -140,6 +155,7 @@ where
     let mut tasks = Vec::new();
     let mut lines = BufReader::new(input);
     let mut raw = Vec::new();
+    let mut identity = ClientIdentity { id: Some(kb_base::time::uuid4()), name: None };
     loop {
         raw.clear();
         match lines.read_until(b'\n', &mut raw).await {
@@ -154,8 +170,12 @@ where
         let Ok(message) = serde_json::from_str::<Value>(line) else {
             continue;
         };
+        if message.get("method").and_then(Value::as_str) == Some("initialize") {
+            identity.name = message.pointer("/params/clientInfo/name").and_then(Value::as_str).map(str::to_string);
+        }
         let (client, out, url, token) = (client.clone(), out.clone(), url.to_string(), token.to_string());
-        tasks.push(tokio::spawn(async move { forward(&client, &out, message, &url, &token).await }));
+        let identity = identity.clone();
+        tasks.push(tokio::spawn(async move { forward(&client, &out, message, &url, &token, &identity).await }));
     }
     // stdin closed: let answers that are still on their way finish
     for task in tasks {

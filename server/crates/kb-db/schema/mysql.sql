@@ -1792,6 +1792,18 @@ CREATE TABLE ai_question (
 	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
+CREATE TABLE mcp_client (
+	id VARCHAR(255) NOT NULL, 
+	client_name LONGTEXT NOT NULL, 
+	label LONGTEXT NOT NULL, 
+	first_seen LONGTEXT NOT NULL, 
+	last_seen LONGTEXT NOT NULL, 
+	ticket_id LONGTEXT, 
+	project_id LONGTEXT, 
+	last_action LONGTEXT, 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
 CREATE INDEX ix_ai_question_project_id ON ai_question (project_id);
 
 CREATE INDEX ix_ai_question_run_id ON ai_question (run_id);

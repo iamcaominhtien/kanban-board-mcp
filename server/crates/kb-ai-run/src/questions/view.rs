@@ -100,6 +100,7 @@ fn json_of(row: &ai_question::Model, project: &Project, waits: &Waits) -> Value 
         "undo_until": undo_until(row).map(iso),
         "waits_for_other": waits.other,
         "waits_for_check": waits.check,
+        "asker_gone": answer_of(row).is_some_and(|a| a.gone),
         "ticket_deleted": ticket_deleted,
     })
 }

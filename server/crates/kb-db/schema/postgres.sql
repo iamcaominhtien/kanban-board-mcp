@@ -1792,6 +1792,18 @@ CREATE TABLE ai_question (
 	PRIMARY KEY (id)
 );
 
+CREATE TABLE mcp_client (
+	id VARCHAR NOT NULL, 
+	client_name VARCHAR NOT NULL, 
+	label VARCHAR NOT NULL, 
+	first_seen VARCHAR NOT NULL, 
+	last_seen VARCHAR NOT NULL, 
+	ticket_id VARCHAR, 
+	project_id VARCHAR, 
+	last_action VARCHAR, 
+	PRIMARY KEY (id)
+);
+
 CREATE INDEX ix_ai_question_project_id ON ai_question (project_id);
 
 CREATE INDEX ix_ai_question_run_id ON ai_question (run_id);

@@ -157,7 +157,7 @@ pub async fn add_work_log(
     let attachments = clean_attachments(new.attachments)?;
     let mut logs = loads(&ticket.work_log)?;
     let now_iso = time::now_iso();
-    logs.push(json!({
+    let mut entry = json!({
         "id": time::uuid4(),
         "author": new.author,
         "role": new.role,
@@ -171,7 +171,11 @@ pub async fn add_work_log(
         "linked_test_case": linked_test_case,
         "linkedTestCase": linked_test_case,
         "updated_at": now_iso,
-    }));
+    });
+    if let Some(label) = act::current_client() {
+        put(&mut entry, "client_label", json!(label));
+    }
+    logs.push(entry);
     act::record(
         &mut ticket.activity_log,
         "work_log",

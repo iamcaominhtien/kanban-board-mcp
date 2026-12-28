@@ -294,6 +294,11 @@ async fn withdraw_gone() -> Result<(), DbErr> {
     Ok(())
 }
 
+/// Mark an answer as read by whoever asked it.
+pub(crate) async fn claim_read(row: &ai_question::Model) -> Result<bool, DbErr> {
+    claim(&database::session(), row).await
+}
+
 /// Mark a row as sent, unless someone else did or its answer changed since it was read. True: the caller sends it.
 async fn claim(session: &Session, row: &ai_question::Model) -> Result<bool, DbErr> {
     let state = if row.state == "answering" { "answered" } else { row.state.as_str() };
@@ -440,6 +445,10 @@ fn says_nothing_new(row: &ai_question::Model) -> bool {
 async fn deliver() -> Result<(), RunError> {
     let mut by_run: BTreeMap<String, Vec<ai_question::Model>> = BTreeMap::new();
     for row in unsent(None).await? {
+        if let Some(client) = crate::outside::asker_client(&row) {
+            logged("answer to an AI from outside", deliver_outside(row, &client).await);
+            continue;
+        }
         if row.state == "answered" && says_nothing_new(&row) {
             claim(&database::session(), &row).await?;
             continue;
@@ -484,6 +493,47 @@ async fn deliver_run(run_id: &str, rows: Vec<ai_question::Model>) -> Result<(), 
             }
         }
     }
+    Ok(())
+}
+
+/// An answer to an AI from outside: it reads it with `ask_person(action='check')`. Once that connection has been silent
+/// for longer than it counts as at work, the answer is written on its ticket instead. A suggestion the board took for
+/// it is nobody's answer, so nothing is written.
+async fn deliver_outside(row: ai_question::Model, client: &str) -> Result<(), RunError> {
+    let session = database::session();
+    if row.state != "answered" {
+        claim(&session, &row).await?;
+        return Ok(());
+    }
+    let caller = crate::outside::find(client).await?;
+    if caller.is_some_and(|c| crate::outside::at_work(&c.last_seen, kb_base::time::now())) {
+        return Ok(());
+    }
+    let Some(mut answer) = answer_of(&row) else {
+        claim(&session, &row).await?;
+        return Ok(());
+    };
+    if !claim(&session, &row).await? {
+        return Ok(());
+    }
+    if row.ticket_id.is_none() {
+        return Ok(());
+    }
+    answer.gone = true;
+    ai_question::Entity::update_many()
+        .col_expr(ai_question::Column::Answer, Expr::value(serde_json::to_string(&answer).ok()))
+        .filter(ai_question::Column::Id.eq(row.id.as_str()))
+        .exec(&session)
+        .await?;
+    session.commit().await?;
+    let label = object(Some(&row.asker)).get("label").and_then(Value::as_str).unwrap_or_default().to_string();
+    let by = row.answered_by.clone().unwrap_or_else(|| "board".to_string());
+    let text = format!("**Answer** to {label}, who asked “{}”:\n{}", row.text, answer.words());
+    if let Err(err) = comment(row.ticket_id.as_deref(), &by, &text, &row.id).await {
+        unclaim(&row).await?;
+        return Err(err);
+    }
+    publish(&row.id, "answered").await;
     Ok(())
 }
 
