@@ -6,7 +6,7 @@ import { hhmm, useNow } from '../aiUi';
 import { Answered, Head, Note, OwnWords, Options, Said, Sending, TenSeconds, TryAgain } from './parts';
 import css from './questionCard.module.css';
 import { ReasonDialog } from './ReasonDialog';
-import { focusChoice, mayTakeFocus, useSteady } from './steady';
+import { focusCard, focusChoice, mayTakeFocus, useSteady } from './steady';
 import { useCardActions, type CardActions } from './useCardActions';
 import { useReadOnly } from './useReadOnly';
 import {
@@ -46,12 +46,16 @@ function useOff(noRight: boolean) {
   return online ? '' : LOST;
 }
 
-/** Seconds left to take an answer back. */
-function useSecondsLeft(question: Question): number {
+/**
+ * Seconds left to take an answer back. An answer this card sent is counted from the moment it left (`sentAt`): the
+ * board's time says nothing about it on a computer whose clock is wrong, and the Undo would never show.
+ */
+function useSecondsLeft(question: Question, sentAt: number | null): number {
   const counting = question.state === 'answering';
   const now = useNow(250, counting);
   if (!counting || !question.undoUntil) return 0;
-  const left = Math.ceil((Date.parse(question.undoUntil) - now) / 1000);
+  const until = sentAt === null ? Date.parse(question.undoUntil) : sentAt + UNDO_SECONDS * 1000;
+  const left = Math.ceil((until - now) / 1000);
   return Math.min(UNDO_SECONDS, Math.max(0, left));
 }
 
@@ -234,21 +238,12 @@ function Counting({ question: q, actions, left }: BodyProps & { left: number }) 
 }
 
 /** A question that took its suggestion: it can be changed while the work was stopped for it. */
-function Defaulted({ question: q, actions, off, draft }: BodyProps & { draft: Draft }) {
+function Defaulted({ question: q, actions, off, draft, keepIt }: BodyProps & { draft: Draft; keepIt: () => void }) {
   const canChange = q.level === 'stops';
   if (canChange && draft.changing) {
-    const keepIt = () => draft.setChanging(false);
     const current = q.answer?.key;
     return (
-      <div
-        className={css.stack}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape' || draft.text) return;
-          // or the ticket around the card would close with the same key
-          e.preventDefault();
-          keepIt();
-        }}
-      >
+      <div className={css.stack}>
         {actions.failure?.kind === 'send' && <SendFailed actions={actions} body={actions.failure.body} />}
         <Options
           options={q.options.map((o) => (o.key === current ? { ...o, cost: 'It went on with this' } : o))}
@@ -292,7 +287,7 @@ function Defaulted({ question: q, actions, off, draft }: BodyProps & { draft: Dr
 }
 
 /** The card after the answer: the ten seconds, "Sent", or the answer as it is read later. */
-function DoneBody(props: BodyProps & { draft: Draft; left: number; watched: boolean }) {
+function DoneBody(props: BodyProps & { draft: Draft; keepIt: () => void; left: number; watched: boolean }) {
   const { question: q, actions, watched } = props;
   if (q.state === 'withdrawn') {
     return (
@@ -338,7 +333,7 @@ export function QuestionCard(props: QuestionCardProps) {
   useEffect(() => onHold?.(actions.holds), [actions.holds, onHold]);
   const draft = useDraft();
   const off = useOff(noRight);
-  const left = useSecondsLeft(q);
+  const left = useSecondsLeft(q, actions.sentAt);
   const watched = useWatched(q.state);
   const card = useRef<HTMLElement>(null);
   const done = q.state !== 'open';
@@ -358,6 +353,11 @@ export function QuestionCard(props: QuestionCardProps) {
   useEffect(() => {
     if (draft.changing) focusOption(card.current, current);
   }, [draft.changing, current]);
+  // the controls of "Change" go: the focus stays on the card
+  const keepIt = () => {
+    focusCard(card.current, { preventScroll: true });
+    draft.setChanging(false);
+  };
   const undo = () => {
     takenBack.current = current;
     return actions.undo();
@@ -372,7 +372,7 @@ export function QuestionCard(props: QuestionCardProps) {
   };
 
   const body = () => {
-    const common = { ...props, noRight, actions: { ...actions, undo, later }, off, draft };
+    const common = { ...props, noRight, actions: { ...actions, undo, later }, off, draft, keepIt };
     if (actions.pending) return <SendingBody {...common} />;
     if (q.state === 'open') return <OpenBody {...common} />;
     return <DoneBody {...common} left={left} watched={watched} />;
@@ -385,6 +385,12 @@ export function QuestionCard(props: QuestionCardProps) {
       aria-label={`${askerName(q)} asks`}
       data-question={q.id}
       {...steady}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !draft.changing || draft.asking || draft.text) return;
+        // or the ticket around the card would close with the same key
+        e.preventDefault();
+        keepIt();
+      }}
     >
       <Head question={q} done={done} justNow={justNow} />
       <QuestionText text={q.text} onFold={props.onFold} />

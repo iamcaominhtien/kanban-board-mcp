@@ -71,6 +71,23 @@ const noticed = () => {
   vi.spyOn(performance, 'now').mockReturnValueOnce(now);
 };
 
+describe('a computer whose clock is wrong', () => {
+  it.each([
+    ['ahead', -5_000],
+    ['behind', 40_000],
+  ])('gives the ten seconds to undo when it is %s of the board', async (_, end) => {
+    await open(question());
+    const undoUntil = new Date(Date.now() + end).toISOString();
+    const row = { ...rows[0], ...answering(), undoUntil } as Question;
+    http.post.mockImplementationOnce(() => Promise.resolve(put(row)));
+    noticed();
+    fireEvent.click(button(OTHER));
+    expect(await screen.findByText('Sent in 10 s')).toBeTruthy();
+    expect(button('Undo')).toBeTruthy();
+    expect(await screen.findByText('Sent in 9 s', {}, { timeout: 2000 })).toBeTruthy();
+  });
+});
+
 describe('an open question', () => {
   it('shows who asks, what it holds up, the choices with cost and suggestion, a field and when it goes on', async () => {
     const q = question({ blocks: 4 });
@@ -338,6 +355,18 @@ const taken = (over: Partial<Question> = {}) =>
   });
 
 describe('after the answer', () => {
+  it('keeps its answer on Esc after a click by mouse too, when the focus is on the card', async () => {
+    await open(question({ state: 'defaulted', answer: { key: 'leave', label: 'Leave it for 5.13' } }));
+    fireEvent.pointerDown(button('Change'));
+    fireEvent.click(button('Change'));
+    const card = screen.getByRole('article');
+    await waitFor(() => expect(document.activeElement).toBe(card));
+    // handled, so the ticket around the card stays open
+    expect(fireEvent.keyDown(card, { key: 'Escape' })).toBe(false);
+    expect(button('Change')).toBeTruthy();
+    expect(document.activeElement).toBe(card);
+  });
+
   it('a suggestion that was taken can be changed; Keep it and Esc leave it', async () => {
     fireEvent.keyDown(document.body, { key: 'Tab' }); // a person at the keyboard
     await open(taken());

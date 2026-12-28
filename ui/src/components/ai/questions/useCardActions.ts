@@ -19,6 +19,8 @@ interface Sent {
   body: AnswerBody;
   from: Question['state'];
   landed: boolean;
+  /** When it left, on this computer's clock. */
+  at: number;
 }
 
 /** The three things a person does with a question, with what is on its way and what failed. */
@@ -34,6 +36,8 @@ export function useCardActions(question: Question) {
 
   // the row comes back a moment after the request: until then the card stays on its way
   if (sent && !sent.landed && sent.from !== state) setSent({ ...sent, landed: true });
+  // taken back in another window: the next answer is not this one
+  if (sent?.landed && state === 'open') setSent(null);
   if (undoing && state !== 'answering') setUndoing(false);
 
   useEffect(() => {
@@ -46,7 +50,7 @@ export function useCardActions(question: Question) {
     async (body: AnswerBody) => {
       setFailure(null);
       setNotice(null);
-      setSent({ body, from: state, landed: false });
+      setSent({ body, from: state, landed: false, at: Date.now() });
       try {
         keep(await questionsApi.answer(id, body));
       } catch (err) {
@@ -95,9 +99,10 @@ export function useCardActions(question: Question) {
   const pending = sent && !sent.landed ? sent.body : null;
   /** This card sent the answer it now shows. */
   const answeredHere = !!sent?.landed;
+  const sentAt = sent?.landed ? sent.at : null;
   /** The card still has something to tell: a list must not let it go. */
   const holds = undoSent || notice === 'late';
-  return { pending, answeredHere, undoing, holds, failure, notice, send, undo, later };
+  return { pending, answeredHere, sentAt, undoing, holds, failure, notice, send, undo, later };
 }
 
 export type CardActions = ReturnType<typeof useCardActions>;
