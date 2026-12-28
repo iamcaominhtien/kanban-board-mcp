@@ -1,6 +1,7 @@
 /** The open editor of a text of the goal page (`goal.field.editing` and the states around it). */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, Note, TextLink, useFadeAway } from '../ai/release/releaseParts';
+import { composing } from './composing';
 import { COULD_NOT_DELETE, COULD_NOT_SAVE } from './goalLogic';
 import type { Saved } from './useGoal';
 
@@ -79,12 +80,84 @@ const theirsWords = (nothingMine: boolean, now: string | null) => {
   return now ? 'Keep it' : 'Leave it out';
 };
 
-/** The keys belong to an input method that is putting a word together; Safari says so by the key code only. */
-const composing = (e: KeyboardEvent) => e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
-
 /** Whether the focus is here, or nowhere: then moving it takes it from nobody. */
 export const mayTakeFocus = (box: HTMLElement | null) =>
   document.activeElement === document.body || (box?.contains(document.activeElement) ?? false);
+
+type EditorTrouble = NonNullable<Draft['trouble']>;
+
+/** Why the words are not saved: somebody else was first, or it failed. */
+function Trouble({
+  trouble,
+  tall,
+  now,
+  onAgain,
+}: Readonly<{ trouble: EditorTrouble; tall: boolean; now: string | null; onAgain: () => void }>) {
+  if (!trouble.conflict) {
+    return (
+      <Note tone="bad" action={<TextLink onClick={onAgain}>Try again</TextLink>}>
+        {trouble.said ?? (trouble.deleting ? COULD_NOT_DELETE : COULD_NOT_SAVE)}
+      </Note>
+    );
+  }
+  return (
+    <>
+      <Note tone="warn">{trouble.said}</Note>
+      <p className="gl-muted">
+        {!trouble.nothingMine && 'Your words are kept here. '}
+        {nowWords(tall, now)}
+      </p>
+    </>
+  );
+}
+
+interface ChoicesProps {
+  trouble: Draft['trouble'];
+  now: string | null;
+  busy: boolean;
+  off: boolean | undefined;
+  onSave: () => void;
+  onClose: () => void;
+  onDelete?: () => void;
+}
+
+/** What can be done with the open text: save or leave it, or, after a refusal, whose words stay. */
+function Choices({ trouble, now, busy, off, onSave, onClose, onDelete }: Readonly<ChoicesProps>) {
+  const why = busy ? 'Saving' : null;
+  const offWhy = off ? 'Not to be saved now' : null;
+  const nothingMine = Boolean(trouble?.nothingMine);
+  const gone = nothingMine && now === '';
+  return (
+    <div className="gl-row">
+      {trouble?.conflict ? (
+        <>
+          <Button small why={why} onClick={onClose}>
+            {theirsWords(nothingMine, now)}
+          </Button>
+          {(gone || !nothingMine) && (
+            <Button small primary busy={busy} why={offWhy} onClick={onSave}>
+              {gone ? 'Put it back' : 'Save mine'}
+            </Button>
+          )}
+        </>
+      ) : (
+        <>
+          <Button small primary busy={busy} why={offWhy} onClick={onSave}>
+            Save
+          </Button>
+          <Button small why={why} onClick={onClose}>
+            Cancel
+          </Button>
+        </>
+      )}
+      {onDelete && (!trouble?.conflict || trouble.deleting) && (
+        <Button small why={why ?? offWhy} onClick={onDelete}>
+          Delete
+        </Button>
+      )}
+    </div>
+  );
+}
 
 /** An open text: Enter saves, Esc leaves it as it was, and words that could not be kept stay here. */
 export function Editor(props: Readonly<EditorProps>) {
@@ -116,7 +189,6 @@ export function Editor(props: Readonly<EditorProps>) {
     else close();
   };
   const nothingMine = Boolean(trouble?.conflict && trouble.nothingMine);
-  const gone = nothingMine && now === '';
   const loading = nothingMine && now === null;
   useEffect(() => {
     if (!trouble || loading || !mayTakeFocus(box.current)) return;
@@ -126,7 +198,7 @@ export function Editor(props: Readonly<EditorProps>) {
     (target ?? input.current)?.focus();
   }, [trouble, nothingMine, loading]);
   const onKeyDown = (e: KeyboardEvent) => {
-    if (composing(e)) return;
+    if (composing(e.nativeEvent)) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       if (!busy) close();
@@ -141,25 +213,10 @@ export function Editor(props: Readonly<EditorProps>) {
     // the first goal stays open and empty, so the person stays in it; any other field goes away now
     input.current?.focus();
   };
-  const why = busy ? 'Saving' : null;
-  const offWhy = off ? 'Not to be saved now' : null;
   return (
     <div className="gl-stack gl-fade" ref={box}>
       {props.warn && <Note tone="warn">{props.warn}</Note>}
-      {trouble?.conflict && (
-        <>
-          <Note tone="warn">{trouble.said}</Note>
-          <p className="gl-muted">
-            {!nothingMine && 'Your words are kept here. '}
-            {nowWords(tall, now)}
-          </p>
-        </>
-      )}
-      {trouble && !trouble.conflict && (
-        <Note tone="bad" action={<TextLink onClick={again}>Try again</TextLink>}>
-          {trouble.said ?? (trouble.deleting ? COULD_NOT_DELETE : COULD_NOT_SAVE)}
-        </Note>
-      )}
+      {trouble && <Trouble trouble={trouble} tall={tall} now={now} onAgain={again} />}
       {!nothingMine && (
         <textarea
           ref={input}
@@ -176,40 +233,21 @@ export function Editor(props: Readonly<EditorProps>) {
       )}
       {saveOnLeave && busy && (
         <output className="gl-working">
-          <span className="ck-spin" />
-          Saving
+          <span className="ck-spin" /> Saving
         </output>
       )}
       {!saveOnLeave && (
         // a new row for a new choice: a key pressed twice never lands on a button that has just taken another's place
-        <div className="gl-row" key={trouble?.conflict ? 'refused' : 'open'}>
-          {trouble?.conflict ? (
-            <>
-              <Button small why={why} onClick={close}>
-                {theirsWords(nothingMine, now)}
-              </Button>
-              {(gone || !nothingMine) && (
-                <Button small primary busy={busy} why={offWhy} onClick={save}>
-                  {gone ? 'Put it back' : 'Save mine'}
-                </Button>
-              )}
-            </>
-          ) : (
-            <>
-              <Button small primary busy={busy} why={offWhy} onClick={save}>
-                Save
-              </Button>
-              <Button small why={why} onClick={close}>
-                Cancel
-              </Button>
-            </>
-          )}
-          {onDelete && (!trouble?.conflict || trouble.deleting) && (
-            <Button small why={why ?? offWhy} onClick={() => void send(onDelete)}>
-              Delete
-            </Button>
-          )}
-        </div>
+        <Choices
+          key={trouble?.conflict ? 'refused' : 'open'}
+          trouble={trouble}
+          now={now}
+          busy={busy}
+          off={off}
+          onSave={save}
+          onClose={close}
+          onDelete={onDelete && (() => void send(onDelete))}
+        />
       )}
     </div>
   );

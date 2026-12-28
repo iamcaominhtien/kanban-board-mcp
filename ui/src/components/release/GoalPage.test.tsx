@@ -1082,7 +1082,7 @@ describe('goal.page after the first tester round', () => {
     await shows('For whom');
     const before = words().split('A change of the goal pauses the release.').length;
     await press('For whom: Not written yet');
-    expect(words().split('A change of the goal pauses the release.').length).toBe(before + 1);
+    expect(words().split('A change of the goal pauses the release.')).toHaveLength(before + 1);
   });
 
   it('a removed line is said to be removed', async () => {
