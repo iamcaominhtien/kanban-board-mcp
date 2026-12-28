@@ -68,7 +68,7 @@ export function audit({ width, words, touch, typed }) {
       if (s.position === 'absolute') { floats = true; break; }
     }
     if (!cut && boxes.some((b) => b.left < 0 || b.right > width + 1)) faults.push(`the text ${name(el)} is outside the window`);
-    if (!cut) texts.push({ el, boxes, layer: el.closest('.pop, .dialog, .toast, .panel, .tray, .screen-num'), floats });
+    if (!cut) texts.push({ el, boxes, layer: el.closest('.pop, .dialog, .toast, .panel, .tray, .screen-num, .ask, .take-all, .waiter, .calm-row, .card-tag, .toast-call, .sys-note, .more-tile'), floats });
   }
   for (let i = 0; i < texts.length; i += 1) for (let j = i + 1; j < texts.length; j += 1) {
     const [a, b] = [texts[i], texts[j]];
@@ -241,4 +241,20 @@ export async function focused() {
   }
   KB.state.rate = 1;
   return lost;
+}
+
+/** The ground point of a sheet: the lowest visible row of its first frame (320 px), and the middle of what stands on it. */
+export async function feet(url) {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const g = new OffscreenCanvas(320, 320).getContext('2d');
+  g.drawImage(img, 0, 0);
+  const { data } = g.getImageData(0, 0, 320, 320);
+  const solid = (x, y) => data[(y * 320 + x) * 4 + 3] > 128;
+  const across = (y) => Array.from({ length: 320 }, (_, x) => x).filter((x) => solid(x, y));
+  let y = 320;
+  while (y > 1 && !across(y - 1).length) y -= 1;
+  const low = Array.from({ length: 6 }, (_, i) => across(Math.max(0, y - 1 - i))).flat();
+  return { x: (Math.min(...low) + Math.max(...low) + 1) / 2, y };
 }

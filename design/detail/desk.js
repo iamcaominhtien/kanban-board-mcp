@@ -45,6 +45,8 @@ const D = (() => {
     const sky = stars.map(([n, x, y, side]) => `<span class="strip" data-el="star" ${xy(Math.round(x * k + (box.W - pw * k) / 2), Math.round(y * k + (box.H - ph * k) / 2), `;width:${Math.round(side * k)}px;height:${Math.round(side * k)}px`)}><img alt="" src="${PAINT}-${STRIPS[n]}.webp"></span>`).join('');
     return { live, html: `<img class="desk-paint" data-el="painting" alt="" src="${PAINT}-${box.ratio}.webp">${sky}` };
   }
+  /** The painting alone, small: for the preview of a look in Settings. */
+  const picture = () => `<img alt="" src="${PAINT}-16x9.webp">`;
   /** The whole screen: the painting and what stands on it. `draw` gets the box. */
   function screen(draw, o = {}) {
     const box = size();
@@ -488,7 +490,7 @@ const D = (() => {
 
   const TICKETS_NOW = inProgress.map((c) => `${c.key} ${c.title}`);
 
-  return { TICKETS_NOW, size, screen, header, board, card, CARDS, BOARD, columnOf, column, shelfRows, fill, since, cardOf, widget, alone, shelf, fits, inside, slot, SHELF, SHELF_UP, SHELVES, WIDGETS, ticketBody, ticketOf, art, moon, road, releaseBody, PITCH, CELL, deadline, veil, panel, bt, select, toggle, setRow, section, line, settings, xy, h, s, b, n, rows, grow, bar, an, link, btns, skel, LONG, apps, folded };
+  return { TICKETS_NOW, size, screen, picture, header, board, card, CARDS, BOARD, columnOf, column, shelfRows, fill, since, cardOf, widget, alone, shelf, fits, inside, slot, SHELF, SHELF_UP, SHELVES, WIDGETS, ticketBody, ticketOf, art, moon, road, releaseBody, PITCH, CELL, deadline, veil, panel, bt, select, toggle, setRow, section, line, settings, xy, h, s, b, n, rows, grow, bar, an, link, btns, skel, LONG, apps, folded };
 })();
 window.D = D;
 // the window has another shape: the screen is drawn again at its new design size

@@ -16,12 +16,13 @@ const KB = (() => {
     node.append(...kids.filter((x) => x != null));
     return node;
   };
-  const token = (name) => getComputedStyle(stage).getPropertyValue(name).trim();
+  // read where it is used: the tokens of a look (`.desk`) are not seen from the stage
+  const token = (name, node) => getComputedStyle(node).getPropertyValue(name).trim();
   const pick = (part) => [...stage.querySelectorAll(`[data-el="${part}"]`)];
 
   /** Two key frames for one change; a height of `auto` is measured, a name that starts with -- is a token. */
   function frames(node, c) {
-    const value = (v) => (String(v).startsWith('--') ? token(v) : String(v));
+    const value = (v) => (String(v).startsWith('--') ? token(v, node) : String(v));
     const make = {
       opacity: (v) => ({ opacity: value(v) }),
       translateY: (v) => ({ transform: `translateY(${value(v)})` }),
@@ -63,7 +64,7 @@ const KB = (() => {
     const nodes = c.part === 'content' && was ? pick(c.part).flatMap((n) => changed(n, was)) : pick(c.part);
     return nodes.map((node) => {
       if (c.property === 'count') return count(node, c, mine, done);
-      const a = node.animate(frames(node, c), { duration: c.ms, delay: c.delay ?? 0, easing: token(`--curve-${c.curve}`), fill: 'both', iterations: repeat ? Infinity : 1 });
+      const a = node.animate(frames(node, c), { duration: c.ms, delay: c.delay ?? 0, easing: token(`--curve-${c.curve}`, node), fill: 'both', iterations: repeat ? Infinity : 1 });
       a.playbackRate = S.rate;
       if (done) a.currentTime = done;
       running.push(a);

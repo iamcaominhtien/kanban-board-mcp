@@ -1,0 +1,99 @@
+// The parts that B0b adds to Home, each drawn once: a character, its face, the question card of a call with the row of
+// those who wait, and the board and clock of the lock screen. Used by cast.html, call.html, corner.html and lock.html.
+// The words and numbers are those of design/source/CallTry, CallLock, CallApps and CallTab; the sheets and their
+// frames are those of design/home/characters (B1). A board's 320 px drawing moves one frame at a time (cast.css).
+'use strict';
+const CAST = (() => {
+  const { esc, at } = P;
+  const DIR = '../../ui/src/home/assets/characters';
+  const query = new URLSearchParams(location.search);
+  const FRAMES = { work: 16, ask: 16, done: 16, rest: 8, stuck: 8 };
+  /** The letters and the full name of each role, as CastMeet and roles.json write them. */
+  const ROLES = {
+    pm: ['PM', 'Project manager'], ba: ['BA', 'Business analyst'], ux: ['UX', 'Designer'], dev: ['DEV', 'Developer'], qa: ['QA', 'Tester'],
+    rev: ['REV', 'Reviewer'], uat: ['UAT', 'User tester'], doc: ['DOC', 'Technical writer'], ops: ['OPS', 'DevOps'], sec: ['SEC', 'Security reviewer'],
+    data: ['DATA', 'Data analyst'], tri: ['TRI', 'Triage'], lead: ['LEAD', 'Lead'], mcp: ['MCP', 'Your Claude Code'], plain: ['AI', 'Release notes writer'],
+  };
+  const TONES = { 'Frontend team': 'frontend', 'Backend team': 'backend', 'Docs team': 'docs' };
+  const STATE_WORDS = { work: 'at work', ask: 'needs you', stuck: 'set aside', done: 'just finished', rest: 'resting' };
+  /** Whether sheets run: not in a picture and not with reduced motion. */
+  const moving = () => query.get('still') !== '1' && !window.KB?.state.reduced;
+  const tone = (o) => `team-${o.tone ?? TONES[o.team] ?? 'none'}`;
+  /** The words a screen reader says and the pointer shows: "Security reviewer, Backend team, needs you". */
+  const nameOf = (o) => [ROLES[o.role][1], o.role === 'mcp' ? null : o.team, STATE_WORDS[o.state]].filter(Boolean).join(', ');
+
+  const sheet = (role, state, what) => `${DIR}/${role}_${state}_${what}.webp`;
+  /** The art of a sheet and, multiplied on it, the team colour where the mask lets it through. */
+  function drawing(role, state, team) {
+    const n = FRAMES[state];
+    const wide = 320 * n;
+    const id = `mask-${role}_${state}`;
+    return `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${wide}" height="320"><image href="${sheet(role, state, 'mask')}" width="${wide}" height="320"/></mask>`
+      + `<g class="cast-strip strip-${state}"><image href="${sheet(role, state, 'art')}" width="${wide}" height="320"/><rect class="${team}" width="${wide}" height="320" mask="url(#${id})"/></g>`;
+  }
+  /**
+   * A character. o: {role, team, tone, state, size, el, still, label, shadow, cls, x, y}. Under 60 px only its face, in a
+   * circle, still.
+   */
+  function figure(o) {
+    const role = o.role ?? 'dev', state = o.state ?? 'work', size = o.size ?? 118;
+    const label = o.label ?? nameOf({ ...o, role, state });
+    if (size < 60) return face({ ...o, role, state, size, label });
+    const place = o.x === undefined ? '' : ` style="left:${o.x}px;top:${o.y}px"`;
+    const run = o.still || !moving() ? ' is-still' : '';
+    const shadow = o.shadow ? '<i class="cast-shadow" aria-hidden="true"></i>' : '';
+    return `<span class="cast cast-${size} is-${state}${run}${o.cls ? ` ${o.cls}` : ''}" role="img" aria-label="${esc(label)}" title="${esc(label)}"${place}${at({ v: `Character, ${size} px`, el: o.el ?? 'cast', f: 'columns[].tickets[].worker.role' })}>${shadow}<svg class="cast-body" viewBox="0 0 320 320" aria-hidden="true">${drawing(role, state, tone(o))}</svg></span>`;
+  }
+  /** The face alone, still, in a circle: for a half card, a list and every size under 60 px. */
+  function face(o) {
+    const size = o.size ?? 48;
+    const label = o.label ?? nameOf({ state: 'rest', ...o });
+    return `<span class="face face-${size}" role="img" aria-label="${esc(label)}" title="${esc(label)}"${at({ v: `Face, ${size} px`, el: o.el ?? 'face', f: 'columns[].tickets[].worker.role' })}><svg viewBox="96 86 118 118" aria-hidden="true">${drawing(o.role, o.state ?? 'work', tone(o))}</svg></span>`;
+  }
+  /** The first letter of a role in a circle: what stands where a sheet cannot be loaded. */
+  const letter = (role, o = {}) => `<span class="face face-letter face-${o.size ?? 48}" role="img" aria-label="${esc(nameOf({ state: 'work', ...o, role }))}"${at({ v: 'Letter of a role', el: o.el ?? 'face' })}>${esc(ROLES[role][1][0])}</span>`;
+
+  // ---- the call: design/source/CallTry
+  const CALLS = [
+    { id: 'pm', role: 'pm', team: 'Frontend team', who: 'PM, Frontend team', sub: 'KAN-211 was sent back twice. It holds up the release.', text: 'Leave the note about hidden tickets for 5.13, or try once more?', options: [['Leave it for 5.13', 'Suggested. The other 10 can go out in 5.12.'], ['Try once more', 'About 2 more hours of work. The release waits.']], tag: '5.12 waits', said: 'PM, Frontend: Leave it for 5.13' },
+    { id: 'sec', role: 'sec', team: 'Backend team', who: 'Security, Backend team', sub: 'KAN-208, Old links still open', text: 'An old link can carry any text. Keep only the filters the board knows?', options: [['Only known ones', 'Suggested. Parts it does not know are skipped.'], ['Keep everything', 'A made-up link could confuse the board.']], tag: 'KAN-208 waits', said: 'Security, Backend: Only known ones' },
+    { id: 'rev', role: 'rev', team: 'Frontend team', who: 'Reviewer, Frontend team', sub: 'KAN-207, A link opens the same filters', text: 'The link shows the name of the person you filter by. Use a code in its place?', options: [['Use a code', 'Suggested. About 20 minutes more.'], ['Keep the name', 'Anyone who gets the link can read it.']], tag: 'KAN-207 waits', said: 'Reviewer, Frontend: Use a code' },
+    { id: 'cc', role: 'mcp', team: null, who: 'Your Claude Code', sub: 'KAN-158, Guide page for filters', text: 'The guide page for filters is ready to read.', options: [['Open the page', ''], ['Not now', '']], tag: 'ready to read', news: true },
+  ];
+  const LONG_TEXT = 'Người dùng đã đổi tên dự án trong lúc liên kết cũ vẫn còn trong hộp thư: giữ liên kết cũ chạy thêm một phiên bản nữa, hay đổi hướng ngay sang tên mới và báo cho mọi người trong nhóm?';
+
+  /**
+   * The question card of a caller. o: {call, x, y (or bottom), w, side ('left' or 'right'), later (false hides it), laterWhy, options,
+   * to, laterTo, look, focus (which option), field, note (a line under the question), busy, off, extra (HTML at the end)}
+   */
+  function ask(o) {
+    const c = o.call;
+    const why = o.off;
+    const option = ([name, cost], i) => {
+      const k = i ? 'no' : 'yes';
+      return `<button type="button" class="opt opt-${k}${o.look?.[k] ? ` is-${o.look[k]}` : ''}"${at({ v: i ? 'Answer, the other one' : 'Answer, suggested', el: `opt-${k}`, f: 'questions[].options', to: why ? undefined : o.to?.[k], focus: o.focus === k, why })}><b>${esc(name)}</b>${cost ? `<span>${esc(cost)}</span>` : ''}</button>`;
+    };
+    const later = o.later === false || c.news ? '' : `<button type="button" class="ask-later${o.look?.later ? ` is-${o.look.later}` : ''}"${at({ v: 'Later', el: 'later', to: why ? undefined : o.laterTo, focus: o.focus === 'later', why })}>Later, remind me in 10 min</button>`;
+    const options = o.options === undefined ? c.options : o.options;
+    const body = o.field ?? (options ? `<div class="ask-options" data-v="Answers of a call">${options.map(option).join('')}</div>` : '');
+    const note = o.note ? `<p class="ask-note${o.bad ? ' ask-bad' : ''}" role="${o.bad ? 'alert' : 'status'}" data-v="Line under a question" data-el="note">${esc(o.note)}</p>` : '';
+    // bottom instead of y: a card that hangs from the foot of its window, whatever its height.
+    const place = `left:${o.x}px;${o.bottom === undefined ? `top:${o.y}px` : `bottom:${o.bottom}px`};width:${o.w ?? 620}px`;
+    return `<section class="ask ask-${o.side ?? 'left'}${o.busy ? ' is-busy' : ''}" style="${place}" aria-label="${esc(`${c.who} asks`)}" data-v="Question card of a call" data-el="ask">`
+      + `<i class="ask-point" aria-hidden="true"></i><div class="ask-head"><b data-v="Who asks" data-f="questions[].asker">${esc(c.who)}</b>${later}</div>`
+      + `<p class="ask-sub" data-v="Which ticket" data-f="questions[].ticket_id">${esc(o.sub ?? c.sub)}</p>`
+      + `<div class="ask-scroll" data-el="scroll" data-v="Question of a call"${o.long ? ' tabindex="0" role="region" aria-label="The whole question"' : ''}><p class="ask-text" data-f="questions[].text">${esc(o.text ?? c.text)}</p></div>${note}${body}${o.extra ?? ''}</section>`;
+  }
+  /** One of those who wait, at the lower right. o: {x, y, to, look, focus, state, tag} */
+  function waiter(c, o) {
+    const tag = o.tag ?? c.tag;
+    return `<button type="button" class="waiter${o.look ? ` is-${o.look}` : ''}" style="left:${o.x}px;top:${o.y}px"${at({ v: 'One who waits', el: `waiter-${c.id}`, f: 'questions[]', to: o.to, focus: o.focus, label: `${c.who}, ${tag}` })}>${figure({ role: c.role, team: c.team, state: o.state ?? (c.news ? 'done' : 'ask'), size: 176, el: `wait-${c.id}`, label: c.who })}<span class="waiter-tag${c.news ? ' tag-news' : ''}" data-v="Words under one who waits">${esc(tag)}</span></button>`;
+  }
+  /** The tile for those the row has no room for. */
+  const more = (n, o) => `<button type="button" class="more-tile${o.look ? ` is-${o.look}` : ''}" style="left:${o.x}px;top:${o.y}px"${at({ v: 'More who wait', el: 'more', to: o.to, focus: o.focus })}>+${n} more</button>`;
+  /** "Sent in 10 s · Undo": the words, the seconds left (a move counts them down) and the button. */
+  const toast = (words, o) => `<output class="toast-call" style="left:${o.x}px;top:${o.y}px" data-el="toast" data-v="Line after an answer"><span data-v="Words of the line"><b data-f="questions[].answer">${esc(words)}</b>, sent in <span data-el="count" data-f="questions[].undo_until">${o.seconds ?? 10}</span> s</span><button type="button" class="bt${o.look ? ` is-${o.look}` : ''}"${at({ v: 'Button, main', el: 'undo', to: o.to, focus: o.focus })}>Undo</button></output>`;
+
+  return { figure, face, letter, ask, waiter, more, toast, moving, CALLS, LONG_TEXT, ROLES, STATE_WORDS, FRAMES, nameOf };
+})();
+window.CAST = CAST;

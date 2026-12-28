@@ -10,8 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { measure, audit, play, focused } from './check-page.mjs';
-import { blinks, knownField } from './rules.mjs';
+import { measure, audit, play, focused, feet } from './check-page.mjs';
+import { blinks, flashes, soundFaults, groundFaults, knownField } from './rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -22,15 +22,17 @@ const file = (name) => path.join(HERE, name);
 const sample = () => JSON.parse(fs.readFileSync(path.join(HERE, '..', 'home', 'home-snapshot.json'), 'utf8'));
 const read = (name) => fs.readFileSync(file(name), 'utf8');
 
-const SCREENS = { criteria: 'A2', question: 'A3', outside: 'A4', checks: 'A5', release: 'A6', goal: 'A7a', plan: 'A7b', drive: 'A8', rules: 'A9', go: 'A10a', releasepage: 'A10b', home: 'B6', widgets: 'B7a', gallery: 'B8a', layouts: 'B8b', desktop: 'B10', apps: 'B15', screens: 'B20' };
+const SCREENS = { criteria: 'A2', question: 'A3', outside: 'A4', checks: 'A5', release: 'A6', goal: 'A7a', plan: 'A7b', drive: 'A8', rules: 'A9', go: 'A10a', releasepage: 'A10b', home: 'B6', widgets: 'B7a', gallery: 'B8a', layouts: 'B8b', desktop: 'B10', apps: 'B15', screens: 'B20', cast: 'B9', call: 'B13', corner: 'B14', lock: 'B11' };
 const WIDTHS = [1280, 820, 390];
 /** The pages of Home (B0a): they fill the window at the design size of its ratio and have one look, the painting's. */
-export const HOME = ['home', 'widgets', 'gallery', 'layouts', 'desktop', 'apps', 'screens'];
+export const HOME = ['home', 'widgets', 'gallery', 'layouts', 'desktop', 'apps', 'screens', 'cast', 'call', 'corner', 'lock'];
 /** The windows a screen is looked at in. `main` is the one its parts, clicks and values are read in; `shot` names its picture. */
 const view = (width, height, o = {}) => ({ width, height, theme: 'light', zoom: null, touch: false, shot: null, main: false, ...o });
 export const viewsOf = (screen) => (HOME.includes(screen)
   ? [view(1600, 1000, { main: true, touch: true }), view(2560, 1080, { shot: 'png', touch: true }), view(1280, 800, { shot: 'small.png', touch: true }),
-    view(1920, 1080, { touch: true }), view(1080, 1920, { touch: true }), view(1920, 1080, { zoom: 1.25, touch: true }), view(1920, 1080, { zoom: 1.5, touch: true })]
+    view(1920, 1080, { touch: true }), view(1080, 1920, { touch: true }), view(1920, 1080, { zoom: 1.25, touch: true }), view(1920, 1080, { zoom: 1.5, touch: true }),
+    // the corner window is also drawn at the 200% scale of a display
+    ...(screen === 'corner' ? [view(1920, 1080, { zoom: 2, touch: true })] : [])]
   : WIDTHS.flatMap((width) => ['light', 'dark'].map((theme) => view(width, 480, {
     theme, touch: width < 1100, main: width === 1280 && theme === 'light', shot: { '1280 light': 'png', '390 light': '390.png', '1280 dark': 'dark.png' }[`${width} ${theme}`] ?? null,
   }))));
@@ -93,7 +95,7 @@ function tokens() {
 const text = (v) => typeof v === 'string' && v.trim() !== '';
 const describe = (c) => `${c.part}: ${c.property} ${c.from} → ${c.to}, ${c.ms} ms${c.delay ? ` after ${c.delay} ms` : ''}, ${c.curve}`;
 export const motionOf = (row) => {
-  const moves = (row.moves ?? []).map((m) => `${m.start} → ${m.to}: ${(m.changes ?? []).map(describe).join('; ')}; reduced: ${m.reduced}`);
+  const moves = (row.moves ?? []).map((m) => `${m.start} → ${m.to}: ${(m.changes ?? []).map(describe).join('; ')}${m.sound ? `; sound: ${m.sound}` : ''}; reduced: ${m.reduced}`);
   const runs = (row.runs ?? []).map((c) => `goes on: ${describe(c)}${c.repeat ? ', again and again' : ''}`);
   return [...runs, ...moves].join(' / ') || 'nothing moves';
 };
@@ -159,9 +161,10 @@ function checkRows(rows, names) {
       for (const c of m.changes ?? []) checkChange(where, c, names);
     }
     for (const c of r.runs ?? []) checkChange(`${at}, goes on`, c, names);
-    if (HOME.includes(r.screen)) for (const f of blinks(r)) fault(at, f);
+    if (HOME.includes(r.screen)) for (const f of [...blinks(r), ...flashes(r)]) fault(at, f);
     if (r.motion !== motionOf(r)) fault(at, 'the field motion is not the text of its moves: run check.mjs --write');
   }
+  for (const [id, f] of soundFaults(rows)) fault(id, f);
   for (const [screen, ticket] of Object.entries(SCREENS)) if (!rows.some((r) => r.screen === screen && r.tickets?.includes(ticket))) fault(screen, `no state names ${ticket}`);
 }
 /** The states and the moves of the release and of its tickets are the tables of A6, no more and no less. */
@@ -263,6 +266,23 @@ async function browser() {
   throw new Error('Playwright was not found. Install it for the project, or name its folder: NODE_PATH=$(npm root -g) node design/detail/check.mjs');
 }
 /** Opens one screen and looks at each of its states in every width and both looks. */
+/** The ground point of every character sheet, measured on its first frame, against the rule of rules.mjs. */
+async function ground(chromium, names) {
+  const dir = file('../../ui/src/home/assets/characters');
+  const page = await chromium.newPage();
+  try {
+    const points = {};
+    for (const art of fs.readdirSync(dir).filter((f) => f.endsWith('_art.webp')).sort((a, b) => a.localeCompare(b))) {
+      const [role, state] = art.split('_');
+      points[role] ??= {};
+      points[role][state] = await page.evaluate(feet, `data:image/webp;base64,${fs.readFileSync(path.join(dir, art)).toString('base64')}`);
+    }
+    // --foot-sit is a `translate` in shares of the 320 px frame
+    const [x = 0, y = 0] = (names.get('--foot-sit') ?? '').split(/\s+/).map((v) => (Number.parseFloat(v) * 320) / 100 || 0);
+    return groundFaults(points, { x, y });
+  } finally { await page.close(); }
+}
+
 async function drive(chromium, screen, rows, shots) {
   const views = viewsOf(screen);
   const main = views.find((v) => v.main);
@@ -385,6 +405,7 @@ async function main() {
       fs.mkdirSync(shots, { recursive: true });
       for (const f of fs.readdirSync(shots)) if (screens.some((s) => f.startsWith(`${s}.`) || f === `before-${s}.png`)) fs.rmSync(path.join(shots, f));
       const results = await Promise.all(screens.map((s) => drive(chromium, s, rows, shots)));
+      if (screens.includes('cast')) for (const f of await ground(chromium, light)) fault('design/detail/tokens.css', f);
       checkParts(rows, Object.assign({}, ...results.map((r) => r.parts)), Object.assign({}, ...results.map((r) => r.off)));
       screens.forEach((s, i) => {
         const text = made(s, rows, kinds, results[i].values);

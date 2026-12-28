@@ -3786,5 +3786,619 @@
   "not connected": "none: one switch and one question: nothing to list, and nobody else turns it",
   "changed by somebody else meanwhile": "none: one switch and one question: nothing to list, and nobody else turns it",
   "no right to change": "none: one switch and one question: nothing to list, and nobody else turns it"
+ },
+ "cast.card": {
+  "empty": [
+   "cast.card.rest"
+  ],
+  "loading": [
+   "cast.card.loading"
+  ],
+  "normal": [
+   "cast.card.work"
+  ],
+  "long text": [
+   "cast.card.long"
+  ],
+  "Vietnamese text": [
+   "cast.card.vi"
+  ],
+  "many": [
+   "cast.card.many"
+  ],
+  "too many": [
+   "cast.card.too_many",
+   "cast.card.many"
+  ],
+  "pointer over": [
+   "cast.card.hover"
+  ],
+  "pressed": [
+   "cast.card.pressed"
+  ],
+  "keyboard focus": [
+   "cast.card.focus"
+  ],
+  "disabled with its reason": "none: the card is never turned off: its character only shows the run",
+  "at work": [
+   "cast.card.work"
+  ],
+  "done": [
+   "cast.card.done"
+  ],
+  "failed": [
+   "cast.card.stuck"
+  ],
+  "not connected": [
+   "cast.card.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "cast.card.moved"
+  ],
+  "no right to change": "none: the character only shows the run, it changes nothing"
+ },
+ "cast.shelf": {
+  "empty": [
+   "cast.shelf.empty"
+  ],
+  "loading": "none: the shelf draws teams the page already read; a sheet that is not there is card.loading",
+  "normal": [
+   "cast.shelf.resting"
+  ],
+  "long text": [
+   "cast.shelf.long"
+  ],
+  "Vietnamese text": [
+   "cast.shelf.long"
+  ],
+  "many": [
+   "cast.shelf.many"
+  ],
+  "too many": [
+   "cast.shelf.many"
+  ],
+  "pointer over": [
+   "cast.shelf.hover"
+  ],
+  "pressed": [
+   "cast.shelf.pressed"
+  ],
+  "keyboard focus": [
+   "cast.shelf.focus"
+  ],
+  "disabled with its reason": "none: a team on the shelf is always open to a click",
+  "at work": [
+   "cast.shelf.working"
+  ],
+  "done": "none: the shelf holds the teams with no run: an end is seen on the card",
+  "failed": "none: a run that failed is shown on its card, set aside",
+  "not connected": "none: the shelf keeps the last reading; card.offline says the board is not connected",
+  "changed by somebody else meanwhile": [
+   "cast.shelf.working"
+  ],
+  "no right to change": "none: the shelf only shows who rests"
+ },
+ "cast.road": {
+  "empty": "none: a release without tickets is the release widget's own empty state, without a lead",
+  "loading": "none: the lead appears once the release is read",
+  "normal": [
+   "cast.road.walking"
+  ],
+  "long text": "none: the road has no words of its own",
+  "Vietnamese text": "none: the road has no words of its own",
+  "many": [
+   "cast.road.many"
+  ],
+  "too many": [
+   "cast.road.many"
+  ],
+  "pointer over": "none: the lead is a picture: the release widget under it has its own states",
+  "pressed": "none: nothing to press on the lead",
+  "keyboard focus": "none: the lead takes no focus",
+  "disabled with its reason": "none: nothing to turn off",
+  "at work": [
+   "cast.road.walking"
+  ],
+  "done": [
+   "cast.road.ready"
+  ],
+  "failed": [
+   "cast.road.paused"
+  ],
+  "not connected": "none: the widget keeps the last reading and says so itself",
+  "changed by somebody else meanwhile": [
+   "cast.road.stepped",
+   "cast.road.asks"
+  ],
+  "no right to change": "none: the road only shows the release"
+ },
+ "call.caller": {
+  "empty": [
+   "call.caller.quiet"
+  ],
+  "loading": [
+   "call.caller.loading"
+  ],
+  "normal": [
+   "call.caller.asking"
+  ],
+  "long text": [
+   "call.caller.long"
+  ],
+  "Vietnamese text": [
+   "call.caller.vi"
+  ],
+  "many": [
+   "call.caller.next",
+   "call.caller.third"
+  ],
+  "too many": [
+   "call.caller.calm"
+  ],
+  "pointer over": [
+   "call.caller.hover"
+  ],
+  "pressed": [
+   "call.caller.pressed"
+  ],
+  "keyboard focus": [
+   "call.caller.focus"
+  ],
+  "disabled with its reason": [
+   "call.caller.offline",
+   "call.caller.no_right"
+  ],
+  "at work": [
+   "call.caller.sending"
+  ],
+  "done": [
+   "call.caller.answered"
+  ],
+  "failed": [
+   "call.caller.failed",
+   "call.caller.read_failed"
+  ],
+  "not connected": [
+   "call.caller.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "call.caller.elsewhere",
+   "call.caller.withdrawn",
+   "call.caller.locked"
+  ],
+  "no right to change": [
+   "call.caller.no_right"
+  ]
+ },
+ "call.row": {
+  "empty": [
+   "call.row.empty"
+  ],
+  "loading": "none: the row is drawn from the questions the caller already read",
+  "normal": [
+   "call.row.waiting"
+  ],
+  "long text": [
+   "call.row.all"
+  ],
+  "Vietnamese text": [
+   "call.row.all"
+  ],
+  "many": [
+   "call.row.eight"
+  ],
+  "too many": [
+   "call.row.all"
+  ],
+  "pointer over": [
+   "call.row.hover"
+  ],
+  "pressed": [
+   "call.row.pressed"
+  ],
+  "keyboard focus": [
+   "call.row.focus"
+  ],
+  "disabled with its reason": "none: one who waits can always be asked to step forward",
+  "at work": [
+   "call.row.switched"
+  ],
+  "done": [
+   "call.row.empty"
+  ],
+  "failed": "none: choosing who steps forward saves nothing, so it cannot fail",
+  "not connected": "none: the row keeps what it last read; the card in front says the board is not connected",
+  "changed by somebody else meanwhile": [
+   "call.row.pair"
+  ],
+  "no right to change": "none: everyone may look at who waits"
+ },
+ "call.take_all": {
+  "empty": [
+   "call.take_all.gone"
+  ],
+  "loading": "none: the list shows answers already read with the questions",
+  "normal": [
+   "call.take_all.offered"
+  ],
+  "long text": [
+   "call.take_all.list"
+  ],
+  "Vietnamese text": [
+   "call.take_all.list"
+  ],
+  "many": [
+   "call.take_all.offered"
+  ],
+  "too many": [
+   "call.take_all.list"
+  ],
+  "pointer over": [
+   "call.take_all.hover"
+  ],
+  "pressed": [
+   "call.take_all.pressed"
+  ],
+  "keyboard focus": [
+   "call.take_all.focus"
+  ],
+  "disabled with its reason": "none: without the right or the board the chip is not offered: the card says why",
+  "at work": [
+   "call.take_all.sent"
+  ],
+  "done": [
+   "call.take_all.sent"
+  ],
+  "failed": [
+   "call.take_all.partly"
+  ],
+  "not connected": "none: the chip goes with the board: the card says why nothing can be sent",
+  "changed by somebody else meanwhile": [
+   "call.take_all.changed"
+  ],
+  "no right to change": "none: the chip is only shown to who may answer"
+ },
+ "call.levels": {
+  "empty": [
+   "call.levels.after"
+  ],
+  "loading": "none: the level comes with the question",
+  "normal": [
+   "call.levels.can_wait"
+  ],
+  "long text": [
+   "call.levels.can_wait"
+  ],
+  "Vietnamese text": [
+   "call.levels.can_wait"
+  ],
+  "many": [
+   "call.levels.can_wait"
+  ],
+  "too many": [
+   "call.levels.can_wait"
+  ],
+  "pointer over": "none: a tag and a count are read, not pointed at; the card under them has its own states",
+  "pressed": "none: nothing to press on a tag",
+  "keyboard focus": "none: a tag takes no focus: the card under it does",
+  "disabled with its reason": "none: nothing to turn off",
+  "at work": [
+   "call.levels.can_wait"
+  ],
+  "done": [
+   "call.levels.after"
+  ],
+  "failed": "none: showing a level saves nothing",
+  "not connected": "none: the last read levels stay; the call says the board is not connected",
+  "changed by somebody else meanwhile": [
+   "call.levels.news"
+  ],
+  "no right to change": "none: everyone who sees the board sees the tags"
+ },
+ "corner.window": {
+  "empty": [
+   "corner.window.away"
+  ],
+  "loading": [
+   "corner.window.loading"
+  ],
+  "normal": [
+   "corner.window.shown"
+  ],
+  "long text": [
+   "corner.window.long"
+  ],
+  "Vietnamese text": [
+   "corner.window.vi"
+  ],
+  "many": [
+   "corner.window.moved"
+  ],
+  "too many": [
+   "corner.window.silent"
+  ],
+  "pointer over": [
+   "corner.window.hover"
+  ],
+  "pressed": [
+   "corner.window.pressed"
+  ],
+  "keyboard focus": [
+   "corner.window.focus"
+  ],
+  "disabled with its reason": [
+   "corner.window.no_options",
+   "corner.window.offline"
+  ],
+  "at work": [
+   "corner.window.sending"
+  ],
+  "done": [
+   "corner.window.answered"
+  ],
+  "failed": [
+   "corner.window.failed"
+  ],
+  "not connected": [
+   "corner.window.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "corner.window.leaving"
+  ],
+  "no right to change": "none: the window opens only for who may answer"
+ },
+ "corner.tab": {
+  "empty": [
+   "corner.tab.gone"
+  ],
+  "loading": "none: the tab appears with a count already read",
+  "normal": [
+   "corner.tab.three"
+  ],
+  "long text": [
+   "corner.tab.three"
+  ],
+  "Vietnamese text": "none: the tab has a face and a number, no words",
+  "many": [
+   "corner.tab.nine"
+  ],
+  "too many": [
+   "corner.tab.nine"
+  ],
+  "pointer over": [
+   "corner.tab.hover"
+  ],
+  "pressed": [
+   "corner.tab.pressed"
+  ],
+  "keyboard focus": [
+   "corner.tab.focus"
+  ],
+  "disabled with its reason": "none: the tab can always open the window",
+  "at work": [
+   "corner.tab.reminder"
+  ],
+  "done": [
+   "corner.tab.gone"
+  ],
+  "failed": "none: opening the window saves nothing",
+  "not connected": "none: the window it opens says the board is not connected",
+  "changed by somebody else meanwhile": [
+   "corner.tab.one"
+  ],
+  "no right to change": "none: the tab opens only for who may answer"
+ },
+ "corner.settings": {
+  "empty": [
+   "corner.settings.off"
+  ],
+  "loading": "none: preferences are read with the app",
+  "normal": [
+   "corner.settings.on"
+  ],
+  "long text": [
+   "corner.settings.on"
+  ],
+  "Vietnamese text": "none: fixed words of the app, no user text",
+  "many": [
+   "corner.settings.on"
+  ],
+  "too many": "none: three rows, nothing grows",
+  "pointer over": [
+   "corner.settings.hover"
+  ],
+  "pressed": [
+   "corner.settings.pressed"
+  ],
+  "keyboard focus": [
+   "corner.settings.focus"
+  ],
+  "disabled with its reason": [
+   "corner.settings.unknown"
+  ],
+  "at work": [
+   "corner.settings.shortcut"
+  ],
+  "done": [
+   "corner.settings.shortcut_set"
+  ],
+  "failed": [
+   "corner.settings.failed"
+  ],
+  "not connected": [
+   "corner.settings.failed"
+  ],
+  "changed by somebody else meanwhile": [
+   "corner.settings.quiet_until"
+  ],
+  "no right to change": "none: these are this computer's own settings"
+ },
+ "lock.page": {
+  "empty": [
+   "lock.page.empty"
+  ],
+  "loading": [
+   "lock.page.loading"
+  ],
+  "normal": [
+   "lock.page.board"
+  ],
+  "long text": [
+   "lock.page.long"
+  ],
+  "Vietnamese text": [
+   "lock.page.vi"
+  ],
+  "many": [
+   "lock.page.asks_many"
+  ],
+  "too many": [
+   "lock.page.asks_many"
+  ],
+  "pointer over": "none: the locked screen has no control: nothing reacts to the pointer",
+  "pressed": "none: nothing on the locked screen can be pressed",
+  "keyboard focus": "none: the locked screen takes no focus: the password field is the system's",
+  "disabled with its reason": "none: nothing on it can be turned on or off",
+  "at work": [
+   "lock.page.board"
+  ],
+  "done": [
+   "lock.page.rest"
+  ],
+  "failed": [
+   "lock.page.failed"
+  ],
+  "not connected": [
+   "lock.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "lock.page.numbers_changed"
+  ],
+  "no right to change": "none: nothing can be changed from a locked screen"
+ },
+ "lock.settings": {
+  "empty": [
+   "lock.settings.picture"
+  ],
+  "loading": "none: preferences are read with the app",
+  "normal": [
+   "lock.settings.board"
+  ],
+  "long text": [
+   "lock.settings.hidden"
+  ],
+  "Vietnamese text": "none: fixed words of the app; titles shown are those of the board",
+  "many": [
+   "lock.settings.full"
+  ],
+  "too many": [
+   "lock.settings.full"
+  ],
+  "pointer over": [
+   "lock.settings.hover"
+  ],
+  "pressed": [
+   "lock.settings.pressed"
+  ],
+  "keyboard focus": [
+   "lock.settings.focus"
+  ],
+  "disabled with its reason": [
+   "lock.settings.managed",
+   "lock.settings.offline"
+  ],
+  "at work": [
+   "lock.settings.saving"
+  ],
+  "done": [
+   "lock.settings.board"
+  ],
+  "failed": [
+   "lock.settings.failed"
+  ],
+  "not connected": [
+   "lock.settings.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "lock.settings.changed"
+  ],
+  "no right to change": [
+   "lock.settings.managed"
+  ]
+ },
+ "lock.quiet": {
+  "empty": [
+   "lock.quiet.off"
+  ],
+  "loading": "none: the quiet screen draws what the lock page already holds",
+  "normal": [
+   "lock.quiet.set"
+  ],
+  "long text": "none: fixed words; long titles are lock.page's",
+  "Vietnamese text": "none: fixed words of the app",
+  "many": "none: one quiet screen",
+  "too many": "none: one quiet screen",
+  "pointer over": "none: any move of the pointer closes it",
+  "pressed": "none: any press closes it and is not passed on",
+  "keyboard focus": [
+   "lock.quiet.showing"
+  ],
+  "disabled with its reason": [
+   "lock.quiet.no_picture",
+   "lock.quiet.held"
+  ],
+  "at work": [
+   "lock.quiet.showing"
+  ],
+  "done": [
+   "lock.quiet.leaving"
+  ],
+  "failed": "none: showing it saves nothing",
+  "not connected": "none: it shows the last reading, as lock.page offline does",
+  "changed by somebody else meanwhile": [
+   "lock.quiet.held"
+  ],
+  "no right to change": "none: it is this computer's own setting"
+ },
+ "lock.password": {
+  "empty": [
+   "lock.password.off"
+  ],
+  "loading": "none: the question is asked from a count already kept",
+  "normal": [
+   "lock.password.ask"
+  ],
+  "long text": [
+   "lock.password.ask"
+  ],
+  "Vietnamese text": "none: fixed words of the app",
+  "many": "none: one question at a time",
+  "too many": "none: three locks, then one question",
+  "pointer over": [
+   "lock.password.hover"
+  ],
+  "pressed": [
+   "lock.password.pressed"
+  ],
+  "keyboard focus": [
+   "lock.password.focus"
+  ],
+  "disabled with its reason": [
+   "lock.password.off"
+  ],
+  "at work": [
+   "lock.password.trial"
+  ],
+  "done": [
+   "lock.password.kept"
+  ],
+  "failed": [
+   "lock.password.unanswered"
+  ],
+  "not connected": "none: the question and its answer stay on this computer",
+  "changed by somebody else meanwhile": [
+   "lock.password.trial"
+  ],
+  "no right to change": "none: it is this computer's own setting"
  }
 }

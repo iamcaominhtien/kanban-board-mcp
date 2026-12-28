@@ -19,8 +19,12 @@ const run = (dir, args) => new Promise((done) => {
 });
 /** A copy of this folder, changed by `change(tools)`, then checked. */
 async function check(change, args) {
-  const dir = fs.mkdtempSync(path.join(root, 'copy-'));
+  const top = fs.mkdtempSync(path.join(root, 'copy-'));
+  const dir = path.join(top, 'design', 'detail');
   fs.cpSync(HERE, dir, { recursive: true, filter: (f) => path.basename(f) !== 'shots' });
+  // the pages of Home draw with the pictures of the app, and their data is checked against the sample beside this folder
+  fs.symlinkSync(path.join(HERE, '..', '..', 'ui'), path.join(top, 'ui'), 'dir');
+  fs.symlinkSync(path.join(HERE, '..', 'home'), path.join(top, 'design', 'home'), 'dir');
   const edit = (name, from, to) => {
     const text = fs.readFileSync(path.join(dir, name), 'utf8');
     assert.ok(text.includes(from), `${name} has no “${from}”`);
@@ -177,5 +181,12 @@ tests.push(['a release shows one frame of the one who works on it, not the whole
   assert.equal(await page.getAttribute('svg.svg-lead', 'width'), '72');
   assert.notEqual(await page.$eval('.desk', (el) => getComputedStyle(el).getPropertyValue('--road-band').trim()), '');
 })]);
+
+const run_ = { part: 'dim', on: 'to', property: 'opacity', from: 1, to: 0, ms: 200, delay: 0, curve: 'even', repeat: true };
+finds('a sound on a move that brings no call in', LISTS, ({ rows }) => rows((_, r) => { r('call.caller.hover').moves[0].sound = 'one soft sound'; }), /call\.caller\.hover: .*has a sound, but no call comes in/);
+finds('a second sound for the same call', LISTS, ({ rows }) => rows((_, r) => { const m = r('call.caller.coming').moves[0]; m.sound = 'one soft sound'; m.changes.push({ ...r('call.caller.quiet').moves[0].changes[0] }); }), /call\.caller\.coming: .*sounds again/);
+finds('a sound that keeps running', LISTS, ({ rows }) => rows((_, r) => { r('call.caller.answered').runs[0].sound = 'one soft sound'; }), /call\.caller\.answered: something that keeps running has a sound/);
+finds('a part of Home that flashes', LISTS, ({ rows }) => rows((_, r) => { r('call.caller.asking').runs = [run_]; }), /call\.caller\.asking: “dim” repeats its opacity every 200 ms: more than three times a second/);
+finds('a character that stands off its ground point', ['--screen', 'cast'], ({ edit }) => edit('tokens.css', '--foot-sit: -1.5625% -2.5%;', '--foot-sit: 0% 0%;'), /pm_rest: the ground point is 2\.5 px across and 7 px down from that of pm_work/);
 
 describe('check.mjs', { concurrency: 4 }, () => { for (const [name, body] of tests) it(name, body); });

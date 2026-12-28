@@ -29,11 +29,16 @@ Home (#485) has pages of its own, in the same shape and with the same check.
 | [`desktop.html`](desktop.html), [`desktop.md`](desktop.md) | #514, #519 (B10, B17) | Home behind the desktop icons, the first page, the tray |
 | [`apps.html`](apps.html), [`apps.md`](apps.md) | #521 (B15) | The Apps tray and the gathered icons |
 | [`screens.html`](screens.html), [`screens.md`](screens.md) | #532 (B20) | Settings › Screens and the first look of a new screen |
+| [`cast.html`](cast.html), [`cast.md`](cast.md) | #513 (B9) | The characters on a card, on the shelf and on the road; which state follows which |
+| [`call.html`](call.html), [`call.md`](call.md) | #517 (B13) | An AI steps forward and calls you: the card, who else waits, Take all |
+| [`corner.html`](corner.html), [`corner.md`](corner.md) | #520 (B14) | A call while another app covers Home: the window, the tab, Settings |
+| [`lock.html`](lock.html), [`lock.md`](lock.md) | #515, #516, #522 (B11, B12, B18) | The lock screen, its Settings, the quiet screen and the password question |
 
 What differs from the team's pages:
 
 - **Parts** are in `desk.js` (`D`) and `desk.css`, under `.desk`; the colours of The Starry Night are the `.desk` block of `tokens.css` (#518 fills the other paintings). The painting and the fonts are the files of `ui/src/home/assets/`.
 - **Windows.** A page is drawn in a design box of its ratio (16:10, 16:9, 21:9, 9:16) and scaled from 0.8 to 1.6. The check looks at 1600 × 1000, 2560 × 1080, 1280 × 800 (with touch), 1920 × 1080, 1080 × 1920, and 1920 × 1080 with text at 125% and 150%. Pictures: `<id>.png` (2560 × 1080) and `<id>.small.png` (1280 × 800). Home has one look, no dark one.
+- **Characters** are in `cast.js` (`CAST`) and `cast.css`, drawn from the sheets in `ui/src/home/assets/characters/`. A page plays no sound: a move that brings a call names it (`sound`).
 - **The sample day** is `day.js`: `home.html?state=home.day.playing` plays it, `home.test.mjs` checks that no two cards are ever in one place and that only `transform` and `opacity` are animated.
 
 ## Build a ticket from it
@@ -99,7 +104,7 @@ The parts are those of the app (`ui/src/components/ai/ai.css`). These values are
 | `parts.css`, `parts.js` | Each part once: button, chip, avatar, question card, output, … |
 | `player.css`, `player.js` | The bar, and what plays a move |
 | `check.mjs`, `check-page.mjs` | The check, and what it runs inside the page |
-| `rules.mjs` | The rules of Home alone that need no browser: what a move may fade, which data a part may name |
+| `rules.mjs` | The rules of Home alone that need no browser: what a move may fade, what may flash (three times a second at most), one sound per call, where a character stands (4 px), which data a part may name |
 | `states.js` | `states.json` for a page without a server. Made by the check |
 | `desk.css`, `desk.js` | The parts of Home, each once |
 | `day.js`, `home.test.mjs` | The sample day of Home and its test |

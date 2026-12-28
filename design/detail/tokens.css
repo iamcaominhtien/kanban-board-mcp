@@ -581,6 +581,81 @@
   --shadow-hit: inset 0 0 0 3px currentColor; /* the pointer is over a whole widget */
   --shadow-hit-pressed: inset 0 0 0 5px currentColor;
   --ring: #2f55b0; /* the focus ring on paper */
+  /* ---- characters, the call and the lock screen (B0b, cast.css) ---- */
+  /* the team colour a character's board takes; in the app it comes from the team */
+  --team-frontend: #2e6f40;
+  --team-backend: #4a48b8;
+  --team-docs: #b8327a;
+  --team-none: #4a5878; /* a team without a colour, and an outside AI */
+  --team-light: #6b6b3a; /* a very light team colour after it is darkened */
+  --dim-call: rgba(8, 14, 36, 0.7); /* Home behind a caller (CallTry) */
+  --glow-foot: rgba(6, 12, 32, 0.42); /* the shadow a caller stands on */
+  --shadow-call: 0 20px 50px rgba(5, 12, 34, 0.6); /* the question card of a call */
+  --shadow-tab: 0 10px 24px rgba(0, 0, 0, 0.45); /* the tab at the edge */
+  --app-ground: #1e2230; /* another app under the corner window: a mock */
+  --app-ink: #9aa4c0;
+  --app-line: #2b3145;
+  --app-accent: #7fb0ff;
+  --lock-line: #c9d4f2; /* the dashed edge of the password's place */
+  --rule-paper: #e6dab4; /* between two answers in a list */
+  --size-92: 92px;
+  --size-96: 96px;
+  --size-118: 118px;
+  --size-126: 126px;
+  --size-138: 138px;
+  --size-166: 166px;
+  --size-176: 176px;
+  --size-460: 460px;
+  --size-340: 340px;
+  --size-520: 520px;
+  --size-540: 540px;
+  --size-560: 560px;
+  --size-620: 620px;
+  --size-640: 640px;
+  --size-756: 756px;
+  --size-1040: 1040px;
+  --size-pop-call: 30px; /* the square that points from a card to its speaker */
+  --space-7: 7px;
+  --space-26: 26px;
+  --space-48: 48px;
+  --space-118: 118px;
+  --space-204: 204px;
+  --radius-5: 5px;
+  --radius-30: 30px;
+  --text-29: 29px;
+  --leading-question: 1.12;
+  --tracking-lock: -0.02em;
+  /* a sheet moves one frame at a time: 320 px of the drawing each, 16 frames or 8 */
+  --strip-16: -4800px;
+  --strip-8: -2240px;
+  /* one loop of each state: frames × milliseconds of design/home/characters */
+  --ms-1040: 1040ms; /* ask */
+  --ms-1120: 1120ms; /* done */
+  --ms-1360: 1360ms; /* stuck */
+  --ms-1440: 1440ms; /* work */
+  --ms-1840: 1840ms; /* rest */
+  /* the times of a call */
+  --ms-200: 200ms; /* a fade where movement is reduced */
+  --ms-300: 300ms; /* Home dims */
+  --ms-320: 320ms; /* a card pops out */
+  --ms-400: 400ms; /* a new card takes no click yet */
+  --ms-1500: 1500ms; /* one cheer */
+  --ms-1800: 1800ms; /* one breath of the ring under a caller */
+  --ms-5000: 5000ms; /* a character that finished stays on its card */
+  --ms-8000: 8000ms; /* the dimming ends */
+  --ms-20000: 20000ms; /* the corner window shrinks */
+  --ms-30000: 30000ms;
+  --ms-600000: 600000ms; /* the one reminder after "Later" */
+  --curve-pop: cubic-bezier(0.2, 1.3, 0.4, 1); /* a card pops out of its speaker */
+  /* a sitting sheet stands 5 px left and 8 px up of 320 from a standing one: drawn so, every state has one ground point */
+  --foot-sit: -1.5625% -2.5%;
+  --foot-none: 0% 0%;
+  /* where a caller, the corner window and the walking lead come from */
+  --run-x: -420px;
+  --run-y: 60px;
+  --run-win: 300px;
+  --walk-back: -79px; /* one stone of an 11-stone road */
+  --walk-step: 79px;
 }
 
 [data-look='dark'] {

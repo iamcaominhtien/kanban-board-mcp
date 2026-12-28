@@ -1,0 +1,248 @@
+# The characters on Home
+
+Built by #513 (B9). Boards: `CastMeet`, `AutoHome`.
+
+How to read this page: open `cast.html` in a browser, no server or network needed; `cast.html?state=<id>` shows one state. `README.md` says how the pages fit together and what wins when two texts differ.
+
+## Decided here
+
+| What | Decided | The other choice, and why not |
+|---|---|---|
+| Which state may follow which | Fourteen pairs, listed below. Each has a move on `cast.card` | Any pair: five sheets give twenty moves, six of them for changes a run cannot make |
+| Where a character stands | The ground point is the lowest row of the drawing and the middle of its feet. `work`, `ask` and `done` meet it within 4 px; `rest` and `stuck` are drawn with `--foot-sit`, which brings them to it | Draw each sheet at its own place: the character jumps when its state changes |
+| When a change is seen | At the start of the next loop (frame 0), at most 1.44 s later | At once, mid-loop: the two pictures stand at different heights |
+| Size on a card | 118 px at the right of the whole card, over the step line’s end (`AutoHome`, #513) | 160 px of `CastMeet`: it covers the title of a 294 px card |
+| A team without a colour | The grey `#4A5878` of a team with none | A colour from a list: it reads as a team somebody chose |
+| A very light team colour | Darkened until white letters have 4.5:1 | Dark letters on light teams: two kinds of cast side by side |
+| A role the user made | The plain sheet in the team’s colour, the role’s name in words | The sheet of the nearest built-in role: it says a wrong thing |
+| Every screen | The call, the window, the tab and the lock screen draw a character with the same part, so the colour of a team without one and the plain sheet of a made role are the same there | A rule for each screen |
+
+## Sizes
+
+| Where | Size |
+|---|---|
+| In front on Home (a call) | 460 px |
+| The window over another app | 300 px |
+| The shelf | 200 px |
+| One who waits, at the foot of Home | 176 px |
+| The banner of the lock screen | 214 px; the others there 96 px |
+| A whole card | 118 px |
+| The road | 72 px |
+| A list, a half card, the tab | the face alone, still, 48 or 72 px |
+| Under 60 px anywhere (in the app: 52 on a button, 32 in a line, `CastMeet`) | the face alone, still |
+
+## Which state follows which
+
+| From | May go to | Never to, and why |
+|---|---|---|
+| work | ask, stuck, done, rest | – |
+| ask | work, stuck, rest | done: a run must work again before it ends |
+| stuck | work, done, rest | ask: only a run at work asks |
+| done | rest, work, stuck | ask: only a run at work asks |
+| rest | work | ask, stuck, done: a run starts before it can do any of these |
+
+<!-- made by check.mjs --write: do not edit below -->
+
+## Part: cast.card
+
+### States
+
+| State | Enters by | Leaves by | Data | Keyboard |
+|---|---|---|---|---|
+| `work` | the run of the card starts or goes on | the run stops to ask → ask; the ticket is sent back again and set aside → stuck; the run ends well → done; the run is cancelled or the app closes → rest; the run passes from the Developer to the Reviewer → handover; the pointer is over the card → hover; Tab reaches the card → focus; the column has room for half cards only → face; a team name is very long → long; Vietnamese names come from the board → vi; more than six runs work at once → many; the team has no colour → no_colour; the team colour is very light → light_colour; a role the user made takes the card → own_role; the board cannot be reached → offline; somebody else moves the ticket to Testing → moved; the page opens and the sheet is not there yet → loading | columns[].tickets[].worker.state work, .role, .color | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `ask` | the run asks a question | the question is answered → work; you cancel the run while it waits → stuck; the question is withdrawn and the run stops → rest | columns[].tickets[].worker.state ask | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `stuck` | the ticket was sent back twice and is set aside | Try once more → work; Accept anyway → done; Leave it or Move out → rest | columns[].tickets[].worker.state stuck | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `done` | the run ends well; it cheers once | 5 s pass → rest; the ticket gets a new run → work; the join check fails the third time → stuck | columns[].tickets[].worker.state done, 5 s | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `rest` | no run goes on; it sits with its eyes closed | a run starts → work | columns[].tickets[].worker.state rest | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `handover` | the next role takes the run on the same card | the Reviewer sends it back to the Developer → work | columns[].tickets[].worker.role reviewer | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `hover` | the pointer is over the card | the pointer leaves → work; the card is pressed → pressed | columns[].tickets[].worker.role, .name | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `pressed` | the pointer button is down on the card | the button is released and the ticket opens → work | columns[].tickets[].worker | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `focus` | Tab reaches the card | Tab moves on → work | columns[].tickets[].worker | the card has the focus; Enter opens the ticket, Tab goes to the next card |
+| `face` | a half card, or any size under 60 px: the face alone, still | the column has room for whole cards again → work | columns[].tickets[].worker.role | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `long` | a team and a title longer than the card | the team is renamed to a short name → work | worker.name, title | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `vi` | Vietnamese names from the board | the board is in English again → work | worker.name, title | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `many` | more than six at work: the six that changed last move, the rest hold still | six or fewer are at work again → work; twenty runs work at once → too_many | columns[].tickets[].worker[] 8 of them | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `too_many` | twenty at work: six move, fourteen hold still | most runs end → many | columns[].tickets[].worker[] 20 of them | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `no_colour` | a team without a colour: the grey of a team with none | the team is given a colour → work | worker.color null | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `light_colour` | a very light team colour is darkened until white letters have 4.5:1 | the team colour is changed to a darker one → work | worker.color very light | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `own_role` | a role the user made: the plain body in the team colour, its name in words | a built-in role takes the card → work | worker.role not in the list | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `loading` | the sheet is loading: the first letter of the role stands in its place | the sheet arrives → work; the sheet cannot be loaded → no_sheet | columns[].tickets[].worker.role | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `no_sheet` | the sheet cannot be loaded: the first letter stays | the next reading tries the sheet again → loading | columns[].tickets[].worker.role | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `offline` | the board cannot be reached: still pictures of the last reading | the board is back → work | at | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `moved` | somebody else moved the ticket: the character goes with its card | the ticket comes back to In progress → work | columns[].tickets[] status | Tab reaches each card; the character is part of the card and takes no focus of its own |
+
+### The seventeen kinds
+
+| Kind | State, or why there is none |
+|---|---|
+| empty | `cast.card.rest` |
+| loading | `cast.card.loading` |
+| normal | `cast.card.work` |
+| long text | `cast.card.long` |
+| Vietnamese text | `cast.card.vi` |
+| many | `cast.card.many` |
+| too many | `cast.card.too_many`, `cast.card.many` |
+| pointer over | `cast.card.hover` |
+| pressed | `cast.card.pressed` |
+| keyboard focus | `cast.card.focus` |
+| disabled with its reason | none: the card is never turned off: its character only shows the run |
+| at work | `cast.card.work` |
+| done | `cast.card.done` |
+| failed | `cast.card.stuck` |
+| not connected | `cast.card.offline` |
+| changed by somebody else meanwhile | `cast.card.moved` |
+| no right to change | none: the character only shows the run, it changes nothing |
+
+### Values
+
+| Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Project and period | height --size-48 | 0 --space-20 | --space-12 | --radius-24 | text --cream; ground --navy; edge 0 solid transparent; shadow --shadow-widget | --text-16, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 48 px high | in reading order | its words | project.name, days | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent; shadow --shadow-widget. pressed: colours: text --cream; ground --night; edge 0 solid transparent; shadow --shadow-widget. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Header button | height --size-48 | 0 --space-20 | --space-12 | --radius-24 | text --cream; ground --navy; edge 0 solid transparent; shadow --shadow-widget | --text-16, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 48 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent; shadow --shadow-widget. pressed: colours: text --cream; ground --night; edge 0 solid transparent; shadow --shadow-widget. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Settings button | width --size-48; height --size-48 | 0 | --space-12 | --radius-24 | text --cream; ground --navy; edge 0 solid transparent; shadow --shadow-widget | --text-16, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 48 px high | in reading order | “Settings, Home and lock screen” | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent; shadow --shadow-widget. pressed: colours: text --cream; ground --night; edge 0 solid transparent; shadow --shadow-widget. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Column head | width --size-294; height --size-63 | 0 --space-18 | – | --radius-18 | text --cream; ground --navy; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “To do, 2” | columns[].name, columns[].total | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent; shadow --shadow-widget. pressed: colours: text --cream; ground --night; edge 0 solid transparent; shadow --shadow-widget. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Card, half | width --size-294; height --size-63 | 0 --space-12 0 --space-16 | --space-12 | --radius-18 | text --night; ground --card-todo; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-152, Fix ghost card after a cancelled drag. Ha My” | ticket.key, ticket.why | pointer over: colours: text --night; ground --card-todo; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --card-todo; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Title on a card | – | 0 | – | – | text --night | --text-15, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
+| Who works on it | width --size-32; height --size-32 | 0 | – | --radius-round | text --white; ground --blue | --text-12, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | fixed words | none |
+| Card, whole | width --size-294; height --size-140 | --space-14 --space-18 --space-15 | 0 | --radius-18 | text --night; ground --orange; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-140, Filter bar keeps its state. Frontend team, Waits fo” | ticket.key, ticket.why | pointer over: colours: text --night; ground --orange; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --orange; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Line on a whole card | – | 0 | – | – | text --night | --text-13, --weight-600, --leading-body | – | pointer | not clickable | not reached | its words | ticket.note | none |
+| Character, 118 px | width --size-118; height --size-118 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | “Project manager, Frontend team, needs you” (img) | columns[].tickets[].worker.role | none |
+| Steps on a whole card | height --size-22 | 0 | --space-6 | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
+| Second line of a card | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | pointer | not clickable | not reached | its words | ticket.key, ticket.note | none |
+| Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| Words on pointing | – | --space-7 --space-12 | – | --radius-12 | text --cream; ground --night; shadow --shadow-widget | --text-14, --weight-700, --leading-body | --layer-menu | default | not clickable | not reached | its words | fixed words | none |
+| Face, 48 px | width --size-48; height --size-48 | 0 | – | 50% | text --night; ground --sky | --text-14, --weight-800, --leading-body | – | pointer | not clickable | not reached | “Developer, Backend team, at work” (img) | columns[].tickets[].worker.role | none |
+| Line under the board | – | --space-8 --space-14 | – | --radius-14 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| Note over a card | – | --space-4 --space-10 | – | --radius-round | text --night; ground --yellow; shadow --shadow-widget | --text-13, --weight-700, --leading-body | --layer-moving | default | not clickable | not reached | its words | fixed words | none |
+| Letter of a role | width --size-48; height --size-48 | 0 | – | 50% | text --night; ground --sky | --text-14, --weight-800, --leading-body | – | pointer | not clickable | not reached | “Developer, Backend team, at work” (img) | fixed words | none |
+
+## Part: cast.shelf
+
+### States
+
+| State | Enters by | Leaves by | Data | Keyboard |
+|---|---|---|---|---|
+| `resting` | a team has no run: its lead rests on the shelf with the team name | the Docs lead opens a ticket → working; the pointer is over a team → hover; Tab reaches a team → focus; a team name is very long → long; three teams rest → many; the last team is removed → empty | teams with no run | Tab reaches each team on the shelf; Enter opens its project |
+| `working` | the lead has a run | its run ends → resting | teams with a run | Tab reaches each team on the shelf; Enter opens its project |
+| `hover` | the pointer is over a team | the pointer leaves → resting; the team is pressed → pressed | team name | Tab reaches each team on the shelf; Enter opens its project |
+| `pressed` | the pointer button is down | the button is released and the project opens → resting | team name | Tab reaches each team on the shelf; Enter opens its project |
+| `focus` | Tab reaches a team | Tab moves on → resting | team name | the team has the focus; Tab goes on |
+| `long` | a long Vietnamese team name wraps under its lead | the team is renamed → resting | team name | Tab reaches each team on the shelf; Enter opens its project |
+| `many` | three resting teams side by side; a fourth and more are counted | runs start for most teams → resting | teams with no run | Tab reaches each team on the shelf; Enter opens its project |
+| `empty` | no team rests: nothing stands on the shelf | a team stops working → resting | no team without a run | Tab reaches each team on the shelf; Enter opens its project |
+
+### The seventeen kinds
+
+| Kind | State, or why there is none |
+|---|---|
+| empty | `cast.shelf.empty` |
+| loading | none: the shelf draws teams the page already read; a sheet that is not there is card.loading |
+| normal | `cast.shelf.resting` |
+| long text | `cast.shelf.long` |
+| Vietnamese text | `cast.shelf.long` |
+| many | `cast.shelf.many` |
+| too many | `cast.shelf.many` |
+| pointer over | `cast.shelf.hover` |
+| pressed | `cast.shelf.pressed` |
+| keyboard focus | `cast.shelf.focus` |
+| disabled with its reason | none: a team on the shelf is always open to a click |
+| at work | `cast.shelf.working` |
+| done | none: the shelf holds the teams with no run: an end is seen on the card |
+| failed | none: a run that failed is shown on its card, set aside |
+| not connected | none: the shelf keeps the last reading; card.offline says the board is not connected |
+| changed by somebody else meanwhile | `cast.shelf.working` |
+| no right to change | none: the shelf only shows who rests |
+
+### Values
+
+| Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Project and period | height --size-48 | 0 --space-20 | --space-12 | --radius-24 | text --cream; ground --navy; edge 0 solid transparent; shadow --shadow-widget | --text-16, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 48 px high | in reading order | its words | project.name, days | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent; shadow --shadow-widget. pressed: colours: text --cream; ground --night; edge 0 solid transparent; shadow --shadow-widget. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Header button | height --size-48 | 0 --space-20 | --space-12 | --radius-24 | text --cream; ground --navy; edge 0 solid transparent; shadow --shadow-widget | --text-16, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 48 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent; shadow --shadow-widget. pressed: colours: text --cream; ground --night; edge 0 solid transparent; shadow --shadow-widget. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Settings button | width --size-48; height --size-48 | 0 | --space-12 | --radius-24 | text --cream; ground --navy; edge 0 solid transparent; shadow --shadow-widget | --text-16, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 48 px high | in reading order | “Settings, Home and lock screen” | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent; shadow --shadow-widget. pressed: colours: text --cream; ground --night; edge 0 solid transparent; shadow --shadow-widget. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Column head | width --size-294; height --size-63 | 0 --space-18 | – | --radius-18 | text --cream; ground --navy; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “To do, 2” | columns[].name, columns[].total | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent; shadow --shadow-widget. pressed: colours: text --cream; ground --night; edge 0 solid transparent; shadow --shadow-widget. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Card, half | width --size-294; height --size-63 | 0 --space-12 0 --space-16 | --space-12 | --radius-18 | text --night; ground --card-todo; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-152, Fix ghost card after a cancelled drag. Ha My” | ticket.key, ticket.why | pointer over: colours: text --night; ground --card-todo; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --card-todo; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Title on a card | – | 0 | – | – | text --night | --text-15, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
+| Who works on it | width --size-32; height --size-32 | 0 | – | --radius-round | text --white; ground --blue | --text-12, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | fixed words | none |
+| Card, whole | width --size-294; height --size-140 | --space-14 --space-18 --space-15 | 0 | --radius-18 | text --night; ground --orange; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-140, Filter bar keeps its state. Frontend team, Waits fo” | ticket.key, ticket.why | pointer over: colours: text --night; ground --orange; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --orange; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Line on a whole card | – | 0 | – | – | text --night | --text-13, --weight-600, --leading-body | – | pointer | not clickable | not reached | its words | ticket.note | none |
+| Steps on a whole card | height --size-22 | 0 | --space-6 | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
+| Progress of a half card | height --size-4 | 0 | – | – | text --night; ground --blue | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
+| Second line of a card | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | pointer | not clickable | not reached | its words | ticket.key, ticket.note | none |
+| Widget, 2x2 | width --size-294; height --size-294 | 0 | – | --radius-24 | text --night; ground --orange; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Your turn” | fixed words | none |
+| Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Your turn” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
+| Main sentence of a widget | – | 0 | – | – | text --night | --text-25, --weight-700, --leading-big | – | default | not clickable | not reached | its words | questions[].text, ready_to_close[].title | none |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | questions[].default_at, questions[].options, pulls[].number, pulls[].state, ready_to_close[].criteria_done, ready_to_close[].tests_pass, usage[].five_hour.resets_at, usage[].seven_day.used, overdue[].due | none |
+| Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --night; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | questions[].options | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --navy; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | questions[].options | pointer over: colours: text --night; ground --butter; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Checks” | fixed words | none |
+| Row in a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | waiting_on[] | none |
+| Big number | – | 0 | – | – | text --cream | --text-56, --weight-800, --leading-num | – | default | not clickable | not reached | its words | usage[].five_hour.used, reviews.length, overdue.length | none |
+| Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --night; ground --yellow; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Review” | fixed words | none |
+| Folded apps | height 100% | 0 | --space-6 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | apps[] | none |
+| Shelf of resting teams | – | --space-12 --space-18 | --space-14 | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| Team on the shelf | – | --space-4 | --space-4 | --radius-14 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Docs team” | people[] | pointer over: colours: text --night; ground --sand-soft; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Character, 200 px | width --size-200; height --size-200 | 0 | – | – | text --quiet | --text-13, --weight-400, --leading-body | – | pointer | not clickable | not reached | “Lead, Docs team, resting” (img) | columns[].tickets[].worker.role | none |
+| Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| Teams not drawn | – | 0 | – | – | text --quiet | --text-13, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Line under the board | – | --space-8 --space-14 | – | --radius-14 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+
+## Part: cast.road
+
+### States
+
+| State | Enters by | Leaves by | Data | Keyboard |
+|---|---|---|---|---|
+| `walking` | the lead stands on the stone of the ticket it works on | a ticket joins the release branch → stepped; the release is paused → paused; the lead asks a question → asks; a release has more than 30 tickets → many | release.stones, release.in, release.total | the road is part of the release widget; Tab does not stop on the lead |
+| `stepped` | the lead walked to the next stone | the last ticket joins → ready; the ticket is taken out again → walking | release.stones | the road is part of the release widget; Tab does not stop on the lead |
+| `ready` | every ticket is in: the lead cheers at the flag | a ticket is added to the release → walking | release.state ready | the road is part of the release widget; Tab does not stop on the lead |
+| `paused` | the release is paused: the lead rests on its stone | you let it go on → walking | release.state paused | the road is part of the release widget; Tab does not stop on the lead |
+| `asks` | the lead waits for your answer: it hops on its stone | you answer → walking | release at a question | the road is part of the release widget; Tab does not stop on the lead |
+| `many` | more than 30 tickets: the road is a bar and no lead walks it | a smaller release is shown → walking | release.total over 30 | the road is part of the release widget; Tab does not stop on the lead |
+
+### The seventeen kinds
+
+| Kind | State, or why there is none |
+|---|---|
+| empty | none: a release without tickets is the release widget's own empty state, without a lead |
+| loading | none: the lead appears once the release is read |
+| normal | `cast.road.walking` |
+| long text | none: the road has no words of its own |
+| Vietnamese text | none: the road has no words of its own |
+| many | `cast.road.many` |
+| too many | `cast.road.many` |
+| pointer over | none: the lead is a picture: the release widget under it has its own states |
+| pressed | none: nothing to press on the lead |
+| keyboard focus | none: the lead takes no focus |
+| disabled with its reason | none: nothing to turn off |
+| at work | `cast.road.walking` |
+| done | `cast.road.ready` |
+| failed | `cast.road.paused` |
+| not connected | none: the widget keeps the last reading and says so itself |
+| changed by somebody else meanwhile | `cast.road.stepped`, `cast.road.asks` |
+| no right to change | none: the road only shows the release |
+
+### Values
+
+| Element | Size | Padding | Gap | Radius | Colours | Type size, weight, line height | Layer | Cursor | Click area on touch | Tab | Screen reader says | Data field | Changes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Home | – | 0 | – | – | text --night; ground --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Project and period | height --size-48 | 0 --space-20 | --space-12 | --radius-24 | text --cream; ground --navy; edge 0 solid transparent; shadow --shadow-widget | --text-16, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 48 px high | in reading order | its words | project.name, days | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent; shadow --shadow-widget. pressed: colours: text --cream; ground --night; edge 0 solid transparent; shadow --shadow-widget. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Header button | height --size-48 | 0 --space-20 | --space-12 | --radius-24 | text --cream; ground --navy; edge 0 solid transparent; shadow --shadow-widget | --text-16, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 48 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent; shadow --shadow-widget. pressed: colours: text --cream; ground --night; edge 0 solid transparent; shadow --shadow-widget. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Settings button | width --size-48; height --size-48 | 0 | --space-12 | --radius-24 | text --cream; ground --navy; edge 0 solid transparent; shadow --shadow-widget | --text-16, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 48 px high | in reading order | “Settings, Home and lock screen” | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent; shadow --shadow-widget. pressed: colours: text --cream; ground --night; edge 0 solid transparent; shadow --shadow-widget. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Column head | width --size-294; height --size-63 | 0 --space-18 | – | --radius-18 | text --cream; ground --navy; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “To do, 2” | columns[].name, columns[].total | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent; shadow --shadow-widget. pressed: colours: text --cream; ground --night; edge 0 solid transparent; shadow --shadow-widget. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Card, half | width --size-294; height --size-63 | 0 --space-12 0 --space-16 | --space-12 | --radius-18 | text --night; ground --card-todo; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-152, Fix ghost card after a cancelled drag. Ha My” | ticket.key, ticket.why | pointer over: colours: text --night; ground --card-todo; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --card-todo; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Title on a card | – | 0 | – | – | text --night | --text-15, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
+| Who works on it | width --size-32; height --size-32 | 0 | – | --radius-round | text --white; ground --blue | --text-12, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | fixed words | none |
+| Card, whole | width --size-294; height --size-140 | --space-14 --space-18 --space-15 | 0 | --radius-18 | text --night; ground --orange; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-140, Filter bar keeps its state. Frontend team, Waits fo” | ticket.key, ticket.why | pointer over: colours: text --night; ground --orange; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --orange; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Line on a whole card | – | 0 | – | – | text --night | --text-13, --weight-600, --leading-body | – | pointer | not clickable | not reached | its words | ticket.note | none |
+| Steps on a whole card | height --size-22 | 0 | --space-6 | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
+| Second line of a card | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | pointer | not clickable | not reached | its words | ticket.key, ticket.note | none |
+| Widget, 6x1 | width --size-910; height --size-140 | 0 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Release” | fixed words | none |
+| Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | release.version, release.name | none |
+| Character, 72 px | width --size-72; height --size-72 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Lead, Frontend team, at work” (img) | columns[].tickets[].worker.role | none |
+| Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| Line under the board | – | --space-8 --space-14 | – | --radius-14 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
