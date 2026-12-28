@@ -103,7 +103,7 @@ function isRunning(pid) {
  * client that is running the old program is not disturbed. When the copy fails the mounted folder is used.
  */
 function prepareProgramsPath({ env, isPackaged, resourcesPath, userDataPath, version, fsImpl = fs }) {
-  if (!isPackaged || !env || !env.APPIMAGE) return resourcesPath;
+  if (!isPackaged || !env?.APPIMAGE) return resourcesPath;
   const source = path.join(resourcesPath, 'kanban-mcp-stdio');
   const target = path.join(userDataPath, 'kanban-mcp-stdio');
   const marker = path.join(userDataPath, 'kanban-mcp-stdio.version');
@@ -127,7 +127,8 @@ function prepareProgramsPath({ env, isPackaged, resourcesPath, userDataPath, ver
     for (const name of names) {
       tmp = path.join(target, `${name}.${process.pid}.tmp`);
       fsImpl.copyFileSync(path.join(source, name), tmp);
-      fsImpl.chmodSync(tmp, 0o755);
+      // the copy sits in the person's own data folder: only they run it
+      fsImpl.chmodSync(tmp, 0o700);
       fsImpl.renameSync(tmp, path.join(target, name));
     }
     fsImpl.writeFileSync(marker, stamp, 'utf8');
@@ -147,7 +148,7 @@ function prepareProgramsPath({ env, isPackaged, resourcesPath, userDataPath, ver
  * folder list with an empty entry would make them load libraries from that folder. Without `APPIMAGE`, `env` as it is.
  */
 function withoutAppImageEnv(env) {
-  if (!env || !env.APPIMAGE) return env;
+  if (!env?.APPIMAGE) return env;
   const clean = { ...env };
   const mount = env.APPDIR;
   for (const name of ['PATH', 'LD_LIBRARY_PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR']) {

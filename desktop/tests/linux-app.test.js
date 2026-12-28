@@ -42,7 +42,7 @@ test('an AppImage copies its programs to the data folder, executable, and they o
   assert.equal(read(args.userDataPath, 'kanban-mcp-stdio'), 'kanban-mcp-stdio one');
   assert.equal(read(args.userDataPath, 'kanban-server'), 'kanban-server one');
   if (process.platform !== 'win32') {
-    assert.equal(fs.statSync(path.join(args.userDataPath, 'kanban-mcp-stdio', 'kanban-server')).mode & 0o111, 0o111);
+    assert.equal(fs.statSync(path.join(args.userDataPath, 'kanban-mcp-stdio', 'kanban-server')).mode & 0o100, 0o100);
   }
 });
 
@@ -266,5 +266,14 @@ test('asked to download on Linux, the updater refuses and fetches nothing', asyn
     Module._load = load;
     Object.defineProperty(process, 'platform', platform);
     delete require.cache[require.resolve('../updater')];
+  }
+});
+
+test('the copied programs can be run by their owner only', { skip: process.platform === 'win32' }, () => {
+  const { args } = mounted();
+  prepareProgramsPath(args);
+  for (const name of ['kanban-server', 'kanban-mcp-stdio']) {
+    const { mode } = fs.statSync(path.join(args.userDataPath, 'kanban-mcp-stdio', name));
+    assert.equal(mode & 0o777, 0o700);
   }
 });
