@@ -532,14 +532,14 @@ describe('goal.page keeps what was typed', () => {
     type(LINE, 'Half typed');
     http.put.mockRejectedValueOnce(new Error('Network Error'));
     await press('Delete');
-    await shows("Couldn't save. Nothing was changed.");
+    await shows("Couldn't delete the line.");
     expect(value(LINE)).toBe('Half typed');
     // the note belongs to the line: it tries the delete again, and goes with it
     http.put.mockImplementation(answers(asked(named(['link', OLD_LINK]))));
     await press('Try again');
     expect(sent()).toEqual({ text: '', was: RELOAD });
     await shows('Line deleted');
-    expect(words()).not.toContain("Couldn't save");
+    expect(words()).not.toContain("Couldn't delete");
     http.put.mockRejectedValueOnce(new Error('Network Error'));
     await press('Undo');
     await shows("Couldn't put the line back. It is still deleted.");
@@ -547,6 +547,75 @@ describe('goal.page keeps what was typed', () => {
     await press('Undo');
     await shows(RELOAD);
     expect(words()).not.toContain("Couldn't");
+  });
+
+  it('typing after a delete that failed keeps the line: no “Try again” deletes the new words', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    http.put.mockRejectedValueOnce(new Error('Network Error'));
+    await press('Delete');
+    await shows("Couldn't delete the line.");
+    type(LINE, 'Better words');
+    noButton('Try again');
+    expect(value(LINE)).toBe('Better words');
+    put({ doneWhen: ['Better words', OLD_LINK] });
+    await press('Save');
+    expect(sent()).toEqual({ text: 'Better words', was: RELOAD });
+  });
+
+  it('a delete whose answer was lost shows as deleted once the line is seen to be gone', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    http.put.mockImplementationOnce(async () => {
+      board.release = asked(named(['link', OLD_LINK]));
+      throw new Error('Network Error');
+    });
+    await press('Delete');
+    await shows('Line deleted');
+    expect(words()).not.toContain("Couldn't");
+    http.put.mockImplementation(answers(asked(named(...BOTH))));
+    await press('Undo');
+    expect(sent()).toEqual({ text: RELOAD, was: null, at: 0, back: true });
+    await waitFor(() => expect(document.activeElement).toBe(button(RELOAD)));
+  });
+
+  it('words typed while an unchanged line is refused are not hidden', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    let fail: (why: unknown) => void = () => undefined;
+    http.put.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    await press('Save');
+    type(LINE, 'Mine after all');
+    await act(async () => fail(refuse(409, 'Changed by Ha Nguyen')));
+    await shows('Your words are kept here.');
+    expect(value('Your words')).toBe('Mine after all');
+  });
+
+  it('an answer that comes back takes the focus from nobody who types', async () => {
+    show(asked());
+    await shows('Question p1?');
+    let done: (now: unknown) => void = () => undefined;
+    http.post.mockReturnValueOnce(new Promise((resolve) => (done = resolve)));
+    await press(/Yes p1/);
+    await press('For whom: Not written yet');
+    const field = screen.getByLabelText('For whom');
+    field.focus();
+    board.release = asked({ points: [answered('p1'), point('p2')] });
+    await act(async () => done({ data: board.release }));
+    await waitFor(() => expect(button('Change the answer of point 1')).toBeTruthy());
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('a page of the release that opens leaves the focus with somebody typing beside it', async () => {
+    const chat = document.body.appendChild(document.createElement('textarea'));
+    chat.focus();
+    show(asked());
+    await shows('Question p1?');
+    expect(document.activeElement).toBe(chat);
+    chat.remove();
   });
 
   it('a long line is shown whole while it is changed', async () => {

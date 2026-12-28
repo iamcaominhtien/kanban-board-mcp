@@ -181,6 +181,10 @@ function Asked(props: Readonly<SideProps>) {
     return suggested ? [{ point: p.id, question: p.text, label: suggested.label }] : [];
   });
   const [theirs, setTheirs] = useState<GoalPoint[]>([]);
+  // as long as that answer stands
+  const theirsNow = theirs.filter(({ id, answer }) =>
+    release.points.some((p) => p.id === id && p.answer && p.answer.at === answer?.at && p.answer.text === answer.text),
+  );
   const takeAll = async () => {
     setTheirs([]);
     const saved = await send(() => actions.takeSuggestions(seen));
@@ -231,7 +235,7 @@ function Asked(props: Readonly<SideProps>) {
         <p className="gl-muted">Nothing is open. Smaller choices are taken for you and marked.</p>
       )}
       {!written && !failed && <p className="gl-muted">Not asked yet.</p>}
-      {theirs.map(({ id, text, answer }) => (
+      {theirsNow.map(({ id, text, answer }) => (
         <Note key={id} action={<TextLink onClick={() => setTheirs([])}>OK</TextLink>}>
           “{text}” was already answered by {personWords(answer?.by ?? '')}. That answer stays: “{answer?.text}”
         </Note>

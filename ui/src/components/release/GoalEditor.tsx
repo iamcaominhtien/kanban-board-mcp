@@ -1,7 +1,7 @@
 /** The open editor of a text of the goal page (`goal.field.editing` and the states around it). */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, Note, TextLink, useFadeAway } from '../ai/release/releaseParts';
-import { COULD_NOT_SAVE } from './goalLogic';
+import { COULD_NOT_DELETE, COULD_NOT_SAVE } from './goalLogic';
 import type { Saved } from './useGoal';
 
 /**
@@ -25,7 +25,7 @@ interface Trouble {
 
 /**
  * The draft after its save was answered; null when nothing is left to keep. Words typed while the save was on its way
- * stay, and are saved over what has just been kept (`was`). `nothingMine`: the words sent were not changed by the person.
+ * stay, and are saved over what has just been kept (`was`). `nothingMine`: there are no words of the person in it.
  */
 export function afterSave<D extends Draft & { was: unknown }>(
   draft: D,
@@ -72,16 +72,18 @@ const nowWords = (tall: boolean, now: string | null) => {
 const lineRows = (text: string) => Math.min(6, Math.max(1, Math.ceil(text.length / 38)));
 
 /** The button that leaves things as somebody else has them. */
-const theirsWords = (nothingMine: boolean, gone: boolean) => {
-  if (gone) return 'Leave it out';
-  return nothingMine ? 'Keep it' : 'Use theirs';
+const theirsWords = (nothingMine: boolean, now: string | null) => {
+  if (!nothingMine) return 'Use theirs';
+  // what stands there is not known yet, so there is nothing to keep or to leave out
+  if (now === null) return 'Close';
+  return now ? 'Keep it' : 'Leave it out';
 };
 
 /** The keys belong to an input method that is putting a word together; Safari says so by the key code only. */
 const composing = (e: KeyboardEvent) => e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
 
 /** Whether the focus is here, or nowhere: then moving it takes it from nobody. */
-const mayTakeFocus = (box: HTMLElement | null) =>
+export const mayTakeFocus = (box: HTMLElement | null) =>
   document.activeElement === document.body || (box?.contains(document.activeElement) ?? false);
 
 /** An open text: Enter saves, Esc leaves it as it was, and words that could not be kept stay here. */
@@ -107,16 +109,22 @@ export function Editor(props: Readonly<EditorProps>) {
   };
   const save = () => void send(props.onSave);
   const { trouble } = draft;
-  const again = () => void send(trouble?.deleting && onDelete ? onDelete : props.onSave);
+  const again = () => {
+    if (!trouble?.deleting) save();
+    else if (onDelete) void send(onDelete);
+    // the line is gone by now, which is what was wanted
+    else close();
+  };
   const nothingMine = Boolean(trouble?.conflict && trouble.nothingMine);
   const gone = nothingMine && now === '';
+  const loading = nothingMine && now === null;
   useEffect(() => {
-    if (!trouble || !mayTakeFocus(box.current)) return;
+    if (!trouble || loading || !mayTakeFocus(box.current)) return;
     // to the words that were refused; without any, or when nothing came back, to what can be done now
     const first = nothingMine ? '.rl-btn' : '.rl-link';
     const target = nothingMine || trouble.said === null ? box.current?.querySelector<HTMLElement>(first) : null;
     (target ?? input.current)?.focus();
-  }, [trouble, nothingMine]);
+  }, [trouble, nothingMine, loading]);
   const onKeyDown = (e: KeyboardEvent) => {
     if (composing(e)) return;
     if (e.key === 'Escape') {
@@ -130,8 +138,8 @@ export function Editor(props: Readonly<EditorProps>) {
   };
   const close = () => {
     onClose();
-    // the first goal stays open and empty, so the person stays in it
-    if (props.saveOnLeave) input.current?.focus();
+    // the first goal stays open and empty, so the person stays in it; any other field goes away now
+    input.current?.focus();
   };
   const why = busy ? 'Saving' : null;
   const offWhy = off ? 'Not to be saved now' : null;
@@ -149,7 +157,7 @@ export function Editor(props: Readonly<EditorProps>) {
       )}
       {trouble && !trouble.conflict && (
         <Note tone="bad" action={<TextLink onClick={again}>Try again</TextLink>}>
-          {trouble.said ?? COULD_NOT_SAVE}
+          {trouble.said ?? (trouble.deleting ? COULD_NOT_DELETE : COULD_NOT_SAVE)}
         </Note>
       )}
       {!nothingMine && (
@@ -178,7 +186,7 @@ export function Editor(props: Readonly<EditorProps>) {
           {trouble?.conflict ? (
             <>
               <Button small why={why} onClick={close}>
-                {theirsWords(nothingMine, gone)}
+                {theirsWords(nothingMine, now)}
               </Button>
               {(gone || !nothingMine) && (
                 <Button small primary busy={busy} why={offWhy} onClick={save}>

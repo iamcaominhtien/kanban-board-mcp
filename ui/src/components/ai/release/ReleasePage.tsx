@@ -8,7 +8,7 @@ import { LineIcon } from '../../ui/LineIcon';
 import page from '../../StoryPage.module.css';
 import { dayWords } from './releaseLogic';
 import { ReleaseView } from './ReleaseView';
-import { Menu } from './releaseParts';
+import { Menu, isTyping } from './releaseParts';
 
 const STATUS_WORDS: Record<string, string> = {
   backlog: 'Backlog',
@@ -83,11 +83,15 @@ export function ReleaseFrame({ ticket, onClose, onOpenAsTicket, children }: Read
   const [menuOpen, setMenuOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const frame = useRef<HTMLDivElement>(null);
+  // read while rendering too: a field of the page may take the focus before the effect runs
+  const atFirst = useRef(document.activeElement);
   const openedFrom = useRef<Element | null>(null);
   // the page covers the board: Tab goes on from its top, and the card has the focus again when it closes
   useEffect(() => {
     const el = frame.current;
-    if (el && !el.contains(document.activeElement)) {
+    if (el?.contains(document.activeElement)) openedFrom.current = atFirst.current;
+    else if (el && !isTyping()) {
+      // somebody typing beside the page, in the chat, stays there when one page of the release follows another
       openedFrom.current = document.activeElement;
       startTabAt(el);
     }

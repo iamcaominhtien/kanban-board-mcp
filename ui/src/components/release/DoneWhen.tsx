@@ -46,6 +46,19 @@ interface DoneWhenProps {
   untouched: boolean;
 }
 
+/** The draft with other words in it. Who goes on typing in a line that could not be deleted keeps it. */
+const typed = (draft: OpenLine, text: string): OpenLine => ({
+  ...draft,
+  text,
+  trouble: draft.trouble?.deleting && !draft.trouble.conflict ? null : draft.trouble,
+});
+
+/** What the line says now, '' when it was removed; null while this window has not loaded the change. */
+function nowOf(line: GoalLine | null, draft: OpenLine): string | null {
+  if (!line) return draft.was === null ? null : '';
+  return line.text === draft.was ? null : line.text;
+}
+
 /** What stands in the list: the kept lines, the open ones whose line is gone where they stood, and new ones last. */
 function rowsOf(lines: GoalLine[], open: OpenLine[]) {
   const drafts = new Map(open.map((one) => [one.id, one]));
@@ -71,6 +84,8 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
   // the line whose editor the person has just opened, and the one that gets the focus when its editor is gone
   const opened = useRef<string | null>(null);
   const back = useRef<string | null>(null);
+  // the line just put back: it takes the focus as soon as it stands in the list again
+  const restored = useRef<string | null>(null);
   useEffect(() => {
     if (!deleted) return;
     const timer = globalThis.setTimeout(() => setDeleted(null), UNDO_MS);
@@ -78,9 +93,11 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
   }, [deleted]);
   const rows = rowsOf(lines, open);
   useEffect(() => {
-    const target = back.current;
+    const isBack = restored.current !== null && rows.some((row) => row.id === restored.current);
+    const target = isBack ? restored.current : back.current;
     if (target === null) return;
     back.current = null;
+    if (isBack) restored.current = null;
     if (document.activeElement !== document.body) return;
     const at = rows.findIndex((row) => row.id === target);
     const row = at < 0 ? null : list.current?.children[at]?.querySelector<HTMLElement>('button.gl-line');
@@ -110,8 +127,10 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
       setDeleted({ id: one.id, text, at });
     } else {
       const { said, conflict } = saved;
-      const trouble = { said, conflict, deleting: true as const, nothingMine: one.text === one.was };
-      change(one.id, (now) => ({ ...now, trouble }));
+      change(one.id, (now) => ({
+        ...now,
+        trouble: { said, conflict, deleting: true, nothingMine: now.text === now.was },
+      }));
     }
   };
   const save = async (one: OpenLine) => {
@@ -127,8 +146,17 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
     const again = was === null && one.trouble?.conflict ? { back: true as const, ...place } : {};
     const saved = await actions.writeLine(one.id, { text, was, ...again });
     if (saved.ok) back.current = one.id;
-    change(one.id, (now) => afterSave(now, one.text, text, saved, one.text === one.was));
+    change(one.id, (now) => afterSave(now, one.text, text, saved, now.text === now.was));
   };
+  // the delete arrived and only its answer was lost: the line is deleted, and can be put back like any other
+  const lost = open.find(
+    ({ id, text, was, trouble }) => trouble?.deleting && !trouble.conflict && text === was && standing(id) === null,
+  );
+  useEffect(() => {
+    if (!lost) return;
+    setOpen((all) => all.filter((one) => one.id !== lost.id));
+    setDeleted({ id: lost.id, text: lost.text, at: lost.at });
+  }, [lost, setOpen]);
   const undo = async () => {
     if (!deleted) return;
     const saved = await actions.writeLine(deleted.id, {
@@ -138,6 +166,7 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
       back: true,
     });
     // when it did not work the words are only here: another ten seconds to try again
+    if (saved.ok) restored.current = deleted.id;
     const trouble = saved.ok ? '' : (saved.said ?? COULD_NOT_PUT_BACK);
     setDeleted((now) => {
       if (now?.id !== deleted.id) return now;
@@ -158,7 +187,7 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
   return (
     <div className="gl-stack">
       <h2 className="gl-label">Done when</h2>
-      {deleted && (
+      {deleted && !(deleted.trouble && standing(deleted.id) !== null) && (
         <Note
           tone={deleted.trouble ? 'bad' : 'plain'}
           action={
@@ -179,14 +208,13 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
                 <Editor
                   label="Line of “Done when”"
                   draft={draft}
-                  // the same words as before: the change has not reached this window yet
-                  now={line?.text === draft.was ? null : (line?.text ?? '')}
+                  now={nowOf(line, draft)}
                   tall={false}
                   multiline={false}
                   off={read}
                   focus={opened.current === id}
                   warn={warn}
-                  onChange={(text) => change(id, (now) => ({ ...now, text }))}
+                  onChange={(text) => change(id, (now) => typed(now, text))}
                   onSave={() => save(draft)}
                   onClose={() => close(id)}
                   onDelete={line ? () => remove(draft) : undefined}

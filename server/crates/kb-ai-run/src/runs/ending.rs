@@ -642,7 +642,9 @@ async fn end_inner(
         // the goal page shows that the PM has answered; nothing of the ticket is finished
         // (a finished run with a reason is one that is blocked)
         let blocked = reason.is_some_and(|reason| !reason.is_empty());
-        if state != "finished" || blocked || !answered_on_the_goal_page(&run.id).await? {
+        let about_a_goal = run.instruction.starts_with(goal::ASK_LEAD);
+        let on_the_page = state == "finished" && !blocked && about_a_goal && answered_on_the_goal_page(&run.id).await?;
+        if !on_the_page {
             kb_notify::on_run_ended(&run.id).await;
         }
         if let Some(ticket_id) = &ticket_id {

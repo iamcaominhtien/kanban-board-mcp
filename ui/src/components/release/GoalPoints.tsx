@@ -4,6 +4,7 @@ import type { PointPick } from '../../api/aiReleases';
 import { Button, Note, TextLink } from '../ai/release/releaseParts';
 import type { GoalPoint } from '../../types/aiReleases';
 import { COULD_NOT_ANSWER } from './goalLogic';
+import { mayTakeFocus } from './GoalEditor';
 import type { GoalActions } from './useGoal';
 import { useKept } from './useKept';
 
@@ -63,6 +64,8 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
   const first = useRef<HTMLButtonElement>(null);
   const changeButton = useRef<HTMLButtonElement>(null);
   const ownField = useRef<HTMLInputElement>(null);
+  const card = useRef<HTMLElement>(null);
+  const inOwn = useRef(false);
   const { answer } = point;
   const answered = answer !== null;
 
@@ -109,9 +112,16 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
     // somebody else's answer may stand there by now
     if ((focusNext === 'change' || focusNext === 'own') && answered) target = changeButton;
     if (!target?.current) return;
-    target.current.focus();
+    // the person may be typing somewhere else by now
+    if (mayTakeFocus(card.current)) target.current.focus();
     setFocusNext(null);
   }, [focusNext, answered]);
+  useEffect(() => {
+    // somebody else's answer took the field away from under the person
+    if (!answered || !inOwn.current) return;
+    inOwn.current = false;
+    if (document.activeElement === document.body) changeButton.current?.focus();
+  }, [answered]);
 
   const chosen = (key: string) =>
     answer?.key === key || (sending !== null && 'option' in sending && sending.option === key);
@@ -119,7 +129,7 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
   const sendWhy = own.trim() ? null : 'Type an answer first';
 
   return (
-    <section className={`gl-point${focusNext ? ' gl-point-changed' : ''}`} aria-label={`Point ${number}`}>
+    <section className={`gl-point${focusNext ? ' gl-point-changed' : ''}`} aria-label={`Point ${number}`} ref={card}>
       <h3>{point.text}</h3>
       <div className="gl-options">
         {point.options.map((option, i) => (
@@ -199,6 +209,13 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
               placeholder="Type an answer…"
               value={own}
               readOnly={off}
+              onFocus={() => {
+                inOwn.current = true;
+              }}
+              onBlur={(e) => {
+                // a field that goes away names no next place
+                if (e.relatedTarget) inOwn.current = false;
+              }}
               onChange={(e) => {
                 const { value } = e.target;
                 setOwn(() => value);
