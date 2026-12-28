@@ -31,7 +31,7 @@ const AI = (() => {
   const rows = (list, o = {}) => `<ul class="ai-rows"${at({ el: o.el, label: o.label })}>${list.join('')}</ul>`;
   const lock = (text = 'Always asks you') => `<span class="ai-lock">${icon('lock', 14)}${text}</span>`;
   /** old → new of one field. */
-  const change = (field, from, to) => `<span class="ai-change" data-v="Change" data-f="change.field, change.old, change.new"><span>${esc(field)}</span><span class="ai-old" data-v="Change, old value">${esc(from)}</span><span class="sr">becomes</span>${icon('arrow', 14)}<span class="ai-new" data-v="Change, new value">${esc(to)}</span></span>`;
+  const change = (field, from, to) => `<span class="ai-change" data-v="Change" data-f="change.field, change.old, change.new"><span>${esc(field)}</span><span class="ai-old" data-v="Change, old value" data-f="change.old">${esc(from)}</span><span class="sr">becomes</span>${icon('arrow', 14)}<span class="ai-new" data-v="Change, new value" data-f="change.new">${esc(to)}</span></span>`;
   const mark = (state) => (state === 'work' ? '<span class="ai-tick is-work"><span class="spin" data-el="spin"></span></span>' : `<span class="ai-tick${state ? ` is-${state}` : ''}" data-v="Mark, ${{ bad: 'failed', off: 'off' }[state] ?? 'done'}">${icon({ bad: 'close', off: 'minus' }[state] ?? 'check', 14)}</span>`);
 
   const forever = (s) => (s.always ? link('Yes, and always do this', { to: s.alwaysTo, why: s.off, look: s.alwaysLook }) : lock());

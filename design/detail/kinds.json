@@ -2845,7 +2845,8 @@
   "keyboard focus": [
    "aisettings.log.normal",
    "aisettings.log.confirm",
-   "aisettings.log.kept_open"
+   "aisettings.log.kept_open",
+   "aisettings.log.kept_old_open"
   ],
   "disabled with its reason": [
    "aisettings.log.not_admin"

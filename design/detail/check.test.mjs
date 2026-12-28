@@ -182,6 +182,18 @@ tests.push(['a heading with a ticket key stays on one line at 1280', async () =>
     });
   }
 }]);
+// the harmless words must never stand where texts are about to be emptied
+tests.push(['with older texts, every click on the days leads to the words for older texts, or keeps everything', () => {
+  const list = JSON.parse(fs.readFileSync(path.join(HERE, 'states.json'), 'utf8'));
+  const days = /^(log\.check|aisettings\.log)\.\w+_old(_open)?$/;
+  const rows = list.filter((row) => days.test(row.id));
+  assert.ok(rows.length >= 14, `${rows.length} states with older texts`);
+  for (const row of rows) {
+    for (const move of row.moves.filter((m) => /click|Enter/.test(m.start))) {
+      assert.ok(days.test(move.to) || /\.(normal|saving|kept_all)$/.test(move.to), `${row.id}: ${move.start} leads to ${move.to}`);
+    }
+  }
+}]);
 tests.push(['a control that nothing plays says so', () => onPage('desk.html?state=desk.panel.suggestion&motion=reduced', async (page) => {
   await page.locator('.stage').getByRole('button', { name: /^Dismissed/ }).click();
   assert.match(await page.textContent('.kb-info'), /is drawn here and not played/);
