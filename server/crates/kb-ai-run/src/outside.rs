@@ -32,7 +32,13 @@ const KNOWN_NAMES: [(&str, &str); 1] = [("claude-code", "Claude Code")];
 
 /// A header as sent, without control characters and cut to [`MAX_NAME`] characters; `None` when nothing is left.
 pub fn clean(raw: &str) -> Option<String> {
-    let kept: String = raw.chars().filter(|c| !c.is_control()).collect();
+    // a tab or a new line separates words; other control characters, and the invisible ones that hide or turn text
+    // around (zero width, bidirectional marks), go
+    let kept: String = raw
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|c| !c.is_control() && !matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}'))
+        .collect();
     let cut: String = kept.trim().chars().take(MAX_NAME).collect();
     let cut = cut.trim_end().to_string();
     (!cut.is_empty()).then_some(cut)
@@ -84,7 +90,10 @@ pub async fn seen(id: Option<&str>, name: Option<&str>) -> Result<Caller, DbErr>
     let now = time::now();
     if let Some(row) = mcp_client::Entity::find_by_id(id.as_str()).one(&session).await? {
         if at(&row.last_seen).is_none_or(|last| now - last >= Duration::seconds(SEEN_EVERY_SECONDS)) {
-            touch(&id).await?;
+            // the row was read: a busy database must not take the call's name from it
+            if let Err(err) = touch(&id).await {
+                tracing::warn!(target: "kanban.ai.runs", "The last call of a client could not be kept: {err}");
+            }
         }
         return Ok(Caller { id, label: row.label });
     }
@@ -122,6 +131,8 @@ pub async fn seen(id: Option<&str>, name: Option<&str>) -> Result<Caller, DbErr>
     row.insert(&session).await?;
     requests::release(&session, &key).await?;
     session.commit().await?;
+    // only the list of outside AIs shows this: without the mark every window would read everything again
+    events::mark_announced();
     Ok(Caller { id, label })
 }
 
@@ -133,7 +144,9 @@ pub async fn touch(id: &str) -> Result<(), DbErr> {
         .filter(mcp_client::Column::Id.eq(id))
         .exec(&session)
         .await?;
-    session.commit().await
+    session.commit().await?;
+    events::mark_announced();
+    Ok(())
 }
 
 /// Keep what the connection `id` last wrote: the ticket and the kind of thing it did there. It announces nothing: a
@@ -177,22 +190,28 @@ pub async fn list(project_id: &str) -> Result<Vec<Value>, DbErr> {
         .all(&session)
         .await?
         .into_iter()
+        .filter(|q| q.project_id == project_id)
         .filter_map(|q| asker_client(&q).map(|client| (client, q.id)))
         .collect();
     let now = time::now();
+    let ids: Vec<&str> = rows.iter().filter_map(|row| row.ticket_id.as_deref()).collect();
+    let titles: std::collections::HashMap<String, String> = ticket::Entity::find()
+        .filter(ticket::Column::Id.is_in(ids))
+        .all(&session)
+        .await?
+        .into_iter()
+        .map(|t| (t.id, t.title))
+        .collect();
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        let found = match row.ticket_id.as_deref() {
-            Some(ticket_id) => ticket::Entity::find_by_id(ticket_id).one(&session).await?,
-            None => None,
-        };
+        let title = row.ticket_id.as_ref().and_then(|id| titles.get(id));
         out.push(json!({
             "id": row.id,
             "label": row.label,
             "client_name": row.client_name,
             "ticket_id": row.ticket_id,
-            "ticket_title": found.as_ref().map(|t| t.title.clone()),
-            "ticket_deleted": row.ticket_id.is_some() && found.is_none(),
+            "ticket_title": title,
+            "ticket_deleted": row.ticket_id.is_some() && title.is_none(),
             "last_action": row.last_action,
             "first_seen": row.first_seen,
             "last_seen": row.last_seen,
@@ -216,6 +235,9 @@ mod tests {
     #[test]
     fn a_header_is_cleaned_and_cut() {
         assert_eq!(clean("  Claude\u{7} Code\r\n "), Some("Claude Code".to_string()));
+        assert_eq!(clean("Trợ\tlý"), Some("Trợ lý".to_string()));
+        assert_eq!(clean("a\u{202e}b\u{200b}"), Some("ab".to_string()));
+        assert_eq!(clean("\u{200b}\u{feff}"), None);
         assert_eq!(clean(&"é".repeat(150)).map(|n| n.chars().count()), Some(MAX_NAME));
         assert_eq!(clean("\u{0}\t "), None);
     }

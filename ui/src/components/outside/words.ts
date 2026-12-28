@@ -31,6 +31,7 @@ export function since(iso: string, now: number): string {
 /** "Wrote a comment, 1 min ago", or what an AI that wrote to no ticket is said to have done. */
 export function lastLine(ai: OutsideAi, now: number): string {
   const when = since(ai.lastSeen, now);
+  if (!ai.lastAction && ai.questionId) return `${DID.question}, ${when}`;
   if (!ai.lastAction) return `It has only read so far, last call ${when}`;
   return `${DID[ai.lastAction] ?? 'Changed the ticket'}, ${when}`;
 }

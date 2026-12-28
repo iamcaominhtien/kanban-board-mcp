@@ -12,10 +12,10 @@ export const OUTSIDE_POLL_MS = 15_000;
 /** The list shows those that called in this long; the server gives all. */
 export const SHOWN_FOR_MS = 24 * 60 * 60 * 1000;
 
-/** Whether an AI from outside called this project's board in the last 24 hours. */
+/** Whether an AI from outside has ever called this project's board: the page then says who, or how to connect one. */
 export function useHasOutsideAi(projectId: string): boolean {
   const { data } = useOutsideAis(projectId);
-  return Array.isArray(data) && data.some((ai) => Date.now() - new Date(ai.lastSeen).getTime() < SHOWN_FOR_MS);
+  return Array.isArray(data) && data.length > 0;
 }
 
 /** The AIs from outside that have called the board, the newest call first. */

@@ -15,6 +15,7 @@ import type { Question } from '../../../types/questions';
 import { AiAvatar, hhmm, useAiBoardState } from '../aiUi';
 import { EMPTY_MEMORY, leave, remember, showHeld, type ListMemory } from './list';
 import { QuestionCard, SENT_MS } from './QuestionCard';
+import { OutsideAvatar } from '../../outside/OutsideName';
 import css from './questionCard.module.css';
 import { focusCard, giveFocus } from './steady';
 import { askerName, OWNER } from './words';
@@ -53,10 +54,13 @@ function ListCard(props: ListCardProps) {
   const { projectId, row, listed, folded, fresh, onLeave, onToggle } = props;
   const { members } = useAiBoardState();
   const ticket = useTicketQuestions(projectId, listed ? null : row.ticketId);
-  const question = (listed ? row : ticket.data?.find((q) => q.id === row.id)) ?? row;
+  // With no ticket there is nowhere to read it once it has left the list: what was last seen as going out, went out
+  const wentOut = !listed && !row.ticketId && row.state === 'answering';
+  const found = (listed ? row : ticket.data?.find((q) => q.id === row.id)) ?? row;
+  const question: Question = wentOut ? { ...row, state: 'answered', undoUntil: null } : found;
   // not while it is read again: a ticket opened earlier left a list from before the question was asked
   const read = !ticket.isFetching && !!ticket.data;
-  const lost = !listed && (!row.ticketId || (read && !ticket.data.some((q) => q.id === row.id)));
+  const lost = !listed && ((!row.ticketId && !wentOut) || (read && !ticket.data.some((q) => q.id === row.id)));
   const [held, setHeld] = useState(false);
   let delay = lost ? 0 : leavesAfter(question);
   if (held) delay = null;
@@ -89,7 +93,11 @@ function ListCard(props: ListCardProps) {
           onClick={() => onToggle(row.id)}
         >
           <span aria-hidden="true">
-            <AiAvatar color={members.get(question.asker.memberId ?? '')?.color} size={24} />
+            {question.asker.kind === 'outside' ? (
+              <OutsideAvatar size={24} />
+            ) : (
+              <AiAvatar color={members.get(question.asker.memberId ?? '')?.color} size={24} />
+            )}
           </span>
           <span className={css.grow}>
             <span className={css.strong}>{askerName(question)}</span>

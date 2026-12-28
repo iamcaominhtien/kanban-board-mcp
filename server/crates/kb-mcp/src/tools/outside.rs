@@ -1,6 +1,6 @@
 //! The `ask_person` tool: how an AI from outside the board's teams asks a person, and reads the answer later.
 
-use kb_ai_run::questions::{self, Error, OutsideAsk, ask_of};
+use kb_ai_run::questions::{self, Error, MAX_OPTIONS, OutsideAsk, ask_of};
 use serde_json::{Map, Value, json};
 
 use crate::common::{self, ToolError, ToolResult, arg_int, arg_str};
@@ -14,6 +14,22 @@ fn refusal(err: Error) -> ToolError {
         Error::Db(err) => err.into(),
         other => ToolError::Value(other.to_string()),
     }
+}
+
+/// Refuses options the card could not show as they were sent, instead of dropping some without a word.
+fn check_options(options: Option<&Value>) -> Result<(), ToolError> {
+    let Some(list) = options.and_then(Value::as_array) else { return Ok(()) };
+    if list.len() > MAX_OPTIONS {
+        return Err(ToolError::Value(format!("`options` takes at most {MAX_OPTIONS}.")));
+    }
+    let flag = |option: &&Value, key: &str| option.get(key).is_some_and(kb_base::pyjson::truthy);
+    if list.iter().filter(|o| flag(o, "suggested") || flag(o, "recommended")).count() > 1 {
+        return Err(ToolError::Value("Only one of `options` can be `suggested`.".to_string()));
+    }
+    if list.iter().any(|o| o.is_object() && !flag(&o, "label") && !flag(&o, "text")) {
+        return Err(ToolError::Value("Each of `options` needs a `label`.".to_string()));
+    }
+    Ok(())
 }
 
 /// Ask a person a question the board shows on the ticket, and check for the answer. For an AI that is not a run of
@@ -43,6 +59,7 @@ pub async fn ask_person(args: Map<String, Value>) -> ToolResult {
             if !["", "stops", "can_wait"].contains(&level.as_str()) {
                 return Err(ToolError::Value("`level` is stops or can_wait.".to_string()));
             }
+            check_options(args.get("options"))?;
             let Some(ask) = ask_of(&Value::Object(args.clone())) else {
                 return Err(ToolError::Value("ask_person needs `question`.".to_string()));
             };

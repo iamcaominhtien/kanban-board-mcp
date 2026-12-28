@@ -18,9 +18,15 @@ interface Props {
 }
 
 /** The card of a question, in "Needs you" above: scrolled to, with the keyboard on its first answer. */
-function goToQuestion(id: string) {
+function goToQuestion(id: string, unfolded = false) {
   const card = document.querySelector<HTMLElement>(`[data-question="${CSS.escape(id)}"]`);
   if (!card) return;
+  // the fourth and later questions stand as one line each: open it, then go to the card
+  if (!unfolded && card.closest('[hidden]')) {
+    document.querySelector<HTMLElement>(`[data-line="${CSS.escape(id)}"]`)?.click();
+    window.setTimeout(() => goToQuestion(id, true));
+    return;
+  }
   card.scrollIntoView({ behavior: 'smooth', block: 'center' });
   card.querySelector<HTMLElement>('button, textarea')?.focus({ preventScroll: true });
 }
@@ -49,7 +55,8 @@ function State({ ai, now }: { ai: OutsideAi; now: number }) {
     );
   }
   const atWork = now - new Date(ai.lastSeen).getTime() < AT_WORK_MS;
-  return <span className={`${css.chip}${atWork ? ` ${css.work}` : ''}`}>{atWork ? 'At work' : 'Quiet'}</span>;
+  if (!atWork) return <span className={css.chip}>Quiet</span>;
+  return <span className={[css.chip, css.work].join(' ')}>At work</span>;
 }
 
 /** AI Team › AI from outside: the programs that called the board over MCP in the last 24 hours, and on what. */

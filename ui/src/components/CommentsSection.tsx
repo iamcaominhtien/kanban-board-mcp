@@ -121,6 +121,21 @@ const STYLE = `
 .cm-sort-btn:hover { background: #F6FAF7; border-color: #C7D2CB; color: #1E2A22; }
 `;
 
+/** The face beside a comment: an outside AI's, a team AI's, or the person's. */
+function CommentAvatar({
+  outside,
+  ai,
+  person,
+}: {
+  outside: boolean;
+  ai?: { color?: string; name: string };
+  person: Person;
+}) {
+  if (outside) return <OutsideAvatar size={24} />;
+  if (ai) return <AiAvatar color={ai.color} size={28} title={ai.name} />;
+  return <Avatar person={person} />;
+}
+
 function Avatar({ person, dashed }: { person: Person; dashed?: boolean }) {
   return (
     <div
@@ -579,13 +594,7 @@ export function CommentsSection({
           borderRadius: 10,
         }}
       >
-        {outside ? (
-          <OutsideAvatar size={24} />
-        ) : aiAuthor ? (
-          <AiAvatar color={aiAuthor.color} size={28} title={aiAuthor.name} />
-        ) : (
-          <Avatar person={p} />
-        )}
+        <CommentAvatar outside={!!outside} ai={aiAuthor} person={p} />
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
             {outside ? (

@@ -3005,7 +3005,7 @@
   },
   {
    "name": "ask_person",
-   "description": "Ask a person a question that the board shows on a ticket, and read the answer later. For an AI that is not a run the board started\n    (a run uses ai_run(action='ask')). ask returns {id, state} at once; check returns {id, state, answer}, waiting up to\n    wait_seconds. While the state is 'open', check again later or go on with other work: never stop only to wait.",
+   "description": "Ask a person a question that the board shows on a ticket, and read the answer later. For an AI that is not a run the board started\n    (a run uses ai_run(action='ask')). ask returns {id, state} at once; check returns {id, state, answer}, waiting up to\n    wait_seconds. While the state is 'open', check again later or go on with other work: never stop only to wait. A defaulted answer can still be changed by\n    the person later, as a comment on the ticket.",
    "inputSchema": {
     "properties": {
      "action": {
@@ -3055,7 +3055,7 @@
        }
       ],
       "default": null,
-      "description": "ask: up to 4 of {key, label, cost, suggested}; cost says what choosing it brings."
+      "description": "ask: up to 6 of {key, label, cost, suggested}; cost says what choosing it brings."
      },
      "level": {
       "anyOf": [
@@ -3067,12 +3067,12 @@
        }
       ],
       "default": null,
-      "description": "ask: stops (you cannot go on) or can_wait (the default)."
+      "description": "ask: stops (you cannot go on, the default) or can_wait."
      },
      "reversible": {
       "type": "boolean",
-      "default": true,
-      "description": "ask: false when acting on the answer cannot be undone."
+      "default": false,
+      "description": "ask: true lets the board take your suggestion when nobody answers in time (state defaulted)."
      },
      "id": {
       "anyOf": [

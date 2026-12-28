@@ -501,12 +501,15 @@ async fn deliver_run(run_id: &str, rows: Vec<ai_question::Model>) -> Result<(), 
 /// it is nobody's answer, so nothing is written.
 async fn deliver_outside(row: ai_question::Model, client: &str) -> Result<(), RunError> {
     let session = database::session();
-    if row.state != "answered" {
+    if row.state != "answered" || says_nothing_new(&row) {
         claim(&session, &row).await?;
         return Ok(());
     }
+    // a changed suggestion was read already, as `defaulted`: nobody checks for it again, so it is written at once
+    let change = answer_of(&row).is_some_and(|a| a.change);
     let caller = crate::outside::find(client).await?;
-    if caller.is_some_and(|c| crate::outside::at_work(&c.last_seen, kb_base::time::now())) {
+    let at_work = caller.is_some_and(|c| crate::outside::at_work(&c.last_seen, kb_base::time::now()));
+    if at_work && !change {
         return Ok(());
     }
     let Some(mut answer) = answer_of(&row) else {
@@ -519,7 +522,8 @@ async fn deliver_outside(row: ai_question::Model, client: &str) -> Result<(), Ru
     if row.ticket_id.is_none() {
         return Ok(());
     }
-    answer.gone = true;
+    let before = serde_json::to_string(&answer).ok();
+    answer.gone = !at_work;
     ai_question::Entity::update_many()
         .col_expr(ai_question::Column::Answer, Expr::value(serde_json::to_string(&answer).ok()))
         .filter(ai_question::Column::Id.eq(row.id.as_str()))
@@ -530,6 +534,13 @@ async fn deliver_outside(row: ai_question::Model, client: &str) -> Result<(), Ru
     let by = row.answered_by.clone().unwrap_or_else(|| "board".to_string());
     let text = format!("**Answer** to {label}, who asked “{}”:\n{}", row.text, answer.words());
     if let Err(err) = comment(row.ticket_id.as_deref(), &by, &text, &row.id).await {
+        // not written: the card must not say that it is
+        ai_question::Entity::update_many()
+            .col_expr(ai_question::Column::Answer, Expr::value(before))
+            .filter(ai_question::Column::Id.eq(row.id.as_str()))
+            .exec(&session)
+            .await?;
+        session.commit().await?;
         unclaim(&row).await?;
         return Err(err);
     }

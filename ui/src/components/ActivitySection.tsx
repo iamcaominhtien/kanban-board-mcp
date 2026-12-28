@@ -791,6 +791,25 @@ export function ActivitySection({
   }, [pagedEntries]);
 
   // Bubble Icon and styling
+  /** The face of an AI that made the change; `undefined` for a person, who gets the sign of what changed. */
+  const faceOf = (entry: ActivityEntry) => {
+    const style = { flexShrink: 0, width: 28, display: 'inline-flex', justifyContent: 'center' } as const;
+    const member = entry.ai && entry.memberId ? aiMembers.get(entry.memberId) : undefined;
+    if (member) {
+      return (
+        <span style={style} data-testid="activity-ai-bubble">
+          <AiAvatar color={member.color} size={26} title={entry.actor} />
+        </span>
+      );
+    }
+    if (!entry.clientLabel) return undefined;
+    return (
+      <span style={style}>
+        <OutsideAvatar size={24} />
+      </span>
+    );
+  };
+
   const renderBubble = (field: string) => {
     switch (field) {
       case 'reopen':
@@ -1335,20 +1354,7 @@ export function ActivitySection({
 
                     return (
                       <div key={rowKey} className={`${styles.acRow} ${isDescription ? styles.acRowTop : ''}`}>
-                        {entry.ai && entry.memberId && aiMembers.get(entry.memberId) ? (
-                          <span
-                            style={{ flexShrink: 0, width: 28, display: 'inline-flex', justifyContent: 'center' }}
-                            data-testid="activity-ai-bubble"
-                          >
-                            <AiAvatar color={aiMembers.get(entry.memberId)!.color} size={26} title={entry.actor} />
-                          </span>
-                        ) : entry.clientLabel ? (
-                          <span style={{ flexShrink: 0, width: 28, display: 'inline-flex', justifyContent: 'center' }}>
-                            <OutsideAvatar size={24} />
-                          </span>
-                        ) : (
-                          renderBubble(entry.field)
-                        )}
+                        {faceOf(entry) ?? renderBubble(entry.field)}
 
                         <div className={styles.acMain}>
                           <span className={styles.acField}>

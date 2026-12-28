@@ -49,7 +49,10 @@ beforeEach(() => {
   http.get.mockImplementation((_url: string, opts?: { params?: { ticket?: string } }) => {
     const ticket = opts?.params?.ticket;
     return Promise.resolve({
-      data: ticket ? rows.filter((q) => q.ticketId === ticket) : rows.filter((q) => q.state === 'open'),
+      // like the board: the open ones, and one with no ticket while it can still be taken back
+      data: ticket
+        ? rows.filter((q) => q.ticketId === ticket)
+        : rows.filter((q) => q.state === 'open' || (q.state === 'answering' && !q.ticketId)),
     });
   });
 });
@@ -244,6 +247,17 @@ describe('Needs you', () => {
     await tick(100);
     await tick(1000);
     expect(screen.getByText(/Sent in \d+ s/)).toBeTruthy();
+  });
+
+  it('says "Sent" for a question with no ticket, which leaves the list once it has gone out', async () => {
+    const bare = { ticketId: null, runId: null, asker: { kind: 'outside' as const, label: 'Claude Code' } };
+    open([numbered(1, bare)]);
+    await screen.findByText('Question number 1?');
+    await server([answering(numbered(1, bare))]);
+    expect(await screen.findByText(/Sent in \d+ s/)).toBeTruthy();
+    // gone out: no list and no ticket has it any more
+    await server([numbered(1, { ...bare, state: 'answered', answeredBy: 'Admin' })]);
+    expect(await screen.findByText('Sent')).toBeTruthy();
   });
 
   it('does not hold questions back after the control with the focus left the page', async () => {

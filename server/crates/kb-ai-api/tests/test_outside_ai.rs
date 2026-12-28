@@ -169,7 +169,7 @@ async fn callers_without_headers_are_one_outside_ai_and_names_are_cleaned() {
     comment(&session(&s, "tab", "Trợ\tlý viết"), &first, "four").await;
     let labels = labels(&outside(&s, &project).await);
     assert!(labels.contains(&"n".repeat(100)), "{labels:?}");
-    assert!(labels.contains(&"Trợlý viết".to_string()), "{labels:?}");
+    assert!(labels.contains(&"Trợ lý viết".to_string()), "{labels:?}");
 }
 
 #[tokio::test]
@@ -245,6 +245,16 @@ async fn wrong_calls_and_a_sixth_question_are_refused() {
     assert!(refused.contains("stops or can_wait"), "{refused}");
     let refused = call_err(&a, "ask_person", json!({"action": "check", "id": "q000000"})).await;
     assert!(refused.contains("q000000"), "{refused}");
+    let option = |label: &str| json!({"key": label, "label": label, "suggested": true});
+    for (options, says) in [
+        (json!((0..7).map(|n| json!({"label": n.to_string()})).collect::<Vec<_>>()), "at most 6"),
+        (json!([option("a"), option("b")]), "Only one"),
+        (json!([{}]), "needs a `label`"),
+    ] {
+        let asked = json!({"question": "Which?", "ticket_id": first, "options": options});
+        let refused = call_err(&a, "ask_person", asked).await;
+        assert!(refused.contains(says), "{refused}");
+    }
     for n in 0..5 {
         call(&a, "ask_person", json!({"question": format!("Question {n}?"), "ticket_id": first})).await;
     }
@@ -354,4 +364,49 @@ async fn twelve_sessions_at_once_get_twelve_names() {
     expected.sort();
     assert_eq!(labels, expected);
     assert_eq!(ticket(&s, &first).await["comments"].as_array().expect("comments").len(), 12);
+}
+
+#[tokio::test]
+async fn a_suggestion_is_taken_only_when_the_asker_allows_it_and_a_change_is_a_comment_at_once() {
+    let s = start().await;
+    let (project, first, second) = board(&s).await;
+    let a = session(&s, "one", "claude-code");
+    let kept = text(&call(&a, "ask_person", example(&first)).await["id"]);
+    let mut allowed = example(&second);
+    allowed["reversible"] = json!(true);
+    let taken = text(&call(&a, "ask_person", allowed).await["id"]);
+    later(&s, 11 * 60);
+    let waiting = json!({"action": "check", "id": taken, "wait_seconds": 30});
+    assert_eq!(call(&a, "ask_person", waiting).await["state"], "defaulted");
+    assert_eq!(call(&a, "ask_person", json!({"action": "check", "id": kept})).await["state"], "open");
+
+    // the asker is at work and read "yes": the change reaches the ticket without waiting for it to be gone
+    s.client().post(&format!("/questions/{taken}/answer"), json!({"key": "no"})).await.assert_status(200);
+    later(&s, 11);
+    call(&a, "get_ticket", json!({"ticket_id": second})).await;
+    until(
+        async || !ticket(&s, &second).await["comments"].as_array().expect("comments").is_empty(),
+        "the change as a comment",
+    )
+    .await;
+    assert!(text(&ticket(&s, &second).await["comments"][0]["text"]).contains("No, wait"));
+    let answered = question(&s, &project, "answered").await;
+    assert_eq!(answered[0]["asker_gone"], false, "{answered:?}");
+}
+
+#[tokio::test]
+async fn an_answer_with_no_ticket_stays_listed_while_it_can_be_taken_back() {
+    let s = start().await;
+    let c = s.client();
+    let project = c.post("/projects", json!({"name": "One", "prefix": "ONE", "color": "#aabbcc"})).await.json();
+    let project = text(&project["id"]);
+    let a = session(&s, "one", "claude-code");
+    let id = text(&call(&a, "ask_person", json!({"question": "Go on?"})).await["id"]);
+    c.post(&format!("/questions/{id}/answer"), json!({"text": "yes"})).await.assert_status(200);
+    let listed = c.get(&format!("/projects/{project}/questions")).await.json();
+    assert_eq!(listed[0]["state"], "answering", "{listed}");
+    later(&s, 11);
+    let waiting = json!({"action": "check", "id": id, "wait_seconds": 20});
+    assert_eq!(call(&a, "ask_person", waiting).await["state"], "answered");
+    assert_eq!(c.get(&format!("/projects/{project}/questions")).await.json(), json!([]));
 }
