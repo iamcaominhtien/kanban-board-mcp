@@ -1786,5 +1786,990 @@
   "not connected": "none: the bell says it",
   "changed by somebody else meanwhile": "none: it is not changed after it is sent",
   "no right to change": "none: it changes nothing"
+ },
+ "desk.page": {
+  "empty": [
+   "desk.page.quiet",
+   "desk.page.first_round"
+  ],
+  "loading": [
+   "desk.page.loading"
+  ],
+  "normal": [
+   "desk.page.normal"
+  ],
+  "long text": [
+   "desk.page.long"
+  ],
+  "Vietnamese text": [
+   "desk.page.vietnamese"
+  ],
+  "many": [
+   "desk.page.many"
+  ],
+  "too many": [
+   "desk.page.many_open"
+  ],
+  "pointer over": [
+   "desk.ask.hover",
+   "desk.done.hover"
+  ],
+  "pressed": [
+   "desk.ask.pressed",
+   "desk.done.pressed"
+  ],
+  "keyboard focus": [
+   "desk.ask.focus",
+   "desk.done.focus",
+   "desk.page.typed"
+  ],
+  "disabled with its reason": [
+   "desk.page.no_right",
+   "desk.page.offline",
+   "desk.page.no_ai"
+  ],
+  "at work": [
+   "desk.page.running"
+  ],
+  "done": [
+   "desk.page.round_ended"
+  ],
+  "failed": [
+   "desk.page.load_failed",
+   "desk.page.round_failed"
+  ],
+  "not connected": [
+   "desk.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "desk.page.changed"
+  ],
+  "no right to change": [
+   "desk.page.no_right"
+  ]
+ },
+ "desk.ask": {
+  "empty": [
+   "desk.ask.all_done"
+  ],
+  "loading": [
+   "desk.page.loading"
+  ],
+  "normal": [
+   "desk.page.normal",
+   "desk.ask.start"
+  ],
+  "long text": [
+   "desk.page.long"
+  ],
+  "Vietnamese text": [
+   "desk.page.vietnamese"
+  ],
+  "many": [
+   "desk.page.many"
+  ],
+  "too many": [
+   "desk.page.many_open"
+  ],
+  "pointer over": [
+   "desk.ask.hover"
+  ],
+  "pressed": [
+   "desk.ask.pressed"
+  ],
+  "keyboard focus": [
+   "desk.ask.focus"
+  ],
+  "disabled with its reason": [
+   "desk.page.no_right",
+   "desk.ask.working"
+  ],
+  "at work": [
+   "desk.ask.working",
+   "desk.ask.refusing"
+  ],
+  "done": [
+   "desk.ask.done",
+   "desk.ask.refused",
+   "desk.ask.started",
+   "desk.ask.stopped"
+  ],
+  "failed": [
+   "desk.ask.failed",
+   "desk.ask.refused_by_board"
+  ],
+  "not connected": [
+   "desk.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "desk.ask.taken",
+   "desk.ask.gone"
+  ],
+  "no right to change": [
+   "desk.page.no_right"
+  ]
+ },
+ "desk.done": {
+  "empty": [
+   "desk.page.quiet"
+  ],
+  "loading": [
+   "desk.page.loading"
+  ],
+  "normal": [
+   "desk.page.normal"
+  ],
+  "long text": [
+   "desk.page.long"
+  ],
+  "Vietnamese text": [
+   "desk.page.vietnamese"
+  ],
+  "many": "none: one round does 10 things at most; the card grows with them",
+  "too many": "none: more than a visit’s worth is in the log, one click away",
+  "pointer over": [
+   "desk.done.hover"
+  ],
+  "pressed": [
+   "desk.done.pressed"
+  ],
+  "keyboard focus": [
+   "desk.done.focus"
+  ],
+  "disabled with its reason": [
+   "desk.page.offline",
+   "desk.page.no_right"
+  ],
+  "at work": [
+   "desk.done.undoing",
+   "desk.done.undoing_yes"
+  ],
+  "done": [
+   "desk.done.undone",
+   "desk.done.undone_yes",
+   "desk.done.learned"
+  ],
+  "failed": [
+   "desk.done.failed"
+  ],
+  "not connected": [
+   "desk.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "desk.done.changed_since",
+   "desk.done.answered"
+  ],
+  "no right to change": [
+   "desk.page.no_right"
+  ]
+ },
+ "desk.found": {
+  "empty": [
+   "desk.found.empty"
+  ],
+  "loading": [
+   "desk.page.loading"
+  ],
+  "normal": [
+   "desk.found.kinds"
+  ],
+  "long text": [
+   "desk.page.long"
+  ],
+  "Vietnamese text": [
+   "desk.page.vietnamese"
+  ],
+  "many": [
+   "desk.found.kinds"
+  ],
+  "too many": "none: the list grows with the page, the most urgent stands first",
+  "pointer over": "none: the same button as in desk.done.hover",
+  "pressed": "none: the same button as in desk.done.pressed",
+  "keyboard focus": [
+   "desk.found.snooze",
+   "desk.found.snoozed"
+  ],
+  "disabled with its reason": [
+   "desk.page.offline",
+   "desk.page.no_right"
+  ],
+  "at work": [
+   "desk.page.running"
+  ],
+  "done": [
+   "desk.found.snoozed",
+   "desk.found.dismissed"
+  ],
+  "failed": [
+   "desk.page.load_failed"
+  ],
+  "not connected": [
+   "desk.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "desk.page.changed"
+  ],
+  "no right to change": [
+   "desk.page.no_right"
+  ]
+ },
+ "desk.panel": {
+  "empty": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "loading": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "normal": [
+   "desk.panel.suggestion",
+   "desk.panel.settings"
+  ],
+  "long text": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "Vietnamese text": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "many": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "too many": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "pointer over": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "pressed": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "keyboard focus": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "disabled with its reason": [
+   "desk.panel.settings"
+  ],
+  "at work": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "done": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "failed": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "not connected": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "changed by somebody else meanwhile": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there",
+  "no right to change": "none: the panel of 5.12 until C5; it uses the parts of the desk and of aisettings with their 390 px values, whose states are drawn there"
+ },
+ "desk.note": {
+  "empty": "none: with nothing new since the last round no note is sent; without a time in Settings none either",
+  "loading": "none: a notification is there whole or not at all",
+  "normal": [
+   "desk.note.normal",
+   "desk.note.alone"
+  ],
+  "long text": "none: the three sentences are the board’s own and short; a request’s result wraps as in desk.note.request",
+  "Vietnamese text": [
+   "desk.note.request"
+  ],
+  "many": "none: one note a morning",
+  "too many": "none: one note a morning",
+  "pointer over": [
+   "desk.note.hover"
+  ],
+  "pressed": [
+   "desk.note.pressed"
+  ],
+  "keyboard focus": [
+   "desk.note.focus"
+  ],
+  "disabled with its reason": "none: it is one link, always on",
+  "at work": "none: it is written after the round ended",
+  "done": [
+   "desk.note.nothing_needed"
+  ],
+  "failed": "none: a round that failed is said on the desk and on the chip, not in a note",
+  "not connected": "none: the bell’s own line, as today",
+  "changed by somebody else meanwhile": "none: the note keeps what was true at its time; the desk shows what is true now",
+  "no right to change": "none: it only opens the desk, which says it"
+ },
+ "desk.chip": {
+  "empty": [
+   "desk.chip.quiet"
+  ],
+  "loading": "none: the chip shows its name until the numbers are there",
+  "normal": [
+   "desk.chip.normal"
+  ],
+  "long text": "none: its words are fixed",
+  "Vietnamese text": "none: the words of the app are English",
+  "many": "none: the number is at most 20",
+  "too many": "none: the number is at most 20",
+  "pointer over": [
+   "desk.chip.hover"
+  ],
+  "pressed": [
+   "desk.chip.pressed"
+  ],
+  "keyboard focus": [
+   "desk.chip.focus"
+  ],
+  "disabled with its reason": [
+   "desk.chip.off"
+  ],
+  "at work": [
+   "desk.chip.running"
+  ],
+  "done": [
+   "desk.chip.toast"
+  ],
+  "failed": [
+   "desk.chip.failed"
+  ],
+  "not connected": "none: the sidebar says it for the whole app, as today",
+  "changed by somebody else meanwhile": "none: the number is simply the new one",
+  "no right to change": "none: it only opens the desk, which says it"
+ },
+ "suggestion.open": {
+  "empty": [
+   "suggestion.open.last_done"
+  ],
+  "loading": [
+   "suggestion.open.loading"
+  ],
+  "normal": [
+   "suggestion.open.priority",
+   "suggestion.open.due_date",
+   "suggestion.open.assign",
+   "suggestion.open.assign_team",
+   "suggestion.open.status",
+   "suggestion.open.duplicate",
+   "suggestion.open.criteria",
+   "suggestion.open.start",
+   "suggestion.open.team_blocked",
+   "suggestion.open.restart",
+   "suggestion.open.tag",
+   "suggestion.open.link",
+   "suggestion.open.comment",
+   "suggestion.open.last"
+  ],
+  "long text": [
+   "suggestion.open.long"
+  ],
+  "Vietnamese text": [
+   "suggestion.open.vietnamese"
+  ],
+  "many": "none: one is open at a time; the others stand under “Also waiting”",
+  "too many": "none: 20 are open at most, and “Also waiting” scrolls with the page",
+  "pointer over": [
+   "suggestion.open.hover"
+  ],
+  "pressed": [
+   "suggestion.open.pressed"
+  ],
+  "keyboard focus": [
+   "suggestion.open.focus",
+   "suggestion.open.start_asks"
+  ],
+  "disabled with its reason": [
+   "suggestion.open.offline",
+   "suggestion.open.no_right",
+   "suggestion.open.working"
+  ],
+  "at work": [
+   "suggestion.open.working",
+   "suggestion.open.refusing",
+   "suggestion.open.undoing"
+  ],
+  "done": [
+   "suggestion.open.done",
+   "suggestion.open.undone",
+   "suggestion.open.refused",
+   "suggestion.open.always",
+   "suggestion.open.started",
+   "suggestion.open.last_done"
+  ],
+  "failed": [
+   "suggestion.open.failed",
+   "suggestion.open.refused_by_board",
+   "suggestion.open.undo_failed",
+   "suggestion.open.load_failed"
+  ],
+  "not connected": [
+   "suggestion.open.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "suggestion.open.changed",
+   "suggestion.open.taken",
+   "suggestion.open.gone",
+   "suggestion.open.changed_since"
+  ],
+  "no right to change": [
+   "suggestion.open.no_right"
+  ]
+ },
+ "team.talk": {
+  "empty": [
+   "team.talk.first"
+  ],
+  "loading": [
+   "team.talk.loading"
+  ],
+  "normal": [
+   "team.talk.answered"
+  ],
+  "long text": [
+   "team.talk.cut"
+  ],
+  "Vietnamese text": [
+   "team.talk.vietnamese"
+  ],
+  "many": [
+   "team.talk.many"
+  ],
+  "too many": [
+   "team.talk.three"
+  ],
+  "pointer over": "none: the same buttons as in suggestion.open.hover",
+  "pressed": "none: the same buttons as in suggestion.open.pressed",
+  "keyboard focus": "none: the same buttons as in suggestion.open.focus",
+  "disabled with its reason": [
+   "team.talk.no_right"
+  ],
+  "at work": [
+   "team.talk.looking",
+   "team.talk.asked"
+  ],
+  "done": [
+   "team.talk.restarted",
+   "team.talk.alone",
+   "team.talk.left",
+   "team.talk.not_needed",
+   "team.talk.not_live"
+  ],
+  "failed": [
+   "team.talk.failed",
+   "team.talk.no_answer",
+   "team.talk.load_failed"
+  ],
+  "not connected": [
+   "team.talk.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "team.talk.changed"
+  ],
+  "no right to change": [
+   "team.talk.no_right"
+  ]
+ },
+ "team.ticket": {
+  "empty": [
+   "team.ticket.never_asked",
+   "team.ticket.no_run"
+  ],
+  "loading": "none: the ticket loads as today, and the line comes with it",
+  "normal": [
+   "team.ticket.normal"
+  ],
+  "long text": [
+   "team.ticket.long"
+  ],
+  "Vietnamese text": [
+   "team.ticket.vietnamese"
+  ],
+  "many": "none: the line shows the newest answer; older ones are comments",
+  "too many": "none: the line shows the newest answer; older ones are comments",
+  "pointer over": [
+   "team.ticket.hover"
+  ],
+  "pressed": [
+   "team.ticket.pressed"
+  ],
+  "keyboard focus": [
+   "team.ticket.focus"
+  ],
+  "disabled with its reason": [
+   "team.ticket.blocked",
+   "team.ticket.outside",
+   "team.ticket.no_run",
+   "team.ticket.limit",
+   "team.ticket.offline",
+   "team.ticket.no_right"
+  ],
+  "at work": [
+   "team.ticket.asking"
+  ],
+  "done": [
+   "team.ticket.answered",
+   "team.ticket.not_needed"
+  ],
+  "failed": [
+   "team.ticket.failed",
+   "team.ticket.no_answer"
+  ],
+  "not connected": [
+   "team.ticket.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "team.ticket.answered"
+  ],
+  "no right to change": [
+   "team.ticket.no_right"
+  ]
+ },
+ "log.page": {
+  "empty": [
+   "log.page.empty",
+   "log.page.none_found"
+  ],
+  "loading": [
+   "log.page.loading",
+   "log.page.older_loading"
+  ],
+  "normal": [
+   "log.page.normal"
+  ],
+  "long text": [
+   "log.page.long"
+  ],
+  "Vietnamese text": [
+   "log.page.vietnamese"
+  ],
+  "many": [
+   "log.page.older"
+  ],
+  "too many": [
+   "log.page.older_end",
+   "log.page.new_entries"
+  ],
+  "pointer over": [
+   "log.page.hover"
+  ],
+  "pressed": [
+   "log.page.pressed"
+  ],
+  "keyboard focus": [
+   "log.page.focus",
+   "log.page.filter_open"
+  ],
+  "disabled with its reason": [
+   "log.page.offline"
+  ],
+  "at work": [
+   "log.page.older_loading"
+  ],
+  "done": [
+   "log.page.filtered",
+   "log.page.by_ticket"
+  ],
+  "failed": [
+   "log.page.load_failed",
+   "log.page.older_failed"
+  ],
+  "not connected": [
+   "log.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "log.page.new_entries"
+  ],
+  "no right to change": "none: everybody who can read the project can read its log; Undo and the check say it in their own parts"
+ },
+ "log.entry": {
+  "empty": [
+   "log.entry.emptied"
+  ],
+  "loading": "none: the entry is there with the list",
+  "normal": [
+   "log.entry.open",
+   "log.entry.after_yes",
+   "log.entry.refused"
+  ],
+  "long text": "none: the entry grows with its text; the line of the list is in log.page.long",
+  "Vietnamese text": "none: the same text parts as in log.page.vietnamese",
+  "many": "none: 5 entries around it at most",
+  "too many": "none: 5 entries around it at most",
+  "pointer over": "none: the same buttons as in desk.done.hover",
+  "pressed": "none: the same buttons as in desk.done.pressed",
+  "keyboard focus": [
+   "log.entry.open",
+   "log.entry.after_yes"
+  ],
+  "disabled with its reason": [
+   "log.entry.no_right"
+  ],
+  "at work": [
+   "log.entry.undoing"
+  ],
+  "done": [
+   "log.entry.undone"
+  ],
+  "failed": [
+   "log.entry.undo_failed"
+  ],
+  "not connected": "none: an open entry stays readable; log.page.offline has the line",
+  "changed by somebody else meanwhile": [
+   "log.entry.changed_since",
+   "log.entry.deleted"
+  ],
+  "no right to change": [
+   "log.entry.no_right"
+  ]
+ },
+ "log.check": {
+  "empty": [
+   "log.page.empty",
+   "log.check.never"
+  ],
+  "loading": "none: it comes with the page",
+  "normal": [
+   "log.page.normal",
+   "log.check.in_order"
+  ],
+  "long text": "none: its sentences are the board’s own",
+  "Vietnamese text": "none: the words of the app are English",
+  "many": "none: one check, one line",
+  "too many": "none: only the first entry that is wrong is named",
+  "pointer over": "none: the same buttons as in suggestion.open.hover",
+  "pressed": "none: the same buttons as in suggestion.open.pressed",
+  "keyboard focus": [
+   "log.check.broken",
+   "log.check.confirm",
+   "log.check.days_open"
+  ],
+  "disabled with its reason": [
+   "log.check.not_admin",
+   "log.page.offline",
+   "log.page.empty"
+  ],
+  "at work": [
+   "log.check.checking",
+   "log.check.saving"
+  ],
+  "done": [
+   "log.check.in_order",
+   "log.check.kept"
+  ],
+  "failed": [
+   "log.check.broken",
+   "log.check.broken_shown",
+   "log.check.failed",
+   "log.check.save_failed"
+  ],
+  "not connected": [
+   "log.page.offline"
+  ],
+  "changed by somebody else meanwhile": "none: the newest check is shown when it ends",
+  "no right to change": [
+   "log.check.not_admin"
+  ]
+ },
+ "requests.list": {
+  "empty": [
+   "requests.list.none"
+  ],
+  "loading": [
+   "requests.list.loading"
+  ],
+  "normal": [
+   "requests.list.normal"
+  ],
+  "long text": [
+   "requests.list.long",
+   "requests.list.too_long"
+  ],
+  "Vietnamese text": [
+   "requests.list.normal"
+  ],
+  "many": [
+   "requests.list.ten"
+  ],
+  "too many": [
+   "requests.card.ten_on"
+  ],
+  "pointer over": [
+   "requests.list.hover"
+  ],
+  "pressed": "none: a switch turns when the pointer is let go; the buttons are those of suggestion.open.pressed",
+  "keyboard focus": [
+   "requests.list.focus",
+   "requests.list.delete_asks"
+  ],
+  "disabled with its reason": [
+   "requests.list.ai_off",
+   "requests.list.no_account",
+   "requests.list.offline",
+   "requests.list.no_right"
+  ],
+  "at work": [
+   "requests.list.running"
+  ],
+  "done": [
+   "requests.list.turned_off",
+   "requests.list.deleted",
+   "requests.list.on_again"
+  ],
+  "failed": [
+   "requests.list.failed_once",
+   "requests.list.why_failed",
+   "requests.list.held",
+   "requests.list.switch_failed",
+   "requests.list.delete_failed",
+   "requests.list.load_failed"
+  ],
+  "not connected": [
+   "requests.list.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "requests.list.changed",
+   "requests.list.author_left"
+  ],
+  "no right to change": [
+   "requests.list.no_right"
+  ]
+ },
+ "requests.card": {
+  "empty": [
+   "requests.card.empty"
+  ],
+  "loading": "none: the card comes with the answer",
+  "normal": [
+   "requests.card.understood",
+   "requests.card.english",
+   "requests.card.once"
+  ],
+  "long text": [
+   "requests.card.too_long"
+  ],
+  "Vietnamese text": [
+   "requests.card.typing",
+   "requests.card.understood"
+  ],
+  "many": [
+   "requests.card.ten_on"
+  ],
+  "too many": [
+   "requests.card.ten_on",
+   "requests.card.too_long"
+  ],
+  "pointer over": "none: the same buttons as in suggestion.open.hover",
+  "pressed": "none: the same buttons as in suggestion.open.pressed",
+  "keyboard focus": [
+   "requests.card.typing",
+   "requests.card.understood"
+  ],
+  "disabled with its reason": [
+   "requests.card.empty",
+   "requests.card.ten_on",
+   "requests.card.too_long",
+   "requests.card.limit",
+   "requests.list.offline",
+   "requests.list.ai_off"
+  ],
+  "at work": [
+   "requests.card.understanding",
+   "requests.card.saving"
+  ],
+  "done": [
+   "requests.card.saved"
+  ],
+  "failed": [
+   "requests.card.failed",
+   "requests.card.save_failed",
+   "requests.card.refused",
+   "requests.card.too_vague",
+   "requests.card.no_round",
+   "requests.card.twice"
+  ],
+  "not connected": [
+   "requests.list.offline"
+  ],
+  "changed by somebody else meanwhile": "none: a card belongs to the person who writes it",
+  "no right to change": [
+   "requests.list.no_right"
+  ]
+ },
+ "aisettings.page": {
+  "empty": [
+   "aisettings.page.unchosen"
+  ],
+  "loading": [
+   "aisettings.page.loading"
+  ],
+  "normal": [
+   "aisettings.page.normal",
+   "aisettings.page.only_tell",
+   "aisettings.page.not_here"
+  ],
+  "long text": "none: its sentences are the board’s own",
+  "Vietnamese text": [
+   "aisettings.page.day_off"
+  ],
+  "many": "none: the list of settings is fixed",
+  "too many": "none: the list of settings is fixed",
+  "pointer over": [
+   "aisettings.page.hover"
+  ],
+  "pressed": "none: a switch turns when the pointer is let go; the buttons are those of suggestion.open.pressed",
+  "keyboard focus": [
+   "aisettings.page.focus",
+   "aisettings.page.every_open",
+   "aisettings.page.model_open",
+   "aisettings.page.round_open"
+  ],
+  "disabled with its reason": [
+   "aisettings.page.not_here",
+   "aisettings.page.no_team",
+   "aisettings.page.offline",
+   "aisettings.page.no_right",
+   "aisettings.page.wrong_time"
+  ],
+  "at work": [
+   "aisettings.page.saving"
+  ],
+  "done": [
+   "aisettings.page.saved",
+   "aisettings.page.ai_on"
+  ],
+  "failed": [
+   "aisettings.page.failed",
+   "aisettings.page.error",
+   "aisettings.page.load_failed"
+  ],
+  "not connected": [
+   "aisettings.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "aisettings.page.changed"
+  ],
+  "no right to change": [
+   "aisettings.page.no_right"
+  ]
+ },
+ "aisettings.may": {
+  "empty": "none: all eleven kinds are always there",
+  "loading": [
+   "aisettings.page.loading"
+  ],
+  "normal": [
+   "aisettings.may.normal",
+   "aisettings.page.normal",
+   "aisettings.page.only_tell"
+  ],
+  "long text": "none: its sentences are the board’s own",
+  "Vietnamese text": "none: the words of the app are English",
+  "many": "none: eleven kinds, always the same",
+  "too many": "none: eleven kinds, always the same",
+  "pointer over": [
+   "aisettings.may.hover"
+  ],
+  "pressed": "none: a choice counts when the pointer is let go",
+  "keyboard focus": [
+   "aisettings.may.focus"
+  ],
+  "disabled with its reason": [
+   "aisettings.may.normal",
+   "aisettings.page.unchosen",
+   "aisettings.page.not_here",
+   "aisettings.page.no_right"
+  ],
+  "at work": "none: the choice shows at once; a failure puts it back",
+  "done": [
+   "aisettings.may.priority_does",
+   "aisettings.may.priority_leaves",
+   "aisettings.may.learned"
+  ],
+  "failed": [
+   "aisettings.may.failed"
+  ],
+  "not connected": [
+   "aisettings.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "aisettings.may.learned",
+   "aisettings.page.changed"
+  ],
+  "no right to change": [
+   "aisettings.page.no_right"
+  ]
+ },
+ "firstlook.page": {
+  "empty": "none: the three choices are always there",
+  "loading": [
+   "firstlook.page.loading"
+  ],
+  "normal": [
+   "firstlook.page.normal"
+  ],
+  "long text": "none: its sentences are the board’s own",
+  "Vietnamese text": "none: the words of the app are English",
+  "many": "none: three choices, always the same",
+  "too many": "none: three choices, always the same",
+  "pointer over": [
+   "firstlook.page.hover"
+  ],
+  "pressed": [
+   "firstlook.page.pressed"
+  ],
+  "keyboard focus": [
+   "firstlook.page.focus"
+  ],
+  "disabled with its reason": [
+   "firstlook.page.no_right",
+   "firstlook.page.offline",
+   "firstlook.page.changed"
+  ],
+  "at work": [
+   "firstlook.page.saving_tell",
+   "firstlook.page.saving_help",
+   "firstlook.page.saving_off"
+  ],
+  "done": "none: the choice leads to desk.page.first_round or aisettings.page.not_here",
+  "failed": [
+   "firstlook.page.failed",
+   "firstlook.page.load_failed"
+  ],
+  "not connected": [
+   "firstlook.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "firstlook.page.changed"
+  ],
+  "no right to change": [
+   "firstlook.page.no_right"
+  ]
+ },
+ "answer.chat": {
+  "empty": [
+   "answer.chat.empty",
+   "answer.chat.nothing"
+  ],
+  "loading": "none: an old chat loads as today",
+  "normal": [
+   "answer.chat.keys",
+   "answer.chat.first",
+   "answer.chat.why",
+   "answer.chat.going"
+  ],
+  "long text": [
+   "answer.chat.long"
+  ],
+  "Vietnamese text": [
+   "answer.chat.vietnamese"
+  ],
+  "many": [
+   "answer.chat.long_open"
+  ],
+  "too many": [
+   "answer.chat.counted"
+  ],
+  "pointer over": [
+   "answer.chat.hover"
+  ],
+  "pressed": "none: a key looks as a link of the app",
+  "keyboard focus": [
+   "answer.chat.focus",
+   "answer.chat.typed"
+  ],
+  "disabled with its reason": [
+   "answer.chat.offline",
+   "answer.chat.limit",
+   "answer.chat.no_account"
+  ],
+  "at work": [
+   "answer.chat.thinking",
+   "answer.chat.thinking_night"
+  ],
+  "done": [
+   "answer.chat.keys",
+   "answer.chat.request"
+  ],
+  "failed": [
+   "answer.chat.failed",
+   "answer.chat.unknown",
+   "answer.chat.not_there"
+  ],
+  "not connected": [
+   "answer.chat.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "answer.chat.first_again"
+  ],
+  "no right to change": "none: an answer only reads; each button asks for the right on its own page"
  }
 }

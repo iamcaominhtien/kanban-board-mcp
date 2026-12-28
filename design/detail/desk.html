@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The desk of Board AI: every state (C5)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="boardai.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="boardai.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { icon, btn, link, chip, failed, skeleton, windowOf, plainHead, morning, esc, at, look } = P;
+const OFFLINE = 'Not connected';
+const RIGHT = 'You can read this project, not change it.';
+const s_ = (n, one, many) => (n === 1 ? one : many);
+
+// ---- the sample day: Wednesday 14 October 2026
+const ASKS = {
+  162: { id: 'KAN-162', title: 'Give KAN-162 a higher priority?', about: 'Export with files', why: 'It is due on Friday and two tickets wait for it.', field: 'Priority', from: 'Medium', to: 'High', always: true, openTo: 'suggestion.open.priority' },
+  120: { id: 'KAN-120', title: 'Move KAN-120 to Friday?', about: 'Print a board on one page', why: 'It was due on Monday and nobody has started it.', field: 'Due', from: '12 Oct', to: '16 Oct', openTo: 'suggestion.open.due_date' },
+  149: { id: 'KAN-149', title: 'Add 3 criteria to KAN-149?', about: 'Bulk assign tickets from the list view', why: 'It has none, so nobody can say when it is done.', field: 'Criteria', from: 'None', to: '3', yes: 'Read them', yesTo: 'suggestion.open.criteria', openTo: 'suggestion.open.criteria' },
+  174: { id: 'KAN-174', title: 'Start the Frontend team on KAN-174?', about: 'Remember the last filter', why: 'It is ready, nobody has it, and the team is free.', field: 'Team', from: 'Nobody', to: 'Frontend team', openTo: 'suggestion.open.start' },
+  173: { id: 'KAN-173', title: 'Give KAN-173 to Ha My?', about: 'Colours for the export menu', why: 'Ha My wrote the two tickets it builds on.', field: 'Person', from: 'Nobody', to: 'Ha My', openTo: 'suggestion.open.assign' },
+};
+const DONE = [
+  { id: 'KAN-158', what: 'Added the tag “filters”', why: 'Three similar tickets have this tag.' },
+  { id: 'KAN-145', what: 'Added the tag “import”', why: 'Its title says import.' },
+  { id: 'KAN-163', what: 'Linked to KAN-158', why: 'Its text names KAN-158.' },
+  { id: 'KAN-172', what: 'Asked for criteria in a comment', why: 'The Docs team has it, and it has none.' },
+];
+const RAISED = { id: 'KAN-162', what: 'Raised the priority to High', why: 'You said yes at 08:14.' };
+const FOUND = [
+  ['KAN-128', 'Keep the width of a column', 'Ha My has it. Nothing happened for 5 days.'],
+  ['KAN-133', 'Dark colours for the timeline', 'Tran Vu has it. Nothing happened for 4 days.'],
+  ['KAN-120', 'Print a board on one page', 'Due on Monday, not started. I ask above.'],
+  ['KAN-162', 'Export with files', 'Due on Friday, not started. I ask above.'],
+];
+/** One sentence for each kind of C1, as the board writes it. */
+const KINDS = [
+  ['KAN-128', 'Keep the width of a column', 'Ha My has it. Nothing happened for 5 days.'],
+  ['', 'Tran Vu has 5 tickets in progress', 'More than 3 at once.'],
+  ['KAN-162', 'Export with files', 'Three tickets wait behind it, one after the other.'],
+  ['KAN-176', 'Check the import of old boards', 'High priority, and nobody has it.'],
+  ['KAN-120', 'Print a board on one page', 'Due on Monday, not started.'],
+  ['KAN-170', 'Share an export by link', 'It is High and waits for KAN-162, which is Medium.'],
+  ['KAN-175', 'Guide page for exports', 'The Docs team’s last run ended 3 hours ago, and it is still in progress.'],
+  ['KAN-140', 'Filter bar keeps its state', 'A question of the Frontend team is open for 5 hours.'],
+  ['KAN-172', 'Guide page for the shelf', 'The Docs team has it, and it has no criteria.'],
+];
+
+const found = ([id, title, why], i, o = {}) => `<li class="ai-row" data-v="Finding"${i === 0 ? ' data-el="found-1"' : ''}${o.lang ? ` lang="${o.lang}"` : ''}><div class="grow"><p>${id ? `${AI.key(id, 'findings.items[].ticket_id')} ` : ''}<span class="ai-name" data-v="Finding, ticket" data-f="findings.items[].title">${esc(title)}</span></p><p class="muted ai-small" data-v="Finding, sentence" data-f="findings.items[].detail">${esc(why)}</p></div><div class="ai-acts">${i === 0 && o.menu ? AI.pick('Snooze', `Snooze ${title}`, { focus: true, menu: [['Until tomorrow', 'desk.found.snoozed'], ['For a week', ''], ['For a month', '']] }) : btn('Snooze', { icon: 'clock', to: i === 0 ? 'desk.found.snooze' : '', why: o.off, label: `Snooze: ${title}`, focus: i === 0 && o.focus })}${btn('Dismiss', { to: i === 0 ? 'desk.found.dismissed' : '', why: o.off, label: `Dismiss: ${title}` })}</div></li>`;
+const list = (items, o) => (items.length ? AI.rows(items.map((f, i) => found(f, i, o)), { el: 'found' }) : '<p class="muted" data-el="found">Nothing is stuck, late or missing.</p>');
+
+/**
+ * The desk. o: {asks: keys, over: {key: changes to a row}, total, done, doneOver, found, day, teams, off, note, band, bar, dialog}
+ * The counts in the three lines and beside the headings come from the lists.
+ */
+function desk(o = {}) {
+  const asks = o.asks ?? [162, 120, 149];
+  const total = o.total ?? asks.filter((k) => !o.over?.[k]?.said).length;
+  const did = o.done ?? DONE;
+  const own = o.own ?? DONE.length;
+  const finds = o.found ?? FOUND;
+  const quiet = o.quiet;
+  const lines = o.lines ?? [
+    ['Good morning. 2 tickets are stuck, 1 is late.'],
+    own ? [`I tidied ${own} ${s_(own, 'thing', 'things')} this morning.`, 'done'] : ['I tidied nothing this morning.', 'done'],
+    total ? [`${total} ${s_(total, 'thing needs', 'things need')} your yes.`, 'need'] : ['Nothing needs your yes.', 'done'],
+  ];
+  const check = btn(o.running ? 'Checking the board' : 'Check the board now', { to: 'desk.page.running', busy: o.running, why: o.off, look: o.checkLook, focus: o.checkFocus, title: o.off ? '' : 'A full round: it may tidy, and uses your Claude plan', el: 'check' });
+  const head = AI.head({ tab: 'desk', desk: true, after: check, figure: o.figure ?? (total ? 'ask' : 'done'), date: o.date ?? 'Kanban Redesign, Wednesday 14 October, 08:12. Next look at 09:00, next round tomorrow at 08:00.', lines, sub: o.sub });
+  const ask = (k, i) => AI.ask({ yesTo: 'desk.ask.working', noTo: 'desk.ask.refusing', alwaysTo: 'desk.ask.always', off: o.off, el: `ask-${k}`, ...ASKS[k], ...(i ? {} : { focus: o.focusFirst }), ...o.over?.[k] });
+  const need = AI.card('need', `${AI.top('Needs your yes', total, { f: 'needs_yes.total' })}<p class="ai-small">${total ? 'Nothing here has happened yet.' : 'Nothing waits for you.'}</p>${asks.length ? AI.rows(asks.map(ask), { el: 'asks', label: 'Needs your yes' }) : ''}${o.more ?? ''}${asks.length ? '<p class="ai-keys" data-v="Keys"><kbd>↑</kbd><kbd>↓</kbd> move, <kbd>Y</kbd> yes, <kbd>N</kbd> no</p>' : ''}`, { el: 'needs' });
+  const doneRow = (d, i) => AI.done({ to: i === 0 ? 'desk.done.undoing' : '', off: o.off, el: `done-${d.id.slice(4)}`, ...d, first: i === 0, ...(i === 0 ? o.first : {}) });
+  const doneCard = AI.card('done', `${AI.top('Done for you', did.filter((d) => d.state !== 'off').length, { f: 'done.total', el: 'done-count' })}<p class="ai-small" data-f="done.since">Since you were here yesterday at 17:40.</p>${did.length ? AI.rows(did.map(doneRow), { el: 'done', label: 'Done for you' }) : '<p>Nothing was changed.</p>'}<div class="ai-top"><span class="grow">${link('See all in the log', { to: 'log.page.normal' })}</span><span class="ai-keys"><kbd>U</kbd> undo</span></div>`, { el: 'done-card' });
+  const teams = AI.card('says', `${AI.top('What the teams say')}<ul class="ai-talk">${o.teams ?? AI.team('frontend', '07:02', 'KAN-140', '“Filters are kept in the address. Next: the share link. The tests run now.”')}</ul>`, { el: 'teams' });
+  const left = `${o.note ?? ''}${quiet ? '' : need}${quiet && !finds.length ? `<div class="stack" data-el="quiet"><h2 class="home-h2">Nothing to do here</h2><p>I tell you when a ticket is stuck or late, or when something needs your yes.</p></div>` : `<section class="stack" data-el="findings">${AI.top('What I found', finds.length, { f: 'findings.total', el: 'found-count' })}${list(finds, { off: o.off, ...o.foundOver })}</section>`}`;
+  return AI.page(left, `${doneCard}${teams}`, { head, under: AI.askBar({ to: 'answer.chat.thinking', ...o.bar, why: o.barWhy }), over: o.dialog });
+}
+const loadingDesk = (body) => AI.page(body, null, { head: AI.head({ tab: 'desk', desk: true, title: 'Good morning.', figure: 'rest', date: 'Kanban Redesign' }) });
+const without = (k) => [162, 120, 149].filter((x) => x !== k);
+const yesDone = [{ ...RAISED, to: 'desk.done.undoing_yes' }, ...DONE];
+const askTeam = (title, body, yes, to, back) => AI.over(title, body, `${btn('Not now', { to: back })}${btn(yes, { primary: true, to, focus: true })}`);
+const VI = { ...ASKS[162], title: 'Give KAN-181 a higher priority?', about: 'Xuất toàn bộ bảng kèm tệp đính kèm, giữ nguyên thứ tự các cột', why: 'It is due on Friday and two tickets wait for it.' };
+const LONG = 'Export every board of the workspace with its files, its test cases, its drawings and the whole history of changes, in one archive that can be opened without the app';
+
+// ---- the parts outside the page
+const PANEL_ASK = { ...ASKS[162] };
+const panel = (body, head = 'Board health') => `<div class="is-ai home ai-panel" data-el="page" data-v="Panel Board health"><div class="home-main">${AI.top(head)}${body}</div></div>`;
+const noteBlocks = (o = {}) => [...(o.release === false ? [] : [{ head: '08:00 · Frontend team', joined: 'Joined last night: KAN-211, KAN-213.', next: 'Next: KAN-214, at work.', needs: 'Needs you: nothing.', chose: '' }]), { head: '08:00 · Board AI', joined: o.stuck ?? '2 stuck, 1 late.', next: o.tidied ?? 'I tidied 4 things.', needs: o.needs ?? '3 need your yes.', chose: o.request ?? '' }];
+const noteOf = (o = {}) => windowOf(plainHead('Notifications', 'Wednesday 14 October'), morning(noteBlocks(o), { to: 'desk.page.normal', ...o }));
+const sidebar = (o = {}, toast = '') => windowOf(plainHead('Kanban Redesign'), `<div class="row${toast ? ' ai-room' : ''}" data-el="side"><button type="button" class="ai-chip${look(o)}"${at({ v: 'Chip in the sidebar', el: 'chip', to: 'desk.page.normal', focus: o.focus, f: 'needs_yes.total, findings.total' })}>${o.busy ? '<span class="spin" data-el="spin"></span>' : icon(o.icon ?? 'asterisk', 14)}<span>Board AI</span>${o.badge ? `<span class="ai-badge" data-el="badge">${o.badge}</span>` : ''}</button><span class="muted ai-small">${o.said ?? 'Last check today at 08:00'}</span></div>${toast}`);
+
+KB.start({
+  screen: 'desk',
+  title: 'The desk of Board AI (C5)',
+  before: () => windowOf(plainHead('Board health', 'as it is in 5.12'), `<div class="stack"><p>The first check runs at 08:00.</p><p class="muted">Findings appear here after somebody presses Check now. Nothing runs by itself, and no change is suggested.</p>${btn('Check now', {})}</div>`),
+  render: {
+    // ---- the page
+    'desk.page.normal': () => desk({ focusFirst: true }),
+    'desk.page.loading': () => loadingDesk(skeleton()),
+    'desk.page.load_failed': () => loadingDesk(failed('the desk of Board AI', 'desk.page.loading')),
+    'desk.page.offline': () => desk({ off: OFFLINE, barWhy: OFFLINE, note: P.note('Not connected. This is what the board last said, at 08:12.', 'warn') }),
+    'desk.page.changed': () => desk({ asks: without(162), done: [{ ...RAISED, why: 'An Nguyen said yes at 08:13.' }, ...DONE], note: AI.changedNow('An Nguyen said yes to KAN-162') }),
+    'desk.page.no_right': () => desk({ off: RIGHT, note: P.note(`${RIGHT} A member who can change it answers here.`, '', { icon: 'lock' }) }),
+    'desk.page.quiet': () => desk({ quiet: true, asks: [], done: [], found: [], own: 0, figure: 'rest', date: 'Kanban Redesign, Wednesday 14 October, 09:03. Next round tomorrow at 08:00.', lines: [['All quiet. Next look at 10:00.']], sub: 'Nothing is stuck or late, and nothing waits for you.' }),
+    'desk.page.many': () => desk({ asks: [162, 120, 149, 174, 173], total: 20, more: `<p>${link('Show all 20', { to: 'desk.page.many_open', focus: true })}</p>` }),
+    'desk.page.many_open': () => desk({ asks: [162, 120, 149, 174, 173], total: 20, more: `${AI.rows([...Array(15)].map((_, i) => AI.ask({ ...ASKS[173], title: `Give KAN-${180 + i} to Ha My?`, about: `Ticket ${i + 6} of the 20`, yesTo: '', noTo: '', openTo: '', el: i ? '' : 'ask-6', focus: i === 0 })), { el: 'rest' })}<p>${link('Show 5', { to: 'desk.page.many' })}</p>` }),
+    'desk.page.no_ai': () => desk({ note: P.note('AI help is off. I count what is stuck and late by myself, and I do not write, link or ask teams.', '', { after: link('Turn it on in Settings', { to: 'aisettings.page.ai_off' }) }), teams: '<li>Nothing. Asking teams needs AI help.</li>', done: [DONE[3]], own: 1, asks: [162], barWhy: 'AI help is off' }),
+    'desk.page.no_account': () => desk({ note: P.note('No Claude account is connected, so I can only count. Your yes, no and Undo still work.', 'warn', { after: link('Connect an account', { to: 'aisettings.page.no_account' }) }), teams: '<li>Nothing. No team can work without an account.</li>', done: [DONE[3]], own: 1, asks: [162], barWhy: 'No Claude account is connected' }),
+    'desk.page.limit': () => desk({ note: P.note('Held back by your limit. I counted without AI. It is tried again tomorrow at 08:00.', 'warn', { after: link('See what you keep', { to: 'drive.settings.over' }) }), done: [DONE[3]], own: 1 }),
+    'desk.page.round_failed': () => desk({ note: P.note('Couldn’t finish the AI part of the round at 08:00. What I counted is here. Nothing is lost.', 'bad', { after: link('Try again', { to: 'desk.page.running', focus: true }) }), done: [DONE[3]], own: 1 }),
+    'desk.page.first_round': () => desk({ quiet: true, asks: [], done: [], found: [], own: 0, figure: 'work', date: 'Kanban Redesign, Wednesday 14 October, 08:40', lines: [['No round yet.'], ['The first is tomorrow at 08:00.']], sub: 'Press “Check the board now” when you do not want to wait.' }),
+    'desk.page.no_team': () => desk({ asks: [162, 120], done: DONE.slice(0, 3), own: 3, teams: '<li>This project has no AI team, so there is nobody to ask.</li>' }),
+    'desk.page.paused': () => desk({ note: P.note('This project is paused. I look, and I change nothing until it goes on.', 'warn') }),
+    'desk.page.running': () => desk({ running: true, figure: 'work', checkFocus: true, note: '<p class="working" role="status" data-el="note">Looking at the board. You can go on.</p>' }),
+    'desk.page.round_ended': () => desk({ asks: [162, 120, 149, 173], checkFocus: true, date: 'Kanban Redesign, Wednesday 14 October, 08:16. Next look at 09:00, next round tomorrow at 08:00.', note: '<p class="ai-small ai-name" role="status" data-el="note" data-v="Changed just now">Checked just now. 1 new thing needs your yes, at the end of the list.</p>' }),
+    'desk.page.long': () => desk({ over: { 162: { about: LONG, why: 'It is due on Friday, and two tickets wait for it: “Share an export by link, also with people who have no account” and “Export test cases together with the pictures of each run”.' } }, found: [['KAN-162', LONG, 'Due on Friday, not started. I ask above.'], ...FOUND.slice(0, 3)] }),
+    'desk.page.vietnamese': () => desk({ over: { 162: VI }, found: [['KAN-182', 'Giữ nguyên độ rộng của cột khi mở lại bảng', 'Ha My has it. Nothing happened for 5 days.'], ...FOUND.slice(1)], teams: AI.team('frontend', '07:02', 'KAN-140', '“Bộ lọc đã nằm trong địa chỉ. Tiếp theo: liên kết chia sẻ. Đang chạy kiểm thử.”', { lang: 'vi' }) }),
+    'desk.page.typed': () => desk({ bar: { value: 'Why is KAN-162 due on Friday?', focus: true } }),
+
+    // ---- one suggestion in the list
+    'desk.ask.hover': () => desk({ over: { 162: { yesLook: 'hover' } } }),
+    'desk.ask.pressed': () => desk({ over: { 162: { yesLook: 'pressed' } } }),
+    'desk.ask.focus': () => desk({ over: { 162: { yesLook: 'focus', focus: true } } }),
+    'desk.ask.working': () => desk({ over: { 162: { busy: true, focus: true } } }),
+    'desk.ask.done': () => desk({ asks: without(162), done: yesDone, focusFirst: true }),
+    'desk.ask.all_done': () => desk({ asks: [], done: [{ id: 'KAN-120', what: 'Moved the date to 16 Oct', why: 'You said yes at 08:15.', focus: true }, RAISED, ...DONE], figure: 'done' }),
+    'desk.ask.refusing': () => desk({ over: { 162: { noBusy: true, focus: true } } }),
+    'desk.ask.refused': () => desk({ asks: without(162), focusFirst: true, note: '<p class="ai-small ai-name" role="status" data-el="note" data-v="Changed just now">KAN-162 stays as it is. I do not ask this about it again for 30 days.</p>' }),
+    'desk.ask.failed': () => desk({ over: { 162: { yes: 'Try again', focus: true, note: '<p class="ai-small ai-name" role="alert" data-el="line" data-v="Suggestion, what went wrong">Couldn’t change KAN-162. Nothing was changed.</p>' } } }),
+    'desk.ask.refused_by_board': () => desk({ over: { 162: { yesTo: '', focus: true, note: '<p class="ai-small ai-name" role="alert" data-el="line" data-v="Suggestion, what went wrong">The board says no: KAN-162 is in a release that runs. Nothing was changed.</p>' } } }),
+    'desk.ask.taken': () => desk({ asks: without(162), done: [{ ...RAISED, why: 'An Nguyen said yes at 08:13.' }, ...DONE], focusFirst: true, note: '<p class="ai-small ai-name" role="status" data-el="note" data-v="Changed just now">An Nguyen already said yes to KAN-162, at 08:13. Your click changed nothing.</p>' }),
+    'desk.ask.gone': () => desk({ asks: without(162), focusFirst: true, note: '<p class="ai-small ai-name" role="status" data-el="note" data-v="Changed just now">KAN-162 changed meanwhile, so this no longer fits. Nothing was changed.</p>' }),
+    'desk.ask.always': () => desk({ asks: without(162), done: yesDone, focusFirst: true, note: P.note('Done, and from now on I change a priority by myself when my count shows it is wrong. Each one stands under “Done for you”.', '', { icon: 'check', after: link('Change this in Settings', { to: 'aisettings.may.priority_does' }) }) }),
+    'desk.ask.start': () => desk({ asks: [174, 162, 120], over: { 174: { yesTo: 'desk.ask.start_asks', focus: true } } }),
+    'desk.ask.start_asks': () => desk({ asks: [174, 162, 120], over: { 174: { yesTo: 'desk.ask.start_asks' } }, dialog: askTeam('Start the Frontend team on KAN-174?', `<p>The team starts at once and works until the ticket is done or it has a question. You can stop it on the ticket.</p><p>${AI.plan()}</p>`, 'Start the team', 'desk.ask.started', 'desk.ask.start') }),
+    'desk.ask.started': () => desk({ asks: [162, 120], done: [{ id: 'KAN-174', what: 'Started the Frontend team', why: 'You said yes at 08:14.', to: 'desk.ask.stop_asks', el: 'done-174' }, ...DONE], focusFirst: true }),
+    'desk.ask.stop_asks': () => desk({ asks: [162, 120], done: [{ id: 'KAN-174', what: 'Started the Frontend team', why: 'You said yes at 08:14.', to: 'desk.ask.stop_asks' }, ...DONE], dialog: askTeam('Undo, and stop the Frontend team?', '<p>The team is at work on KAN-174 for 3 minutes. What it wrote so far stays in its branch.</p>', 'Stop the team', 'desk.ask.stopped', 'desk.ask.started') }),
+    'desk.ask.stopped': () => desk({ asks: [162, 120], done: [{ id: 'KAN-174', what: 'Started the Frontend team', why: 'You said yes at 08:14.', state: 'off', act: null, line: 'Put back. The team stopped, and its work is kept in its branch.' }, ...DONE], focusFirst: true }),
+
+    // ---- Undo
+    'desk.done.hover': () => desk({ first: { look: 'hover' } }),
+    'desk.done.pressed': () => desk({ first: { look: 'pressed' } }),
+    'desk.done.focus': () => desk({ first: { look: 'focus', focus: true } }),
+    'desk.done.undoing': () => desk({ first: { busy: true, act: 'Undoing', focus: true, to: '' } }),
+    'desk.done.undone': () => desk({ own: 3, first: { state: 'off', act: null, line: 'Put back: the tag “filters” is gone. I do not add it again for 30 days.' }, foundOver: {}, done: [DONE[0], { ...DONE[1], focus: true }, ...DONE.slice(2)] }),
+    'desk.done.undoing_yes': () => desk({ asks: without(162), done: [{ ...RAISED, busy: true, act: 'Undoing', focus: true }, ...DONE] }),
+    'desk.done.undone_yes': () => desk({ asks: without(162), done: [{ ...RAISED, state: 'off', act: null, line: 'Put back: the priority is Medium again. I do not ask this again for 30 days.' }, { ...DONE[0], focus: true }, ...DONE.slice(1)] }),
+    'desk.done.failed': () => desk({ first: { act: 'Try again', focus: true, line: 'Couldn’t undo this. Nothing was changed.' } }),
+    'desk.done.changed_since': () => desk({ first: { act: null, line: 'Changed by Ha My since. Nothing was changed.' }, done: [DONE[0], { ...DONE[1], focus: true }, ...DONE.slice(2)] }),
+    'desk.done.answered': () => desk({ first: { act: null, line: 'Somebody answered this comment, so it stays.' }, done: [DONE[3], { ...DONE[0], focus: true }, ...DONE.slice(1, 3)] }),
+    'desk.done.learned': () => desk({ own: 3, first: { state: 'off', act: null, line: 'Put back: the tag “filters” is gone.' }, done: [DONE[0], { ...DONE[1], focus: true }, ...DONE.slice(2)], note: P.note('You undid three tags in 14 days, so from now on I ask before I add one.', '', { icon: 'check', after: link('Change this in Settings', { to: 'aisettings.may.learned' }) }) }),
+
+    // ---- what it found
+    'desk.found.kinds': () => desk({ found: KINDS }),
+    'desk.found.snooze': () => desk({ foundOver: { menu: true } }),
+    'desk.found.snoozed': () => desk({ found: FOUND.slice(1), foundOver: { focus: true }, note: '<p class="ai-small ai-name" role="status" data-el="note" data-v="Changed just now">KAN-128 sleeps until tomorrow.</p>' }),
+    'desk.found.dismissed': () => desk({ found: FOUND.slice(1), foundOver: { focus: true }, note: '<p class="ai-small ai-name" role="status" data-el="note" data-v="Changed just now">KAN-128 is dismissed. It comes back only if it gets worse.</p>' }),
+    'desk.found.empty': () => desk({ found: [], lines: [['Good morning. Nothing is stuck or late.'], ['I tidied 4 things this morning.', 'done'], ['3 things need your yes.', 'need']] }),
+
+    // ---- before the page exists: the panel of today (C1 to C3)
+    'desk.panel.suggestion': () => panel(`<p class="muted ai-small">Last round today at 08:00. Next look at 09:00.</p>${AI.card('need', `${AI.top('Needs your yes', 1)}${AI.rows([AI.ask({ ...PANEL_ASK, yesTo: '', noTo: '', openTo: '', alwaysTo: '' })])}`)}${AI.card('done', `${AI.top('Done for you', 1)}${AI.rows([AI.done({ ...DONE[0], to: '' })])}`)}`),
+    'desk.panel.settings': () => panel(AI.rows([AI.setting('Let AI help with the round', 'At most once a day, only when something is new.', AI.toggle(false, 'Let AI help with the round'), { plan: true }), AI.setting('Ask teams that are quiet', 'After 25 minutes, one question. Each is one more turn for the team.', AI.toggle(false, 'Ask teams that are quiet'), { plan: true }), AI.setting('Add a tag', '', AI.seg('Add a tag', 1), { wide: true }), AI.setting('Set or move a date', '', AI.seg('Set or move a date', 1, { never: 0, why: 'It can ask you, but never does it by itself' }), { wide: true })]), 'Board health, settings'),
+
+    // ---- the note in the morning
+    'desk.note.normal': () => noteOf(),
+    'desk.note.hover': () => noteOf({ look: 'hover' }),
+    'desk.note.pressed': () => noteOf({ look: 'pressed' }),
+    'desk.note.focus': () => noteOf({ look: 'focus', focus: true }),
+    'desk.note.alone': () => noteOf({ release: false }),
+    'desk.note.one': () => noteOf({ release: false, stuck: '1 late.', tidied: 'I tidied 1 thing.', needs: '1 needs your yes.' }),
+    'desk.note.nothing_needed': () => noteOf({ release: false, stuck: 'Nothing is stuck or late.', tidied: 'I tidied 2 things.', needs: 'Nothing needs your yes.' }),
+    'desk.note.request': () => noteOf({ release: false, request: 'Trễ hạn trong tuần: KAN-131 (2 ngày), KAN-138 (1 ngày).' }),
+
+    // ---- the chip in the sidebar, and the toast after a full round
+    'desk.chip.normal': () => sidebar({ badge: '3' }),
+    'desk.chip.hover': () => sidebar({ badge: '3', look: 'hover' }),
+    'desk.chip.pressed': () => sidebar({ badge: '3', look: 'pressed' }),
+    'desk.chip.focus': () => sidebar({ badge: '3', look: 'focus', focus: true }),
+    'desk.chip.quiet': () => sidebar({ said: 'All quiet. Next look at 10:00.' }),
+    'desk.chip.running': () => sidebar({ busy: true, badge: '3', said: 'Looking at the board' }),
+    'desk.chip.failed': () => sidebar({ icon: 'warning', badge: '3', said: 'The round at 08:00 did not finish' }),
+    'desk.chip.off': () => sidebar({ icon: 'pause', said: 'Off on this board' }),
+    'desk.chip.toast': () => sidebar({ badge: '3' }, `<div class="toast" role="status" data-el="toast" data-v="Toast"><div class="stack"><b>Board AI checked the board</b><span>2 stuck, 1 late. I tidied 4 things. 3 need your yes.</span>${link('Open', { to: 'desk.page.normal' })}</div></div>`),
+  },
+});
+</script>
+</body>
+</html>

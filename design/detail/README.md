@@ -15,6 +15,14 @@ Every state of the team's screens and every change from one state to the next, e
 | [`rules.html`](rules.html), [`rules.md`](rules.md) | #498 (A9) | What AI may do without you, “Chosen for you”, the morning note |
 | [`go.html`](go.html), [`go.md`](go.md) | #499 (A10a) | “Before it goes out”, Go, “Not yet”, the pictures |
 | [`releasepage.html`](releasepage.html), [`releasepage.md`](releasepage.md) | #500 (A10b) | The release page |
+| [`desk.html`](desk.html), [`desk.md`](desk.md) | #540 (C5) | Board AI: today, your yes, what it did, the findings; the morning note, the chip |
+| [`suggestion.html`](suggestion.html), [`suggestion.md`](suggestion.md) | #536 (C2) | One suggestion of each kind: why, what changes, Yes, No, Undo |
+| [`team.html`](team.html), [`team.md`](team.md) | #537 (C3) | A team is asked how it goes; the line on the ticket |
+| [`log.html`](log.html), [`log.md`](log.md) | #538, #539 (C4a, C4b) | What every AI did, one entry, the check of the log |
+| [`requests.html`](requests.html), [`requests.md`](requests.md) | #542 (C6b) | Standing requests and the card of a new one |
+| [`aisettings.html`](aisettings.html), [`aisettings.md`](aisettings.md) | #535, #536, #537, #539, #540 | Settings › AI › Board AI |
+| [`firstlook.html`](firstlook.html), [`firstlook.md`](firstlook.md) | #540 (C5) | The first look: how much Board AI may do |
+| [`answer.html`](answer.html), [`answer.md`](answer.md) | #541 (C6a) | An answer of Board AI in the chat |
 
 ## Build a ticket from it
 
@@ -56,6 +64,16 @@ The demo data of a screen is its own: the plan pages show a short release of fou
 
 The goal, the plan, the rules, Go and the release page are drawn as their boards show them: `.home` gives them the board’s colours, light and dark, and Bricolage Grotesque for headings. Buttons, fields and chips are the app’s, with the board’s colours. Their parts are in `parts.js` and, at the end, in `parts.css`.
 
+## The pages of Board AI
+
+They are drawn as their boards show them (`design/board-ai/README.md`): `.home.is-ai`, with the names `--ai-*` in `tokens.css`. Their parts are in `boardai.js` (`AI.*`) and `boardai.css`; what they share with the other pages comes from `parts.js` and `parts.css`.
+
+- A coloured card (orange: needs your yes; green: done; blue: what an AI says; yellow: a question about the plan or the log) keeps its colour in the dark look, and so does what lies on it (`.is-paper`).
+- The character stands in the head at 1280 and 820 px in front of its rings, and small above the tabs at 390. `boardai_work`, `_ask`, `_done`, `_rest` and `_stuck` say how the page is; the character is never the only sign of it.
+- What stands on a page of the app (the line on a ticket, the chip, the note, the chat) keeps the app’s look.
+- The sample day is Wednesday 14 October 2026, 08:12 for the desk and 15:02 for the teams. Its tickets are invented and are the same on every page.
+- The keys ↑ ↓ Y N U are named on the desk at 1280 only, and work at every width.
+
 ## Where a part differs from the app's
 
 The parts are those of the app (`ui/src/components/ai/ai.css`). These values are new, on purpose; everything built from these pages uses them, and the app's other screens keep theirs.
@@ -77,6 +95,7 @@ The parts are those of the app (`ui/src/components/ai/ai.css`). These values are
 | `kinds.json` | For each part the seventeen kinds of state (empty, loading, … no right to change): the states that show it, or why there is none |
 | `tokens.css` | Every colour, size, time, curve and layer, with a name, light and dark |
 | `parts.css`, `parts.js` | Each part once: button, chip, avatar, question card, output, … |
+| `boardai.css`, `boardai.js` | The parts that only the pages of Board AI have |
 | `player.css`, `player.js` | The bar, and what plays a move |
 | `check.mjs`, `check-page.mjs` | The check, and what it runs inside the page |
 | `states.js` | `states.json` for a page without a server. Made by the check |
@@ -88,7 +107,7 @@ A state that nothing leaves has `leaves_by: ["none: <the rule>"]` and `moves: []
 
 ## Check it
 
-    node design/detail/check.mjs            # everything, about 30 seconds
+    node design/detail/check.mjs            # everything, about 90 seconds
     node design/detail/check.mjs --write    # after a change: makes states.js, the texts of the moves and the tables again
     node --test design/detail/check.test.mjs    # that the check finds each kind of fault
 

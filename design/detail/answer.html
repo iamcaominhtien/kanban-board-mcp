@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board AI answers in the chat: every state (C6a)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="boardai.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="boardai.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { btn, link, windowOf, plainHead, esc, look } = P;
+const A = 'answer.chat.';
+const OPEN = { 'KAN-145': 'team.ticket.normal' };
+/** A key opens its ticket, as everywhere in the app; here only KAN-145 has a page. */
+const k = (id, o = {}) => link(id, { v: 'Ticket key in an answer', f: 'ticket.id', to: OPEN[id], ...o });
+const mine = (text, lang) => `<p class="ai-mine" data-v="What you asked"${lang ? ` lang="${lang}"` : ''}>${esc(text)}</p>`;
+const says = (html, o = {}) => `<div class="ai-say" data-el="${o.el ?? 'answer'}">${AI.face()}<div class="grow ai-answer" data-v="Answer of Board AI" data-f="answer.text"${o.lang ? ` lang="${o.lang}"` : ''}>${html}</div></div>`;
+const list = (items, tag = 'ul') => `<${tag}>${items.map((i) => `<li>${i}</li>`).join('')}</${tag}>`;
+const from = (text) => `<p class="muted ai-small" data-v="Answer, where it comes from">${text}</p>`;
+/** o: {turns: html, value, why, focus, send, note} */
+const chat = (o) => windowOf(plainHead('Board AI', 'Kanban Redesign'), `<div class="ai-chat" data-el="chat" role="log" aria-label="Chat with Board AI">${o.turns}</div>${o.note ?? ''}<div class="q-own" data-el="own"><div class="grow"><label class="label">Ask Board AI<input class="field${look(o)}" data-v="Field" data-f="text" placeholder="Ask something else…" value="${esc(o.value ?? '')}"${o.why ? ' readonly' : ''}${o.focus === false ? '' : ' data-focus'}></label></div>${btn('Ask', { primary: true, el: 'send', to: o.value ? `${A}thinking` : '', why: o.why ?? (o.value ? '' : 'Write a question first') })}</div>`, { chat: true });
+const NIGHT = 'What did the teams do last night?';
+const FIRST = 'What should I do first today?';
+const keys = (o = {}) => mine(NIGHT) + says(`<p>The teams ended 1 run, and the board refused one thing.</p>${list([`Frontend team finished ${k('KAN-140', { el: 'key', ...o })}, 23:52. The filters are in the address now.`, 'Backend team wanted to push to main, 22:10. The board refused it.', `Your Claude Code changed the text of ${k('KAN-163')}, 21:47.`])}${from(`From ${link('the log', { to: 'log.page.normal' })}, yesterday 18:00 to now.`)}`);
+const LONG = ['KAN-131 Export the history, 2 days late', 'KAN-138 Icons of the sidebar, 1 day late', 'KAN-120 Print a board on one page, 2 days late'];
+
+KB.start({
+  screen: 'answer',
+  title: 'Board AI answers in the chat (C6a)',
+  before: () => windowOf(plainHead('Board AI', 'as it is in 5.12'), `<div class="ai-chat">${mine(NIGHT)}<p>I can look at the tickets one by one. KAN-140 is in Review. I do not know when that happened.</p></div>`, { chat: true }),
+  render: {
+    [`${A}keys`]: () => chat({ turns: keys() }),
+    [`${A}typed`]: () => chat({ turns: keys(), value: FIRST }),
+    [`${A}hover`]: () => chat({ turns: keys({ look: 'hover' }), focus: false }),
+    [`${A}focus`]: () => chat({ turns: keys({ look: 'focus', focus: true }), focus: false }),
+    [`${A}thinking`]: () => chat({ turns: mine(FIRST) + says('<p class="working" role="status">Reading what happened on the board</p>', { el: 'wait' }), why: 'Wait for the answer' }),
+    [`${A}first`]: () => chat({ turns: mine(FIRST) + says(`${list([`Say yes to a higher priority for ${k('KAN-162')}. It is due on Friday and two tickets wait for it.`, `Answer the Docs team on ${k('KAN-172')}. It cannot go on without you.`, `Give ${k('KAN-176')} to somebody. It is High and nobody has it.`], 'ol')}${from('From the look at 08:00.')}`) }),
+    [`${A}first_again`]: () => chat({ turns: mine(FIRST) + says(`<p>KAN-162 is done with. Now:</p>${list([`Answer the Docs team on ${k('KAN-172')}. It cannot go on without you.`, `Give ${k('KAN-176')} to somebody. It is High and nobody has it.`], 'ol')}${from('From the look at 09:00.')}`) }),
+    [`${A}why`]: () => chat({ turns: mine('Why is KAN-162 high now?') + says(`<p>Board AI raised it from Medium at 08:14. ${k('KAN-162')} is due on Friday, and ${k('KAN-170')} and ${k('KAN-171')} wait for it. You said yes.</p><p>${link('Undo it in the log', { to: 'log.entry.after_yes' })}</p>`) }),
+    [`${A}going`]: () => chat({ turns: mine('How is KAN-145 going?') + says(`<p>The Backend team works on ${k('KAN-145')}. Its last step was at 14:33: it changed the retry code. 2 of 6 sub-tasks are ticked.</p><p>It has not said more since. I can ask it.</p><div class="row">${btn('Ask the team', { to: 'team.ticket.asking', el: 'askteam' })}${AI.plan()}</div>`) }),
+    [`${A}chain`]: () => chat({ turns: mine('What is stuck, and why?') + says(`<p>Three tickets wait, one behind the other:</p>${list([`${k('KAN-171')} waits for ${k('KAN-170')}.`, `${k('KAN-170')} waits for ${k('KAN-162')}.`, `${k('KAN-162')} waits for nothing. Nobody has it, and it can start now.`], 'ol')}<p>So start with ${k('KAN-162', { label: 'KAN-162, the one to start with' })}.</p>`) }),
+    [`${A}nothing`]: () => chat({ turns: mine(NIGHT) + says('<p>No run and no change since yesterday 18:00.</p>') }),
+    [`${A}unknown`]: () => chat({ turns: mine('Did the customer like the export?') + says('<p>The board does not know that. No ticket, comment or page says it.</p>') }),
+    [`${A}not_there`]: () => chat({ turns: mine('How is KAN-999 going?') + says('<p>There is no KAN-999 on this board. The newest ticket is KAN-184.</p>') }),
+    [`${A}long`]: () => chat({ turns: mine('What is late?') + says(`<p>14 tickets are late. The first 5:</p>${list([...LONG, 'KAN-144 Filters are kept after a reload, 1 day late', 'KAN-149 Bulk assign tickets from the list view, 1 day late'].map((t) => `${k(t.slice(0, 7))}${esc(t.slice(7))}`))}<p>${link('Show all 14', { to: `${A}long_open`, el: 'more' })}</p>`) }),
+    [`${A}long_open`]: () => chat({ focus: false, turns: mine('What is late?') + says(`<p>14 tickets are late:</p>${list([...LONG, 'KAN-144 Filters are kept after a reload, 1 day late', 'KAN-149 Bulk assign tickets from the list view, 1 day late', ...['Import of old boards', 'Pages for the export guide', 'Symbols of the export menu', 'Width of the sidebar', 'Search in comments', 'Names of the days', 'Print with colours', 'Size of a card', 'Order of the tags'].map((t, i) => `KAN-${101 + i} ${t}, 1 day late`)].map((t, i) => `${k(t.slice(0, 7), i === 5 ? { focus: true } : {})}${esc(t.slice(7))}`))}`) }),
+    [`${A}counted`]: () => chat({ turns: mine('List everything the teams did in September') + says(`<p>412 entries. That is too many to list here, so these are the numbers:</p>${list(['Frontend team: 190, 1 refused', 'Backend team: 171, 4 refused', 'Docs team: 51'])}<p>${link('Open them in the log', { to: 'log.page.normal' })}</p>`) }),
+    [`${A}request`]: () => chat({ turns: mine('Tell me every Friday what is late') + says(`<p>That is a standing request. You read what I understood before it is saved.</p><div class="row">${btn('Open “New request” with your words', { to: 'requests.card.typing', el: 'openrequest' })}</div>`) }),
+    [`${A}vietnamese`]: () => chat({ turns: mine('Tối qua các team làm được gì?', 'vi') + says(`<p>Các team đã chạy xong 1 lượt, và bảng từ chối một việc.</p>${list([`Frontend team xong ${k('KAN-140')}, 23:52. Bộ lọc đã nằm trong địa chỉ.`, 'Backend team muốn đẩy lên main, 22:10. Bảng đã từ chối.'])}${from('Từ nhật ký, 18:00 hôm qua đến giờ.')}`, { lang: 'vi' }) }),
+    [`${A}failed`]: () => chat({ focus: false, turns: mine(FIRST) + P.note('Couldn’t answer. Your question is still here.', 'bad', { el: 'answer', after: link('Try again', { to: `${A}thinking`, focus: true }) }) }),
+    [`${A}offline`]: () => chat({ focus: false, turns: keys(), why: 'Not connected', note: P.note('Not connected. You can ask when the connection is back.', 'warn') }),
+    [`${A}limit`]: () => chat({ focus: false, turns: keys(), why: 'Held back by your limit until 10:40', note: P.note('Held back by your limit until 10:40. The page Today and the log still work.', 'warn', { after: link('Open Today', { to: 'desk.page.limit' }) }) }),
+    [`${A}no_account`]: () => chat({ focus: false, turns: '<p>Ask what happened, what to do first, or why something changed.</p>', why: 'No Claude account is connected', note: P.note('No Claude account is connected, so Board AI cannot answer.', 'warn', { after: link('Connect an account', { to: 'aisettings.page.no_account' }) }) }),
+    [`${A}empty`]: () => chat({ turns: `<p>Ask what happened, what to do first, or why something changed.</p><div class="row">${btn(NIGHT, { to: `${A}thinking_night`, el: 'idea' })}${btn(FIRST, { to: `${A}thinking` })}</div>` }),
+    [`${A}thinking_night`]: () => chat({ turns: mine(NIGHT) + says('<p class="working" role="status">Reading what happened on the board</p>', { el: 'wait' }), why: 'Wait for the answer' }),
+  },
+});
+</script>
+</body>
+</html>

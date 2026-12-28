@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The settings of Board AI: every state (C1, C2, C3, C4b, C5)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="boardai.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="boardai.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { btn, link, failed, skeleton, windowOf, plainHead, esc, at, look } = P;
+const OFFLINE = 'Not connected';
+const RIGHT = 'Only somebody who can change this project can change this';
+const S = 'aisettings.page.';
+const M = 'aisettings.may.';
+const MODES = ['Only tell me', 'Help me', 'Not here'];
+const SAYS = ['It looks and suggests. Nothing happens without you.', 'It does small things you can undo, and asks for the rest. “Not here” stops it. What it did stays, with Undo.', 'It leaves this board alone. What it did stays, with Undo. You can still press “Check the board now”.'];
+const mode = (n, o = {}) => `<div class="ai-band" data-el="mode"><div class="grow"><h2 class="home-h2">On this board</h2><p class="ai-small" data-f="mode">${o.says ?? SAYS[n]}</p>${o.line ?? ''}</div>${AI.seg('On this board', n, { names: MODES, to: [`${S}only_tell`, `${S}normal`, `${S}not_here`], off: o.off, hot: o.hot, look: o.look, focus: o.focus, el: 'mode-hot' })}</div>`;
+
+const EVERY = [['Off', ''], ['Every 15 minutes', ''], ['Every 30 minutes', ''], ['Every hour', `${S}normal`, true], ['Every 2 hours', `${S}saving`], ['Every 4 hours', '']];
+const MODELS = [['Small, low effort', `${S}normal`, true], ['Small, high effort', ''], ['Medium, low effort', `${S}saving`], ['Large, low effort', '']];
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const round = (o = {}) => `<div class="ai-round" data-el="round"><div class="row" role="group" aria-label="Days of the full round">${DAYS.map((d, i) => `<button type="button" class="btn ai-day" aria-pressed="${!(o.out ?? []).includes(i)}"${at({ v: 'Day', to: i === 4 && !o.out ? `${S}day_off` : '', focus: i === 4 && o.dayFocus, el: i === 4 ? 'friday' : '' })}>${d}</button>`).join('')}</div><label class="label">Time <input class="field${look({ look: o.wrong ? 'wrong' : '' })}" data-v="Field, a time" data-f="ops.board_ai.time" value="${o.time ?? '08:00'}" ${o.wrong ? 'aria-invalid="true" data-focus' : ''}></label>${o.line ?? ''}<div class="row">${btn('Save', { primary: true, to: o.wrong ? '' : `${S}saving`, why: o.wrong ? 'Write a time like 08:00' : '', focus: !o.dayFocus && !o.wrong })}${btn('Cancel', { to: `${S}normal` })}</div></div>`;
+
+/** The ten kinds of C2 and the one of C3. [key, name, what, chosen, may never be done by itself] */
+const KINDS = [
+  ['tag', 'Add a tag', 'One the project already uses', 0], ['link', 'Link two tickets', 'When one names the other', 0], ['comment', 'Comment on what is missing', 'Once in 7 days for a ticket', 0], ['priority', 'Change a priority', '', 1],
+  ['due_date', 'Set or move a date', '', 1, true], ['assign', 'Give it to a person or team', 'Can start a team', 1, true], ['status', 'Move to To do, In progress or Backlog', '', 1, true], ['criteria', 'Write missing criteria', '', 1, true], ['duplicate', 'Close one of two equal tickets', '', 1, true], ['start', 'Start a team', 'Asks once more before it runs', 1, true], ['restart', 'Restart a team that does not answer', '', 1, true],
+];
+const NEVER = 'It can ask you, but never does it by itself';
+/** o.set: {kind: number}, o.line: {kind: html}, o.cap: why “Does it” cannot be chosen yet, o.hot: {kind, at, look, focus} */
+const may = (o = {}) => `<section class="stack" data-el="may"><h2 class="home-h2">How much it may do</h2><p>This is about its rounds. In the chat it does what you ask it to, with your rights.</p>${o.note ?? ''}<p>${AI.lock(`${NEVER}.`)}</p>${AI.rows(KINDS.map(([key, name, what, chosen, never]) => AI.setting(name, what, AI.seg(name, o.set?.[key] ?? chosen, { never: never || o.cap ? 0 : undefined, why: never ? NEVER : o.cap, off: o.off, to: key === 'priority' ? [`${M}priority_does`, `${M}normal`, `${M}priority_leaves`] : [], hot: o.hot?.kind === key ? o.hot.at : undefined, look: o.hot?.look, focus: o.hot?.focus, el: 'hot' }), { wide: true, el: `may-${key}`, more: o.line?.[key] })))}</section>${AI.card('night', '<h2 class="home-h2" data-v="Heading of a part">Never, not even with your yes</h2><p>Delete or merge tickets. Move one to Review or Done. Change a goal or a criterion that is there. Touch a release you approved or that is running.</p>')}`;
+
+/**
+ * The page. o: {mode, modeO, off, note, every, everyMenu, round, weekend, weekendO, ai, aiO, model, modelMenu, next, ask, askO, days, last, may, left, dialog, figure}
+ */
+function page(o = {}) {
+  const off = o.off;
+  const list = (value, label, x = {}) => AI.pick(value, label, { why: off, ...x });
+  const toggle = (on, label, x = {}) => AI.toggle(on, label, { why: off, ...x });
+  const often = `<section class="stack" data-el="often"><h2 class="home-h2">How often</h2>${AI.rows([
+    AI.setting('Look at the board', 'Counts only. Free, and changes nothing.', list(o.every ?? 'Every hour', 'Look at the board', { to: `${S}every_open`, menu: o.everyMenu, focus: Boolean(o.everyMenu), el: 'every', f: 'ops.board_ai.every_minutes', ...o.everyO })),
+    AI.setting('Full round', 'Tidies, at most 10 changes, and writes your three lines.', list(o.roundText ?? 'Weekdays at 08:00', 'Full round', { to: `${S}round_open`, el: 'roundtime', f: 'ops.board_ai.time, ops.board_ai.days' }), { more: o.round }),
+    AI.setting('On weekends too', 'Saturday and Sunday.', toggle(o.weekend ?? false, 'On weekends too', { to: o.weekend ? '' : `${S}saving`, el: 'weekend', f: 'ops.board_ai.weekend', ...o.weekendO }), { more: o.weekendLine }),
+    AI.setting('Let AI help with the round', 'At most once a day, only when something is new.', toggle(o.ai ?? true, 'Let AI help with the round', { el: 'aipart', f: 'ops.board_ai.ai', ...o.aiO }), { plan: true, more: o.aiLine }),
+    AI.setting('Model', 'A small one is enough here.', list('Small, low effort', 'Model', { to: `${S}model_open`, menu: o.modelMenu, focus: Boolean(o.modelMenu), el: 'model', f: 'ops.board_ai.model, ops.board_ai.effort' })),
+  ])}<p data-f="day.next_look, day.next_full" data-el="next">${o.next ?? 'Next look today at 09:00. Next round tomorrow at 08:00.'}</p>${o.last ? `<p data-f="rounds[0].ai, rounds[0].error" data-el="last">${o.last}</p>` : ''}</section>`;
+  const finds = `<section class="stack"><h2 class="home-h2">What it looks for</h2>${AI.rows([
+    AI.setting('Nothing happened for', 'In progress, without a step or a comment.', list('3 days', 'Nothing happened for', { f: 'ops.board_ai.stuck_days' })),
+    AI.setting('Too much at once', 'Tickets in progress for one person or team.', list('More than 3', 'Too much at once', { f: 'ops.board_ai.wip_limit' })),
+  ])}</section>`;
+  const teams = `<section class="stack"><h2 class="home-h2">Teams</h2>${AI.rows([AI.setting('Ask teams that are quiet', 'After 25 minutes, one question.', toggle(o.ask ?? true, 'Ask teams that are quiet', { el: 'askteams', f: 'ops.board_ai.ask_teams', ...o.askO }), { plan: true, more: o.askLine })])}</section>`;
+  const logs = `<section class="stack"><h2 class="home-h2">The log</h2>${AI.rows([
+    AI.setting('Keep the text of entries for', 'Nothing is deleted yet. After your yes, older text is gone for good.', `<span class="ai-acts">${list('90 days', 'Keep the text of entries for')}${btn('Empty after 90 days', { primary: true, to: 'log.check.confirm', why: off })}</span>`, { wide: true }),
+    AI.setting('Checked today at 08:00', '4,812 entries in all projects, all in order.', btn('Check the log now', { to: 'log.check.checking', why: off }), { wide: true }),
+  ])}</section>`;
+  return AI.page(`${o.note ?? ''}${o.left ?? `${often}${finds}${teams}${logs}`}`, o.left ? null : may({ off, ...o.may }), { cls: 'is-halves', head: AI.head({ tab: 'aisettings', title: 'Board AI', sub: 'Settings › AI › Board AI, for the project Kanban Redesign', figure: o.figure ?? 'work' }), band: o.left ? '' : mode('mode' in o ? o.mode : 1, { off, ...o.modeO }), over: o.dialog });
+}
+const saved = AI.word('Saved. It counts from the next look.', { el: 'saved' });
+const ALL = (n, over) => ({ ...Object.fromEntries(KINDS.map((k) => [k[0], n])), ...over });
+const TELL = ALL(1, { comment: 2 });
+const PAUSES = 'Nothing until you choose “Only tell me” or “Help me”.';
+
+KB.start({
+  screen: 'aisettings',
+  title: 'The settings of Board AI (C1)',
+  before: () => windowOf(plainHead('Settings › AI', 'as it is in 5.12'), '<p>Daily at 08:00. Stuck after 3 days. WIP limit 3.</p><p>None of the three is read by the board: a check runs only when somebody presses Check now.</p>'),
+  render: {
+    [`${S}normal`]: () => page(),
+    [`${S}hover`]: () => page({ weekendO: { look: 'hover' } }),
+    [`${S}focus`]: () => page({ weekendO: { look: 'focus', focus: true } }),
+    [`${S}saving`]: () => page({ weekend: true, weekendO: { focus: true, to: '' }, weekendLine: '<p class="ai-small working" role="status" data-el="saved">Saving</p>' }),
+    [`${S}saved`]: () => page({ weekend: true, weekendO: { focus: true, to: '' }, weekendLine: saved, next: 'Next look today at 09:00. Next round tomorrow at 08:00, and now on Saturday and Sunday too.', roundText: 'Every day at 08:00' }),
+    [`${S}failed`]: () => page({ weekendO: { focus: true }, weekendLine: AI.word('Couldn’t save this. Nothing was changed.', { bad: true, el: 'saved' }) }),
+    [`${S}every_open`]: () => page({ everyMenu: EVERY }),
+    [`${S}model_open`]: () => page({ modelMenu: MODELS }),
+    [`${S}round_open`]: () => page({ round: round() }),
+    [`${S}day_off`]: () => page({ round: round({ out: [4], dayFocus: true, line: '<p class="ai-small ai-name" role="status" data-el="names" data-f="board_request.days, board_request.understood">Without Friday, 1 standing request stops: “<span lang="vi">Mỗi thứ Sáu: liệt kê các ticket trễ hạn trong tuần</span>”.</p>' }) }),
+    [`${S}wrong_time`]: () => page({ round: round({ time: '8', wrong: true, line: AI.word('Write a time like 08:00.', { bad: true }) }) }),
+    [`${S}only_tell`]: () => page({ mode: 0, modeO: { hot: 0, focus: true }, ai: false, ask: false, may: { set: TELL } }),
+    [`${S}not_here`]: () => page({ mode: 2, modeO: { hot: 2, focus: true }, figure: 'rest', every: 'Off', roundText: 'Off', ai: false, ask: false, next: PAUSES, aiO: { why: 'Off on this board' }, askO: { why: 'Off on this board' }, weekendO: { why: 'Off on this board' }, may: { set: ALL(2), off: 'Off on this board' } }),
+    [`${S}unchosen`]: () => page({ mode: null, modeO: { says: 'You have not chosen yet, so it looks and asks, and changes nothing.', hot: 1, focus: true }, ai: false, ask: false, may: { set: ALL(1), cap: 'Choose “Help me” above first' } }),
+    [`${S}ai_off`]: () => page({ ai: false, aiO: { focus: true, to: `${S}ai_on` }, last: 'The last round counted without AI: AI help is off. Tags, links and written criteria need it.' }),
+    [`${S}ai_on`]: () => page({ aiO: { focus: true, to: '' }, aiLine: saved }),
+    [`${S}no_account`]: () => page({ ai: true, aiLine: P.note('No Claude account is connected. The board counts without AI until there is one.', 'warn', { after: link('Connect an account', { to: 'drive.settings.no_account', focus: true }) }), ask: true }),
+    [`${S}limit`]: () => page({ last: 'The last round counted without AI: held back by your limit. It is tried again tomorrow at 08:00.' }),
+    [`${S}nothing_new`]: () => page({ last: 'The last round used no AI: nothing was new since yesterday.' }),
+    [`${S}error`]: () => page({ last: 'The last round counted, but its AI part failed: the answer could not be read. It is tried again tomorrow at 08:00.' }),
+    [`${S}paused`]: () => page({ note: P.note('This project is paused. Nothing runs until it goes on.', 'warn'), next: 'Next look when the project goes on.' }),
+    [`${S}no_team`]: () => page({ ask: false, askO: { why: 'This project has no AI team' }, askLine: '<p class="ai-small">This project has no AI team, so there is nobody to ask.</p>' }),
+    [`${S}changed`]: () => page({ every: 'Every 2 hours', note: AI.changedNow('An Nguyen changed how often it looks'), next: 'Next look today at 10:00. Next round tomorrow at 08:00.' }),
+    [`${S}offline`]: () => page({ off: OFFLINE, note: P.note('Not connected. This is what the board last said, at 08:12.', 'warn') }),
+    [`${S}no_right`]: () => page({ off: RIGHT, note: P.note(`${RIGHT}.`, '', { icon: 'lock' }) }),
+    [`${S}loading`]: () => page({ left: skeleton(), figure: 'rest' }),
+    [`${S}load_failed`]: () => page({ left: failed('the settings', `${S}loading`), figure: 'stuck' }),
+
+    [`${M}normal`]: () => page({ may: { hot: { kind: 'priority', at: 1, focus: true } } }),
+    [`${M}hover`]: () => page({ may: { hot: { kind: 'priority', at: 0, look: 'hover' } } }),
+    [`${M}focus`]: () => page({ may: { hot: { kind: 'priority', at: 0, look: 'focus', focus: true } } }),
+    [`${M}priority_does`]: () => page({ may: { set: { priority: 0 }, hot: { kind: 'priority', at: 0, focus: true }, line: { priority: AI.word('Only when the board’s own count shows that it is wrong.') } } }),
+    [`${M}priority_leaves`]: () => page({ may: { set: { priority: 2 }, hot: { kind: 'priority', at: 2, focus: true }, line: { priority: AI.word('What waits for your yes now stays. Nothing new of this kind comes.') } } }),
+    [`${M}learned`]: () => page({ may: { set: { tag: 1 }, hot: { kind: 'tag', at: 1, focus: true }, line: { tag: AI.word('It asks since today: you undid three tags in 14 days.') } } }),
+    [`${M}failed`]: () => page({ may: { hot: { kind: 'priority', at: 1, focus: true }, line: { priority: AI.word('Couldn’t save this. Nothing was changed.', { bad: true }) } } }),
+  },
+});
+</script>
+</body>
+</html>

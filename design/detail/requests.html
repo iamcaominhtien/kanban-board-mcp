@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Standing requests: every state (C6b)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="boardai.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="boardai.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { btn, link, failed, skeleton, windowOf, plainHead, esc, look } = P;
+const OFFLINE = 'Not connected';
+const RIGHT = 'You can read this project, not change it.';
+const L = 'requests.list.';
+const C = 'requests.card.';
+const FRI = { title: 'Mỗi thứ Sáu: liệt kê các ticket trễ hạn trong tuần', wrote: 'Mỗi thứ Sáu liệt kê ticket trễ hạn trong tuần', lang: 'vi', on: true, when: 'Friday 9 October', said: 'Trễ hạn: KAN-131 (2 ngày), KAN-138 (1 ngày).' };
+const MON = { title: 'Every Monday: name the questions nobody answered for 2 days', wrote: 'every monday tell me which questions nobody answered', on: true, when: 'Monday 12 October', said: 'None. All questions were answered.' };
+const DOCS = { title: 'Every weekday: write what the Docs team finished', wrote: 'daily docs summary', on: false, bad: 'It turned itself off: it failed 3 times in a row.' };
+/** One request. r: {title, wrote, lang, on, when, said, bad, line, off} */
+const row = (r, i, o = {}) => {
+  const main = i === 0;
+  const off = o.off ?? r.lock;
+  const label = `${r.on ? 'On' : 'Off'}: ${r.title}`;
+  return `<li class="ai-row" data-v="Request"${main ? ' data-el="request-1"' : ''}>${AI.toggle(r.on, label, { why: off, to: main ? (r.on ? `${L}turned_off` : `${L}normal`) : r.bad ? `${L}on_again` : '', look: main ? o.look : '', focus: main && o.focus, el: main ? 'switch-1' : '' })}<div class="grow"><h3 class="ai-ask"${r.focus ? ' tabindex="-1" data-focus' : ''} data-v="Request, what was understood" data-f="board_request.understood"${r.lang ? ` lang="${r.lang}"` : ''}>${esc(r.title)}</h3><p class="muted ai-small" data-v="Request, what you wrote" data-f="board_request.text">You wrote: “<span${r.lang ? ` lang="${r.lang}"` : ''}>${esc(r.wrote)}</span>”</p>${r.said ? `<div class="ai-result" data-v="Request, last result" data-f="board_request.last_result, board_request.last_run_at"><span class="muted ai-small">${esc(r.when)}</span><br><span class="ai-name"${r.lang ? ` lang="${r.lang}"` : ''}>${esc(r.said)}</span></div>` : ''}${r.state ? `<p class="ai-small ai-name" role="status" data-el="line" data-v="Request, state">${esc(r.state)}</p>` : ''}${r.bad ? `<p class="ai-bad" data-v="Request, why it is off">${esc(r.bad)}</p>${r.why ?? `<p>${link('Why it failed', { to: `${L}why_failed` })}</p>`}` : ''}</div><div class="ai-acts">${btn('Change', { to: main ? `${C}changing` : '', why: off, label: `Change: ${r.title}`, el: main ? 'change-1' : '' })}${btn('Delete', { to: main ? `${L}delete_asks` : '', why: off, label: `Delete: ${r.title}`, el: main ? 'delete-1' : '', focus: main && o.deleteFocus })}</div></li>`;
+};
+const heading = (list) => AI.top('On this board', undefined, { after: `<span class="muted" data-el="count" data-v="How many are on" data-f="board_request.state">${list.filter((r) => r.on).length} of 10 on</span>` });
+
+// ---- the card on the right
+const WISH = 'Mỗi sáng thứ Hai cho tôi biết ticket nào chưa có ai làm';
+const field = (o = {}) => `<label class="home-h2" for="wish">${esc(o.head ?? 'New request')}</label><textarea id="wish" class="field ai-wish${look(o)}" data-v="Field, a wish" data-f="board_request.text" placeholder="Every Friday, list what is late" ${o.why ? 'readonly ' : ''}${o.focus ? 'data-focus ' : ''}${o.lang ? `lang="${o.lang}"` : ''}>${esc(o.text ?? '')}</textarea>`;
+const show = (o = {}) => `<div class="row">${btn(o.busy ? 'Reading your wish' : 'Show what it understood', { primary: true, to: o.text ? `${C}understanding` : '', busy: o.busy, why: o.why ?? (o.text ? '' : 'Write a wish first'), focus: o.btnFocus, el: 'show' })}${o.why ? '' : AI.plan()}${o.cancel ? btn('Cancel', { to: `${L}normal` }) : ''}</div>${o.why ? `<p data-el="why">${esc(o.why)}${o.after ?? '.'}</p>` : ''}`;
+/** What it understood. u: {title, rows, lang, buttons, foot, head} */
+const card = (u) => AI.card('says', `<div class="ai-say">${AI.face()}<p class="grow">${esc(u.head ?? 'Board AI understood:')}</p></div>${u.title ? `<h3 class="home-h2" data-v="Card, what was understood" data-f="board_request.understood"${u.lang ? ` lang="${u.lang}"` : ''}>${esc(u.title)}</h3>` : ''}${u.body ?? ''}${u.rows ? AI.facts(u.rows) : ''}${u.line ?? ''}${u.buttons ? `<div class="row">${u.buttons}</div>` : ''}${u.foot ? `<p data-el="foot">${esc(u.foot)}</p>` : ''}`, { el: 'card', cls: 'is-understood' });
+const ROWS = [['Runs', 'Mondays, with the round at 08:00', 'board_request.days'], ['Reads', 'All open tickets', 'board_request.scope'], ['Changes', 'Nothing by itself', 'board_request.changes']];
+const cardButtons = (o = {}) => `${btn(o.save ?? 'Save', { primary: true, to: `${C}saving`, busy: o.busy, why: o.why, focus: o.focus ?? true, el: 'save' })}${btn('Change', { to: `${C}typing`, why: o.busy ? 'Wait a moment' : '', label: 'Change your words' })}${btn('Cancel', { to: `${C}empty`, why: o.busy ? 'Wait a moment' : '' })}`;
+const understood = (o = {}) => card({ title: 'Mỗi sáng thứ Hai: liệt kê các ticket đang mở chưa có ai làm.', lang: 'vi', rows: ROWS, foot: 'Not saved yet.', buttons: cardButtons(o), line: o.line });
+const mayDo = '<section class="stack"><h2 class="home-h2">What it may do</h2><p>It writes to you, here and in the note on Home. If it wants to change a ticket, that comes under “Needs your yes”.</p></section>';
+
+/** o: {list, row: changes to the first row, off, note, left, field, show, card, dialog, figure} */
+const page = (o = {}) => {
+  const list = o.list ?? [FRI, MON, DOCS];
+  const left = o.left ?? `<div class="stack" data-el="list">${heading(list)}${AI.rows(list.map((r, i) => row(r, i, { off: o.off, ...o.row })))}</div>`;
+  return AI.page(`${o.note ?? ''}${left}`, o.side === null ? null : `<section class="stack" data-el="new">${field({ text: '', ...o.field, why: o.show?.why })}${show({ text: o.field?.text, ...o.show })}</section>${o.card ?? ''}${mayDo}`, { head: AI.head({ tab: 'requests', title: 'Tell Board AI once, it does it every time', sub: 'In your own words. You see what it understood before anything is saved.', figure: o.figure ?? 'done' }), over: o.dialog });
+};
+const first = (o) => [{ ...FRI, ...o }, MON, DOCS];
+const vi = { text: WISH, lang: 'vi' };
+const refuse = (wrote, title, buttons, o = {}) => page({ field: { text: wrote }, figure: 'stuck', card: card({ head: 'Board AI cannot do this:', title, buttons, foot: 'Nothing is saved.', ...o }) });
+const TEN = [FRI, MON, ...['Every Monday: list what has no person', 'Every Tuesday: list tickets without criteria', 'Every Wednesday: name releases with an open question', 'Every Thursday: list what is due next week', 'Every Friday: count what was done', 'Every weekday: name a team that is quiet', 'Every Monday: list equal tickets', 'Every Friday: name tickets in Review for 3 days'].map((title) => ({ title, wrote: title.toLowerCase(), on: true, when: 'Last week', said: 'None.' }))];
+
+KB.start({
+  screen: 'requests',
+  title: 'Standing requests (C6b)',
+  before: () => windowOf(plainHead('Board chat', 'as it is in 5.12'), '<p>The chat answers once. It cannot be told to do something every week.</p>'),
+  render: {
+    [`${L}normal`]: () => page(),
+    [`${L}none`]: () => page({ left: '<div class="stack" data-el="list"><h2 class="home-h2">No standing request yet</h2><p>Write one on the right, as you would say it to a colleague. For example: “every Friday, list what is late”.</p></div>' }),
+    [`${L}ten`]: () => page({ list: TEN }),
+    [`${L}hover`]: () => page({ row: { look: 'hover' } }),
+    [`${L}focus`]: () => page({ row: { look: 'focus', focus: true } }),
+    [`${L}turned_off`]: () => page({ list: first({ on: false, state: 'Off. It keeps its words and its last result.' }), row: { focus: true } }),
+    [`${L}switch_failed`]: () => page({ list: first({ state: 'Couldn’t turn it off. Nothing was changed.' }), row: { focus: true } }),
+    [`${L}delete_asks`]: () => page({ dialog: AI.over('Delete this request?', '<p>“<span lang="vi">Mỗi thứ Sáu: liệt kê các ticket trễ hạn trong tuần</span>” does not run again. What it wrote stays in the log.</p>', `${btn('Not now', { to: `${L}normal` })}${btn('Delete', { primary: true, to: `${L}deleted`, focus: true })}`) }),
+    [`${L}deleted`]: () => page({ list: [MON, DOCS], note: AI.word('Deleted. What it wrote stays in the log.', { el: 'note' }), row: { focus: true } }),
+    [`${L}delete_failed`]: () => page({ list: first({ state: 'Couldn’t delete it. Nothing was changed.' }), row: { deleteFocus: true } }),
+    [`${L}running`]: () => page({ list: first({ state: 'At work now, with the round of 08:00.' }), figure: 'work' }),
+    [`${L}failed_once`]: () => page({ list: first({ when: 'Friday 9 October', said: '', state: 'Couldn’t do it on Friday 9 October. It is tried again on Friday 16 October.' }) }),
+    [`${L}why_failed`]: () => page({ list: [FRI, MON, { ...DOCS, focus: true, why: '<ul class="ai-trail" data-el="reasons"><li><span class="mono muted">12 Oct</span><span>The Docs team is not in this project any more.</span></li><li><span class="mono muted">13 Oct</span><span>The Docs team is not in this project any more.</span></li><li><span class="mono muted">14 Oct</span><span>The Docs team is not in this project any more.</span></li></ul><p>Change it, or turn it on again when the team is back.</p>' }] }),
+    [`${L}on_again`]: () => page({ list: [FRI, MON, { ...DOCS, on: true, bad: '', state: 'On again. The next time is tomorrow at 08:00.' }] }),
+    [`${L}held`]: () => page({ list: [{ ...FRI, said: '', state: 'Held back by your limit on Friday 9 October. It is tried again with the next round.' }, MON, DOCS] }),
+    [`${L}too_long`]: () => page({ list: first({ said: 'Trễ hạn: KAN-131 (2 ngày), KAN-138 (1 ngày), KAN-140, KAN-144, KAN-145, KAN-149 và 14 ticket nữa. Tất cả nằm trong nhật ký.' }) }),
+    [`${L}ai_off`]: () => page({ list: [FRI, MON, DOCS].map((r) => ({ ...r, on: false, lock: 'AI help is off', bad: '', state: 'Off, because AI help is off. It keeps its words.' })), note: P.note('Standing requests need AI help, and it is off.', '', { after: link('Turn it on in Settings', { to: 'aisettings.page.ai_off' }) }), show: { why: 'AI help is off' } }),
+    [`${L}no_account`]: () => page({ note: P.note('No Claude account is connected, so no request runs.', 'warn', { after: link('Connect an account', { to: 'aisettings.page.no_account' }) }), show: { why: 'No Claude account is connected' } }),
+    [`${L}author_left`]: () => page({ list: [FRI, { ...MON, on: false, said: '', bad: 'It is off: Minh wrote it and is not in this project any more.', why: '<p>Turn it on, and it is yours.</p>' }, DOCS] }),
+    [`${L}changed`]: () => page({ list: [FRI, { ...MON, on: false, state: 'An Nguyen turned it off at 08:13.' }, DOCS], note: AI.changedNow('An Nguyen turned off a request') }),
+    [`${L}loading`]: () => page({ left: skeleton(), figure: 'rest' }),
+    [`${L}load_failed`]: () => page({ left: failed('the standing requests', `${L}loading`), figure: 'stuck' }),
+    [`${L}offline`]: () => page({ off: OFFLINE, note: P.note('Not connected. This is what the board last said, at 08:12.', 'warn'), show: { why: OFFLINE } }),
+    [`${L}no_right`]: () => page({ off: RIGHT, note: P.note(`${RIGHT} The requests still write to the people who made them.`, '', { icon: 'lock' }), show: { why: 'You can read this project, not change it' } }),
+    [`${L}long`]: () => page({ list: first({ title: 'Every Friday: list the tickets that are late, with the person who has each one, how many days it is late and what it waits for', wrote: 'every friday give me a list of everything that is late, who has it, for how long, and if it waits for something tell me for what so I can ask the right person before the weekend', lang: '', said: 'Late: KAN-131 (Tran Vu, 2 days, waits for KAN-128), KAN-138 (Ha My, 1 day, waits for nothing).' }) }),
+
+    [`${C}typing`]: () => page({ field: { ...vi, focus: true } }),
+    [`${C}empty`]: () => page({ field: { focus: true } }),
+    [`${C}understanding`]: () => page({ field: vi, show: { busy: true, btnFocus: true }, figure: 'work' }),
+    [`${C}understood`]: () => page({ field: vi, card: understood() }),
+    [`${C}english`]: () => page({ field: { text: 'Every Monday morning tell me which tickets nobody has' }, card: card({ title: 'Every Monday: list the open tickets that nobody has.', rows: ROWS, foot: 'Not saved yet.', buttons: cardButtons() }) }),
+    [`${C}changes_things`]: () => page({ field: { text: 'Every Friday move what is late to next week' }, card: card({ title: 'Every Friday: suggest a new date for each late ticket.', rows: [['Runs', 'Fridays, with the round at 08:00'], ['Reads', 'All open tickets with a date'], ['Changes', 'Nothing by itself. Each new date comes under “Needs your yes”']], foot: 'Not saved yet.', buttons: cardButtons() }) }),
+    [`${C}once`]: () => page({ field: { text: 'On Friday tell me what is still open in the export' }, card: card({ title: 'On Friday 16 October, once: list the open tickets of the export.', rows: [['Runs', 'Friday 16 October, with the round at 08:00. Then it is off'], ...ROWS.slice(1)], foot: 'Not saved yet.', buttons: cardButtons() }) }),
+    [`${C}changing`]: () => page({ field: { head: 'Change this request', text: FRI.wrote, lang: 'vi', focus: true }, show: { cancel: true } }),
+    [`${C}saving`]: () => page({ field: vi, card: understood({ busy: true }) }),
+    [`${C}saved`]: () => page({ list: [{ title: 'Mỗi sáng thứ Hai: liệt kê các ticket đang mở chưa có ai làm', wrote: WISH, lang: 'vi', on: true, state: 'Saved. The first time is Monday 19 October at 08:00.' }, FRI, MON, DOCS], field: { focus: true } }),
+    [`${C}save_failed`]: () => page({ field: vi, card: understood({ save: 'Try again', line: AI.word('Couldn’t save this. Your words are still here.', { bad: true }) }) }),
+    [`${C}failed`]: () => page({ field: vi, figure: 'stuck', card: card({ head: 'Couldn’t read your wish. Your words are still here.', buttons: btn('Try again', { primary: true, to: `${C}understanding`, focus: true }) }) }),
+    [`${C}refused`]: () => refuse('Delete every ticket older than a month', 'I never delete tickets. I can list them every Monday. Shall I?', `${btn('Yes, list them', { primary: true, to: `${C}offered`, focus: true })}${btn('No', { to: `${C}empty` })}`),
+    [`${C}offered`]: () => page({ field: { text: 'Delete every ticket older than a month' }, card: card({ title: 'Every Monday: list the tickets older than a month.', rows: ROWS, foot: 'Not saved yet.', buttons: cardButtons() }) }),
+    [`${C}too_vague`]: () => page({ field: { text: 'keep an eye on things' }, figure: 'ask', card: card({ head: 'Board AI asks:', title: 'What should I look at, and on which day?', body: '<p>For example: “every Friday, list what is late”.</p>', buttons: btn('Change your words', { primary: true, to: `${C}typing`, focus: true }), foot: 'Nothing is saved.' }) }),
+    [`${C}no_round`]: () => refuse('Every Saturday tell me what is late', 'There is no round on Saturdays. Shall I do it on Mondays?', `${btn('Yes, on Mondays', { primary: true, to: `${C}offered_monday`, focus: true })}${btn('No', { to: `${C}empty` })}`, { body: `<p>Rounds run on weekdays at 08:00. ${link('Change the days in Settings', { to: 'aisettings.page.normal' })}</p>` }),
+    [`${C}offered_monday`]: () => page({ field: { text: 'Every Saturday tell me what is late' }, card: card({ title: 'Every Monday: list what is late.', rows: ROWS, foot: 'Not saved yet.', buttons: cardButtons() }) }),
+    [`${C}twice`]: () => refuse('every friday show me the late ones', 'You have this already: “Mỗi thứ Sáu: liệt kê các ticket trễ hạn trong tuần”.', `${btn('Keep the old one', { primary: true, to: `${C}empty`, focus: true })}${btn('Save it as well', { to: `${C}saving` })}`),
+    [`${C}ten_on`]: () => page({ list: TEN, field: { text: 'Every Friday list open questions' }, show: { why: '10 requests are on, and that is the most', after: '. Turn one off first.' } }),
+    [`${C}too_long`]: () => page({ field: { text: `${'Every Friday list what is late and who has it. '.repeat(11).trim()}`, focus: true }, show: { why: 'Your wish has 527 characters. At most 500 fit' } }),
+    [`${C}limit`]: () => page({ field: vi, show: { why: 'Held back by your limit until 10:40', after: '. Your words stay here.' } }),
+  },
+});
+</script>
+</body>
+</html>

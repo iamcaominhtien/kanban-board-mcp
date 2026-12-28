@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board AI asks a team: every state (C3)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="boardai.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="boardai.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { btn, link, failed, skeleton, windowOf, ticketHead, plainHead, esc, avatar } = P;
+const OFFLINE = 'Not connected';
+const RIGHT = 'You can read this project, not change it.';
+const T = 'team.talk.';
+const K = 'team.ticket.';
+const ASK = 'What is done, what is next, does anything stop you?';
+const ANSWER = 'Retries work after a dropped connection. Next: stop after five tries. Nothing stops us.';
+const known = (o = {}) => AI.facts([['Last step', esc(o.step ?? 'Changed the retry code, 14:33'), 'known.last_step'], ['Quiet for', o.quiet ?? '27 minutes', 'known.last_step.at'], ['Command running', esc(o.command ?? 'None'), 'known.command'], ['Sub-tasks', o.tasks ?? '2 of 6 ticked', 'known.tasks'], ['The run', esc(o.run ?? 'Still going, no question open'), 'known.run']], { el: 'facts' });
+const EARLIER = AI.team('frontend', '07:02', 'KAN-140', '“Filters are kept in the address. Next: the share link. The tests run now.”');
+const RULES = ['A team is quiet for 25 minutes and nothing explains it.', 'Once for each run in 2 hours, and at most 3 teams in one look.', 'Never when your 5-hour limit is reached.', 'Never the AI in your own window. I only show when it last did something.'];
+/** o: {id, title, at, facts, then, talk, end, earlier, note, sub, figure} */
+function page(o = {}) {
+  const left = `${o.note ?? ''}<div class="ai-head-row"><div class="grow"><p>${AI.key(o.id ?? 'KAN-145')}</p><h2 class="home-h2" data-v="Title of the ticket" data-f="ticket.title"${o.lang ? ` lang="${o.lang}"` : ''}>${esc(o.title ?? 'Import retries after a dropped connection')}</h2></div>${btn('Open the ticket', { to: `${K}normal`, el: 'open' })}</div>
+    <section class="stack"><h3 class="home-h3">1. What the board knew at ${o.at ?? '15:00'}</h3>${o.facts ?? known()}<p>${esc(o.then ?? 'That did not explain it, so I asked.')}</p></section>
+    ${o.talk ? `<section class="stack"><h3 class="home-h3">2. The question and the answer</h3><ul class="ai-talk">${o.talk}</ul></section>` : ''}${o.end ?? ''}`;
+  const right = `${AI.card('says', `${AI.top('Asked earlier today')}${o.earlier === null ? '<p>No team was asked yet today.</p>' : `<ul class="ai-talk">${o.earlier ?? EARLIER}</ul>`}`, { el: 'earlier' })}<section class="stack"><h2 class="home-h2">When I ask</h2>${AI.rows(RULES.map((r) => `<li class="ai-row">${esc(r)}</li>`))}<p>Each question is one more turn for the team. ${AI.plan()}</p></section>`;
+  return AI.page(left, right, { head: AI.head({ tab: 'desk', title: 'I asked, so you don’t have to', sub: o.sub ?? 'Wednesday 14 October, 15:02. I look first, ask second, and come to you only when you are needed.', figure: o.figure ?? 'work' }) });
+}
+const question = (when = '15:00') => AI.say('board', when, ASK, { el: 'question' });
+const answer = (who, when, words, o) => AI.say(who, when, words, { el: 'answer', ...o });
+const fine = (title = 'Nothing for you to do', body = 'The answer is on the ticket. The team went on with its work.', focus = false) => AI.end('done', 'board', title, `<p>${esc(body)}</p>`, { mark: AI.mark(''), focus });
+const wait = (o = {}) => `<li class="ai-say" data-el="wait">${AI.face(o.who ?? 'backend')}<div class="grow"><p class="working" role="status">${esc(o.text ?? 'The team reads the question. It answers after its step.')}</p></div></li>`;
+const LONG = `${'Retries work after a dropped connection, and after a server that answers with an error. '.repeat(4).trim()} Next: stop after five tries, say it in the…`;
+const bare = (body) => AI.page(body, null, { head: AI.head({ tab: 'desk', title: 'I asked, so you don’t have to', figure: 'rest' }) });
+
+// ---- the line on a ticket that a team works on
+const lineOf = (words, o = {}) => `<div class="ai-say" data-el="said">${AI.face(o.who ?? 'backend')}<div class="grow"><p><span class="ai-name" data-v="Line on the ticket, who" data-f="board_checkin.team, board_checkin.answered_at">${AI.TEAM[o.who ?? 'backend']}, ${o.at ?? '14:32'}:</span> <span data-v="Line on the ticket, words" data-f="board_checkin.answer, known.last_step"${o.lang ? ` lang="${o.lang}"` : ''}>${esc(words)}</span></p>${o.line ?? ''}</div></div>`;
+const askBtn = (o = {}) => `<div class="row">${btn(o.busy ? 'Asking' : 'Ask the team', { busy: o.busy, to: `${K}asking`, why: o.why, look: o.look, focus: o.focus, el: 'askteam' })}${o.why ? `<span class="muted">${esc(o.why)}.</span>` : AI.plan()}</div>`;
+const log = (rows) => `<h2 class="caps">Activity</h2><ul class="ai-trail">${rows.map(([when, text]) => `<li><span class="mono muted">${when}</span><span data-v="Line of the activity" data-f="activity.text">${esc(text)}</span></li>`).join('')}</ul>`;
+const ASKED = ['14:30', 'Board AI asked the Backend team how it goes'];
+const RAN = ['13:50', 'The Backend team started'];
+/** The ticket. o: {line, ask, rows, note} */
+const ticket = (o = {}) => windowOf(ticketHead('KAN-145', o.title ?? 'Import retries after a dropped connection'), `<div class="stack">${o.note ?? ''}<h2 class="caps">How it goes</h2>${o.line ?? lineOf('Retries work. Next: stop after five tries. Nothing stops us.')}${o.ask === null ? '' : askBtn(o.ask)}${log(o.rows ?? [['14:32', 'The Backend team answered Board AI'], ASKED, RAN])}</div>`);
+
+KB.start({
+  screen: 'team',
+  title: 'Board AI asks a team (C3)',
+  before: () => windowOf(ticketHead('KAN-145', 'Import retries after a dropped connection'), '<p>The run panel shows the last step. Nobody asks the team, and the ticket does not say how it goes.</p>'),
+  render: {
+    [`${T}answered`]: () => page({ talk: question() + answer('backend', '15:02', ANSWER), end: fine() }),
+    [`${T}looking`]: () => page({ sub: 'Wednesday 14 October, 15:00. I look first, ask second, and come to you only when you are needed.', facts: skeleton(), then: 'I read what the board knows before I ask anybody.' }),
+    [`${T}asked`]: () => page({ sub: 'Wednesday 14 October, 15:00. I look first, ask second, and come to you only when you are needed.', talk: question() + wait() }),
+    [`${T}not_live`]: () => page({ sub: 'Wednesday 14 October, 15:00. I look first, ask second, and come to you only when you are needed.', end: AI.end('white', 'board', 'The team was not asked', '<p>The question did not reach it in time, and it does not wait there. I look again at 16:00.</p>') }),
+    [`${T}blocked`]: () => page({ id: 'KAN-172', title: 'Guide page for the shelf', at: '14:00', facts: known({ step: 'Read the plan of 5.12, 13:31', quiet: '29 minutes', tasks: '1 of 3 ticked' }), figure: 'ask', talk: question('14:00') + answer('docs', '14:01', 'We need to know which tickets are in 5.12 before we can write the notes.'), end: AI.end('need', 'docs', 'The Docs team cannot go on', `<p>It waits for an answer. It also stands under “Needs your yes”.</p><div class="row">${btn('Answer on the ticket', { primary: true, to: `${K}blocked`, focus: true })}${btn('No', { to: `${T}left`, label: 'No: do not show this again' })}</div>`) }),
+    [`${T}left`]: () => page({ id: 'KAN-172', title: 'Guide page for the shelf', at: '14:00', facts: known({ step: 'Read the plan of 5.12, 13:31', quiet: '29 minutes', tasks: '1 of 3 ticked' }), talk: question('14:00') + answer('docs', '14:01', 'We need to know which tickets are in 5.12 before we can write the notes.'), end: AI.end('white', 'docs', 'The team waits', '<p>I do not show this again. The question stays on the ticket.</p>', { focus: true }) }),
+    [`${T}no_answer`]: () => page({ id: 'KAN-174', title: 'Remember the last filter', at: '14:20', facts: known({ step: 'Read 4 files, 13:52', quiet: '28 minutes', tasks: '2 of 4 ticked' }), figure: 'stuck', talk: question('14:20'), end: AI.end('need', 'frontend', 'No answer for 15 minutes', `<p>Stop it and go on in the same conversation? Nothing it wrote is lost.</p><div class="row">${btn('Yes', { primary: true, to: `${T}restarted`, focus: true, label: 'Yes: stop it and go on' })}${btn('No', { to: `${T}alone`, label: 'No: leave it alone' })}${AI.plan()}</div>`) }),
+    [`${T}restarted`]: () => page({ id: 'KAN-174', title: 'Remember the last filter', at: '14:20', facts: known({ step: 'Read 4 files, 13:52', quiet: '28 minutes', tasks: '2 of 4 ticked' }), talk: question('14:20'), end: fine('The Frontend team goes on', 'You said yes at 14:37. It stopped and went on in the same conversation.', true) }),
+    [`${T}alone`]: () => page({ id: 'KAN-174', title: 'Remember the last filter', at: '14:20', facts: known({ step: 'Read 4 files, 13:52', quiet: '28 minutes', tasks: '2 of 4 ticked' }), talk: question('14:20'), end: AI.end('white', 'frontend', 'It is left alone', '<p>I do not ask this run again before 16:20.</p>', { focus: true }) }),
+    [`${T}no_answer_release`]: () => page({ id: 'KAN-214', title: 'Show the release on the board', at: '14:20', facts: known({ step: 'Read 4 files, 13:52', quiet: '28 minutes', run: 'Still going, in release 5.12' }), figure: 'stuck', talk: question('14:20'), end: AI.end('white', 'frontend', 'No answer for 15 minutes', '<p>This ticket is in a release that runs, so I only tell you. The release has its own checks and restarts the team itself.</p>') }),
+    [`${T}not_needed`]: () => page({ facts: known({ step: 'Started a build, 14:22', quiet: '38 minutes', command: 'A build, for 38 minutes' }), then: 'A command is running. That is work, not quiet.', end: fine('I did not have to ask', 'The board knew the answer. The team was not disturbed, and nothing of your plan was used.') }),
+    [`${T}outside`]: () => page({ id: 'KAN-158', title: 'Say when a filter hides a new ticket', facts: AI.facts([['Last sign of life', '4 minutes ago', 'known.last_step.at'], ['Last step', 'Changed the text of KAN-163, 14:56', 'known.last_step'], ['Who', 'Your Claude Code', 'known.member']], { el: 'facts' }), then: 'It works in your own window, so I do not ask it.', end: AI.end('white', 'outside', 'Your Claude Code cannot be asked', '<p>Look in its own window when you want to know more.</p>') }),
+    [`${T}limit`]: () => page({ then: 'That did not explain it, but your 5-hour limit is reached.', end: AI.end('white', 'board', 'Held back by your limit', `<p>I ask when the limit allows it again, after 16:40.</p><p>${link('See what you keep', { to: 'drive.settings.over' })}</p>`) }),
+    [`${T}three`]: () => page({ then: 'That did not explain it, but I asked 3 teams in this look already.', end: AI.end('white', 'board', 'Its turn comes at 16:00', '<p>I ask at most 3 teams in one look, so your plan is not used up at once.</p>') }),
+    [`${T}cut`]: () => page({ talk: question() + answer('backend', '15:02', LONG, { more: `<p class="ai-small muted">Cut after 400 characters. ${link('Read all of it on the ticket', { to: `${K}normal` })}</p>` }), end: fine() }),
+    [`${T}vietnamese`]: () => page({ id: 'KAN-181', title: 'Xuất toàn bộ bảng kèm tệp đính kèm', lang: 'vi', talk: question() + answer('backend', '15:02', 'Đã thử lại được sau khi mất kết nối. Tiếp theo: dừng sau năm lần thử. Không có gì cản trở.', { lang: 'vi' }), end: fine() }),
+    [`${T}many`]: () => page({ talk: question() + answer('backend', '15:02', ANSWER), end: fine(), earlier: EARLIER + AI.team('docs', '14:01', 'KAN-172', '“We need to know which tickets are in 5.12.”') + AI.team('backend', '11:04', 'KAN-145', '“The import reads the file again. Next: the retries.”') + AI.team('frontend', '10:03', 'KAN-174', '“The filter is saved. Next: read it when the page opens.”') + `<li>${link('See all 9 in the log', { to: 'log.page.normal' })}</li>` }),
+    [`${T}first`]: () => page({ earlier: null, talk: question() + answer('backend', '15:02', ANSWER), end: fine() }),
+    [`${T}failed`]: () => page({ figure: 'stuck', talk: question(), end: P.note('Couldn’t ask the team. Nothing was changed.', 'bad', { el: 'end', after: link('Try again', { to: `${T}asked`, focus: true }) }) }),
+    [`${T}changed`]: () => page({ note: AI.changedNow('The run of the Backend team ended, 15:04'), talk: question() + answer('backend', '15:02', ANSWER), end: fine('Nothing for you to do', 'The answer is on the ticket. The run ended at 15:04.') }),
+    [`${T}offline`]: () => page({ note: P.note('Not connected. This is what the board last said, at 15:02.', 'warn'), talk: question() + answer('backend', '15:02', ANSWER), end: fine() }),
+    [`${T}no_right`]: () => page({ id: 'KAN-174', title: 'Remember the last filter', at: '14:20', facts: known({ step: 'Read 4 files, 13:52', quiet: '28 minutes', tasks: '2 of 4 ticked' }), figure: 'stuck', note: P.note(`${RIGHT} A member who can change it answers here.`, '', { icon: 'lock' }), talk: question('14:20'), end: AI.end('need', 'frontend', 'No answer for 15 minutes', `<p>Stop it and go on in the same conversation? Nothing it wrote is lost.</p><div class="row">${btn('Yes', { primary: true, why: RIGHT, label: 'Yes: stop it and go on' })}${btn('No', { why: RIGHT, label: 'No: leave it alone' })}</div>`) }),
+    [`${T}loading`]: () => bare(skeleton()),
+    [`${T}load_failed`]: () => bare(failed('what the teams said', `${T}loading`)),
+
+    [`${K}normal`]: () => ticket(),
+    [`${K}hover`]: () => ticket({ ask: { look: 'hover' } }),
+    [`${K}pressed`]: () => ticket({ ask: { look: 'pressed' } }),
+    [`${K}focus`]: () => ticket({ ask: { look: 'focus', focus: true } }),
+    [`${K}asking`]: () => ticket({ ask: { busy: true, focus: true }, rows: [['15:10', 'An Nguyen asked the Backend team how it goes'], ['14:32', 'The Backend team answered Board AI'], ASKED, RAN] }),
+    [`${K}answered`]: () => ticket({ line: lineOf('It stops after five tries now. Next: the message for the reader. Nothing stops us.', { at: '15:11' }), ask: { focus: true }, rows: [['15:11', 'The Backend team answered An Nguyen'], ['15:10', 'An Nguyen asked the Backend team how it goes'], ['14:32', 'The Backend team answered Board AI'], ASKED, RAN] }),
+    [`${K}not_needed`]: () => ticket({ line: lineOf('A build has been running for 40 minutes.', { at: 'now', line: AI.word('The board knew this, so the team was not asked.') }), rows: [['14:32', 'The Backend team answered Board AI'], ASKED, RAN] }),
+    [`${K}no_answer`]: () => ticket({ line: lineOf('No answer since 15:10. Last step: changed the retry code, 14:33.', { at: '15:25' }), rows: [['15:25', 'The Backend team did not answer for 15 minutes'], ['15:10', 'Board AI asked the Backend team how it goes'], RAN] }),
+    [`${K}blocked`]: () => ticket({ line: lineOf('We need to know after how many tries it stops.', { at: '14:32', line: '<p class="ai-small ai-name">The team waits for an answer. Write it in a comment below.</p>' }), ask: { why: 'The team already waits for your answer' } }),
+    [`${K}never_asked`]: () => ticket({ line: lineOf('Changed the retry code.', { at: '14:33' }), rows: [RAN] }),
+    [`${K}outside`]: () => ticket({ line: lineOf('last sign of life 4 minutes ago.', { who: 'outside', at: '15:06' }), ask: { why: 'It works in your own window, so the board cannot ask it' }, rows: [['15:06', 'Your Claude Code changed the text']] }),
+    [`${K}no_run`]: () => ticket({ line: lineOf('The run ended. 6 of 6 sub-tasks are ticked.', { at: '15:40' }), ask: { why: 'No team works on this ticket now' }, rows: [['15:40', 'The run of the Backend team ended'], RAN] }),
+    [`${K}limit`]: () => ticket({ ask: { why: 'Held back by your limit until 16:40' } }),
+    [`${K}failed`]: () => ticket({ note: P.note('Couldn’t ask the team. Nothing was changed.', 'bad', { after: link('Try again', { to: `${K}asking`, focus: true }) }) }),
+    [`${K}offline`]: () => ticket({ note: P.note('Not connected. This is what the board last said, at 15:02.', 'warn'), ask: { why: OFFLINE } }),
+    [`${K}no_right`]: () => ticket({ ask: { why: RIGHT.slice(0, -1) } }),
+    [`${K}long`]: () => ticket({ title: 'Import retries after a dropped connection, also when the file comes from a slow disk or from another computer in the same network', line: lineOf(LONG) }),
+    [`${K}vietnamese`]: () => ticket({ title: 'Nhập lại sau khi mất kết nối', line: lineOf('Đã thử lại được. Tiếp theo: dừng sau năm lần thử. Không có gì cản trở.', { lang: 'vi' }) }),
+  },
+});
+</script>
+</body>
+</html>

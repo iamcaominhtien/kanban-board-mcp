@@ -20,6 +20,10 @@ const P = (() => {
     edit: '<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/>',
     lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     minus: '<path d="M5 12h14"/>',
+    // new: old → new on the pages of Board AI
+    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    down: '<path d="M6 9l6 6 6-6"/>',
+    send: '<path d="M4 12l16-7-6 16-3-7z"/>',
     branch: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="9" r="2.5"/><path d="M6 8.5v7M18 11.5c0 4-6 3-12 4.5"/>',
     // new: the ticket type "release" (A6 asks for a flag)
     flag: '<path d="M6 21V4M6 4.5h11l-2.5 4L17 12.5H6"/>',
