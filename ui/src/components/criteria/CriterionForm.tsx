@@ -57,6 +57,11 @@ export function CriterionForm({
     };
   }, []);
 
+  // a form opens with the keyboard in it
+  useEffect(() => {
+    textRef.current?.focus();
+  }, [textRef]);
+
   function change(): CriterionChange {
     if (isNew) return { text: text.trim(), check: check.trim() };
     const changed: CriterionChange = {};
@@ -120,11 +125,10 @@ export function CriterionForm({
       }}
     >
       <label className={styles.label}>
-        What must be true
+        <span>What must be true</span>
         <textarea
           ref={textRef}
           rows={1}
-          autoFocus
           className={`${styles.field} ${styles.fieldShort}`}
           value={text}
           data-ai-editor={ai ? true : undefined}
@@ -139,7 +143,7 @@ export function CriterionForm({
       </label>
       {ai && <TicketRefSuggester targetRef={textRef} />}
       <label className={styles.label}>
-        How to check it
+        <span>How to check it</span>
         <textarea
           className={styles.field}
           value={check}

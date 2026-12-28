@@ -618,7 +618,10 @@ function TicketModalInner({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       const el = document.activeElement as HTMLElement | null;
-      if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
+      // a tick box is a control, not a field: nothing is typed into it
+      const field =
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(el?.tagName ?? '') && !el?.matches('input[type="checkbox"]');
+      if (el && (el.isContentEditable || field)) return;
       if (document.querySelectorAll('[role="dialog"]').length > 1) return;
       // the New Ticket form hears Escape from inside itself: one press must not count twice
       if (el && panelRef.current?.contains(el) && createFormRef.current) return;

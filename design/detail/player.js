@@ -4,7 +4,8 @@
 'use strict';
 const KB = (() => {
   const query = new URLSearchParams(location.search);
-  const S = { rate: 1, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, theme: query.get('theme') === 'dark' ? 'dark' : 'light', width: query.get('width'), before: query.get('before') === '1', id: null };
+  const asked = query.get('motion');
+  const S = { rate: Number(query.get('rate')) || 1, reduced: asked ? asked === 'reduced' : matchMedia('(prefers-reduced-motion: reduce)').matches, theme: query.get('theme') === 'dark' ? 'dark' : 'light', width: query.get('width'), before: query.get('before') === '1', id: null };
   const still = query.get('still') === '1';
   let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null, had = null, clock = null, from = null, last = null; // last: what had the focus on the stage before the bar took it
   const came = new Map(); // state → the state it was opened from, and what had the focus there
@@ -87,7 +88,7 @@ const KB = (() => {
   function draw(id) {
     had = held() ?? had;
     S.id = id;
-    stage.innerHTML = S.before && page.before ? page.before() : page.render[id]();
+    stage.innerHTML = S.before && page.before ? page.before(id) : page.render[id]();
     stage.dataset.state = id;
     // a control that only stands beside the part of this page plays nothing here; an id that is not in the list stays, for check.mjs
     const goals = new Set(byId.get(id).moves.map((m) => m.to));
@@ -141,7 +142,7 @@ const KB = (() => {
   const moveTo = (to) => byId.get(S.id)?.moves.find((m) => m.to === to);
   /** `focused` finds what had the focus on the stage, when something else has it now. Plays the move from the state on the stage to `to`. A move that is playing first lands where it was going. */
   async function go(to, by = true, focused = null) {
-    if (!page.render[to]) return leave(to);
+    if (!page.render[to]) return away(to);
     if (busy) show(busy, true, by);
     had = focused;
     const move = moveTo(to);
@@ -163,12 +164,28 @@ const KB = (() => {
     if (next === turn) show(to, true, by);
   }
 
+  /** A move to the page of another screen: what goes plays here, what comes plays there. */
+  async function away(to) {
+    const move = moveTo(to);
+    if (move && !S.reduced) {
+      stop();
+      await Promise.all(move.changes.filter((c) => c.on === 'from').flatMap((c) => animate(c, turn)));
+    }
+    leave(to);
+  }
+  /** The end of the move that was started on another page. */
+  function arrive(from, to) {
+    const move = window.STATES.find((r) => r.id === from)?.moves?.find((m) => m.to === to);
+    if (move && !S.reduced) for (const c of move.changes.filter((x) => x.on === 'to')) animate(c, turn);
+  }
   /** The state is on the page of another screen: open that page. */
   function leave(to) {
     if (byId.has(to) || !window.STATES.some((r) => r.id === to)) return;
     const q = new URLSearchParams(location.search);
     q.set('state', to);
     q.set('live', '1'); // the page that opens goes on as after a move
+    q.set('from', S.id);
+    keep(q);
     location.href = `${to.split('.')[0]}.html?${q}`;
   }
   /** Changes the look or the width from outside: check.mjs uses it. */
@@ -177,8 +194,14 @@ const KB = (() => {
     fit();
   }
 
+  /** The settings of the bar that go with the address. */
+  function keep(q) {
+    if (S.rate === 1) q.delete('rate'); else q.set('rate', S.rate);
+    q.set('motion', S.reduced ? 'reduced' : 'full');
+  }
   function remember() {
     const q = new URLSearchParams({ state: S.id, theme: S.theme });
+    keep(q);
     if (S.width) q.set('width', S.width);
     if (S.before) q.set('before', '1');
     for (const k of ['bar', 'still']) if (query.get(k)) q.set(k, query.get(k));
@@ -223,6 +246,7 @@ const KB = (() => {
     const line = (k, v) => [el('dt', {}, k), el('dd', {}, v)];
     if (S.before) return info.replaceChildren(...line('State', `Before: the screen as it is in 5.12, without ${row.tickets.join(', ')}`), ...line('Next', 'Press “Before” again to go back to the new screen.'));
     info.replaceChildren(
+      ...(query.get('from') && !came.size ? line('Came from', `${query.get('from')}, a page of its own here; in the app the move happens on the same page`) : []),
       ...line('State', row.id), ...line('Built by', row.tickets.join(', ')), ...line('Enters by', row.enters_by), ...line('Data', row.data),
       ...line('Words', row.words), ...line('Keyboard', row.keyboard),
       ...line('Goes on', row.runs?.length ? list(row.runs.map((c) => `${change(c)}${c.repeat ? ', again and again' : ''}`)) : 'nothing moves'),
@@ -262,6 +286,7 @@ const KB = (() => {
     }
     if (query.get('live') === '1') had = () => undefined;
     show(wanted, query.get('live') === '1');
+    if (query.get('from')) arrive(query.get('from'), wanted);
   }
   return { start, show, go, set, ids: () => Object.keys(page.render), state: S };
 })();

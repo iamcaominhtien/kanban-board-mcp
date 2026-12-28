@@ -47,7 +47,8 @@ export function AcceptanceCriteriaSection(props: AcceptanceCriteriaSectionProps)
   const [editingId, setEditingId] = useState<string | null>(null);
   const saves = useSaves();
   const gone = useTimed();
-  const off = offlineSince ? LOST : readOnly ? NO_RIGHT : undefined;
+  const noRight = readOnly ? NO_RIGHT : undefined;
+  const off = offlineSince ? LOST : noRight;
 
   // AI on the criterion being written or edited: Improve, Split; "Draft more" asks for criteria that are missing
   const sectionRef = useRef<HTMLDivElement>(null);
@@ -93,7 +94,7 @@ export function AcceptanceCriteriaSection(props: AcceptanceCriteriaSectionProps)
 
   // the keyboard stays where it was: a form that closes, or a row that goes, hands the focus on
   const addRef = useRef<HTMLButtonElement>(null);
-  const closed = useRef<string | 'add' | null>(null);
+  const closed = useRef<string | null>(null); // the id of the row, or 'add'
   const removedAt = useRef<number | null>(null);
   useEffect(() => {
     const from = closed.current;
@@ -105,7 +106,7 @@ export function AcceptanceCriteriaSection(props: AcceptanceCriteriaSectionProps)
   useEffect(() => {
     const at = removedAt.current;
     if (at === null || (document.activeElement && document.activeElement !== document.body)) return;
-    const rows = sectionRef.current?.querySelectorAll<HTMLElement>('[role="checkbox"]');
+    const rows = sectionRef.current?.querySelectorAll<HTMLElement>('input[data-tick]');
     removedAt.current = null;
     (rows?.[Math.min(at, rows.length - 1)] ?? addRef.current)?.focus();
   }, [criteria.length]);
@@ -173,7 +174,11 @@ export function AcceptanceCriteriaSection(props: AcceptanceCriteriaSectionProps)
               <Criterion
                 key={item.id}
                 item={item}
-                section={props}
+                changed={props.changed?.has(item.id)}
+                kind={chipKind(item, props.stateOf?.(item))}
+                onOpenRun={props.onOpenRun}
+                onToggle={() => props.onToggle(item.id, !item.done)}
+                onDelete={() => onDelete(item.id)}
                 off={off}
                 busy={saves.busy.get(item.id)}
                 failed={saves.failed.has(item.id)}
@@ -218,7 +223,11 @@ export function AcceptanceCriteriaSection(props: AcceptanceCriteriaSectionProps)
 
 interface CriterionProps {
   item: AcceptanceCriterion;
-  section: AcceptanceCriteriaSectionProps;
+  changed?: boolean;
+  kind: ReturnType<typeof chipKind>;
+  onOpenRun?: (runId: string) => void;
+  onToggle: () => unknown;
+  onDelete: () => unknown;
   off?: string;
   busy?: string;
   failed: boolean;
@@ -229,28 +238,33 @@ interface CriterionProps {
   onRemove: () => void;
 }
 
-function Criterion({ item, section, off, busy, failed, retry, resultGone, run, onEdit, onRemove }: CriterionProps) {
-  const kind = chipKind(item, section.stateOf?.(item));
-  const changed = section.changed?.has(item.id);
+function Criterion(props: CriterionProps) {
+  const { item, changed, kind, off, busy, failed, retry, resultGone, run, onEdit, onRemove } = props;
   const toggle = () => {
-    if (!off && !busy) run('toggle', () => section.onToggle(item.id, !item.done));
+    if (!off && !busy) run('toggle', props.onToggle);
   };
   return (
     <li className={`${styles.crit} ${item.done ? styles.done : ''} ${changed ? styles.flash : ''}`}>
-      {/* one button while it saves too, so that the keyboard stays on it */}
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={item.done}
-        aria-label={item.text}
-        aria-disabled={off ? true : undefined}
-        aria-busy={busy === 'toggle' || undefined}
-        title={off}
-        className={styles.tick}
-        onClick={toggle}
-      >
-        {busy === 'toggle' ? <Spinner /> : <i>{item.done && <Icon name="check" size={11} />}</i>}
-      </button>
+      {/* one box while it saves too, so that the keyboard stays on it */}
+      <span className={styles.tick}>
+        <input
+          type="checkbox"
+          data-tick
+          checked={item.done}
+          aria-label={item.text}
+          aria-disabled={off ? true : undefined}
+          aria-busy={busy === 'toggle' || undefined}
+          title={off}
+          onChange={toggle}
+          // Enter ticks as Space does
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            toggle();
+          }}
+        />
+        {busy === 'toggle' ? <Spinner /> : <i aria-hidden="true">{item.done && <Icon name="check" size={11} />}</i>}
+      </span>
       {busy === 'toggle' && <output className={styles.sr}>Saving</output>}
       <div className={`${styles.text} ${styles.grow}`}>
         <span className={styles.name}>
@@ -283,7 +297,7 @@ function Criterion({ item, section, off, busy, failed, retry, resultGone, run, o
             aria-label="Delete criterion"
             onClick={() => {
               onRemove();
-              run('delete', () => section.onDelete(item.id));
+              run('delete', props.onDelete);
             }}
           >
             <Icon name="close" size={16} />
@@ -292,7 +306,7 @@ function Criterion({ item, section, off, busy, failed, retry, resultGone, run, o
       )}
       {kind && (
         <div className={styles.result}>
-          <ResultChip criterion={item} kind={kind} onOpenRun={section.onOpenRun} />
+          <ResultChip criterion={item} kind={kind} onOpenRun={props.onOpenRun} />
         </div>
       )}
     </li>

@@ -8,7 +8,7 @@ How to read this page: open `release.html` in a browser, no server or network ne
 
 | What | Decided | The other choice, and why not |
 |---|---|---|
-| “Accept anyway” | On the row and in the window, as #494 and `AutoFlow` say. The question of the board (`question.card.from_board`) says “Accept as it is”, as #497 and `AutoRelease` do; both windows look the same | One name in both places: it would be clearer, and changes a word of a ticket |
+| “Accept anyway” | One name everywhere: on the row, in the window, on the question of the board (`question.card.from_board`) and on the set-aside card of the release page | “Accept as it is”, as `AutoRelease` draws it: two names for one action |
 | Buttons of a ticket | Set aside and moved out: in the row. Waiting, at work and checking: behind More | All in the row: eleven rows with two buttons nobody needs |
 | Move out while it is at work | In the menu, off, with “Stop the run first” | Not in the menu: then nobody learns how |
 | Accept anyway | Asks for a reason first, and names what is missing | At once: the reason is kept and shown (#494, step 9) |

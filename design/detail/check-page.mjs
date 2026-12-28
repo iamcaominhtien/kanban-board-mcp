@@ -2,7 +2,7 @@
 // from outside itself.
 
 /** Looks at the state on the stage. Returns its faults, the elements that can move, where clicks lead, and its markup. */
-export function audit({ width, words, touch }) {
+export function audit({ width, words, touch, typed }) {
   const stage = document.querySelector('.stage');
   const faults = [];
   const name = (el) => `${el.dataset?.v ? `“${el.dataset.v}”` : `<${el.tagName.toLowerCase()} class="${el.getAttribute('class') ?? ''}">`}${el.textContent.trim() ? ` with “${el.textContent.trim().replace(/\s+/g, ' ').slice(0, 40)}”` : ''}`;
@@ -40,6 +40,8 @@ export function audit({ width, words, touch }) {
     const el = node.parentElement;
     if (!node.textContent.trim() || hidden(el) || behind(el)) continue;
     legible(el);
+    // text of a control that no rule gives a type is in the browser's own small one, which no table says
+    if (typed && style(el).fontSize === '13.3333px') faults.push(`${name(el)} is drawn in the browser’s own type size, not in one of tokens.css`);
     const range = document.createRange();
     range.selectNodeContents(node);
     const boxes = [...range.getClientRects()].filter((b) => b.width > 0);
@@ -53,6 +55,7 @@ export function audit({ width, words, touch }) {
     for (let n = el; n && n !== stage.parentElement; n = n.parentElement) {
       const s = style(n);
       if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && s.display !== 'inline') { if (n.scrollWidth > n.clientWidth + 1 && n.clientWidth < 60) faults.push(`the text ${name(el)} is cut to ${n.clientWidth} px, which nobody can read`); cut = true; break; }
+      if (s.webkitLineClamp !== 'none' && s.overflowY !== 'visible') { cut = true; break; } // cut after so many lines, on purpose
       if (/auto|scroll/.test(`${s.overflowY} ${s.overflowX}`) ) { if (n.scrollWidth > n.clientWidth + 1) faults.push(`${name(n)} scrolls sideways`); if (n.scrollHeight > n.clientHeight + 1 && n.clientHeight < 40) faults.push(`the text ${name(el)} scrolls in a box of ${n.clientHeight} px, which nobody can read`); cut = true; break; }
       if (s.display === 'inline' || s.display === 'contents') continue;
       const box = n.getBoundingClientRect();
@@ -82,6 +85,7 @@ export function audit({ width, words, touch }) {
     if (box.width < 200) faults.push(`${name(el)} is squeezed to ${Math.round(box.width)} px`);
     if (box.left < all.left - 1 || box.right > all.right + 1 || box.bottom > all.bottom + 1) faults.push(`${name(el)} goes over the edge of the window`);
   }
+  for (const svg of stage.querySelectorAll('svg')) { const box = svg.getBoundingClientRect(); const s = style(svg); if (s.display !== 'none' && s.visibility !== 'hidden' && svg.checkVisibility() && (box.width < 1 || box.height < 1)) faults.push(`a drawing of ${name(svg.parentElement)} has no size, so nobody sees it`); }
   if (document.documentElement.scrollWidth > width) faults.push(`the page is ${document.documentElement.scrollWidth} px wide, more than the window`);
 
   // ---- the area that can be clicked
@@ -105,6 +109,7 @@ export function audit({ width, words, touch }) {
   return {
     faults: [...new Set(faults)], parts: [...new Set([...stage.querySelectorAll('[data-el]')].map((el) => el.dataset.el))],
     goals: [...new Set([...stage.querySelectorAll('[data-to]')].map((el) => el.dataset.to))],
+    goOff: stage.querySelector('[data-el="go"] > [aria-disabled]') !== null,
     picture: stage.innerHTML.replace(/ data-(?:to|focus|el|f|v)(?:="[^"]*")?/g, ''),
   };
 }
@@ -120,7 +125,8 @@ export function measure({ rows }) {
     rules.forEach((r, order) => {
       const value = r.style.getPropertyValue(prop);
       if (!value) return;
-      for (const sel of r.selectorText.split(/,(?![^(]*\))/)) {
+      // one selector of the list: a comma inside quotes or brackets does not end it
+      for (const sel of r.selectorText.match(/(?:"[^"]*"|'[^']*'|\((?:[^()]|\([^()]*\))*\)|[^,"'()])+/g) ?? []) {
         let hit = false;
         try { hit = el.matches(sel); } catch { /* a selector this browser does not know */ }
         const rank = weight(sel);

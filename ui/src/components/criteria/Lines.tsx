@@ -19,7 +19,8 @@ export function Line({
   const retry = useRef<HTMLButtonElement>(null);
   // the focus goes to "Try again", but never out of a field somebody is writing in
   useEffect(() => {
-    if (!document.activeElement?.matches('input, textarea, [contenteditable="true"]')) retry.current?.focus();
+    if (!document.activeElement?.matches('input:not([type="checkbox"]), textarea, [contenteditable="true"]'))
+      retry.current?.focus();
   }, []);
   const inside = (
     <>
@@ -32,7 +33,8 @@ export function Line({
       )}
     </>
   );
-  const className = `${styles.line} ${styles[`line_${tone}`]}`;
+  const toneClass = styles[`line_${tone}`];
+  const className = `${styles.line} ${toneClass}`;
   if (tone === 'bad') {
     return (
       <div role="alert" className={className}>

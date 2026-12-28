@@ -14,7 +14,7 @@
 <script src="player.js"></script>
 <script>
 'use strict';
-const { icon, btn, link, chip, avatar, note, offline, failed, skeleton, windowOf, dialog, plainHead, ticketHead, question, options, own, foot, esc } = P;
+const { icon, btn, link, chip, avatar, note, offline, failed, skeleton, windowOf, dialog, plainHead, ticketHead, question, options, own, foot, esc, later, clock, result, ten } = P;
 const SEND = 'question.card.sending';
 const RIGHT = 'You can read this project, not answer for it.';
 const LOST = 'Not connected. Try again when the board answers.';
@@ -26,25 +26,18 @@ const Q2 = { asker: 'security', when: 'KAN-208 · asked at 14:22', text: 'An old
 const Q3 = { asker: 'reviewer', when: 'KAN-207 · asked at 14:25', text: 'The link shows the name of the person you filter by. Use a code in its place?', options: [{ key: 'code', label: 'Use a code', cost: 'About 20 minutes more.', suggested: true }, { key: 'name', label: 'Keep the name', cost: 'Anyone who gets the link can read it.' }] };
 const Q4 = { asker: 'outside', when: 'KAN-158 · asked at 14:27', text: 'The guide page needs a screenshot. Take it from staging?', options: [{ key: 'yes', label: 'Yes, staging', cost: 'It costs nothing.', suggested: true }, { key: 'no', label: 'No, wait', cost: 'The page stays without a picture' }] };
 const LATER = 'question.card.later';
-const later = (to) => link('Later, remind me in 10 min', { to });
 // the end of the last line of every open question that stops the work
 const MORE = `<span class="grow"></span>${later(LATER)}`;
-const clock = (text = 'At 14:28 it goes on with the suggestion.') => `<span class="q-said">${icon('clock')}<span data-f="question.default_at">${text}</span></span>`;
-const waits = `${icon('pause')}<span data-f="question.default_at">It waits for your answer.</span>`;
+const waits = P.waitsForYou();
 /** A card that can be answered. o: foot, own, off, before (a line above the options). */
 const open = (q, o = {}) => question({ ...q, body: `${o.before ?? ''}${options(q, { off: o.off })}${o.own === false ? '' : own(o.off ? { why: o.off } : { to: 'question.card.typed_sending', ...o.own })}${foot((o.foot ?? clock()) + (o.off || o.reminded || q.level === 'can_wait' ? '' : MORE))}` });
 const marked = (q, key, change) => ({ ...q, options: q.options.map((x) => (x.key === key ? { ...x, ...change } : x)) });
 const problem = (text, tone, after = '') => `<div data-el="problem">${note(text, tone, { el: '', after })}</div>`;
-/** The answer that was chosen, with one line under it. */
-const result = (q, label, line, o = {}) => question({ ...q, done: true, body: `${o.before ?? ''}<div class="q-sent" data-el="result" data-v="Answer that counts" data-f="question.answer">${icon(o.icon ?? 'check', 16)}<span class="grow">${o.lead ? `<span class="q-when">${o.lead}</span><br>` : ''}${esc(label)}</span>${o.after ?? ''}</div>${line ? foot(line) : ''}` });
 /** An item Needs you has today: .at-need of the app. */
 const need = (name, title, text, act) => `<div class="need" data-v="Other item of Needs you"><div class="need-head" data-v="Other item, title"><span class="need-icon" data-v="Other item, icon">${icon(name)}</span><span>${title}</span></div><p data-v="Other item, text">${text}</p>${btn(act, { sm: true })}</div>`;
 const OTHERS = `<div class="stack" data-el="others">${need('check', 'KAN-206 is ready for review', 'The Frontend team handed it in at 14:05.', 'Open the ticket')}${need('warning', 'The Backend team is signed out', 'It cannot start a run until you sign in.', 'Sign in')}</div>`;
 const HELD = `<div data-el="held">${note('1 new question', '', { el: '', after: link('Show it', { to: 'question.list.arrives' }) })}</div>`;
-const RING = '<svg class="ring" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="12" cy="12" r="9.5" opacity=".2"/><circle data-el="ring" cx="12" cy="12" r="9.5" pathLength="1" stroke-dasharray="1" transform="rotate(-90 12 12)"/></svg>';
-/** The ten seconds. mode: count, undoing or sent. */
-const ten = (q, label, mode, undoTo, line) => question({ ...q, done: true, body: `<div class="q-sent" data-el="sent" data-v="Ten seconds">${mode === 'count' ? RING : mode === 'undoing' ? '<span class="spin" data-el="spin"></span>' : icon('check', 16)}<span class="grow"><span data-f="question.answer">${esc(label)}</span><br><span class="q-when" role="status" data-v="Ten seconds, line" data-f="question.undo_until">${mode === 'count' ? 'Sent in <span data-el="left">10</span> s' : mode === 'undoing' ? 'Taking it back' : 'Sent'}</span></span>${mode === 'count' ? btn('Undo', { icon: 'undo', el: 'undo', to: undoTo, focus: true }) : ''}</div>${line ? foot(line) : ''}` });
-const threadOf = (card, o = {}) => windowOf(ticketHead(o.key ?? 'KAN-211', o.title ?? 'Say when a filter hides a new ticket'), `<h2 class="caps">Comments</h2><div class="comment">${avatar(o.look ?? 'frontend', { sm: true })}<div class="grow stack"><div class="comment-head"><b>${o.who ?? 'Frontend team'}</b><span class="badge">AI</span><span class="muted">${o.at ?? '14:18'}</span></div>${card}</div></div>`);
+const threadOf = P.thread;
 const WORDS = 'Leave it, and write why in the notes';
 const stage = (card, o = {}) => windowOf(plainHead(o.title ?? 'Needs you', o.sub), card, o);
 const one = (card) => stage(card);
@@ -61,10 +54,10 @@ const ten10 = (n) => needs(named(short(Q1), 'card') + named(short(Q2), 'card-2')
 // The question that could wait, and the one the board asks
 const WENT_ON = { asker: 'team', level: 'can_wait', when: 'KAN-205 · asked at 11:40', text: 'I used the short words in the address. All right?', options: [{ key: 'short', label: 'Short words', cost: 'It went on with this. KAN-206, 207 and 208 build on it.', suggested: true, look: 'chosen', to: '', off: 'It went on with this already' }, { key: 'codes', label: 'Codes', cost: 'About 40 minutes more. Three tickets change.' }], to: 'question.card.can_wait_answering' };
 const went = `<span class="q-said">${icon('play')}<span>It went on with the suggestion. You can change it until the ticket is done.</span></span>`;
-const BOARD = { asker: 'board', when: 'KAN-211 · asked at 14:18', text: 'Three tries did not finish KAN-211. What should happen with it?', to: SEND, options: [LEAVE, RETRY, { key: 'accept', label: 'Accept as it is', cost: 'The note does not say which filter hides the ticket. It asks you for a reason first.', to: 'question.card.board_reason' }] };
+const BOARD = { asker: 'board', when: 'KAN-211 · asked at 14:18', text: 'KAN-211 did not pass in three tries. Still missing: the note does not say which filter hides the ticket. What now?', to: SEND, options: [{ key: 'leave', label: 'Leave it for later', cost: 'It moves out of 5.12. Its branch stays.', suggested: true }, { key: 'retry', label: 'Try once more', cost: 'One more try, in the same conversation.' }, { key: 'accept', label: 'Accept anyway', cost: 'It joins with what is missing. You say why.', to: 'question.card.board_reason' }] };
 /** The window of an option that needs a reason. It lies over the card. */
-const reasonWindow = (reason) => one(open(BOARD, { own: false })) + dialog('Accept KAN-211 as it is?', `<div><p>It joins release 5.12 although this is missing:</p><ul class="missing" data-v="Missing list, in a window"><li>The note does not say which filter hides the ticket</li></ul></div><label class="label">Why is it good enough?<textarea class="field" data-v="Field, long" data-f="release_ticket.reason" data-focus>${esc(reason)}</textarea></label>${reason ? '' : '<p class="muted">Write a reason first. It is kept with the ticket.</p>'}`,
-  btn('Cancel', { to: 'question.card.from_board' }) + `<span data-el="go">${btn('Accept as it is', { primary: true, why: reason ? '' : 'Write a reason first', to: reason ? 'question.card.board_answering' : '' })}</span>`);
+const reasonWindow = (reason) => one(open(BOARD, { own: false })) + dialog('Accept KAN-211 anyway?', `<div><p>It joins release 5.12 although this is missing:</p><ul class="missing" data-v="Missing list, in a window"><li>The note does not say which filter hides the ticket</li></ul></div><label class="label">Why is it good enough?<textarea class="field" data-v="Field, long" data-f="release_ticket.reason" data-focus>${esc(reason)}</textarea></label>${reason ? '' : '<p class="muted">Write a reason first. It is kept with the ticket.</p>'}`,
+  btn('Cancel', { to: 'question.card.from_board' }) + `<span data-el="go">${btn('Accept anyway', { primary: true, why: reason ? '' : 'Write a reason first', to: reason ? 'question.card.board_answering' : '' })}</span>`);
 
 KB.start({
   screen: 'question',
@@ -115,9 +108,9 @@ KB.start({
     'question.card.from_board': () => one(open(marked(BOARD, 'accept', { focus: true }), { own: false })),
     'question.card.board_reason': () => reasonWindow(''),
     'question.card.board_reason_ready': () => reasonWindow('The word “hidden” is enough for this version.'),
-    'question.card.board_answering': () => one(ten(BOARD, 'Accept as it is', 'count', 'question.card.board_undone')),
+    'question.card.board_answering': () => one(ten(BOARD, 'Accept anyway', 'count', 'question.card.board_undone')),
     'question.card.board_undone': () => one(open(marked(BOARD, 'accept', { focus: true, to: 'question.card.board_reason_ready' }), { own: false, before: problem('Not sent. The question is open again.'), foot: clock('At 14:36 it goes on with the suggestion.') })),
-    'question.card.board_sent': () => one(ten(BOARD, 'Accept as it is', 'sent', '', 'The board tries to put it into release 5.12.')),
+    'question.card.board_sent': () => one(ten(BOARD, 'Accept anyway', 'sent', '', 'The board tries to put it into release 5.12.')),
     'question.card.from_outside': () => one(open({ ...Q4, to: SEND }, { foot: waits })),
     'question.card.outside_gone': () => threadOf(result(Q4, 'Yes, staging', 'Claude Code 2 is gone. Your answer is a comment on KAN-158.'), { key: 'KAN-158', title: 'Guide page for filters', look: 'outside', who: 'Claude Code 2', at: '14:27' }),
     'question.list.with_others': () => needs(short(Q1) + OTHERS, { count: 3 }),
