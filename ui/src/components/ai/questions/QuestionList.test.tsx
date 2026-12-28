@@ -159,7 +159,8 @@ describe('Needs you', () => {
     http.post.mockImplementationOnce(
       () =>
         new Promise((_, reject) => {
-          tooLate = () => reject(Object.assign(new Error('late'), { response: { status: 409 } }));
+          tooLate = () =>
+            reject(Object.assign(new Error('late'), { response: { status: 409, data: { detail: 'Already sent' } } }));
         }),
     );
     fireEvent.click(screen.getByRole('button', { name: /Leave it/ }));

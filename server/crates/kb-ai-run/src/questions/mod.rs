@@ -375,22 +375,23 @@ fn read_answer(row: &ai_question::Model, key: Option<&str>, text: Option<&str>) 
     }
 }
 
-/// Answer a question: it is `answering` for ten seconds, then delivered.
-///
-/// # Errors
-/// `NotFound`; `Conflict` when someone else answered first or it is withdrawn; `Invalid` for an unknown key, no
-/// answer at all, or a key with text where no reason is asked.
-pub async fn answer(id: &str, by: &str, key: Option<&str>, text: Option<&str>) -> Result<ai_question::Model, Error> {
-    let session = database::session();
-    let row = find(&session, id).await?;
-    if !takes_answer(&row) {
-        return Err(refusal(&row));
-    }
-    let mut answer = read_answer(&row, key, text)?;
+/// Write one click on the row as it was read. False: the row changed meanwhile and nothing was written.
+async fn write_answer(
+    session: &Session,
+    row: &ai_question::Model,
+    by: &str,
+    key: Option<&str>,
+    text: Option<&str>,
+) -> Result<(bool, Answer), Error> {
+    let mut answer = read_answer(row, key, text)?;
     // A change is of a suggestion the work has really gone on with: one still waiting to be sent is simply replaced.
     // An open row keeps an answer only to say that the work had already gone on (see `undo`).
     let went_on = row.state == "defaulted" && row.delivered_at.is_some();
-    answer.change = went_on || answer_of(&row).is_some_and(|a| a.change);
+    answer.change = went_on || answer_of(row).is_some_and(|a| a.change);
+    let delivered = match row.delivered_at.as_deref() {
+        Some(at) => ai_question::Column::DeliveredAt.eq(at),
+        None => ai_question::Column::DeliveredAt.is_null(),
+    };
     // only the row as it was read: of two answers at once one wins
     let updated = ai_question::Entity::update_many()
         .col_expr(ai_question::Column::State, Expr::value("answering"))
@@ -399,15 +400,38 @@ pub async fn answer(id: &str, by: &str, key: Option<&str>, text: Option<&str>) -
         .col_expr(ai_question::Column::AnsweredBy, Expr::value(Some(by.to_string())))
         .col_expr(ai_question::Column::DeliveredAt, Expr::value(None::<String>))
         .col_expr(ai_question::Column::RemindAt, Expr::value(None::<String>))
-        .filter(ai_question::Column::Id.eq(id))
+        .filter(ai_question::Column::Id.eq(row.id.as_str()))
         .filter(ai_question::Column::State.eq(row.state.as_str()))
-        .exec(&session)
+        .filter(delivered)
+        .exec(session)
         .await?;
     session.commit().await?;
-    let row = find(&session, id).await?;
-    if updated.rows_affected == 0 {
-        return Err(refusal(&row));
-    }
+    Ok((updated.rows_affected > 0, answer))
+}
+
+/// Answer a question: it is `answering` for ten seconds, then delivered.
+///
+/// # Errors
+/// `NotFound`; `Conflict` when someone else answered first or it is withdrawn; `Invalid` for an unknown key, no
+/// answer at all, or a key with text where no reason is asked.
+pub async fn answer(id: &str, by: &str, key: Option<&str>, text: Option<&str>) -> Result<ai_question::Model, Error> {
+    let session = database::session();
+    let mut row = find(&session, id).await?;
+    let (row, answer) = loop {
+        if !takes_answer(&row) {
+            return Err(refusal(&row));
+        }
+        let (written, answer) = write_answer(&session, &row, by, key, text).await?;
+        let now = find(&session, id).await?;
+        if written {
+            break (now, answer);
+        }
+        // the suggestion was sent while the person clicked: the same click is now a change of it
+        if now.state != row.state || now.delivered_at == row.delivered_at {
+            return Err(refusal(&now));
+        }
+        row = now;
+    };
     publish(&row.id, &row.state).await;
     let mut detail = Map::new();
     detail.insert("question".into(), json!(row.text));
@@ -447,7 +471,7 @@ pub async fn undo(id: &str, by: &str) -> Result<ai_question::Model, Error> {
         return Ok(row);
     }
     let now = kb_base::time::now();
-    if row.state == "withdrawn" || row.answered_by.as_deref().is_some_and(|name| name != by) {
+    if row.state == "withdrawn" || row.answered_by.as_deref().is_some_and(|name| person(name) != person(by)) {
         return Err(refusal(&row));
     }
     if undo_until(&row).is_none_or(|until| now > until) {
@@ -541,6 +565,16 @@ async fn waiting(
 /// run must not be started again by them.
 pub async fn withdraw_for_run(run_id: &str) -> Result<(), DbErr> {
     let session = database::session();
+    let run = ai_run::Entity::find_by_id(run_id).one(&session).await?;
+    // the board closed under the run: an answer the person gave stays, and reaches the ticket's team later
+    if delivery::closed_with_board(run.as_ref()) {
+        let open = ai_question::Entity::find()
+            .filter(ai_question::Column::RunId.eq(run_id))
+            .filter(ai_question::Column::State.eq("open"))
+            .all(&session)
+            .await?;
+        return set_withdrawn(&session, open).await;
+    }
     let not_sent = Condition::all()
         .add(ai_question::Column::State.is_in(["answered", "defaulted"]))
         .add(ai_question::Column::DeliveredAt.is_null());

@@ -180,7 +180,9 @@ async fn an_ask_gives_the_row_of_the_example_and_an_answer_has_ten_seconds() {
     let not_theirs = act(&other, &row, "undo").await;
     not_theirs.assert_status(409);
     assert_eq!(not_theirs.json()["detail"], "Answered by Admin");
-    let undone = act(&b.f.c, &row, "undo").await;
+    // the board's own user and the member "Admin" are shown as one person, so either may take it back
+    let admin = b.f.c.clone().header("X-Actor", "Admin");
+    let undone = act(&admin, &row, "undo").await;
     undone.assert_status(200);
     assert_eq!(undone.json()["state"], "open");
     assert!(time(&undone.json()["default_at"]) >= time(&row["default_at"]));
@@ -562,7 +564,10 @@ async fn words_typed_to_the_run_do_not_overwrite_an_answer_on_its_way() {
     assert_eq!(of("What should it say?")["answer"], json!({"text": "Keep it short."}));
     // sent with the words, so it cannot be taken back
     act(&b.f.c, &rows[0], "undo").await.assert_status(409);
-    wait_run(&b.f.c, &t, &["finished"]).await;
+    let done = wait_run(&b.f.c, &t, &["finished"]).await;
+    // the run keeps everything it was started with: a board stopped while starting repeats all of it
+    let kept = done["answer"].as_str().unwrap_or_default();
+    assert!(kept.contains("Keep it short.") && kept.contains("Leave it for 5.13"), "{kept}");
 }
 
 #[tokio::test]

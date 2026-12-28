@@ -11,6 +11,8 @@ export type Failure = { kind: 'send'; body: AnswerBody } | { kind: 'undo' } | { 
 export type Notice = 'undone' | 'late';
 
 const conflict = (err: unknown) => (err as { response?: { status?: number } })?.response?.status === 409;
+const sentAlready = (err: unknown) =>
+  (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail === 'Already sent';
 
 /** An answer this card sent: `landed` once the row has moved on. */
 interface Sent {
@@ -68,7 +70,8 @@ export function useCardActions(question: Question) {
     } catch (err) {
       setUndoing(false);
       if (conflict(err)) {
-        setNotice('late');
+        // another 409 says who answered: the fresh row shows that, and it is not "too late"
+        if (sentAlready(err)) setNotice('late');
         refresh();
       } else setFailure({ kind: 'undo' });
     } finally {

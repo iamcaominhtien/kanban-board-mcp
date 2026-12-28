@@ -19,7 +19,8 @@ const put = (row: Question) => {
   rows = rows.map((q) => (q.id === row.id ? row : q));
   return { data: row };
 };
-const refused = () => Promise.reject(Object.assign(new Error('refused'), { response: { status: 409 } }));
+const refused = (detail = 'Already sent') =>
+  Promise.reject(Object.assign(new Error('refused'), { response: { status: 409, data: { detail } } }));
 
 /** What another window or the clock did: the server's row changes and the card reads it again. */
 async function meanwhile(row: Question) {
@@ -203,6 +204,19 @@ describe('answering', () => {
     fireEvent.click(button(OTHER));
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Not sent. It goes on with the suggestion, as before.')).toBeTruthy();
+  });
+
+  it('does not say "Already sent" when Undo is refused because someone else answered', async () => {
+    await open(question());
+    fireEvent.click(button(OTHER));
+    await screen.findByRole('button', { name: 'Undo' });
+    http.post.mockImplementationOnce(() => {
+      put(question({ ...rows[0], answeredBy: 'Ha Nguyen' }));
+      return refused('Answered by Ha Nguyen');
+    });
+    fireEvent.click(button('Undo'));
+    await waitFor(() => expect(text()).toContain('Ha Nguyen'));
+    expect(screen.queryByText(/Already sent/)).toBeNull();
   });
 
   it('says "Already sent" when Undo came too late', async () => {

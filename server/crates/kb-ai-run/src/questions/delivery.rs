@@ -344,23 +344,27 @@ pub(crate) struct Outbox {
 }
 
 impl Outbox {
-    /// Write it in the caller's transaction, which commits.
-    pub(crate) async fn write(&self, session: &Session, by: &str) -> Result<(), DbErr> {
+    /// Write it in the caller's transaction, which commits. False: a row changed since it was read (an Undo, another
+    /// click, another delivery), so what the caller composed is stale: it rolls back and reads again.
+    pub(crate) async fn write(&self, session: &Session, by: &str) -> Result<bool, DbErr> {
+        let mut as_read = true;
         for row in &self.send {
             let state = if row.state == "answering" { "answered" } else { row.state.as_str() };
-            ai_question::Entity::update_many()
+            let written = ai_question::Entity::update_many()
                 .col_expr(ai_question::Column::State, Expr::value(state))
                 .col_expr(ai_question::Column::DeliveredAt, Expr::value(Some(kb_base::time::now_iso())))
                 .filter(ai_question::Column::Id.eq(row.id.as_str()))
                 .filter(ai_question::Column::State.eq(row.state.as_str()))
                 .filter(ai_question::Column::AnsweredAt.eq(row.answered_at.clone()))
+                .filter(ai_question::Column::DeliveredAt.is_null())
                 .exec(session)
                 .await?;
+            as_read &= written.rows_affected > 0;
         }
         let answer = Answer { text: Some(self.words.clone()), ..Answer::default() };
         for row in &self.close {
             let now = kb_base::time::now_iso();
-            ai_question::Entity::update_many()
+            let written = ai_question::Entity::update_many()
                 .col_expr(ai_question::Column::State, Expr::value("answered"))
                 .col_expr(ai_question::Column::Answer, Expr::value(serde_json::to_string(&answer).ok()))
                 .col_expr(ai_question::Column::AnsweredAt, Expr::value(Some(now.clone())))
@@ -371,8 +375,9 @@ impl Outbox {
                 .filter(ai_question::Column::State.eq("open"))
                 .exec(session)
                 .await?;
+            as_read &= written.rows_affected > 0;
         }
-        Ok(())
+        Ok(as_read)
     }
 
     /// Tell the screens, after the commit.
@@ -430,6 +435,11 @@ async fn deliver() -> Result<(), RunError> {
     Ok(())
 }
 
+/// Whether the board stopped this run because it was closing: nobody decided that its answers should be dropped.
+pub(crate) fn closed_with_board(run: Option<&ai_run::Model>) -> bool {
+    run.is_some_and(|r| r.stop_code.as_deref() == Some(runs::BOARD_CLOSED))
+}
+
 async fn deliver_run(run_id: &str, rows: Vec<ai_question::Model>) -> Result<(), RunError> {
     let run = {
         let session = database::session();
@@ -437,8 +447,8 @@ async fn deliver_run(run_id: &str, rows: Vec<ai_question::Model>) -> Result<(), 
     };
     match run.as_ref().map(|r| r.state.as_str()) {
         Some("needs_input") => resume_waiting(run_id).await?,
-        // stopped by a person: nothing may start it again
-        Some("cancelled") => withdraw_for_run(run_id).await?,
+        // stopped by a person: nothing may start it again (one the board stopped as it closed is just over)
+        Some("cancelled") if !closed_with_board(run.as_ref()) => withdraw_for_run(run_id).await?,
         // still going: a question that stops it waits until it parks; a changed one is said at once
         Some(state) if !ENDED.contains(&state) => {
             for row in &rows {
@@ -664,5 +674,119 @@ async fn tell_ticket(row: &ai_question::Model) -> Result<(), RunError> {
             tracing::warn!(target: "kanban.ai.runs", "The answer of question {} did not reach the team: {err}", row.id);
             comment(Some(ticket_id), &by, &format!("**Answer:** {text}"), &row.id).await
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn insert(run_id: &str, state: &str, answer: Option<&str>) -> ai_question::Model {
+        let session = database::session();
+        let mut row = ai_question::new();
+        row.project_id = Set("p1".to_string());
+        row.run_id = Set(Some(run_id.to_string()));
+        row.asker = Set("{}".to_string());
+        row.level = Set("stops".to_string());
+        row.text = Set(format!("{state}?"));
+        row.state = Set(state.to_string());
+        row.answer = Set(answer.map(str::to_string));
+        row.answered_at = Set(answer.map(|_| kb_base::time::now_iso()));
+        let row = row.insert(&session).await.expect("insert");
+        session.commit().await.expect("commit");
+        row
+    }
+
+    async fn now(row: &ai_question::Model) -> ai_question::Model {
+        let session = database::session();
+        ai_question::Entity::find_by_id(row.id.as_str()).one(&session).await.expect("read").expect("row")
+    }
+
+    async fn set(row: &ai_question::Model, column: ai_question::Column, value: &str) {
+        let session = database::session();
+        ai_question::Entity::update_many()
+            .col_expr(column, Expr::value(value))
+            .filter(ai_question::Column::Id.eq(row.id.as_str()))
+            .exec(&session)
+            .await
+            .expect("update");
+        session.commit().await.expect("commit");
+    }
+
+    async fn writes(outbox: Outbox) -> bool {
+        let session = database::session();
+        let as_read = outbox.write(&session, "user").await.expect("write");
+        session.rollback().await.expect("rollback");
+        as_read
+    }
+
+    fn sending(row: &ai_question::Model) -> Outbox {
+        Outbox { send: vec![row.clone()], ..Outbox::default() }
+    }
+
+    // one test: the database of a process is set once
+    #[tokio::test]
+    #[allow(unsafe_code)] // the folders are set before anything of this test reads them
+    async fn answers_are_not_written_stale_and_outlive_a_closing_board() {
+        let dir = std::env::temp_dir().join(format!("kb-outbox-{}", std::process::id()));
+        // SAFETY: no other test of this binary reads these variables
+        unsafe {
+            std::env::set_var("KANBAN_CONFIG_DIR", dir.join("config"));
+            std::env::set_var("KANBAN_DB_PATH", dir.join("data").join("kanban.db"));
+            std::env::remove_var("KANBAN_DATABASE_URL");
+        }
+        database::setup().await.expect("setup");
+        database::init_db().await.expect("schema");
+        let click = r#"{"key":"1","label":"Yes"}"#;
+
+        // as read: written
+        let row = insert("r1", "answering", Some(click)).await;
+        assert!(writes(sending(&row)).await);
+        // Undo between the read and the write
+        set(&row, ai_question::Column::State, "open").await;
+        assert!(!writes(sending(&row)).await, "an answer taken back is not sent");
+        // the tick sent it in between
+        let row = insert("r1", "answered", Some(click)).await;
+        set(&row, ai_question::Column::DeliveredAt, "2026-01-01T00:00:00+00:00").await;
+        assert!(!writes(sending(&row)).await, "an answer is not sent twice");
+        // typed words would close a question that was clicked meanwhile
+        let row = insert("r1", "open", None).await;
+        set(&row, ai_question::Column::State, "answering").await;
+        let words = Outbox { close: vec![row], words: "No".to_string(), ..Outbox::default() };
+        assert!(!writes(words).await);
+
+        // the board closed under a run: the open question goes, the answer given stays and is delivered
+        let session = database::session();
+        let mut run = ai_run::new();
+        run.id = Set("r2".to_string());
+        run.project_id = Set("p1".to_string());
+        run.member_id = Set("m1".to_string());
+        run.state = Set("cancelled".to_string());
+        run.stop_code = Set(Some(runs::BOARD_CLOSED.to_string()));
+        run.insert(&session).await.expect("run");
+        session.commit().await.expect("commit");
+        let asked = insert("r2", "open", None).await;
+        let clicked = insert("r2", "answering", Some(click)).await;
+        withdraw_for_run("r2").await.expect("withdraw");
+        assert_eq!((now(&asked).await.state.as_str(), now(&clicked).await.state.as_str()), ("withdrawn", "answering"));
+        set(&clicked, ai_question::Column::State, "answered").await;
+        deliver_run("r2", vec![now(&clicked).await]).await.expect("deliver");
+        let sent = now(&clicked).await;
+        assert_eq!(sent.state, "answered");
+        assert!(sent.delivered_at.is_some(), "it went to the ticket's team");
+
+        // a run a person stopped takes its answers with it
+        let session = database::session();
+        let mut run = ai_run::new();
+        run.id = Set("r3".to_string());
+        run.project_id = Set("p1".to_string());
+        run.member_id = Set("m1".to_string());
+        run.state = Set("cancelled".to_string());
+        run.insert(&session).await.expect("run");
+        session.commit().await.expect("commit");
+        let clicked = insert("r3", "answered", Some(click)).await;
+        deliver_run("r3", vec![clicked.clone()]).await.expect("deliver");
+        assert_eq!(now(&clicked).await.state, "withdrawn");
+        std::fs::remove_dir_all(dir).ok();
     }
 }

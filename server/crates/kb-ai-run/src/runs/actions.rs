@@ -352,23 +352,32 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
             None => String::new(),
         }
     };
-    let outbox = questions::outbox_for_words(run_id, text).await?;
-    // answers already given by a click and not yet sent go with this one
-    let earlier: Vec<String> = outbox
-        .send
-        .iter()
-        .filter_map(|q| questions::answer_of(q).map(|a| format!("\n“{}”:\n{}", q.text, a.words())))
-        .collect();
-    let note = format!(
-        "{by} answered your question “{asked}”:\n{text}{}\n\nContinue the work with this answer and finish as \
-         instructed.",
-        earlier.concat()
-    );
-    resume_run(run_id, by, &format!("**Answer:** {text}"), text, note, outbox).await
+    // (an Undo or a click can land while the answers are read: read them again)
+    for _ in 0..3 {
+        let outbox = questions::outbox_for_words(run_id, text).await?;
+        // answers already given by a click and not yet sent go with this one
+        let earlier: String = outbox
+            .send
+            .iter()
+            .filter_map(|q| questions::answer_of(q).map(|a| format!("\n“{}”:\n{}", q.text, a.words())))
+            .collect();
+        let note = format!(
+            "{by} answered your question “{asked}”:\n{text}{earlier}\n\nContinue the work with this answer and finish \
+             as instructed."
+        );
+        // kept on the run with them: a board stopped while starting repeats all of it
+        let answer = format!("{text}{earlier}");
+        let started = resume_run(run_id, by, &format!("**Answer:** {text}"), &answer, note, outbox).await?;
+        if started.is_some() {
+            return Ok(started);
+        }
+    }
+    refuse("Another answer is just arriving: send this one again.")
 }
 
 /// Resume a run that waits: `note` is what its conversation hears, and the answer is a comment on its ticket. The
 /// run starts again and `outbox` is written in one transaction. The caller holds `questions::RESUME`.
+/// `None`: an answer changed since `outbox` was read, so nothing was written and the run still waits.
 pub(crate) async fn resume_run(
     run_id: &str,
     by: &str,
@@ -399,7 +408,10 @@ pub(crate) async fn resume_run(
         if started.rows_affected == 0 {
             return refuse("This run is not waiting for an answer.");
         }
-        outbox.write(&session, by).await?;
+        if !outbox.write(&session, by).await? {
+            session.rollback().await?;
+            return Ok(None);
+        }
         session.commit().await?;
         let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else {
             return refuse("Run not found.");

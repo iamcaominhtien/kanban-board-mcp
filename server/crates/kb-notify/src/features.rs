@@ -6,7 +6,7 @@ use std::sync::{LazyLock, Mutex};
 
 use chrono::Duration;
 use kb_db::Session;
-use kb_db::entities::{ai_chat, ai_run, docs_comment_event, member, notification, ticket};
+use kb_db::entities::{ai_chat, ai_question, ai_run, docs_comment_event, member, notification, ticket};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
@@ -105,7 +105,13 @@ async fn run_question(
     let first = as_str(q.get("text").filter(|v| truthy(Some(v)))).unwrap_or("").trim().to_string();
     // the run's options are those of its first question, and an answer by the bell closes every question of the run:
     // they are offered only when there is one question
-    let several = q.get("more").and_then(Value::as_array).is_some_and(|more| !more.is_empty());
+    let waiting = ai_question::Entity::find()
+        .filter(ai_question::Column::RunId.eq(run_id))
+        .filter(ai_question::Column::Level.eq("stops"))
+        .filter(ai_question::Column::State.is_in(["open", "answering"]))
+        .all(&session)
+        .await?;
+    let several = waiting.len() > 1 || q.get("more").and_then(Value::as_array).is_some_and(|more| !more.is_empty());
     let another = asked.is_some_and(|asked| asked.trim() != first);
     let text = asked.map_or(first, |asked| asked.trim().to_string());
     let mut data = Map::new();
