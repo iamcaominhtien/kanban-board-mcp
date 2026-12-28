@@ -96,9 +96,8 @@ function Output({ output }: Readonly<{ output: OutputView }>) {
     <pre className="ck-output" tabIndex={0} aria-label="End of the output">
       <div>
         {output.cut && <small>last 200 lines</small>}
-        {output.lines.map((line, i) => (
-          // the lines of one result never move
-          <span key={i}>
+        {output.lines.map((line) => (
+          <span key={line.at}>
             {line.red ? <em>{line.text}</em> : line.text}
             {'\n'}
           </span>
@@ -121,7 +120,7 @@ function Row({
   fresh,
 }: Readonly<{ row: RowView; open: boolean; onToggle: () => void; commandsLink: boolean; fresh: boolean }>) {
   const { chip, output } = row;
-  const toggle = output ? `${open ? 'Hide' : 'Show'} output` : null;
+  const toggle = output && (open ? 'Hide output' : 'Show output');
   const moved = useChanged(row.mark);
   // a row also appears anew when a stop has ended it
   const stopped = moved && row.mark === 'cancelled';
