@@ -268,3 +268,12 @@ test('asked to download on Linux, the updater refuses and fetches nothing', asyn
     delete require.cache[require.resolve('../updater')];
   }
 });
+
+test('the copied programs can be run by their owner only', { skip: process.platform === 'win32' }, () => {
+  const { args } = mounted();
+  prepareProgramsPath(args);
+  for (const name of ['kanban-server', 'kanban-mcp-stdio']) {
+    const { mode } = fs.statSync(path.join(args.userDataPath, 'kanban-mcp-stdio', name));
+    assert.equal(mode & 0o777, 0o700);
+  }
+});
