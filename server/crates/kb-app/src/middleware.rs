@@ -9,6 +9,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value, json};
 
+use kb_ai::guard;
 use kb_base::error::DbFailure;
 use kb_base::routes::percent_decoded;
 use kb_base::{activity, api_secret, ctx};
@@ -100,19 +101,34 @@ pub async fn record_activity_actor(request: Request, next: Next) -> Response {
         }
     }
     // read the headers first: a borrow of the request must not live across the await
-    let (actor, origin) = {
+    let (actor, origin, run_token) = {
         let header = |name: &str| {
             // Starlette decodes header bytes as latin-1, so a name with an accent is kept (as its latin-1 reading)
             let text: Option<String> =
                 request.headers().get(name).map(|v| v.as_bytes().iter().map(|b| *b as char).collect());
             text.map(|v| kb_base::pytext::strip(&v).to_string()).unwrap_or_default()
         };
-        (actor_name(&header("x-actor")), header("x-origin"))
+        // on the ticket routes a run's token says it is that run, as on the MCP endpoint: it may not decline a
+        // must-fix finding there either, and what it records carries its name
+        let run_token =
+            guard::request_token_of(&header("authorization")).filter(|_| request.uri().path().starts_with("/tickets/"));
+        (actor_name(&header("x-actor")), header("x-origin"), run_token)
     };
     ctx::scope(async move {
         let token = activity::set_actor(Some(if actor.is_empty() { activity::HUMAN_ACTOR } else { &actor }));
         let origin_token = activity::set_origin(Some(origin.as_str()));
-        let response = next.run(request).await;
+        let response = match run_token {
+            None => next.run(request).await,
+            Some(run_token) => match guard::context_for_token(&run_token).await {
+                Ok(context) => {
+                    let entered = guard::enter(&context);
+                    let response = next.run(request).await;
+                    guard::leave(entered);
+                    response
+                }
+                Err(refused) => (StatusCode::FORBIDDEN, Json(json!({"detail": refused.to_string()}))).into_response(),
+            },
+        };
         ctx::reset(origin_token);
         ctx::reset(token);
         response

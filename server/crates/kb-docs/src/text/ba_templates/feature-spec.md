@@ -12,8 +12,8 @@ As a <who>, I want <what>, so that <why>.
 
 - **Test on its own:** how a tester sees that this story works, without the others.
 - **Acceptance scenarios:**
-  1. **Given** <starting state>, **when** <action>, **then** <what the user sees or gets>.
-  2. **Given** …, **when** …, **then** …
+  1. **Given** <starting state>, **when** <action>, **then** <what the user sees or gets>. Check: <what to do> → <exact result>
+  2. **Given** …, **when** …, **then** … Check: <what to do> → <exact result>
 
 ### P2 · <title>
 
@@ -27,7 +27,7 @@ As a <who>, I want <what>, so that <why>.
 
 ## Functional requirements
 
-Numbered, one behaviour each, observable. The ticket's acceptance criteria carry the same numbers.
+Numbered, one behaviour each, observable. The ticket's acceptance criteria carry the same numbers, each with its `Check:`.
 
 - **FR-001** The system shall <behaviour>.
 - **FR-002** When <event>, the system shall <response>.

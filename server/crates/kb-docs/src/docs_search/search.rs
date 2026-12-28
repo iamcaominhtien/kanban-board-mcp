@@ -88,7 +88,7 @@ fn parse_since(value: &str) -> Result<String> {
     let days = value.strip_suffix('d').filter(|d| (1..=4).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit()));
     if let Some(days) = days {
         let days: i64 = days.parse().unwrap_or(0);
-        return Ok(time::iso(&(Utc::now() - Duration::days(days))));
+        return Ok(time::iso(&(kb_base::time::now() - Duration::days(days))));
     }
     if time::parse_iso(value).is_none() {
         return docs_err(422, "bad_filter", "edited_since must be a date (2026-01-31) or like '7d'");
@@ -485,7 +485,7 @@ pub async fn search(session: &Session, project_id: &str, q: &str, params: &Searc
         *statuses.entry(p.status.as_str()).or_default() += 1;
         *unders.entry(root_of(p, &by_id).id.clone()).or_default() += 1;
     }
-    let now = Utc::now();
+    let now = kb_base::time::now();
     let mut edited_facet = json!({"any": candidates.len(), "day": 0, "week": 0, "month": 0});
     for (key, days) in [("day", 1), ("week", 7), ("month", 30)] {
         let cutoff = time::iso(&(now - Duration::days(days)));

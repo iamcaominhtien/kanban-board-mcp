@@ -151,7 +151,7 @@ async fn export_logs(Query(query): Query<ExportQuery>) -> ApiResult<Response> {
 
     let header_lines = [
         "# Kanban Board MCP log export".to_string(),
-        format!("# Exported: {}", Local::now().format("%Y-%m-%dT%H:%M:%S%:z")),
+        format!("# Exported: {}", Local::now().format("%Y-%m-%dT%H:%M:%S%:z")), // real time: the app's own log
         format!(
             "# Range: {} -> {}  (level >= {level})",
             query.since.as_deref().filter(|s| !s.is_empty()).unwrap_or("beginning"),
@@ -189,7 +189,7 @@ async fn export_logs(Query(query): Query<ExportQuery>) -> ApiResult<Response> {
         }
     });
 
-    let stamp = Local::now().format("%Y%m%d-%H%M%S");
+    let stamp = Local::now().format("%Y%m%d-%H%M%S"); // real time: names the file of the app's own log
     let mut response = Response::new(HttpBody::from_stream(tokio_stream::wrappers::ReceiverStream::new(rx)));
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));

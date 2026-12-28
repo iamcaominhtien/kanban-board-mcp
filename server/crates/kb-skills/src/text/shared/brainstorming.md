@@ -15,7 +15,7 @@ counts.
   you found that bears on it (a constraint, a conflict, a cheaper path), then ask the one question whose answer would
   change the result most.
 - **Round 2, how.** Lay out **2 or 3 approaches** that differ on something that matters, each with what it costs and
-  what it gives up, your recommendation first. Ask them to pick, or to change one.
+  what it gives up, your suggestion first. Ask them to pick, or to change one.
 - Two rounds are usually enough; a third only for a point that would make the work wrong.
 - Their words beat your options: when they describe what they want, use their terms.
 
@@ -28,6 +28,7 @@ When the choice is yours (easy to change, or the ticket says you decide): still 
 them against what the ticket asks, keep the best and say why in one line. Do not stop at the first idea.
 
 ## Write it down
-End with the agreed list where the next person looks: a ticket comment, the Story's description or a Docs page.
+End with the agreed list where the next person looks: a ticket comment or a Docs page (a ticket's description keeps
+its form, `working-a-ticket`).
 What was decided, what was left out and why, the open questions and who decides them. Then do the work from that
 list, not from memory.

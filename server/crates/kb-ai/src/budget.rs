@@ -31,7 +31,7 @@ fn aware_local<Z: TimeZone>(tz: &Z, at: DateTime<Utc>) -> DateTime<FixedOffset> 
 
 /// Local midnight, in UTC.
 pub fn today_start() -> DateTime<Utc> {
-    today_start_in(&Local, Utc::now())
+    today_start_in(&Local, kb_base::time::now())
 }
 
 /// `today_start` for the zone `tz` at the moment `now`.
@@ -42,7 +42,7 @@ pub fn today_start_in<Z: TimeZone>(tz: &Z, now: DateTime<Utc>) -> DateTime<Utc> 
 
 /// The local calendar day as YYYY-MM-DD.
 pub fn day_key(at: Option<DateTime<FixedOffset>>) -> String {
-    day_key_in(&Local, at.map(|a| a.with_timezone(&Utc)), Utc::now())
+    day_key_in(&Local, at.map(|a| a.with_timezone(&Utc)), kb_base::time::now())
 }
 
 /// `day_key` for the zone `tz`; `now` is the moment used when `at` is None.
@@ -57,7 +57,7 @@ fn iso_date(date: NaiveDate) -> String {
 
 /// The 1st of this month (of `at`, default now) at local midnight, in UTC.
 pub fn month_start(at: Option<DateTime<Utc>>) -> DateTime<Utc> {
-    month_start_in(&Local, at, Utc::now())
+    month_start_in(&Local, at, kb_base::time::now())
 }
 
 /// `month_start` for the zone `tz`.
@@ -100,7 +100,7 @@ pub(crate) fn local_naive_to_utc<Z: TimeZone>(tz: &Z, naive: NaiveDateTime) -> D
 /// (local date, start, end) in UTC of the local calendar day `days_ago` days back; DST-safe because the day is counted
 /// on the calendar and each midnight is resolved on its own.
 pub fn day_bounds(days_ago: u64) -> (String, DateTime<Utc>, DateTime<Utc>) {
-    day_bounds_in(&Local, days_ago, Utc::now())
+    day_bounds_in(&Local, days_ago, kb_base::time::now())
 }
 
 /// `day_bounds` for the zone `tz` at the moment `now`.

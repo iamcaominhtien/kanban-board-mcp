@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn the_chain_ends_at_the_snapshot_head() {
-        assert_eq!(CHAIN.len(), 86);
+        assert_eq!(CHAIN.len(), 88);
         assert_eq!(head_revision(), include_str!("../schema/head.txt").trim());
         assert!(known_revision("551353060a20"));
         assert!(known_revision("f6a7b8c9d0e1"));
@@ -206,10 +206,27 @@ mod tests {
     }
 
     #[test]
+    fn an_index_of_a_snapshot_comes_after_its_table() {
+        for snapshot in [SQLITE_SCHEMA, POSTGRES_SCHEMA, MYSQL_SCHEMA] {
+            let mut made: Vec<&str> = Vec::new();
+            for statement in statements(snapshot) {
+                let mut words = statement.split_whitespace().skip_while(|word| *word != "CREATE");
+                let (Some(_), Some(what)) = (words.next(), words.next()) else { continue };
+                if what == "TABLE" {
+                    made.extend(words.next().map(|name| name.trim_matches(['"', '`', '('])));
+                } else if let Some(table) = words.skip_while(|word| *word != "ON").nth(1) {
+                    let table = table.trim_matches(['"', '`', '(']);
+                    assert!(made.contains(&table), "an index before its table {table}: {statement}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_snapshots_split_into_statements() {
-        assert_eq!(statements(SQLITE_SCHEMA).filter(|s| s.contains("CREATE TABLE")).count(), 83);
+        assert_eq!(statements(SQLITE_SCHEMA).filter(|s| s.contains("CREATE TABLE")).count(), 86);
         assert_eq!(statements(SQLITE_SCHEMA).filter(|s| s.contains("CREATE VIRTUAL TABLE")).count(), 3);
-        assert_eq!(statements(POSTGRES_SCHEMA).filter(|s| s.contains("CREATE TABLE")).count(), 83);
-        assert_eq!(statements(MYSQL_SCHEMA).filter(|s| s.contains("CREATE TABLE")).count(), 83);
+        assert_eq!(statements(POSTGRES_SCHEMA).filter(|s| s.contains("CREATE TABLE")).count(), 86);
+        assert_eq!(statements(MYSQL_SCHEMA).filter(|s| s.contains("CREATE TABLE")).count(), 86);
     }
 }

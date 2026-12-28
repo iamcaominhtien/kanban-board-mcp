@@ -187,6 +187,8 @@ pub(super) enum Kind {
     /// `LongText`.
     T,
     Int,
+    /// A 64-bit number.
+    BigInt,
     Float,
     Bool,
     /// The integer primary key of a table the database numbers.
@@ -213,6 +215,7 @@ pub(super) async fn create_table_if_missing<C: ConnectionTrait>(
             Kind::S => types.s,
             Kind::T => types.t,
             Kind::Int => "INTEGER",
+            Kind::BigInt => "BIGINT",
             Kind::Float => "FLOAT",
             Kind::Bool => types.b,
             Kind::Serial => types.serial,

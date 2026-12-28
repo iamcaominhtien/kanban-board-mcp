@@ -84,7 +84,7 @@ pub fn inbox_since(row: &kb_db::entities::idea_ticket::Model) -> String {
 /// Badges for a list row: stale, waiting too long in the Inbox, parked due, at risk.
 pub fn warnings(idea: &Idea) -> Vec<String> {
     let mut out = Vec::new();
-    let now = Utc::now();
+    let now = kb_base::time::now();
     let changed = if idea.row.updated_at.is_empty() { &idea.row.created_at } else { &idea.row.updated_at };
     let age = age_days(now, changed);
     if ["exploring", "ready"].contains(&idea.row.stage.as_str()) && age >= STALE_DAYS {

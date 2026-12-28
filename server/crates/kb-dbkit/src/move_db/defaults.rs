@@ -413,4 +413,7 @@ pub const DEFAULTS: &[(&str, &str, Default)] = &[
     ("story", "paused", Default::Bool(false)),
     ("story", "history", Default::Str("[]")),
     ("story", "meta", Default::Str("{}")),
+    ("ticket_check", "state", Default::Str("queued")),
+    ("ticket_check", "tail", Default::Str("")),
+    ("ticket_check", "reason", Default::Str("")),
 ];

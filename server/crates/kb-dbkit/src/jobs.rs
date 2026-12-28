@@ -368,7 +368,7 @@ impl Job {
         }
         let running = self.inner(|i| {
             let running = matches!(i.state, "copying" | "verifying");
-            i.finished_at = if running { None } else { Some(time::epoch()) };
+            i.finished_at = if running { None } else { Some(time::real_epoch()) };
             running
         });
         if let Some(mover) = mover {
@@ -387,7 +387,7 @@ impl Job {
         }
         self.inner(|i| {
             i.mode = mode.to_string();
-            i.started_at = Some(time::epoch());
+            i.started_at = Some(time::real_epoch());
             i.finished_at = None;
             i.error = None;
             i.state = "copying";
@@ -479,7 +479,7 @@ impl Job {
             i.stop = None;
             i.ai = json!({"state": "idle"});
             i.state = "copying";
-            i.started_at = i.started_at.filter(|s| *s != 0.0).or_else(|| Some(time::epoch()));
+            i.started_at = i.started_at.filter(|s| *s != 0.0).or_else(|| Some(time::real_epoch()));
             i.finished_at = None;
             start
         });

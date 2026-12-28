@@ -179,7 +179,8 @@ impl Default for Runtime {
         Runtime {
             lock: tokio::sync::Mutex::new(()),
             inner: Mutex::new(Inner { task: None, asked: HashSet::new(), events: VecDeque::new() }),
-            seq: AtomicI64::new((kb_base::time::epoch() * 1000.0) as i64),
+            // the computer's own clock: the numbers must grow over a restart, also when a test took its clock back
+            seq: AtomicI64::new((kb_base::time::real_epoch() * 1000.0) as i64),
         }
     }
 }

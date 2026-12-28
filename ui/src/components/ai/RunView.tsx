@@ -5,6 +5,7 @@ import type { AiRun, AiRunFull, RunReport } from '../../types/ai';
 import { useToast } from '../Toast';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { QuestionCard } from './QuestionCard';
+import { WordsWait } from './code/WordsWait';
 import { RunTree } from './run/RunTree';
 import {
   AiAvatar,
@@ -371,7 +372,12 @@ export function RunView({ runId }: { runId: string }) {
           {ended}
         </div>
       )}
-      {run.state === 'needs_input' && run.question && !run.answer && <QuestionCard run={{ ...run }} />}
+      {run.state === 'needs_input' && run.question && !run.answer && (
+        <>
+          <WordsWait ticketId={run.ticketId} runId={run.id} />
+          <QuestionCard run={{ ...run }} />
+        </>
+      )}
       <RunReportCard run={run} />
       <RunMessageBox run={run} />
       <div className="tw-runcols">

@@ -16,7 +16,7 @@ What happens now, exactly (the value shown, the message, the screenshot).
 
 What should happen instead, as acceptance criteria a tester can check:
 
-1. **Given** …, **when** …, **then** …
+1. **Given** …, **when** …, **then** … Check: <what to do> → <exact result>
 
 ## Unchanged behaviour
 

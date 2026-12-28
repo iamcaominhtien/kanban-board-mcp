@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use kb_base::{pyjson, pytext};
 use kb_db::Session;
 use kb_db::entities::idea_ticket;
@@ -314,7 +314,7 @@ pub async fn sorted_this_week(
     } else if scope == "none" {
         stmt = stmt.filter(idea_ticket::Column::ProjectId.is_null());
     }
-    let since = kb_base::time::iso(&(Utc::now() - Duration::days(SORTED_DAYS)));
+    let since = kb_base::time::iso(&(kb_base::time::now() - Duration::days(SORTED_DAYS)));
     let mut kept = 0;
     let mut parked = 0;
     let mut merged = 0;

@@ -9,17 +9,16 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use kb_ai_run::cli;
 use kb_ai_work::proc::{self, Spec};
 use kb_ai_work::project_env;
+use kb_ai_work::shell::{self, Output};
 use kb_base::pytext;
 use regex::Regex;
 use serde_json::{Map, Value, json};
-use tokio::process::Command;
 
 use crate::Error;
 use crate::cancel::Cancel;
@@ -196,92 +195,9 @@ fn returncode(status: std::process::ExitStatus) -> i32 {
     }
 }
 
-/// What the shell prints, read in pieces of whatever size the pipe gives.
-struct Chunks {
-    #[cfg(unix)]
-    rx: tokio::net::unix::pipe::Receiver,
-    #[cfg(not(unix))]
-    rx: tokio::sync::mpsc::Receiver<Vec<u8>>,
-}
-
-impl Chunks {
-    async fn next(&mut self) -> Option<Vec<u8>> {
-        #[cfg(unix)]
-        {
-            use tokio::io::AsyncReadExt;
-            let mut buf = vec![0u8; 8192];
-            match self.rx.read(&mut buf).await {
-                Ok(0) | Err(_) => None,
-                Ok(n) => {
-                    buf.truncate(n);
-                    Some(buf)
-                }
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            self.rx.recv().await
-        }
-    }
-}
-
 /// `asyncio.create_subprocess_shell(...)` with the output of the command in one stream (`stderr=STDOUT`).
-fn start(cmd: &str, cwd: &Path, env: &HashMap<String, String>) -> Result<(tokio::process::Child, Chunks), Error> {
-    #[cfg(unix)]
-    let mut command = {
-        let mut c = Command::new("/bin/sh");
-        c.arg("-c").arg(cmd);
-        c
-    };
-    #[cfg(not(unix))]
-    let mut command = {
-        let mut c = Command::new("cmd");
-        c.arg("/C").arg(cmd);
-        c
-    };
-    command.current_dir(cwd).env_clear().envs(env).stdin(Stdio::null()).kill_on_drop(true);
-    cli::popen_kwargs(&mut command);
-    let what = cwd.to_string_lossy().into_owned();
-    #[cfg(unix)]
-    {
-        let (reader, writer) = std::io::pipe().map_err(|e| os_error(&e, &what))?;
-        let second = writer.try_clone().map_err(|e| os_error(&e, &what))?;
-        command.stdout(Stdio::from(writer)).stderr(Stdio::from(second));
-        let child = command.spawn().map_err(|e| os_error(&e, &what))?;
-        // the write ends live in `command`: drop them, or the pipe never reaches its end
-        drop(command);
-        let rx = tokio::net::unix::pipe::Receiver::from_owned_fd(reader.into()).map_err(|e| os_error(&e, &what))?;
-        Ok((child, Chunks { rx }))
-    }
-    #[cfg(not(unix))]
-    {
-        use tokio::io::AsyncReadExt;
-        command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = command.spawn().map_err(|e| os_error(&e, &what))?;
-        let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(64);
-        if let Some(mut out) = child.stdout.take() {
-            let tx = tx.clone();
-            tokio::spawn(async move {
-                let mut buf = vec![0u8; 8192];
-                while let Ok(n) = out.read(&mut buf).await {
-                    if n == 0 || tx.send(buf[..n].to_vec()).await.is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-        if let Some(mut err) = child.stderr.take() {
-            tokio::spawn(async move {
-                let mut buf = vec![0u8; 8192];
-                while let Ok(n) = err.read(&mut buf).await {
-                    if n == 0 || tx.send(buf[..n].to_vec()).await.is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-        Ok((child, Chunks { rx }))
-    }
+fn start(cmd: &str, cwd: &Path, env: &HashMap<String, String>) -> Result<(tokio::process::Child, Output), Error> {
+    shell::start(cmd, cwd, env).map_err(|e| os_error(&e, &cwd.to_string_lossy()))
 }
 
 /// The most `asyncio`'s stream reader takes for one line (`limit=2**16`): a longer one is a `ValueError`.
@@ -289,7 +205,7 @@ const LINE_LIMIT: usize = 1 << 16;
 
 /// Read lines until the stream ends. `lines` keeps the last 1000 to 2000 of them (`del lines[:1000]` past 2000).
 async fn read_lines(
-    chunks: &mut Chunks,
+    chunks: &mut Output,
     lines: &mut Vec<String>,
     on_line: Option<&(dyn Fn(&str) + Send + Sync)>,
 ) -> Result<(), Error> {

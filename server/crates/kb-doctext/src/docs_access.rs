@@ -6,7 +6,7 @@
 
 use std::sync::OnceLock;
 
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use kb_base::{activity, pyjson, time};
 use kb_db::Session;
 use kb_db::entities::{docs_comment_event, member, project};
@@ -190,7 +190,7 @@ pub async fn request_access(
     if has_access(&members, &actor) {
         return Ok(reply(false));
     }
-    let since = time::iso(&(Utc::now() - Duration::minutes(10)));
+    let since = time::iso(&(kb_base::time::now() - Duration::minutes(10)));
     let recent = docs_comment_event::Entity::find()
         .filter(docs_comment_event::Column::ProjectId.eq(project.id.as_str()))
         .filter(docs_comment_event::Column::Kind.eq("access_request"))

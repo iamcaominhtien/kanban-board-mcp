@@ -128,7 +128,13 @@ export function AiSettingsSection({
         <RolePacksSection projectId={projectId} />
       </section>
 
-      <section className="ai-group" id="ai-repos" aria-labelledby="ai-repos-h" data-toc="Repositories">
+      <section
+        className="ai-group"
+        id="ai-repos"
+        data-setting="ai-repos"
+        aria-labelledby="ai-repos-h"
+        data-toc="Repositories"
+      >
         <GroupTitle
           id="ai-repos-h"
           title="Repositories"

@@ -343,7 +343,7 @@ mod tests {
     async fn the_runners_commits_are_matched_by_time() {
         let _turn = TURN.lock().await;
         let before = published();
-        let now = crate::time::epoch();
+        let now = crate::time::real_epoch();
         mark_own_change_at(&[now - 0.2, now]);
         assert_eq!(published(), before);
         assert!(runner_committed(now - 0.1, now + 0.1));
