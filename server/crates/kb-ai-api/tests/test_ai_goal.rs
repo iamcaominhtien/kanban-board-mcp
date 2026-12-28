@@ -156,7 +156,6 @@ async fn test_the_pm_writes_the_page_and_keeps_what_the_owner_wrote() {
     assert_eq!(view["asking"], "idle");
     assert_eq!(view["goal"]["goal"], "Filters stay", "the owner's words are kept");
     assert_eq!(view["goal"]["for_whom"], "People who filter every day");
-    assert_eq!(d.finished_notices().await, 0, "the answer stands on the goal page");
     assert_eq!(view["said"], "Filters you set stay. That is all of it.");
     assert_eq!(view["points"].as_array().map(Vec::len), Some(2));
     assert_eq!(view["points"][0]["answer"], Value::Null);
@@ -199,6 +198,8 @@ async fn test_the_pm_writes_the_page_and_keeps_what_the_owner_wrote() {
     assert_eq!(view["points"][1]["answer"]["text"], "Yes");
     let lines = view["goal"]["done_when"].as_array().expect("lines");
     assert!(lines.contains(&json!("Only on this computer")), "{lines:?}");
+    // asked for last: a notice is written a moment after its run is over
+    assert_eq!(d.finished_notices().await, 0, "the answer stands on the goal page");
 }
 
 #[tokio::test]
@@ -471,7 +472,8 @@ async fn test_a_run_that_wrote_no_goal_says_so_on_the_ticket_and_a_restarted_ret
         comments.iter().filter(|c| c["kind"] == "summary").count()
     };
     assert_eq!(summaries().await, 1);
-    assert_eq!(d.finished_notices().await, 1);
+    // the run is over a moment before its notice is written
+    until(30, async || d.finished_notices().await == 1).await;
 
     let runs = d.f.c.get(&format!("/tickets/{}/ai/runs", d.key)).await.json();
     let failed = runs[0]["id"].as_str().expect("run").to_string();
