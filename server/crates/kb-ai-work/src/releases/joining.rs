@@ -14,7 +14,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use kb_board::tickets::releases as board;
-use kb_db::entities::{ai_run, ai_worktree, board_commit, release, release_ticket, review_finding, ticket};
+use kb_db::entities::{ai_run, ai_worktree, release, release_ticket, review_finding, ticket};
 use kb_db::sea_orm::{ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
 use serde_json::Value;
@@ -107,6 +107,11 @@ impl From<Stopped> for Stop {
     }
 }
 
+/// How often the first try of an accepted ticket looks whether its folder is free, twice a second.
+const MOST_LOOKS: usize = 20;
+/// Said when the board stopped before it had tied the word of a person to a commit.
+const ACCEPT_AGAIN: &str = "The board stopped before it could join. Look at it and accept it again.";
+
 type Tries = HashMap<(String, String), watch::Receiver<Option<End>>>;
 
 /// The tries that are on their way: release and ticket, and how each ends.
@@ -183,6 +188,18 @@ async fn recover() -> Result<(), Error> {
                 }
             }
         }
+        let not_tied: Vec<String> = change
+            .rows()
+            .filter(|row| note_of(row).accept.is_some_and(|accept| accept.at.is_none()))
+            .map(|row| row.ticket_id.clone())
+            .collect();
+        for ticket_id in not_tied {
+            change.note(&ticket_id, true, |note| {
+                note.accept = None;
+                note.code = "refused".into();
+                note.text = ACCEPT_AGAIN.into();
+            })?;
+        }
         for ticket_id in held {
             change.note(&ticket_id, true, |note| {
                 note.works = None;
@@ -214,6 +231,9 @@ async fn made(session: &Session, release_id: &str, head: &str) -> Result<Option<
     let release = release::Entity::find_by_id(release_id).one(session).await?;
     let tree = ai_worktree::Entity::find_by_id(release_id).one(session).await?;
     let (Some(release), Some(tree)) = (release, tree) else { return Ok(None) };
+    if !git::readable(&tree.repo).await {
+        return Err(Error::Refused(format!("The board cannot read the repository {}.", tree.repo)));
+    }
     let Some(merge) = git::merge_of(&tree.repo, &release.branch, head).await? else { return Ok(None) };
     // another tree is a merge somebody made by hand: it says nothing about checks
     Ok(git::same_tree(&tree.repo, &merge, head).await?.then_some(merge))
@@ -365,7 +385,8 @@ pub(super) async fn lost_code(session: &Session, release: &release::Model) -> Re
     let path = &tree.path;
     let merge = format!("git -C {path:?} merge {last}");
     let there = tree.state != "removed" && Path::new(path).join(".git").exists();
-    let command = if there { merge } else { format!("git worktree add {path:?} {branch} && {merge}") };
+    let command =
+        if there { merge } else { format!("git worktree prune && git worktree add {path:?} {branch} && {merge}") };
     Ok(Some(format!(
         "The branch {branch} was changed in git and does not hold the code of {} any more. Bring it back with {command} \
          in {}, then go on. Or close this release.",
@@ -482,10 +503,6 @@ pub async fn join(key: &str, ticket_id: &str, by: &str, asker: Asker, accept: Op
         return refuse("The release is paused. Let it go on first.");
     }
     if let Some(reason) = reason {
-        let at = match ai_worktree::Entity::find_by_id(ticket_id).one(&session).await? {
-            Some(tree) => git::tip(&tree.repo, &tree.branch).await?,
-            None => None,
-        };
         let mut change = Change::open(key).await?;
         let Some(now) = change.row(ticket_id).map(rows::place_of).transpose()? else {
             return refuse(format!("{ticket_id} is not in release {}.", release.version));
@@ -501,7 +518,12 @@ pub async fn join(key: &str, ticket_id: &str, by: &str, asker: Asker, accept: Op
                 "A run on this ticket waits to start. Cancel it first, or accept it when the run has ended.",
             );
         }
-        let accept = Accept { by: by.to_string(), reason: kb_base::secrets::redact(reason), at, kept: false };
+        let accept = Accept {
+            by: by.to_string(),
+            reason: kb_base::secrets::redact(reason),
+            given: kb_base::time::now_iso(),
+            at: None,
+        };
         change.note(ticket_id, true, |note| note.accept = Some(accept))?;
         change.save().await?;
         // what they would say does not matter any more
@@ -534,7 +556,8 @@ fn both_change(files: &[String]) -> String {
 /// One try, from the note that holds the folder to what follows from its end.
 async fn try_it(release_id: &str, ticket_id: &str) -> End {
     loop {
-        let end = match attempt(release_id, ticket_id).await {
+        let mut word = None;
+        let end = match attempt(release_id, ticket_id, &mut word).await {
             Ok(()) => End::In,
             Err(Stop::End(end)) => end,
             Err(Stop::Error(err)) => {
@@ -542,7 +565,7 @@ async fn try_it(release_id: &str, ticket_id: &str) -> End {
                 End::Refused("The board could not join this ticket. It tries again; the log says more.".into())
             }
         };
-        let settled = settle(release_id, ticket_id, &end).await;
+        let settled = settle(release_id, ticket_id, &end, word.as_deref()).await;
         if let Err(err) = settled {
             tracing::error!(target: "kanban.ai.releases", "The end of the join of {ticket_id} was not kept: {err}");
             rest(release_id, ticket_id, REST);
@@ -564,7 +587,8 @@ async fn try_it(release_id: &str, ticket_id: &str) -> End {
 }
 
 /// Writes what a try came to. A ticket that joined was written already.
-async fn settle(release_id: &str, ticket_id: &str, end: &End) -> Result<(), Error> {
+/// `word` names the word of a person the try went by.
+async fn settle(release_id: &str, ticket_id: &str, end: &End, word: Option<&str>) -> Result<(), Error> {
     let session = database::session();
     let put = rows::tickets_of(&session, release_id).await?.into_iter().find(|row| row.ticket_id == ticket_id);
     let on_the_branch = match put.and_then(|row| note_of(&row).puts) {
@@ -612,7 +636,15 @@ async fn settle(release_id: &str, ticket_id: &str, end: &End) -> Result<(), Erro
         _ => {}
     }
     // whatever came of it, the board has left the folder
+    let not_tied = |accept: &Accept| accept.at.is_none() && Some(accept.given.as_str()) == word;
     change.note(ticket_id, false, |note| {
+        if note.accept.as_ref().is_some_and(not_tied) && *end != End::Again {
+            note.accept = None;
+            if note.text.is_empty() {
+                note.code = "refused".into();
+                note.text = ACCEPT_AGAIN.into();
+            }
+        }
         note.works = None;
         if !on_the_branch {
             note.puts = None;
@@ -634,23 +666,30 @@ fn end<T>(end: End) -> Result<T, Stop> {
     Err(Stop::End(end))
 }
 
-async fn attempt(release_id: &str, ticket_id: &str) -> Result<(), Stop> {
+/// `word` is set to the word of a person this try goes by.
+async fn attempt(release_id: &str, ticket_id: &str, word: &mut Option<String>) -> Result<(), Stop> {
+    // read before anything can fail: a word that this try cannot tie to a commit is over with it
+    let rows = rows::tickets_of(&database::session(), release_id).await?;
+    let put = rows.into_iter().find(|row| row.ticket_id == ticket_id);
+    *word = put.and_then(|row| note_of(&row).accept).map(|accept| accept.given);
     {
         let turn = turn_of(release_id);
         let _one = turn.lock().await;
         write_what_joined(release_id).await?;
     }
-    let the_try = claim(release_id, ticket_id).await?;
-    the_try.is_what_was_accepted().await?;
-    the_try.commit_what_is_left().await?;
-    the_try.is_what_was_accepted().await?;
-    the_try.accepted_at(&the_try.ticket_tip().await?).await?;
+    let the_try = claim(release_id, ticket_id, word).await?;
+    if the_try.accept.as_ref().is_some_and(|accept| accept.at.is_none()) {
+        the_try.tie_the_word().await?;
+    } else {
+        // a file that came after the word gets a commit of its own here, and then the word does not hold for it
+        the_try.commit_what_is_left().await?;
+    }
     the_try.go().await
 }
 
 /// Takes the ticket's folder for the join: the note is written first and then looked whether a run works there, and a
 /// run is noted first and then looks at the note, so one of the two sees the other.
-async fn claim(release_id: &str, ticket_id: &str) -> Result<Try, Stop> {
+async fn claim(release_id: &str, ticket_id: &str, word: &mut Option<String>) -> Result<Try, Stop> {
     if closing() {
         return end(End::Off);
     }
@@ -663,6 +702,7 @@ async fn claim(release_id: &str, ticket_id: &str) -> Result<Try, Stop> {
         return end(End::In);
     }
     let accept = note_of(&row).accept;
+    *word = accept.as_ref().map(|accept| accept.given.clone());
     let joins =
         row.state == TicketState::Checking.name() || (row.state == TicketState::SetAside.name() && accept.is_some());
     if change.state()? != ReleaseState::Running || !joins {
@@ -708,56 +748,63 @@ impl Try {
         Ok(())
     }
 
-    /// Ends the try when the ticket's branch is not on the commit a person accepted: the word was for the code as it was,
-    /// and what came later is looked at by a person or by the checks. Nothing is lost, it stays on the ticket's branch.
-    /// The first try takes what lay in the folder without a commit along: the person accepted the ticket a moment ago.
-    async fn is_what_was_accepted(&self) -> Result<(), Stop> {
-        let Some(accept) = self.word().await? else { return Ok(()) };
-        let Some(at) = accept.at else { return Ok(()) };
-        let head = self.ticket_tip().await?;
-        if head == at || (!accept.kept && self.only_what_was_left(&at, &head).await?) {
+    /// Ends the try when `head`, the commit of the ticket's branch, is not the one a person accepted: the word was for the
+    /// code as it was, and what came later is for a person or for the checks. It stays on the ticket's branch.
+    async fn as_accepted(&self, head: &str) -> Result<(), Stop> {
+        let Some(mine) = &self.accept else { return Ok(()) };
+        let rows = rows::tickets_of(&self.session, &self.release.ticket_id).await?;
+        let row = rows.into_iter().find(|row| row.ticket_id == self.ticket.id);
+        let Some(word) = row.and_then(|row| note_of(&row).accept).filter(|word| word.given == mine.given) else {
+            return end(End::Again);
+        };
+        if word.at.as_deref() == Some(head) {
             return Ok(());
         }
-        let mut change = Change::open(&self.release.ticket_id).await?;
-        change.note(&self.ticket.id, true, |note| {
+        self.change_my_word(|note| {
             note.accept = None;
             note.code = "refused".into();
             note.text = "Its code changed after you accepted it. Look at it and accept it again.".into();
-        })?;
-        change.save().await?;
+        })
+        .await?;
         end(End::Off)
     }
 
-    /// Whether `head` is `at` with nothing but one commit of the board on top, of what lay in the folder.
-    async fn only_what_was_left(&self, at: &str, head: &str) -> Result<bool, Stop> {
-        let parents = git::commit(&self.tree.repo, &format!("{head}^")).await?;
-        let by_the_board = board_commit::Entity::find()
-            .filter(board_commit::Column::TicketId.eq(self.ticket.id.as_str()))
-            .filter(board_commit::Column::Sha.eq(head))
-            .one(&self.session)
-            .await?;
-        Ok(parents.as_deref() == Some(at) && by_the_board.is_some())
-    }
-
-    /// The word of a person that holds now.
-    async fn word(&self) -> Result<Option<Accept>, Stop> {
-        let rows = rows::tickets_of(&self.session, &self.release.ticket_id).await?;
-        Ok(rows.into_iter().find(|row| row.ticket_id == self.ticket.id).and_then(|row| note_of(&row).accept))
-    }
-
-    /// The word of a person is for the commit `head` from now on: the board made it from the one that was accepted.
+    /// The word of a person is for the commit `head` from now on.
     async fn accepted_at(&self, head: &str) -> Result<(), Stop> {
-        if self.accept.is_none() {
-            return Ok(());
-        }
-        let mut change = Change::open(&self.release.ticket_id).await?;
-        change.note(&self.ticket.id, false, |note| {
+        self.change_my_word(|note| {
             if let Some(accept) = note.accept.as_mut() {
                 accept.at = Some(head.to_string());
-                accept.kept = true;
+            }
+        })
+        .await
+    }
+
+    /// Changes the note while it still has the word this try goes by; a newer one is left alone.
+    async fn change_my_word(&self, how: impl FnOnce(&mut Note)) -> Result<(), Stop> {
+        let Some(mine) = &self.accept else { return Ok(()) };
+        let mut change = Change::open(&self.release.ticket_id).await?;
+        change.note(&self.ticket.id, true, |note| {
+            if note.accept.as_ref().is_some_and(|word| word.given == mine.given) {
+                how(note);
             }
         })?;
         Ok(change.save().await?)
+    }
+
+    /// The first try of a word: takes what lies in the folder along and ties the word to that commit. A check that is
+    /// just being stopped may hold the folder for a moment.
+    async fn tie_the_word(&self) -> Result<(), Stop> {
+        let mut looks = 0;
+        while let Err(why) = self.commit_what_is_left().await {
+            looks += 1;
+            let busy = matches!(&why, Stop::End(End::Refused(text)) if text == crate::checks::BUSY_FOLDER);
+            if looks == MOST_LOOKS || !busy {
+                return Err(why);
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            self.still().await?;
+        }
+        self.accepted_at(&self.ticket_tip().await?).await
     }
 
     /// Whether every one of these files was last written before the run ended.
@@ -793,8 +840,8 @@ impl Try {
         if !waits || (accept.is_none() && self.accept.is_some()) {
             return end(End::Off);
         }
-        let whose = |accept: &Accept| (accept.by.clone(), accept.reason.clone());
-        if accept.as_ref().map(whose) == self.accept.as_ref().map(whose) { Ok(()) } else { end(End::Again) }
+        let given = |accept: &Accept| accept.given.clone();
+        if accept.as_ref().map(given) == self.accept.as_ref().map(given) { Ok(()) } else { end(End::Again) }
     }
 
     /// The commit the release branch is on.
@@ -820,8 +867,8 @@ impl Try {
         self.release_folder().await?;
         for _ in 0..MOST_ROUNDS {
             self.still().await?;
-            self.is_what_was_accepted().await?;
             let head = self.ticket_tip().await?;
+            self.as_accepted(&head).await?;
             let onto = self.release_tip().await?;
             if self.accept.is_none() {
                 self.nothing_missing(&head).await?;
@@ -831,7 +878,11 @@ impl Try {
                 let message = format!("Merge {} into {}", self.release.branch, self.tree.branch);
                 let made = git::bring_up_to_date(&self.ticket.id, &self.tree.path, &onto, &message).await?;
                 if self.accept.is_some() {
-                    self.accepted_at(&made).await?;
+                    // a commit that came in between is not what was accepted
+                    let under = git::commit(&self.tree.repo, &format!("{made}^1")).await?;
+                    if under.as_deref() == Some(head.as_str()) {
+                        self.accepted_at(&made).await?;
+                    }
                     // for the person to see; what it says does not hold the ticket up
                     self.check_and_go_on(&made).await?;
                 }

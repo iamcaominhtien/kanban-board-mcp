@@ -116,7 +116,7 @@ pub async fn on_review(ticket_id: &str) -> Result<Option<Value>, Error> {
 }
 
 /// Why the ticket is not handed over: it joins an open release, or is one, or its branch holds the code of a release it
-/// is not in any more.
+/// is not in.
 async fn joins_a_release(ticket_id: &str) -> Result<Option<String>, Error> {
     let session = kb_db::session();
     if let Some(why) = kb_board::tickets::releases::no_handover(&session, ticket_id).await? {
@@ -126,7 +126,7 @@ async fn joins_a_release(ticket_id: &str) -> Result<Option<String>, Error> {
 }
 
 /// Why the board hands the ticket's branch over to nobody, for its card: the branch holds the code of a release the ticket
-/// is not in any more. `None` when it hands it over, and for a ticket in an open release, whose card says that itself.
+/// is not in. `None` when it hands it over, and for a ticket in an open release, whose card says that itself.
 ///
 /// # Errors
 /// A database error, or git could not be asked.

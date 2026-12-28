@@ -18,7 +18,7 @@ mod rows;
 pub mod states;
 mod view;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use async_trait::async_trait;
@@ -484,7 +484,7 @@ async fn leave(session: &Session, release: &release::Model, tickets: &[String]) 
                 free.push(ticket_id.clone());
                 continue;
             }
-            Ok(true) => foreign_code(session, ticket_id, release).await,
+            Ok(true) => Ok(foreign_code(ticket_id, release)),
             Err(err) => Err(err),
         };
         let text = match said {
@@ -529,22 +529,63 @@ async fn carries(session: &Session, release: &release::Model, ticket_id: &str) -
     Ok(false)
 }
 
-/// The release the ticket is in no more (it was moved out, or the release was closed) whose code its branch holds.
+/// The release whose code the ticket's branch holds and that the ticket is not in: it was moved out, the release was
+/// closed, or the ticket never was in it.
 async fn carried(session: &Session, ticket_id: &str) -> Result<Option<release::Model>, Error> {
     let rows =
         release_ticket::Entity::find().filter(release_ticket::Column::TicketId.eq(ticket_id)).all(session).await?;
+    let mut was_in = Vec::new();
     for row in rows {
         let Some(release) = release::Entity::find_by_id(row.release_id.as_str()).one(session).await? else { continue };
         let left = row.state == TicketState::MovedOut.name() || !kb_board::tickets::releases::is_open(&release.state);
         if left && carries(session, &release, ticket_id).await? {
             return Ok(Some(release));
         }
+        was_in.push(row.release_id);
+    }
+    merged_in(session, ticket_id, &was_in).await
+}
+
+/// The release that is not released and whose branch was merged into the ticket's branch by hand or by a run, though the
+/// ticket is not one of `known`, the releases it is or was in. Only the merges the board made on the branch of a release
+/// tell: a commit of the ticket itself may be in a release with another ticket, and stays the ticket's own.
+async fn merged_in(session: &Session, ticket_id: &str, known: &[String]) -> Result<Option<release::Model>, Error> {
+    let Some(tree) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(None) };
+    let Some(ticket) = ticket::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(None) };
+    let others = release::Entity::find()
+        .filter(release::Column::TicketId.is_not_in(known.iter().map(String::as_str).chain([ticket_id])))
+        .filter(release::Column::State.ne(ReleaseState::Released.name()))
+        .filter(release::Column::BaseBranch.ne(""))
+        .all(session)
+        .await?;
+    let mut new_in: HashMap<String, HashSet<String>> = HashMap::new();
+    for release in others {
+        let folder = ai_worktree::Entity::find_by_id(release.ticket_id.as_str()).one(session).await?;
+        if release.project_id != ticket.project_id && folder.is_none_or(|folder| folder.repo != tree.repo) {
+            continue;
+        }
+        let rows = rows::tickets_of(session, &release.ticket_id).await?;
+        let joined: Vec<String> = rows.into_iter().filter_map(|row| row.joined_commit).collect();
+        if joined.is_empty() {
+            continue;
+        }
+        if !new_in.contains_key(&release.base_branch) {
+            // without the repository nothing is merged or pushed
+            if !git::readable(&tree.repo).await {
+                return Ok(None);
+            }
+            let commits = git::not_in_base(&tree.repo, &tree.branch, &release.base_branch).await?;
+            new_in.insert(release.base_branch.clone(), commits);
+        }
+        if joined.iter().any(|commit| new_in[&release.base_branch].contains(commit)) {
+            return Ok(Some(release));
+        }
     }
     Ok(None)
 }
 
-/// Why the ticket is handed over by nobody but a person in git: its branch holds the code of a release it is not in any
-/// more, and the other tickets' work would go along. `None` for every other ticket; the folder of one that held such
+/// Why the ticket is handed over by nobody but a person in git: its branch holds the code of a release it is not in,
+/// and the other tickets' work would go along. `None` for every other ticket; the folder of one that held such
 /// code before is compared with the base branch again.
 pub(crate) async fn held_back(session: &Session, ticket_id: &str) -> Result<Option<String>, Error> {
     if let Some(why) = why_held_back(session, ticket_id).await? {
@@ -575,42 +616,17 @@ pub(crate) async fn why_held_back(session: &Session, ticket_id: &str) -> Result<
             release.version, release.branch
         )));
     }
-    foreign_code(session, ticket_id, &release).await.map(Some)
+    Ok(Some(foreign_code(ticket_id, &release)))
 }
 
-/// Says that the ticket's branch holds code of the release, and how it gets off. The command is named only when it takes
-/// all of that code off: a rebase that leaves some gives it new ids, and then nobody can tell whose it was.
-async fn foreign_code(session: &Session, ticket_id: &str, release: &release::Model) -> Result<String, Error> {
-    let (version, branch, base) = (&release.version, &release.branch, &release.base_branch);
-    let how = if one_rebase_is_enough(session, ticket_id, release).await? {
-        format!("Take it off first: git rebase --onto {base} {branch}")
-    } else {
-        format!("First make its branch new from {base}, with only the commits of {ticket_id}.")
-    };
-    Ok(format!("The branch of {ticket_id} also holds code of release {version} that is not in {base}. {how}"))
-}
-
-/// Whether everything foreign in the ticket's branch is on the branch of this release: that branch is there with what
-/// joined, and the ticket carries no code of another release.
-async fn one_rebase_is_enough(session: &Session, ticket_id: &str, release: &release::Model) -> Result<bool, Error> {
-    let Some(tree) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(false) };
-    let Some(tip) = git::tip(&tree.repo, &release.branch).await? else { return Ok(false) };
-    for commit in rows::tickets_of(session, &release.ticket_id).await?.into_iter().filter_map(|row| row.joined_commit) {
-        if !git::holds(&tree.repo, &tip, &commit).await? {
-            return Ok(false);
-        }
-    }
-    let rows =
-        release_ticket::Entity::find().filter(release_ticket::Column::TicketId.eq(ticket_id)).all(session).await?;
-    for row in rows.into_iter().filter(|row| row.release_id != release.ticket_id) {
-        let other = release::Entity::find_by_id(row.release_id.as_str()).one(session).await?;
-        if let Some(other) = other {
-            if carries(session, &other, ticket_id).await? {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
+/// Says that the ticket's branch holds code of the release. No command is named: a rebase that leaves some of that code
+/// gives it new ids, and then nobody can tell whose it was.
+fn foreign_code(ticket_id: &str, release: &release::Model) -> String {
+    let (version, base) = (&release.version, &release.base_branch);
+    format!(
+        "The branch of {ticket_id} also holds code of release {version} that is not in {base}. First make its branch new \
+         from {base}, with only the commits of {ticket_id}."
+    )
 }
 
 /// Who asks for something.

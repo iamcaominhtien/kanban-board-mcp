@@ -4,6 +4,7 @@
 //! never over a file that git ignores there. Before a merge the board leaves a mark (`kanban-join` in the git folder of
 //! the worktree) with the commit it merges: a merge that is found open later is only taken back when it is that one.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use kb_base::pytext;
@@ -97,6 +98,21 @@ pub(crate) async fn carries(dir: &str, branch: &str, release: &str, base: &str) 
 /// Whether the base branch, here or as `origin` had it last, holds the commit.
 pub(crate) async fn in_base(dir: &str, commit: &str, base: &str) -> Result<bool, worktrees::Error> {
     Ok(holds(dir, base, commit).await? || holds(dir, &format!("refs/remotes/origin/{base}"), commit).await?)
+}
+
+/// The commits of `branch` that are neither in `base` here nor in the one of `origin`.
+pub(crate) async fn not_in_base(dir: &str, branch: &str, base: &str) -> Result<HashSet<String>, worktrees::Error> {
+    let Some(tip) = tip(dir, branch).await? else { return Ok(HashSet::new()) };
+    let mut args = vec!["rev-list".to_string(), tip];
+    for name in [base.to_string(), format!("refs/remotes/origin/{base}")] {
+        args.extend(commit(dir, &name).await?.map(|id| format!("^{id}")));
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = git_try(dir, &args).await?;
+    if out.returncode != 0 {
+        return Err(worktrees::Error::Other(format!("Git could not list the commits of {branch}.")));
+    }
+    Ok(out.stdout.lines().map(str::to_string).collect())
 }
 
 async fn mark_path(dir: &str) -> Result<PathBuf, worktrees::Error> {

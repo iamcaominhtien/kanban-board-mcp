@@ -870,12 +870,15 @@ async fn test_a_release_whose_branch_lost_what_joined_is_paused_and_says_how_to_
     assert!(why.contains(&said), "{why}");
     assert_eq!(refused(releases::go_on(&b.key).await), why, "nothing goes on without it");
     // without the folder the command makes it first
-    common::git(&b.repo, &["worktree", "remove", "--force", &place]);
+    std::fs::remove_dir_all(&place).expect("deleted by hand");
     let why = refused(releases::go_on(&b.key).await);
     assert!(
-        why.contains(&format!("git worktree add {place:?} release/5.12 && git -C {place:?} merge {short} in ")),
+        why.contains(&format!(
+            "git worktree prune && git worktree add {place:?} release/5.12 && git -C {place:?} merge {short} in "
+        )),
         "{why}"
     );
+    common::git(&b.repo, &["worktree", "prune"]);
     common::git(&b.repo, &["worktree", "add", "-q", &place, "release/5.12"]);
     common::git(&b.release_folder(), &["merge", "-q", &merge]);
     releases::go_on(&b.key).await.expect("goes on");
@@ -934,8 +937,9 @@ async fn test_a_ticket_that_leaves_takes_no_code_of_the_release_along() {
     // the folder of ticket 1 began with the code of ticket 0
     let said = merge(1).await;
     let wanted = format!(
-        "The branch of {} also holds code of release 5.12 that is not in main. Take it off first: git rebase --onto \
-         main release/5.12",
+        "The branch of {} also holds code of release 5.12 that is not in main. First make its branch new \
+         from main, with only the commits of {}.",
+        b.id(1),
         b.id(1)
     );
     assert_eq!(said, json!({"merged": false, "refused": wanted, "release": true}));
@@ -961,6 +965,42 @@ async fn test_a_ticket_that_leaves_takes_no_code_of_the_release_along() {
     assert_eq!(merge(1).await["merged"], true);
     let list = common::git(&b.repo, &["ls-tree", "-r", "--name-only", "main"]);
     assert!(list.contains("b.txt") && list.contains("early.txt") && !list.contains("a.txt"), "{list}");
+}
+
+#[tokio::test]
+async fn test_a_ticket_that_never_was_in_the_release_takes_no_code_of_it_along() {
+    let _g = common::init().await;
+    let b = running("rel_never_in", 1, "true").await;
+    let mut plain = Vec::new();
+    for name in ["Merged", "Stacked"] {
+        let ticket = common::ticket(&b.pid, name, "in_progress").await;
+        common::ensure_worktree(&ticket, &b.repo).await.expect("ensure").expect("a folder");
+        plain.push(ticket.id);
+    }
+    let folder_of = async |id: &str| {
+        let row = ai_worktree::Entity::find_by_id(id).one(&database::session()).await.expect("read");
+        PathBuf::from(row.expect("a folder").path)
+    };
+    let merge = async |id: &str| kb_ai_work::worktrees::merge(id, ME).await.expect("an answer");
+    let (merged, stacked) = (folder_of(&plain[0]).await, folder_of(&plain[1]).await);
+    common::write_files(&stacked, &[("s.txt", "s")]);
+    common::git(&stacked, &["add", "."]);
+    common::git(&stacked, &["commit", "-q", "-m", "s"]);
+    // the ticket of the release was built on the work of a plain one
+    b.folder(0).await;
+    common::git(&b.folder_of(0).await, &["merge", "-q", &tip(&stacked, "HEAD")]);
+    b.work(0, &[("a.txt", "a")]).await;
+    b.join(0).await.expect("joined");
+    common::git(&merged, &["merge", "-q", "--no-edit", "release/5.12"]);
+    let refused = merge(&plain[0]).await["refused"].as_str().expect("refused").to_string();
+    assert!(refused.contains("also holds code of release 5.12"), "{refused}");
+    let card = kb_ai_work::worktrees::not_handed_over(&database::session(), &plain[0]).await.expect("an answer");
+    assert_eq!(card, Some(refused));
+    assert_eq!(tip(&b.repo, "main"), b.main);
+    // the other holds nothing but its own work, though that is in the release too
+    assert_eq!(merge(&plain[1]).await["merged"], true);
+    releases::close(&b.key, ME).await.expect("closed");
+    assert!(merge(&plain[0]).await["refused"].is_string(), "also when the release is closed");
 }
 
 #[tokio::test]
@@ -999,16 +1039,13 @@ async fn test_after_a_close_nothing_of_the_release_gets_to_the_base_branch() {
     assert!(said.contains("also holds code of release 5.12"), "{said}");
     assert_eq!(tip(&b.repo, "main"), b.main);
 
-    // with the branch gone no command is named: what a person committed on it would stay, with new ids
+    // no command is named: a rebase that leaves some of that code gives it new ids
     assert!(
         said.ends_with(&format!("First make its branch new from main, with only the commits of {}.", b.id(1))),
         "{said}"
     );
-    common::git(&b.repo, &["branch", "release/5.12", &merge_of_a]);
-    let said = merge(1).await["refused"].as_str().expect("refused").to_string();
-    let command = said.split("Take it off first: git ").nth(1).expect("a command");
     let folder = b.folder_of(1).await;
-    common::git(&folder, &command.split(' ').collect::<Vec<_>>());
+    common::git(&folder, &["rebase", "-q", "--onto", "main", &merge_of_a]);
     assert!(folder.join("b.txt").exists() && !folder.join("a.txt").exists());
     assert_eq!(merge(1).await["refused"], serde_json::Value::Null);
 }
@@ -1061,6 +1098,23 @@ async fn test_the_word_of_a_person_is_only_for_the_code_as_it_was() {
         std::fs::write(&mine, "mine").expect("write");
     }
     std::fs::remove_file(&mine).expect("remove");
+
+    // what the first try cannot tie to a commit is not kept for later: here a merge is open in the folder
+    let head = tip(&folder, "HEAD");
+    std::fs::write(
+        PathBuf::from(common::git(&folder, &["rev-parse", "--absolute-git-dir"]).trim()).join("MERGE_HEAD"),
+        &head,
+    )
+    .expect("an open merge");
+    assert!(refused(accept().await).contains("merge is open"));
+    again(&b, "merge is open").await;
+    common::git(&folder, &["merge", "--quit"]);
+    // nor over a restart of the board
+    b.note(0, json!({"accept": {"by": ME, "reason": "Fine.", "given": "x"}})).await;
+    releases::start();
+    common::until(20, async || b.view().await["tickets"][0]["accepted"].is_null()).await;
+    again(&b, "accept it again").await;
+
     accept().await.expect("joined");
     assert!(b.on_release().contains(&"later.txt".to_string()));
 }
@@ -1100,33 +1154,6 @@ async fn test_a_release_can_be_closed_without_its_repository() {
     releases::move_out(&b.key, b.id(1)).await.expect("moved out");
     releases::close(&b.key, ME).await.expect("closed");
     assert_eq!(b.view().await["state"], "closed");
-}
-
-#[tokio::test]
-async fn test_no_command_is_named_that_leaves_code_of_another_release() {
-    let _g = common::init().await;
-    let b = running("rel_two_releases", 2, "true").await;
-    b.work(0, &[("a.txt", "a")]).await;
-    b.join(0).await.expect("joined");
-    b.work(1, &[("b.txt", "b")]).await;
-    releases::move_out(&b.key, b.id(1)).await.expect("moved out");
-    let held = async || {
-        let said = kb_ai_work::worktrees::merge(b.id(1), ME).await.expect("an answer");
-        said["refused"].as_str().expect("refused").to_string()
-    };
-    assert!(held().await.contains("git rebase --onto main release/5.12"));
-    // another release takes the ticket, and its branch takes that one's code in
-    let other = new_release(&b.pid, "5.13").await.expect("a release");
-    releases::add(&other, b.id(1), Asker::Person).await.expect("added");
-    releases::approve(&other, ME, Confirm::NotAsked).await.expect("approved");
-    let theirs = b.release_folder().with_file_name("release-5.13");
-    common::write_files(&theirs, &[("c.txt", "c")]);
-    common::git(&theirs, &["add", "-A"]);
-    common::git(&theirs, &["commit", "-qm", "of 5.13"]);
-    common::git(&b.folder_of(1).await, &["merge", "-q", "--no-edit", "release/5.13"]);
-    releases::close(&other, ME).await.expect("closed");
-    let why = held().await;
-    assert!(why.contains("First make its branch new from main") && !why.contains("rebase"), "{why}");
 }
 
 #[tokio::test]
