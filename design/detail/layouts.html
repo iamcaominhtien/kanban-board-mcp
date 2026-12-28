@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home: layouts and settings (B8b)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="desk.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script src="snapshot.js"></script>
+<script src="art.js"></script>
+<script src="desk.js"></script>
+<script>
+'use strict';
+const { esc, at } = P;
+const m = (state) => `layouts.menu.${state}`;
+const h = (state) => `layouts.home.${state}`;
+const c = (state) => `layouts.settings.${state}`;
+/** Each layout: [widget, size, column, row from the bottom, and for Ticket which one]. `ticket` may stand more than once. */
+const LAYS = {
+  full: [['your_turn', '2x2', 0, 0], ['checks', '2x1', 2, 1], ['ready_to_close', '2x1', 2, 0], ['waiting_on', '2x1', 4, 1], ['claude_usage', '2x1', 4, 0], ['review', '1x1', 6, 1], ['overdue', '1x1', 7, 1], ['tokens', '2x1', 6, 0], ['apps', '1x1', 8, 1], ['new_ticket', '1x1', 9, 1], ['open_board', '2x1', 8, 0]],
+  board: [['your_turn', '3x1', 0, 0], ['overdue', '1x1', 3, 0], ['claude_usage', '2x1', 4, 0], ['tokens', '2x1', 6, 0], ['apps', '1x1', 8, 0], ['new_ticket', '1x1', 9, 0]],
+  shelf: [['your_turn', '2x2', 0, 0], ['ticket', '2x1', 2, 1, 'KAN-140'], ['ticket', '2x1', 2, 0, 'KAN-145'], ['ticket', '2x1', 4, 1, 'KAN-158'], ['claude_usage', '2x1', 4, 0], ['review', '1x1', 6, 1], ['overdue', '1x1', 7, 1], ['tokens', '2x1', 6, 0], ['apps', '1x1', 8, 1], ['new_ticket', '1x1', 9, 1], ['open_board', '2x1', 8, 0]],
+  turn: [['your_turn', '2x2', 0, 0], ['review', '2x1', 2, 1], ['checks', '2x1', 4, 1], ['waiting_on', '2x1', 6, 1], ['next_up', '2x1', 8, 1], ['ready_to_close', '2x1', 2, 0], ['away', '2x1', 4, 0], ['day_so_far', '4x1', 6, 0]],
+  side: [['ticket', '2x1', 0, 4, 'KAN-140'], ['ticket', '2x1', 0, 3, 'KAN-145'], ['ticket', '2x1', 0, 2, 'KAN-158'], ['your_turn', '2x2', 0, 0], ['review', '1x1', 2, 4], ['overdue', '1x1', 2, 3], ['claude_usage', '1x1', 2, 2], ['apps', '1x1', 2, 1], ['new_ticket', '1x1', 2, 0]],
+  picture: [['your_turn', '1x1', 0, 0], ['review', '1x1', 1, 0], ['claude_usage', '1x1', 2, 0]],
+  asked: [['tokens', '2x1', 0, 1], ['claude_usage', '2x1', 2, 1], ['context', '2x1', 4, 1], ['review', '2x1', 6, 1], ['checks', '2x1', 8, 1], ['day_so_far', '4x1', 0, 0], ['your_turn', '3x1', 4, 0], ['overdue', '1x1', 7, 0], ['apps', '1x1', 8, 0], ['new_ticket', '1x1', 9, 0]],
+};
+const NAMES = [['full', 'Board and shelf', 'Everything at once'], ['board', 'Board', 'While teams work'], ['shelf', 'Shelf', 'Picture first'], ['turn', 'Your turn', 'Morning, or back from a break'], ['side', 'Side', 'Windows in the middle'], ['picture', 'Picture', 'Rest, or sharing the screen']];
+const BOARDED = { full: 2, board: 1 };
+/** Home in one layout. */
+function home(box, name, marks = true) {
+  // a layout with one row of widgets leaves the board one row lower; a layout with no board has no project button
+  const at_ = name === 'board' ? { ...box, head: box.head + D.PITCH } : box;
+  const top = D.header(at_, { noProject: !BOARDED[name], layoutsFocus: marks && name !== 'asked', layoutsTo: m('open'), widgetsTo: 'gallery.open.now', gearTo: c('open') });
+  const places = LAYS[name].filter((place) => (BOARDED[name] ? D.fits(box, place) : D.inside(box, place)));
+  const tiles = places.map(([kind, sz, col, row, ticket], i) => D.widget(kind, sz, 'normal', ...D.slot(box, col, row, sz), { el: `w-${kind}-${i}`, hit: false, ...(ticket ? { key: ticket, tone: { 'KAN-140': 'orange', 'KAN-158': 'own' }[ticket] } : {}) })).join('');
+  return (BOARDED[name] ? D.board(at_, { shelfRows: BOARDED[name] }) : '') + tiles + top;
+}
+const layout = (name, o = {}) => D.screen((box) => home(box, name) + (o.after?.(box) ?? ''));
+const COLUMN = 24, CARD_H = 11;
+/** The small drawing of a layout on its tile. */
+function thumb(name) {
+  const marks = LAYS[name].map(([kind, sz, col, row]) => {
+    const [w, t] = sz.split('x').map(Number);
+    return `<i class="t-${D.WIDGETS[kind].tone}" ${D.xy(3 + col * 14, 91 - (row + t) * 13, `;width:${w * 14 - 3}px;height:${t * 13 - 3}px`)}></i>`;
+  }).join('');
+  // each column as a stack of small cards, as the pictures of HaMenu draw it
+  const cols = BOARDED[name] ? [0, 1, 2, 3, 4].map((k) => Array.from({ length: name === 'full' ? 3 : 4 }, (_, j) => `<i class="top" ${D.xy(5 + k * 28, 14 + j * 14, `;width:${COLUMN}px;height:${CARD_H}px`)}></i>`).join('')).join('') : '';
+  return `<span class="thumb" aria-hidden="true"><b class="sun"></b><b class="tree"></b>${cols}${marks}</span>`;
+}
+const tiles = (o) => `<div class="tiles" data-v="Layout tiles">${NAMES.map(([k, title, sub]) => `<button type="button" class="tile${o.tileLook === k ? ` is-${o.look ?? 'focus'}` : ''}" aria-pressed="${k === (o.current ?? 'full')}"${at({ v: 'Layout tile', el: `tile-${k}`, label: `${title}. ${sub}`, to: o.to?.[k], focus: o.tileFocus === k })}>${thumb(k)}<b>${title}</b><span class="tile-sub">${sub}</span></button>`).join('')}</div>`;
+/** The Layouts menu under its button, over Home. o: {suggest, wish, off, ...} */
+function menu(o = {}) {
+  return D.screen((box) => {
+    const [name, why] = o.suggest ?? ['Your turn', '3 questions and 2 reviews wait for you.'];
+    const suggest = o.noSuggest ? '' : `<button type="button" class="suggest${o.suggestLook ? ` is-${o.suggestLook}` : ''}"${at({ v: 'Suggested layout', to: o.suggestTo })}><b>Suggested now: ${esc(name)} <span aria-hidden="true">→</span></b>${esc(why)}</button>`;
+    const wish = `<label class="field-label" for="wish">Or say what you want to see</label><div class="field-row"><input class="field" id="wish" data-v="Wish field" value="${esc(o.wish ?? '')}" placeholder="I want to see tokens and reviews"${o.off ? ' disabled' : ''}>${o.off ? '' : D.bt(o.asking ? 'Asking…' : 'Ask AI', { to: o.askTo, focus: o.askFocus })}</div><div class="foot"><span data-v="What a wish costs">${esc(o.off ?? 'Uses your Claude plan.')}</span></div>`;
+    const body = o.body ?? `${suggest}${o.line ?? ''}${tiles(o)}${wish}<div class="foot">${D.bt('Arrange widgets', { sand: true, to: o.arrangeTo })}${D.bt('Reset', { sand: true, to: o.resetTo })}</div>`;
+    const panel = D.panel({ x: box.right - 568, y: 108, w: 568, h: Math.min(box.H - 150, 720), label: 'Layouts', modal: true }, body);
+    return home(box, o.current ?? 'full', false) + panel;
+  });
+}
+const preview = (text, buttons) => (box) => D.news(box, text, buttons);
+/** The panel over a layout an AI proposed: what changed, and keep it or not. */
+const proposed = (box) => `<div class="panel preview" role="status" data-el="preview" data-v="Preview of a proposed layout" style="left:${Math.round((box.W - 720) / 2)}px"><p data-v="What was changed"><b>Preview</b>Tokens, usage and reviews are on top. Your turn stays, because a question waits.</p><span class="btns">${D.bt('Put back', { sand: true, to: h('full') })}${D.bt('Keep', { to: h('kept'), focus: true })}</span></div>`;
+const reset = () => D.screen((box) => home(box, 'full', false) + D.ask(box, { title: 'Reset Board and shelf?', lines: ['Its widgets go back to their first places. Other layouts keep theirs.'], buttons: `${D.bt('Cancel', { sand: true, to: m('open') })}${D.bt('Reset', { to: m('reset_done'), focus: true })}` }));
+
+// ---- Settings
+/** The part of Settings above Screens. o: {values, off, bad, note, web} */
+function settings(o = {}) {
+  return D.screen((box) => {
+    const v = { background: 'The Starry Night', movement: 'Full', start: 'The last one shown', days: '7 days', layout: 'Board and shelf', displays: 'Picture', lock: 'Board', ...o.values };
+    const sel = (name, key) => D.select(v[key], { name, el: `sel-${key}`, to: o.toSelect?.[key], focus: o.focus === key, look: o.focus === key ? 'focus' : undefined });
+    const sw = (key, name) => D.toggle(!(o.off ?? ['desktop']).includes(key), name, { to: o.toSwitch?.[key], focus: o.focus === key });
+    const computer = o.web ? '' : `${D.section('Computer')}${D.setRow('Home on the desktop', 'Home stands behind your icons, in place of the wallpaper.', sw('desktop', 'Home on the desktop'))}${D.setRow('Gather desktop icons in Apps', 'No file is moved or renamed.', sw('gather', 'Gather desktop icons in Apps'))}${D.setRow('Lock screen', 'What it shows, and when.', sel('Lock screen', 'lock'))}`;
+    const body = o.bare ?? `${o.note ?? ''}<div data-el="body">${D.section('Look')}${D.setRow('Background', 'The widgets change paint with it.', sel('Background', 'background'))}${D.setRow('Movement', 'Always calm on battery.', sel('Movement', 'movement'))}${D.section('Active board')}${D.setRow('Project at start', 'Separate from the project open in the app.', sel('Project at start', 'start'))}${D.setRow('Show changes from', 'Work in progress and what waits for you always show.', sel('Show changes from', 'days'))}${D.setRow('Backlog column', 'On screens of 12 squares or more.', sw('backlog', 'Backlog column'))}${D.section('Layouts')}${D.setRow('Start with', 'Each layout keeps its own changes.', sel('Start with', 'layout'))}${D.setRow('Suggest a layout', 'A line in the Layouts menu. Uses no tokens.', sw('suggest', 'Suggest a layout'))}${D.setRow('Ask AI for a layout', 'Only when you send a wish. Uses your Claude plan.', sw('ai', 'Ask AI for a layout'))}${D.setRow('Other displays', 'The board shows on the main one.', sel('Other displays', 'displays'))}${computer}</div>`;
+    return home(box, 'full', false) + D.settings(box, body, { doneTo: o.doneTo ?? 'home.board.normal' }) + (o.menu?.(box) ?? '');
+  });
+}
+/** The entries of every choice of Settings; the second one of each list is the one that can be clicked here. */
+const CHOICES = {
+  movement: ['Movement', ['Full', 'Calm', 'Still'], 260],
+  background: ['Background', ['The Starry Night', 'Wheat Field with Cypresses', 'Café Terrace at Night'], 200],
+  start: ['Project at start', ['The last one shown', 'Kanban Redesign', 'Notes', 'All runs'], 380],
+  days: ['Show changes from', ['Today', '7 days', '14 days', '30 days'], 440],
+  layout: ['Start with', NAMES.map(([, title]) => title), 420],
+  displays: ['Other displays', ['Picture', 'Same as main', 'Nothing'], 520],
+  lock: ['Lock screen', ['Board', 'Numbers only', 'Picture'], 560],
+};
+const options = (key) => (box) => {
+  const [name, entries, y] = CHOICES[key];
+  const current = key === 'days' ? '7 days' : entries[0];
+  return `<div class="panel panel-menu" role="listbox" aria-label="${name}" data-el="menu" data-v="List of a choice" ${D.xy(Math.round((box.W + 700) / 2) - 346, y)}>${entries.map((t, i) => `<button type="button" class="sel" role="option" aria-selected="${t === current}"${at({ v: 'Entry of a list', to: i === 1 ? c('saved') : undefined, focus: t === current })}><span>${esc(t)}</span></button>`).join('')}</div>`;
+};
+
+const applied = Object.fromEntries(NAMES.map(([k]) => [k, h(k)]));
+const SPEC = {
+  'home.full': () => layout('full'),
+  'home.board': () => layout('board'),
+  'home.shelf': () => layout('shelf'),
+  'home.turn': () => layout('turn'),
+  'home.side': () => layout('side'),
+  'home.picture': () => layout('picture'),
+  'home.asked': () => layout('asked', { after: proposed }),
+  'home.kept': () => layout('asked', { after: preview('Kept as your own layout', D.lineButton('Put back', { to: h('full') })) }),
+  'menu.loading': () => menu({ body: `<div tabindex="-1" data-focus aria-label="Loading">${D.skel()}</div>` }),
+  'menu.failed': () => menu({ body: `${D.line("Couldn't read your layouts.", { bad: true, after: D.bt('Try again', { sand: true, to: m('loading'), focus: true }) })}` }),
+  'menu.open': () => menu({ to: applied, suggestTo: h('turn'), askTo: m('asking'), arrangeTo: 'gallery.arrange.on', resetTo: m('reset_ask') }),
+  'menu.quiet': () => menu({ suggest: ['Picture', 'Nothing is waiting for your answer.'], suggestTo: h('picture') }),
+  'menu.runs': () => menu({ suggest: ['Board', '3 tickets are being worked on.'], suggestTo: h('board') }),
+  'menu.evening': () => menu({ suggest: ['Picture', 'It is after 19:00.'], suggestTo: h('picture') }),
+  'menu.no_suggestion': () => menu({ noSuggest: true, to: applied }),
+  'menu.hover': () => menu({ tileLook: 'board', look: 'hover', to: { board: h('board') } }),
+  'menu.pressed': () => menu({ tileLook: 'board', look: 'pressed' }),
+  'menu.focus': () => menu({ tileFocus: 'board', tileLook: 'board', look: 'focus', to: { board: h('board') } }),
+  'menu.typed': () => menu({ wish: 'I want to see tokens and reviews', askTo: m('asking') }),
+  'menu.asking': () => menu({ wish: 'I want to see tokens and reviews', asking: true, askTo: h('asked'), askFocus: true }),
+  'menu.not_possible': () => menu({ wish: 'Show my calendar', line: D.line('Home has no calendar widget. Nothing changed.'), askTo: m('asking') }),
+  'menu.ai_failed': () => menu({ wish: 'I want to see tokens and reviews', line: D.line("Claude didn't answer. Nothing changed.", { bad: true }), askTo: m('asking') }),
+  'menu.ai_off': () => menu({ off: 'Ask AI for a layout is off in Settings.' }),
+  'menu.no_account': () => menu({ off: 'No Claude account on this computer. Sign in with claude to ask.' }),
+  'menu.reset_ask': () => reset(),
+  'menu.reset_done': () => menu({ line: D.line('Board and shelf is as it was at first.') }),
+  'menu.long': () => menu({ suggest: ['Your turn', '1,240 questions wait for you.'], wish: 'Tôi muốn xem số token đã dùng, các lượt review và những việc đang chờ tôi trả lời' }),
+  'settings.loading': () => settings({ bare: `<div data-el="body">${D.skel()}${D.skel()}</div>` }),
+  'settings.failed': () => settings({ bare: D.line("Couldn't read your settings.", { bad: true, el: 'body', after: D.bt('Try again', { sand: true, to: c('loading'), focus: true }) }) }),
+  'settings.open': () => settings({ toSelect: { movement: c('choosing'), background: c('choosing_background'), start: c('choosing_start'), days: c('choosing_days'), layout: c('choosing_layout'), displays: c('choosing_displays'), lock: c('choosing_lock') }, toSwitch: { backlog: c('switched'), suggest: c('suggest_off'), ai: c('ai_off') } }),
+  'settings.choosing': () => settings({ menu: options('movement') }),
+  ...Object.fromEntries(Object.keys(CHOICES).filter((k) => k !== 'movement').map((k) => [`settings.choosing_${k}`, () => settings({ menu: options(k) })])),
+  'settings.saved': () => settings({ values: { movement: 'Calm' } }),
+  'settings.switched': () => settings({ off: ['backlog', 'desktop'], toSwitch: { backlog: c('open') } }),
+  'settings.suggest_off': () => settings({ off: ['suggest', 'desktop'], toSwitch: { suggest: c('open') } }),
+  'settings.ai_off': () => settings({ off: ['ai', 'desktop'], toSwitch: { ai: c('open') } }),
+  'settings.not_saved': () => settings({ note: D.line("Couldn't save. The setting is as it was.", { bad: true }) }),
+  'settings.other_window': () => settings({ values: { movement: 'Still' }, note: D.line('Changed in another window.') }),
+  'settings.web': () => settings({ web: true }),
+  'settings.focus': () => settings({ focus: 'movement', toSelect: { movement: c('choosing') } }),
+};
+const render = Object.fromEntries(Object.entries(SPEC).map(([k, v]) => [`layouts.${k}`, v]));
+KB.start({ screen: 'layouts', title: 'Home: layouts and settings', render });
+</script>
+</body>
+</html>

@@ -11,16 +11,30 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { measure, audit, play, focused } from './check-page.mjs';
+import { blinks, knownField } from './rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
 const only = flag('--screen') ? args[args.indexOf('--screen') + 1] : null;
 const file = (name) => path.join(HERE, name);
+/** The sample data of Home, read when a page of Home is looked at: a copy of this folder alone has none. */
+const sample = () => JSON.parse(fs.readFileSync(path.join(HERE, '..', 'home', 'home-snapshot.json'), 'utf8'));
 const read = (name) => fs.readFileSync(file(name), 'utf8');
 
-const SCREENS = { criteria: 'A2', question: 'A3', outside: 'A4', checks: 'A5', release: 'A6', goal: 'A7a', plan: 'A7b', drive: 'A8', rules: 'A9', go: 'A10a', releasepage: 'A10b' };
+const SCREENS = { criteria: 'A2', question: 'A3', outside: 'A4', checks: 'A5', release: 'A6', goal: 'A7a', plan: 'A7b', drive: 'A8', rules: 'A9', go: 'A10a', releasepage: 'A10b', home: 'B6', widgets: 'B7a', gallery: 'B8a', layouts: 'B8b', desktop: 'B10', apps: 'B15', screens: 'B20' };
 const WIDTHS = [1280, 820, 390];
+/** The pages of Home (B0a): they fill the window at the design size of its ratio and have one look, the painting's. */
+export const HOME = ['home', 'widgets', 'gallery', 'layouts', 'desktop', 'apps', 'screens'];
+/** The windows a screen is looked at in. `main` is the one its parts, clicks and values are read in; `shot` names its picture. */
+const view = (width, height, o = {}) => ({ width, height, theme: 'light', zoom: null, touch: false, shot: null, main: false, ...o });
+export const viewsOf = (screen) => (HOME.includes(screen)
+  ? [view(1600, 1000, { main: true, touch: true }), view(2560, 1080, { shot: 'png', touch: true }), view(1280, 800, { shot: 'small.png', touch: true }),
+    view(1920, 1080, { touch: true }), view(1080, 1920, { touch: true }), view(1920, 1080, { zoom: 1.25, touch: true }), view(1920, 1080, { zoom: 1.5, touch: true })]
+  : WIDTHS.flatMap((width) => ['light', 'dark'].map((theme) => view(width, 480, {
+    theme, touch: width < 1100, main: width === 1280 && theme === 'light', shot: { '1280 light': 'png', '390 light': '390.png', '1280 dark': 'dark.png' }[`${width} ${theme}`] ?? null,
+  }))));
+const called = (v) => `${v.width}${v.zoom ? ` px at ${v.zoom * 100}%` : ' px'}${v.height === 480 ? `, ${v.theme}` : ` × ${v.height}`}`;
 /** The pages of A0b: some of their lists keep the browser's small type, which they shipped with. */
 const BEFORE_A0C = ['criteria', 'question', 'outside', 'checks', 'release'];
 const KINDS = ['empty', 'loading', 'normal', 'long text', 'Vietnamese text', 'many', 'too many', 'pointer over', 'pressed', 'keyboard focus', 'disabled with its reason', 'at work', 'done', 'failed', 'not connected', 'changed by somebody else meanwhile', 'no right to change'];
@@ -145,6 +159,7 @@ function checkRows(rows, names) {
       for (const c of m.changes ?? []) checkChange(where, c, names);
     }
     for (const c of r.runs ?? []) checkChange(`${at}, goes on`, c, names);
+    if (HOME.includes(r.screen)) for (const f of blinks(r)) fault(at, f);
     if (r.motion !== motionOf(r)) fault(at, 'the field motion is not the text of its moves: run check.mjs --write');
   }
   for (const [screen, ticket] of Object.entries(SCREENS)) if (!rows.some((r) => r.screen === screen && r.tickets?.includes(ticket))) fault(screen, `no state names ${ticket}`);
@@ -249,7 +264,10 @@ async function browser() {
 }
 /** Opens one screen and looks at each of its states in every width and both looks. */
 async function drive(chromium, screen, rows, shots) {
-  const context = await chromium.newContext({ viewport: { width: 1280, height: 480 } });
+  const views = viewsOf(screen);
+  const main = views.find((v) => v.main);
+  const size = { width: main.width, height: main.height };
+  const context = await chromium.newContext({ viewport: size });
   const page = await context.newPage();
   let current = `${screen}.html`;
   page.on('pageerror', (e) => fault(current, `the page has an error: ${e.message}`));
@@ -261,52 +279,49 @@ async function drive(chromium, screen, rows, shots) {
   await page.evaluate(() => document.fonts.ready);
   const mine = rows.filter((r) => r.screen === screen);
   const parts = {}, off = {}, seen = new Map();
-  for (const width of WIDTHS) for (const theme of ['light', 'dark']) {
-    await page.setViewportSize({ width, height: 480 });
-    await page.evaluate((o) => window.KB.set(o), { theme, width: null });
+  for (const v of views) {
+    await page.setViewportSize({ width: v.width, height: v.height });
+    await page.evaluate((o) => window.KB.set(o), { theme: v.theme, width: null, zoom: v.zoom, touch: HOME.includes(screen) && v.shot === 'small.png' });
     for (const r of mine) {
       current = r.id;
-      const at = `${r.id} (${width} px, ${theme})`;
+      const at = `${r.id} (${called(v)})`;
       const before = faults.length;
       const drawn = await page.evaluate((id) => { try { window.KB.show(id); return null; } catch (e) { return e.message; } }, r.id);
-      if (drawn !== null) { if (width === 1280 && theme === 'light') fault(r.id, `has no picture: ${screen}.html cannot draw it (${drawn})`); continue; }
-      const result = await page.evaluate(audit, { width, words: r.words.split(' | '), touch: width < 1100, typed: !BEFORE_A0C.includes(screen) });
-      if (width === 1280 && theme === 'light') {
+      if (drawn !== null) { if (v.main) fault(r.id, `has no picture: ${screen}.html cannot draw it (${drawn})`); continue; }
+      const result = await page.evaluate(audit, { width: v.width, words: r.words.split(' | ').filter(Boolean), touch: v.touch, typed: !BEFORE_A0C.includes(screen) });
+      if (v.main) {
         parts[r.id] = result.parts;
+        if (HOME.includes(screen)) for (const f of result.fields) if (!knownField(f, sample())) fault(r.id, `a part names “${f}”, which is not in home-snapshot.json`);
         off[r.id] = result.goOff;
         const goals = new Set(r.moves.map((m) => m.to));
         for (const to of result.goals) if (!goals.has(to)) fault(r.id, `a click leads to ${to}, which is not in states.json`);
+        if (seen.has(result.picture) && seen.get(result.picture).part === r.part) fault(r.id, `looks the same as ${seen.get(result.picture).id}`);
+        else seen.set(result.picture, r);
       }
       for (const f of result.faults) if (faults.length - before < 6) fault(at, f);
-      const name = { '1280 light': `${r.id}.png`, '390 light': `${r.id}.390.png`, '1280 dark': `${r.id}.dark.png` }[`${width} ${theme}`];
-      if (name) {
-        await page.screenshot({ path: path.join(shots, name), fullPage: true, animations: 'disabled' });
-        if (width === 1280 && theme === 'light') {
-          const picture = result.picture;
-          if (seen.has(picture) && seen.get(picture).part === r.part) fault(r.id, `looks the same as ${seen.get(picture).id}`);
-          else seen.set(picture, r);
-        }
-      }
+      if (v.shot) await page.screenshot({ path: path.join(shots, `${r.id}.${v.shot}`), fullPage: true, animations: 'disabled' });
     }
-    if (width === 1280 && theme === 'light') {
+    if (v.main && !HOME.includes(screen)) {
       await page.goto(`${pathToFileURL(file(`${screen}.html`))}?bar=0&still=1&before=1`);
       await page.screenshot({ path: path.join(shots, `before-${screen}.png`), fullPage: true });
-      const result = await page.evaluate(audit, { width, words: [], touch: false });
+      const result = await page.evaluate(audit, { width: v.width, words: [], touch: false });
       for (const f of result.faults) fault(`${screen}.html, before`, f);
       await page.goto(`${pathToFileURL(file(`${screen}.html`))}?bar=0&still=1`);
     }
   }
   // every move is played fast, to its end and once with an interruption: what is left is the state it leads to, whole
-  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.setViewportSize(size);
+  await page.evaluate((o) => window.KB.set(o), { theme: 'light', width: null, zoom: null, touch: false });
   current = `${screen}.html, moves`;
   for (const f of await page.evaluate(play)) fault(f, 'after the move the page is not the state it leads to');
   for (const f of await page.evaluate(focused)) fault(f, 'nothing on the page has the focus: the keyboard starts again at the top');
   const drawnToo = await page.evaluate(() => window.KB.ids());
   for (const id of drawnToo) if (!mine.some((r) => r.id === id)) fault(id, `${screen}.html draws it, but it is not in states.json`);
   current = `${screen}.html`;
-  await page.setViewportSize({ width: 1280, height: 480 });
-  await page.evaluate((o) => window.KB.set(o), { theme: 'light', width: null });
-  const values = await page.evaluate(measure, { rows: mine.filter((r) => drawnToo.includes(r.id)).map((r) => ({ id: r.id, part: r.part })) });
+  await page.setViewportSize(size);
+  // the values are read where the part is whole: a state that waits or failed comes last
+  const whole = HOME.includes(screen) ? [...mine].sort((a, b) => Number(/loading|failed/.test(a.state)) - Number(/loading|failed/.test(b.state))) : mine;
+  const values = await page.evaluate(measure, { rows: whole.filter((r) => drawnToo.includes(r.id)).map((r) => ({ id: r.id, part: r.part })) });
   await context.close();
   return { parts, off, values };
 }
@@ -359,7 +374,8 @@ async function main() {
   checkKinds(kinds, rows);
   for (const name of dark.keys()) if (!light.has(name)) fault('design/detail/tokens.css', `${name} is there for the dark look only`);
   if (!fs.existsSync(file('states.js')) || read('states.js') !== states(rows)) fault('design/detail/states.js', 'is not made from this states.json: run check.mjs --write');
-  const sources = fs.readdirSync(HERE).filter((f) => /\.(?:html|css|js)$/.test(f) && !['tokens.css', 'states.js'].includes(f));
+  // states.js is made from states.json and snapshot.js is the board's data (a test keeps it equal to the sample): neither styles anything
+  const sources = fs.readdirSync(HERE).filter((f) => /\.(?:html|css|js)$/.test(f) && !['tokens.css', 'states.js', 'snapshot.js'].includes(f));
   for (const f of sources) checkSource(f, light);
   const screens = Object.keys(SCREENS).filter((s) => !only || s === only);
   const shots = file('shots');
@@ -377,7 +393,7 @@ async function main() {
         if (flag('--write')) fs.writeFileSync(file(`${s}.md`), whole);
         else if (doc !== whole) fault(`design/detail/${s}.md`, 'its tables are not those of the page: run check.mjs --write');
       });
-      for (const r of rows.filter((x) => screens.includes(x.screen))) for (const end of ['png', '390.png', 'dark.png']) if (!fs.existsSync(path.join(shots, `${r.id}.${end}`))) fault(r.id, `has no picture shots/${r.id}.${end}`);
+      for (const r of rows.filter((x) => screens.includes(x.screen))) for (const end of viewsOf(r.screen).map((v) => v.shot).filter(Boolean)) if (!fs.existsSync(path.join(shots, `${r.id}.${end}`))) fault(r.id, `has no picture shots/${r.id}.${end}`);
     } finally { await chromium.close(); }
   }
   const pictures = flag('--lists') ? 0 : fs.readdirSync(shots).filter((f) => f.endsWith('.png')).length;
@@ -388,8 +404,8 @@ async function main() {
   if (!unique.length) {
     console.log('Checked: the lists and their moves, the two tables of A6, the seventeen kinds of each part, that every colour, size and time has a name in tokens.css,');
     if (flag('--lists')) console.log('and nothing in a browser (--lists).');
-    else console.log(`and in the browser at ${WIDTHS.join(', ')} px, light and dark: the words, text inside its box, contrast, click areas of 44 px, every move to its end and interrupted, the focus after each click and key, the tables in <screen>.md.\nPictures: ${pictures} in ${shots}: <state>.png (1280 px, light), <state>.390.png, <state>.dark.png, before-<screen>.png`);
+    else console.log(`and in the browser at ${WIDTHS.join(', ')} px, light and dark (Home: ${viewsOf('home').map(called).join(', ')}): the words, text inside its box, contrast, click areas of 44 px, every move to its end and interrupted, the focus after each click and key, the tables in <screen>.md.\nPictures: ${pictures} in ${shots}: <state>.png (1280 px, light), <state>.390.png, <state>.dark.png, before-<screen>.png. Home: <state>.png (2560 × 1080), <state>.small.png (1280 × 800)`);
   }
   process.exitCode = unique.length ? 1 : 0;
 }
-main().catch((e) => { console.error(e.message); process.exitCode = 2; });
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((e) => { console.error(e.message); process.exitCode = 2; });

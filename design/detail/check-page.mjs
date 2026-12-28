@@ -17,6 +17,8 @@ export function audit({ width, words, touch, typed }) {
   const ground = (el) => {
     const layers = [];
     for (let n = el; n; n = n.parentElement) {
+      // the painting of Home is a picture under everything: nothing may stand on it without a ground of its own
+      if (n.classList.contains('desk')) { faults.push(`${name(el)} stands straight on the painting: it needs a ground of its own`); break; }
       if (style(n).backgroundImage !== 'none') faults.push(`${name(n)} has a picture as its ground: the contrast cannot be checked`);
       layers.push(parse(style(n).backgroundColor));
       if (layers.at(-1).a === 1) break;
@@ -24,6 +26,8 @@ export function audit({ width, words, touch, typed }) {
     return layers.reverse().reduce((under, top) => over(top, under), { r: 255, g: 255, b: 255, a: 1 });
   };
   const legible = (el, pseudo) => {
+    // what is inert answers nothing and is drawn dimmed on purpose: WCAG 1.4.3 leaves inactive parts out
+    if (el.closest('[inert]')) return;
     const s = style(el, pseudo);
     let ink = parse(s.color);
     for (let n = el; n; n = n.parentElement) ink = { ...ink, a: ink.a * Number(style(n).opacity) };
@@ -64,7 +68,7 @@ export function audit({ width, words, touch, typed }) {
       if (s.position === 'absolute') { floats = true; break; }
     }
     if (!cut && boxes.some((b) => b.left < 0 || b.right > width + 1)) faults.push(`the text ${name(el)} is outside the window`);
-    if (!cut) texts.push({ el, boxes, layer: el.closest('.pop, .dialog, .toast'), floats });
+    if (!cut) texts.push({ el, boxes, layer: el.closest('.pop, .dialog, .toast, .panel, .tray, .screen-num'), floats });
   }
   for (let i = 0; i < texts.length; i += 1) for (let j = i + 1; j < texts.length; j += 1) {
     const [a, b] = [texts[i], texts[j]];
@@ -107,7 +111,7 @@ export function audit({ width, words, touch, typed }) {
   for (const el of stage.querySelectorAll('button, input, textarea, [role="dialog"]')) if (!squash(el.getAttribute('aria-label') ?? el.closest('label')?.textContent ?? (document.querySelector(`label[for="${el.id}"]`)?.textContent || el.textContent))) faults.push(`${name(el)} has no name for a screen reader`);
   if (!shown) faults.push('nothing is drawn');
   return {
-    faults: [...new Set(faults)], parts: [...new Set([...stage.querySelectorAll('[data-el]')].map((el) => el.dataset.el))],
+    faults: [...new Set(faults)], fields: [...new Set([...stage.querySelectorAll('[data-f]')].flatMap((el) => el.dataset.f.split(', ')))], parts: [...new Set([...stage.querySelectorAll('[data-el]')].map((el) => el.dataset.el))],
     goals: [...new Set([...stage.querySelectorAll('[data-to]')].map((el) => el.dataset.to))],
     goOff: stage.querySelector('[data-el="go"] > [aria-disabled]') !== null,
     picture: stage.innerHTML.replace(/ data-(?:to|focus|el|f|v)(?:="[^"]*")?/g, ''),
