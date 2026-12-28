@@ -250,6 +250,7 @@ async fn wrong_calls_and_a_sixth_question_are_refused() {
         (json!((0..7).map(|n| json!({"label": n.to_string()})).collect::<Vec<_>>()), "at most 6"),
         (json!([option("a"), option("b")]), "Only one"),
         (json!([{}]), "needs a `label`"),
+        (json!([{"key": "a", "label": "  "}]), "needs a `label`"),
     ] {
         let asked = json!({"question": "Which?", "ticket_id": first, "options": options});
         let refused = call_err(&a, "ask_person", asked).await;
@@ -409,4 +410,21 @@ async fn an_answer_with_no_ticket_stays_listed_while_it_can_be_taken_back() {
     let waiting = json!({"action": "check", "id": id, "wait_seconds": 20});
     assert_eq!(call(&a, "ask_person", waiting).await["state"], "answered");
     assert_eq!(c.get(&format!("/projects/{project}/questions")).await.json(), json!([]));
+}
+
+#[tokio::test]
+async fn a_suggestion_picked_for_a_gone_asker_of_a_question_that_could_wait_is_a_comment() {
+    let s = start().await;
+    let (_, first, _) = board(&s).await;
+    let mut asked = example(&first);
+    asked["level"] = json!("can_wait");
+    let id = text(&call(&session(&s, "one", "claude-code"), "ask_person", asked).await["id"]);
+    later(&s, 11 * 60);
+    s.client().post(&format!("/questions/{id}/answer"), json!({"key": "yes"})).await.assert_status(200);
+    later(&s, 11);
+    until(
+        async || !ticket(&s, &first).await["comments"].as_array().expect("comments").is_empty(),
+        "the answer as a comment",
+    )
+    .await;
 }

@@ -26,7 +26,8 @@ fn check_options(options: Option<&Value>) -> Result<(), ToolError> {
     if list.iter().filter(|o| flag(o, "suggested") || flag(o, "recommended")).count() > 1 {
         return Err(ToolError::Value("Only one of `options` can be `suggested`.".to_string()));
     }
-    if list.iter().any(|o| o.is_object() && !flag(&o, "label") && !flag(&o, "text")) {
+    let named = |o: &Value, key: &str| o.get(key).and_then(Value::as_str).is_some_and(|v| !v.trim().is_empty());
+    if list.iter().any(|o| o.is_object() && !named(o, "label") && !named(o, "text")) {
         return Err(ToolError::Value("Each of `options` needs a `label`.".to_string()));
     }
     Ok(())

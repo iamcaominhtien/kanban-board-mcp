@@ -25,7 +25,7 @@ pub const NUMBER_WINDOW_MINUTES: i64 = 30;
 /// How long after its last call a connection counts as at work.
 pub const AT_WORK_MINUTES: i64 = 10;
 /// The last call is written at most this often, so that a chatty client does not write on every read.
-const SEEN_EVERY_SECONDS: i64 = 20;
+const SEEN_EVERY_SECONDS: i64 = 120;
 
 /// The name of the MCP client program as a person knows it; other names are shown as sent.
 const KNOWN_NAMES: [(&str, &str); 1] = [("claude-code", "Claude Code")];

@@ -28,7 +28,7 @@ function goToQuestion(id: string, unfolded = false) {
     return;
   }
   card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  card.querySelector<HTMLElement>('button, textarea')?.focus({ preventScroll: true });
+  card.querySelector<HTMLElement>('[data-option], textarea')?.focus({ preventScroll: true });
 }
 
 function Ticket({ ai, onOpenTicket }: { ai: OutsideAi; onOpenTicket: (ticketId: string) => void }) {
