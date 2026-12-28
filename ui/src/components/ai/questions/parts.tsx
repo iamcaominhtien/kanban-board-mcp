@@ -268,7 +268,7 @@ function UndoButton({ onUndo, focus }: { onUndo: () => void; focus?: boolean }) 
   const button = useRef<HTMLButtonElement>(null);
   useFocusOnShow(button, !!focus);
   return (
-    <button ref={button} type="button" className={css.button} onClick={onUndo}>
+    <button ref={button} type="button" className={`${css.button} ${css.undo}`} onClick={onUndo}>
       <LineIcon name="undo" size={13} />
       <span>Undo</span>
     </button>

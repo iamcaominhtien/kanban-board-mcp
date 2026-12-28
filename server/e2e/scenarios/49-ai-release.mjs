@@ -655,6 +655,19 @@ export default {
       for (const key of ["ALP-6", "ALP-7"]) {
         if ((await rowOf(key)).state !== "open") throw new Error(`a space answered the question of ${key}`);
       }
+
+      // a press that ends beside the choice sends nothing, and leaves nothing for a space to send
+      await list.getByRole("button", { name: "No, leave it" }).first().hover();
+      await p.waitForTimeout(700);
+      await p.mouse.down();
+      await p.mouse.move(5, 5);
+      await p.mouse.up();
+      await p.waitForTimeout(700);
+      await p.keyboard.press("Space");
+      await p.waitForTimeout(300);
+      for (const key of ["ALP-6", "ALP-7"]) {
+        if ((await rowOf(key)).state !== "open") throw new Error(`a press beside the choice answered ${key}`);
+      }
     });
   },
 };

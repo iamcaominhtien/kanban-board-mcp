@@ -13,7 +13,7 @@ function Card() {
   const steady = useSteady(ref);
   return (
     <div data-testid="page">
-      <article ref={ref} {...steady}>
+      <article ref={ref} data-question="q1" {...steady}>
         <button type="button" data-option="yes" onClick={sent}>
           Yes
         </button>
@@ -112,6 +112,16 @@ describe('a click on a choice', () => {
     wait(200);
     tap();
     expect(sent).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves no focus on the choice when it did not count: a space would send it', async () => {
+    render(<Card />);
+    act(() => yes().focus());
+    click();
+    fireEvent.pointerUp(yes());
+    await act(() => new Promise((done) => window.setTimeout(done, 5)));
+    expect(sent).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('article'));
   });
 
   it('counts when the button went down on it in time', () => {

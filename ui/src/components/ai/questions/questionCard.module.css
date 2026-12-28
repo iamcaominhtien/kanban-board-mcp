@@ -59,7 +59,9 @@
 }
 .scope button:focus-visible,
 .scope input:focus-visible,
-.scope textarea:focus-visible {
+.scope textarea:focus-visible,
+/* it gets the focus by itself: seen after the mouse too, or a space would take the answer back unnoticed */
+.scope .undo:focus {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

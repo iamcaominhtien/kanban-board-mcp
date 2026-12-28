@@ -80,11 +80,19 @@ const press = (e: PointerEvent) => {
   follow(e);
 };
 
+/** A press that sent nothing (it did not count, or it ended elsewhere) leaves the focus on the choice, and nobody sees it. */
+const released = () => {
+  window.setTimeout(() => {
+    const at = document.activeElement;
+    if (at?.matches(SENDS)) focusCard(at.closest<HTMLElement>('[data-question]'));
+  });
+};
+
 function comesUnder(e: PointerEvent) {
   const control = (e.target as Element).closest?.(SENDS);
   const resting = Math.abs(e.clientX - pointer.x) <= MOVED_PX && Math.abs(e.clientY - pointer.y) <= MOVED_PX;
-  // a finger rests nowhere: each tap arrives anew, and only one right after another can be meant for what was there
-  const again = e.pointerType !== 'touch' || performance.now() - lastPress < STEADY_MS;
+  // a finger or a pen rests nowhere: each tap arrives anew, and only one right after another can be meant for what was there
+  const again = !['touch', 'pen'].includes(e.pointerType) || performance.now() - lastPress < STEADY_MS;
   // from one part of the control to another is no arrival
   if (control && resting && again && !control.contains(e.relatedTarget as Node | null)) {
     uncovered.set(control, performance.now());
@@ -97,6 +105,7 @@ function watch(card: HTMLElement): () => void {
     document.addEventListener('pointerover', comesUnder, true);
     document.addEventListener('pointermove', follow, true);
     document.addEventListener('pointerdown', press, true);
+    document.addEventListener('pointerup', released, true);
   }
   cards.add(card);
   lookAtAll();
@@ -109,6 +118,7 @@ function watch(card: HTMLElement): () => void {
     document.removeEventListener('pointerover', comesUnder, true);
     document.removeEventListener('pointermove', follow, true);
     document.removeEventListener('pointerdown', press, true);
+    document.removeEventListener('pointerup', released, true);
   };
 }
 
