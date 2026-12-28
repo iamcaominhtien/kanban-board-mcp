@@ -14,7 +14,24 @@ How to read this page: open `widgets.html` in a browser, no server or network ne
 | Long and Vietnamese text | A sentence is cut after its lines with three dots, a name after one line; the whole text is read out | Smaller letters: under 13 px they cannot be read from a chair |
 | “Your turn” with no question | “Next up”, 0 to answer, 2 done today (`design/home/README.md`) | - |
 | Empty words the boards do not have | New, one short sentence each, for every widget but “Your turn” (the `.empty` states). **For the owner to read** | Show an empty widget with its name only: nobody knows whether it is broken |
+| Open board and New ticket, long text | Their words are fixed; what grows is the project name, shown only when Home shows another project than the app | No long state: a person cannot tell which project “New ticket” fills |
+| A 1 × 1 whose number has four characters (“1.2k”) | The number stands alone, without the drawing | A smaller number: it cannot be read from a chair |
+| A team name in “Day so far” | More than 9 letters are cut to 8 and three dots; the tooltip has the whole name | A wider column: the hours lose a quarter of their room |
+| A release with every ticket in | The stones are cream, because the widget is green | Green stones: they cannot be seen |
 | Release | It is the 25th widget, 6 × 1, in “Work going on” | Part of the board head: the board of `WidgetKit` lists it as a widget |
+
+## “Your turn” and the question card of A3
+
+The widget is a smaller drawing of the same question (`question.md`), not the card itself. What is not the same, and why:
+
+| On the card of A3 | In the widget | Why |
+|---|---|---|
+| “Suggested” on an option | No mark; the suggested option is the first, navy button | No room for a chip on a button of this size |
+| “At 14:28 it goes on with the suggestion.” | Not shown | No room under a question of two or three lines. The card in the app has it; a person who answers from Home answers before it |
+| “Later, remind me in 10 min” | Not there | The widget stays until the question is answered, so there is nothing to bring back |
+| “Sent in 10 s” with Undo | “In the URL: sent in 10 s” with Undo | The widget says which answer goes, because the options are gone |
+| “Sent”, then “The team goes on.” | “Answered. Frontend team goes on.” | One sentence, and it names the team, because the question is gone from the widget |
+| Change, after the ten seconds | Not there | Changed in the ticket chat, as on the card |
 
 ## Before and after
 
@@ -1437,7 +1454,8 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: open_board | nothing to press until it is filled |
-| `normal` | the data is there | the last item goes → empty; the pointer is over the widget → hover; Tab reaches the widget → focus | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | Home shows another project than the app, with a long name → long; the last item goes → empty; the pointer is over the widget → hover; Tab reaches the widget → focus | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `long` | Home shows another project than the app: its name stands under the words, cut with … when long | Home and the app show the same project → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: open_board | Try again has the focus; Enter reads again |
 | `hover` | the pointer comes over the widget | it is pressed → pressed; the pointer leaves → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
@@ -1451,10 +1469,10 @@ New: the app has no widgets today.
 | empty | `widgets.open_board_2x1.empty` |
 | loading | `widgets.open_board_2x1.loading` |
 | normal | `widgets.open_board_2x1.normal` |
-| long text | none: it holds fixed words |
-| Vietnamese text | none: it holds fixed words |
-| many | none: it holds fixed words |
-| too many | none: it holds fixed words |
+| long text | `widgets.open_board_2x1.long` |
+| Vietnamese text | `widgets.open_board_2x1.long` |
+| many | `widgets.open_board_2x1.long` |
+| too many | `widgets.open_board_2x1.long` |
 | pointer over | `widgets.open_board_2x1.hover` |
 | pressed | `widgets.open_board_2x1.pressed` |
 | keyboard focus | `widgets.open_board_2x1.focus` |
@@ -1475,8 +1493,8 @@ New: the app has no widgets today.
 | Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Open board” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Main sentence of a widget | – | 0 | – | – | text --cream | --text-27, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | project.name | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
-| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 
@@ -1487,7 +1505,8 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: open_board | nothing to press until it is filled |
-| `normal` | the data is there | the last item goes → empty | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | Home shows another project than the app, with a long name → long; the last item goes → empty | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `long` | Home shows another project than the app: its name stands under the words, cut with … when long | Home and the app show the same project → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: open_board | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: open_board | Try again has the focus; Enter reads again |
 
@@ -1498,12 +1517,12 @@ New: the app has no widgets today.
 | empty | `widgets.open_board_1x1.empty` |
 | loading | `widgets.open_board_1x1.loading` |
 | normal | `widgets.open_board_1x1.normal` |
-| long text | none: it holds fixed words |
-| Vietnamese text | none: it holds fixed words |
-| many | none: it holds fixed words |
-| too many | none: it holds fixed words |
-| pointer over | none: its look is in the Values table, column Changes, measured from desk.css |
-| pressed | none: its look is in the Values table, column Changes, measured from desk.css |
+| long text | `widgets.open_board_1x1.long` |
+| Vietnamese text | `widgets.open_board_1x1.long` |
+| many | `widgets.open_board_1x1.long` |
+| too many | `widgets.open_board_1x1.long` |
+| pointer over | `widgets.open_board_2x1.hover` |
+| pressed | `widgets.open_board_2x1.pressed` |
 | keyboard focus | `widgets.open_board_1x1.failed` |
 | disabled with its reason | none: it has no control that can be off |
 | at work | none: it reports what the board knows and starts nothing |
@@ -1522,8 +1541,8 @@ New: the app has no widgets today.
 | Whole widget, to open it | – | 0 | – | --radius-24 | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Open board” | fixed words | pointer over: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --cream; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Main sentence of a widget | – | 0 | – | – | text --cream | --text-20, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | project.name | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
-| Small line of a widget | – | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Link in a widget | min-height --size-touch | 0 | – | – | text --cream; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Loading bars | – | 0 | --space-10 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 
@@ -1534,7 +1553,8 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: new_ticket | nothing to press until it is filled |
-| `normal` | the data is there | the last item goes → empty | home snapshot: new_ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | Home shows another project than the app, with a long name → long; the last item goes → empty | home snapshot: new_ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `long` | Home shows another project than the app: its name stands under the words, cut with … when long | Home and the app show the same project → normal | home snapshot: new_ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: new_ticket | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: new_ticket | Try again has the focus; Enter reads again |
 
@@ -1545,12 +1565,12 @@ New: the app has no widgets today.
 | empty | `widgets.new_ticket_1x1.empty` |
 | loading | `widgets.new_ticket_1x1.loading` |
 | normal | `widgets.new_ticket_1x1.normal` |
-| long text | none: it holds fixed words |
-| Vietnamese text | none: it holds fixed words |
-| many | none: it holds fixed words |
-| too many | none: it holds fixed words |
-| pointer over | none: its look is in the Values table, column Changes, measured from desk.css |
-| pressed | none: its look is in the Values table, column Changes, measured from desk.css |
+| long text | `widgets.new_ticket_1x1.long` |
+| Vietnamese text | `widgets.new_ticket_1x1.long` |
+| many | `widgets.new_ticket_1x1.long` |
+| too many | `widgets.new_ticket_1x1.long` |
+| pointer over | `widgets.open_board_2x1.hover` |
+| pressed | `widgets.open_board_2x1.pressed` |
 | keyboard focus | `widgets.new_ticket_1x1.failed` |
 | disabled with its reason | none: it has no control that can be off |
 | at work | none: it reports what the board knows and starts nothing |
@@ -1569,8 +1589,8 @@ New: the app has no widgets today.
 | Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open New ticket” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Main sentence of a widget | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-big | – | default | not clickable | not reached | its words | fixed words | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | project.name | none |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 

@@ -39,13 +39,13 @@ New: the app is a normal window today.
 
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
-| `off` | the default | click the switch the first time → page; the pointer is over the switch → hover; Tab reaches the switch → focus; click Done → normal | the preference home.on; what the system supports | Tab reaches the switch, Space turns it, Esc is Done; the same switch is in the View menu |
-| `on` | Home was turned on | click the switch → off; click Done → normal | the preference home.on; what the system supports | Tab reaches the switch, Space turns it, Esc is Done; the same switch is in the View menu |
-| `hover` | the pointer comes over the switch | click the switch → page; the pointer leaves → off | the preference home.on; what the system supports | Tab reaches the switch, Space turns it, Esc is Done; the same switch is in the View menu |
+| `off` | the default | click the switch the first time → page; the pointer is over the switch → hover; Tab reaches the switch → focus; click Done or press Esc → normal | the preference home.on; what the system supports | Tab reaches the switch, Space turns it, Esc is Done; the same switch is in the View menu |
+| `on` | Home was turned on | click the switch → off; click Done or press Esc → normal | the preference home.on; what the system supports | Tab reaches the switch, Space turns it, Esc is Done; the same switch is in the View menu |
+| `hover` | the pointer comes over the switch | click the switch → page; the pointer leaves → off; press Esc → normal | the preference home.on; what the system supports | Tab reaches the switch, Space turns it, Esc is Done; the same switch is in the View menu |
 | `focus` | Tab reaches the switch | press Enter → page; Tab moves on → off | the preference home.on; what the system supports | the switch has the focus; Space turns it |
-| `hidden` | the system is one where the trial left Home out or did not test it: the switch is not shown | click Done → normal | the preference home.on; what the system supports | Tab reaches the switch, Space turns it, Esc is Done; the same switch is in the View menu |
-| `other_wallpaper` | another app draws the wallpaper (a live wallpaper app) | click the switch → off | the preference home.on; what the system supports | Tab reaches the switch, Space turns it, Esc is Done; the same switch is in the View menu |
-| `click_note` | macOS shows the desktop on a click on the wallpaper | click the switch → off | the preference home.on; what the system supports | Tab reaches the switch, Space turns it, Esc is Done; the same switch is in the View menu |
+| `hidden` | the system is one where the trial left Home out or did not test it: the switch is not shown | click Done or press Esc → normal | the preference home.on; what the system supports | Tab reaches the switch, Space turns it, Esc is Done; the same switch is in the View menu |
+| `other_wallpaper` | another app draws the wallpaper (a live wallpaper app) | click the switch → off; press Esc → normal | the preference home.on; what the system supports | Tab reaches the switch, Space turns it, Esc is Done; the same switch is in the View menu |
+| `click_note` | macOS shows the desktop on a click on the wallpaper | click the switch → off; press Esc → normal | the preference home.on; what the system supports | Tab reaches the switch, Space turns it, Esc is Done; the same switch is in the View menu |
 
 ### The seventeen kinds
 
@@ -117,11 +117,11 @@ New: the app is a normal window today.
 
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
-| `page` | the switch is turned on for the first time | click Turn on → starting; click Not now → off | none before the answer | Tab goes through the two buttons; the main one has the focus; Esc is Not now |
-| `permission` | the system needs a permission (macOS): say why before it asks | click Continue → starting; click Not now → off | none before the answer | Tab goes through the two buttons; the main one has the focus; Esc is Not now |
+| `page` | the switch is turned on for the first time | click Turn on → starting; click Not now or press Esc → off | none before the answer | Tab goes through the two buttons; the main one has the focus; Esc is Not now |
+| `permission` | the system needs a permission (macOS): say why before it asks | click Continue → starting; click Not now or press Esc → off | none before the answer | Tab goes through the two buttons; the main one has the focus; Esc is Not now |
 | `starting` | Home is put behind the icons; it takes less than 2 seconds | Home stands behind the icons → done; the permission is refused → denied; it fails twice in 10 minutes → window | none before the answer | nothing to do |
 | `done` | Home stands behind the icons, the first time | click OK → on | none before the answer | OK has the focus |
-| `denied` | the permission is refused | click OK → off | none before the answer | Tab goes through the two buttons; the main one has the focus; Esc is Not now |
+| `denied` | the permission is refused | click OK → off; press Esc → normal | none before the answer | Tab goes through the two buttons; the main one has the focus; Esc is Not now |
 
 ### The seventeen kinds
 
@@ -265,8 +265,8 @@ New: the app is a normal window today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `open` | the tray or menu bar icon is clicked | click Pause Home → paused; click Home off → off; click Open board → normal; the pointer is over an entry → hover; press an arrow key → focus; press Esc → on | whether Home is paused | arrows move through the entries, Enter chooses, Esc closes |
-| `paused` | the icon is clicked while Home is paused | click Resume Home → on | whether Home is paused | arrows move through the entries, Enter chooses, Esc closes |
-| `hover` | the pointer comes over an entry | click it → paused; the pointer leaves → open | whether Home is paused | arrows move through the entries, Enter chooses, Esc closes |
+| `paused` | the icon is clicked while Home is paused | press Esc → paused; click Resume Home → on | whether Home is paused | arrows move through the entries, Enter chooses, Esc closes |
+| `hover` | the pointer comes over an entry | press Esc → on; click it → paused; the pointer leaves → open | whether Home is paused | arrows move through the entries, Enter chooses, Esc closes |
 | `focus` | an arrow key is pressed | press Enter → normal; press Esc → on | whether Home is paused | the first entry has the focus |
 
 ### The seventeen kinds

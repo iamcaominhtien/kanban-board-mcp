@@ -116,12 +116,14 @@ const thirdBoard = (box) => ({ shelfRows: box.ratio === '9x16' ? 4 : 3 });
 const offShelf = () => ({ opts: { your_turn: { off: true }, ready_to_close: { off: true }, next_up: { off: true } } });
 /** HaEmpty: the project of Notes has no change in the period. */
 const emptyCard = (box) => `<div class="empty-card" data-el="empty" data-v="Card, nothing changed" role="status" ${D.xy(box.left, box.head)}><h2 data-v="Heading of the empty card">Nothing changed in 7 days</h2><p data-v="Line of the empty card">4 older tickets in Notes.</p><span><button type="button" class="bt"${at({ v: 'Button, main', to: to('board', 'all') })}>Show all</button><button type="button" class="bt bt-sand"${at({ v: 'Button, quiet', to: to('board', 'new_ticket') })}>New ticket</button></span></div>`;
+const noProjectCard = (box) => `<div class="empty-card" data-el="empty" data-v="Card, nothing changed" role="status" ${D.xy(box.left, box.head)}><h2 data-v="Heading of the empty card">No project yet</h2><p data-v="Line of the empty card">Add a project to see its board.</p><span><button type="button" class="bt"${at({ v: 'Button, main', to: to('board', 'normal') })}>Add a project</button></span></div>`;
 const NOTES = { project: 'Notes', other: '1 waits in Kanban Redesign', otherTo: to('board', 'normal') };
 const older = (key, title) => ({ key, title, sub: `${key} · 3 weeks ago`, who: 'AN' });
 const notesColumns = () => [['todo', [older('NOT-2', 'Reading list for the summer'), older('NOT-4', 'Sổ tay công thức nấu ăn của mẹ')], 2], ['in-progress', [older('NOT-3', 'Sort the photos of 2025')], 1], ['review', [], 0], ['testing', [], 0], ['done', [older('NOT-1', 'Back up the old laptop')], 1]];
 const WAITS = { key: 'KAN-145', title: 'Export a board as CSV', why: 'running', whole: true, team: 'Backend team', step: '2 of 4, 12 min', line: 'Running cargo test', done: 2, total: 4 };
 const moved = () => set(set(rest(), 'in-progress', [140, 158]), 'review', [155, 156, { ...D.CARDS[145], whole: false, why: 'review', sub: 'KAN-145 · to review', who: 'BE' }]);
-const SIXTY = () => set(set(set(set(rest(), 'todo', many(300, 5), 18), 'in-progress', [140, 145, 158], 9), 'review', many(400, 5, 'review'), 12), 'done', many(500, 3, 'done'), 19);
+/** The column totals of the 60-ticket sample, design/home/home-snapshot-60.json. */
+const SIXTY = () => set(set(set(set(set(rest(), 'todo', many(300, 7), 18), 'in-progress', [140, 145, 158, ...many(700, 3)], 6), 'review', many(400, 7, 'review'), 9), 'testing', many(800, 5), 5), 'done', many(500, 3, 'done'), 22);
 const forty = () => set(set(set(rest(), 'todo', many(600, 5), 14), 'review', many(620, 5, 'review'), 21), 'done', many(640, 3, 'done'), 25);
 
 const SPEC = {
@@ -132,6 +134,7 @@ const SPEC = {
   }),
   'board.normal': () => home(),
   'board.empty': () => D.screen((box) => D.header(box, { projectTo: to('menu', 'project'), ...NOTES }) + emptyCard(box) + D.shelf(box)),
+  'board.no_project': () => D.screen((box) => D.header(box, { project: 'No project yet', period: '7 days' }) + noProjectCard(box) + D.shelf(box, { state: allStates('empty') })),
   'board.all': () => home({ header: { ...NOTES, period: 'all time' }, columns: notesColumns() }),
   'board.new_ticket': () => D.screen((box) => D.header(box, NOTES) + emptyCard(box) + D.shelf(box) + note(box, 'A new ticket opens in the app', { el: 'opening', after: 700 })),
   'board.failed': () => home({ columns: rest().map(([st]) => [st, [], null]), shelf: { state: allStates('failed') }, extra: (box) => note(box, "Couldn't read the board.", { alert: true, button: `<button type="button"${at({ v: 'Button in the line', to: to('board', 'loading'), focus: true })}>Try again</button>` }) }),

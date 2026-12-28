@@ -171,13 +171,14 @@
 .wg.t-own { background-color: var(--own); }
 .wg.t-butter { background-color: var(--butter); }
 .wg.t-cream { background-color: var(--card-todo); }
-.wg.wg-moving { z-index: var(--layer-moving); box-shadow: var(--shadow-panel); }
+.wg.wg-moving { z-index: var(--layer-moving); box-shadow: var(--shadow-panel); transform: translate(var(--space-24-up), var(--space-24-up)) rotate(var(--lift-tilt)); }
 .wg-p { position: relative; display: flex; flex-direction: column; height: 100%; padding: var(--space-15) var(--space-18) var(--space-14); pointer-events: none; }
 .wg-p > * { position: relative; flex-shrink: 0; }
 .desk .wg-p button, .desk .wg-p input { pointer-events: auto; position: relative; z-index: var(--layer-widget); }
 .wg-p > .wg-art { position: absolute; left: var(--space-0); top: var(--space-0); width: 100%; height: 100%; }
-.is-live .art-tw { transform-box: fill-box; transform-origin: center; animation: twinkle var(--ms-3000) ease-in-out infinite; }
-@keyframes twinkle { 50% { transform: scale(1.12); } }
+.is-live .art-tw { animation: twinkle var(--ms-3000) ease-in-out infinite; }
+/* opacity only: a transform on a part of a drawing makes the browser lay the page out again in every frame */
+@keyframes twinkle { 50% { opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) { .is-live .art-tw { animation: none; } }
 .svg-day { font-size: var(--text-13); font-weight: var(--weight-600); fill: var(--night); }
 .svg-ring { font-size: var(--text-18); font-weight: var(--weight-800); fill: var(--cream); }
@@ -192,6 +193,8 @@
 .wg-n { display: block; font-size: var(--text-58); font-weight: var(--weight-800); letter-spacing: var(--tracking-num); line-height: var(--leading-num); margin-block: var(--num-trim); }
 .wg-b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--text-20); font-weight: var(--weight-700); letter-spacing: var(--tracking-big); line-height: var(--leading-big); }
 .wg-b.wg-b-one { -webkit-line-clamp: 1; }
+/* one line, cut with … */
+.wg-s.wg-one { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wg-b.b-15 { font-size: var(--text-15); }
 .wg-b.b-16 { font-size: var(--text-16); }
 .wg-b.b-17 { font-size: var(--text-17); }
@@ -213,6 +216,13 @@
 .wg-n.up-14 { margin-top: calc(var(--space-14) + var(--num-trim)); }
 .w-180 { max-width: var(--size-180); }
 .w-200 { max-width: var(--size-200); }
+/* a field and the button under it do not touch */
+.wg-k-your_turn .field + .wg-btns { margin-top: var(--space-8); }
+.wg-k-board_ai .field-row { display: flex; gap: var(--space-8); margin-top: auto; }
+.wg-k-board_ai .field-row .wg-btns { flex-shrink: 0; width: auto; margin-top: var(--space-0); }
+.wg-k-board_ai .field-row .wg-ask-field { margin-top: var(--space-0); flex: 1; width: var(--space-0); min-width: var(--space-0); }
+/* why it did not start or close stays left of the drawing that is the button */
+.wg-k-next_up .wg-s.t-red, .wg-k-ready_to_close .wg-s.t-red { max-width: var(--size-200); }
 .w-215 { max-width: var(--size-214); }
 .low { margin-top: auto; }
 .wg-grow { flex: 1; min-height: var(--space-0); }
@@ -267,7 +277,7 @@
 .desk .wg-ask-field { display: block; flex-shrink: 0; width: 100%; min-height: var(--size-touch); margin-top: auto; padding: var(--space-0) var(--space-13); border-radius: var(--radius-14); background-color: var(--paint-leaf-paper); color: var(--night); font-size: var(--text-14); }
 .desk .wg-ask-field:hover, .desk .wg-ask-field.is-hover { background-color: var(--white); }
 .desk.is-touch input.wg-ask-field { min-height: calc(var(--size-touch) / var(--desk-z)); }
-.wg-k-apps .wg-p { padding: var(--space-0); }
+.wg-k-apps .wg-p:has(> .wg-apps) { padding: var(--space-0); }
 .wg-apps { display: grid; place-content: center; height: 100%; }
 .wg-apps-8 { grid-template-columns: repeat(4, var(--size-48)); gap: var(--space-16); }
 .wg-1x1 .wg-apps-8 { grid-template-columns: repeat(2, var(--size-48)); }
@@ -384,7 +394,7 @@
 .desk .mon.mon-wide { width: var(--size-200); }
 .desk .mon.mon-tall { width: var(--size-94); height: var(--size-154); }
 .desk .mon:hover, .desk .mon.is-hover { border-color: var(--night); }
-.desk .mon[aria-pressed='true'] { background-color: var(--sand); border-color: var(--navy); border-style: dashed; border-width: var(--space-3); }
+.desk .mon[aria-pressed='true'] { background-color: var(--sand); border-color: var(--orange); border-width: var(--space-4); }
 .desk .mon.mon-off { border-style: dashed; background-color: var(--sand); color: var(--quiet); }
 .mon b { font-size: var(--text-13); font-weight: var(--weight-700); line-height: var(--leading-tight); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mon span { font-size: var(--text-12); font-weight: var(--weight-500); }
@@ -456,7 +466,7 @@
 .desk .tile { display: flex; flex-direction: column; gap: var(--space-4); width: var(--size-168); padding: var(--space-8); border-radius: var(--radius-18); background-color: var(--sand-soft); border: var(--space-2) solid var(--sand-soft); }
 .desk .tile:hover, .desk .tile.is-hover { border-color: var(--line-field); }
 .desk .tile:active, .desk .tile.is-pressed { background-color: var(--sand); }
-.desk .tile[aria-pressed='true'] { border-color: var(--night); background-color: var(--sand); }
+.desk .tile[aria-pressed='true'] { border-color: var(--orange); background-color: var(--sand); }
 .thumb { position: relative; display: block; width: var(--size-148); height: var(--size-94); border-radius: var(--radius-8); background-color: var(--blue); overflow: hidden; }
 .thumb i { position: absolute; display: block; border-radius: var(--radius-3); background-color: var(--navy); border: var(--edge) solid var(--sand); }
 .thumb i.top { background-color: var(--paper); }

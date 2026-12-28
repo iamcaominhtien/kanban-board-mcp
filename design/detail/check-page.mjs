@@ -17,6 +17,8 @@ export function audit({ width, words, touch, typed }) {
   const ground = (el) => {
     const layers = [];
     for (let n = el; n; n = n.parentElement) {
+      // the painting of Home is a picture under everything: nothing may stand on it without a ground of its own
+      if (n.classList.contains('desk')) { faults.push(`${name(el)} stands straight on the painting: it needs a ground of its own`); break; }
       if (style(n).backgroundImage !== 'none') faults.push(`${name(n)} has a picture as its ground: the contrast cannot be checked`);
       layers.push(parse(style(n).backgroundColor));
       if (layers.at(-1).a === 1) break;

@@ -110,6 +110,7 @@ finds('a text outside its box at 390 px only', PAGE, line('width:var(--t-wide)',
 finds('small text at 4.48:1', PAGE, line('color:var(--t-colour)'), /outside\.list\.none .*contrast.* 4\.47:1/);
 passes('pale text in a part that is inert, the way a dimmed board is drawn', PAGE, ({ edit }) => { line('color:var(--t-colour)')({ edit }); edit('outside.html', '<p style="color:var(--t-colour)">Some words</p>', '<p style="color:var(--t-colour)" inert>Some words</p>'); });
 passes('the big number of a screen, a window of its own, over the words', PAGE, ({ edit }) => edit('outside.html', '<p>None in the last 24 hours.', '<span class="screen-num" style="position:absolute">2</span><p>None in the last 24 hours.'));
+finds('a text straight on the painting of Home, with no ground of its own', PAGE, ({ edit }) => edit('outside.html', '<p>None in the last 24 hours.', '<div class="desk"><p>Some words</p></div><p>None in the last 24 hours.'), /outside\.list\.none .*stands straight on the painting/);
 finds('large text under 3:1', PAGE, line('color:var(--t-pale);font-size:var(--t-size)'), /outside\.list\.none .*contrast.* 2\.61:1, it needs 3:1/);
 finds('a contrast that is too low in the dark look only', PAGE, ({ edit }) => { const css = fs.readFileSync(path.join(HERE, 'tokens.css'), 'utf8'); const dark = css.slice(css.indexOf("[data-look='dark'] {")); const muted = /--muted: [^;]+;/.exec(dark)[0]; edit('tokens.css', dark, dark.replace(muted, '--muted: #444444;')); }, /, dark\).*contrast/);
 finds('a contrast that is too low while the pointer is over a row', PAGE, ({ edit }) => edit('parts.css', '.link-title.is-hover { color: var(--ink);', '.link-title.is-hover { color: var(--line);'), /outside\.list\.hover .*contrast/);
@@ -163,6 +164,18 @@ tests.push(['the settings of the bar go along to the page of another screen', ()
 })]);
 tests.push(['“Before” of the driver shows the ticket for the states of its Run button', () => onPage('drive.html?state=drive.start.asks&before=1', async (page) => {
   assert.match(await page.textContent('.stage'), /Today “Run” starts at once/);
+})]);
+
+tests.push(['Done says how many of its tickets are drawn', () => onPage('home.html?state=home.board.many&bar=0', async (page) => {
+  assert.equal(await page.textContent('[data-el="head-done"] span'), '3 of 22');
+})]);
+tests.push(['the Apps widget keeps the room around its words while it loads', () => onPage('widgets.html?state=widgets.apps_2x1.loading&bar=0', async (page) => {
+  assert.notEqual(await page.$eval('.wg-k-apps .wg-p', (el) => getComputedStyle(el).paddingLeft), '0px');
+})]);
+tests.push(['a release shows one frame of the one who works on it, not the whole strip', () => onPage('widgets.html?state=widgets.release_6x1.normal&bar=0', async (page) => {
+  assert.equal(await page.getAttribute('svg.svg-lead', 'viewBox'), '0 0 320 320');
+  assert.equal(await page.getAttribute('svg.svg-lead', 'width'), '72');
+  assert.notEqual(await page.$eval('.desk', (el) => getComputedStyle(el).getPropertyValue('--road-band').trim()), '');
 })]);
 
 describe('check.mjs', { concurrency: 4 }, () => { for (const [name, body] of tests) it(name, body); });

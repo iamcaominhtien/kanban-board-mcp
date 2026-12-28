@@ -93,17 +93,20 @@ const KB = (() => {
     stage.dataset.state = id;
     // a control that only stands beside the part of this page plays nothing here; an id that is not in the list stays, for check.mjs
     const goals = new Set(byId.get(id).moves.map((m) => m.to));
-    // an open window keeps Tab inside it
+    // an open window keeps Tab inside it: beside a scrim everything else is off, under a veil what was drawn before it
     const window_ = stage.querySelector('.scrim');
     for (const n of window_?.parentElement.children ?? []) if (n !== window_) n.inert = true;
+    for (let n = stage.querySelector('.veil')?.previousElementSibling; n; n = n.previousElementSibling) n.inert = true;
     for (const n of stage.querySelectorAll('.output')) n.scrollTop = n.scrollHeight;
     for (const n of stage.querySelectorAll('[data-to]')) if (!goals.has(n.dataset.to) && window.STATES.some((r) => r.id === n.dataset.to)) n.removeAttribute('data-to');
   }
   /** Where the focus goes after a move: see "Focus" in README.md. */
   function aim(id, by) {
-    const goal = stage.querySelector('[data-focus]');
+    const goal = [...stage.querySelectorAll('[data-focus]')].find((n) => !n.closest('[inert]'));
+    // what lies behind an open window takes no focus
+    const open = (node) => node && !node.closest('[inert]');
     const title = () => {
-      const node = stage.querySelector('h1, h2, h3');
+      const node = [...stage.querySelectorAll('h1, h2, h3')].find(open);
       if (node) node.tabIndex = -1;
       return node;
     };
@@ -114,7 +117,7 @@ const KB = (() => {
     };
     // nothing on the stage had the focus: only what the state asks for takes it
     if (!had) return by ? goal?.focus() : undefined;
-    const node = by ? goal ?? had() ?? opener() ?? title() : had() ?? goal ?? title();
+    const node = (by ? [() => goal, had, opener, title] : [had, () => goal, title]).reduce((found, next) => (open(found) ? found : next()), undefined);
     node?.focus();
   }
   /** `by` is false when a clock or the board started the move: then the focus only stays where it was, it never jumps. */
@@ -234,8 +237,11 @@ const KB = (() => {
         toggle('Normal speed', S.rate === 1, () => { S.rate = 1; again(); }), toggle('One tenth', S.rate !== 1, () => { S.rate = 0.1; again(); }),
         toggle('Reduced motion', S.reduced, () => { S.reduced = !S.reduced; again(); })),
       el('span', { class: 'kb-group' },
-        toggle('Light', S.theme === 'light', () => { S.theme = 'light'; fit(); again(); }), toggle('Dark', S.theme === 'dark', () => { S.theme = 'dark'; fit(); again(); }),
-        ...['390', '820', '1280'].map((w) => toggle(w, stage.dataset.w === w, () => { S.width = w; fit(); again(); })),
+        // Home has one look and fills its window: there is no theme and no width to choose
+        ...(stage.querySelector('.desk') ? [] : [
+          toggle('Light', S.theme === 'light', () => { S.theme = 'light'; fit(); again(); }), toggle('Dark', S.theme === 'dark', () => { S.theme = 'dark'; fit(); again(); }),
+          ...['390', '820', '1280'].map((w) => toggle(w, stage.dataset.w === w, () => { S.width = w; fit(); again(); })),
+        ]),
         toggle('Before', S.before, () => { S.before = !S.before; again(); }, !page.before)),
       S.id && el('span', { class: 'kb-group kb-moves' }, !row.moves.length ? 'No move leaves this state.' : byHand(row) ? 'Play:' : 'It waits for the board or a clock. Play what comes:',
         ...row.moves.map((m) => toggle(`${m.start} → ${m.to.split('.').slice(m.to.startsWith(`${row.screen}.${row.part}.`) ? 2 : 1).join('.')}`, busy === m.to, () => go(m.to, person(m), last), S.before))),

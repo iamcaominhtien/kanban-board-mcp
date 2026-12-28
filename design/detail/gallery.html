@@ -88,11 +88,11 @@ function arrange(o = {}) {
       const [w, h] = span(sz);
       const { name, sizes } = D.WIDGETS[kind];
       const next = sizes[(sizes.indexOf(sz) + 1) % sizes.length];
-      return `<button type="button" class="rm${o.focus === kind ? ' is-focus' : ''}" data-el="rm-${kind}" ${D.xy(x - 12, y - 12)}${at({ v: 'Take off button', label: `Take off ${name}`, to: o.removeTo?.[kind], focus: o.focus === kind })}>−</button>${sizes.length > 1 ? `<button type="button" class="rz${o.sizeFocus === kind ? ' is-focus' : ''}" data-el="rz-${kind}" ${D.xy(x + w * D.PITCH - 14 - 84, y + h * D.PITCH - 14 - 50)}${at({ v: 'Size button', label: `${name}, ${size(sz)}. Change to ${size(next)}`, to: o.resizeTo?.[kind], focus: o.sizeFocus === kind })}>↔ ${size(next)}</button>` : ''}`;
+      return `<button type="button" class="rm${o.focus === kind ? ' is-focus' : ''}" data-el="rm-${kind}" ${D.xy(x - 20, y - 20)}${at({ v: 'Take off button', label: `Take off ${name}`, to: o.removeTo?.[kind], focus: o.focus === kind })}>−</button>${sizes.length > 1 ? `<button type="button" class="rz${o.sizeFocus === kind ? ' is-focus' : ''}" data-el="rz-${kind}" ${D.xy(x + w * D.PITCH - 14 - 84, y + h * D.PITCH - 14 - 50)}${at({ v: 'Size button', label: `${name}, ${size(sz)}. Change to ${size(next)}`, to: o.resizeTo?.[kind], focus: o.sizeFocus === kind })}>↔ ${size(next)}</button>` : ''}`;
     }).join('');
     const free = freeSquares(box, places, o.moving).map(([col, row]) => `<span class="free" data-v="Free place" aria-hidden="true" ${D.xy(...D.slot(box, col, row, '1x1'))}><b>+</b></span>`).join('');
     const drop = o.drop && o.drop[0] + 1 < box.cols ? `<span class="drop" data-el="drop" data-v="Where it lands" aria-hidden="true" ${D.xy(...D.slot(box, o.drop[0], o.drop[1], '2x1'))}></span>` : '';
-    const bar = `<div class="panel arrange-bar" data-el="bar" data-v="Bar while arranging" style="left:${Math.round((box.W - 820) / 2)}px"><p data-v="Words of the bar"><b>Arrange widgets</b>Drag to move. Drop on another to swap.</p>${D.bt('Put back', { sand: true, to: o.backTo })}${D.bt('Add widgets', { sand: true, to: o.addTo })}${D.bt('Done', { to: o.doneTo, focus: o.doneFocus })}</div>`;
+    const bar = `<div class="panel arrange-bar" data-el="bar" data-v="Bar while arranging" style="left:${Math.round((box.W - 820) / 2)}px"><p data-v="Words of the bar"><b>Arrange widgets</b>Drag to move. Drop on another to swap.</p>${D.bt('Undo', { sand: true, to: o.undoTo })}${D.bt('Put back', { sand: true, to: o.backTo })}${D.bt('Add widgets', { sand: true, to: o.addTo })}${D.bt('Done', { to: o.doneTo, focus: o.doneFocus })}</div>`;
     const note = o.note ? `<div class="hello" data-el="note" data-v="Line while arranging" role="status" style="left:${box.left}px"><span data-v="Words of the line">${esc(o.note)}</span>${o.after ?? ''}</div>` : '';
     return `<div class="dimmed" inert data-el="behind">${D.board(box, { columns: o.columns })}</div>` + free + shelf + drop + marks + bar + note;
   });
@@ -121,19 +121,19 @@ const SPEC = {
   'open.added_column': () => gallery({ cat: 'board', on: [...SHOWN, 'one_column'], extra: D.line('In progress is on Home. The board gave it a row.'), ...withMore('one_column') }),
   'open.save_failed': () => gallery({ on: [...SHOWN, 'away'], extra: D.line("Couldn't save Home. Your change is still here.", { bad: true, after: D.bt('Try again', { sand: true, to: g('added'), focus: true }) }), ...withMore('away') }),
   'open.taken_off': () => gallery({ on: SHOWN.filter((k) => k !== 'review'), addTo: g('now'), extra: D.line('Review is off Home. Its data stays on the board.'), shelf: { places: PLACES.filter(([k]) => k !== 'review') } }),
-  'open.no_room': () => gallery({ cat: 'work', extra: D.line('No room left for 2 × 2 squares. Take a widget off first.', { bad: true }), arrangeTo: a('on') }),
+  'open.no_room': () => gallery({ cat: 'work', extra: D.line('No room. Take one off or choose a smaller size.', { bad: true }), arrangeTo: a('on') }),
   'open.size': () => gallery({ cat: 'you', pick: 1, addTo: g('no_room') }),
   'open.which': () => gallery({ cat: 'work', extra: which('Which ticket?', D.TICKETS_NOW, g('added_ticket')) }),
   'open.hover': () => gallery({ catLook: 'you', look: 'hover', catTo: { you: g('needs_you') } }),
   'open.pressed': () => gallery({ catLook: 'you', look: 'pressed' }),
   'open.focus': () => gallery({ catFocus: 'you', catTo: { you: g('needs_you') } }),
-  'arrange.on': () => arrange({ focus: 'your_turn', removeTo: { review: a('removed') }, resizeTo: { claude_usage: a('resized') }, doneTo: 'home.board.normal', backTo: a('put_back'), addTo: g('now') }),
-  'arrange.drag': () => arrange({ places: moved({ checks: [4, 2] }), moving: 'checks', drop: [8, 2] }),
-  'arrange.dropped_free': () => arrange({ doneFocus: true, places: moved({ checks: [8, 2] }), note: 'Checks moved.', backTo: a('put_back'), doneTo: 'home.board.normal' }),
-  'arrange.swapped': () => arrange({ places: moved({ checks: [4, 1], waiting_on: [2, 1] }), note: 'Checks and Waiting on someone changed places.', backTo: a('put_back') }),
-  'arrange.refused': () => arrange({ note: 'No room there', backTo: a('on') }),
-  'arrange.no_size': () => arrange({ note: 'No room for that size', backTo: a('on') }),
-  'arrange.drag_change': () => arrange({ places: moved({ checks: [4, 2] }), moving: 'checks', drop: [8, 2], columns: D.BOARD.map(([st, list, total]) => (st === 'done' ? [st, list.slice(0, 1), 1] : [st, list, total])) }),
+  'arrange.on': () => arrange({ undoTo: a('undone'), focus: 'your_turn', removeTo: { review: a('removed') }, resizeTo: { claude_usage: a('resized') }, doneTo: 'home.board.normal', backTo: a('put_back'), addTo: g('now') }),
+  'arrange.drag': () => arrange({ places: moved({ checks: [4, 2] }), moving: 'checks', drop: [4, 2] }),
+  'arrange.dropped_free': () => arrange({ doneFocus: true, places: moved({ checks: [4, 2] }), note: 'Checks moved.', undoTo: a('undone'), backTo: a('put_back'), doneTo: 'home.board.normal' }),
+  'arrange.swapped': () => arrange({ places: moved({ checks: [4, 1], waiting_on: [2, 1] }), note: 'Checks and Waiting on someone changed places.', undoTo: a('undone'), backTo: a('put_back') }),
+  'arrange.refused': () => arrange({ note: 'No room. Take one off or choose a smaller size.', backTo: a('on') }),
+  'arrange.no_size': () => arrange({ sizeFocus: 'claude_usage', note: 'No room. Take one off or choose a smaller size.', backTo: a('on') }),
+  'arrange.drag_change': () => arrange({ places: moved({ checks: [4, 2] }), moving: 'checks', drop: [4, 2], columns: D.BOARD.map(([st, list, total]) => (st === 'done' ? [st, list.slice(0, 1), 1] : [st, list, total])) }),
   'arrange.keyboard': () => arrange({ focus: 'checks', places: moved({ checks: [8, 2] }), note: 'Moved Checks to column 9, row 3.' }),
   'arrange.resized': () => arrange({ sizeFocus: 'claude_usage', places: moved({}, { claude_usage: '1x1' }), note: 'Claude usage is now 1 × 1.' }),
   'arrange.removed': () => arrange({ focus: 'overdue', places: PLACES.filter(([k]) => k !== 'review'), note: 'Review is off Home. Its data stays on the board.', backTo: a('put_back') }),

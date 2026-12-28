@@ -30,19 +30,19 @@ New: the app has no list of programs today.
 
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
-| `loading` | the Apps widget is clicked while the apps are read | they are read → open; they cannot be read → failed; click Close → normal | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
+| `loading` | the Apps widget is clicked while the apps are read | they are read → open; they cannot be read → failed; click Close or press Esc → normal | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
 | `failed` | the apps cannot be read | click Try again → loading | the apps of this computer that were chosen | Try again has the focus |
-| `open` | the Apps widget is clicked | click Mail → opened; click an app that was removed → not_found; ca is typed → results; spreadsheet is typed → no_match; the pointer is over an app → hover; Tab reaches an app → focus; click Close → normal; click Choose apps → open; a file is added to the desktop → new_file | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
-| `new_file` | a file is added to the desktop: it appears within 10 s | the file is removed → open | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
-| `hover` | the pointer comes over an app | it is pressed → pressed; the pointer leaves → open | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
-| `pressed` | an app is held down | the pointer releases it → opened | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
+| `open` | the Apps widget is clicked | click Mail → opened; click an app that was removed → not_found; ca is typed → results; spreadsheet is typed → no_match; the pointer is over an app → hover; Tab reaches an app → focus; click Close or press Esc → normal; click Choose apps → open; a file is added to the desktop → new_file | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
+| `new_file` | a file is added to the desktop: it appears within 10 s | the file is removed → open; press Esc → normal | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
+| `hover` | the pointer comes over an app | it is pressed → pressed; the pointer leaves → open; press Esc → normal | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
+| `pressed` | an app is held down | the pointer releases it → opened; press Esc → normal | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
 | `focus` | Tab reaches an app | press Enter → opened; Tab moves on → open | the apps of this computer that were chosen | the app has the focus; Enter opens it |
-| `results` | a name is typed: the apps that match | the field is emptied → open | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
+| `results` | a name is typed: the apps that match | the field is emptied → open; press Esc → normal | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
 | `no_match` | no app matches | click Show all again → open | the apps of this computer that were chosen | Show all again has the focus |
 | `empty` | no app is chosen yet | click Choose apps → open | the apps of this computer that were chosen | Choose apps has the focus |
-| `too_many` | more than 500 apps: the search comes first | a name is typed → results | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
-| `long` | long names are cut with three dots; the whole name is read out | click Close → normal | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
-| `not_found` | the app was removed from the computer | click Remove → open | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
+| `too_many` | more than 500 apps: the search comes first | a name is typed → results; press Esc → normal | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
+| `long` | long names are cut with three dots; the whole name is read out | click Close or press Esc → normal | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
+| `not_found` | the app was removed from the computer | click Remove → open; press Esc → normal | the apps of this computer that were chosen | the field has the focus at first; Tab goes to the apps, arrows move, Enter opens, Esc closes |
 | `opened` | an app is chosen: the tray closes and the system opens it | after 2 s → normal | the apps of this computer that were chosen | the system gives the app the keyboard |
 
 ### The seventeen kinds
@@ -64,7 +64,7 @@ New: the app has no list of programs today.
 | done | `apps.tray.opened` |
 | failed | `apps.tray.failed` |
 | not connected | none: the tray shows what is on this computer: nobody else changes it |
-| changed by somebody else meanwhile | none: the tray shows what is on this computer: nobody else changes it |
+| changed by somebody else meanwhile | `apps.tray.new_file`, `apps.tray.not_found` |
 | no right to change | none: the tray shows what is on this computer: nobody else changes it |
 
 ### Values
@@ -116,10 +116,10 @@ New: the app has no list of programs today.
 
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
-| `loading` | Choose apps is clicked while the apps are read | they are read → open; click Done → open | the chosen apps and their order | Tab goes row by row: up, down, the switch; Enter and Space act; Esc is Done |
-| `open` | Choose apps is clicked | click the up arrow of Terminal → moved; click the last switch that is on → none; the change cannot be saved → not_saved; click Done → open | the chosen apps and their order | Tab goes row by row: up, down, the switch; Enter and Space act; Esc is Done |
+| `loading` | Choose apps is clicked while the apps are read | they are read → open; click Done or press Esc → open | the chosen apps and their order | Tab goes row by row: up, down, the switch; Enter and Space act; Esc is Done |
+| `open` | Choose apps is clicked | click the up arrow of Terminal → moved; click the last switch that is on → none; the change cannot be saved → not_saved; click Done or press Esc → open | the chosen apps and their order | Tab goes row by row: up, down, the switch; Enter and Space act; Esc is Done |
 | `moved` | an arrow moves an app up: it keeps the focus | click the down arrow → open | the chosen apps and their order | the arrow of the moved app has the focus |
-| `none` | every switch is off | click Done → empty | the chosen apps and their order | Tab goes row by row: up, down, the switch; Enter and Space act; Esc is Done |
+| `none` | every switch is off | click Done or press Esc → empty | the chosen apps and their order | Tab goes row by row: up, down, the switch; Enter and Space act; Esc is Done |
 | `not_saved` | the choice could not be saved: the screen keeps it | click Try again → open | the chosen apps and their order | Try again has the focus |
 
 ### The seventeen kinds
@@ -191,15 +191,15 @@ New: the app has no list of programs today.
 
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
-| `off` | the default | click the switch → ask; click Done → normal | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
-| `ask` | the switch is turned on: it asks first | click Gather → gathering; click Cancel → off | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
-| `ask_mac` | the same question on macOS | click Gather → gathering; click Cancel → off | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
-| `gathering` | the icons are being hidden | they are hidden → on; a rule of the computer forbids it → blocked; it fails → failed | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
-| `on` | the icons are hidden and stand in Apps | click the switch → restoring; click Done → normal | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
-| `restoring` | the switch is turned off: the icons come back, with no question | they are back → off | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
-| `blocked` | a policy of this computer forbids hiding icons | click Done → normal | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
-| `failed` | the icons cannot be hidden | click Try again → gathering | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
-| `after_crash` | the app starts after it stopped while the icons were hidden | click Show icons → restoring; click Keep hidden → on | the preference of gathering; the system | Show icons has the focus; Esc is Keep hidden |
+| `off` | the default | click the switch → ask; click Done or press Esc → normal | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
+| `ask` | the switch is turned on: it asks first | click Gather → gathering; click Cancel or press Esc → off | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
+| `ask_mac` | the same question on macOS | click Gather → gathering; click Cancel or press Esc → off | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
+| `gathering` | the icons are being hidden | they are hidden → on; a rule of the computer forbids it → blocked; it fails → failed; press Esc → normal | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
+| `on` | the icons are hidden and stand in Apps | click the switch → restoring; click Done or press Esc → normal | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
+| `restoring` | the switch is turned off: the icons come back, with no question | they are back → off; press Esc → normal | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
+| `blocked` | a policy of this computer forbids hiding icons | click Done or press Esc → normal | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
+| `failed` | the icons cannot be hidden | click Try again → gathering; press Esc → normal | the preference of gathering; the system | Tab goes through the buttons; the main one has the focus in a question; Esc is Cancel |
+| `after_crash` | the app starts after it stopped while the icons were hidden | click Show icons → restoring; click Keep hidden or press Esc → on | the preference of gathering; the system | Show icons has the focus; Esc is Keep hidden |
 
 ### The seventeen kinds
 

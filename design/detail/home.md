@@ -11,22 +11,23 @@ How to read this page: open `home.html` in a browser, no server or network neede
 | Text over the painting | No text stands on the painting. Every text is on an opaque ground (a column head, a card, a widget, a chip, a line) with `--shadow-widget`, so the brush strokes never touch a letter | A shadow under the letters: on a yellow star cream words still fail 4.5:1 |
 | A card changes column | It travels straight across at its height when that place is free, then the column it left closes up. When the place is taken it fades out and fades in | Always travel: it flies over other cards. Always fade: the eye loses the card |
 | A card grows or shrinks | It fades out, the cards below move, it fades in | Scale the card: its words stretch, and only transform and opacity may move |
-| Forty cards change at once | Nothing travels: the columns cross-fade and the heads show the new counts | Each card travels: forty at once cannot be followed |
+| Forty cards change at once | Nothing travels: the columns and widgets fade out over 120 ms and the new ones fade in over 180 ms, with the new counts in the heads | Each card travels: forty at once cannot be followed |
 | Changes while the pointer is on the board | They wait, one line says how many (“1 change waits”, “2 changes wait”), and they are played when the pointer leaves or rests 10 s, or on “Show now” | Move under the pointer: a click lands on another card |
 | What does not fit a column | The head says “5 of 18”; cards never go under the shelf | A column that scrolls: Home has no scrolling |
 | Text zoom 125% and 150% | The whole Home grows, so fewer columns and widgets fit; each column that is shown says what it holds | Only the letters grow: they leave their cards |
 | Click areas on a small screen | 44 px of the design box; below scale 1 they grow to 44 screen pixels on touch only | Always grow: with a mouse the shelf of 1280 × 800 would lose two widgets |
 | Upright screen | Two bands of three columns and four rows of shelf | Scroll sideways: Home has no scrolling |
-| Nothing changed in the period | One line under the header in the words of `HaEmpty`, with “Show all” and “New ticket”. A project with no ticket reads the same without the older ones | A card in the middle, as `HaEmpty` draws it: the board and shelf stay here, so the line stands where the other lines of Home stand |
-| Where a card lands | At its place in the column's order: waits for you, at work, failed, review, then the newest change |
-| A card moves within a column, or into or out of what is shown | Cards that change order move together over 280 ms; one that comes into view or leaves it fades over 240 ms |
-| A card passes several columns | As between neighbours: it travels straight when its height is free on the way, else it fades |
-| Several changes at once | Up to five play together; six or more cross-fade |
-| Done | Shows at most 3 cards; the head has the count |
-| Lines beside the project | One at a time: not connected or failed first, then “waits in” another project, then nothing changed, then waiting changes. A long project name in a line is cut; the count stays |
-| The project menu with many projects | Those with something waiting first, then by name; the list scrolls; Escape or a click outside closes it and the focus goes back to the button |
-| Offline words | The line on the board reads as `README.md` says; a widget has room for “Not connected since 14:32” only |
-| Loading | Heads and one empty card for each column the screen will show |
+| Nothing changed in the period | A card under the header, where the columns start, in the words of `HaEmpty`, with “Show all” and “New ticket”; the shelf stays. A project with no ticket reads “No ticket yet.” and has no “Show all” | One line under the header: nothing would stand where the eye looks for the board |
+| No project at all | The project button reads “No project yet”, the card says “Add a project to see its board.” with “Add a project”, and each widget shows its empty state. No “Show all”, no “New ticket” | Hide the header button: nobody can tell why Home is empty |
+| Where a card lands | At its place in the column's order: waits for you, at work, failed, review, then the newest change | At the end of the column: the order would lie until the next read |
+| A card moves within a column, or into or out of what is shown | Cards that change order move together over 280 ms; one that comes into view or leaves it fades over 240 ms | Every change fades: the eye cannot follow which card went where |
+| A card passes several columns | As between neighbours: it travels straight when its height is free on the way, else it fades. A travelling card passes above whatever it meets | Fade whenever a column lies between: most moves would then fade |
+| Several changes at once | Up to five play together; six or more cross-fade | One after another: forty changes would take a minute |
+| Done | Shows at most 3 cards; the head says “3 of 19” when more are done | As many as fit: finished work would push out what is open |
+| Lines beside the project | One at a time: not connected or failed first, then “waits in” another project, then nothing changed, then waiting changes. A long project name in a line is cut; the count stays | Stack the lines: the board would move down |
+| The project menu with many projects | Those with something waiting first, then by name; the list scrolls; Escape or a click outside closes it and the focus goes back to the button | A search field: the project menu of the app has none |
+| Offline words | The line on the board reads as `README.md` says; a widget has room for “Not connected since 14:32” only | The whole sentence in every widget: it does not fit 1 × 1 |
+| Loading | Heads and one empty card for each column the screen will show | A spinner in the middle: the screen would jump when the columns come |
 | Dark look | Home has one look, the painting’s; the system’s dark mode changes nothing here | A second set of colours: the boards have none |
 
 ## The rules of the board
@@ -36,7 +37,7 @@ How to read this page: open `home.html` in a browser, no server or network neede
 | Whole or half card | A column first takes as many half cards as fit, in its order; then the waiting and running ones grow to whole from the top while all of them still fit |
 | A half card's title | Two lines, then three dots. A title of at most 27 characters takes one line, with the key line under it |
 | At work, silent for 25 min | As “nobody on it” in colour (sky), with “No step for 25 min” |
-| What a head counts | The column's tickets in the chosen period; “5 of 18” when not all fit; Done shows the count alone |
+| What a head counts | The column's tickets in the chosen period; “5 of 18” when not all fit, Done too (“3 of 19”) |
 | The period | 1, 7, 14 or 30 days (#508); 1 day reads “Today” |
 | A window too narrow for the columns | Columns are kept in this order: In progress, Review, To do, Testing, Done, Backlog. A low or zoomed window drops the upper widget row first |
 | New ticket, Open board, a head, a card | They call `new-ticket`, `open-board`, `open-column`, `open-ticket`, each with the project Home shows. A browser opens a new tab. The “opens in the app” line goes when the app comes to the front, after 3 s at the latest |
@@ -45,7 +46,7 @@ How to read this page: open `home.html` in a browser, no server or network neede
 | Changes that wait | The head counts wait with them. Keyboard focus on a card holds them as the pointer does; touch holds them while a finger is down |
 | Before B8a and B8b | “Widgets”, “Layouts” and the gear are not drawn |
 | The sample day | `home.day.*` is for the test and the demo; it is not part of the app |
-| Project name on widgets | “Open board” and “New ticket” do not show it; without a project they say “No project yet.” |
+| Project name on widgets | “Open board” and “New ticket” show it, under their words and cut with three dots, only when Home shows another project than the app; without a project they say “No project yet.” |
 | Stored settings that cannot be read | The defaults are used; nothing is said |
 | A third row in a test | Store a layout with a widget in row 3; places the layout does not name stay free |
 
@@ -77,6 +78,7 @@ New: the app has no Home today.
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is no ticket in the period → empty; the read fails → failed | home snapshot: project, days, columns[] | Tab: project, Widgets, Layouts, Settings, then column by column, then the widgets |
 | `normal` | the board is read | the connection is lost → offline; cards change while the pointer is on the board → waiting; a widget is put in a third row → third_row; the project grows to 60 tickets → many; forty cards change at once → forty; a long project name and title arrive → long; another project waits for you → other_waits; click the project → project | home snapshot: project, days, columns[] | Tab: project, Widgets, Layouts, Settings, then column by column, then the widgets |
 | `empty` | no ticket changed in the period; a project with no ticket says “No ticket yet.” and has no Show all | click Show all → all; click New ticket → new_ticket; click the orange button → normal | home snapshot: project, days, columns[] | Tab reaches Show all, then New ticket |
+| `no_project` | there is no project at all: the project button, the card and the widgets say so; there is no Show all and no New ticket | click Add a project, and the app makes one → normal | home snapshot: project, days, columns[] | Tab: project, Widgets, Layouts, Settings, Add a project |
 | `all` | Show all was clicked: the period is “all time” until another is chosen | a period is chosen → empty | home snapshot: project, days, columns[] | Tab: project, Widgets, Layouts, Settings, then column by column, then the widgets |
 | `new_ticket` | New ticket was clicked: the app opens its new-ticket window | the app window comes to the front → empty | home snapshot: project, days, columns[] | Tab: project, Widgets, Layouts, Settings, then column by column, then the widgets |
 | `failed` | the board cannot be read: no count is known, so the heads show none | click Try again → loading | home snapshot: project, days, columns[] | Try again has the focus; Enter reads again |
@@ -94,7 +96,7 @@ New: the app has no Home today.
 
 | Kind | State, or why there is none |
 |---|---|
-| empty | `home.board.empty` |
+| empty | `home.board.empty`, `home.board.no_project` |
 | loading | `home.board.loading` |
 | normal | `home.board.normal` |
 | long text | `home.board.long` |
@@ -132,13 +134,13 @@ New: the app has no Home today.
 | Widget, 2x2 | width --size-294; height --size-294 | 0 | – | --radius-24 | text --night; ground --orange; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Your turn” | fixed words | none |
 | Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Your turn” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
-| Main sentence of a widget | – | 0 | – | – | text --night | --text-25, --weight-700, --leading-big | – | default | not clickable | not reached | its words | questions[].text, ready_to_close[].title | none |
+| Main sentence of a widget | – | 0 | – | – | text --night | --text-25, --weight-700, --leading-big | – | default | not clickable | not reached | its words | questions[].text, ready_to_close[].title, done_today | none |
 | Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --night; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | questions[].options | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --navy; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | questions[].options | pointer over: colours: text --night; ground --butter; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Checks” | fixed words | none |
 | Small line of a widget | width --size-94 | 0 | – | – | text --cream | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | pulls[].number, pulls[].state, ready_to_close[].criteria_done, ready_to_close[].tests_pass, usage[].five_hour.resets_at, usage[].seven_day.used, overdue[].due, questions.length | none |
 | Row in a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | waiting_on[], recent[] | none |
-| Big number | – | 0 | – | – | text --cream | --text-56, --weight-800, --leading-num | – | default | not clickable | not reached | its words | usage[].five_hour.used, reviews.length, overdue.length, columns[].tickets[].run_id | none |
+| Big number | – | 0 | – | – | text --cream | --text-56, --weight-800, --leading-num | – | default | not clickable | not reached | its words | usage[].five_hour.used, reviews.length, overdue.length, questions.length, columns[].tickets[].run_id | none |
 | Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --night; ground --yellow; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Review” | fixed words | none |
 | Folded apps | height 100% | 0 | --space-6 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | apps[] | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
@@ -148,12 +150,12 @@ New: the app has no Home today.
 | Line of the empty card | – | 0 | – | – | text --night | --text-15, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Button, main | min-height --size-46 | 0 --space-18 | --space-8 | --radius-14 | text --cream; ground --navy; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 46 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --night; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: colours: text --quiet; ground --sand-soft; edge 0 solid transparent, cursor: default |
 | Button, quiet | min-height --size-46 | 0 --space-18 | --space-8 | --radius-14 | text --night; ground --sand; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 46 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --sand-soft; edge 0 solid transparent; edge colour --line-field. pressed: colours: text --night; ground --line-paper; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: colours: text --quiet; ground --sand-soft; edge 0 solid transparent, cursor: default |
+| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Line under the project | min-height --size-48 | --space-4 --space-8 --space-4 --space-18 | --space-10 | --radius-26 | text --cream; ground --navy; shadow --shadow-widget | --text-15, --weight-600, --leading-body | --layer-widget | default | not clickable | not reached | its words (status) | fixed words | none |
 | Button in the line | min-height --size-touch | 0 --space-15 | – | --radius-22 | text --night; ground --cream; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --butter; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Column head, loading | width --size-294; height --size-63 | 0 --space-18 | – | --radius-18 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
 | Card, loading | width --size-294; height --size-63 | 0 --space-12 0 --space-16 | --space-12 | --radius-18 | text --night; ground --sand; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | nothing | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: home.menu
 
@@ -183,7 +185,7 @@ New: the app has no Home today.
 | done | none: a short menu of names the app already has |
 | failed | none: a short menu of names the app already has |
 | not connected | none: a short menu of names the app already has |
-| changed by somebody else meanwhile | none: a short menu of names the app already has |
+| changed by somebody else meanwhile | none: the menu is drawn anew when the list of projects changes, with no state of its own |
 | no right to change | none: a short menu of names the app already has |
 
 ### Values

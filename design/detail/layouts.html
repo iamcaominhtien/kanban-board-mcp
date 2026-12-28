@@ -44,14 +44,15 @@ function home(box, name) {
   return (BOARDED[name] ? D.board(at_, { shelfRows: BOARDED[name] }) : '') + tiles + top;
 }
 const layout = (name, o = {}) => D.screen((box) => home(box, name) + (o.after?.(box) ?? ''));
-const COLUMN = 24;
+const COLUMN = 24, CARD_H = 11;
 /** The small drawing of a layout on its tile. */
 function thumb(name) {
   const marks = LAYS[name].map(([kind, sz, col, row]) => {
     const [w, t] = sz.split('x').map(Number);
     return `<i class="t-${D.WIDGETS[kind].tone}" ${D.xy(3 + col * 14, 91 - (row + t) * 13, `;width:${w * 14 - 3}px;height:${t * 13 - 3}px`)}></i>`;
   }).join('');
-  const cols = BOARDED[name] ? [0, 1, 2, 3, 4].map((k) => `<i class="top" ${D.xy(5 + k * 28, 14, `;width:${COLUMN}px;height:${name === 'full' ? 40 : 56}px`)}></i>`).join('') : '';
+  // each column as a stack of small cards, as the pictures of HaMenu draw it
+  const cols = BOARDED[name] ? [0, 1, 2, 3, 4].map((k) => Array.from({ length: name === 'full' ? 3 : 4 }, (_, j) => `<i class="top" ${D.xy(5 + k * 28, 14 + j * 14, `;width:${COLUMN}px;height:${CARD_H}px`)}></i>`).join('')).join('') : '';
   return `<span class="thumb" aria-hidden="true"><b class="sun"></b><b class="tree"></b>${cols}${marks}</span>`;
 }
 const tiles = (o) => `<div class="tiles" data-v="Layout tiles">${NAMES.map(([k, title, sub]) => `<button type="button" class="tile${o.tileLook === k ? ` is-${o.look ?? 'focus'}` : ''}" aria-pressed="${k === (o.current ?? 'full')}"${at({ v: 'Layout tile', el: `tile-${k}`, label: `${title}. ${sub}`, to: o.to?.[k], focus: o.tileFocus === k })}>${thumb(k)}<b>${title}</b><span class="tile-sub">${sub}</span></button>`).join('')}</div>`;
@@ -59,7 +60,7 @@ const tiles = (o) => `<div class="tiles" data-v="Layout tiles">${NAMES.map(([k, 
 function menu(o = {}) {
   return D.screen((box) => {
     const [name, why] = o.suggest ?? ['Your turn', '3 questions and 2 reviews wait for you.'];
-    const suggest = o.noSuggest ? '' : `<button type="button" class="suggest${o.suggestLook ? ` is-${o.suggestLook}` : ''}"${at({ v: 'Suggested layout', to: o.suggestTo })}><b>Suggested now: ${esc(name)}</b>${esc(why)}</button>`;
+    const suggest = o.noSuggest ? '' : `<button type="button" class="suggest${o.suggestLook ? ` is-${o.suggestLook}` : ''}"${at({ v: 'Suggested layout', to: o.suggestTo })}><b>Suggested now: ${esc(name)} <span aria-hidden="true">→</span></b>${esc(why)}</button>`;
     const wish = `<label class="field-label" for="wish">Or say what you want to see</label><div class="field-row"><input class="field" id="wish" data-v="Wish field" value="${esc(o.wish ?? '')}" placeholder="I want to see tokens and reviews"${o.off ? ' disabled' : ''}>${o.off ? '' : D.bt(o.asking ? 'Asking…' : 'Ask AI', { to: o.askTo, focus: o.askFocus })}</div><div class="foot"><span data-v="What a wish costs">${esc(o.off ?? 'Uses your Claude plan.')}</span></div>`;
     const body = o.body ?? `${suggest}${o.line ?? ''}${tiles(o)}${wish}<div class="foot">${D.bt('Arrange widgets', { sand: true, to: o.arrangeTo })}${D.bt('Reset', { sand: true, to: o.resetTo })}</div>`;
     const panel = D.panel({ x: box.right - 568, y: 108, w: 568, h: Math.min(box.H - 150, 720), label: 'Layouts' }, body);
@@ -130,11 +131,13 @@ const SPEC = {
   'menu.long': () => menu({ suggest: ['Your turn', '1,240 questions wait for you.'], wish: 'Tôi muốn xem số token đã dùng, các lượt review và những việc đang chờ tôi trả lời' }),
   'settings.loading': () => settings({ bare: `<div data-el="body">${D.skel()}${D.skel()}</div>` }),
   'settings.failed': () => settings({ bare: D.line("Couldn't read your settings.", { bad: true, el: 'body', after: D.bt('Try again', { sand: true, to: c('loading'), focus: true }) }) }),
-  'settings.open': () => settings({ toSelect: { movement: c('choosing'), background: c('choosing_background'), start: c('choosing_start'), days: c('choosing_days'), layout: c('choosing_layout'), displays: c('choosing_displays'), lock: c('choosing_lock') }, toSwitch: { backlog: c('switched') } }),
+  'settings.open': () => settings({ toSelect: { movement: c('choosing'), background: c('choosing_background'), start: c('choosing_start'), days: c('choosing_days'), layout: c('choosing_layout'), displays: c('choosing_displays'), lock: c('choosing_lock') }, toSwitch: { backlog: c('switched'), suggest: c('suggest_off'), ai: c('ai_off') } }),
   'settings.choosing': () => settings({ menu: options('movement') }),
   ...Object.fromEntries(Object.keys(CHOICES).filter((k) => k !== 'movement').map((k) => [`settings.choosing_${k}`, () => settings({ menu: options(k) })])),
   'settings.saved': () => settings({ values: { movement: 'Calm' } }),
   'settings.switched': () => settings({ off: ['backlog', 'desktop'], toSwitch: { backlog: c('open') } }),
+  'settings.suggest_off': () => settings({ off: ['suggest', 'desktop'], toSwitch: { suggest: c('open') } }),
+  'settings.ai_off': () => settings({ off: ['ai', 'desktop'], toSwitch: { ai: c('open') } }),
   'settings.not_saved': () => settings({ note: D.line("Couldn't save. The setting is as it was.", { bad: true }) }),
   'settings.other_window': () => settings({ values: { movement: 'Still' }, note: D.line('Changed in another window.') }),
   'settings.web': () => settings({ web: true }),

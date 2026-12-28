@@ -116,7 +116,9 @@ A state that nothing leaves has `leaves_by: ["none: <the rule>"]` and `moves: []
     node --test design/detail/check.test.mjs    # that the check finds each kind of fault
     node --test design/detail/home.test.mjs     # the sample day of Home
 
-It needs Playwright with Chromium (`NODE_PATH=$(npm root -g)` when it is installed for the whole computer). It takes a picture of every state into `shots/`, which is not committed: `<id>.png` (1280 px, light), `<id>.390.png`, `<id>.dark.png`.
+It needs Playwright with Chromium (`NODE_PATH=$(npm root -g)` when it is installed for the whole computer). It takes a picture of every state into `shots/`, which is not committed: `<id>.png` (1280 px, light), `<id>.390.png`, `<id>.dark.png`; for the pages of Home, which have one look, `<id>.png` (2560 × 1080) and `<id>.small.png` (1280 × 800).
+
+A window with a veil (Settings, a question) keeps Tab inside it. A menu closes when Tab leaves it; the gallery is not a window.
 
 It fails when an id is there twice or `tickets` is empty; a state has no picture, cannot be reached from a state that a page opens in, or cannot be left for another one; a move has no start, end, time or reduced form, or does not end in the state it names; `leaves_by` does not name the start and the state of each move; a ring turns that `runs` does not name; the release and its tickets are not those of the two tables of #494; a page uses a colour, size or time without a name (a share such as `width: 40%` needs none; what a script puts together, such as `style.setProperty`, is not read, and a text that looks like one, “500ms” or `'#812'` alone in quotes, is taken for one); a text is outside its box, on another text, cut to less than 60 px, broken in the middle of a word, or under 4.5:1 (3:1 from 24 px); after a click or a key nothing has the focus (a move whose control is not drawn in its state is played without this check, and of the keyboard text only the first part is read: that something is marked, not that it is the right thing); a click area is under 44 px at 390 or 820 px; a word of `states.json` is not on the page; or a table of `<screen>.md` is not that of the page.
 

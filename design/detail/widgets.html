@@ -33,7 +33,8 @@ const line = (text, f) => `<span class="wg-s" data-v="Small line of a widget" ro
 const sent = (z) => question(z, `${line(`${Q.options[0].label}: sent in <b data-el="countdown">10</b> s`, 'questions[].options')}${link('Undo', { el: 'undo', to: to(`your_turn_${z}`, 'normal'), focus: true })}`);
 const sending = (z) => question(z, line(`${Q.options[0].label}: sending`, 'questions[].options'));
 const answered = (z) => `${h('Your turn', '1 more')}${grow}${b('Answered. Frontend team goes on.', 'questions[].answer', z === '3x1' ? ' wg-b-one' : '')}${link('Show the next question', { to: to(`your_turn_${z}`, 'normal'), focus: true })}`;
-const failedAnswer = (z) => question(z, `${why('Not sent: the run ended first.')}${answers()}`);
+// the 3 × 1 has no line to spare: why it was not sent stands where the heading was
+const failedAnswer = (z) => (z === '3x1' ? `${art('sun_3x1', z)}<h2 class="wg-h" data-v="Heading of a widget">${why('Not sent: the run ended first.')}</h2>${b(Q.text, 'questions[].text', ' b-17 up-5 w-300')}${answers()}` : question(z, `${why('Not sent: the run ended first.')}${answers()}`));
 const textField = (z) => {
   const field = `<input class="field wg-over" data-v="Field of an answer" aria-label="Your answer" placeholder="Your answer">${btns(an('Send', { to: to(`your_turn_${z}`, 'sent'), focus: true }))}`;
   return `${h('Backend team asks', 'KAN-145')}${z === '3x1' ? '' : grow}${b('What should the file be called?', 'questions[].text', z === '3x1' ? ' wg-b-one' : '')}${z === '3x1' ? `<span class="field-row">${field}</span>` : field}`;
@@ -83,8 +84,8 @@ extra('release_6x1', 'too_many', { body: release(stones(41, 24, 6), 41, '24 of 4
 extra('release_6x1', 'ready', { body: release(stones(11, 11, 0), 11, '11 of 11 in. Go can start.'), tone: 'green' });
 extra('release_6x1', 'two_releases', { body: `${release(S.release.stones, S.release.total, '7 of 11 in, 1 at work, 1 set aside', 'Release 5.12, Filters that stay, and 1 more')}<span class="sr">Also running: Release 6.0, A new look</span>`, hitTitle: 'Also running: Release 6.0, A new look' });
 own('board_ai_2x1', 'no_day', boardAi(askField({ to: to('board_ai_2x1', 'field'), focus: true })));
-own('board_ai_2x1', 'field', `${art('rings_ai')}${h('Board AI')}<input class="wg-ask-field wg-over" data-v="Field of Board AI" aria-label="Ask about this board" value="What is stuck?">${btns(an('Send', { to: to('board_ai_2x1', 'normal'), focus: true }))}`);
-own('board_ai_2x1', 'needs_yes', `${art('rings_ai')}<h2 class="wg-h" data-v="Heading of a widget"><span>Board AI</span>${link('1 needs your yes', { focus: true, f: 'C5:needs_yes.total' })}</h2>${b('KAN-140 is stuck on your answer.', 'C5:day.text', ' wg-b-one b-19 w-215')}${askField()}`);
+own('board_ai_2x1', 'field', `${art('rings_ai')}${h('Board AI')}<span class="field-row"><input class="wg-ask-field wg-over" data-v="Field of Board AI" aria-label="Ask about this board" value="What is stuck?">${btns(an('Send', { to: to('board_ai_2x1', 'normal'), focus: true }))}</span>`);
+own('board_ai_2x1', 'needs_yes', `<h2 class="wg-h" data-v="Heading of a widget"><span>Board AI</span>${link('1 needs your yes', { focus: true, f: 'C5:needs_yes.total' })}</h2>${b('KAN-140 is stuck on your answer.', 'C5:day.text', ' wg-b-one b-19 w-215')}${askField()}`);
 extra('apps_2x1', 'three', { body: D.apps({}, 3) });
 extra('apps_2x1', 'nine', { body: D.apps({}, 9) });
 extra('apps_1x1', 'eight', { body: D.folded(8) });

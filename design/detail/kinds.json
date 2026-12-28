@@ -2973,10 +2973,18 @@
   "normal": [
    "widgets.open_board_2x1.normal"
   ],
-  "long text": "none: it holds fixed words",
-  "Vietnamese text": "none: it holds fixed words",
-  "many": "none: it holds fixed words",
-  "too many": "none: it holds fixed words",
+  "long text": [
+   "widgets.open_board_2x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.open_board_2x1.long"
+  ],
+  "many": [
+   "widgets.open_board_2x1.long"
+  ],
+  "too many": [
+   "widgets.open_board_2x1.long"
+  ],
   "pointer over": [
    "widgets.open_board_2x1.hover"
   ],
@@ -3006,12 +3014,24 @@
   "normal": [
    "widgets.open_board_1x1.normal"
   ],
-  "long text": "none: it holds fixed words",
-  "Vietnamese text": "none: it holds fixed words",
-  "many": "none: it holds fixed words",
-  "too many": "none: it holds fixed words",
-  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
-  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "long text": [
+   "widgets.open_board_1x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.open_board_1x1.long"
+  ],
+  "many": [
+   "widgets.open_board_1x1.long"
+  ],
+  "too many": [
+   "widgets.open_board_1x1.long"
+  ],
+  "pointer over": [
+   "widgets.open_board_2x1.hover"
+  ],
+  "pressed": [
+   "widgets.open_board_2x1.pressed"
+  ],
   "keyboard focus": [
    "widgets.open_board_1x1.failed"
   ],
@@ -3035,12 +3055,24 @@
   "normal": [
    "widgets.new_ticket_1x1.normal"
   ],
-  "long text": "none: it holds fixed words",
-  "Vietnamese text": "none: it holds fixed words",
-  "many": "none: it holds fixed words",
-  "too many": "none: it holds fixed words",
-  "pointer over": "none: its look is in the Values table, column Changes, measured from desk.css",
-  "pressed": "none: its look is in the Values table, column Changes, measured from desk.css",
+  "long text": [
+   "widgets.new_ticket_1x1.long"
+  ],
+  "Vietnamese text": [
+   "widgets.new_ticket_1x1.long"
+  ],
+  "many": [
+   "widgets.new_ticket_1x1.long"
+  ],
+  "too many": [
+   "widgets.new_ticket_1x1.long"
+  ],
+  "pointer over": [
+   "widgets.open_board_2x1.hover"
+  ],
+  "pressed": [
+   "widgets.open_board_2x1.pressed"
+  ],
   "keyboard focus": [
    "widgets.new_ticket_1x1.failed"
   ],
@@ -3095,7 +3127,8 @@
  },
  "home.board": {
   "empty": [
-   "home.board.empty"
+   "home.board.empty",
+   "home.board.no_project"
   ],
   "loading": [
    "home.board.loading"
@@ -3172,7 +3205,7 @@
   "done": "none: a short menu of names the app already has",
   "failed": "none: a short menu of names the app already has",
   "not connected": "none: a short menu of names the app already has",
-  "changed by somebody else meanwhile": "none: a short menu of names the app already has",
+  "changed by somebody else meanwhile": "none: the menu is drawn anew when the list of projects changes, with no state of its own",
   "no right to change": "none: a short menu of names the app already has"
  },
  "home.card": {
@@ -3476,7 +3509,9 @@
   "at work": "none: the panel holds fixed rows: none of them is empty, long or many",
   "done": [
    "layouts.settings.saved",
-   "layouts.settings.switched"
+   "layouts.settings.switched",
+   "layouts.settings.suggest_off",
+   "layouts.settings.ai_off"
   ],
   "failed": [
    "layouts.settings.failed",
@@ -3665,7 +3700,10 @@
    "apps.tray.failed"
   ],
   "not connected": "none: the tray shows what is on this computer: nobody else changes it",
-  "changed by somebody else meanwhile": "none: the tray shows what is on this computer: nobody else changes it",
+  "changed by somebody else meanwhile": [
+   "apps.tray.new_file",
+   "apps.tray.not_found"
+  ],
   "no right to change": "none: the tray shows what is on this computer: nobody else changes it"
  },
  "apps.choose": {

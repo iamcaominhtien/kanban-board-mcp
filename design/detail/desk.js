@@ -172,7 +172,7 @@ const D = (() => {
       const name = NAMES[status];
       const end = box.ratio === '9x16' && i < 3 ? box.head + 462 - GAP + GAP : floor;
       const fits = fill(list.map((k) => (typeof k === 'number' ? CARDS[k] : k)), end - c.cards, status);
-      const count = o.totals || status === 'done' || total <= fits.length || total === null ? String(total ?? '') : `${fits.length} of ${total}`;
+      const count = o.totals || total <= fits.length || total === null ? String(total ?? '') : `${fits.length} of ${total}`;
       let y = c.cards;
       const cards = fits.map(([item, whole]) => {
         const html = card({ ...item, whole }, c.x, y, { look: o.looks?.[item.key], to: o.to?.[item.key], focus: o.focus === item.key, moving: o.moving === item.key });
@@ -199,6 +199,7 @@ const D = (() => {
   const link = (t, o = {}) => `<button type="button" class="wg-link wg-over${o.look ? ` is-${o.look}` : ''}"${at({ v: 'Link in a widget', ...o })}>${esc(t)}</button>`;
   const btns = (...x) => `<span class="wg-btns">${x.join('')}</span>`;
   const LONG = 'Giữ trạng thái bộ lọc khi người dùng tải lại trang hoặc đổi dự án';
+  const OTHER = 'Cửa hàng trực tuyến của gia đình';
   const k = (value) => (value > 999 ? `${(value / 1000).toFixed(value > 99999 ? 0 : 1).replace(/\.0$/, '')}k` : String(value));
   const clock = (time) => time.slice(11, 16);
   const weekday = (day) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(`${day.slice(0, 10)}T00:00:00Z`).getUTCDay()];
@@ -235,7 +236,7 @@ const D = (() => {
   /** A ticket widget of one of its states: working, waits, own, quiet, failed, finished. */
   const ticketBody = (c, state, o = {}) => {
     const line = o.line ?? c.line;
-    return `${art('2x1', brush(o.part ?? c.done / c.total, state))}${h(c.team === 'Your Claude Code' || c.who === 'CC' ? 'Your Claude Code' : c.team, o.step ?? c.step)}${b(o.title ?? c.title, 'ticket.title', ' wg-b-one b-18 up-6')}${s(line, 'ticket.note', state === 'waits' ? ' t-brown' : state === 'failed' ? ' t-red' : '')}`;
+    return `${art('2x1', brush(o.part ?? c.done / c.total, state))}${h(state === 'own' || c.who === 'CC' ? 'Your Claude Code' : c.team, o.step ?? c.step)}${b(o.title ?? c.title, 'ticket.title', ' wg-b-one b-18 up-6')}${s(line, 'ticket.note', state === 'waits' ? ' t-brown' : state === 'failed' ? ' t-red' : '')}`;
   };
   /** A small house for each pull request: the roof and the window say its state. */
   const houses = (pulls) => art('2x1', pulls.slice(0, 3).map((p, i) => {
@@ -275,24 +276,26 @@ const D = (() => {
     const lines = list.slice(0, 3).map((row, i) => {
       const y = 56 + 24 * i;
       const spans = row.spans.map((sp) => `<path d="M${x(sp.from)} ${y}H${Math.max(x(sp.from) + 1, x(sp.to))}" stroke="var(--${{ waited: 'yellow', failed: 'paint-coral' }[sp.kind] ?? 'work'})" stroke-width="11" stroke-linecap="round"/>`).join('');
-      return `<text x="18" y="${y + 5}" class="svg-row">${esc(row.name)}</text>${spans}`;
+      return `<text x="18" y="${y + 5}" class="svg-row">${esc(row.name.length > 9 ? `${row.name.slice(0, 8)}…` : row.name)}<title>${esc(row.name)}</title></text>${spans}`;
     }).join('');
     const axis = [8, 10, 12, 14, 16].map((hour) => `<text x="${91 + 40 * (hour - 8)}" y="128" text-anchor="middle" class="svg-hour">${hour}:00</text>`).join('');
     const mark = x(now);
     return art('4x1', `${lines}${axis}<path d="M${mark} 34V112" stroke="var(--yellow)" stroke-width="2.5"/><circle cx="${mark}" cy="30" r="6" fill="var(--orange)"/>`);
   };
   /** The road of a release: a stone for each ticket, ticked when it is in, and the flag at the end. */
+  /** The side of the drawing of who leads, in pixels of the widget. */
+  const LEAD = 72;
   const road = (stones, total = stones.length) => {
     const step = 790 / Math.max(total - 1, 1);
     const at2 = (i) => [Math.round(34 + step * i), Math.round(93 + 8 * Math.sin(i / 1.4))];
-    const tone = { in: 'green', at_work: 'work', waiting: 'work', set_aside: 'orange' };
+    const tone = { in: stones.every((st) => st === 'in') ? 'cream' : 'green', at_work: 'work', waiting: 'work', set_aside: 'orange' };
     const small = total > 14;
     const marks = total > 30 ? `<rect x="34" y="88" width="790" height="12" rx="6" fill="var(--paint-wave-dim)"/><rect x="34" y="88" width="${Math.round((790 * stones.filter((st) => st === 'in').length) / total)}" height="12" rx="6" fill="var(--green)"/>` : stones.map((st, i) => {
       const [x, y] = at2(i);
       return `<ellipse cx="${x}" cy="${y}" rx="${small ? 10 : 14}" ry="${small ? 7 : 9}" fill="var(--${tone[st]})"/>${st === 'in' ? `<path d="M${x - 5} ${y}l3.5 3.5l6 -6.5" fill="none" stroke="var(--night)" stroke-width="2.6" stroke-linecap="round"/>` : ''}`;
     }).join('');
     const lead = stones.indexOf('at_work');
-    return art('6x1', `<path d="M20 ${at2(0)[1]}${Array.from({ length: 41 }, (_, i) => `L${20 + 20 * i} ${Math.round(93 + 8 * Math.sin((20 * i - 14) / (1.4 * step)))}`).join('')}" fill="none" stroke="var(--road-band)" stroke-width="28" stroke-linecap="round"/>${marks}<path d="M862 104V52" stroke="var(--paint-sand)" stroke-width="4" stroke-linecap="round"/><path d="M864 52l30 9l-30 10Z" fill="var(--yellow)"/>${lead >= 0 && total <= 30 ? `<image href="../../ui/src/home/assets/characters/lead_work_art.webp" x="${at2(lead)[0] - 36}" y="${at2(lead)[1] - 66}" class="svg-lead"/>` : ''}`);
+    return art('6x1', `<path d="M20 ${at2(0)[1]}${Array.from({ length: 41 }, (_, i) => `L${20 + 20 * i} ${Math.round(93 + 8 * Math.sin((20 * i - 14) / (1.4 * step)))}`).join('')}" fill="none" stroke="var(--road-band)" stroke-width="28" stroke-linecap="round"/>${marks}<path d="M862 104V52" stroke="var(--paint-sand)" stroke-width="4" stroke-linecap="round"/><path d="M864 52l30 9l-30 10Z" fill="var(--yellow)"/>${lead >= 0 && total <= 30 ? `<svg class="svg-lead" x="${at2(lead)[0] - 36}" y="${at2(lead)[1] - 66}" width="${LEAD}" height="${LEAD}" viewBox="0 0 320 320"><image href="../../ui/src/home/assets/characters/lead_work_art.webp" width="5120" height="320"/></svg>` : ''}`);
   };
   const cols6 = (list) => `<span class="wg-cols" data-v="Small columns">${list.map(([status, total, cards]) => `<span class="wg-col" data-v="Small column" data-f="columns[]"><span class="wg-col-h"><b>${esc(NAMES[status] ?? status)}</b><b>${total}</b></span><i class="wg-col-bar bar-${status}"></i>${cards.map((c) => `<span class="wg-card" data-v="Small card"><b>${esc(c)}</b></span>`).join('')}</span>`).join('')}</span>`;
   const columnList = (list) => `<span class="wg-list">${list.map(([title, who]) => `<span class="wg-card" data-v="Small card" data-f="columns[].tickets[]"><b>${esc(title)}</b>${who ? `<span>${esc(who)}</span>` : ''}</span>`).join('')}</span>`;
@@ -323,16 +326,16 @@ const D = (() => {
       normal: (z, o) => z === '1x1' ? `${art(z, ART.sun_1x1)}${n('1', 'questions.length')}${b('to answer', '', ' b-17 low')}`
         : z === '3x1' ? `${art(z, ART.sun_3x1)}${h(`${asker} asks`)}${b(Q.text, 'questions[].text', ' b-17 up-5 w-300')}${answerButtons(o)}`
           : `${art(z, ART.sun_2x2)}${h(`${asker} asks`)}${b(Q.text, 'questions[].text', ' b-25 wg-ask')}${answerButtons(o)}`,
-      long: (z) => z === '1x1' ? `${art(z, ART.sun_1x1)}${n('1.2k', 'questions.length')}${b('to answer', '', ' b-17 low')}`
+      long: (z) => z === '1x1' ? `${n('1.2k', 'questions.length', ' n-42')}${b('to answer', '', ' b-17 low')}`
         : `${art(z, z === '3x1' ? ART.sun_3x1 : ART.sun_2x2)}${h('Nhóm Giao diện người dùng asks')}${b(`${LONG}, hay chỉ trong bộ nhớ của trang?`, 'questions[].text', z === '3x1' ? ' b-17 up-5 w-300' : ' b-25 wg-ask')}${btns(an('In the URL'), an('In memory', { soft: true }))}` },
     review: { name: 'Review', sizes: ['1x1', '2x1'], tickets: { '1x1': ['B7a'], '2x1': ['B7b'] }, tone: 'yellow', what: 'your reviews', empty: ['Review', 'Nothing to review.'],
       normal: (z) => z === '1x1' ? `${art(z, ART.sheet_1x1)}${n(k(S.reviews.length), 'reviews.length')}${b('to review', '', ' b-17 low')}`
         : `${art(z, ART.sheet_2x1)}${h('To review', String(S.reviews.length))}<span class="wg-list wg-low w-200">${reviews.slice(0, 2).map((r) => `<span data-v="Row in a widget" data-f="reviews[]">${b(r.title, 'reviews[].title', ' wg-b-one b-16')}${s(`${r.by}, ${since(r.since)}`, 'reviews[].by, reviews[].since')}</span>`).join('')}</span>`,
-      long: (z) => z === '1x1' ? `${art(z, ART.sheet_1x1)}${n('1.2k', 'reviews.length')}${b('to review', '', ' b-17 low')}`
+      long: (z) => z === '1x1' ? `${n('1.2k', 'reviews.length', ' n-42')}${b('to review', '', ' b-17 low')}`
         : `${art(z, ART.sheet_2x1)}${h('To review', '1.2k')}<span class="wg-list wg-low w-200"><span data-v="Row in a widget">${b(LONG, 'reviews[].title', ' wg-b-one b-16')}${s('Nguyễn Thị Phương Thảo, 96 d', 'reviews[].by')}</span><span data-v="Row in a widget">${b('Keyboard reorder for columns', 'reviews[].title', ' wg-b-one b-16')}${s('Tran Vu, 1 d', 'reviews[].by')}</span></span>` },
     overdue: { name: 'Overdue', sizes: ['1x1'], tickets: { '1x1': ['B7a'] }, tone: 'late', what: 'due dates', empty: ['Overdue', 'Nothing is overdue.'],
       normal: (z) => `${art(z, ART.clock)}${n(k(S.overdue.length), 'overdue.length')}<span class="wg-low">${b('overdue', '', ' b-17')}${s(`since ${weekday(S.overdue[0].due)}`, 'overdue[].due')}</span>`,
-      long: (z) => `${art(z, ART.clock)}${n('1.2k', 'overdue.length')}<span class="wg-low">${b('overdue', '', ' b-17')}${s('since Wednesday', 'overdue[].due')}</span>` },
+      long: (z) => `${n('1.2k', 'overdue.length', ' n-42')}<span class="wg-low">${b('overdue', '', ' b-17')}${s('since Wednesday', 'overdue[].due')}</span>` },
     next_up: { name: 'Next up', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'butter', what: 'the next ticket', empty: ['Next up', 'No ticket waits to start.'],
       normal: (z) => `${art(z, ART.arrow)}${h('Next up')}${b(S.next_up.title, 'next_up.title', ' b-20 up-8 w-200')}${s(`${S.next_up.priority === 'high' ? 'High' : 'Medium'}, nothing blocks it`, 'next_up.priority', ' low')}`,
       long: (z) => `${art(z, ART.arrow)}${h('Next up')}${b(LONG, 'next_up.title', ' b-20 up-8 w-200')}${s('Medium, nothing blocks it', 'next_up.priority', ' low')}` },
@@ -342,7 +345,7 @@ const D = (() => {
     away: { name: 'While you were away', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'cream', what: 'what happened', empty: ['While you were away', 'Nothing changed while you were away.'],
       normal: () => `${h('While you were away', away())}<span class="wg-stats">${stat(String(S.away.moved), 'moved', 't-blue', 'away.moved')}${stat(String(S.away.questions), 'question', 't-ochre', 'away.questions')}${stat(String(S.away.failed_runs), 'failed run', 't-red', 'away.failed_runs')}</span>`,
       long: () => `${h('While you were away', '12 d 4 h')}<span class="wg-stats">${stat('1.2k', 'moved', 't-blue', 'away.moved')}${stat('140', 'questions', 't-ochre', 'away.questions')}${stat('96', 'failed runs', 't-red', 'away.failed_runs')}</span>` },
-    waiting_on: { name: 'Waiting on someone', sizes: ['2x1'], tickets: { '2x1': ['B7a'] }, tone: 'sky', what: 'who you wait for', empty: ['0, Nobody waits for you', 'You wait for nobody either.'],
+    waiting_on: { name: 'Waiting on someone', sizes: ['2x1'], tickets: { '2x1': ['B7a'] }, tone: 'sky', what: 'who you wait for', empty: ['Waiting on someone', 'Nobody waits for you.'],
       normal: () => `${h('Waiting on someone', String(S.waiting_on.length))}${rows(S.waiting_on.map((w) => [w.title, since(w.since), w.person]), 'waiting_on[]')}`,
       long: () => `${h('Waiting on someone', '12')}${rows([[LONG, '96 d', 'Nguyễn Thị Phương Thảo'], ['Payment test account', '1 d', 'Tran Vu']], 'waiting_on[]')}` },
     ticket: { name: 'Ticket', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'work', what: 'this ticket', empty: ['Ticket', 'No ticket is chosen.'],
@@ -384,7 +387,7 @@ const D = (() => {
       long: () => `${h(NAMES['in-progress'], '1.2k')}<i class="wg-col-bar bar-in-progress"></i>${columnList([[LONG, 'Nhóm Giao diện người dùng'], [LONG, 'Backend team'], [LONG, 'Your Claude Code']])}` },
     done_today: { name: 'Done today', sizes: ['1x1'], tickets: { '1x1': ['B7b'] }, tone: 'cypress', what: 'today', empty: ['Done today', 'Nothing done yet.'],
       normal: (z) => `${art(z, ART.stars_done)}${n(k(S.done_today), 'done_today')}${b('done today', '', ' b-17 low')}`,
-      long: (z) => `${art(z, ART.stars_done)}${n('1.2k', 'done_today')}${b('done today', '', ' b-17 low')}` },
+      long: (z) => `${n('1.2k', 'done_today', ' n-42')}${b('done today', '', ' b-17 low')}` },
     people: { name: 'People', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'work', what: 'the members', empty: ['People', 'Only you are in this project.'],
       normal: () => `<span class="wg-people">${S.people.slice(0, 3).map(person).join('')}</span>`,
       long: () => `<span class="wg-people">${[{ initials: 'HM', name: 'Nguyễn Thị Phương Thảo', key: 'KAN-1400' }, { initials: 'AN', name: 'An Nguyen', key: 'KAN-160' }, { initials: 'TV', name: 'Tran Vu', key: 'KAN-138' }].map(person).join('')}</span>` },
@@ -396,10 +399,10 @@ const D = (() => {
       long: (z, o) => z === '2x1' ? apps(o, 200) : folded(200) },
     open_board: { name: 'Open board', sizes: ['2x1', '1x1'], tickets: { '2x1': ['B6'], '1x1': ['B7b'] }, tone: 'blue', what: 'the project', empty: ['Open board', 'No project yet.'],
       normal: (z) => z === '2x1' ? `${art(z, ART.waves_open)}${b('Open board', '', ' wg-b-one b-27 low')}` : `${art(z, ART.waves_open_s)}${b('Open board', '', ' b-20 low')}`,
-      long: (z) => z === '2x1' ? `${art(z, ART.waves_open)}${b('Open board', '', ' wg-b-one b-27 low')}` : `${art(z, ART.waves_open_s)}${b('Open board', '', ' b-20 low')}` },
+      long: (z) => z === '2x1' ? `${art(z, ART.waves_open)}${b('Open board', '', ' wg-b-one b-27 low')}${s(OTHER, 'project.name', ' wg-one')}` : `${art(z, ART.waves_open_s)}${b('Open board', '', ' b-20 low')}${s(OTHER, 'project.name', ' wg-one')}` },
     new_ticket: { name: 'New ticket', sizes: ['1x1'], tickets: { '1x1': ['B6'] }, tone: 'cream', what: 'the project', empty: ['New ticket', 'No project yet.'],
       normal: (z) => `${art(z, ART.plus)}${b('New ticket', '', ' b-17 low')}`,
-      long: (z) => `${art(z, ART.plus)}${b('New ticket', '', ' b-17 low')}` },
+      long: (z) => `${art(z, ART.plus)}${b('New ticket', '', ' b-17 low')}${s(OTHER, 'project.name', ' wg-one')}` },
     release: { name: 'Release', sizes: ['6x1'], tickets: { '6x1': ['B7b'] }, tone: 'navy', what: 'the release', empty: ['No release is running', 'Plan one in the app.'],
       normal: () => releaseBody(S.release.stones, `Release ${S.release.version}, ${S.release.name}`, `${S.release.in} of ${S.release.total} in, ${S.release.at_work} at work, ${S.release.set_aside} set aside`),
       long: () => releaseBody(S.release.stones, 'Release 5.13, Bản phát hành mùa đông của cửa hàng', '7 of 11 in, 1 at work, 1 set aside') },

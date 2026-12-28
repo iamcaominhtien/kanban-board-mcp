@@ -105,3 +105,16 @@ describe('the rules of Home that need no browser', () => {
     for (const field of ['project.title', 'columns[].count', 'ticket.owner', 'weather']) assert.ok(!knownField(field, data), field);
   });
 });
+
+describe('the states of Home', () => {
+  const list = JSON.parse(fs.readFileSync(path.join(HERE, 'states.json'), 'utf8'));
+  const home = list.filter((r) => ['home', 'widgets', 'gallery', 'layouts', 'desktop', 'apps', 'screens'].includes(r.screen));
+  it('have a move for Esc wherever their keyboard says what Esc does', () => {
+    const without = home.filter((r) => /\bEsc\b/.test(r.keyboard) && !r.moves.some((m) => /\bEsc\b/.test(m.start))).map((r) => r.id);
+    assert.deepEqual(without, []);
+  });
+  it('have a long text for every widget', () => {
+    const parts = new Set(home.filter((r) => r.screen === 'widgets').map((r) => r.part));
+    assert.deepEqual([...parts].filter((p) => !home.some((r) => r.id === `widgets.${p}.long`)), []);
+  });
+});
