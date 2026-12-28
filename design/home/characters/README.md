@@ -8,8 +8,8 @@ Fifteen voxel characters, one for each role, in five states. The app ships them 
 Open `preview.html` in a browser (double-click is enough). It shows all 15 in all five states, in the
 team colours or any other, on a light or a dark ground.
 
-`compare-board.webp` puts the sheets beside the approved characters of the board `CastMeet`. It was made
-by a tester, not by the builder.
+`compare-board.webp` puts the sheets beside the approved characters of the board `CastMeet`. It pairs
+the first frame of each sheet with its crop of the board.
 
 ## Roles
 
@@ -28,9 +28,11 @@ script uses for it. `plain` (letters AI, no tool) is for a role a user made.
 
 For each role and state, two WebP sheets of 320 x 320 frames in one row, of the same size:
 
-- `<role>_<state>_art.webp`: the character with a light grey board (the lead also has a light grey head and flag);
-- `<role>_<state>_mask.webp`: white where the team colour goes. Its alpha is the share: all of it on the
-  board, 60% on the head and flag of the lead.
+- `<role>_<state>_art.webp`: the character, grey where the team colour goes: the board; on `ops` also the badge
+  of the helmet; on `lead` also the head, hands, feet and flag;
+- `<role>_<state>_mask.webp`: white where the team colour goes. Its alpha is the share: 84% on the board, and
+  between 42% (hands) and 74% (feet) on the other parts. Below 100% a little white stays in, which brings the
+  colours close to the approved ones (`vox6.py`: `PLATE_SHARE`, `LEAD_SHARE`, and the badge's share in `mat()`). The check holds the same shares as alphas (`../assets.mjs`, `BOARD` and `PARTS`): change them together, and give a role with a new team-colour part an entry in `PARTS`.
 
 | State | Frames | Milliseconds for one frame |
 |---|---|---|

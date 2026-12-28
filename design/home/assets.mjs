@@ -14,6 +14,10 @@ const FRAMES = { work: 16, ask: 16, done: 16, rest: 8, stuck: 8 };
 const PAINTINGS = { '16x10': [2880, 1800], '16x9': [3840, 2160], '21x9': [3440, 1440], '9x16': [1440, 2560] };
 const TEAMS = ['#1B7A45', '#4F46C8', '#B8327A', '#4A5878'];
 const CONTRAST = 4.5;
+// The alpha of the mask (of 255) on each part that takes the team colour, as vox6.py sets it: the board at 84% on
+// every role; the badge on the DevOps helmet; the flag, head, hands and feet of the lead.
+const BOARD = 214;
+const PARTS = { ops: { board: BOARD, badge: 179 }, lead: { board: BOARD, feet: 189, flag: 179, head: 166, hands: 107 } };
 const MAX_STRIPS = 6;
 
 const problems = [];
@@ -33,6 +37,19 @@ async function measure(url) {
   } catch {
     return null;
   }
+}
+
+/** Runs in the page: the alphas of `parts` that the first frame of a mask does not hold on at least 300 pixels. */
+async function missingShares({ mask, parts }) {
+  const bitmap = await createImageBitmap(await (await fetch(mask)).blob(), 0, 0, 320, 320);
+  const context = new OffscreenCanvas(320, 320).getContext('2d', { willReadFrequently: true });
+  context.drawImage(bitmap, 0, 0);
+  const { data } = context.getImageData(0, 0, 320, 320);
+  return parts.filter((alpha) => {
+    let found = 0;
+    for (let at = 3; at < data.length; at += 4) if (Math.abs(data[at] - alpha) <= 3) found += 1;
+    return found < 300;
+  });
 }
 
 /** Runs in the page: what is wrong with a pair of sheets, apart from their size. */
@@ -64,47 +81,61 @@ async function inspectPair({ art, mask, frames }) {
 }
 
 /**
- * Runs in the page: paints one frame the way the app does (team colour through the mask, multiply) and returns
- * the WCAG contrast of the white letters against the board behind them, for each colour.
+ * Runs in the page: paints the first `frames` frames the way the app does (team colour through the mask, multiply) and returns
+ * the lowest WCAG contrast of the white letters against the board behind them, for each colour.
  */
-async function contrastOf({ art, mask, colours }) {
-  const load = async (url) => createImageBitmap(await (await fetch(url)).blob(), 0, 0, 320, 320);
-  const [a, m] = [await load(art), await load(mask)];
-  const read = (bitmap) => {
-    const context = new OffscreenCanvas(320, 320).getContext('2d', { willReadFrequently: true });
+async function contrastOf({ art, mask, colours, plate, frames }) {
+  // each sheet is decoded once; decoding it again for every frame makes the check many times slower
+  const load = async (url) => {
+    const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true });
     context.drawImage(bitmap, 0, 0);
-    return context.getImageData(0, 0, 320, 320).data;
+    return context;
   };
-  const artData = read(a);
-  const maskData = read(m);
-  const linear = (value) => (value <= 10 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4);
-  const light = (data, at) => 0.2126 * linear(data[at]) + 0.7152 * linear(data[at + 1]) + 0.0722 * linear(data[at + 2]);
+  const [artSheet, maskSheet] = [await load(art), await load(mask)];
+  // tables and typed arrays: this runs on every frame of every sheet
+  const linear = Float64Array.from({ length: 256 }, (_, value) => (value <= 10 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
+  const luminance = (red, green, blue) => 0.2126 * linear[red] + 0.7152 * linear[green] + 0.0722 * linear[blue];
+  const light = (data, at) => luminance(data[at], data[at + 1], data[at + 2]);
+  const median = (values) => Float64Array.from(values).sort()[values.length >> 1];
   // the letters are what the mask leaves out in a row, between two parts of the board
-  const letters = [];
-  for (let y = 0; y < 320; y += 1) {
-    const board = [];
-    for (let x = 0; x < 320; x += 1) if (maskData[(y * 320 + x) * 4 + 3] > 250) board.push(x);
-    for (let x = board[0]; x < board.at(-1); x += 1) {
-      const at = (y * 320 + x) * 4;
-      if (maskData[at + 3] < 5 && artData[at + 3] === 255 && light(artData, at) > 0.6) letters.push([x, y]);
-    }
-  }
-  if (letters.length < 100) return null;
-  const median = (values) => values.sort((x, y) => x - y)[values.length >> 1];
-  const xs = letters.map(([x]) => x);
-  const ys = letters.map(([, y]) => y);
-  const white = median(letters.map(([x, y]) => light(artData, (y * 320 + x) * 4)));
-  return colours.map((colour) => {
-    const team = [1, 3, 5].map((at) => Number.parseInt(colour.slice(at, at + 2), 16));
-    const board = [];
-    for (let y = Math.min(...ys); y <= Math.max(...ys); y += 1) {
-      for (let x = Math.min(...xs); x <= Math.max(...xs); x += 1) {
+  const ofFrame = (artData, maskData) => {
+    const isBoard = (at) => Math.abs(maskData[at + 3] - plate) <= 3;
+    const letters = [];
+    for (let y = 0; y < 320; y += 1) {
+      const board = [];
+      for (let x = 0; x < 320; x += 1) if (isBoard((y * 320 + x) * 4)) board.push(x);
+      for (let x = board[0]; x < board.at(-1); x += 1) {
         const at = (y * 320 + x) * 4;
-        if (maskData[at + 3] > 250) board.push(light([0, 1, 2].map((c) => (artData[at + c] * team[c]) / 255), 0));
+        if (maskData[at + 3] < 5 && artData[at + 3] === 255 && light(artData, at) > 0.6) letters.push([x, y]);
       }
     }
-    return (white + 0.05) / (median(board) + 0.05);
-  });
+    if (letters.length < 100) return null;
+    const xs = letters.map(([x]) => x);
+    const ys = letters.map(([, y]) => y);
+    const white = median(letters.map(([x, y]) => light(artData, (y * 320 + x) * 4)));
+    return colours.map((colour) => {
+      const team = [1, 3, 5].map((at) => Number.parseInt(colour.slice(at, at + 2), 16));
+      const board = [];
+      for (let y = Math.min(...ys); y <= Math.max(...ys); y += 1) {
+        for (let x = Math.min(...xs); x <= Math.max(...xs); x += 1) {
+          const at = (y * 320 + x) * 4;
+          const share = maskData[at + 3] / 255;
+          const paint = (c) => Math.round(artData[at + c] * (1 - share + (share * team[c]) / 255));
+          if (isBoard(at)) board.push(luminance(paint(0), paint(1), paint(2)));
+        }
+      }
+      return (white + 0.05) / (median(board) + 0.05);
+    });
+  };
+  let lowest = null;
+  for (let frame = 0; frame < frames; frame += 1) {
+    const read = (sheet) => sheet.getImageData(frame * 320, 0, 320, 320).data;
+    const ratios = ofFrame(read(artSheet), read(maskSheet));
+    if (!ratios) return null;
+    lowest = ratios.map((ratio, at) => Math.min(ratio, lowest?.[at] ?? ratio));
+  }
+  return lowest;
 }
 
 async function checkCharacters(page, roles) {
@@ -126,11 +157,17 @@ async function checkCharacters(page, roles) {
       }
       if (!pair.art || !pair.mask) continue;
       for (const found of await page.evaluate(inspectPair, { ...pair, frames })) problems.push(`characters/${role}_${state}: ${found}`);
-      if (state !== 'work') continue;
-      const ratios = await page.evaluate(contrastOf, { ...pair, colours: TEAMS });
+      const parts = PARTS[role] ?? { board: BOARD };
+      for (const alpha of await page.evaluate(missingShares, { mask: pair.mask, parts: Object.values(parts) })) {
+        const part = Object.keys(parts).find((name) => parts[name] === alpha);
+        problems.push(`characters/${role}_${state}: no part of the mask has alpha ${alpha}, so the ${part} is not in the team colour`);
+      }
+      // every frame of every role takes over a minute, so only the lead (the closest to the limit) has all of them measured
+      const measured = role === 'lead' ? frames : 1;
+      const ratios = await page.evaluate(contrastOf, { ...pair, colours: TEAMS, plate: BOARD, frames: measured });
       if (!ratios) problems.push(`characters/${role}_${state}: no white letters found on the board`);
       ratios?.forEach((ratio, at) => {
-        if (ratio < worst[at].ratio) worst[at] = { ratio, role };
+        if (ratio < worst[at].ratio) worst[at] = { ratio, role: `${role}_${state}` };
       });
     }
   }
@@ -223,7 +260,7 @@ export async function checkAssets() {
     await checkPaintings(page).catch((error) => problems.push(`paintings/starry-night.json: not the shape the app reads: ${error.message}`));
     worst.forEach(({ ratio, role }, at) => {
       if (!role) return;
-      console.log(`white letters on ${TEAMS[at]}: ${ratio.toFixed(1)}:1 at least (work, first frame; worst: ${role})`);
+      console.log(`white letters on ${TEAMS[at]}: ${ratio.toFixed(1)}:1 at least (every state, all frames of the lead; worst: ${role})`);
       if (ratio < CONTRAST) problems.push(`characters/${role}: white letters on ${TEAMS[at]} are ${ratio.toFixed(1)}:1, under ${CONTRAST}:1`);
     });
   } finally {
