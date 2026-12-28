@@ -556,6 +556,52 @@ export default {
       await s.shot("undone");
     });
 
+    await s.step("Undo shows in every window and after a reload, also where the computer's clock is wrong", async () => {
+      // two more windows, on computers whose clock is a minute before the board's and a minute after it
+      const window = async (ahead) => {
+        const context = await s.browser.newContext({ viewport: { width: 1440, height: 900 } });
+        await context.addInitScript((ms) => {
+          const real = Date.now.bind(Date);
+          Date.now = () => real() + ms;
+        }, ahead);
+        const page = await context.newPage();
+        const openIt = async () => {
+          await page.goto(base);
+          await page.getByText("Release notes", { exact: true }).first().click();
+          const its = page
+            .getByRole("dialog", { name: "Ticket ALP-3" })
+            .getByRole("article", { name: "Frontend team asks" });
+          await its.waitFor();
+          return its;
+        };
+        return { context, openIt, its: await openIt() };
+      };
+      const others = [await window(60_000), await window(-60_000)];
+      const seconds = async (its) => {
+        const line = its.getByText(/^Sent in \d+ s$/);
+        await line.waitFor({ timeout: 4000 });
+        await its.getByRole("button", { name: "Undo" }).waitFor({ timeout: 1000 });
+        return Number(/\d+/.exec(await line.innerText())[0]);
+      };
+      try {
+        for (const other of others) {
+          const card = dlg().getByRole("article", { name: "Frontend team asks" });
+          await pick(choice(card, "Try once more"));
+          const first = await seconds(other.its);
+          // whole seconds: without a wait a quick reload could show the same one
+          await p.waitForTimeout(1200);
+          other.its = await other.openIt();
+          const later = await seconds(other.its);
+          if (later >= first) throw new Error(`the reload starts the count again: ${first}, then ${later}`);
+          await other.its.getByRole("button", { name: "Undo" }).click();
+          await choice(card, "Try once more").and(p.locator(":not([aria-disabled=true])")).waitFor();
+          if ((await rowOf("ALP-3")).state !== "open") throw new Error("Undo of the other window left the answer in");
+        }
+      } finally {
+        for (const other of others) await other.context.close();
+      }
+    });
+
     await s.step("the second answer goes out after ten seconds and the run goes on", async () => {
       const card = dlg().getByRole("article", { name: "Frontend team asks" });
       await pick(choice(card, "Try once more"));

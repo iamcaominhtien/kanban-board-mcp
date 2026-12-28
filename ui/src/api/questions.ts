@@ -8,11 +8,23 @@ export const questionKeys = {
   ticket: (projectId: string, ticketId: string) => ['ai', 'questions', 'ticket', projectId, ticketId] as const,
 };
 
+/**
+ * Asks the server for rows and puts the end of "Undo" on this computer's clock. It counts from the moment of asking, so
+ * a slow connection never offers an Undo the server no longer takes.
+ */
+async function rowsOf<T extends Question | Question[]>(ask: Promise<{ data: T }>): Promise<T> {
+  const askedAt = Date.now();
+  const { data } = await ask;
+  const timed = (row: Question): Question =>
+    typeof row.undoLeftMs === 'number' ? { ...row, undoEndsAt: askedAt + row.undoLeftMs } : row;
+  return (Array.isArray(data) ? data.map(timed) : timed(data)) as T;
+}
+
 /** The open questions of a project, the most blocking first. */
 export function useOpenQuestions(projectId: string) {
   return useQuery({
     queryKey: questionKeys.open(projectId),
-    queryFn: async () => (await client.get<Question[]>(`/projects/${projectId}/questions`)).data,
+    queryFn: () => rowsOf(client.get<Question[]>(`/projects/${projectId}/questions`)),
     enabled: !!projectId,
   });
 }
@@ -21,8 +33,7 @@ export function useOpenQuestions(projectId: string) {
 export function useTicketQuestions(projectId: string | null | undefined, ticketId: string | null | undefined) {
   return useQuery({
     queryKey: questionKeys.ticket(projectId ?? '', ticketId ?? ''),
-    queryFn: async () =>
-      (await client.get<Question[]>(`/projects/${projectId}/questions`, { params: { ticket: ticketId } })).data,
+    queryFn: () => rowsOf(client.get<Question[]>(`/projects/${projectId}/questions`, { params: { ticket: ticketId } })),
     enabled: !!projectId && !!ticketId,
   });
 }
@@ -44,9 +55,9 @@ export async function readQuestionsAgain(qc: QueryClient) {
 }
 
 export const questionsApi = {
-  answer: async (id: string, body: AnswerBody) => (await client.post<Question>(`/questions/${id}/answer`, body)).data,
-  undo: async (id: string) => (await client.post<Question>(`/questions/${id}/undo`)).data,
-  later: async (id: string) => (await client.post<Question>(`/questions/${id}/later`)).data,
+  answer: (id: string, body: AnswerBody) => rowsOf(client.post<Question>(`/questions/${id}/answer`, body)),
+  undo: (id: string) => rowsOf(client.post<Question>(`/questions/${id}/undo`)),
+  later: (id: string) => rowsOf(client.post<Question>(`/questions/${id}/later`)),
 };
 
 /** Keep a returned row and read the runs and tickets again. */

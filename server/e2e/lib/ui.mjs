@@ -213,6 +213,8 @@ export async function toIdeaList(p) {
 // Clicks a choice or Send of a question card as a person does: the card drops a click on one that appeared or moved
 // less than half a second ago, so it waits until the button has stood still.
 export async function pick(button) {
+  // a choice that comes under a pointer at rest counts from the pointer's next event: that is this one, not the click's
+  await button.hover();
   await button.evaluate(
     (el) =>
       new Promise((done) => {

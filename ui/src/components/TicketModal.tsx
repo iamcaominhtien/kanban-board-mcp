@@ -108,6 +108,7 @@ import { ReleasePage } from './ai/release/ReleasePage';
 import { TicketRelease } from './ai/release/TicketRelease';
 import { Fold } from './ai/code/checksMotion';
 import { useUnsavedTitle } from './unsavedTitles';
+import { OPEN_DIALOG } from '../utils/openDialogs';
 
 const ESTIMATE_NUMBERS = [1, 2, 3, 5, 8, 13] as const;
 
@@ -655,7 +656,7 @@ function TicketModalInner({
       const field =
         ['INPUT', 'TEXTAREA', 'SELECT'].includes(el?.tagName ?? '') && !el?.matches('input[type="checkbox"]');
       if (el && (el.isContentEditable || field)) return;
-      if (document.querySelectorAll('[role="dialog"]').length > 1) return;
+      if (document.querySelectorAll(OPEN_DIALOG).length > 1) return;
       // the New Ticket form hears Escape from inside itself: one press must not count twice
       if (el && panelRef.current?.contains(el) && createFormRef.current) return;
       closeBySlipRef.current();

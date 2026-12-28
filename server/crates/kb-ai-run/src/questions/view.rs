@@ -65,6 +65,12 @@ async fn project_of(session: &Session, project_id: &str) -> Result<Project, DbEr
     Ok(Project { waiting, tickets, wait_minutes: wait_minutes(session, project_id).await? })
 }
 
+/// How much of the ten seconds to take the answer back is left, in milliseconds (`answering` only, never below 0). A
+/// window counts from this: its computer's clock may be ahead of the board's or behind it.
+fn undo_left_ms(row: &ai_question::Model) -> Option<i64> {
+    undo_until(row).map(|until| (until - kb_base::time::now()).num_milliseconds().max(0))
+}
+
 fn json_of(row: &ai_question::Model, project: &Project, waits: &Waits) -> Value {
     let ticket_deleted =
         row.state == "withdrawn" && row.ticket_id.as_deref().is_some_and(|t| !project.tickets.contains(t));
@@ -98,6 +104,7 @@ fn json_of(row: &ai_question::Model, project: &Project, waits: &Waits) -> Value 
         "answered_at": row.answered_at,
         "answered_by": row.answered_by.as_deref().map(super::person),
         "undo_until": undo_until(row).map(iso),
+        "undo_left_ms": undo_left_ms(row),
         "waits_for_other": waits.other,
         "waits_for_check": waits.check,
         "ticket_deleted": ticket_deleted,
