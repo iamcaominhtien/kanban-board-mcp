@@ -296,6 +296,12 @@ pub(crate) async fn add_for_run(session: &Session, run: &ai_run::Model, asks: &[
     Ok(())
 }
 
+/// Tell open windows to refetch tickets. An answer goes out without a request, so nothing else says that a comment
+/// was written or that the ticket no longer waits.
+pub(crate) async fn ticket_changed() {
+    events::publish(events::INVALIDATE, &["tickets"]).await;
+}
+
 /// `{"type": "ai.question", "id", "state"}` on `/events`.
 pub(crate) async fn publish(id: &str, state: &str) {
     let mut payload = Map::new();

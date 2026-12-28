@@ -59,7 +59,7 @@ export function sentLine(q: Question): string {
   return 'The team goes on.';
 }
 
-/** The window of an option that needs a reason: "Accept KAN-211 as it is?" */
+/** The window of an option that needs a reason: "Accept KAN-211 anyway?" */
 export function reasonTitle(label: string, ticketId: string | null): string {
   if (!ticketId) return `${label}?`;
   const [verb, ...rest] = label.split(' ');

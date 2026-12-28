@@ -276,6 +276,16 @@ export default {
       await p.getByText(/Asks user: Which database/).waitFor();
       await p.getByRole('button', { name: /^Notifications, 1 needs you/ }).waitFor();
       await p.getByRole('button', { name: /^AI Team 1/ }).waitFor();
+      // on a narrow window the chip goes under the asker's name and the name stays on one line
+      await aiTeamView();
+      const asked = p.getByRole('article', { name: `${TEAM} asks` });
+      await asked.waitFor();
+      await p.setViewportSize({ width: 390, height: 844 });
+      const name = await asked.getByText(TEAM, { exact: true }).boundingBox();
+      await s.shot('question-narrow');
+      await p.setViewportSize({ width: 1440, height: 900 });
+      if (name.height > 24) throw new Error(`the asker's name is broken: ${JSON.stringify(name)}`);
+      await home(s);
     });
 
     await s.step('answer the question: the same run resumes and finishes with the answer', async () => {

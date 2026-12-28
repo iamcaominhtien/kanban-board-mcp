@@ -372,7 +372,7 @@ describe('when nothing can be pressed', () => {
   });
 });
 
-const ACCEPT = option('accept', 'Accept as it is', { needsReason: true });
+const ACCEPT = option('accept', 'Accept anyway', { needsReason: true });
 const boards = (over: Partial<Question> = {}) =>
   question({
     asker: { kind: 'board' },
@@ -414,8 +414,8 @@ describe('the question of the board', () => {
 
   it('asks for a reason before it sends, and keeps the reason after Cancel', async () => {
     await open(boards());
-    fireEvent.click(button(/Accept as it is/));
-    const dialog = screen.getByRole('dialog', { name: 'Accept KAN-211 as it is?' });
+    fireEvent.click(button(/Accept anyway/));
+    const dialog = screen.getByRole('dialog', { name: 'Accept KAN-211 anyway?' });
     expect(dialog.textContent).toContain('It joins release 5.12 although this is missing:');
     expect(dialog.textContent).toContain('The note does not say which filter hides the ticket');
     expect(dialog.textContent).toContain('Write a reason first. It is kept with the ticket.');
@@ -427,23 +427,23 @@ describe('the question of the board', () => {
     fireEvent.change(reason(), { target: { value: 'Good enough for now' } });
     fireEvent.click(button('Cancel'));
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(button(/Accept as it is/));
+    fireEvent.click(button(/Accept anyway/));
     expect(reason().value).toBe('Good enough for now');
     fireEvent.keyDown(reason(), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(button(/Accept as it is/));
+    fireEvent.click(button(/Accept anyway/));
     fireEvent.click(go());
     expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'accept', text: 'Good enough for now' });
     expect(await screen.findByText('Sent in 10 s')).toBeTruthy();
     await meanwhile(
-      boards({ state: 'answered', answer: { key: 'accept', label: 'Accept as it is' }, answeredBy: 'Admin' }),
+      boards({ state: 'answered', answer: { key: 'accept', label: 'Accept anyway' }, answeredBy: 'Admin' }),
     );
     expect(await screen.findByText('The board tries to put it into release 5.12.')).toBeTruthy();
   });
 
   it('closes the window when the question was answered meanwhile', async () => {
     await open(boards());
-    fireEvent.click(button(/Accept as it is/));
+    fireEvent.click(button(/Accept anyway/));
     await meanwhile(
       boards({ state: 'answered', answer: { key: 'leave', label: 'Leave it' }, answeredBy: 'Ha Nguyen' }),
     );

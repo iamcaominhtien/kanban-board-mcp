@@ -13,7 +13,7 @@ use std::time::Duration;
 use chrono::{DateTime, TimeDelta, Utc};
 use common::{Fixture, exec, id, insert, project, runner, scalar, sign_in, start_with_clock, ticket, wait_run};
 use serde_json::{Value, json};
-use testkit::{Client, Resp};
+use testkit::{Client, Events, Resp};
 
 const TOKEN: &str = "kbr_questions_test";
 
@@ -301,6 +301,17 @@ async fn later_and_undo_never_shorten_the_wait() {
     }
 }
 
+/// Whether the board tells open windows to refetch tickets before it falls silent for ten seconds.
+async fn says_ticket_changed(events: &mut Events) -> bool {
+    while let Some(data) = events.next(Duration::from_secs(10)).await {
+        let event: Value = serde_json::from_str(&data).unwrap_or_default();
+        if event["type"] == "invalidate" && event["topics"] == json!(["tickets"]) {
+            return true;
+        }
+    }
+    false
+}
+
 #[tokio::test]
 async fn a_report_with_two_asks_resumes_the_run_once_with_both_answers() {
     let asks = json!([
@@ -330,7 +341,10 @@ async fn a_report_with_two_asks_resumes_the_run_once_with_both_answers() {
     assert_eq!(still["id"], run["id"], "one answer of two does not resume");
 
     answer(&b.f.c, &rows[1], json!({"text": "Hidden tickets are kept."})).await.assert_status(200);
+    let mut events = b.f.c.events().await;
     b.forward(11);
+    // the answer goes out without a request, so nothing else tells an open window that the ticket changed
+    assert!(says_ticket_changed(&mut events).await, "no announcement for the ticket");
     let done = wait_run(&b.f.c, &t, &["finished"]).await;
     assert_eq!(done["id"], run["id"]);
     let said = done["answer"].as_str().unwrap_or_default();

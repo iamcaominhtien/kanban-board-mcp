@@ -78,12 +78,17 @@
 }
 .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
 .grow {
   flex: 1;
   min-width: 0;
+}
+/* on a narrow card the chip goes under the name, so that the name is never cut mid-word */
+.head .grow {
+  flex-basis: 120px;
 }
 .who {
   font-size: 14px;

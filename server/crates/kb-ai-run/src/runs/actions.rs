@@ -429,6 +429,7 @@ async fn note_on_ticket(run: &ai_run::Model, by: &str, comment: &str) -> Result<
             .await?;
     }
     session.commit().await?;
+    questions::ticket_changed().await;
     Ok(())
 }
 

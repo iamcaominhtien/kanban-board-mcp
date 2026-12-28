@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Answer, Ask, Level, UNDO_SECONDS, WAKE_GRACE_MINUTES, add_for_run, answer_of, at, choices, choices_of, clip, iso,
-    object, publish, ticket_of, wait_minutes, waiting, withdraw_for_run, withdraw_for_ticket,
+    object, publish, ticket_changed, ticket_of, wait_minutes, waiting, withdraw_for_run, withdraw_for_ticket,
 };
 use crate::runs::{self, ENDED, RunError};
 
@@ -175,7 +175,7 @@ async fn remind() -> Result<(), DbErr> {
     let session = database::session();
     let now = kb_base::time::now();
     for row in open_rows(&session).await? {
-        if !row.remind_at.as_deref().and_then(at).is_some_and(|t| t <= now) {
+        if row.remind_at.as_deref().and_then(at).is_none_or(|t| t > now) {
             continue;
         }
         ai_question::Entity::update_many()
@@ -577,6 +577,7 @@ async fn comment(ticket_id: Option<&str>, by: &str, text: &str, question_id: &st
     let mut meta = Map::new();
     meta.insert("question_id".into(), json!(question_id));
     svc_tickets::add_comment(&session, ticket_id, text, by, Some(&meta)).await?;
+    ticket_changed().await;
     Ok(())
 }
 
@@ -654,7 +655,10 @@ async fn tell_ticket(row: &ai_question::Model) -> Result<(), RunError> {
     }
     match runs::deliver_to_ticket(ticket_id, &text, &by, "message", 0).await {
         // with no team the note is the comment already
-        Ok(out) if out.get("delivered").and_then(Value::as_str) == Some("comment") => Ok(()),
+        Ok(out) if out.get("delivered").and_then(Value::as_str) == Some("comment") => {
+            ticket_changed().await;
+            Ok(())
+        }
         Ok(_) => comment(Some(ticket_id), &by, &format!("**Answer:** {text}"), &row.id).await,
         Err(err) => {
             tracing::warn!(target: "kanban.ai.runs", "The answer of question {} did not reach the team: {err}", row.id);
