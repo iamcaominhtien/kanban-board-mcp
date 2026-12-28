@@ -129,6 +129,7 @@ describe('an open question', () => {
     expect(http.post).toHaveBeenCalledWith('/questions/q1/later');
     expect(screen.queryByRole('button', { name: /Later/ })).toBeNull();
     expect(text()).toContain('it goes on with the suggestion.');
+    expect(document.activeElement).toBe(document.querySelector('[data-option]'));
   });
 
   it('says so when the reminder could not be set', async () => {

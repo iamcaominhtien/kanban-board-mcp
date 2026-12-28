@@ -65,3 +65,6 @@ export function reasonTitle(label: string, ticketId: string | null): string {
   const [verb, ...rest] = label.split(' ');
   return `${[verb, ticketId, ...rest].join(' ')}?`;
 }
+
+/** What a run's header says while it waits: `count` is the number of its open questions that stop it. */
+export const waitsFor = (count: number) => (count === 1 ? 'Waits for your answer' : `Waits for ${count} answers`);

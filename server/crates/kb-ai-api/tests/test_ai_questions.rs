@@ -567,7 +567,8 @@ async fn words_typed_to_the_run_do_not_overwrite_an_answer_on_its_way() {
     let done = wait_run(&b.f.c, &t, &["finished"]).await;
     // the run keeps everything it was started with: a board stopped while starting repeats all of it
     let kept = done["answer"].as_str().unwrap_or_default();
-    assert!(kept.contains("Keep it short.") && kept.contains("Leave it for 5.13"), "{kept}");
+    let (choice, words) = (kept.find("Leave it for 5.13"), kept.find("Keep it short."));
+    assert!(choice.is_some() && choice < words, "the choice, then the words: {kept}");
 }
 
 #[tokio::test]

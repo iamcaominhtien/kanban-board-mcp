@@ -138,6 +138,48 @@ describe('Needs you', () => {
     expect(screen.queryByText('1 new question')).toBeNull();
   });
 
+  it('goes on holding when the line it shows takes the pointer off the cards', async () => {
+    open([numbered(1)]);
+    await screen.findByText('Question number 1?');
+    const card = list();
+    fireEvent.pointerEnter(card);
+    await server([numbered(2), numbered(1)]);
+    const line = (await screen.findByText('1 new question')).closest('output')!;
+    // the line pushes the cards down: the pointer is now on the line, not on a card
+    fireEvent.pointerOut(screen.getByRole('article'), { relatedTarget: line });
+    expect(screen.getByText('1 new question')).toBeTruthy();
+    expect(cards()).toEqual(['Question number 1?']);
+  });
+
+  it('gives the focus to the next card when the control that had it is gone before the card leaves', async () => {
+    open([numbered(1), numbered(2)]);
+    await screen.findByText('Question number 1?');
+    act(() => screen.getAllByRole('button', { name: /Leave it/ })[0].focus());
+    // the answer takes the choices off the card, and "Sent" takes "Undo" with it
+    await server([answering(numbered(1)), numbered(2)]);
+    await screen.findByText(/Sent in \d+ s/);
+    await server([numbered(1, { state: 'answered', answeredBy: 'Admin' }), numbered(2)]);
+    await screen.findByText('Sent');
+    expect(document.activeElement).toBe(document.body);
+    await tick(3300);
+    await waitFor(() => expect(cards()).toEqual(['Question number 2?']));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Leave it/ }));
+  });
+
+  it('takes no focus when the person has clicked elsewhere before the card leaves', async () => {
+    open([numbered(1), numbered(2)]);
+    await screen.findByText('Question number 1?');
+    act(() => screen.getAllByRole('button', { name: /Leave it/ })[0].focus());
+    await server([answering(numbered(1)), numbered(2)]);
+    await screen.findByText(/Sent in \d+ s/);
+    fireEvent.pointerDown(document.body);
+    await server([numbered(1, { state: 'answered', answeredBy: 'Admin' }), numbered(2)]);
+    await screen.findByText('Sent');
+    await tick(3300);
+    await waitFor(() => expect(cards()).toEqual(['Question number 2?']));
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('does not hold questions back after the control with the focus left the page', async () => {
     open([numbered(1)]);
     await screen.findByText('Question number 1?');

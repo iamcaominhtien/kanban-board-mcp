@@ -359,8 +359,14 @@ export function QuestionCard(props: QuestionCardProps) {
     return actions.undo();
   };
 
+  const later = async () => {
+    const set = await actions.later();
+    if (set) card.current?.querySelector<HTMLElement>('[data-option], input')?.focus();
+    return set;
+  };
+
   const body = () => {
-    const common = { ...props, noRight, actions: { ...actions, undo }, off, draft };
+    const common = { ...props, noRight, actions: { ...actions, undo, later }, off, draft };
     if (actions.pending) return <SendingBody {...common} />;
     if (q.state === 'open') return <OpenBody {...common} />;
     return <DoneBody {...common} left={left} watched={watched} />;

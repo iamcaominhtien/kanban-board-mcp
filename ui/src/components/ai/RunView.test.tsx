@@ -129,8 +129,18 @@ describe('the run on a ticket', () => {
       ],
     );
     expect(await screen.findByText('Which database?')).toBeTruthy();
+    expect(screen.getByText('Waits for your answer')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'SQLite' }));
     await waitFor(() => expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'lite' }));
+  });
+
+  it('says how many answers it waits for, and nothing of the kind while it only needs input', async () => {
+    const asked = (id: string) => question({ id, ticketId: 'KAN-1', runId: 'r2', text: `${id}?` });
+    setup(run({ state: 'needs_input', live: false }), [], [asked('q1'), asked('q2')]);
+    expect(await screen.findByText('Waits for 2 answers')).toBeTruthy();
+    cleanup();
+    setup(run({ state: 'needs_input', live: false }), [], []);
+    expect(await screen.findByText('Needs input')).toBeTruthy();
   });
 
   it('shows the report: summary, branch, pull request and what is still open', async () => {

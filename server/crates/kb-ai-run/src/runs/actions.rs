@@ -361,12 +361,18 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
             .iter()
             .filter_map(|q| questions::answer_of(q).map(|a| format!("\n“{}”:\n{}", q.text, a.words())))
             .collect();
-        let note = format!(
-            "{by} answered your question “{asked}”:\n{text}{earlier}\n\nContinue the work with this answer and finish \
-             as instructed."
-        );
-        // kept on the run with them: a board stopped while starting repeats all of it
-        let answer = format!("{text}{earlier}");
+        // the choices came first, so they are said first: the words are the later thing and may change them
+        let said = if earlier.is_empty() {
+            format!("{by} answered your question “{asked}”:\n{text}")
+        } else {
+            format!(
+                "{by} answered your questions. Chosen first:{earlier}\n\nThen written:\n{text}\n\n\
+                 Both count; where they differ, go by what was written."
+            )
+        };
+        let note = format!("{said}\n\nContinue the work with this answer and finish as instructed.");
+        // kept on the run in the same order: a board stopped while starting repeats all of it
+        let answer = format!("{}\n\n{text}", earlier.trim_start()).trim_start().to_string();
         let started = resume_run(run_id, by, &format!("**Answer:** {text}"), &answer, note, outbox).await?;
         if started.is_some() {
             return Ok(started);

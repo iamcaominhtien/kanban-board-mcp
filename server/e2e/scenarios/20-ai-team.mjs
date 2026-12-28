@@ -276,6 +276,11 @@ export default {
       await p.getByText(/Asks user: Which database/).waitFor();
       await p.getByRole('button', { name: /^Notifications, 1 needs you/ }).waitFor();
       await p.getByRole('button', { name: /^AI Team 1/ }).waitFor();
+      // "Answer" in the bell opens the ticket with the focus on the question's card
+      await p.getByRole('button', { name: /^Notifications, 1 needs you/ }).click();
+      await p.getByRole('dialog', { name: 'Notifications' }).getByRole('button', { name: 'Answer', exact: true }).click();
+      await p.waitForFunction(() => !!document.activeElement?.closest('article[data-question]'));
+      await closeTicket(s);
       // on a narrow window the chip goes under the asker's name and the name stays on one line
       await aiTeamView();
       const asked = p.getByRole('article', { name: `${TEAM} asks` });

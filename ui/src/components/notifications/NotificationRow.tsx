@@ -635,7 +635,8 @@ export function NotificationRow({
                       disabled={busy}
                       className={`${styles.btn} ${i === 0 && row.needs ? styles.btnPrimary : ''}`}
                       onClick={() => {
-                        if (a.id === 'answer') setAnswering((x) => !x);
+                        // an AI's question is answered on its card, on the ticket (design/detail/question.md)
+                        if (a.id === 'answer' && !(row.kind === 'question' && row.ticketId)) setAnswering((x) => !x);
                         else void fire(a.id);
                       }}
                     >

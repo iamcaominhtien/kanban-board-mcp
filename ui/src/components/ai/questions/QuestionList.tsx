@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 import { chosenActor } from '../../../api/actorHeader';
 import { useOpenQuestions, useTicketQuestions } from '../../../api/questions';
 import { useOnline } from '../../../hooks/useOnline';
@@ -97,7 +97,11 @@ function ListCard(props: ListCardProps) {
 }
 
 /** Whether the pointer or the focus is in the list. */
-function useReading(list: RefObject<HTMLDivElement | null>, memory: ListMemory) {
+function useReading(
+  list: RefObject<HTMLDivElement | null>,
+  memory: ListMemory,
+  lastRow: MutableRefObject<string | null>,
+) {
   const [pointer, setPointer] = useState(false);
   const [focus, setFocus] = useState(false);
   // a control that leaves the page under the pointer or with the focus tells nobody: look after every change
@@ -105,14 +109,27 @@ function useReading(list: RefObject<HTMLDivElement | null>, memory: ListMemory) 
     if (!list.current) setPointer(false);
     if (focus && !list.current?.contains(document.activeElement)) setFocus(false);
   }, [list, focus, memory]);
+  // a click elsewhere on the page leaves the card, though it moves the focus nowhere
+  useEffect(() => {
+    const elsewhere = (e: PointerEvent) => {
+      if (!list.current?.contains(e.target as Node)) lastRow.current = null;
+    };
+    document.addEventListener('pointerdown', elsewhere);
+    return () => document.removeEventListener('pointerdown', elsewhere);
+  }, [list, lastRow]);
   return {
     reading: pointer || focus,
     handlers: {
       onPointerEnter: () => setPointer(true),
       onPointerLeave: () => setPointer(false),
-      onFocus: () => setFocus(true),
+      onFocus: (e: React.FocusEvent<HTMLElement>) => {
+        setFocus(true);
+        lastRow.current = e.target.closest<HTMLElement>('[data-row]')?.dataset.row ?? null;
+      },
       onBlur: (e: React.FocusEvent<HTMLElement>) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false);
+        if (e.currentTarget.contains(e.relatedTarget)) return;
+        setFocus(false);
+        if (e.relatedTarget) lastRow.current = null;
       },
     },
   };
@@ -131,7 +148,9 @@ export function QuestionList({ projectId, children, others = 0 }: QuestionListPr
   const online = useOnline();
   const list = useRef<HTMLDivElement>(null);
   const [memory, setMemory] = useState(EMPTY_MEMORY);
-  const { reading, handlers } = useReading(list, memory);
+  // the card that had the focus last: the control that had it may be gone by the time the card leaves
+  const lastRow = useRef<string | null>(null);
+  const { reading, handlers } = useReading(list, memory, lastRow);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const rows = query.data;
 
@@ -151,7 +170,8 @@ export function QuestionList({ projectId, children, others = 0 }: QuestionListPr
   const moved = useRef(false);
   const onLeave = useCallback((id: string) => {
     const card = list.current?.querySelector(`[data-row="${id}"]`);
-    moved.current = !!card?.contains(document.activeElement);
+    const active = document.activeElement;
+    moved.current = !!card?.contains(active) || (lastRow.current === id && active === document.body);
     setMemory((m) => leave(m, id));
   }, []);
   useEffect(() => {
@@ -200,18 +220,19 @@ export function QuestionList({ projectId, children, others = 0 }: QuestionListPr
           Not connected. This is what the board last said, at {hhmm(new Date(query.dataUpdatedAt).toISOString())}.
         </output>
       )}
-      {memory.held.size > 0 && (
-        <output className={`${css.scope} ${css.note}`}>
-          <span className={css.grow}>
-            {memory.held.size} new question{memory.held.size === 1 ? '' : 's'}
-          </span>
-          <button type="button" className={css.link} onClick={() => setMemory((m) => showHeld(m, rows ?? []))}>
-            {memory.held.size === 1 ? 'Show it' : 'Show them'}
-          </button>
-        </output>
-      )}
-      {memory.shown.length > 0 && (
+      {(memory.shown.length > 0 || memory.held.size > 0) && (
+        // one box for the line and the cards: the line pushes the cards down, and the person who was on them is still here
         <div ref={list} className={`${css.scope} ${css.stack}`} {...handlers}>
+          {memory.held.size > 0 && (
+            <output className={`${css.scope} ${css.note}`}>
+              <span className={css.grow}>
+                {memory.held.size} new question{memory.held.size === 1 ? '' : 's'}
+              </span>
+              <button type="button" className={css.link} onClick={() => setMemory((m) => showHeld(m, rows ?? []))}>
+                {memory.held.size === 1 ? 'Show it' : 'Show them'}
+              </button>
+            </output>
+          )}
           {memory.shown.map((row, i) => (
             <FoldedHeading key={row.id} show={i === OPEN_CARDS && folded > 0} folded={folded}>
               <ListCard

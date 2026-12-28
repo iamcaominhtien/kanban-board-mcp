@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { requestAnswerFocus } from '../ai/answerFocus';
 import camelcaseKeys from 'camelcase-keys';
 import { useNotificationCounts } from '../../api/notifications';
 import type { NotificationRow } from '../../types/notifications';
@@ -164,6 +165,7 @@ export function NotificationsHost({
       }
       default:
         // open, reply
+        if (row.kind === 'question') requestAnswerFocus(ticket);
         if (row.kind === 'day_card') p.onOpenPage();
         else if (row.targetKind === 'canvas_thread' && typeof row.data?.canvasId === 'string')
           canvasRef.current.present({

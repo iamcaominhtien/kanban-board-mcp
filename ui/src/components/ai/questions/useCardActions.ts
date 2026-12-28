@@ -79,13 +79,16 @@ export function useCardActions(question: Question) {
     }
   }, [id, keep, refresh]);
 
+  /** `true` when the reminder is set. */
   const later = useCallback(async () => {
     setFailure(null);
     try {
       keep(await questionsApi.later(id));
+      return true;
     } catch (err) {
       if (conflict(err)) refresh();
       else setFailure({ kind: 'later' });
+      return false;
     }
   }, [id, keep, refresh]);
 
