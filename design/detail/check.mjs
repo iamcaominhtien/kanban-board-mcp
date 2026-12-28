@@ -19,7 +19,7 @@ const only = flag('--screen') ? args[args.indexOf('--screen') + 1] : null;
 const file = (name) => path.join(HERE, name);
 const read = (name) => fs.readFileSync(file(name), 'utf8');
 
-const SCREENS = { criteria: 'A2', question: 'A3', outside: 'A4', checks: 'A5', release: 'A6', goal: 'A7a', plan: 'A7b', drive: 'A8', rules: 'A9', go: 'A10a', releasepage: 'A10b' };
+const SCREENS = { criteria: 'A2', question: 'A3', outside: 'A4', checks: 'A5', release: 'A6', goal: 'A7a', plan: 'A7b', drive: 'A8', rules: 'A9', go: 'A10a', releasepage: 'A10b', desk: 'C5', suggestion: 'C2', team: 'C3', log: 'C4a', requests: 'C6b', aisettings: 'C1', firstlook: 'C5', answer: 'C6a' };
 const WIDTHS = [1280, 820, 390];
 /** The pages of A0b: some of their lists keep the browser's small type, which they shipped with. */
 const BEFORE_A0C = ['criteria', 'question', 'outside', 'checks', 'release'];

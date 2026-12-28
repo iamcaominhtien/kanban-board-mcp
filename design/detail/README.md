@@ -15,6 +15,14 @@ Every state of the team's screens and every change from one state to the next, e
 | [`rules.html`](rules.html), [`rules.md`](rules.md) | #498 (A9) | What AI may do without you, “Chosen for you”, the morning note |
 | [`go.html`](go.html), [`go.md`](go.md) | #499 (A10a) | “Before it goes out”, Go, “Not yet”, the pictures |
 | [`releasepage.html`](releasepage.html), [`releasepage.md`](releasepage.md) | #500 (A10b) | The release page |
+| [`desk.html`](desk.html), [`desk.md`](desk.md) | #540 (C5) | Board AI: today, your yes, what it did, the findings; the morning note, the chip |
+| [`suggestion.html`](suggestion.html), [`suggestion.md`](suggestion.md) | #536 (C2) | One suggestion of each kind: why, what changes, Yes, No, Undo |
+| [`team.html`](team.html), [`team.md`](team.md) | #537 (C3) | A team is asked how it goes; the line on the ticket |
+| [`log.html`](log.html), [`log.md`](log.md) | #538, #539 (C4a, C4b) | What every AI did, one entry, the check of the log |
+| [`requests.html`](requests.html), [`requests.md`](requests.md) | #542 (C6b) | Standing requests and the card of a new one |
+| [`aisettings.html`](aisettings.html), [`aisettings.md`](aisettings.md) | #535, #536, #537, #539, #540 | Settings › AI › Board AI |
+| [`firstlook.html`](firstlook.html), [`firstlook.md`](firstlook.md) | #540 (C5) | The first look: how much Board AI may do |
+| [`answer.html`](answer.html), [`answer.md`](answer.md) | #541 (C6a) | An answer of Board AI in the chat |
 
 ## Build a ticket from it
 
@@ -25,7 +33,7 @@ Every state of the team's screens and every change from one state to the next, e
 
 **What wins.** For look, words and motion the pages win over the general boards. For server times, limits, states, rights and data the ticket wins over the pages. A difference that somebody chose stands under "Decided here" in `<screen>.md`.
 
-**What is only of these pages:** the bar and the list under the state; the window around a part (only as much as is needed to see where it stands); the free room under a small window or a message. A control that leads on only in another state is drawn and does nothing here: the bar lists what the state plays (“More” in the rows of a whole release is played in `release.ticket.*`). The classes `is-hover`, `is-pressed` and `is-focus` stand for `:hover`, `:active` and `:focus-visible`, and `[data-w='390']` and `[data-w='820']` for media queries up to 600 px and up to 1100 px.
+**What is only of these pages:** the bar and the list under the state; the window around a part (only as much as is needed to see where it stands); the free room under a small window or a message. The list under a state has the moves of that state. A control that is not in it still works when another state of the same part plays it: it does the same, and the bar says from which state that is. For a control that no state plays, a line says so. Typing in a field is played from the bar. A window stands at the top of the page here; in the app it is in the middle of the window. The classes `is-hover`, `is-pressed` and `is-focus` stand for `:hover`, `:active` and `:focus-visible`, and `[data-w='390']` and `[data-w='820']` for media queries up to 600 px and up to 1100 px.
 
 The demo data of a screen is its own: the plan pages show a short release of four tickets so that every row can be read, the release page one of eleven.
 
@@ -56,6 +64,37 @@ The demo data of a screen is its own: the plan pages show a short release of fou
 
 The goal, the plan, the rules, Go and the release page are drawn as their boards show them: `.home` gives them the board’s colours, light and dark, and Bricolage Grotesque for headings. Buttons, fields and chips are the app’s, with the board’s colours. Their parts are in `parts.js` and, at the end, in `parts.css`.
 
+## The pages of Board AI
+
+They are drawn as their boards show them (`design/board-ai/README.md`): `.home.is-ai`, with the names `--ai-*` in `tokens.css`. Their parts are in `boardai.js` (`AI.*`) and `boardai.css`; what they share with the other pages comes from `parts.js` and `parts.css`.
+
+- A coloured card (orange: needs your yes; green: done; blue: what an AI says; yellow: a question about the plan or the log) keeps its colour in the dark look, and so does what lies on it (`.is-paper`).
+- The character stands in the head at 1280 and 820 px in front of its rings, and small above the tabs at 390. `boardai_work`, `_ask`, `_done`, `_rest` and `_stuck` say how the page is; the character is never the only sign of it.
+- What stands on a page of the app (the line on a ticket, the chip, the note, the chat) keeps the app’s look.
+- The sample day is Wednesday 14 October 2026, 08:12 for the desk and 15:02 for the teams. Its tickets are invented and are the same on every page.
+- The keys ↑ ↓ Y N U are named on the desk at 1280 only, and work at every width.
+- Two columns are 7 to 5 parts of the width; from 1100 px down there is one, in the order of the page. Edge lengths, rings, the scene and the switch have their sizes in `boardai.css`, words and times of the moves in `states.json`, everything else in the tables of `<screen>.md`.
+- The tables of states name a state by the last part of its id: `normal` under "Part: desk.page" is `desk.page.normal`.
+- Tickets that the day of Home has too (`design/home/home-snapshot.json`) keep their title from there. The others (KAN-164 to KAN-176, for example) are invented here; on the older pages a number can be another example.
+- A card in colour is paper: a menu, a field or a button on it is light in the dark look too. The line of a menu that is chosen has a tick and bold words.
+
+### Which ticket builds what
+
+| Ticket | Builds | Where it stands until #540 (C5) |
+|---|---|---|
+| #535 (C1) | The look and the round: `desk.panel.*` about the round, `desk.found.kinds`, “How often” and “What it looks for” (`desk.panel.schedule`, and the parts of `aisettings.page` that name it) | The Board health panel |
+| #536 (C2) | Suggestions and what was done: `suggestion.*`, `desk.ask.*`, `desk.done.*`, `desk.panel.suggestion` and its answers, “How much it may do” (`desk.panel.settings`, `aisettings.may.*`) | The Board health panel |
+| #537 (C3) | Asking a team: `team.ticket`, `suggestion.open.team_blocked` and `.restart`, their rows in `desk.ask.kinds`, `desk.panel.teams`, `desk.panel.team_rows` | The ticket, and the Board health panel |
+| #538 (C4a) | `log.page`, `log.entry`: the filter bar and the left column, and `log.page.before_c4b` as a whole | A tab “Log” on the page of the AI team, without the head of Board AI, as `log.page.before_c4b` shows it |
+| #539 (C4b) | `log.check`: the right column of the log; `aisettings.log` | On the same tab |
+| #540 (C5) | `desk.*`, `firstlook.*`, `aisettings.*`, `log.*`, `team.talk`: the page with its head, its four tabs and the parts above moved into it | |
+| #541 (C6a) | `answer.*` | The chat of the app |
+| #542 (C6b) | `requests.*`, `answer.chat.request`, `aisettings.page.day_off`, `desk.note.request` | |
+
+A state with two tickets is built in two steps: the first one builds the part, #540 the page around it. Who tests the first ticket compares only the part. In `log.*` that is the filter bar and the left column for #538, and the right column too for #539.
+
+The link “How I asked” on a ticket (`team.ticket.*`) leads to `team.talk`, so it comes with #540; #537 leaves it out.
+
 ## Where a part differs from the app's
 
 The parts are those of the app (`ui/src/components/ai/ai.css`). These values are new, on purpose; everything built from these pages uses them, and the app's other screens keep theirs.
@@ -77,6 +116,7 @@ The parts are those of the app (`ui/src/components/ai/ai.css`). These values are
 | `kinds.json` | For each part the seventeen kinds of state (empty, loading, … no right to change): the states that show it, or why there is none |
 | `tokens.css` | Every colour, size, time, curve and layer, with a name, light and dark |
 | `parts.css`, `parts.js` | Each part once: button, chip, avatar, question card, output, … |
+| `boardai.css`, `boardai.js` | The parts that only the pages of Board AI have |
 | `player.css`, `player.js` | The bar, and what plays a move |
 | `check.mjs`, `check-page.mjs` | The check, and what it runs inside the page |
 | `states.js` | `states.json` for a page without a server. Made by the check |
@@ -88,7 +128,7 @@ A state that nothing leaves has `leaves_by: ["none: <the rule>"]` and `moves: []
 
 ## Check it
 
-    node design/detail/check.mjs            # everything, about 30 seconds
+    node design/detail/check.mjs            # everything, about two minutes
     node design/detail/check.mjs --write    # after a change: makes states.js, the texts of the moves and the tables again
     node --test design/detail/check.test.mjs    # that the check finds each kind of fault
 

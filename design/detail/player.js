@@ -7,7 +7,7 @@ const KB = (() => {
   const asked = query.get('motion');
   const S = { rate: Number(query.get('rate')) || 1, reduced: asked ? asked === 'reduced' : matchMedia('(prefers-reduced-motion: reduce)').matches, theme: query.get('theme') === 'dark' ? 'dark' : 'light', width: query.get('width'), before: query.get('before') === '1', id: null };
   const still = query.get('still') === '1';
-  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null, had = null, clock = null, from = null, last = null; // last: what had the focus on the stage before the bar took it
+  let page, rows, byId, stage, tools, info, running = [], turn = 0, busy = null, timer = null, had = null, clock = null, from = null, last = null, hint = null; // last: what had the focus on the stage before the bar took it
   const came = new Map(); // state → the state it was opened from, and what had the focus there
 
   const el = (tag, attrs = {}, ...kids) => {
@@ -21,7 +21,8 @@ const KB = (() => {
 
   /** Two key frames for one change; a height of `auto` is measured, a name that starts with -- is a token. */
   function frames(node, c) {
-    const value = (v) => (String(v).startsWith('--') ? token(v) : String(v));
+    const own = getComputedStyle(node);
+    const value = (v) => (String(v).startsWith('--') ? own.getPropertyValue(v).trim() : String(v));
     const make = {
       opacity: (v) => ({ opacity: value(v) }),
       translateY: (v) => ({ transform: `translateY(${value(v)})` }),
@@ -90,13 +91,13 @@ const KB = (() => {
     S.id = id;
     stage.innerHTML = S.before && page.before ? page.before(id) : page.render[id]();
     stage.dataset.state = id;
-    // a control that only stands beside the part of this page plays nothing here; an id that is not in the list stays, for check.mjs
+    // a control that this state does not list plays as in the state that lists it (data-as); an id that is in no list stays, for check.mjs
     const goals = new Set(byId.get(id).moves.map((m) => m.to));
     // an open window keeps Tab inside it
     const window_ = stage.querySelector('.scrim');
     for (const n of window_?.parentElement.children ?? []) if (n !== window_) n.inert = true;
     for (const n of stage.querySelectorAll('.output')) n.scrollTop = n.scrollHeight;
-    for (const n of stage.querySelectorAll('[data-to]')) if (!goals.has(n.dataset.to) && window.STATES.some((r) => r.id === n.dataset.to)) n.removeAttribute('data-to');
+    for (const n of stage.querySelectorAll('[data-to]')) if (!goals.has(n.dataset.to) && window.STATES.some((r) => r.id === n.dataset.to)) { n.dataset.as = n.dataset.to; n.removeAttribute('data-to'); }
   }
   /** Where the focus goes after a move: see "Focus" in README.md. */
   function aim(id, by) {
@@ -121,6 +122,7 @@ const KB = (() => {
     stop();
     busy = null;
     clock = null;
+    if (id !== S.id) hint = null;
     draw(id);
     if (!S.before) during(byId.get(id), live, done);
     if (live) aim(id, by); else last = null;
@@ -188,6 +190,20 @@ const KB = (() => {
     keep(q);
     location.href = `${to.split('.')[0]}.html?${q}`;
   }
+  const nameOf = (node) => node.getAttribute('aria-label') ?? node.textContent.replace(/\s+/g, ' ').trim();
+  /** A control that the state on the stage does not list: it plays as in the first state that lists it, and the text under the bar says so. */
+  function borrow(node) {
+    const to = node.dataset.as;
+    const owner = to && rows.find((r) => r.moves.some((m) => m.to === to));
+    if (to && !byId.has(to)) return leave(to);
+    if (owner && to !== S.id) {
+      const said = `“${nameOf(node)}” is not in the list of ${S.id}. It plays as in ${owner.id}, with the example of that state.`;
+      show(to, true);
+      hint = said;
+    } else hint = `“${nameOf(node)}” is drawn here and not played. It does what the same control does elsewhere on these pages, with its own value.`;
+    renderTools();
+  }
+
   /** Changes the look or the width from outside: check.mjs uses it. */
   function set(o) {
     Object.assign(S, o);
@@ -246,6 +262,7 @@ const KB = (() => {
     const line = (k, v) => [el('dt', {}, k), el('dd', {}, v)];
     if (S.before) return info.replaceChildren(...line('State', `Before: the screen as it is in 5.12, without ${row.tickets.join(', ')}`), ...line('Next', 'Press “Before” again to go back to the new screen.'));
     info.replaceChildren(
+      ...(hint ? line('This click', hint) : []),
       ...(query.get('from') && !came.size ? line('Came from', `${query.get('from')}, a page of its own here; in the app the move happens on the same page`) : []),
       ...line('State', row.id), ...line('Built by', row.tickets.join(', ')), ...line('Enters by', row.enters_by), ...line('Data', row.data),
       ...line('Words', row.words), ...line('Keyboard', row.keyboard),
@@ -267,8 +284,10 @@ const KB = (() => {
     addEventListener('resize', () => { if (!S.width) { fit(); renderTools(); } });
     stage.addEventListener('focusin', () => { last = held(); });
     stage.addEventListener('click', (e) => {
-      const to = e.target.closest('[data-to]')?.dataset.to;
-      if (to && !S.before) go(to);
+      const node = e.target.closest('[data-to], [data-as], button, .link');
+      if (!node || S.before) return;
+      if (node.dataset.to) go(node.dataset.to);
+      else if (node.getAttribute('aria-disabled') !== 'true') borrow(node);
     });
     addEventListener('keydown', (e) => {
       const away = e.key === 'Escape' && byId.get(S.id)?.moves.find((m) => /\bEsc\b/.test(m.start));

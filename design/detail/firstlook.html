@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The first look of Board AI: every state (C5)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="boardai.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="boardai.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { btn, link, failed, skeleton, windowOf, plainHead, esc } = P;
+const F = 'firstlook.page.';
+const CARDS = [
+  { key: 'tell', tone: 'says', name: 'Only tell me', figure: 'work', says: 'It looks and suggests. Nothing happens without you.', does: ['Tells you what is stuck and late', 'Suggests changes, you say yes or no', 'Changes nothing by itself', 'Asks no team'], cost: 'Free. No AI is used.' },
+  { key: 'help', tone: 'done', name: 'Help me', figure: 'done', says: 'It does small things you can undo, and asks for the rest.', does: ['Looks every hour, tidies once a day at 08:00', 'Adds tags, links tickets, comments on what is missing', 'Asks you before anything else', 'Each change has Undo', 'Asks a team that is quiet how it goes'], cost: `${AI.plan()} once a day, and when you press “Check the board now”. The same for each question to a team.`, main: true },
+  { key: 'off', tone: 'white', name: 'Not here', figure: 'rest', says: 'It leaves this board alone.', does: ['Does not look at this board by itself', 'Sends no message in the morning', 'You can still press “Check the board now”'], cost: 'Free.' },
+];
+/** o: {off, busy: key, hot: key, look, focus, help: a line on the card “Help me”, note, foot} */
+const card = (c, o) => AI.card(c.tone, `${AI.still(`boardai_${c.figure}`, { cls: 'ai-figure ai-on-card' })}<div class="ai-top"><h2 class="ai-open-title">${c.name}</h2>${c.main ? '<span class="ai-suggested" data-v="Suggested">Suggested</span>' : ''}</div><p>${esc(c.says)}</p>${AI.rows(c.does.map((d) => `<li class="ai-row">${esc(d)}</li>`))}<p class="ai-small">${c.cost}</p>${c.main && o.help ? `<p class="ai-small ai-name">${o.help}</p>` : ''}${btn(o.busy === c.key ? 'Saving' : c.name, { primary: c.main, busy: o.busy === c.key, to: `${F}saving_${c.key}`, why: o.off ?? (o.busy ? 'Wait a moment' : ''), look: o.hot === c.key ? o.look : '', focus: o.hot === c.key && o.focus !== false, el: `choose-${c.key}`, label: `Choose: ${c.name}` })}`, { cls: `ai-choice${c.key === 'off' ? ' is-quiet' : ''}`, el: `card-${c.key}` });
+const page = (o = {}) => AI.page('', null, {
+  cls: 'is-first',
+  head: `${AI.head({ desk: true, focusTitle: !o.hot && o.focus !== false && !o.body, date: 'Kanban Redesign', title: 'Board AI can look after this board', sub: 'It finds what is stuck, late or missing. You choose how much it may do. Until you choose, it changes nothing.', figure: o.figure ?? 'ask' })}${o.note ? `<div class="ai-first-note">${o.note}</div>` : ''}<div class="ai-choices" data-el="choices">${o.body ?? CARDS.map((c) => card(c, o)).join('')}</div><p class="ai-foot" data-el="foot">It never deletes, merges or changes a goal, whatever you choose. You can change this at any time in Settings › AI › Board AI. With the first two, the first round is tomorrow at 08:00.</p>`,
+});
+
+KB.start({
+  screen: 'firstlook',
+  title: 'The first look of Board AI (C5)',
+  before: () => windowOf(plainHead('Board health', 'as it is in 5.12'), '<p>The panel opens at once and lists nothing. Nobody asks how much an AI may do.</p>'),
+  render: {
+    [`${F}normal`]: () => page(),
+    [`${F}hover`]: () => page({ hot: 'help', look: 'hover', focus: false }),
+    [`${F}pressed`]: () => page({ hot: 'help', look: 'pressed', focus: false }),
+    [`${F}focus`]: () => page({ hot: 'help', look: 'focus' }),
+    [`${F}saving_tell`]: () => page({ busy: 'tell', hot: 'tell' }),
+    [`${F}saving_help`]: () => page({ busy: 'help', hot: 'help' }),
+    [`${F}saving_off`]: () => page({ busy: 'off', hot: 'off' }),
+    [`${F}failed`]: () => page({ note: P.note('Couldn\'t save your choice. Nothing was changed.', 'bad', { after: link('Try again', { to: `${F}saving_help`, focus: true }) }), focus: false }),
+    [`${F}changed`]: () => page({ off: 'An Nguyen already chose', focus: false, note: P.note('An Nguyen chose “Help me” for this board just now.', '', { after: link('Open Board AI', { to: 'desk.page.first_round', focus: true }) }) }),
+    [`${F}no_account`]: () => page({ help: 'No Claude account is connected. You can choose this now: it counts and asks, and uses AI once an account is there.' }),
+    [`${F}no_team`]: () => page({ help: 'This project has no AI team, so it asks nobody how it goes until there is one.' }),
+    [`${F}no_right`]: () => page({ off: 'You can read this project, not change it', focus: false, note: P.note('You can read this project, not change it. Somebody who can change it chooses here. Until then Board AI looks and changes nothing.', '', { icon: 'lock' }) }),
+    [`${F}offline`]: () => page({ off: 'Not connected', focus: false, note: P.note('Not connected. You can choose when the connection is back.', 'warn') }),
+    [`${F}loading`]: () => page({ body: skeleton(), figure: 'rest' }),
+    [`${F}load_failed`]: () => page({ body: failed('the three choices', `${F}loading`), figure: 'stuck' }),
+  },
+});
+</script>
+</body>
+</html>

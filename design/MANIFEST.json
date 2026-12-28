@@ -1846,6 +1846,76 @@
       "bytes": 28836,
       "sha256": "177f868e6fa8e014108ac0c9988f22378f63ffb9651c0e7b13008a735d0f6ba1",
       "image_sha256": "a9a9539af5efe54fec77e7056a30f4e155963c4291084ccadd252f473191ae36"
+    },
+    "BoardAiDesk.dc.html": {
+      "title": "a. The desk of Board AI",
+      "page": "board_ai",
+      "w": 1280,
+      "h": 1743,
+      "canvas_version": "1798484224-f961",
+      "bytes": 19412,
+      "sha256": "5f6213427c2b8f8349e8a8e82544c7a725354cb725d9dabf4d8f8c2464e1cda6",
+      "image_sha256": "c96d4c24f671ef9596ef5ce650ef78c37b60a250eb2ad67527abf585f3c374cc"
+    },
+    "BoardAiSuggestion.dc.html": {
+      "title": "b. One suggestion open",
+      "page": "board_ai",
+      "w": 1280,
+      "h": 1341,
+      "canvas_version": "1798484224-f961",
+      "bytes": 13409,
+      "sha256": "309c7174a6f83e06fb1c51fece65f136b637d98b344fb9750e0eb7d80ccd7221",
+      "image_sha256": "c2b151e9acdaa745f21d1dfd8a5b25814c6b5b0c268940da4e61be3bfd820ece"
+    },
+    "BoardAiTeams.dc.html": {
+      "title": "c. A team was asked, and answered",
+      "page": "board_ai",
+      "w": 1280,
+      "h": 1451,
+      "canvas_version": "1798484224-f961",
+      "bytes": 14088,
+      "sha256": "f845cf3da1f1cf3bccc9170b2114306fbc55c84791c83936aeb7f489d625c76a",
+      "image_sha256": "5080dd8fd376a6fc5d4c975015da8e5e8db2bc39d4a5b4739497b8be8db3a4ee"
+    },
+    "BoardAiLog.dc.html": {
+      "title": "d. The log",
+      "page": "board_ai",
+      "w": 1280,
+      "h": 1608,
+      "canvas_version": "1798484224-f961",
+      "bytes": 19570,
+      "sha256": "6c0dd235b8d1eacc1313e044a70920f8414118ce5c67daf9c652de3e0b4da2c9",
+      "image_sha256": "efe8105bb00795366fcbe5f8742c5c84e5b1614449b1fac2e26135daa7090f53"
+    },
+    "BoardAiRequests.dc.html": {
+      "title": "e. Standing requests",
+      "page": "board_ai",
+      "w": 1280,
+      "h": 1272,
+      "canvas_version": "1798484224-f961",
+      "bytes": 12311,
+      "sha256": "7052e4611f29d200d84d0fe1a5a04b88895d7ce029a3d4849a4434af22e61ff5",
+      "image_sha256": "29fdd4a41313f762a5fed0f4c3cbbf3cf779a4e837eb5c3f9c8546a6d55331d1"
+    },
+    "BoardAiSettings.dc.html": {
+      "title": "f. Settings › AI › Board AI",
+      "page": "board_ai",
+      "w": 1280,
+      "h": 1468,
+      "canvas_version": "1798484224-f961",
+      "bytes": 21076,
+      "sha256": "03e95ea89e498101f42234147a3010897c35640854a7445d8250eb1519547d90",
+      "image_sha256": "1b6d89dbb11420b517216be527d7f1c5c5e2892eb330ac07574c2411f1d6f2d7"
+    },
+    "BoardAiFirst.dc.html": {
+      "title": "g. The first look",
+      "page": "board_ai",
+      "w": 1280,
+      "h": 1095,
+      "canvas_version": "1798484224-f961",
+      "bytes": 11261,
+      "sha256": "4c68a8376b09739792c6e4922dd8d76313f11ffc539fdbeba55631116d72ec50",
+      "image_sha256": "5aa145508cb316c0db9a5f12263d8b8594b224369eadcc6b99f9e045fd55b460"
     }
   }
 }

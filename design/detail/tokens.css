@@ -204,6 +204,7 @@
   --size-dialog: 480px;
   --size-column: 720px; /* the main column of the ticket window at 1280 */
   --size-panel: 1040px; /* the ticket window, TicketModal .panelDetail */
+  --size-health: 960px; /* the panel Board health, BoardHealth.tsx */
   --width-390: 390px;
   --width-820: 820px;
   --width-1280: 1280px;
@@ -255,6 +256,32 @@
   --size-128: 128px;
   --size-board: 1600px; /* AutoRelease and AutoGoal are 1600 wide */
   --size-picture: 440px; /* a demo picture opened large */
+
+  /* Board AI: the sizes of the boards in design/source/BoardAi*.dc.html */
+  --size-46: 46px; /* a switch */
+  --size-110: 110px;
+  --size-figure: 264px; /* the character on the desk and on the first look */
+  --size-figure-head: 176px; /* the same on the other pages */
+
+  /* Board AI: the same in both looks, on its pages and in a window of the app */
+  --ai-need: #f4a02c; /* BoardAiDesk, “Needs your yes”; the same in light and dark, as the next two */
+  --ai-done: #a5cba0; /* BoardAiDesk, “Done for you” */
+  --ai-says: #d6e3f7; /* BoardAiDesk, what the teams say; BoardAiTeams, what Board AI says */
+  --ai-backend: #d9d5f8; /* BoardAiTeams, the bubble of a team */
+  --ai-frontend: #cfe4cb;
+  --ai-docs: #f9d3e2;
+  --ai-plan: #f8d978; /* “Uses your Claude plan” */
+  --ai-hover: #34477d; /* the pointer is over “Yes”; the ink itself is too dark to show a small step */
+  --ai-pressed: #45598f;
+  --ai-edge: rgba(14, 26, 58, 0.22); /* between two rows on a coloured card */
+  --ai-old: rgba(255, 251, 238, 0.55); /* the old value of a change, on orange */
+  --ai-ring-1: #f8d978; /* the strokes around the star, from the inside out */
+  --ai-ring-2: #e9b94a;
+  --ai-ring-3: #5f7fc4;
+  --ai-ring-4: #3d5ba3;
+  --ai-ring-5: #2f4a8c;
+  --ai-moon: #4f6fb8; /* behind the body of the character, which is as dark as the sky */
+  --ai-ink: #0e1a3a; /* what is written on these colours */
 
   /* What lies over what */
   --layer-base: 0;
@@ -331,6 +358,9 @@
   --rule-orange: #ffc36b;
   --note-paper: #fffbee; /* AutoRules, the morning note */
   --board-ink: #0e1a3a;
+  --ai-seg: #e6d9ae; /* the ground of “Does it, Asks me, Leaves it” */
+  --ai-switch-off: #7a7258; /* a switch that is off: 3:1 on the card */
+  --ai-line: #d8cb9f; /* between two rows on the darker paper of the right column */
   --tick-bg: #1f7a46; /* AutoRelease, the tick of a ticket that is in */
   --tick-ink: #ffffff;
 }
@@ -385,6 +415,9 @@
   --stone-todo: #5a688f;
   --stone-ink: #0e1a3a;
   --road-band: #22366e;
+  --ai-seg: #243464;
+  --ai-switch-off: #8092c4;
+  --ai-line: #3b4f8c;
   --picture-ink: #c4d2f0;
 }
 
