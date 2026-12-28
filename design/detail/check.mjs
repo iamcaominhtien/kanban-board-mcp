@@ -11,12 +11,15 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { measure, audit, play, focused } from './check-page.mjs';
+import { blinks, knownField } from './rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
 const only = flag('--screen') ? args[args.indexOf('--screen') + 1] : null;
 const file = (name) => path.join(HERE, name);
+/** The sample data of Home, read when a page of Home is looked at: a copy of this folder alone has none. */
+const sample = () => JSON.parse(fs.readFileSync(path.join(HERE, '..', 'home', 'home-snapshot.json'), 'utf8'));
 const read = (name) => fs.readFileSync(file(name), 'utf8');
 
 const SCREENS = { criteria: 'A2', question: 'A3', outside: 'A4', checks: 'A5', release: 'A6', goal: 'A7a', plan: 'A7b', drive: 'A8', rules: 'A9', go: 'A10a', releasepage: 'A10b', home: 'B6', widgets: 'B7a', gallery: 'B8a', layouts: 'B8b', desktop: 'B10', apps: 'B15', screens: 'B20' };
@@ -156,6 +159,7 @@ function checkRows(rows, names) {
       for (const c of m.changes ?? []) checkChange(where, c, names);
     }
     for (const c of r.runs ?? []) checkChange(`${at}, goes on`, c, names);
+    if (HOME.includes(r.screen)) for (const f of blinks(r)) fault(at, f);
     if (r.motion !== motionOf(r)) fault(at, 'the field motion is not the text of its moves: run check.mjs --write');
   }
   for (const [screen, ticket] of Object.entries(SCREENS)) if (!rows.some((r) => r.screen === screen && r.tickets?.includes(ticket))) fault(screen, `no state names ${ticket}`);
@@ -287,6 +291,7 @@ async function drive(chromium, screen, rows, shots) {
       const result = await page.evaluate(audit, { width: v.width, words: r.words.split(' | ').filter(Boolean), touch: v.touch, typed: !BEFORE_A0C.includes(screen) });
       if (v.main) {
         parts[r.id] = result.parts;
+        if (HOME.includes(screen)) for (const f of result.fields) if (!knownField(f, sample())) fault(r.id, `a part names “${f}”, which is not in home-snapshot.json`);
         off[r.id] = result.goOff;
         const goals = new Set(r.moves.map((m) => m.to));
         for (const to of result.goals) if (!goals.has(to)) fault(r.id, `a click leads to ${to}, which is not in states.json`);
@@ -314,7 +319,9 @@ async function drive(chromium, screen, rows, shots) {
   for (const id of drawnToo) if (!mine.some((r) => r.id === id)) fault(id, `${screen}.html draws it, but it is not in states.json`);
   current = `${screen}.html`;
   await page.setViewportSize(size);
-  const values = await page.evaluate(measure, { rows: mine.filter((r) => drawnToo.includes(r.id)).map((r) => ({ id: r.id, part: r.part })) });
+  // the values are read where the part is whole: a state that waits or failed comes last
+  const whole = HOME.includes(screen) ? [...mine].sort((a, b) => Number(/loading|failed/.test(a.state)) - Number(/loading|failed/.test(b.state))) : mine;
+  const values = await page.evaluate(measure, { rows: whole.filter((r) => drawnToo.includes(r.id)).map((r) => ({ id: r.id, part: r.part })) });
   await context.close();
   return { parts, off, values };
 }

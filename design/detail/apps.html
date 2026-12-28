@@ -23,15 +23,31 @@ const y = (state) => `apps.tray.${state}`;
 const g = (state) => `apps.gather.${state}`;
 const HOME = 'home.board.normal';
 const APPS = ['Mail', 'Calendar', 'Terminal', 'Editor', 'Browser', 'Files', 'Music', 'Notes', 'Photos', 'Chat', 'Maps', 'Clock', 'Camera', 'Books', 'Design', 'Database'];
-const initials = (name) => name.slice(0, 2);
-const tile = (name, o = {}) => `<button type="button" class="app-tile${o.gone ? ' gone' : ''}${o.look ? ` is-${o.look}` : ''}" role="listitem"${at({ v: 'App in the tray', el: `app-${name}`, label: o.gone ? `${name}, not found` : `Open ${name}`, to: o.to, focus: o.focus })}><i aria-hidden="true">${esc(initials(name))}</i><span class="app-name">${esc(name)}</span>${o.gone ? '<span class="gal-why">Not found</span>' : ''}</button>`;
+/** The system's own icon of the app, drawn here with the glyphs of the widget; an app with no icon shows its first letter. */
+const GLYPH = { Browser: [0, 'blue'], Editor: [1, 'indigo'], Terminal: [2, 'slate'], Mail: [3, 'rust'], Design: [4, 'violet'], Music: [5, 'red'], Files: [6, 'grey'], Notes: [7, 'gold'] };
+const sign = (name) => (GLYPH[name] ? `<i class="app-${GLYPH[name][1]}" aria-hidden="true">${ART.glyphs[GLYPH[name][0]]}</i>` : `<i aria-hidden="true">${esc([...name][0])}</i>`);
+const tile = (name, o = {}) => `<button type="button" class="app-tile${o.gone ? ' gone' : ''}${o.look ? ` is-${o.look}` : ''}" role="listitem"${at({ v: 'App in the tray', el: `app-${name}`, label: o.gone ? `${name}, not found` : `Open ${name}`, to: o.to, focus: o.focus })}>${sign(name)}<span class="app-name">${esc(name)}</span>${o.gone ? '<span class="gal-why">Not found</span>' : ''}</button>`;
 const grid = (names, o = {}) => `<div class="app-grid" role="list" data-el="grid" data-v="Apps of the tray">${names.map((n) => tile(n, { ...o[n] })).join('')}</div>`;
 /** The tray over Home: a search field and every chosen app. o: {query, body, gatherTo} */
 function tray(o = {}) {
   return D.screen((box) => {
     const behind = D.header(box, {}) + D.board(box) + D.shelf(box);
     const search = `<input class="field" data-v="Field to find an app" aria-label="Find an app" placeholder="Find an app" value="${esc(o.query ?? '')}"${o.fieldFocus === false ? '' : ' data-focus'}>`;
-    const panel = D.panel({ x: Math.round((box.W - 700) / 2), y: 120, w: 700, title: 'Apps', head: D.bt('Close', { el: 'close', to: HOME }) }, `${search}<div data-el="body">${o.body ?? grid(APPS, o.apps)}</div>${o.foot ?? ''}`);
+    const panel = D.panel({ x: Math.round((box.W - 700) / 2), y: 120, w: 700, title: 'Apps', head: `<span class="btns">${D.bt('Choose apps', { sand: true, el: 'choose', to: 'apps.choose.open' })}${D.bt('Close', { el: 'close', to: HOME })}</span>` }, `${search}<div data-el="body">${o.body ?? grid(APPS, o.apps)}</div>${o.foot ?? ''}`);
+    return behind + D.veil() + panel;
+  });
+}
+const CHOICES = ['Mail', 'Calendar', 'Terminal', 'Editor', 'Browser', 'Files'];
+/** The list where the apps of Home are chosen and put in order. o: {order, on, focus, note} */
+function choose(o = {}) {
+  return D.screen((box) => {
+    const behind = D.header(box, {}) + D.board(box) + D.shelf(box);
+    const rows = (o.order ?? CHOICES).map((name, i) => {
+      const on = !(o.off ?? ['Files']).includes(name);
+      const move = (up) => `<button type="button" class="bt bt-sand bt-move"${at({ v: 'Button, quiet', el: `${up ? 'up' : 'down'}-${name}`, label: `Move ${name} ${up ? 'up' : 'down'}`, to: o.to?.[`${up ? 'up' : 'down'}-${name}`], focus: o.focus === name && up })}>${up ? '↑' : '↓'}</button>`;
+      return `<div class="set-row" data-v="Row of Settings" data-el="row-${name}"><span class="btns">${sign(name)}<span class="set-name" data-v="Name of a setting">${name}</span></span><span class="btns">${move(true)}${move(false)}${D.toggle(on, `Show ${name} on Home`, { to: o.to?.[`sw-${name}`] })}</span></div>`;
+    }).join('');
+    const panel = D.panel({ x: Math.round((box.W - 700) / 2), y: 120, w: 700, title: 'Choose apps', head: D.bt('Done', { el: 'done', to: y('open') }) }, `<p class="ask-line">The first 8 show on Home; the rest are in the list.</p><div class="app-choices" data-el="body">${o.body ?? rows}</div>${o.note ?? ''}`);
     return behind + D.veil() + panel;
   });
 }
@@ -55,11 +71,17 @@ const SPEC = {
   'tray.focus': () => tray({ apps: { Mail: { focus: true, look: 'focus', to: y('opened') } } }),
   'tray.results': () => tray({ query: 'ca', body: grid(['Calendar', 'Camera']) }),
   'tray.no_match': () => tray({ query: 'spreadsheet', body: `<p class="ask-line">No app matches “spreadsheet”.</p><div class="btns">${D.bt('Show all again', { sand: true, to: y('open'), focus: true })}</div>` }),
-  'tray.empty': () => tray({ body: `<p class="ask-line">No app is chosen.</p><div class="btns">${D.bt('Choose apps', { to: g('off'), focus: true })}</div>` }),
+  'tray.empty': () => tray({ body: `<p class="ask-line">No app is chosen.</p><div class="btns">${D.bt('Choose apps', { to: 'apps.choose.open', focus: true })}</div>` }),
   'tray.too_many': () => tray({ body: '<p class="ask-line">512 apps. Type a name to find one.</p>' }),
   'tray.long': () => tray({ body: grid(['Phần mềm quản lý kho và đơn hàng', 'Trình phát nhạc', 'An application with a very long name indeed']) }),
   'tray.not_found': () => tray({ apps: { Terminal: { gone: true } }, foot: D.line('Terminal is not on this computer any more.', { after: D.bt('Remove', { sand: true, to: y('open') }) }) }),
   'tray.opened': () => D.screen((box) => D.header(box, {}) + D.board(box) + D.shelf(box) + D.news(box, 'Opening Mail…')),
+  'tray.new_file': () => tray({ body: grid([...APPS.slice(0, 7), 'report.pdf']) }),
+  'choose.open': () => choose({ to: { 'up-Terminal': 'apps.choose.moved', 'sw-Mail': 'apps.choose.none' } }),
+  'choose.moved': () => choose({ order: ['Mail', 'Terminal', 'Calendar', 'Editor', 'Browser', 'Files'], focus: 'Terminal', to: { 'down-Terminal': 'apps.choose.open' } }),
+  'choose.none': () => choose({ off: CHOICES, note: D.line('No app is chosen: the widget says so.') }),
+  'choose.loading': () => choose({ body: D.skel() }),
+  'choose.not_saved': () => choose({ note: D.line("Couldn't save your apps.", { bad: true, after: D.bt('Try again', { sand: true, to: 'apps.choose.open', focus: true }) }) }),
   'gather.off': () => computer({ to: g('ask') }),
   'gather.on': () => computer({ on: true, to: g('restoring') }),
   'gather.ask': () => question({ title: 'Gather desktop icons?', lines: [ASK], buttons: yesNo('Gather', g('gathering')) }),

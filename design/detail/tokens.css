@@ -433,6 +433,9 @@
   --size-134: 134px;
   --size-136: 136px;
   --size-140: 140px;
+  --size-150: 150px;
+  --opacity-dim: 0.4; /* the board behind while the widgets are arranged */
+  --space-24-up: -24px; /* where a panel that comes down starts */
   --size-154: 154px;
   --size-148: 148px;
   --size-160: 160px;
@@ -602,6 +605,7 @@
   --dash-rest: rgb(14 26 58 / 20%); /* a step not done yet, on a card */
   --size-7: 7px;
   --size-180: 180px;
+  --size-720: 720px;
   --size-214: 214px;
   --space-92: 92px;
   --text-25: 25px;

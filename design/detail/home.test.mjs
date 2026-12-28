@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { blinks, knownField } from './rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -78,5 +79,23 @@ describe('playing Home in a browser', () => {
     } finally {
       await browser.close();
     }
+  });
+});
+
+describe('the rules of Home that need no browser', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'home', 'home-snapshot.json'), 'utf8'));
+  const move = (start, part, property) => ({ moves: [{ start, to: 'x', changes: [{ part, property }] }] });
+
+  it('refuses a fade of the whole screen, and a fade under the pointer or the keyboard', () => {
+    assert.equal(blinks(move('click Done', 'desk', 'opacity')).length, 1);
+    assert.equal(blinks(move('the pointer is over a category', 'cat-you', 'opacity')).length, 1);
+    assert.equal(blinks(move('Tab reaches a choice', 'sel-movement', 'opacity')).length, 1);
+    assert.deepEqual(blinks(move('the pointer is over a category', 'cat-you', 'background')), []);
+    assert.deepEqual(blinks(move('click Done', 'panel', 'opacity')), []);
+  });
+
+  it('knows a field of the sample data by the name a page gives it, and no other', () => {
+    for (const field of ['project.name', 'columns[].total', 'ticket.worker.name', 'usage[].five_hour.used', 'C5:needs_yes.total', 'apps[]']) assert.ok(knownField(field, data), field);
+    for (const field of ['project.title', 'columns[].count', 'ticket.owner', 'weather']) assert.ok(!knownField(field, data), field);
   });
 });

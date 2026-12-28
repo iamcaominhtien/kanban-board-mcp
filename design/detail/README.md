@@ -99,6 +99,7 @@ The parts are those of the app (`ui/src/components/ai/ai.css`). These values are
 | `parts.css`, `parts.js` | Each part once: button, chip, avatar, question card, output, … |
 | `player.css`, `player.js` | The bar, and what plays a move |
 | `check.mjs`, `check-page.mjs` | The check, and what it runs inside the page |
+| `rules.mjs` | The rules of Home alone that need no browser: what a move may fade, which data a part may name |
 | `states.js` | `states.json` for a page without a server. Made by the check |
 | `desk.css`, `desk.js` | The parts of Home, each once |
 | `day.js`, `home.test.mjs` | The sample day of Home and its test |

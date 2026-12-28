@@ -3313,7 +3313,8 @@
    "gallery.open.taken_off"
   ],
   "failed": [
-   "gallery.open.failed"
+   "gallery.open.failed",
+   "gallery.open.save_failed"
   ],
   "not connected": "none: the widget names are fixed English words of the app; the gallery works on this computer only",
   "changed by somebody else meanwhile": [
@@ -3355,7 +3356,8 @@
    "gallery.arrange.put_back"
   ],
   "failed": [
-   "gallery.arrange.refused"
+   "gallery.arrange.refused",
+   "gallery.arrange.save_failed"
   ],
   "not connected": "none: arranging moves what is already on Home: there is nothing to read or wait for",
   "changed by somebody else meanwhile": [
@@ -3559,13 +3561,15 @@
  "desktop.layer": {
   "empty": [
    "desktop.layer.empty",
-   "desktop.layer.remote"
+   "desktop.layer.remote",
+   "desktop.layer.other_display"
   ],
   "loading": [
    "desktop.layer.reconnecting"
   ],
   "normal": [
-   "desktop.layer.on"
+   "desktop.layer.on",
+   "desktop.layer.icons_hidden"
   ],
   "long text": "none: what stands on the layer is Home: its pointer, focus, length and number states are on the pages of Home",
   "Vietnamese text": "none: what stands on the layer is Home: its pointer, focus, length and number states are on the pages of Home",
@@ -3663,6 +3667,47 @@
   "not connected": "none: the tray shows what is on this computer: nobody else changes it",
   "changed by somebody else meanwhile": "none: the tray shows what is on this computer: nobody else changes it",
   "no right to change": "none: the tray shows what is on this computer: nobody else changes it"
+ },
+ "apps.choose": {
+  "empty": [
+   "apps.choose.none"
+  ],
+  "loading": [
+   "apps.choose.loading"
+  ],
+  "normal": [
+   "apps.choose.open"
+  ],
+  "long text": [
+   "apps.tray.long"
+  ],
+  "Vietnamese text": "none: the choice is made on this computer by one person; long names and large numbers are as in the list",
+  "many": [
+   "apps.tray.open"
+  ],
+  "too many": [
+   "apps.tray.too_many"
+  ],
+  "pointer over": [
+   "apps.choose.open"
+  ],
+  "pressed": [
+   "apps.choose.open"
+  ],
+  "keyboard focus": [
+   "apps.choose.moved"
+  ],
+  "disabled with its reason": "none: the choice is made on this computer by one person; long names and large numbers are as in the list",
+  "at work": "none: the choice is made on this computer by one person; long names and large numbers are as in the list",
+  "done": [
+   "apps.choose.moved"
+  ],
+  "failed": [
+   "apps.choose.not_saved"
+  ],
+  "not connected": "none: the choice is made on this computer by one person; long names and large numbers are as in the list",
+  "changed by somebody else meanwhile": "none: the choice is made on this computer by one person; long names and large numbers are as in the list",
+  "no right to change": "none: the choice is made on this computer by one person; long names and large numbers are as in the list"
  },
  "apps.gather": {
   "empty": "none: one switch and one question: nothing to list, and nobody else turns it",

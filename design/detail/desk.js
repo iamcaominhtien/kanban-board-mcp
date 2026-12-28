@@ -68,7 +68,7 @@ const D = (() => {
     const y = box.head - 62;
     const project = o.project ?? S.project.name;
     return [
-      chip(box.left, y, 0, `${PROJECT}<b>${esc(project)}</b><span>${esc(o.period ?? `last ${S.days} days`)}</span>${DOWN}`, { cls: 'dchip-proj', v: 'Project and period', el: 'project', f: 'project.name, days', to: o.projectTo, look: o.projectLook, focus: o.projectFocus, expanded: Boolean(o.projectOpen) }),
+      o.noProject ? '' : chip(box.left, y, 0, `${PROJECT}<b>${esc(project)}</b><span>${esc(o.period ?? `last ${S.days} days`)}</span>${DOWN}`, { cls: 'dchip-proj', v: 'Project and period', el: 'project', f: 'project.name, days', to: o.projectTo, look: o.projectLook, focus: o.projectFocus, expanded: Boolean(o.projectOpen) }),
       o.other ? chip(box.left + 340, y, 0, esc(o.other), { cls: 'dchip-alert', v: 'Another project waits', el: 'other', f: 'projects[].waits', to: o.otherTo, look: o.otherLook }) : '',
       chip(x - 10 - 133 - 10 - 134, 48, 134, `${PLUS}Widgets`, { v: 'Header button', el: 'widgets', to: o.widgetsTo, look: o.widgetsLook }),
       chip(x - 10 - 133, 48, 133, `${GRID}Layouts`, { v: 'Header button', el: 'layouts', focus: o.layoutsFocus, to: o.layoutsTo, look: o.layoutsLook }),
@@ -346,7 +346,7 @@ const D = (() => {
       normal: () => `${h('Waiting on someone', String(S.waiting_on.length))}${rows(S.waiting_on.map((w) => [w.title, since(w.since), w.person]), 'waiting_on[]')}`,
       long: () => `${h('Waiting on someone', '12')}${rows([[LONG, '96 d', 'Nguyễn Thị Phương Thảo'], ['Payment test account', '1 d', 'Tran Vu']], 'waiting_on[]')}` },
     ticket: { name: 'Ticket', sizes: ['2x1'], tickets: { '2x1': ['B7b'] }, tone: 'work', what: 'this ticket', empty: ['Ticket', 'No ticket is chosen.'],
-      normal: () => ticketBody(ticketOf('KAN-145'), 'working'),
+      normal: (z, o) => { const c = ticketOf(o.key ?? 'KAN-145'); return ticketBody(c, c.why === 'waits' || c.why === 'own' ? c.why : 'working'); },
       long: () => ticketBody({ ...ticketOf('KAN-145'), team: 'Nhóm Máy chủ và Dữ liệu' }, 'working', { title: LONG, step: '2 of 40, 9 h', part: 0.05 }) },
     at_work: { name: 'At work', sizes: ['2x1', '2x2'], tickets: { '2x1': ['B7b'], '2x2': ['B7b'] }, tone: 'blue', what: 'the runs', empty: ['At work', 'Nobody is working right now.'],
       normal: (z) => z === '2x1' ? `${art(z, ART.rings_work)}${n(String(inProgress.length), 'columns[].tickets[].run_id', ' n-74')}<span class="wg-low">${b('at work', '', ' b-18')}${s(`${inProgress.filter((c) => c.why === 'waits').length} waits for you`, 'questions.length')}</span>`
@@ -413,7 +413,7 @@ const D = (() => {
   const DARK = new Set(['navy', 'deep', 'cypress', 'blue']);
   /**
    * One widget at x, y. state: normal, long, loading, empty, failed. o: {answer, act, look, focus, retry, hit, moving,
-   * body (HTML of its own), tone, hitTo, hitLook}
+   * body (HTML of its own), tone, hitTo, hitLook, seen (the ring that shows where it already is)}
    */
   function widget(kind, sz, state, x, y, o = {}) {
     const w = WIDGETS[kind];
@@ -434,7 +434,7 @@ const D = (() => {
     const hit = o.hit === false || state === 'loading' || state === 'failed' ? '' : `<button type="button"${o.off && whole ? ' disabled' : ''} class="wg-hit${(whole ? o.look ?? o.hitLook : o.hitLook) ? ` is-${whole ? o.look ?? o.hitLook : o.hitLook}` : ''}"${at({ v: 'Whole widget, to open it', el: 'hit', title: o.hitTitle, label: whole ? (kind === 'next_up' ? 'Start the next ticket' : 'Close the ticket') : `Open ${w.name}`, to: whole ? o.act ?? o.hitTo : o.hitTo, focus: whole && o.focus })}></button>`;
     // no connection: every button that acts is off
     if (o.off) body = body.replaceAll('<button type="button" class="an', '<button type="button" disabled class="an');
-    return `<section class="wg wg-${sz} wg-k-${kind} t-${tone}${o.moving ? ' wg-moving' : ''}" ${xy(x, y)}${at({ v: `Widget, ${sz}`, el: o.el ?? `w-${kind}` })} aria-label="${w.name}">${hit}<div class="wg-p" data-el="body">${body}</div></section>`;
+    return `<section class="wg wg-${sz} wg-k-${kind} t-${tone}${o.moving ? ' wg-moving' : ''}${o.seen ? ' is-seen' : ''}" ${xy(x, y)}${at({ v: `Widget, ${sz}`, el: o.el ?? `w-${kind}` })} aria-label="${w.name}">${hit}<div class="wg-p" data-el="body">${body}</div></section>`;
   }
   /** One widget alone on the painting, in the middle: the page of the widgets. */
   const alone = (kind, sz, state, o = {}) => screen((box) => {
@@ -477,7 +477,9 @@ const D = (() => {
   /** The Settings panel at its place, over the veil. */
   const settings = (box, body, o = {}) => veil() + panel({ x: Math.round((box.W - 700) / 2), y: 24, w: 700, h: Math.min(box.H - 48, o.h ?? 952), title: 'Settings, Home & lock screen', head: bt('Done', { el: 'done', to: o.doneTo }) }, body);
 
-  return { size, screen, header, board, card, CARDS, BOARD, columnOf, column, shelfRows, fill, since, cardOf, widget, alone, shelf, fits, inside, slot, SHELF, SHELF_UP, SHELVES, WIDGETS, ticketBody, ticketOf, art, moon, road, releaseBody, PITCH, CELL, veil, panel, bt, select, toggle, setRow, section, line, settings, xy, h, s, b, n, rows, grow, bar, an, link, btns, skel, LONG, apps, folded };
+  const TICKETS_NOW = inProgress.map((c) => `${c.key} ${c.title}`);
+
+  return { TICKETS_NOW, size, screen, header, board, card, CARDS, BOARD, columnOf, column, shelfRows, fill, since, cardOf, widget, alone, shelf, fits, inside, slot, SHELF, SHELF_UP, SHELVES, WIDGETS, ticketBody, ticketOf, art, moon, road, releaseBody, PITCH, CELL, veil, panel, bt, select, toggle, setRow, section, line, settings, xy, h, s, b, n, rows, grow, bar, an, link, btns, skel, LONG, apps, folded };
 })();
 window.D = D;
 // the window has another shape: the screen is drawn again at its new design size

@@ -24,6 +24,8 @@ export function audit({ width, words, touch, typed }) {
     return layers.reverse().reduce((under, top) => over(top, under), { r: 255, g: 255, b: 255, a: 1 });
   };
   const legible = (el, pseudo) => {
+    // what is inert answers nothing and is drawn dimmed on purpose: WCAG 1.4.3 leaves inactive parts out
+    if (el.closest('[inert]')) return;
     const s = style(el, pseudo);
     let ink = parse(s.color);
     for (let n = el; n; n = n.parentElement) ink = { ...ink, a: ink.a * Number(style(n).opacity) };
@@ -107,7 +109,7 @@ export function audit({ width, words, touch, typed }) {
   for (const el of stage.querySelectorAll('button, input, textarea, [role="dialog"]')) if (!squash(el.getAttribute('aria-label') ?? el.closest('label')?.textContent ?? (document.querySelector(`label[for="${el.id}"]`)?.textContent || el.textContent))) faults.push(`${name(el)} has no name for a screen reader`);
   if (!shown) faults.push('nothing is drawn');
   return {
-    faults: [...new Set(faults)], parts: [...new Set([...stage.querySelectorAll('[data-el]')].map((el) => el.dataset.el))],
+    faults: [...new Set(faults)], fields: [...new Set([...stage.querySelectorAll('[data-f]')].flatMap((el) => el.dataset.f.split(', ')))], parts: [...new Set([...stage.querySelectorAll('[data-el]')].map((el) => el.dataset.el))],
     goals: [...new Set([...stage.querySelectorAll('[data-to]')].map((el) => el.dataset.to))],
     goOff: stage.querySelector('[data-el="go"] > [aria-disabled]') !== null,
     picture: stage.innerHTML.replace(/ data-(?:to|focus|el|f|v)(?:="[^"]*")?/g, ''),

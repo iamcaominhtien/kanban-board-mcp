@@ -108,6 +108,7 @@ finds('a word that is not on the page', PAGE, ({ edit }) => edit('outside.html',
 finds('a text outside its box', PAGE, line('width:var(--t-w);white-space:nowrap'), /outside\.list\.none .*outside its box/);
 finds('a text outside its box at 390 px only', PAGE, line('width:var(--t-wide)', 'A line of text that fills a box of 380 px and so stands beside the window of a small telephone'), /outside\.list\.none \(390 px, light\).*outside its box/);
 finds('small text at 4.48:1', PAGE, line('color:var(--t-colour)'), /outside\.list\.none .*contrast.* 4\.47:1/);
+passes('pale text in a part that is inert, the way a dimmed board is drawn', PAGE, ({ edit }) => { line('color:var(--t-colour)')({ edit }); edit('outside.html', '<p style="color:var(--t-colour)">Some words</p>', '<p style="color:var(--t-colour)" inert>Some words</p>'); });
 finds('large text under 3:1', PAGE, line('color:var(--t-pale);font-size:var(--t-size)'), /outside\.list\.none .*contrast.* 2\.61:1, it needs 3:1/);
 finds('a contrast that is too low in the dark look only', PAGE, ({ edit }) => { const css = fs.readFileSync(path.join(HERE, 'tokens.css'), 'utf8'); const dark = css.slice(css.indexOf("[data-look='dark'] {")); const muted = /--muted: [^;]+;/.exec(dark)[0]; edit('tokens.css', dark, dark.replace(muted, '--muted: #444444;')); }, /, dark\).*contrast/);
 finds('a contrast that is too low while the pointer is over a row', PAGE, ({ edit }) => edit('parts.css', '.link-title.is-hover { color: var(--ink);', '.link-title.is-hover { color: var(--line);'), /outside\.list\.hover .*contrast/);

@@ -24,15 +24,18 @@ const f = (state) => `desktop.first.${state}`;
 const l = (state) => `desktop.layer.${state}`;
 const t = (state) => `desktop.tray.${state}`;
 const ICONS = ['Bin', 'Projects', 'notes.md', 'Invoices', 'screen 1.png'];
-/** The system's own desktop icons, which stay usable over Home. */
-const icons = (box) => ICONS.map((name, i) => `<span class="sys-icon" data-v="Icon of the system’s desktop" ${D.xy(box.right - 90, 240 + i * 90)}><i aria-hidden="true"></i><span class="app-name">${name}</span></span>`).join('');
-const SMALL = [['your_turn', '1x1', 0, 0], ['review', '1x1', 1, 0], ['claude_usage', '1x1', 2, 0]];
-/** Home as the layer behind the icons, in the layout Picture. o: {widgets, header, deskIcons, over} */
+/** The system's own desktop icons, which lie over Home and stay usable. Home does not move for them: here they stand
+ * over the empty Testing column, or at the right edge when Home shows no board. */
+const icons = (box, board) => {
+  const at_ = (i) => (board ? [D.column(box, 3).x + 40 + (i % 2) * 130, D.column(box, 3).cards + Math.floor(i / 2) * 90] : [box.right - 90, 240 + i * 90]);
+  return ICONS.map((name, i) => `<span class="sys-icon" data-v="Icon of the system’s desktop" ${D.xy(...at_(i))}><i aria-hidden="true"></i><span class="app-name">${name}</span></span>`).join('');
+};
+/** Home as the layer behind the icons, in the default layout. o: {widgets, header, deskIcons, noProject, over} */
 function layer(o = {}) {
   return D.screen((box) => {
-    const top = o.header === false ? '' : D.header(box, { layoutsFocus: true, gearTo: o.gearTo });
-    const small = o.widgets === false ? '' : D.shelf(box, { places: SMALL, opts: Object.fromEntries(SMALL.map(([k]) => [k, { hit: false }])) });
-    return small + top + (o.deskIcons === false ? '' : icons(box)) + (o.over?.(box) ?? '');
+    const home = o.widgets === false ? '' : D.board(box) + D.shelf(box, { opts: Object.fromEntries(D.SHELVES[box.ratio].map(([k]) => [k, { hit: false }])) });
+    const top = o.header === false ? '' : D.header(box, { layoutsFocus: true, gearTo: o.gearTo, noProject: o.noProject });
+    return home + top + (o.deskIcons === false ? '' : icons(box, o.widgets !== false)) + (o.over?.(box) ?? '');
   });
 }
 /** The Computer part of Settings, where the switch stands. o: {on, hidden, note, look} */
@@ -44,7 +47,7 @@ function switchPage(o = {}) {
   });
 }
 const question = (o) => layer({ header: true, deskIcons: false, over: (box) => D.ask(box, o) });
-const FIRST = { title: 'Home on the desktop', lines: ['Home will stand behind your icons, in place of the wallpaper. Your wallpaper setting is not changed.', 'Closing the window then hides it. The app goes on in the tray.', 'Turn it off in View, in Settings, or from the tray icon.'] };
+const FIRST = { title: 'Home on the desktop', lines: ['Home will stand behind your icons, in place of the wallpaper. Your wallpaper setting is not changed.', 'Closing the window then hides it. The app goes on in the menu bar or the tray.', 'Turn it off in View, in Settings, or from its icon there.'] };
 /** The menu of the tray or menu bar icon, at the bottom right. o: {paused, look, focus, to} */
 const tray = (o = {}) => (box) => {
   const entries = [['open', 'Open board'], ['pause', o.paused ? 'Resume Home' : 'Pause Home'], ['off', 'Home off'], ['quit', 'Quit']];
@@ -62,7 +65,7 @@ const SPEC = {
   'first.page': () => question({ ...FIRST, buttons: `${D.bt('Not now', { sand: true, to: s('off') })}${D.bt('Turn on', { to: f('starting'), focus: true })}` }),
   'first.permission': () => question({ title: 'macOS will ask for one permission', lines: ['Kanban needs it to put Home behind your icons. Without it Home stays a window.'], buttons: `${D.bt('Not now', { sand: true, to: s('off') })}${D.bt('Continue', { to: f('starting'), focus: true })}` }),
   'first.starting': () => layer({ widgets: false, over: newsLine('Turning on…') }),
-  'first.done': () => layer({ over: newsLine('Home is on your desktop. Turn it off from the tray icon.', D.lineButton('OK', { to: l('on'), focus: true })) }),
+  'first.done': () => layer({ over: newsLine('Home is on your desktop. Turn it off from the menu bar or tray icon.', D.lineButton('OK', { to: l('on'), focus: true })) }),
   'first.denied': () => question({ title: 'Home stays a window', lines: ['Without the permission it cannot stand behind your icons. You can allow it later in System Settings.'], buttons: D.bt('OK', { to: s('off'), focus: true }) }),
   'layer.on': () => layer(),
   'layer.paused': () => layer({ over: newsLine('Home is paused.', D.lineButton('Resume', { to: l('on') })) }),
@@ -70,7 +73,9 @@ const SPEC = {
   'layer.reconnecting': () => layer({ over: newsLine('Reconnecting to the app…') }),
   'layer.offline': () => layer({ over: newsLine('The app does not answer. What you see may be old.', D.lineButton('Try again', { to: l('reconnecting') }), { alert: true }) }),
   'layer.window': () => D.screen((box) => D.header(box, {}) + D.board(box) + D.shelf(box) + D.news(box, "Home couldn't stay behind the desktop. It is open as a window.", D.lineButton('OK', { to: 'home.board.normal', focus: true }), { alert: true })),
-  'layer.empty': () => layer({ widgets: false, deskIcons: true, over: newsLine('No project yet.', D.lineButton('Open the app', { to: 'home.board.normal' })) }),
+  'layer.icons_hidden': () => layer({ deskIcons: false }),
+  'layer.other_display': () => layer({ widgets: false, header: false, deskIcons: false }),
+  'layer.empty': () => layer({ widgets: false, noProject: true, over: newsLine('No project yet.', D.lineButton('Open the app', { to: 'home.board.normal' })) }),
   'tray.open': () => layer({ over: tray({ to: { open: 'home.board.normal', pause: l('paused'), off: s('off') } }) }),
   'tray.paused': () => layer({ over: tray({ paused: true, to: { pause: l('on') } }) }),
   'tray.hover': () => layer({ over: tray({ look: 'pause', to: { pause: l('paused') } }) }),
