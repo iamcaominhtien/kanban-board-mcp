@@ -7,6 +7,7 @@ import type { Question } from '../../../types/questions';
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../../api/client', () => ({ client: http }));
 
+import { questionKeys } from '../../../api/questions';
 import { answering, question } from './fixtures';
 import { EMPTY_MEMORY, leave, remember, showHeld } from './list';
 import { QuestionList } from './QuestionList';
@@ -48,7 +49,10 @@ beforeEach(() => {
   http.get.mockImplementation((_url: string, opts?: { params?: { ticket?: string } }) => {
     const ticket = opts?.params?.ticket;
     return Promise.resolve({
-      data: ticket ? rows.filter((q) => q.ticketId === ticket) : rows.filter((q) => q.state === 'open'),
+      // like the board: the open ones, and one with no ticket while it can still be taken back
+      data: ticket
+        ? rows.filter((q) => q.ticketId === ticket)
+        : rows.filter((q) => q.state === 'open' || (q.state === 'answering' && !q.ticketId)),
     });
   });
 });
@@ -225,6 +229,35 @@ describe('Needs you', () => {
     await tick(3300);
     await waitFor(() => expect(cards()).toEqual(['Question number 2?']));
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it('keeps an answered card when its ticket was last read before the question was asked', async () => {
+    open([numbered(1)]);
+    await screen.findByText('Question number 1?');
+    // the ticket was open earlier: its questions are cached, and there were none yet
+    client.setQueryData(questionKeys.ticket('p1', 'KAN-1'), []);
+    // the board takes a moment to say what the ticket's questions are now, as over a real network
+    const quick = http.get.getMockImplementation()!;
+    http.get.mockImplementation(async (url: string, opts?: { params?: { ticket?: string } }) => {
+      if (opts?.params?.ticket) await new Promise((done) => setTimeout(done, 200));
+      return quick(url, opts);
+    });
+    await server([answering(numbered(1))]);
+    // one tick starts the read of the ticket's questions, the next one lets it answer
+    await tick(100);
+    await tick(1000);
+    expect(screen.getByText(/Sent in \d+ s/)).toBeTruthy();
+  });
+
+  it('says "Sent" for a question with no ticket, which leaves the list once it has gone out', async () => {
+    const bare = { ticketId: null, runId: null, asker: { kind: 'outside' as const, label: 'Claude Code' } };
+    open([numbered(1, bare)]);
+    await screen.findByText('Question number 1?');
+    await server([answering(numbered(1, bare))]);
+    expect(await screen.findByText(/Sent in \d+ s/)).toBeTruthy();
+    // gone out: no list and no ticket has it any more
+    await server([numbered(1, { ...bare, state: 'answered', answeredBy: 'Admin' })]);
+    expect(await screen.findByText('Sent')).toBeTruthy();
   });
 
   it('does not hold questions back after the control with the focus left the page', async () => {

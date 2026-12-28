@@ -77,6 +77,7 @@ pub mod idea_evidence;
 pub mod idea_log_entry;
 pub mod idea_ticket;
 pub mod idea_vote;
+pub mod mcp_client;
 pub mod member;
 pub mod notification;
 pub mod notify_event;
@@ -178,6 +179,7 @@ pub const TABLES: &[&str] = &[
     "review_finding",
     "ticket_check",
     "ai_question",
+    "mcp_client",
 ];
 
 /// A column of a table, as the Python metadata described it.
@@ -9701,6 +9703,75 @@ pub const META: &[TableMeta] = &[
             },
             ColumnMeta {
                 name: "delivered_at",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+        ],
+    },
+    TableMeta {
+        name: "mcp_client",
+        columns: &[
+            ColumnMeta {
+                name: "id",
+                kind: "str",
+                nullable: false,
+                primary_key: true,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "client_name",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "label",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "first_seen",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "last_seen",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "ticket_id",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "project_id",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "last_action",
                 kind: "str",
                 nullable: true,
                 primary_key: false,

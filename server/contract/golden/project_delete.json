@@ -1,6 +1,10 @@
 {
  "tables": [
   {
+   "table": "mcp_client",
+   "where": "mcp_client.project_id = 'P'"
+  },
+  {
    "table": "ai_question",
    "where": "ai_question.project_id = 'P'"
   },

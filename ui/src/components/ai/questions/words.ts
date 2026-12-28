@@ -40,9 +40,17 @@ export function answeredLine(q: Question, me: string): string {
   return by === me ? `You answered${at}` : `Answered by ${by}${at}`;
 }
 
+/**
+ * Whether the work already goes on with the suggestion: a team's question that can wait. The board cannot know that
+ * of an AI from outside, which only hears an answer when it checks.
+ */
+export function wentOn(q: Question): boolean {
+  return q.level === 'can_wait' && q.asker.kind !== 'outside';
+}
+
 /** The answer is the suggestion the team already goes on with: there is nothing new to tell it. */
 export function saysNothingNew(q: Question): boolean {
-  if (!q.changed && q.level !== 'can_wait') return false;
+  if (!q.changed && !wentOn(q)) return false;
   return !q.answer?.text && q.options.some((o) => o.suggested && o.key === q.answer?.key);
 }
 

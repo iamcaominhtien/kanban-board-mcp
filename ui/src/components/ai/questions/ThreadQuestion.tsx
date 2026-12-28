@@ -1,4 +1,5 @@
 import type { Question } from '../../../types/questions';
+import { OutsideAvatar, OutsideBadge } from '../../outside/OutsideName';
 import { AiBadge } from '../AiThread';
 import { AiAvatar, hhmm, useAiBoardState } from '../aiUi';
 import { TicketCards } from './TicketQuestions';
@@ -11,11 +12,15 @@ export function ThreadQuestion({ question, readAt }: { question: Question; readA
   const member = members.get(question.asker.memberId ?? '');
   return (
     <div className={`${css.scope} ${css.entry}`} data-testid="comment-question">
-      <AiAvatar color={member?.color} size={28} title={member?.name} />
+      {question.asker.kind === 'outside' ? (
+        <OutsideAvatar />
+      ) : (
+        <AiAvatar color={member?.color} size={28} title={member?.name} />
+      )}
       <div className={`${css.grow} ${css.entryBody}`}>
         <div className={css.entryHead}>
           <span className={css.strong}>{question.asker.team ?? askerName(question)}</span>
-          {question.asker.kind !== 'board' && <AiBadge />}
+          {question.asker.kind === 'outside' ? <OutsideBadge /> : question.asker.kind !== 'board' && <AiBadge />}
           <span className={css.muted}>{hhmm(question.askedAt)}</span>
         </div>
         <TicketCards rows={[question]} readAt={readAt} />

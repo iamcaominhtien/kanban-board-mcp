@@ -174,6 +174,25 @@ describe('an open question', () => {
     expect(http.post).not.toHaveBeenCalled();
   });
 
+  const fromOutside = { asker: { kind: 'outside' as const, label: 'Claude Code' }, runId: null };
+
+  it('offers no "Later" for an AI from outside: nothing would ring', async () => {
+    await open(question(fromOutside));
+    expect(screen.queryByRole('button', { name: /Later/ })).toBeNull();
+  });
+
+  it('does not say an AI from outside went on with a question that can wait', async () => {
+    await open(question({ ...fromOutside, level: 'can_wait', defaultAt: null }));
+    expect(text()).toContain('It waits for your answer.');
+    expect(off(SUGGESTED)).toBe(false);
+  });
+
+  it('says where a changed suggestion went for an AI from outside', async () => {
+    await open(answering({ ...fromOutside, state: 'answered', changed: true }));
+    expect(text()).toContain('It is a comment on KAN-211. Claude Code may have gone on');
+    expect(text()).not.toContain('The team gets it');
+  });
+
   it('"Later" sets the reminder and says when both happen', async () => {
     fireEvent.keyDown(document.body, { key: 'Tab' }); // a person at the keyboard
     const q = question();

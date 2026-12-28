@@ -26,6 +26,19 @@ describe('a question among the comments', () => {
     expect(screen.getByRole('article', { name: 'PM, Frontend team asks' })).toBeTruthy();
   });
 
+  it('shows an AI from outside as it looks everywhere else: its own avatar and badge', () => {
+    const q = question({ asker: { kind: 'outside', label: 'Claude Code 2' }, runId: null });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ThreadQuestion question={q} readAt={0} />
+      </QueryClientProvider>,
+    );
+    const entry = screen.getByTestId('comment-question');
+    // one avatar in the entry's head, one in the card's, both of the outside kind
+    expect(entry.querySelectorAll('[data-testid="outside-avatar"]')).toHaveLength(2);
+    expect(entry.textContent).toContain('Claude Code 2');
+  });
+
   it('takes the place of the board’s note of it, and only of that note', () => {
     const rows = [question()];
     // as the API gives the note: `kind` and `run_id` on the comment itself

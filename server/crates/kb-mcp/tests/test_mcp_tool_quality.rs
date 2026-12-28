@@ -12,7 +12,7 @@ use common::{call, call_err, tools};
 use serde_json::{Map, Value, json};
 use testkit::{Options, Server, Target, target};
 
-const CORE: [&str; 13] = [
+const CORE: [&str; 14] = [
     "get_projects",
     "list_tickets",
     "get_ticket",
@@ -26,6 +26,7 @@ const CORE: [&str; 13] = [
     "knowledge",
     "board_wait",
     "ai_run",
+    "ask_person",
 ];
 const IDEAS: [&str; 5] =
     ["list_idea_tickets", "get_idea_ticket", "list_idea_assumptions", "get_idea_activity_trail", "create_idea_ticket"];
@@ -71,7 +72,7 @@ async fn test_every_registered_tool_is_in_the_table_and_vice_versa() {
     let (plain, full) = (common::start().await, full_mcp().await);
     assert_eq!(names(&tools(&plain.mcp()).await), expected(&CORE));
     assert_eq!(names(&tools(&full.mcp()).await), [expected(&CORE), expected(&IDEAS)].concat());
-    assert!(CORE.len() == 13 && IDEAS.len() == 5);
+    assert!(CORE.len() == 14 && IDEAS.len() == 5);
 }
 
 #[tokio::test]
@@ -213,9 +214,10 @@ async fn test_the_tool_list_stays_compact() {
     // same instruction when it was only in the result's `note`: 53,574 measured.
     // Ticket gh-490 (a criterion's check and result, review findings: record_result, finding add/list/update and their
     // parameters): 54,653 measured.
+    // Ticket gh-492 (the `ask_person` tool and its parameters, about +1,900): 56,559 measured.
     // The bounds leave some room; raise them on purpose, with what was added, never by reflex.
-    assert!(default < 55_000, "default tool list is {default} characters (about {} tokens)", default / 4);
-    assert!(full < 57_900, "full tool list is {full} characters (about {} tokens)", full / 4);
+    assert!(default < 57_000, "default tool list is {default} characters (about {} tokens)", default / 4);
+    assert!(full < 59_900, "full tool list is {full} characters (about {} tokens)", full / 4);
     if target() == Target::Python {
         assert!(default < full);
         // the measure is the Python test's: the numbers of its comment, within the bounds

@@ -20,6 +20,7 @@ import {
   RIGHT,
   saysNothingNew,
   sentLine,
+  wentOn,
 } from './words';
 
 /** How long "Sent" stays before the card shows the answer as it is read later. */
@@ -27,6 +28,19 @@ export const SENT_MS = 3000;
 /** The seconds in which an answer can be taken back. */
 const UNDO_SECONDS = 10;
 const TEAM_GETS_IT = 'The team gets it as a message.';
+
+/** Where a changed suggestion goes. An AI from outside already read the first one and does not ask again. */
+function changeLine(q: Question): string {
+  if (q.asker.kind !== 'outside') return TEAM_GETS_IT;
+  if (!q.ticketId) return `${askerName(q)} may have gone on already: tell it yourself.`;
+  return `It is a comment on ${q.ticketId}. ${askerName(q)} may have gone on: tell it yourself too.`;
+}
+
+/** What to do once an answer can no longer be taken back. The ticket chat would start a team of the board. */
+function lateLine(q: Question): string {
+  if (q.asker.kind !== 'outside') return 'Already sent. To change it, write in the ticket chat.';
+  return `Already sent. To change it, tell ${askerName(q)} itself.`;
+}
 
 export interface QuestionCardProps {
   question: Question;
@@ -124,7 +138,7 @@ function Before({ question, actions, noRight, offlineSince }: BodyProps & Questi
   if (notice !== 'undone') return null;
   return (
     <Note>
-      {question.level === 'can_wait'
+      {wentOn(question)
         ? 'Not sent. It goes on with the suggestion, as before.'
         : 'Not sent. The question is open again.'}
     </Note>
@@ -133,7 +147,7 @@ function Before({ question, actions, noRight, offlineSince }: BodyProps & Questi
 
 /** The last line of an open card: when it goes on, and "Later". */
 function Foot({ question, actions, off }: BodyProps) {
-  if (question.level === 'can_wait') {
+  if (wentOn(question)) {
     return (
       <div className={css.foot}>
         <Said icon="play">It went on with the suggestion. You can change it until the ticket is done.</Said>
@@ -152,7 +166,7 @@ function Foot({ question, actions, off }: BodyProps) {
   return (
     <div className={css.foot}>
       <Said icon={goesOn ? 'clock' : 'pause'}>{goesOn || 'It waits for your answer.'}</Said>
-      {!off && (
+      {!off && question.asker.kind !== 'outside' && (
         <>
           <span className={css.grow} />
           <button type="button" className={css.link} onClick={() => void actions.later()}>
@@ -167,7 +181,7 @@ function Foot({ question, actions, off }: BodyProps) {
 function OpenBody(props: BodyProps & QuestionCardProps & { draft: Draft; noRight: boolean }) {
   const { question: q, actions, off, draft } = props;
   const failed = actions.failure?.kind === 'send' ? actions.failure.body.key : undefined;
-  const taken = q.level === 'can_wait' ? q.options.find((o) => o.suggested)?.key : undefined;
+  const taken = wentOn(q) ? q.options.find((o) => o.suggested)?.key : undefined;
   return (
     <>
       <Before {...props} />
@@ -300,14 +314,23 @@ function DoneBody(props: BodyProps & { draft: Draft; keepIt: () => void; left: n
   if (actions.notice === 'late') {
     return (
       <>
-        <Note tone="warn">Already sent. To change it, write in the ticket chat.</Note>
+        <Note tone="warn">{lateLine(q)}</Note>
         <Answered lead={answeredLine(q, chosenActor() ?? OWNER)} words={answerWords(q.answer)} />
       </>
     );
   }
+  if (q.askerGone && q.ticketId) {
+    return (
+      <Answered
+        lead={answeredLine(q, chosenActor() ?? OWNER)}
+        words={answerWords(q.answer)}
+        line={`${askerName(q)} is gone. Your answer is a comment on ${q.ticketId}.`}
+      />
+    );
+  }
   if (mine && (q.state === 'answering' || watched)) return <Counting {...props} />;
   if (q.changed && !saysNothingNew(q)) {
-    return <Answered lead="Changed to" words={answerWords(q.answer)} line={TEAM_GETS_IT} />;
+    return <Answered lead="Changed to" words={answerWords(q.answer)} line={changeLine(q)} />;
   }
   return <Answered lead={answeredLine(q, chosenActor() ?? OWNER)} words={answerWords(q.answer)} />;
 }

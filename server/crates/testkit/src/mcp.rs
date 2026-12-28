@@ -27,17 +27,24 @@ impl ToolResult {
 pub struct Mcp {
     client: Client,
     bearer: Option<String>,
+    headers: Vec<(String, String)>,
     next_id: Arc<AtomicU64>,
 }
 
 impl Mcp {
     pub(crate) fn new(client: Client) -> Mcp {
-        Mcp { client, bearer: None, next_id: Arc::new(AtomicU64::new(1)) }
+        Mcp { client, bearer: None, headers: Vec::new(), next_id: Arc::new(AtomicU64::new(1)) }
     }
 
     /// Send `Authorization: Bearer <token>` (an AI run's token) with every request.
     pub fn bearer(mut self, token: &str) -> Mcp {
         self.bearer = Some(token.to_string());
+        self
+    }
+
+    /// Send one more header with every request.
+    pub fn header(mut self, name: &str, value: &str) -> Mcp {
+        self.headers.push((name.to_string(), value.to_string()));
         self
     }
 
@@ -50,6 +57,7 @@ impl Mcp {
         if let Some(a) = &auth {
             headers.push(("authorization", a));
         }
+        headers.extend(self.headers.iter().map(|(n, v)| (n.as_str(), v.as_str())));
         let resp = self.client.request("POST", "/mcp/", &headers, Some(serde_json::to_vec(&body).expect("json"))).await;
         let text = resp.text();
         let ctype = resp.headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();

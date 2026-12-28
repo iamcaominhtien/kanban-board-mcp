@@ -1,6 +1,7 @@
 /** The pieces of a question card (design/detail/parts.js): head, lines, options, own words and the last line. */
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import type { Question, QuestionOption } from '../../../types/questions';
+import { OutsideAvatar } from '../../outside/OutsideName';
 import { LineIcon, type LineIconName } from '../../ui/LineIcon';
 import { AiAvatar, useAiBoardState } from '../aiUi';
 import css from './questionCard.module.css';
@@ -18,7 +19,7 @@ export function Head({ question, done, justNow }: { question: Question; done?: b
   return (
     <div className={css.head}>
       <span aria-hidden="true">
-        <AiAvatar color={member?.color} size={30} />
+        {question.asker.kind === 'outside' ? <OutsideAvatar /> : <AiAvatar color={member?.color} size={30} />}
       </span>
       <div className={css.grow}>
         <div className={css.who}>{askerName(question)}</div>
