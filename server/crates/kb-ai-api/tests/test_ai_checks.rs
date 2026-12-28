@@ -344,10 +344,16 @@ async fn test_the_output_is_cleaned_and_secrets_are_not_kept() {
     assert_eq!(rows[1]["reason"], Value::Null);
 }
 
+/// Sends the board a signal with `kill`, which must succeed.
+async fn signal(server: &Server, name: &str) {
+    let pid = server.pid().to_string();
+    let status = tokio::process::Command::new("kill").args([name, &pid]).status().await.expect("kill runs");
+    assert!(status.success());
+}
+
 /// Kills the board with `kill -9` and starts another one on the same database.
 async fn restarted(b: &Board) -> Server {
-    let status = Command::new("kill").args(["-9", &b.f.server.pid().to_string()]).status().expect("kill");
-    assert!(status.success());
+    signal(&b.f.server, "-9").await;
     let env = [
         ("KANBAN_DB_PATH", b.f.server.db_path()),
         ("KANBAN_CONFIG_DIR", b.f.server.config_dir()),
@@ -987,8 +993,7 @@ async fn test_stopping_the_board_stops_the_command_while_a_page_still_listens() 
     let _page = b.f.server.events().await;
     b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
     let child = noted_pid(&pid_file).await;
-    let status = Command::new("kill").args(["-TERM", &b.f.server.pid().to_string()]).status().expect("kill");
-    assert!(status.success());
+    signal(&b.f.server, "-TERM").await;
     until(10, async || !alive(&child)).await;
 }
 

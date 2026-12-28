@@ -583,6 +583,25 @@ async fn store_message(run_id: &str, from: &str, text: &str) -> Result<String, D
     Ok(row.id)
 }
 
+/// A message to a run that waits for an answer is that answer. It is given first and stored after it: when it is
+/// refused, nothing was stored and the same words can be sent again.
+async fn deliver_answer(
+    run_id: &str,
+    text: &str,
+    by: &str,
+    from: &str,
+    if_ended: IfEnded,
+) -> Result<Map<String, Value>, RunError> {
+    let answered = answer(run_id, by, text).await;
+    let stopped = if_ended == IfEnded::Keep
+        && answered.as_ref().is_err_and(|e| e.is_run_error() && e.to_string() != kb_ai_work::checks::BUSY_FOLDER);
+    if !stopped {
+        answered?;
+    }
+    store_message(run_id, from, text).await?;
+    Ok(delivered(if stopped { "kept" } else { "answer" }, Some(run_id)))
+}
+
 async fn deliver(
     run_id: &str,
     text: &str,
@@ -636,15 +655,7 @@ async fn deliver(
         run
     };
     if run.state == "needs_input" {
-        // the answer first: when it is refused, nothing was stored and the same words can be sent again
-        let answered = answer(run_id, by, text).await;
-        let stopped = if_ended == IfEnded::Keep
-            && answered.as_ref().is_err_and(|e| e.is_run_error() && e.to_string() != kb_ai_work::checks::BUSY_FOLDER);
-        if !stopped {
-            answered?;
-        }
-        store_message(run_id, from, text).await?;
-        return Ok(delivered(if stopped { "kept" } else { "answer" }, Some(run_id)));
+        return deliver_answer(run_id, text, by, from, if_ended).await;
     }
     let row_id = store_message(run_id, from, text).await?;
     let state = run.state.as_str();
