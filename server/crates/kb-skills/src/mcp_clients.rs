@@ -714,6 +714,12 @@ fn status_of(
         }
     };
 
+    // nothing to copy or update to while the program would go away with the app (see `install`)
+    let temporary = in_app_image_mount(&stdio_command_in(env).0);
+    if temporary {
+        status.command = None;
+        status.entry_json = None;
+    }
     status.stored_in = if !status.needs_folder { Some(tilde(env, &path)) } else { None };
     if let Some(Value::Object(installed)) = installed {
         status.installed = true;
@@ -723,7 +729,7 @@ fn status_of(
             parts.push(pyjson::py_str(&arg));
         }
         status.installed_command = Some(join(&parts));
-        status.update_available = !same_entry(&installed, &expected)?;
+        status.update_available = !temporary && !same_entry(&installed, &expected)?;
     }
     Ok(status)
 }
@@ -765,7 +771,7 @@ pub async fn install(
         status.error = Some(McpClientError::new(
             "temporary_program",
             "The app could not copy its programs to its data folder, so this entry would stop working when the app \
-             closes. Free some disk space, then restart the app.",
+             closes. Check that the disk has free space and that the data folder can be written to, then restart the app.",
         ));
         return Ok(status.to_value());
     }
