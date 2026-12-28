@@ -96,7 +96,8 @@ const KB = (() => {
     // an open window keeps Tab inside it: beside a scrim everything else is off, under a veil what was drawn before it
     const window_ = stage.querySelector('.scrim');
     for (const n of window_?.parentElement.children ?? []) if (n !== window_) n.inert = true;
-    for (let n = stage.querySelector('.veil')?.previousElementSibling; n; n = n.previousElementSibling) n.inert = true;
+    // the same for a menu or the gallery, which have no veil: Tab starts in it
+    for (let n = stage.querySelector('.veil, [data-modal]')?.previousElementSibling; n; n = n.previousElementSibling) n.inert = true;
     for (const n of stage.querySelectorAll('.output')) n.scrollTop = n.scrollHeight;
     for (const n of stage.querySelectorAll('[data-to]')) if (!goals.has(n.dataset.to) && window.STATES.some((r) => r.id === n.dataset.to)) n.removeAttribute('data-to');
   }
@@ -110,6 +111,7 @@ const KB = (() => {
       if (node) node.tabIndex = -1;
       return node;
     };
+    const first = () => [...stage.querySelectorAll('[data-modal] button, [data-modal] input:not(:disabled)')].find(open);
     const opener = () => {
       // back through the steps of one window, to the state it was opened from
       for (let at = from, n = 0; came.has(at) && n < 9; at = came.get(at).state, n += 1) if (came.get(at).state === id) return came.get(at).held();
@@ -117,7 +119,7 @@ const KB = (() => {
     };
     // nothing on the stage had the focus: only what the state asks for takes it
     if (!had) return by ? goal?.focus() : undefined;
-    const node = (by ? [() => goal, had, opener, title] : [had, () => goal, title]).reduce((found, next) => (open(found) ? found : next()), undefined);
+    const node = (by ? [() => goal, had, opener, first, title] : [had, () => goal, first, title]).reduce((found, next) => (open(found) ? found : next()), undefined);
     node?.focus();
   }
   /** `by` is false when a clock or the board started the move: then the focus only stays where it was, it never jumps. */

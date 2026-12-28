@@ -208,6 +208,8 @@
 .wg-n.n-74 { font-size: var(--text-74); }
 .wg-k-claude_usage.wg-1x1 .wg-pct { margin-top: var(--space-22); }
 .wg-ask { margin-top: var(--space-92); }
+/* three lines leave room for the time of the suggestion above the answers */
+.wg-k-your_turn .wg-b.wg-ask { -webkit-line-clamp: 3; }
 .wg-k-your_turn.wg-3x1 .wg-btns, .wg-k-your_turn.wg-3x1 .wg-b { max-width: var(--size-300); }
 .up-5 { margin-top: var(--space-5); }
 .up-6 { margin-top: var(--space-6); }
@@ -425,7 +427,7 @@
 
 /* ---- the gallery ---- */
 .desk .panel.gallery { top: var(--space-24); flex-direction: row; padding: var(--space-0); overflow: hidden; }
-.gal-side { display: flex; flex-direction: column; flex-shrink: 0; gap: var(--space-6); width: var(--size-232); padding: var(--space-22) var(--space-16) var(--space-18) var(--space-20); background-color: var(--sand-soft); }
+.gal-side { display: flex; flex-direction: column; flex-shrink: 0; gap: var(--space-6); width: var(--size-232); padding: var(--space-22) var(--space-16) var(--space-18) var(--space-20); background-color: var(--sand-soft); overflow: auto; }
 .gal-main { display: flex; flex-direction: column; flex: 1; min-width: var(--space-0); padding: var(--space-22); overflow: auto; }
 .desk .cat { display: flex; justify-content: space-between; align-items: center; width: var(--size-196); min-height: var(--size-touch); padding: var(--space-0) var(--space-14); border-radius: var(--radius-14); font-size: var(--text-16); font-weight: var(--weight-600); }
 .desk .cat:hover, .desk .cat.is-hover { background-color: var(--sand); }

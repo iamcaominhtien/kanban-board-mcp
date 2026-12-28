@@ -66,13 +66,14 @@ const oneScreen = () => {
 function panel(o = {}) {
   return D.screen((box) => {
     const behind = D.header(box, {}) + D.board(box) + D.shelf(box);
-    if (o.bare) return behind + D.settings(box, o.bare, { doneTo: o.doneTo });
+    const doneTo = o.doneTo ?? 'home.board.normal';
+    if (o.bare) return behind + D.settings(box, o.bare, { doneTo });
     const list = o.list ?? [BUILT, WIDE];
     const chosen = o.chosen ?? 's2';
     const copyOff = o.same ? `Copy from is off while this screen follows ${o.same}.` : undefined;
     const body = `${D.section('Screens')}${map(list, chosen, o)}<div class="btns desk-btns" data-v="Buttons under the desk map">${D.bt('Show numbers', { sand: true, el: 'show', to: o.numbersTo, look: o.numbersLook })}${D.bt('Copy from…', { sand: true, to: o.copyTo, open: Boolean(o.menu), why: copyOff })}${o.swapTo ? D.bt('Swap', { sand: true, to: o.swapTo }) : ''}</div>${D.section(`Setup of ${list.find((m) => m.key === chosen)?.name ?? 'this screen'}`)}${copyOff ? `<p class="set-help" data-v="Why a button is off">${esc(copyOff)}</p>` : ''}${o.menu ?? ''}${o.line ?? ''}${o.body ?? setup(o)}${o.after ?? ''}${shared()}`;
     const numbers = o.numbers ? `<span class="screen-num" aria-hidden="true" data-v="Big number on a screen" data-el="screen-num">2</span>` : '';
-    return behind + D.settings(box, body, { doneTo: o.doneTo }) + numbers;
+    return behind + D.settings(box, body, { doneTo }) + numbers;
   });
 }
 const menu = (names, to) => `<div class="panel panel-menu copy-menu" data-el="menu" role="menu" aria-label="Copy from" data-v="Menu of screens">${names.map((n, i) => `<button type="button" class="sel" role="menuitem"${at({ v: 'Entry of a list', to: i === 0 ? to : undefined, focus: i === 0 })}><span>${n}</span></button>`).join('')}</div>`;

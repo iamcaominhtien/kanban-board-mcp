@@ -119,14 +119,16 @@ const D = (() => {
   };
   /** A card. why: waits, running, own, failed, idle (in progress with no run), review, done, or none. */
   function card(c, x, y, o = {}) {
+    // a half card has no line under its title, so one that waits says it where the key stands
+    const second = c.why === 'waits' && !c.whole ? 'Waits for your answer' : c.sub;
     const cls = `tk${c.why ? ` tk-${c.why}` : ''}${c.whole ? ' tk-whole' : ''}${o.moving ? ' tk-moving' : ''}${o.look ? ` is-${o.look}` : ''}`;
-    const sub = c.sub ? `<span class="ts" data-v="Second line of a card" data-f="ticket.key, ticket.note">${esc(c.sub)}</span>` : '';
+    const sub = second ? `<span class="ts" data-v="Second line of a card" data-f="ticket.key, ticket.note">${esc(second)}</span>` : '';
     const who = c.who ? `<span class="dc dc-${c.who}" data-v="Who works on it" title="${WHO[c.who] ?? c.who}" aria-hidden="true">${c.who === 'CC' ? '&gt;_' : c.who}</span>` : '';
     const bar = c.why === 'running' || c.why === 'own' ? (c.total ? `<span class="tk-progress" data-v="Progress of a half card" data-f="ticket.tasks_done, ticket.tasks_total" aria-hidden="true" style="width:${Math.round((100 * c.done) / c.total)}%"></span>` : '') : '';
     const body = c.whole
       ? `<span class="tk-row"><b data-f="ticket.worker.name">${esc(c.team)}</b><span data-f="ticket.tasks_done, ticket.tasks_total, ticket.started_at">${esc(c.step)}</span></span><span class="tt" data-v="Title on a card" data-f="ticket.title">${esc(c.title)}</span><span class="tl" data-v="Line on a whole card" data-f="ticket.note">${esc(c.line)}</span>${dashes(c)}`
       : `<span class="tk-words"><span class="tt${sub ? '' : ' tt-two'}" data-v="Title on a card" data-f="ticket.title">${esc(c.title)}</span>${sub}</span>${who}${bar}`;
-    return `<button type="button" class="${cls}" ${xy(x, y)}${at({ v: c.whole ? 'Card, whole' : 'Card, half', el: o.el ?? `card-${c.key}`, f: 'ticket.key, ticket.why', to: o.to, focus: o.focus, label: `${c.key}, ${c.title}. ${[c.whole ? c.team : WHO[c.who], c.whole ? c.line : c.sub.replace(c.key, '')].filter(Boolean).join(', ')}` })}>${body}</button>`;
+    return `<button type="button" class="${cls}" ${xy(x, y)}${at({ v: c.whole ? 'Card, whole' : 'Card, half', el: o.el ?? `card-${c.key}`, f: 'ticket.key, ticket.why', to: o.to, focus: o.focus, label: `${c.key}, ${c.title}. ${[c.whole ? c.team : WHO[c.who], c.whole ? c.line : second.replace(c.key, '')].filter(Boolean).join(', ')}` })}>${body}</button>`;
   }
   /** The statuses a narrow window keeps, the first ones longest. */
   const KEEP = ['in-progress', 'review', 'todo', 'testing', 'done', 'backlog'];
@@ -206,9 +208,13 @@ const D = (() => {
 
   const Q = S.questions[0];
   const asker = Q.asker.team;
+  const suggested = Q.options.find((o) => o.suggested).label;
   const tickets = Object.values(CARDS);
   const ticketOf = (key) => tickets.find((c) => c.key === key);
   const inProgress = columnOf('in-progress')[1].map((n2) => CARDS[n2]);
+  // a question that stops its run takes the suggestion at its time: the widget says which and when
+  const deadline = `<span class="wg-s" data-v="Small line of a widget" data-f="questions[].default_at, questions[].options">At ${clock(Q.default_at)} it goes on with “${esc(suggested)}”.</span>`;
+  const headDeadline = `At ${clock(Q.default_at)}: ${suggested}`;
   const answerButtons = (o) => btns(an(Q.options[0].label, { to: o.answer, look: o.look, focus: o.focus, el: 'answer', f: 'questions[].options' }), an(Q.options[1].label, { soft: true, to: o.answer, f: 'questions[].options' }));
   const reviews = [...S.reviews].sort((a, c) => a.since.localeCompare(c.since));
   const away = () => {
@@ -324,10 +330,10 @@ const D = (() => {
     your_turn: { name: 'Your turn', sizes: ['2x2', '3x1', '1x1'], tickets: { '2x2': ['B7a'], '3x1': ['B7b'], '1x1': ['B7b'] }, tone: 'orange', what: 'your questions', empty: ['Your turn', 'No question waits for you.'],
       none: (z) => z === '1x1' ? `${n(String(0), 'questions.length')}${b('to answer', '', ' b-17 low')}` : `${h('Next up')}${grow}${z === '2x2' ? `${n('0', 'questions.length')}${b('to answer', '', ' b-17')}` : ''}${b(`${S.done_today} done today`, 'done_today', ' wg-b-one b-17')}`,
       normal: (z, o) => z === '1x1' ? `${art(z, ART.sun_1x1)}${n('1', 'questions.length')}${b('to answer', '', ' b-17 low')}`
-        : z === '3x1' ? `${art(z, ART.sun_3x1)}${h(`${asker} asks`)}${b(Q.text, 'questions[].text', ' b-17 up-5 w-300')}${answerButtons(o)}`
-          : `${art(z, ART.sun_2x2)}${h(`${asker} asks`)}${b(Q.text, 'questions[].text', ' b-25 wg-ask')}${answerButtons(o)}`,
+        : z === '3x1' ? `${art(z, ART.sun_3x1)}${h(`${asker} asks`, headDeadline)}${b(Q.text, 'questions[].text', ' b-17 up-5 w-300')}${answerButtons(o)}`
+          : `${art(z, ART.sun_2x2)}${h(`${asker} asks`)}${b(Q.text, 'questions[].text', ' b-25 wg-ask')}${deadline}${answerButtons(o)}`,
       long: (z) => z === '1x1' ? `${n('1.2k', 'questions.length', ' n-42')}${b('to answer', '', ' b-17 low')}`
-        : `${art(z, z === '3x1' ? ART.sun_3x1 : ART.sun_2x2)}${h('Nhóm Giao diện người dùng asks')}${b(`${LONG}, hay chỉ trong bộ nhớ của trang?`, 'questions[].text', z === '3x1' ? ' b-17 up-5 w-300' : ' b-25 wg-ask')}${btns(an('In the URL'), an('In memory', { soft: true }))}` },
+        : `${art(z, z === '3x1' ? ART.sun_3x1 : ART.sun_2x2)}${h('Nhóm Giao diện người dùng asks', z === '3x1' ? headDeadline : '')}${b(`${LONG}, hay chỉ trong bộ nhớ của trang?`, 'questions[].text', z === '3x1' ? ' b-17 up-5 w-300' : ' b-25 wg-ask')}${z === '3x1' ? '' : deadline}${btns(an('In the URL'), an('In memory', { soft: true }))}` },
     review: { name: 'Review', sizes: ['1x1', '2x1'], tickets: { '1x1': ['B7a'], '2x1': ['B7b'] }, tone: 'yellow', what: 'your reviews', empty: ['Review', 'Nothing to review.'],
       normal: (z) => z === '1x1' ? `${art(z, ART.sheet_1x1)}${n(k(S.reviews.length), 'reviews.length')}${b('to review', '', ' b-17 low')}`
         : `${art(z, ART.sheet_2x1)}${h('To review', String(S.reviews.length))}<span class="wg-list wg-low w-200">${reviews.slice(0, 2).map((r) => `<span data-v="Row in a widget" data-f="reviews[]">${b(r.title, 'reviews[].title', ' wg-b-one b-16')}${s(`${r.by}, ${since(r.since)}`, 'reviews[].by, reviews[].since')}</span>`).join('')}</span>`,
@@ -469,7 +475,7 @@ const D = (() => {
   const veil = () => '<div class="veil" data-el="veil"></div>';
   /** A panel. o: {x, y, w, h, title, head (HTML beside the title), label} */
   function panel(o, body) {
-    return `<div class="panel" role="dialog" aria-label="${esc(o.label ?? o.title)}" ${xy(o.x, o.y, `;width:${o.w}px${o.h ? `;height:${o.h}px` : ''}`)}${at({ v: o.v ?? 'Panel', el: 'panel' })}>${o.title ? `<div class="panel-head"><h2 class="panel-title" data-v="Title of a panel">${esc(o.title)}</h2>${o.head ?? ''}</div>` : ''}${body}</div>`;
+    return `<div class="panel" role="dialog" aria-label="${esc(o.label ?? o.title)}" ${xy(o.x, o.y, `;width:${o.w}px${o.h ? `;height:${o.h}px` : ''}`)}${at({ v: o.v ?? 'Panel', el: 'panel' })}${o.modal ? ' data-modal' : ''}>${o.title ? `<div class="panel-head"><h2 class="panel-title" data-v="Title of a panel">${esc(o.title)}</h2>${o.head ?? ''}</div>` : ''}${body}</div>`;
   }
   const bt = (t, o = {}) => `<button type="button" class="bt${o.sand ? ' bt-sand' : ''}${o.look ? ` is-${o.look}` : ''}"${at({ v: o.sand ? 'Button, quiet' : 'Button, main', ...o })}>${esc(t)}</button>`;
   const select = (value, o = {}) => `<button type="button" class="sel${o.look ? ` is-${o.look}` : ''}"${at({ v: 'Choice', label: o.name ? `${o.name}: ${value}` : undefined, ...o })} aria-haspopup="listbox"><span>${esc(value)}</span><svg class="i-13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`;
@@ -482,7 +488,7 @@ const D = (() => {
 
   const TICKETS_NOW = inProgress.map((c) => `${c.key} ${c.title}`);
 
-  return { TICKETS_NOW, size, screen, header, board, card, CARDS, BOARD, columnOf, column, shelfRows, fill, since, cardOf, widget, alone, shelf, fits, inside, slot, SHELF, SHELF_UP, SHELVES, WIDGETS, ticketBody, ticketOf, art, moon, road, releaseBody, PITCH, CELL, veil, panel, bt, select, toggle, setRow, section, line, settings, xy, h, s, b, n, rows, grow, bar, an, link, btns, skel, LONG, apps, folded };
+  return { TICKETS_NOW, size, screen, header, board, card, CARDS, BOARD, columnOf, column, shelfRows, fill, since, cardOf, widget, alone, shelf, fits, inside, slot, SHELF, SHELF_UP, SHELVES, WIDGETS, ticketBody, ticketOf, art, moon, road, releaseBody, PITCH, CELL, deadline, veil, panel, bt, select, toggle, setRow, section, line, settings, xy, h, s, b, n, rows, grow, bar, an, link, btns, skel, LONG, apps, folded };
 })();
 window.D = D;
 // the window has another shape: the screen is drawn again at its new design size
@@ -495,5 +501,7 @@ Object.assign(D, (() => {
   /** One line of news at the top of Home, with buttons. */
   const news = (box, text, buttons = '', o = {}) => `<div class="hello hello-news" data-el="${o.el ?? 'news'}" data-v="Line of news on Home" role="${o.alert ? 'alert' : 'status'}" style="left:${box.left + (o.dx ?? 0)}px"><span data-v="Words of the line">${esc(text)}</span>${buttons}</div>`;
   const lineButton = (text, o = {}) => `<button type="button"${at({ v: 'Button in the line', ...o })}>${esc(text)}</button>`;
-  return { ask, news, lineButton };
+  /** What Home and the desktop layer show when there is no project: no board, no shelf, one card. */
+  const noProject = (box, to) => `<div class="empty-card" data-el="empty" data-v="Card, nothing changed" role="status" ${D.xy(box.left, box.head)}><h2 data-v="Heading of the empty card">No project yet</h2><p data-v="Line of the empty card">Add a project to see its board.</p><span><button type="button" class="bt"${at({ v: 'Button, main', to })}>Add a project</button></span></div>`;
+  return { ask, news, lineButton, noProject };
 })());

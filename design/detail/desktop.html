@@ -75,7 +75,7 @@ const SPEC = {
   'layer.window': () => D.screen((box) => D.header(box, {}) + D.board(box) + D.shelf(box) + D.news(box, "Home couldn't stay behind the desktop. It is open as a window.", D.lineButton('OK', { to: 'home.board.normal', focus: true }), { alert: true })),
   'layer.icons_hidden': () => layer({ deskIcons: false }),
   'layer.other_display': () => layer({ widgets: false, header: false, deskIcons: false }),
-  'layer.empty': () => layer({ widgets: false, noProject: true, over: newsLine('No project yet.', D.lineButton('Open the app', { to: 'home.board.normal' })) }),
+  'layer.empty': () => layer({ widgets: false, noProject: true, over: (box) => D.noProject(box, 'home.board.normal') }),
   'tray.open': () => layer({ over: tray({ to: { open: 'home.board.normal', pause: l('paused'), off: s('off') } }) }),
   'tray.paused': () => layer({ over: tray({ paused: true, to: { pause: l('on') } }) }),
   'tray.hover': () => layer({ over: tray({ look: 'pause', to: { pause: l('paused') } }) }),

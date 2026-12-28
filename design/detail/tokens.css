@@ -452,6 +452,7 @@
   --column-on: 308px; /* one column to the right: a card travels back from there */
   --row-up: -77px; /* one half card and its gap */
   --row-down: 77px;
+  --row-up-two: -154px; /* a whole card and its gap */
   --row-down-two: 154px; /* one row of the shelf */
   --column-two: 308px; /* two squares: a 2 × 1 widget and its gap */
   --column-two-back: -308px;

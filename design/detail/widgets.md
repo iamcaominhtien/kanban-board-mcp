@@ -27,8 +27,8 @@ The widget is a smaller drawing of the same question (`question.md`), not the ca
 | On the card of A3 | In the widget | Why |
 |---|---|---|
 | “Suggested” on an option | No mark; the suggested option is the first, navy button | No room for a chip on a button of this size |
-| “At 14:28 it goes on with the suggestion.” | Not shown | No room under a question of two or three lines. The card in the app has it; a person who answers from Home answers before it |
-| “Later, remind me in 10 min” | Not there | The widget stays until the question is answered, so there is nothing to bring back |
+| “At 14:28 it goes on with the suggestion.” | “At 14:40 it goes on with “In the URL”.” under the question in 2 × 2 (the question is cut after three lines); “At 14:40: In the URL” beside the heading in 3 × 1; neither in 1 × 1, which shows a count. A question that only waits shows no time | The widget marks no option as suggested, so it names it. A person who only glances learns that an answer will be taken for them |
+| “Later, remind me in 10 min” | Not there | No room for a third control. The reminder is set on the card in the app. The widget keeps a question until it is answered or withdrawn, or its time passes and the suggestion is taken; then it shows the next one, or “Next up” |
 | “Sent in 10 s” with Undo | “In the URL: sent in 10 s” with Undo | The widget says which answer goes, because the options are gone |
 | “Sent”, then “The team goes on.” | “Answered. Frontend team goes on.” | One sentence, and it names the team, because the question is gone from the widget |
 | Change, after the ten seconds | Not there | Changed in the ticket chat, as on the card |
@@ -46,7 +46,7 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: questions[] | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty; the pointer is over an answer → hover; Tab reaches an answer → focus; click In the URL → sent; a question without choices arrives → text_field; click In memory after the run ended → answer_failed; three more questions arrive → several | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; it is answered or withdrawn in the app, or its time passes, and no other question waits → empty; the pointer is over an answer → hover; Tab reaches an answer → focus; click In the URL → sent; a question without choices arrives → text_field; click In memory after the run ended → answer_failed; three more questions arrive → several | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: questions[] | Try again has the focus; Enter reads again |
@@ -58,7 +58,7 @@ New: the app has no widgets today.
 | `answered` | the answer went | click Show the next question → normal | home snapshot: questions[] | the link has the focus |
 | `answer_failed` | the answer could not be sent; why stays for 6 s | the 6 s are over → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `text_field` | the question has no choices | press Enter → sent | home snapshot: questions[] | Send has the focus; the field takes it only when clicked; Enter in the field sends |
-| `several` | more questions wait: the heading counts them; the widget shows the oldest | click In the URL → sent | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `several` | more questions wait: the heading counts them; the widget shows the oldest | click In the URL → sent; this question is answered or withdrawn in the app, or its time passes: the next one shows → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 
 ### The seventeen kinds
 
@@ -91,11 +91,11 @@ New: the app has no widgets today.
 | Whole widget, to open it | – | 0 | – | --radius-24 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-raised | pointer | at least 44 × 44 px, grows with its text | in reading order | “Open Your turn” | fixed words | pointer over: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit. pressed: colours: text --night; ground transparent; edge 0 solid transparent; shadow --shadow-hit-pressed. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
 | Main sentence of a widget | – | 0 | – | – | text --night | --text-25, --weight-700, --leading-big | – | default | not clickable | not reached | its words | questions[].text, done_today, questions[].answer | none |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | questions[].default_at, questions[].options | none |
 | Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --night; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | questions[].options | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --navy; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | questions[].options | pointer over: colours: text --night; ground --butter; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
 | Big number | – | 0 | – | – | text --night | --text-58, --weight-800, --leading-num | – | default | not clickable | not reached | its words | questions.length | none |
-| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words (status) | questions[].options | none |
 | Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Field of an answer | width 100%; min-height --size-touch | 0 --space-14 | – | --radius-14 | text --night; ground --paper; edge --edge solid --line-field | --text-15, --weight-400, --leading-body | --layer-widget | default | at least 44 × 44 px, 44 px high | in reading order | “Your answer” | fixed words | keyboard focus: outline: --space-3 solid --yellow |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
@@ -107,7 +107,7 @@ New: the app has no widgets today.
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `loading` | Home opens and nothing was read yet | the answer arrives → normal; there is nothing to show → empty; the read fails → failed | home snapshot: questions[] | nothing to press until it is filled |
-| `normal` | the data is there | the text grows long → long; the last item goes → empty; click In the URL → sent; a question without choices arrives → text_field; click In memory after the run ended → answer_failed | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
+| `normal` | the data is there | the text grows long → long; it is answered or withdrawn in the app, or its time passes, and no other question waits → empty; click In the URL → sent; a question without choices arrives → text_field; click In memory after the run ended → answer_failed | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `long` | a long title, a large count or Vietnamese text arrives | the long item is done → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `empty` | there is nothing to show | something arrives → normal | home snapshot: questions[] | Tab reaches the whole widget, then its buttons; Enter does what a click does |
 | `failed` | the read fails | click Try again → loading | home snapshot: questions[] | Try again has the focus; Enter reads again |

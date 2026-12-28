@@ -118,3 +118,91 @@ describe('the states of Home', () => {
     assert.deepEqual([...parts].filter((p) => !home.some((r) => r.id === `widgets.${p}.long`)), []);
   });
 });
+
+describe('what the second reviews found', () => {
+  const list = JSON.parse(fs.readFileSync(path.join(HERE, 'states.json'), 'utf8'));
+  const WINDOW = /^(gallery|layouts\.menu|layouts\.settings|apps\.tray|apps\.choose|apps\.gather|screens\.list|desktop\.switch|desktop\.tray)\./;
+
+  it('closes every window on Esc, in every state it can be in', () => {
+    const open = list.filter((r) => WINDOW.test(r.id) && r.id !== 'apps.tray.opened');
+    assert.ok(open.length > 80);
+    assert.deepEqual(open.filter((r) => !r.moves.some((m) => /\bEsc\b/.test(m.start))).map((r) => r.id), []);
+  });
+
+  it('keeps the pages, their words and their focus to what the rules say', async () => {
+    const { chromium } = require('playwright');
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+      const open = (id) => page.goto(`${pathToFileURL(path.join(HERE, `${id.split('.')[0]}.html`))}?state=${id}&bar=0&still=1&motion=reduced`);
+      const texts = (selector) => page.locator(selector).allInnerTexts();
+      const focused = () => page.evaluate(() => (document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent).trim());
+
+      // a question that stops the work says when the suggestion is taken
+      await open('widgets.your_turn_2x2.normal');
+      assert.match((await texts('.wg-k-your_turn'))[0], /At 14:40 it goes on with “In the URL”\./);
+      await open('widgets.your_turn_3x1.normal');
+      assert.match((await texts('.wg-k-your_turn'))[0], /At 14:40: In the URL/);
+
+      // a card that grows stays the same ticket, and a half card that waits says so in words
+      await open('home.card.rest');
+      const before = await texts('[data-el="card-KAN-158"] .tt');
+      await open('home.card.grown');
+      assert.deepEqual(await texts('[data-el="card-KAN-158"] .tt'), before);
+      assert.equal(await page.locator('[data-el="card-KAN-158"].tk-whole').count(), 1);
+      await open('home.board.third_row');
+      for (const half of await page.locator('.tk-waits:not(.tk-whole)').all()) {
+        assert.match(await half.innerText(), /Waits for your answer/);
+        assert.match(await half.getAttribute('aria-label'), /Waits for your answer/);
+      }
+
+      // with no project there is no number and no widget, and the desktop says the same
+      for (const id of ['home.board.no_project', 'desktop.layer.empty']) {
+        await open(id);
+        assert.equal(await page.locator('.wg, .tk, .dchip-proj').count(), 0, id);
+        assert.deepEqual(await texts('.empty-card h2'), ['No project yet'], id);
+      }
+
+      // Home holds three rows of widgets on this screen: dragging offers no fourth
+      await open('gallery.arrange.drag');
+      const rows = await page.evaluate(() => new Set([...document.querySelectorAll('.free, [data-el="arranged"] .wg')].map((n) => n.style.top)).size);
+      assert.ok(rows <= 3, `${rows} rows`);
+
+      // the gallery ends above the widget it says it has added
+      for (const state of ['added', 'added_ticket', 'added_column', 'save_failed']) {
+        await open(`gallery.open.${state}`);
+        const [panel, third] = await page.evaluate(() => {
+          const widgets = [...document.querySelectorAll('[data-el="content"] > .wg')];
+          return [document.querySelector('.gallery').getBoundingClientRect().bottom, Math.min(...widgets.map((n) => n.getBoundingClientRect().top))];
+        });
+        assert.ok(panel <= third, `${state}: the gallery ends at ${panel}, the widget starts at ${third}`);
+      }
+
+      // one size is pressed: that item changes, and the shelf with it
+      await open('gallery.open.size');
+      assert.equal(await page.locator('.gal-item [aria-pressed="true"]', { hasText: '1 × 1' }).count(), 1);
+      assert.equal(await page.locator('[data-el="content"] > .wg-1x1.wg-k-claude_usage').count(), 1);
+
+      // Tab starts in an open menu or the gallery, and closing the Reset question gives its button the focus back
+      for (const id of ['layouts.menu.open', 'gallery.open.results', 'home.menu.project']) {
+        await open(id);
+        await page.keyboard.press('Tab');
+        assert.ok(await page.evaluate(() => Boolean(document.activeElement.closest('[data-modal]'))), `${id}: ${await focused()}`);
+      }
+      await open('layouts.menu.open');
+      await page.getByRole('button', { name: 'Reset', exact: true }).click();
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.activeElement.textContent === 'Reset', null, { timeout: 2000 }).catch(() => {});
+      assert.equal(await focused(), 'Reset');
+
+      // Done and Close do what they say where a window failed
+      for (const [id, name] of [['layouts.settings.failed', 'Done'], ['gallery.open.failed', 'Done'], ['gallery.open.no_match', 'Done'], ['apps.tray.failed', 'Close'], ['screens.list.failed', 'Done']]) {
+        await open(id);
+        await page.getByRole('button', { name, exact: true }).click();
+        await page.waitForURL(/state=home\.board\.normal/, { timeout: 5000 }).catch(() => assert.fail(`${name} does nothing in ${id}`));
+      }
+    } finally {
+      await browser.close();
+    }
+  });
+});

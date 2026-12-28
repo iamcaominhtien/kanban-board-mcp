@@ -64,7 +64,7 @@ for (const z of ['2x2', '3x1']) {
   own(`your_turn_${z}`, 'answer_failed', failedAnswer(z));
   own(`your_turn_${z}`, 'text_field', textField(z));
 }
-extra('your_turn_2x2', 'several', { body: question('2x2', answers({ first: { to: to('your_turn_2x2', 'sent') } }), '3 more') });
+extra('your_turn_2x2', 'several', { body: question('2x2', `${D.deadline}${answers({ first: { to: to('your_turn_2x2', 'sent') } })}`, '3 more') });
 own('ready_to_close_2x1', 'confirm', `${h('Close KAN-156?')}${s('It moves to Done and leaves this widget.')}${grow}${btns(an('Close', { to: to('ready_to_close_2x1', 'closed'), focus: true }), an('Keep', { soft: true, to: to('ready_to_close_2x1', 'normal') }))}`);
 own('ready_to_close_2x1', 'closed', `${h('Ready to close')}${grow}${b('KAN-156 is closed.', 'ready_to_close[].title')}${s('No other ticket is waiting.')}`);
 extra('ready_to_close_2x1', 'close_failed', { body: ready(why('Not closed: a criterion was added.')), act: to('ready_to_close_2x1', 'confirm') });

@@ -43,9 +43,9 @@ const STAGE = { w: 360, h: 150 };
 function item([kind, , desc, why], o) {
   const w = D.WIDGETS[kind];
   const on = o.on.includes(kind);
-  const pick = Math.min(o.pick ?? 0, w.sizes.length - 1);
+  const pick = Math.min(o.pick?.[kind] ?? 0, w.sizes.length - 1);
   const shown = picture(kind, w.sizes[pick]);
-  return `<div class="gal-item" data-v="Item of the gallery" data-el="item-${kind}"><div class="gal-stage">${shown.html}<button type="button" class="gal-prev${o.prevLook === kind ? ' is-focus' : ''}" style="width:${shown.width}px;height:${shown.height}px"${at({ v: 'Picture of a widget, to drag', label: `Drag ${w.name}, ${size(w.sizes[pick])}, to its place`, focus: o.prevLook === kind, to: o.drag })}></button></div><span class="gal-name" data-v="Name of a widget">${esc(w.name)}</span><span class="gal-why" data-v="Why it is offered">${esc(why && o.why ? why : desc)}</span><span class="btns" data-v="Sizes and Add">${w.sizes.map((s, i) => `<button type="button" class="size" aria-pressed="${i === pick}"${at({ v: 'Size choice', to: i === 1 ? o.sizeTo : undefined, label: `${w.name}, ${size(s)}` })}>${size(s)}</button>`).join('')}${D.bt(on ? 'Take off' : 'Add', { sand: on, to: on ? o.offTo : o.addTo, label: on ? `Take off ${w.name}` : `Add ${w.name}, ${size(w.sizes[pick])}` })}</span></div>`;
+  return `<div class="gal-item" data-v="Item of the gallery" data-el="item-${kind}"><div class="gal-stage">${shown.html}<button type="button" class="gal-prev${o.prevLook === kind ? ' is-focus' : ''}" style="width:${shown.width}px;height:${shown.height}px"${at({ v: 'Picture of a widget, to drag', label: `Drag ${w.name}, ${size(w.sizes[pick])}, to its place`, focus: o.prevLook === kind, to: o.drag })}></button></div><span class="gal-name" data-v="Name of a widget">${esc(w.name)}</span><span class="gal-why" data-v="Why it is offered">${esc(why && o.why ? why : desc)}</span><span class="btns" data-v="Sizes and Add">${w.sizes.map((s, i) => `<button type="button" class="size" aria-pressed="${i === pick}"${at({ v: 'Size choice', to: o.sizeTo?.[`${kind} ${s}`], label: `${w.name}, ${size(s)}` })}>${size(s)}</button>`).join('')}${D.bt(on ? 'Take off' : 'Add', { sand: on, to: on ? o.offTo : o.addTo, label: on ? `Take off ${w.name}` : `Add ${w.name}, ${size(w.sizes[pick])}` })}</span></div>`;
 }
 /** The gallery over the top of Home. o: {cat, query, on, items, extra, ...} */
 function gallery(o = {}) {
@@ -54,26 +54,31 @@ function gallery(o = {}) {
     const items = o.items ?? LIST.filter(([, c, , why]) => (cat === 'now' ? why : c === cat));
     const title = o.query ? `Found ${items.length}` : CATS.find(([k]) => k === cat)[1];
     const side = `<div class="gal-side"><h2 class="panel-title" data-v="Title of a panel">Widgets</h2><input class="field" data-v="Field to find a widget" aria-label="Find a widget" placeholder="Find a widget" aria-describedby="gal-keys" value="${esc(o.query ?? '')}"${at({ focus: o.find })}><span class="sr" id="gal-keys">Tab goes through categories and widgets. Enter on a picture adds it. Escape closes.</span>${CATS.map(([k, name, count]) => `<button type="button" class="cat${o.catLook === k ? ` is-${o.look}` : ''}${o.catFocus === k ? ' is-focus' : ''}" aria-pressed="${k === cat}"${at({ v: 'Category', el: `cat-${k}`, to: o.catTo?.[k], focus: o.catFocus === k })}><span>${name}</span><span>${count}</span></button>`).join('')}</div>`;
-    const main = `<div class="gal-main" data-el="body"><div class="panel-head"><div><h3 class="gal-title" data-v="Title of a category">${esc(title)}</h3><p class="gal-why" data-v="Hint of the gallery">Drag one down to its place, or press Add.</p></div><span class="btns">${D.bt('Arrange', { sand: true, to: o.arrangeTo })}${D.bt('Done', { to: o.doneTo })}</span></div>${o.extra ?? ''}<div class="gal-grid" data-v="Items of the gallery">${items.map((x) => item(x, { on: SHOWN, why: cat === 'now' || o.query, ...o })).join('')}${o.after ?? ''}</div></div>`;
-    const panel = `<div class="panel gallery" role="dialog" aria-label="Widgets" data-el="panel" data-v="Gallery" style="left:${box.left}px;width:${box.right - box.left}px;height:${Math.min(box.H - 240, 578)}px">${side}${main}</div>`;
-    return D.board(box, o.board) + D.shelf(box, o.shelf) + panel;
+    const main = `<div class="gal-main" data-el="body"><div class="panel-head"><div><h3 class="gal-title" data-v="Title of a category">${esc(title)}</h3><p class="gal-why" data-v="Hint of the gallery">Drag one down to its place, or press Add.</p></div><span class="btns">${D.bt('Arrange', { sand: true, to: o.arrangeTo })}${D.bt('Done', { to: o.doneTo ?? 'home.board.normal' })}</span></div>${o.extra ?? ''}<div class="gal-grid" data-v="Items of the gallery">${items.map((x) => item(x, { on: SHOWN, why: cat === 'now' || o.query, ...o })).join('')}${o.after ?? ''}</div></div>`;
+    // 24: where the gallery starts; 14: the gap between Home's squares
+    const third = (o.shelf?.places ?? []).find((place) => place[3] === 2 && D.fits(box, place));
+    const height = Math.min(box.H - 240, 578, third ? D.slot(box, third[2], third[3], third[1])[1] - 24 - 14 : Infinity);
+    const panel = `<div class="panel gallery" role="dialog" aria-label="Widgets" data-el="panel" data-modal data-v="Gallery" style="left:${box.left}px;width:${box.right - box.left}px;height:${height}px">${side}${main}</div>`;
+    return D.board(box, o.board) + panel + D.shelf(box, o.shelf);
   });
 }
 
 // ---- arranging
 const PLACES = D.SHELF;
 const span = (s) => s.split('x').map(Number);
-/** The squares nothing covers, in the rows in use; while a widget is carried, in one row more. */
-function freeSquares(box, places, extra) {
+/** The squares nothing covers, in the rows in use; while a widget is carried, in one row more, never more rows than
+ * Home holds (three, four on an upright screen). The carried widget uses no row of its own. */
+function freeSquares(box, places, carried) {
   const taken = new Set();
   let rows = 0;
-  for (const [, sz, col, row] of places) {
+  for (const [kind, sz, col, row] of places) {
     const [w, h] = span(sz);
-    rows = Math.max(rows, row + h);
+    if (kind !== carried) rows = Math.max(rows, row + h);
     for (let x = 0; x < w; x += 1) for (let y = 0; y < h; y += 1) taken.add(`${col + x},${row + y}`);
   }
   const all = [];
-  for (let row = 0; row < rows + (extra ? 1 : 0); row += 1) for (let col = 0; col < box.cols; col += 1) if (!taken.has(`${col},${row}`)) all.push([col, row]);
+  const offered = Math.min(rows + (carried ? 1 : 0), box.ratio === '9x16' ? 4 : 3);
+  for (let row = 0; row < offered; row += 1) for (let col = 0; col < box.cols; col += 1) if (!taken.has(`${col},${row}`)) all.push([col, row]);
   return all;
 }
 /** The shelf being arranged: every widget keeps what it shows, nothing in it answers (its own buttons are not drawn,
@@ -106,10 +111,10 @@ const withMore = (kind) => ({ shelf: { places: [...PLACES, [kind, D.WIDGETS[kind
 const SPEC = {
   'open.loading': () => gallery({ items: [], extra: `<div data-el="skeleton">${D.skel()}</div>`, doneTo: 'home.board.normal' }),
   'open.failed': () => gallery({ items: [], extra: D.line("Couldn't read your layout.", { bad: true, after: D.bt('Try again', { sand: true, to: g('loading'), focus: true }) }) }),
-  'open.now': () => gallery({ find: true, catTo: { you: g('needs_you'), work: g('work'), cost: g('costs'), board: g('board'), pc: g('computer') }, addTo: g('added'), offTo: g('taken_off'), arrangeTo: a('on'), drag: a('drag'), sizeTo: g('size') }),
+  'open.now': () => gallery({ find: true, catTo: { you: g('needs_you'), work: g('work'), cost: g('costs'), board: g('board'), pc: g('computer') }, addTo: g('added'), offTo: g('taken_off'), arrangeTo: a('on'), drag: a('drag') }),
   'open.needs_you': () => gallery({ cat: 'you', catTo: { now: g('now') } }),
   'open.work': () => gallery({ cat: 'work', catTo: { now: g('now') }, addTo: g('no_room') }),
-  'open.costs': () => gallery({ cat: 'cost', catTo: { now: g('now') } }),
+  'open.costs': () => gallery({ cat: 'cost', catTo: { now: g('now') }, sizeTo: { 'claude_usage 1x1': g('size') } }),
   'open.board': () => gallery({ cat: 'board', catTo: { now: g('now') } }),
   'open.computer': () => gallery({ cat: 'pc', catTo: { now: g('now') } }),
   'open.results': () => gallery({ query: 'review', items: LIST.filter(([k]) => ['review', 'one_column'].includes(k)) }),
@@ -122,7 +127,7 @@ const SPEC = {
   'open.save_failed': () => gallery({ on: [...SHOWN, 'away'], extra: D.line("Couldn't save Home. Your change is still here.", { bad: true, after: D.bt('Try again', { sand: true, to: g('added'), focus: true }) }), ...withMore('away') }),
   'open.taken_off': () => gallery({ on: SHOWN.filter((k) => k !== 'review'), addTo: g('now'), extra: D.line('Review is off Home. Its data stays on the board.'), shelf: { places: PLACES.filter(([k]) => k !== 'review') } }),
   'open.no_room': () => gallery({ cat: 'work', extra: D.line('No room. Take one off or choose a smaller size.', { bad: true }), arrangeTo: a('on') }),
-  'open.size': () => gallery({ cat: 'you', pick: 1, addTo: g('no_room') }),
+  'open.size': () => gallery({ cat: 'cost', pick: { claude_usage: 1 }, sizeTo: { 'claude_usage 2x1': g('costs') }, shelf: { places: PLACES.map(([k, sz, c, r]) => [k, k === 'claude_usage' ? '1x1' : sz, c, r]) } }),
   'open.which': () => gallery({ cat: 'work', extra: which('Which ticket?', D.TICKETS_NOW, g('added_ticket')) }),
   'open.hover': () => gallery({ catLook: 'you', look: 'hover', catTo: { you: g('needs_you') } }),
   'open.pressed': () => gallery({ catLook: 'you', look: 'pressed' }),
@@ -134,7 +139,7 @@ const SPEC = {
   'arrange.refused': () => arrange({ note: 'No room. Take one off or choose a smaller size.', backTo: a('on') }),
   'arrange.no_size': () => arrange({ sizeFocus: 'claude_usage', note: 'No room. Take one off or choose a smaller size.', backTo: a('on') }),
   'arrange.drag_change': () => arrange({ places: moved({ checks: [4, 2] }), moving: 'checks', drop: [4, 2], columns: D.BOARD.map(([st, list, total]) => (st === 'done' ? [st, list.slice(0, 1), 1] : [st, list, total])) }),
-  'arrange.keyboard': () => arrange({ focus: 'checks', places: moved({ checks: [8, 2] }), note: 'Moved Checks to column 9, row 3.' }),
+  'arrange.keyboard': () => arrange({ focus: 'checks', places: moved({ checks: [8, 2] }), note: 'Moved Checks to column 9, row 3.', doneTo: 'home.board.normal' }),
   'arrange.resized': () => arrange({ sizeFocus: 'claude_usage', places: moved({}, { claude_usage: '1x1' }), note: 'Claude usage is now 1 × 1.' }),
   'arrange.removed': () => arrange({ focus: 'overdue', places: PLACES.filter(([k]) => k !== 'review'), note: 'Review is off Home. Its data stays on the board.', backTo: a('put_back') }),
   'arrange.undone': () => arrange({ note: 'Undone.', doneTo: 'home.board.normal' }),
