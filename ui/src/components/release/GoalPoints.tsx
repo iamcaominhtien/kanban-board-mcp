@@ -19,6 +19,17 @@ const hasUnsent = (all: Unsent) => Object.values(all).some(({ text, settled }) =
 
 const useUnsent = (releaseKey: string) => useKept<Unsent>(`${releaseKey}/own`, NOTHING_TYPED, hasUnsent);
 
+/** Once the release is approved no point takes an answer: words left at one are kept, and hold nobody back. */
+export function useSettledWords(releaseKey: string, draft: boolean) {
+  const [unsent, setUnsent] = useUnsent(releaseKey);
+  useEffect(() => {
+    if (draft || !hasUnsent(unsent)) return;
+    setUnsent((all) =>
+      Object.fromEntries(Object.entries(all).map(([id, words]) => [id, { ...words, settled: true as const }])),
+    );
+  }, [draft, unsent, setUnsent]);
+}
+
 /** Words that were typed for a question the PM does not ask any more: they stay until the person lets them go. */
 export function LeftWords({ releaseKey, points }: Readonly<{ releaseKey: string; points: GoalPoint[] }>) {
   const [unsent, setUnsent] = useUnsent(releaseKey);
@@ -48,9 +59,10 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
   const [sending, setSending] = useState<PointPick | null>(null);
   const [trouble, setTrouble] = useState<{ said: string | null; again: () => void } | null>(null);
   // where the focus goes after what was just done in this window, once
-  const [focusNext, setFocusNext] = useState<'first' | 'change' | null>(null);
+  const [focusNext, setFocusNext] = useState<'first' | 'change' | 'own' | null>(null);
   const first = useRef<HTMLButtonElement>(null);
   const changeButton = useRef<HTMLButtonElement>(null);
+  const ownField = useRef<HTMLInputElement>(null);
   const { answer } = point;
   const answered = answer !== null;
 
@@ -58,17 +70,21 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
     setTrouble(null);
     const saved = await call();
     if (!saved.ok) setTrouble({ said: saved.said, again });
-    return saved.ok;
+    return saved;
   };
   const pick = async (choice: PointPick) => {
     if (sending || answered || off) return;
     setSending(choice);
-    const ok = await run(
+    const saved = await run(
       () => actions.answer(point.id, choice),
       () => void pick(choice),
     );
     setSending(null);
-    if (!ok) return;
+    if (!saved.ok) {
+      // the field was away while its words were sent; "Try again" takes the focus itself
+      if ('text' in choice && saved.said !== null) setFocusNext('own');
+      return;
+    }
     // what was sent is kept now; words typed beside a picked answer come back with "Change"
     if ('text' in choice) setOwn((now) => (now.trim() === choice.text ? '' : now));
     else setUnsent((all) => (all[point.id] ? { ...all, [point.id]: { ...all[point.id], settled: true } } : all));
@@ -76,11 +92,11 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
   };
   const change = async () => {
     if (!answer) return;
-    const ok = await run(
+    const saved = await run(
       () => actions.reopen(point.id, answer.at),
       () => void change(),
     );
-    if (!ok) return;
+    if (!saved.ok) return;
     // an answer in one's own words is there to be changed, not to be typed again
     setOwn((now) => (answer.key === null && !now ? answer.text : now));
     setFocusNext('first');
@@ -89,7 +105,9 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
   useEffect(() => {
     let target = null;
     if (focusNext === 'first' && !answered) target = first;
-    if (focusNext === 'change' && answered) target = changeButton;
+    if (focusNext === 'own' && !answered) target = ownField;
+    // somebody else's answer may stand there by now
+    if ((focusNext === 'change' || focusNext === 'own') && answered) target = changeButton;
     if (!target?.current) return;
     target.current.focus();
     setFocusNext(null);
@@ -108,7 +126,9 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
           <button
             key={option.key}
             type="button"
-            className={`gl-option${chosen(option.key) ? ' is-chosen' : ''}`}
+            className={['gl-option', chosen(option.key) && 'is-chosen', (off || sending) && 'is-off']
+              .filter(Boolean)
+              .join(' ')}
             aria-pressed={chosen(option.key)}
             aria-disabled={locked || undefined}
             ref={i === 0 ? first : undefined}
@@ -125,8 +145,10 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
         ))}
       </div>
       {answer?.key === null && <p className="gl-answer">{answer.text}</p>}
-      {answered && own.trim() && !unsent[point.id]?.settled && (
-        <p className="gl-muted">Your words were not sent: “{own.trim()}”</p>
+      {answered && own.trim() && own.trim() !== answer.text && !unsent[point.id]?.settled && (
+        <Note action={<TextLink onClick={() => setOwn(() => '')}>Clear</TextLink>}>
+          Your words were not sent: “{own.trim()}”
+        </Note>
       )}
       {sending && (
         <output className="gl-working">
@@ -161,7 +183,7 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
           </button>
         </div>
       )}
-      {!answered && (
+      {!answered && !sending && (
         <form
           className="gl-own"
           onSubmit={(e) => {
@@ -173,9 +195,10 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
             Or answer in your own words
             <input
               className="rl-field"
+              ref={ownField}
               placeholder="Type an answer…"
               value={own}
-              readOnly={locked}
+              readOnly={off}
               onChange={(e) => {
                 const { value } = e.target;
                 setOwn(() => value);

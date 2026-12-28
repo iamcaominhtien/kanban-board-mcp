@@ -8,6 +8,7 @@ import { hourWords, personWords } from '../ai/code/checksLogic';
 import { NO_RIGHT, LOST, RELEASE_CHIP } from '../ai/release/releaseLogic';
 import { Note, StateChip } from '../ai/release/releaseParts';
 import { GoalFields } from './GoalFields';
+import { useSettledWords } from './GoalPoints';
 import { GoalSide } from './GoalSide';
 import { closedWhy, draftPill, openPoints, type Pill } from './goalLogic';
 import { useGoalActions } from './useGoal';
@@ -96,6 +97,7 @@ export function GoalPage({ release, since, nav, onPlanned, onSeePlan }: Readonly
   }, [release.asking, release.said, planning]);
 
   const draft = release.state === 'draft';
+  useSettledWords(release.key, draft);
   const off = !online || !release.canChange;
   const read = off || planning || closedWhy(release.state) !== null;
   const needsYou = draft && openPoints(release) > 0;

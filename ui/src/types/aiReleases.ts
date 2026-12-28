@@ -85,7 +85,7 @@ export interface GoalPoint {
   id: string;
   text: string;
   options: PointOption[];
-  answer: { key: string | null; text: string; by: string; at: string; line: string } | null;
+  answer: { key: string | null; text: string; by: string; at: string } | null;
 }
 
 export interface Release {

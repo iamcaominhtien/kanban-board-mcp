@@ -19,19 +19,22 @@ interface Trouble {
   conflict: boolean;
   /** What was refused is a delete. */
   deleting?: true;
+  /** The person had typed nothing of their own when it was refused, so there are no words to keep. */
+  nothingMine?: boolean;
 }
 
 /**
  * The draft after its save was answered; null when nothing is left to keep. Words typed while the save was on its way
- * stay, and are saved over what has just been kept (`was`).
+ * stay, and are saved over what has just been kept (`was`). `nothingMine`: the words sent were not changed by the person.
  */
 export function afterSave<D extends Draft & { was: unknown }>(
   draft: D,
   sent: string,
   was: D['was'],
   saved: Saved,
+  nothingMine = false,
 ): D | null {
-  if (!saved.ok) return { ...draft, trouble: { said: saved.said, conflict: saved.conflict } };
+  if (!saved.ok) return { ...draft, trouble: { said: saved.said, conflict: saved.conflict, nothingMine } };
   return draft.text === sent ? null : { ...draft, was, trouble: null };
 }
 
@@ -48,8 +51,6 @@ interface EditorProps {
   off: boolean;
   /** The person has just opened it. */
   focus: boolean;
-  /** The person has typed nothing of their own: after a refusal there are no words to keep. */
-  untouched?: boolean;
   /** Leaving the field saves it: it has no buttons. */
   saveOnLeave?: boolean;
   placeholder?: string;
@@ -65,6 +66,15 @@ const nowWords = (tall: boolean, now: string | null) => {
   if (now === null) return '';
   if (tall) return `The text now says: “${now}”`;
   return now ? `The line now says: “${now}”` : 'The line was removed meanwhile.';
+};
+
+/** Rows enough to read a line that has grown long, without a field that fills the page. */
+const lineRows = (text: string) => Math.min(6, Math.max(1, Math.ceil(text.length / 38)));
+
+/** The button that leaves things as somebody else has them. */
+const theirsWords = (nothingMine: boolean, gone: boolean) => {
+  if (gone) return 'Leave it out';
+  return nothingMine ? 'Keep it' : 'Use theirs';
 };
 
 /** The keys belong to an input method that is putting a word together; Safari says so by the key code only. */
@@ -97,7 +107,9 @@ export function Editor(props: Readonly<EditorProps>) {
   };
   const save = () => void send(props.onSave);
   const { trouble } = draft;
-  const nothingMine = Boolean(trouble?.conflict && props.untouched);
+  const again = () => void send(trouble?.deleting && onDelete ? onDelete : props.onSave);
+  const nothingMine = Boolean(trouble?.conflict && trouble.nothingMine);
+  const gone = nothingMine && now === '';
   useEffect(() => {
     if (!trouble || !mayTakeFocus(box.current)) return;
     // to the words that were refused; without any, or when nothing came back, to what can be done now
@@ -109,11 +121,17 @@ export function Editor(props: Readonly<EditorProps>) {
     if (composing(e)) return;
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (!busy) onClose();
+      if (!busy) close();
     } else if (e.key === 'Enter' && !e.shiftKey && !multiline) {
       e.preventDefault();
-      save();
+      // after a refusal a second Enter would save over words nobody has read: "Save mine" says so on purpose
+      if (!trouble?.conflict) save();
     }
+  };
+  const close = () => {
+    onClose();
+    // the first goal stays open and empty, so the person stays in it
+    if (props.saveOnLeave) input.current?.focus();
   };
   const why = busy ? 'Saving' : null;
   const offWhy = off ? 'Not to be saved now' : null;
@@ -130,16 +148,16 @@ export function Editor(props: Readonly<EditorProps>) {
         </>
       )}
       {trouble && !trouble.conflict && (
-        <Note tone="bad" action={<TextLink onClick={save}>Try again</TextLink>}>
+        <Note tone="bad" action={<TextLink onClick={again}>Try again</TextLink>}>
           {trouble.said ?? COULD_NOT_SAVE}
         </Note>
       )}
       {!nothingMine && (
         <textarea
           ref={input}
-          className="rl-field"
+          className={`rl-field${tall ? '' : ' gl-line-field'}`}
           aria-label={trouble?.conflict ? 'Your words' : label}
-          rows={tall ? 3 : 1}
+          rows={tall ? 3 : lineRows(draft.text)}
           placeholder={placeholder}
           value={draft.text}
           readOnly={busy || off}
@@ -159,12 +177,12 @@ export function Editor(props: Readonly<EditorProps>) {
         <div className="gl-row" key={trouble?.conflict ? 'refused' : 'open'}>
           {trouble?.conflict ? (
             <>
-              <Button small why={why} onClick={onClose}>
-                {nothingMine ? 'Keep it' : 'Use theirs'}
+              <Button small why={why} onClick={close}>
+                {theirsWords(nothingMine, gone)}
               </Button>
-              {!nothingMine && (
+              {(gone || !nothingMine) && (
                 <Button small primary busy={busy} why={offWhy} onClick={save}>
-                  Save mine
+                  {gone ? 'Put it back' : 'Save mine'}
                 </Button>
               )}
             </>
@@ -173,7 +191,7 @@ export function Editor(props: Readonly<EditorProps>) {
               <Button small primary busy={busy} why={offWhy} onClick={save}>
                 Save
               </Button>
-              <Button small why={why} onClick={onClose}>
+              <Button small why={why} onClick={close}>
                 Cancel
               </Button>
             </>

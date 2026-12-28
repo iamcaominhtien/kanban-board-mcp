@@ -66,14 +66,41 @@ interface ReleaseFrameProps {
   children: ReactNode;
 }
 
+/**
+ * Makes `el` the place the next Tab goes on from. The browser remembers the last focus for that; nothing keeps the focus
+ * itself, so a part of the page that waits for it to be free finds it free.
+ */
+function startTabAt(el: HTMLElement) {
+  el.setAttribute('tabindex', '-1');
+  el.focus({ preventScroll: true });
+  el.blur();
+  el.removeAttribute('tabindex');
+}
+
 /** The frame a release's pages share: where it sits, the menu, and Esc to leave. */
 export function ReleaseFrame({ ticket, onClose, onOpenAsTicket, children }: Readonly<ReleaseFrameProps>) {
   const project = useProject(ticket.projectId);
   const [menuOpen, setMenuOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const openedFrom = useRef<Element | null>(null);
+  // the page covers the board: Tab goes on from its top, and the card has the focus again when it closes
+  useEffect(() => {
+    const el = frame.current;
+    if (el && !el.contains(document.activeElement)) {
+      openedFrom.current = document.activeElement;
+      startTabAt(el);
+    }
+    return () => {
+      const from = openedFrom.current;
+      if (document.activeElement === document.body && from instanceof HTMLElement) from.focus({ preventScroll: true });
+    };
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
+      // an Esc of an input method ends the word that is being put together, and nothing else
+      const composing = e.isComposing || e.keyCode === 229;
+      if (e.key === 'Escape' && !e.defaultPrevented && !composing) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -83,7 +110,7 @@ export function ReleaseFrame({ ticket, onClose, onOpenAsTicket, children }: Read
     more.current?.focus();
   };
   return (
-    <div className={page.page} role="dialog" aria-label={`Release ${ticket.id}`} data-testid="release-page">
+    <div className={page.page} role="dialog" aria-label={`Release ${ticket.id}`} data-testid="release-page" ref={frame}>
       <nav className={page.crumb} aria-label="Where you are">
         <button type="button" onClick={onClose}>
           {project.data?.name ?? 'Project'}

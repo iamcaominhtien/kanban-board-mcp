@@ -8,7 +8,7 @@ import type { Release } from '../../types/aiReleases';
 import { FIELDS, type FieldKey, type FieldValue } from './goalLogic';
 
 export type Saved =
-  | { ok: true }
+  | { ok: true; release: Release }
   /** `said`: the server's sentence when it refused; null when nothing came back. `conflict`: somebody was first. */
   | { ok: false; said: string | null; conflict: boolean };
 
@@ -21,9 +21,6 @@ function refusal(error: unknown): { said: string | null; conflict: boolean } {
   return { said, conflict: status === 409 && (sentence?.startsWith('Changed by ') ?? false) };
 }
 
-/** How long a refusal waits for the page of now, so that it is shown beside what stands there. */
-const LOOK_MS = 3000;
-
 /** The requests of the goal page of one release. */
 export function useGoalActions(key: string) {
   const qc = useQueryClient();
@@ -35,12 +32,11 @@ export function useGoalActions(key: string) {
         void qc.cancelQueries({ queryKey: releaseKeys.one(key) });
         qc.setQueryData(releaseKeys.one(key), release);
         void qc.invalidateQueries({ queryKey: releaseKeys.all });
-        return { ok: true };
+        return { ok: true, release };
       } catch (error) {
-        const why = refusal(error);
-        const look = qc.invalidateQueries({ queryKey: releaseKeys.all });
-        if (why.conflict) await Promise.race([look, new Promise((done) => globalThis.setTimeout(done, LOOK_MS))]);
-        return { ok: false, ...why };
+        // the refusal is said at once; what stands there now follows when the look has come back
+        void qc.invalidateQueries({ queryKey: releaseKeys.all });
+        return { ok: false, ...refusal(error) };
       }
     },
     [qc, key],

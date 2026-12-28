@@ -2,7 +2,8 @@
 import { useState, type ReactNode } from 'react';
 import { Button, Note, TextLink } from '../ai/release/releaseParts';
 import { LineIcon } from '../ui/LineIcon';
-import type { Release } from '../../types/aiReleases';
+import type { GoalPoint, Release } from '../../types/aiReleases';
+import { personWords } from '../ai/code/checksLogic';
 import { LeftWords, PointCard } from './GoalPoints';
 import {
   COULD_NOT_SAVE,
@@ -67,6 +68,7 @@ function useSend() {
     const saved = await call();
     setBusy(false);
     if (!saved.ok) setTrouble(saved.said ?? COULD_NOT_SAVE);
+    return saved;
   };
   return { trouble, busy, send };
 }
@@ -178,10 +180,17 @@ function Asked(props: Readonly<SideProps>) {
     const suggested = p.answer ? undefined : p.options.find((o) => o.suggested);
     return suggested ? [{ point: p.id, question: p.text, label: suggested.label }] : [];
   });
+  const [theirs, setTheirs] = useState<GoalPoint[]>([]);
+  const takeAll = async () => {
+    setTheirs([]);
+    const saved = await send(() => actions.takeSuggestions(seen));
+    if (!saved.ok) return;
+    // this window may have been behind: an answer that was already there is not the one just taken
+    const taken = new Map(seen.map(({ point, label }) => [point, label]));
+    setTheirs(saved.release.points.filter((p) => p.answer && taken.has(p.id) && p.answer.text !== taken.get(p.id)));
+  };
   const written = Boolean(release.said) || release.points.length > 0;
-  const take = !off && seen.length > 0 && (
-    <TextLink onClick={() => void send(() => actions.takeSuggestions(seen))}>{takeWords(seen.length)}</TextLink>
-  );
+  const take = !off && seen.length > 0 && <TextLink onClick={() => void takeAll()}>{takeWords(seen.length)}</TextLink>;
   const askAgain = () => {
     if (team) void send(() => actions.ask(team));
   };
@@ -222,9 +231,15 @@ function Asked(props: Readonly<SideProps>) {
         <p className="gl-muted">Nothing is open. Smaller choices are taken for you and marked.</p>
       )}
       {!written && !failed && <p className="gl-muted">Not asked yet.</p>}
+      {theirs.map(({ id, text, answer }) => (
+        <Note key={id} action={<TextLink onClick={() => setTheirs([])}>OK</TextLink>}>
+          “{text}” was already answered by {personWords(answer?.by ?? '')}. That answer stays: “{answer?.text}”
+        </Note>
+      ))}
       {trouble && <Note tone="bad">{trouble}</Note>}
       {!off && (
         <div className="gl-row">
+          {open === 1 && take}
           {!failed && team && (
             <>
               {release.pmTeams.length > 1 && <TeamChoice release={release} team={team} onChoose={setChosen} />}
@@ -233,7 +248,6 @@ function Asked(props: Readonly<SideProps>) {
               </span>
             </>
           )}
-          {open === 1 && take}
         </div>
       )}
       {release.canChange && <PlanIt why={offlineWhy ?? planWhy(release)} onPlan={onPlan} />}

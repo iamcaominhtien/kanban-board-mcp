@@ -22,6 +22,7 @@ export const WAIT_FOR_PM = 'Wait for the PM, or stop it';
 export const NO_PLAN_YET = 'The team does not write plans yet. Add the tickets here.';
 export const NO_PM_TEAM = 'This project has no team with a PM. Write the goal by hand, or make a team.';
 export const COULD_NOT_SAVE = "Couldn't save. Nothing was changed.";
+export const COULD_NOT_PUT_BACK = "Couldn't put the line back. It is still deleted.";
 export const COULD_NOT_ANSWER = "Couldn't save the answer. Nothing was changed.";
 
 /** Why the goal does not change in this state; null while it does. */

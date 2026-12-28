@@ -20,6 +20,10 @@ type OpenText = (Draft & { was: FieldValue }) | null;
 
 const hasUnsaved = (open: OpenText) => open !== null && open.text !== asText(open.was);
 
+/** The person is in another field, or at work on this page: an editor that opens by itself leaves the focus there. */
+const busyElsewhere = () =>
+  document.activeElement?.closest('input, textarea, select, [contenteditable="true"], .gl-home') != null;
+
 /** One text of the goal. A click opens its editor; the goal itself stands open until something is written. */
 function TextField({ field, value, read, actions, releaseKey, warn }: Readonly<TextFieldProps>) {
   const [open, setOpen] = useKept<OpenText>(`${releaseKey}/${field}`, null, hasUnsaved);
@@ -67,7 +71,7 @@ function TextField({ field, value, read, actions, releaseKey, warn }: Readonly<T
           tall
           multiline={!big}
           off={read}
-          focus={opened.current || document.activeElement === document.body}
+          focus={opened.current || !busyElsewhere()}
           saveOnLeave={first && !shown.trouble}
           placeholder={first ? 'Write the goal in one sentence' : undefined}
           onChange={(typed) => setOpen((now) => ({ ...(now ?? shown), text: typed }))}

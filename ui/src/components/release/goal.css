@@ -50,6 +50,8 @@
   --gl-ok-bg: #cfe4cb;
   --gl-ok-ink: #14361c;
   --gl-need: #f4a02c;
+  --gl-body: #25304f;
+  --gl-accent-pressed: #2a3b6b;
 
   color: var(--gl-ink);
 
@@ -193,6 +195,7 @@
 }
 
 .gl .gl-title h1,
+.gl .gl-loading h1,
 .gl .gl-h3,
 .gl .gl-goal,
 .gl .gl-plan .rl-btn {
@@ -202,7 +205,8 @@
   line-height: 1.25;
 }
 
-.gl .gl-title h1 {
+.gl .gl-title h1,
+.gl .gl-loading h1 {
   font-size: 18px;
 }
 
@@ -286,7 +290,7 @@
   width: 16px;
   height: 16px;
   margin-top: 3px;
-  border: 2px solid var(--gl-line-strong);
+  border: 1.5px solid var(--gl-line-strong);
   border-radius: 50%;
 }
 
@@ -336,13 +340,17 @@
 
 .gl-point {
   gap: 12px;
-  border: 2px solid var(--gl-need);
+  border: 1.5px solid var(--gl-need);
 }
 
 .gl .gl-point h3 {
   margin: 0;
   font-size: 17px;
   font-weight: 700;
+}
+
+.gl-side-new {
+  gap: 20px;
 }
 
 .gl-options {
@@ -383,7 +391,11 @@
 
 .gl .gl-option[aria-disabled='true']:not(.is-chosen) {
   border-color: var(--gl-line);
-  background-color: var(--gl-line-soft);
+  background-color: var(--gl-surface);
+}
+
+.gl .gl-option.is-off:not(.is-chosen) {
+  background-color: var(--gl-off-bg);
 }
 
 .gl-option-name {
@@ -483,6 +495,11 @@
   background-color: var(--gl-accent-hover);
 }
 
+.gl .gl-home .rl-btn-primary:active {
+  border-color: var(--gl-accent-pressed);
+  background-color: var(--gl-accent-pressed);
+}
+
 .gl .gl-home .rl-btn[aria-disabled='true'] {
   border-color: var(--gl-off-bg);
   background-color: var(--gl-off-bg);
@@ -508,6 +525,44 @@
   color: var(--gl-ok-ink);
 }
 
+.gl .gl-home .rl-chip-grey {
+  background-color: #ede6cc;
+  color: #454b5e;
+}
+
+.gl .gl-home .rl-chip-work {
+  background-color: #d6e3f7;
+  color: #14305e;
+}
+
+.gl .gl-home .rl-chip-plain {
+  border-color: var(--gl-line);
+  background-color: var(--gl-surface);
+  color: var(--gl-body);
+}
+
+.gl .gl-home .rl-note {
+  border-color: var(--gl-line);
+  background-color: var(--gl-side);
+  color: var(--gl-body);
+}
+
+.gl .gl-home .rl-note-warn {
+  border-color: var(--gl-need);
+  background-color: #ffe9bf;
+  color: #5a3a00;
+}
+
+.gl .gl-home .rl-note-bad {
+  border-color: #e59a8a;
+  background-color: #f9d3cc;
+  color: #7d1f10;
+}
+
+.gl .gl-home .rl-note .rl-link {
+  color: inherit;
+}
+
 /* a point that waits for the owner: the colour of what needs you */
 .gl .gl-home .gl-title .rl-chip-warn {
   background-color: var(--gl-need);
@@ -526,7 +581,7 @@
   width: 16px;
   height: 16px;
   margin-top: 2px;
-  border: 2px solid var(--gl-need);
+  border: 1.5px solid var(--gl-need);
   border-radius: 50%;
 }
 
@@ -647,6 +702,12 @@
   }
 }
 
-.gl textarea.rl-field[rows='1'] {
+.gl textarea.gl-line-field {
   min-height: 34px;
+}
+
+@media (max-width: 1100px) {
+  .gl textarea.gl-line-field {
+    min-height: 44px;
+  }
 }

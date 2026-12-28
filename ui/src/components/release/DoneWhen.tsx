@@ -4,7 +4,7 @@ import { newRequestKey } from '../../api/requestKey';
 import { Note, TextLink } from '../ai/release/releaseParts';
 import type { GoalLine } from '../../types/aiReleases';
 import { Editor, afterSave, type Draft } from './GoalEditor';
-import { COULD_NOT_SAVE, NO_LINE_YET, NOT_WRITTEN } from './goalLogic';
+import { COULD_NOT_PUT_BACK, NO_LINE_YET, NOT_WRITTEN } from './goalLogic';
 import type { GoalActions } from './useGoal';
 import { useKept } from './useKept';
 
@@ -21,6 +21,15 @@ interface OpenLine extends Draft {
   was: string | null;
   /** Where it stood, for showing it when the line is gone. */
   at: number;
+}
+
+/** The line deleted last, which can be put back. */
+interface DeletedLine {
+  id: string;
+  text: string;
+  at: number;
+  /** Putting it back did not work: the server's sentence, or that nothing came through. */
+  trouble?: string;
 }
 
 const NOTHING_OPEN: OpenLine[] = [];
@@ -56,8 +65,7 @@ function rowsOf(lines: GoalLine[], open: OpenLine[]) {
 /** The list. Every open line stays open with its words, whoever changes the others. */
 export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: Readonly<DoneWhenProps>) {
   const [open, setOpen] = useKept<OpenLine[]>(`${releaseKey}/lines`, NOTHING_OPEN, hasUnsaved);
-  const [deleted, setDeleted] = useState<{ id: string; text: string; at: number } | null>(null);
-  const [trouble, setTrouble] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState<DeletedLine | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const add = useRef<HTMLDivElement>(null);
   // the line whose editor the person has just opened, and the one that gets the focus when its editor is gone
@@ -96,15 +104,15 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
       close(one.id);
       return;
     }
-    setTrouble(null);
     const saved = await actions.writeLine(one.id, { text: '', was: text });
     if (saved.ok) {
       close(one.id);
       setDeleted({ id: one.id, text, at });
-    } else if (saved.conflict) {
-      const trouble = { said: saved.said, conflict: true, deleting: true as const };
+    } else {
+      const { said, conflict } = saved;
+      const trouble = { said, conflict, deleting: true as const, nothingMine: one.text === one.was };
       change(one.id, (now) => ({ ...now, trouble }));
-    } else setTrouble(saved.said ?? COULD_NOT_SAVE);
+    }
   };
   const save = async (one: OpenLine) => {
     const text = one.text.trim();
@@ -119,23 +127,22 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
     const again = was === null && one.trouble?.conflict ? { back: true as const, ...place } : {};
     const saved = await actions.writeLine(one.id, { text, was, ...again });
     if (saved.ok) back.current = one.id;
-    change(one.id, (now) => afterSave(now, one.text, text, saved));
+    change(one.id, (now) => afterSave(now, one.text, text, saved, one.text === one.was));
   };
   const undo = async () => {
     if (!deleted) return;
-    setTrouble(null);
     const saved = await actions.writeLine(deleted.id, {
       text: deleted.text,
       was: null,
       at: deleted.at,
       back: true,
     });
-    if (saved.ok) setDeleted(null);
-    else {
-      setTrouble(saved.said ?? COULD_NOT_SAVE);
-      // the words are only here: another ten seconds to try again
-      setDeleted((now) => now && { ...now });
-    }
+    // when it did not work the words are only here: another ten seconds to try again
+    const trouble = saved.ok ? '' : (saved.said ?? COULD_NOT_PUT_BACK);
+    setDeleted((now) => {
+      if (now?.id !== deleted.id) return now;
+      return saved.ok ? null : { ...now, trouble };
+    });
   };
   const start = (id: string, was: string | null, at: number) => {
     opened.current = id;
@@ -144,37 +151,36 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
   const adding = open.some((one) => one.was === null && standing(one.id) === null);
   const startNew = () => {
     // one new line at a time: the open one is where the person goes on
-    if (adding) list.current?.querySelector<HTMLElement>(':scope > li:last-child textarea')?.focus();
+    if (adding) list.current?.querySelector<HTMLElement>('li[data-new] textarea')?.focus();
     else start(newRequestKey(), null, lines.length);
   };
 
   return (
     <div className="gl-stack">
       <h2 className="gl-label">Done when</h2>
-      {trouble && <Note tone="bad">{trouble}</Note>}
       {deleted && (
         <Note
+          tone={deleted.trouble ? 'bad' : 'plain'}
           action={
             <TextLink focus onClick={() => void undo()}>
               Undo
             </TextLink>
           }
         >
-          Line deleted
+          {deleted.trouble ?? 'Line deleted'}
         </Note>
       )}
       {rows.length === 0 && <p className="gl-muted">{untouched || read ? NOT_WRITTEN : NO_LINE_YET}</p>}
       {rows.length > 0 && (
         <ul className="gl-lines" ref={list}>
           {rows.map(({ id, line, draft }, at) => (
-            <li key={id}>
+            <li key={id} data-new={(!line && draft?.was === null) || undefined}>
               {draft && (
                 <Editor
                   label="Line of “Done when”"
                   draft={draft}
                   // the same words as before: the change has not reached this window yet
                   now={line?.text === draft.was ? null : (line?.text ?? '')}
-                  untouched={draft.text === draft.was}
                   tall={false}
                   multiline={false}
                   off={read}

@@ -49,7 +49,7 @@ const point = (id: string, over: Partial<GoalPoint> = {}): GoalPoint => ({
   ...over,
 });
 const answered = (id: string, by = 'user') =>
-  point(id, { answer: { key: `${id}-a`, text: `Yes ${id}`, by, at: 'then', line: `Line ${id}` } });
+  point(id, { answer: { key: `${id}-a`, text: `Yes ${id}`, by, at: 'then' } });
 
 function release(over: Partial<Release> = {}): Release {
   return {
@@ -265,6 +265,34 @@ describe('goal.page with points', () => {
     expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/points/take-suggestions', {
       seen: five.map(({ id, text }) => ({ point: id, question: text, label: `Yes ${id}` })),
     });
+  });
+
+  it('“Take both suggestions” says which point somebody else had answered', async () => {
+    show(asked());
+    await shows('Question p1?');
+    const theirs = point('p1', { answer: { key: 'p1-b', text: 'No p1', by: 'Ha Nguyen', at: 'then' } });
+    http.post.mockImplementation(answers(asked({ points: [theirs, answered('p2')] })));
+    await press('Take both suggestions');
+    await shows('“Question p1?” was already answered by Ha Nguyen. That answer stays: “No p1”');
+    expect(words()).not.toContain('“Question p2?” was already');
+    await press('OK');
+    expect(words()).not.toContain('was already answered');
+  });
+
+  it('while an answer is saved its field is away, and comes back with the words when it is refused', async () => {
+    show(asked({ points: [point('p1')] }));
+    await shows('Question p1?');
+    const label = 'Or answer in your own words';
+    type(label, 'Per person');
+    let fail: (why: unknown) => void = () => undefined;
+    http.post.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    await press('Send');
+    expect(screen.queryByLabelText(label)).toBeNull();
+    expect(words()).toContain('Saving');
+    await act(async () => fail(refuse(409, 'The question has changed')));
+    await shows('The question has changed');
+    expect(document.activeElement).toBe(screen.getByLabelText(label));
+    expect(screen.getByLabelText<HTMLInputElement>(label).value).toBe('Per person');
   });
 
   it('says why an answer was not kept', async () => {
@@ -506,6 +534,30 @@ describe('goal.page keeps what was typed', () => {
     await press('Delete');
     await shows("Couldn't save. Nothing was changed.");
     expect(value(LINE)).toBe('Half typed');
+    // the note belongs to the line: it tries the delete again, and goes with it
+    http.put.mockImplementation(answers(asked(named(['link', OLD_LINK]))));
+    await press('Try again');
+    expect(sent()).toEqual({ text: '', was: RELOAD });
+    await shows('Line deleted');
+    expect(words()).not.toContain("Couldn't save");
+    http.put.mockRejectedValueOnce(new Error('Network Error'));
+    await press('Undo');
+    await shows("Couldn't put the line back. It is still deleted.");
+    http.put.mockImplementation(answers(asked(named(...BOTH))));
+    await press('Undo');
+    await shows(RELOAD);
+    expect(words()).not.toContain("Couldn't");
+  });
+
+  it('a long line is shown whole while it is changed', async () => {
+    const long = 'A board with four hundred tickets opens as fast as it does today, also on the old phone';
+    show(asked(named(['reload', RELOAD], ['link', long])));
+    await shows(long);
+    await press(RELOAD);
+    expect(screen.getByLabelText<HTMLTextAreaElement>(LINE).rows).toBe(1);
+    await press('Cancel');
+    await press(long);
+    expect(screen.getByLabelText<HTMLTextAreaElement>(LINE).rows).toBe(3);
   });
 
   it('words typed while the first goal is saved are kept', async () => {
@@ -538,7 +590,7 @@ describe('goal.page keeps what was typed', () => {
 
   it('an answer in one’s own words is there again after “Change”, after another tab and when the PM asks again', async () => {
     const OWN = 'Or answer in your own words';
-    const mine = point('p1', { answer: { key: null, text: 'Only here', by: 'user', at: 'then', line: 'Only here' } });
+    const mine = point('p1', { answer: { key: null, text: 'Only here', by: 'user', at: 'then' } });
     show(asked({ points: [mine] }));
     await shows('Only here');
     http.post.mockImplementation(answers(asked({ points: [point('p1')] })));
@@ -561,6 +613,8 @@ describe('goal.page keeps what was typed', () => {
     fireEvent.change(screen.getAllByLabelText('Or answer in your own words')[0], { target: { value: 'My answer' } });
     await look(asked({ points: [answered('p1', 'Ha'), point('p2')] }));
     await shows('Your words were not sent: “My answer”');
+    await press('Clear');
+    expect(words()).not.toContain('Your words were not sent');
   });
 
   it('a refusal gives the focus to the refused words, so a key pressed twice throws nothing away', async () => {
@@ -572,8 +626,31 @@ describe('goal.page keeps what was typed', () => {
     refused();
     await press('Save');
     await shows('Changed by Ha Nguyen');
-    expect(document.activeElement).toBe(screen.getByLabelText('Your words'));
-    expect(button('Use theirs').isConnected).toBe(true);
+    const mine = screen.getByLabelText('Your words');
+    expect(document.activeElement).toBe(mine);
+    // and nothing is saved over words that nobody has read yet
+    fireEvent.keyDown(mine, { key: 'Enter' });
+    await shows('Changed by Ha Nguyen', 'Your words are kept here.');
+    expect(http.put).toHaveBeenCalledTimes(1);
+    expect(value('Your words')).toBe('My line');
+    // the field stays while the words pass through what the line said before
+    type('Your words', RELOAD);
+    expect(value('Your words')).toBe(RELOAD);
+  });
+
+  it('a line opened, not changed and removed meanwhile can be put back', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    board.release = asked(named(['link', OLD_LINK]));
+    refused();
+    await press('Save');
+    await shows('The line was removed meanwhile.');
+    noButton('Keep it');
+    button('Leave it out');
+    put({ doneWhen: [RELOAD, OLD_LINK] });
+    await press('Put it back');
+    expect(sent()).toEqual({ text: RELOAD, was: null, at: 0, back: true });
   });
 
   it('a save that did not come through gives the focus to “Try again”, and takes it from nobody', async () => {
@@ -605,8 +682,32 @@ describe('goal.page keeps what was typed', () => {
     fireEvent.keyDown(field, { key: 'Enter', keyCode: 229 });
     expect(value(LINE)).toBe('Bộ lọc');
     expect(http.put).not.toHaveBeenCalled();
+    // nor does the page behind the field: the same keys at a point and in the goal
+    fireEvent.keyDown(screen.getAllByLabelText('Or answer in your own words')[0], { key: 'Escape', keyCode: 229 });
+    fireEvent.keyDown(document.body, { key: 'Escape', isComposing: true });
+    expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(screen.queryByLabelText(LINE)).toBeNull();
+  });
+
+  it('the keyboard leaves the board behind the page, and goes back to the card when it closes', async () => {
+    const card = document.body.appendChild(document.createElement('button'));
+    card.focus();
+    const { unmount } = show(asked());
+    await shows('Question p1?');
+    expect(document.activeElement).toBe(document.body);
+    unmount();
+    expect(document.activeElement).toBe(card);
+    card.remove();
+  });
+
+  it('a new release opens with the focus in its goal, whatever had it on the board', async () => {
+    const card = document.body.appendChild(document.createElement('button'));
+    card.focus();
+    show(release());
+    await shows('No goal yet');
+    expect(document.activeElement).toBe(screen.getByLabelText('The goal'));
+    card.remove();
   });
 
   it('the empty goal does not take the focus from somebody typing elsewhere', async () => {
