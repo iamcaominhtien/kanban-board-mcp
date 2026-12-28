@@ -37,6 +37,13 @@ How to read this page: open `screens.html` in a browser, no server or network ne
 | From before | “Same as main” becomes Same as the main screen; “Picture” becomes the layout Picture and the lock screen Picture |
 | One answer | An answer given on one screen closes the question on the others; no screen takes the focus when it is plugged in; a click on “An AI needs you” opens the main window |
 | Long names | Cut with three dots; the whole name is the tooltip and is read out |
+| Header buttons and these rows | One value: what is chosen on Home is saved for that screen. On a screen that follows another, it changes the shared setup |
+| A call for you | A screen “shows tickets” with every layout but Picture. The notification is titled “An AI needs you”, with no text. The big numbers stand above other windows |
+| Names and sizes | From the system, not renamed here; the laptop’s own is always “Built-in”. Size as Electron’s `Display.size` gives it |
+| The line on a new screen, where | Centred, 30 px above the bottom of the work area. After it has gone, a screen reader still reads “This screen shows the painting only” |
+| Lines in the part | Only for the chosen screen, in this order: question, project deleted, not connected, look alike. A result line stays until the next choice |
+| Focus after an action | Swap keeps it; Copy from returns to its button; “Yes” goes to the chosen screen |
+| In a browser, or a normal window | No part “Screens”: the rows of one screen. A browser keeps them in `kb.home.v1` |
 
 ## Before and after
 

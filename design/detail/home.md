@@ -29,6 +29,26 @@ How to read this page: open `home.html` in a browser, no server or network neede
 | Loading | Heads and one empty card for each column the screen will show |
 | Dark look | Home has one look, the painting’s; the system’s dark mode changes nothing here | A second set of colours: the boards have none |
 
+## The rules of the board
+
+| Case | Rule |
+|---|---|
+| Whole or half card | A column first takes as many half cards as fit, in its order; then the waiting and running ones grow to whole from the top while all of them still fit |
+| A half card's title | Two lines, then three dots. A title of at most 27 characters takes one line, with the key line under it |
+| At work, silent for 25 min | As “nobody on it” in colour (sky), with “No step for 25 min” |
+| What a head counts | The column's tickets in the chosen period; “5 of 18” when not all fit; Done shows the count alone |
+| The period | Today (since midnight here), 7, 14 or 30 days |
+| A window too narrow for the columns | Columns are kept in this order: In progress, Review, To do, Testing, Done, Backlog. A low or zoomed window drops the upper widget row first |
+| New ticket, Open board, a head, a card | They call `new-ticket`, `open-board`, `open-column`, `open-ticket`, each with the project Home shows. A browser opens a new tab. The “opens in the app” line goes when the app comes to the front, after 3 s at the latest |
+| Not connected | From the first read that fails; the time is that of the last good answer. Cards, heads and every button that acts are off until it is back |
+| Something waits in other projects | One project: “1 waits in <name>”. More: “3 wait in other projects”, and the button opens the project menu |
+| Changes that wait | The head counts wait with them. Keyboard focus on a card holds them as the pointer does; touch holds them while a finger is down |
+| Before B8a and B8b | “Widgets”, “Layouts” and the gear are not drawn |
+| The sample day | `home.day.*` is for the test and the demo; it is not part of the app |
+| Project name on widgets | “Open board” and “New ticket” do not show it; without a project they say “No project yet.” |
+| Stored settings that cannot be read | The defaults are used; nothing is said |
+| A third row in a test | Store a layout with a widget in row 3; places the layout does not name stay free |
+
 ## The colour and the line of a card
 
 | What the ticket is | Colour | Line |

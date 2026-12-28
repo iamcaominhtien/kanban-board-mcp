@@ -45,6 +45,14 @@ How to read this page: open `gallery.html` in a browser, no server or network ne
 | Pointer and keyboard | Hover, focus and pressed change only the colour or the ring, 120 ms |
 | Reader | Each widget in arrange mode reads its name, size and “column 9, row 3”, counted from 1 from the bottom |
 | While arranging | The project chip, “Widgets” and “Layouts” are hidden; the board stays, dimmed and out of reach; widgets keep what they show, without their answer buttons |
+| Widgets not built yet | The gallery lists only the widgets the app has; the counts beside the categories follow |
+| After a button in the gallery | The focus stays on the button (“Add” becomes “Take off”), the list keeps its scroll position, and every change says its line |
+| Sizes | Listed in the widget’s own order; the first is the one “Add” takes unless another is pressed |
+| Which widgets may go | Every one, “Your turn” too; an empty shelf is allowed |
+| Other ways in | A right click, or a press of 550 ms, on a widget starts arranging |
+| Free places | Every free square of the rows in use; during a drag one row more. A “+” is a mark, not a button |
+| Keys, said | Each widget in arrange mode is described by “Arrows move, Shift and arrows size, Delete takes off” |
+| Not connected | Arranging works: the layout is kept on this computer |
 
 ## Before and after
 
