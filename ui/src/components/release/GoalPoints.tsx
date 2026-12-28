@@ -155,8 +155,7 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
       )}
       {sending && (
         <output className="gl-working">
-          <span className="ck-spin" />
-          Saving
+          <span className="ck-spin" /> Saving
         </output>
       )}
       {trouble && (
@@ -195,7 +194,7 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
           }}
         >
           <label className="gl-own-label">
-            Or answer in your own words
+            Or answer in your own words{' '}
             <input
               className="rl-field"
               ref={ownField}

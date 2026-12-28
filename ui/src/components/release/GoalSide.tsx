@@ -87,8 +87,7 @@ function Asking({ release, actions }: Readonly<{ release: Release; actions: Goal
           <output>{release.askingWhy}</output>
         ) : (
           <output className="gl-working">
-            <span className="ck-spin" />
-            PM is reading your goal
+            <span className="ck-spin" /> PM is reading your goal
           </output>
         )}
         <p className="gl-muted">
@@ -120,7 +119,7 @@ function TeamChoice({
 }: Readonly<{ release: Release; team: string; onChoose: (id: string) => void }>) {
   return (
     <label className="gl-own-label">
-      Ask the PM of
+      Ask the PM of{' '}
       <select className="rl-field" value={team} onChange={(e) => onChoose(e.target.value)}>
         {release.pmTeams.map((t) => (
           <option key={t.id} value={t.id}>
@@ -276,8 +275,7 @@ function Draft(props: Readonly<SideProps>) {
         )}
         <div className="gl-done-box">
           <output className="gl-working">
-            <span className="ck-spin" />
-            PM and BA write the plan. You get it once, to approve.
+            <span className="ck-spin" /> PM and BA write the plan. You get it once, to approve.
           </output>
           <TextLink focus onClick={onUndoPlan}>
             Undo
