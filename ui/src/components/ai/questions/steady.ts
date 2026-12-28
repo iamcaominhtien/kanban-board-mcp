@@ -131,8 +131,10 @@ export function giveFocus(control: HTMLElement | null | undefined, options?: Foc
 
 /** Whether the person last pressed a key: then a ring shows where the focus is. After the mouse none does. */
 let keys = false;
-document.addEventListener('keydown', () => (keys = true), true);
-document.addEventListener('pointerdown', () => (keys = false), true);
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', () => (keys = true), true);
+  document.addEventListener('pointerdown', () => (keys = false), true);
+}
 
 /** Gives a card itself the focus: a space pressed to scroll on answers nothing, and Tab goes to its first choice. */
 export function focusCard(card: HTMLElement | null | undefined, options?: FocusOptions): void {
