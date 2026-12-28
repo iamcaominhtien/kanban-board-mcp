@@ -1,6 +1,9 @@
 /* The Checks section of a ticket, with the values of design/detail/tokens.css and parts.css. */
 
 .ck {
+  /* the gap before a part that opens, which it grows out of */
+  --ck-gap: 12px;
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -141,11 +144,6 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-/* the gap before a part that opens, which it grows out of */
-.ck {
-  --ck-gap: 12px;
 }
 
 .ck-row,
