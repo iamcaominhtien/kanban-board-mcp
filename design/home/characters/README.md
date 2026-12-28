@@ -1,0 +1,67 @@
+# The characters of Home
+
+Fifteen voxel characters, one for each role, in five states. The app ships them as sheets in
+`ui/src/home/assets/characters/`; this folder holds what makes them.
+
+## Look at them
+
+Open `preview.html` in a browser (double-click is enough). It shows all 15 in all five states, in the
+team colours or any other, on a light or a dark ground.
+
+## Roles
+
+`roles.json` is the list: the file name of each role, the letters on its board, and the name the render
+script uses for it. `plain` (letters AI, no tool) is for a role a user made.
+
+| Role | Letters | Role | Letters | Role | Letters |
+|---|---|---|---|---|---|
+| `pm` | PM | `rev` | REV | `data` | DATA |
+| `ba` | BA | `uat` | UAT | `tri` | TRI |
+| `ux` | UX | `doc` | DOC | `lead` | LEAD |
+| `dev` | DEV | `ops` | OPS | `mcp` | MCP |
+| `qa` | QA | `sec` | SEC | `plain` | AI |
+
+## The files
+
+For each role and state, two WebP sheets of 320 x 320 frames in one row, of the same size:
+
+- `<role>_<state>_art.webp`: the character with a light grey board (the lead also has a light grey head and flag);
+- `<role>_<state>_mask.webp`: white where the team colour goes. Its alpha is the share: all of it on the
+  board, 60% on the head and flag of the lead.
+
+| State | Frames | Milliseconds for one frame |
+|---|---|---|
+| `work` | 16 | 90 |
+| `ask` | 16 | 65 |
+| `done` | 16 | 70 |
+| `rest` | 8 | 230 |
+| `stuck` | 8 | 170 |
+
+The app paints the team colour with CSS, so any colour works without a new file: the art below, and above it
+an element of the same size with `background-color: <team>`, `mask-image: <mask>` and `mix-blend-mode: multiply`,
+both inside an `isolation: isolate` box. `preview.html` does exactly this.
+
+White letters stay readable (4.5:1 or more) on the team colours `#1B7A45`, `#4F46C8`, `#B8327A` and `#4A5878`.
+A pale team colour (white, neon yellow) makes them hard to read: the screen that lets a user pick one has to
+keep it dark enough.
+
+## Render again
+
+Needs [Blender](https://download.blender.org/release/) 5.3 (rendered with 5.3.1; no GPU needed), and Python
+with numpy and Pillow. About 15 minutes on 4 cores for everything. From the root of the repository:
+
+```bash
+FRAMES=$(mktemp -d)
+# one process for each group of roles; fewer groups or one role is fine
+for roles in pm,ba,designer,dev qa,reviewer,tester,writer devops,security,data,triage lead,guest,plain; do
+  blender -b -t 1 -P design/home/characters/vox6.py -- "$FRAMES" 320 24 "$roles" \
+    work,ask,done,rest,stuck 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 &
+done
+wait
+python3 -I design/home/characters/pack.py "$FRAMES"
+NODE_PATH=$(npm root -g) node design/home/check.mjs --assets
+```
+
+The arguments of `vox6.py` are the output folder, the frame size, the samples, the roles (the script's own
+names, the `model` of `roles.json`), the states and the frames. Add `--skip` to keep frames that are there.
+The script keeps X as it was first drawn: another shape was refused.
