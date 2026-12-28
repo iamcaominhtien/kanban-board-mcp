@@ -11,6 +11,7 @@ const {
   prepareProgramsPath,
   shouldRecordUploadsDir,
   withoutAppImageEnv,
+  programsAreTemporary,
 } = require('../main-helpers');
 const { registerMcpServer } = require('../vscode-setup');
 
@@ -121,7 +122,7 @@ test('the deb asks for the libraries Electron loads, also the ones a small syste
 });
 
 test('the Linux app carries the server and MCP programs, an icon and its desktop entry name', () => {
-  assert.deepEqual(pkg.build.linux.extraResources, pkg.build.win.extraResources);
+  assert.deepEqual(pkg.build.linux.extraResources, [...pkg.build.win.extraResources, { from: 'build/icon.png', to: 'icon.png' }]);
   // no auto update on Linux: no update files are written (writing them fails a build that knows no GitHub remote)
   assert.equal(pkg.build.linux.publish, null);
   assert.ok(fs.existsSync(path.join(__dirname, '..', pkg.build.linux.icon)));
@@ -199,4 +200,70 @@ test('an app started without the sandbox draws its export the same way', () => {
   const args = { isPackaged: true, execPath: '/opt/k', desktopDir: '/d', env: { APPIMAGE: '/a/K.AppImage' } };
   assert.deepEqual(buildExportCommand({ ...args, noSandbox: true }), ['/a/K.AppImage', '--no-sandbox']);
   assert.deepEqual(buildExportCommand(args), ['/a/K.AppImage']);
+});
+
+test('programs that are only in the AppImage mount are not registered with MCP clients', () => {
+  const env = { APPIMAGE: '/a/K.AppImage' };
+  const resourcesPath = '/tmp/.mount_x/resources';
+  assert.equal(programsAreTemporary({ env, resourcesPath, programsPath: resourcesPath }), true);
+  assert.equal(programsAreTemporary({ env, resourcesPath, programsPath: '/home/me/data' }), false);
+  assert.equal(programsAreTemporary({ env: {}, resourcesPath, programsPath: resourcesPath }), false);
+});
+
+test('a copy left half done by a killed start is removed by the next one', () => {
+  const { args } = mounted();
+  const target = path.join(args.userDataPath, 'kanban-mcp-stdio');
+  fs.mkdirSync(target);
+  fs.writeFileSync(path.join(target, 'kanban-server.999.tmp'), 'half');
+  prepareProgramsPath(args);
+  assert.deepEqual(fs.readdirSync(target).sort(), ['kanban-mcp-stdio', 'kanban-server']);
+});
+
+test('the export command of an AppImage started without FUSE keeps that switch', () => {
+  const env = { APPIMAGE: '/a/K.AppImage', APPDIR: '/tmp/appimage_extracted_0123' };
+  const args = { isPackaged: true, execPath: '/tmp/appimage_extracted_0123/kanban-board', desktopDir: '/x', env, noSandbox: true };
+  assert.deepEqual(buildExportCommand(args), ['/a/K.AppImage', '--appimage-extract-and-run', '--no-sandbox']);
+  assert.deepEqual(buildExportCommand({ ...args, env: { ...env, APPDIR: '/tmp/.mount_x' }, noSandbox: false }), ['/a/K.AppImage']);
+});
+
+test('no relative folder that the AppImage added stays in the data folders', () => {
+  const env = { APPIMAGE: '/a/K.AppImage', APPDIR: '/tmp/.mount_x', XDG_DATA_DIRS: './share/:/usr/share/gnome:/tmp/.mount_x/usr/share:/usr/share' };
+  assert.equal(withoutAppImageEnv(env).XDG_DATA_DIRS, '/usr/share/gnome:/usr/share');
+});
+
+test('the Linux packages carry the window icon', () => {
+  const { build } = require('../package.json');
+  assert.ok(build.linux.extraResources.some((r) => r.from === 'build/icon.png' && r.to === 'icon.png'));
+  assert.ok(fs.existsSync(path.join(__dirname, '..', 'build', 'icon.png')));
+});
+
+test('asked to download on Linux, the updater refuses and fetches nothing', async () => {
+  const handlers = {};
+  let fetched = 0;
+  const release = { tag_name: 'v99.0.0', assets: [] };
+  const electron = {
+    app: { getVersion: () => '1.0.0', isPackaged: false, getPath: () => os.tmpdir() },
+    ipcMain: { handle: (channel, handler) => { handlers[channel] = handler; } },
+    net: { fetch: async () => { fetched += 1; return { ok: true, json: async () => release }; } },
+    shell: {},
+  };
+  const Module = require('node:module');
+  const load = Module._load;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  Module._load = (request, ...rest) => (request === 'electron' ? electron : load(request, ...rest));
+  Object.defineProperty(process, 'platform', { value: 'linux' });
+  try {
+    delete require.cache[require.resolve('../updater')];
+    require('../updater').setupUpdater(() => null);
+    release.assets = [{ name: 'Kanban-Board-99.0.0.AppImage', browser_download_url: 'https://github.com/iamcaominhtien/kanban-board-mcp/releases/download/v99.0.0/Kanban-Board-99.0.0.AppImage', size: 1 }];
+    const { info } = await handlers['update-check']();
+    assert.equal(info.linkOnly, true);
+    const before = fetched;
+    assert.match((await handlers['update-download']()).error, /releases page/);
+    assert.equal(fetched, before);
+  } finally {
+    Module._load = load;
+    Object.defineProperty(process, 'platform', platform);
+    delete require.cache[require.resolve('../updater')];
+  }
 });

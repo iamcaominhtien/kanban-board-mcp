@@ -145,11 +145,15 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          mkdir -p ~/.kanban-board && echo keep > ~/.kanban-board/ci-canary
+          mkdir -p ~/.kanban-board ~/.config/kanban-board-desktop
+          echo keep > ~/.kanban-board/ci-canary
+          echo keep > ~/.config/kanban-board-desktop/ci-canary
           sudo apt-get update && sudo apt-get install -y ./dist-desktop/*.deb
-          test -x '/opt/Kanban Board/kanban-board'
+          test -x '/opt/Kanban Board/resources/kanban-mcp-stdio/kanban-mcp-stdio'
+          xvfb-run -a bash desktop/scripts/smoke-appimage.sh '/opt/Kanban Board/kanban-board'
           sudo dpkg -r kanban-board
           test "$(cat ~/.kanban-board/ci-canary)" = keep
+          test "$(cat ~/.config/kanban-board-desktop/ci-canary)" = keep
 
       - name: Keep the installers as files of the run
         if: inputs.installers_only

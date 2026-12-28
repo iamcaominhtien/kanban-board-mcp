@@ -108,6 +108,10 @@ function prepareProgramsPath({ env, isPackaged, resourcesPath, userDataPath, ver
     const current = fsImpl.existsSync(marker) && fsImpl.readFileSync(marker, 'utf8') === stamp;
     if (current && names.every((name) => fsImpl.existsSync(path.join(target, name)))) return userDataPath;
     fsImpl.mkdirSync(target, { recursive: true });
+    // what a start that was killed while copying left behind
+    for (const left of fsImpl.readdirSync(target)) {
+      if (left.endsWith('.tmp')) fsImpl.rmSync(path.join(target, left), { force: true });
+    }
     for (const name of names) {
       tmp = path.join(target, `${name}.${process.pid}.tmp`);
       fsImpl.copyFileSync(path.join(source, name), tmp);
@@ -120,7 +124,7 @@ function prepareProgramsPath({ env, isPackaged, resourcesPath, userDataPath, ver
     console.warn('[appimage] could not copy the programs to the data folder:', err.message);
     try {
       if (tmp) fsImpl.rmSync(tmp, { force: true });
-    } catch { /* the next start writes over it */ }
+    } catch { /* the next start removes it */ }
     return resourcesPath;
   }
 }
@@ -136,12 +140,23 @@ function withoutAppImageEnv(env) {
   const mount = env.APPDIR;
   for (const name of ['PATH', 'LD_LIBRARY_PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR']) {
     if (clean[name] === undefined) continue;
-    const kept = clean[name].split(':').filter((entry) => entry && !(mount && (entry === mount || entry.startsWith(`${mount}/`))));
+    // AppRun also adds `./share/`: a relative folder would be read from whatever project the program runs in
+    const usable = (entry) => (name === 'PATH' ? entry !== '' : entry.startsWith('/'));
+    const inMount = (entry) => Boolean(mount) && (entry === mount || entry.startsWith(`${mount}/`));
+    const kept = clean[name].split(':').filter((entry) => usable(entry) && !inMount(entry));
     if (kept.length) clean[name] = kept.join(':');
     else delete clean[name];
   }
   for (const name of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete clean[name];
   return clean;
+}
+
+/**
+ * Whether the programs found are inside an AppImage's mount, which goes away when the app quits (the copy to the data
+ * folder failed): no MCP client's entry may name them.
+ */
+function programsAreTemporary({ env, resourcesPath, programsPath }) {
+  return Boolean(env.APPIMAGE) && programsPath === resourcesPath;
 }
 
 /**
@@ -252,8 +267,16 @@ function getDevBinaryPath(name, { platform, desktopDir, env = {} }) {
  */
 function buildExportCommand({ isPackaged, execPath, desktopDir, env = {}, noSandbox = false }) {
   // inside an AppImage the running program sits in a temporary mount: the AppImage file is what stays. An app that was
-  // started without Chromium's sandbox needs the same switch for the headless export
-  if (isPackaged) return [env.APPIMAGE || execPath, ...(noSandbox ? ['--no-sandbox'] : [])];
+  // started without FUSE or without Chromium's sandbox needs the same switches for the headless export
+  if (isPackaged) {
+    // the AppImage's runtime takes its own switch away; the folder it unpacked into says that it was given
+    const extracted = Boolean(env.APPIMAGE && env.APPDIR && path.basename(env.APPDIR).startsWith('appimage_extracted_'));
+    return [
+      env.APPIMAGE || execPath,
+      ...(extracted ? ['--appimage-extract-and-run'] : []),
+      ...(noSandbox ? ['--no-sandbox'] : []),
+    ];
+  }
   return [execPath, desktopDir];
 }
 
@@ -602,6 +625,7 @@ module.exports = {
   StartupProfiler,
   buildBackendLaunchSpec,
   prepareProgramsPath,
+  programsAreTemporary,
   withoutAppImageEnv,
   shouldRecordUploadsDir,
   linuxStdioPaths,

@@ -120,7 +120,7 @@ Electron app with the UI, server and MCP stdio in one installer: macOS (x64 + ar
 
 ### Linux
 
-**Coming from the web version? Read this first.** The app reads the same settings file, `~/.kanban-board/config.json`. A data folder you chose in the web version, or a PostgreSQL or MySQL database, is used by the app too, so you see the same board. If you chose neither, the app starts with an empty board of its own in `~/.config/kanban-board-desktop/`. To keep your board, before you install: in the web version open Settings › Storage & backup, choose a data folder (for example `~/.kanban-board/data`), then stop the web version. Run one of the two at a time on the same data.
+**Coming from the web version? Read this first.** The app reads the same settings file, `~/.kanban-board/config.json`. A data folder you chose in the web version is used by the app too, so you see the same board with its attachments. A PostgreSQL or MySQL database is shared as well, but attachments live in the data folder: choose one before you switch. If you chose neither, the app starts with an empty board of its own in `~/.config/kanban-board-desktop/`. To keep your board, before you install: in the web version open Settings › Storage & backup, choose a data folder (type its full path, for example `/home/<you>/.kanban-board/data`; `~` is not accepted), then stop the web version. Run one of the two at a time on the same data.
 
 Ubuntu, Debian and others that use `.deb` (the recommended way; it adds the app to the menu):
 
@@ -142,7 +142,7 @@ If double-clicking does nothing, start it from a terminal: the message there say
 - **A message about FUSE:** start it with `--appimage-extract-and-run`.
 - **A message about the sandbox** (Ubuntu 23.10 and later): use the deb. `--no-sandbox` also works, but it switches off the protection that keeps a web page in the app away from your computer.
 
-It runs on X11 and Wayland. API keys and database passwords are kept in a file in `~/.kanban-board`, as in the web version, not in the system keyring. When a new version is out, the app says so and links to the release page. It does not update itself: install the new file the same way.
+It runs on X11 and Wayland. API keys and database passwords are stored encrypted, not in the system keyring; the key that opens them is `~/.kanban-board/ai-secret.key`, as in the web version, so keep that file when you move to another computer. When a new version is out, the app says so and links to the release page. It does not update itself: install the new file the same way. After a switch between the deb and the AppImage, install the MCP clients again in Settings (VS Code follows by itself). The Linux files start with the first release after 5.12.2.
 
 ## More Docs
 

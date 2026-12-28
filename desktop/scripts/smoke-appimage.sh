@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts a built AppImage in a sandbox and checks that the server it starts answers GET /health within 30 seconds.
 # Needs a display: run it under Xvfb (`xvfb-run -a desktop/scripts/smoke-appimage.sh <file.AppImage>`).
+# The installed program of the deb can be given instead: it takes the same start.
 # It starts the AppImage with --appimage-extract-and-run, so it needs no FUSE (CI runners have none).
 set -euo pipefail
 

@@ -25,6 +25,7 @@ const {
   openPathSafely,
   parseReadyPort,
   prepareProgramsPath,
+  programsAreTemporary,
   shouldRecordUploadsDir,
   linuxStdioPaths,
   readPreferences,
@@ -195,6 +196,8 @@ function createWindow() {
       sandbox: true,
     },
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    // Linux takes the window's icon from here (macOS and Windows from the program itself)
+    ...(process.platform === 'linux' && app.isPackaged && { icon: path.join(process.resourcesPath, 'icon.png') }),
     show: false,
   });
 
@@ -619,7 +622,9 @@ function launchBackend() {
         resourcesPath: packagedProgramsPath(),
         desktopDir: __dirname,
       };
-      if (shouldRunVscodeSetup({ isPackaged: app.isPackaged, setupFlagExists })) {
+      if (programsAreTemporary({ env: process.env, resourcesPath: process.resourcesPath, programsPath: binaryOptions.resourcesPath })) {
+        console.warn('[mcp] the programs are only in the AppImage mount: the editor entries are left as they are');
+      } else if (shouldRunVscodeSetup({ isPackaged: app.isPackaged, setupFlagExists })) {
         const result = registerMcpServer(getMcpStdioBinaryPath(binaryOptions), dbPath, { exportCommand });
         if (shouldWriteSetupFlag(result)) {
           try {

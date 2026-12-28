@@ -156,6 +156,10 @@
         {
           "from": "../dist-server/kanban-mcp-stdio",
           "to": "kanban-mcp-stdio"
+        },
+        {
+          "from": "build/icon.png",
+          "to": "icon.png"
         }
       ],
       "electronLanguages": [
