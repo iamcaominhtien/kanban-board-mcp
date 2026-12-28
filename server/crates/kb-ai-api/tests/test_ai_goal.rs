@@ -40,11 +40,12 @@ async fn draft(name: &str) -> Option<Draft> {
     sign_in(&f);
     let repo = repo(&f);
     for args in [&["init", "-q", "-b", "main"][..], &["add", "-A"], &["commit", "-q", "-m", "first"]] {
-        let git = std::process::Command::new("git")
+        let git = tokio::process::Command::new("git")
             .args(["-c", "user.email=t@t", "-c", "user.name=T"])
             .args(args)
             .current_dir(&repo)
-            .status();
+            .status()
+            .await;
         assert!(git.expect("git runs").success(), "git {args:?}");
     }
     let (pid, _) = project(&f.c).await;

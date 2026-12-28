@@ -4,6 +4,7 @@ import { useProject } from '../../../api/projects';
 import { useMembers } from '../../../api/members';
 import type { Ticket } from '../../../types';
 import { MarkdownRenderer } from '../../MarkdownRenderer';
+import { composing } from '../../release/composing';
 import { LineIcon } from '../../ui/LineIcon';
 import page from '../../StoryPage.module.css';
 import { dayWords } from './releaseLogic';
@@ -82,14 +83,14 @@ export function ReleaseFrame({ ticket, onClose, onOpenAsTicket, children }: Read
   const project = useProject(ticket.projectId);
   const [menuOpen, setMenuOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
-  const frame = useRef<HTMLDivElement>(null);
+  const crumb = useRef<HTMLElement>(null);
   // read while rendering too: a field of the page may take the focus before the effect runs
   const atFirst = useRef(document.activeElement);
   const openedFrom = useRef<Element | null>(null);
   // the page covers the board: Tab goes on from its top, and the card has the focus again when it closes
   useEffect(() => {
-    const el = frame.current;
-    if (el?.contains(document.activeElement)) openedFrom.current = atFirst.current;
+    const el = crumb.current;
+    if (el?.parentElement?.contains(document.activeElement)) openedFrom.current = atFirst.current;
     else if (el && !isTyping()) {
       // somebody typing beside the page, in the chat, stays there when one page of the release follows another
       openedFrom.current = document.activeElement;
@@ -103,8 +104,7 @@ export function ReleaseFrame({ ticket, onClose, onOpenAsTicket, children }: Read
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // an Esc of an input method ends the word that is being put together, and nothing else
-      const composing = e.isComposing || e.keyCode === 229;
-      if (e.key === 'Escape' && !e.defaultPrevented && !composing) onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented && !composing(e)) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -114,8 +114,8 @@ export function ReleaseFrame({ ticket, onClose, onOpenAsTicket, children }: Read
     more.current?.focus();
   };
   return (
-    <div className={page.page} role="dialog" aria-label={`Release ${ticket.id}`} data-testid="release-page" ref={frame}>
-      <nav className={page.crumb} aria-label="Where you are">
+    <div className={page.page} role="dialog" aria-label={`Release ${ticket.id}`} data-testid="release-page">
+      <nav className={page.crumb} aria-label="Where you are" ref={crumb}>
         <button type="button" onClick={onClose}>
           {project.data?.name ?? 'Project'}
         </button>
