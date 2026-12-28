@@ -322,7 +322,8 @@ pub(super) async fn lost_code(session: &Session, release: &release::Model) -> Re
         return Ok(None);
     };
     let branch = &release.branch;
-    let last = joined.last().map(|(_, _, commit)| commit.as_str());
+    // twelve letters name a commit in any repository of a normal size, and fit in the note on a phone
+    let last = joined.last().map(|(_, _, commit)| commit.get(..12).unwrap_or(commit));
     let Some(tip) = git::tip(&tree.repo, branch).await? else {
         let from = last.unwrap_or(&release.base_branch);
         return Ok(Some(format!(

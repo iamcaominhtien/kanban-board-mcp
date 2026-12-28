@@ -225,6 +225,7 @@
   background-color: #fbfcfb;
   color: #3a4a3e;
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .rl-note svg {

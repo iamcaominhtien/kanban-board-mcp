@@ -864,7 +864,8 @@ async fn test_a_release_whose_branch_lost_what_joined_is_paused_and_says_how_to_
     common::git(&b.release_folder(), &["reset", "-q", "--hard", "main"]);
     common::until(20, paused).await;
     let why = because().await;
-    let said = format!("does not hold the code of {} any more. Bring it back with git merge {merge} in", b.id(0));
+    let short = &merge[..12];
+    let said = format!("does not hold the code of {} any more. Bring it back with git merge {short} in", b.id(0));
     assert!(why.contains(&said), "{why}");
     assert_eq!(refused(releases::go_on(&b.key).await), why, "nothing goes on without it");
     common::git(&b.release_folder(), &["merge", "-q", &merge]);
@@ -878,7 +879,7 @@ async fn test_a_release_whose_branch_lost_what_joined_is_paused_and_says_how_to_
     common::git(&b.repo, &["branch", "-qD", "release/5.12"]);
     common::until(20, paused).await;
     let why = because().await;
-    assert!(why.contains(&format!("is gone. Bring it back with git branch release/5.12 {merge}")), "{why}");
+    assert!(why.contains(&format!("is gone. Bring it back with git branch release/5.12 {}", &merge[..12])), "{why}");
     common::git(&b.repo, &["branch", "release/5.12", &merge]);
     releases::go_on(&b.key).await.expect("goes on");
     b.work(2, &[("c.txt", "c")]).await;
