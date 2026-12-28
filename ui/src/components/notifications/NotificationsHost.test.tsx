@@ -106,6 +106,13 @@ describe('NotificationsHost keys and events', () => {
     key('n');
     expect(panel()).toBeNull();
     dlg.remove();
+    // a native one has its role without the attribute
+    const native = document.createElement('dialog');
+    native.setAttribute('aria-modal', 'true');
+    document.body.appendChild(native);
+    key('n');
+    expect(panel()).toBeNull();
+    native.remove();
     act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', ctrlKey: true })));
     expect(panel()).toBeNull();
   });

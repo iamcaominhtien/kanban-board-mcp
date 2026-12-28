@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Question } from '../types/questions';
 import { applyAiEvent } from './aiRunCache';
 import { client } from './client';
-import { useTicketQuestions } from './questions';
+import { questionsApi, useTicketQuestions } from './questions';
 
 const EVENT = '{"type": "ai.question", "ticket_id": "KAN-1"}';
 const row = { id: 'q1', text: 'Leave it?' } as Question;
@@ -14,6 +14,23 @@ const row = { id: 'q1', text: 'Leave it?' } as Question;
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+describe('the end of Undo', () => {
+  it('is counted from the moment of asking, so a slow answer does not offer it too long', async () => {
+    vi.useFakeTimers();
+    try {
+      const askedAt = Date.now();
+      vi.spyOn(client, 'post').mockImplementation(
+        () => new Promise((done) => setTimeout(() => done({ data: { ...row, undoLeftMs: 9900 } } as never), 3000)),
+      );
+      const given = questionsApi.answer('q1', { key: 'leave' });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect((await given).undoEndsAt).toBe(askedAt + 9900);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('the questions of a ticket', () => {

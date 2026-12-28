@@ -88,7 +88,7 @@ A page that is loaded again during the ten seconds does not find the card in Nee
 The ticket does not name these. They add to it and change nothing it says; whoever builds the ticket builds them with it.
 
 - The questions of one ticket in every state, for its comments and for a run: `GET /api/projects/{id}/questions?ticket=<key>`. The route of #491 names only the open ones.
-- In the answer to a click and in each row: `undo_until`, and `answered_by` as a name, so that the card can say “Answered by Ha Nguyen, 14:26”.
+- In the answer to a click and in each row: `undo_until`, `undo_left_ms` (what is left of the ten seconds on the board's clock; the card counts from it, for the computer's own clock may differ), and `answered_by` as a name, so that the card can say “Answered by Ha Nguyen, 14:26”.
 - For an option that needs a reason (only “Accept anyway” of the board): `needs_reason` on the option, and `POST …/answer` with `key` and `text` together. After the ten seconds the handler of `action.kind` does the `join` with the reason. #491 says that an answer has a `key` or a `text`; that stays so for every option without `needs_reason`, so no answer it describes changes. The words of the window: its title is the option's name with the ticket; the version, the line above the list and what is missing come from `action` (`release`, `missing[]`), which #497 fills. Without them the window has only the title and the field, and so #491 can build and test it with the test handler of its step 5. The flag is there only once #497 asks its question, and #497 connects the two.
 - In each row whether its run waits for another question (for the second line of “Sent”).
 

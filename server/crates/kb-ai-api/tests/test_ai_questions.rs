@@ -170,6 +170,13 @@ async fn an_ask_gives_the_row_of_the_example_and_an_answer_has_ten_seconds() {
     let got = r.json();
     assert_eq!((&got["state"], &got["answered_by"]), (&json!("answering"), &json!("Admin")));
     close_to(&got["undo_until"], b.now() + TimeDelta::seconds(10));
+    // what is left is the board's own count: a window needs no clock of its own to show it
+    let left = |row: &Value| row["undo_left_ms"].as_i64().unwrap_or(-1);
+    assert!((5_000..=10_000).contains(&left(&got)), "{got}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let read = b.question(&t).await;
+    assert!(left(&read) >= 0 && left(&read) <= left(&got) - 300, "{read}");
+    assert_eq!(row["undo_left_ms"], Value::Null, "only an answer can be taken back");
     assert!(b.questions("").await.is_empty(), "the list holds only open questions");
 
     let second = answer(&b.f.c, &row, json!({"key": "retry"})).await;

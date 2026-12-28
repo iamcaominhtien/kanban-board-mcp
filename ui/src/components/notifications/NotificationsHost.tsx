@@ -19,6 +19,7 @@ import { isTyping } from './useRowKeys';
 import { useTabTitle } from './useTabTitle';
 import { useCanvas } from '../canvas/CanvasContext';
 import { useSchedules } from '../schedules/SchedulesContext';
+import { OPEN_DIALOG } from '../../utils/openDialogs';
 
 /** The event any part of the app (a toast's "+N more", a settings link) sends to open a notification surface. */
 export const NOTIFICATIONS_EVENT = 'kanban:notifications';
@@ -213,7 +214,7 @@ export function NotificationsHost({
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || isTyping(e.target)) return;
       // Another dialog or an editor (Canvas uses N for a note) keeps its own keys
-      if (document.querySelector('[role="dialog"]:not([aria-label="Notifications"])')) return;
+      if (document.querySelector(`:is(${OPEN_DIALOG}):not([aria-label="Notifications"])`)) return;
       if (e.key === 'n') {
         e.preventDefault();
         setPanelOpen((o) => !o);

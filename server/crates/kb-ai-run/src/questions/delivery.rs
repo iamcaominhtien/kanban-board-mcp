@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use chrono::{DateTime, Duration, Utc};
 use kb_board::tickets as svc_tickets;
@@ -38,12 +38,12 @@ const SLEEP_GAP_SECONDS: i64 = 60;
 
 /// Register what answers to the board's questions of one `action.kind` do. Called once, at startup.
 pub fn register_action(kind: &str, handler: ActionHandler) {
-    HANDLERS.lock().unwrap_or_else(|e| e.into_inner()).insert(kind.to_string(), handler);
+    HANDLERS.lock().unwrap_or_else(PoisonError::into_inner).insert(kind.to_string(), handler);
 }
 
 /// The registered handler; a debug build also knows `test`, which writes what it got on the ticket.
 fn handler_of(kind: &str) -> Option<ActionHandler> {
-    let registered = HANDLERS.lock().unwrap_or_else(|e| e.into_inner()).get(kind).cloned();
+    let registered = HANDLERS.lock().unwrap_or_else(PoisonError::into_inner).get(kind).cloned();
     if registered.is_some() || !cfg!(debug_assertions) || kind != "test" {
         return registered;
     }
@@ -62,7 +62,7 @@ fn handler_of(kind: &str) -> Option<ActionHandler> {
 /// One pass, in the process that owns the runs. A step that fails is logged and does not hold the others back.
 pub async fn tick() -> Result<(), RunError> {
     let slept = {
-        let mut last = LAST_TICK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last = LAST_TICK.lock().unwrap_or_else(PoisonError::into_inner);
         let real = Utc::now(); // real time: how long the computer itself was away, which a test's clock does not say
         let slept = last.is_none_or(|l| (real - l).num_seconds() > SLEEP_GAP_SECONDS);
         *last = Some(real);

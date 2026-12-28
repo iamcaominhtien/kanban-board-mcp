@@ -432,7 +432,11 @@ textarea.field {
   width: 40%;
   height: 100%;
   background: var(--shimmer);
-  animation: shimmer 1400ms linear infinite;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton i {
+    animation: shimmer 1400ms linear infinite;
+  }
 }
 
 /* ---- the window that asks for a reason ---- */
@@ -448,6 +452,11 @@ textarea.field {
   animation: fade 180ms var(--out);
 }
 .dialog {
+  /* what a browser gives a <dialog> by itself */
+  position: static;
+  margin: 0;
+  border: 0;
+  color: inherit;
   display: flex;
   flex-direction: column;
   gap: 12px;

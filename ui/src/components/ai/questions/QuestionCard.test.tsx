@@ -59,8 +59,9 @@ beforeEach(() => {
     if (url.endsWith('/undo')) return Promise.resolve(put(question({ ...row, state: 'open', answer: null })));
     if (url.endsWith('/later')) return Promise.resolve(put({ ...row, remindAt: '2026-11-05T14:36:00Z' }));
     const label = row.options.find((o) => o.key === body.key)?.label;
-    const { state, answeredBy, answeredAt, undoUntil } = answering();
-    return Promise.resolve(put({ ...row, state, answeredBy, answeredAt, undoUntil, answer: { ...body, label } }));
+    const { state, answeredBy, answeredAt, undoUntil, undoLeftMs } = answering();
+    const given = { state, answeredBy, answeredAt, undoUntil, undoLeftMs, answer: { ...body, label } };
+    return Promise.resolve(put({ ...row, ...given }));
   });
 });
 afterEach(cleanup);
@@ -71,20 +72,48 @@ const noticed = () => {
   vi.spyOn(performance, 'now').mockReturnValueOnce(now);
 };
 
-describe('a computer whose clock is wrong', () => {
-  it.each([
-    ['ahead', -5_000],
-    ['behind', 40_000],
-  ])('gives the ten seconds to undo when it is %s of the board', async (_, end) => {
+/** The board runs on its own clock: this computer's is `ahead` milliseconds before it (or behind it). */
+function boardClock(ahead: number) {
+  const now = () => Date.now() - ahead;
+  const answered = (over: Partial<Question> = {}, at = now()): Question =>
+    answering({
+      ...over,
+      answeredAt: new Date(at).toISOString(),
+      undoUntil: new Date(at + 10_000).toISOString(),
+      undoLeftMs: Math.max(0, at + 10_000 - now()),
+    });
+  return { now, answered };
+}
+
+describe.each([
+  ['60 s ahead of', 60_000],
+  ['60 s behind', -60_000],
+])('a computer whose clock is %s the board', (_, ahead) => {
+  it('gives ten seconds to undo an answer it sent', async () => {
     await open(question());
-    const undoUntil = new Date(Date.now() + end).toISOString();
-    const row = { ...rows[0], ...answering(), undoUntil } as Question;
-    http.post.mockImplementationOnce(() => Promise.resolve(put(row)));
+    http.post.mockImplementationOnce(() => Promise.resolve(put(boardClock(ahead).answered())));
     noticed();
     fireEvent.click(button(OTHER));
     expect(await screen.findByText('Sent in 10 s')).toBeTruthy();
     expect(button('Undo')).toBeTruthy();
     expect(await screen.findByText('Sent in 9 s', {}, { timeout: 2000 })).toBeTruthy();
+  });
+
+  it('shows what is left in another window and after a reload, and takes the answer back there', async () => {
+    const board = boardClock(ahead);
+    await open(board.answered({}, board.now() - 3500));
+    expect(screen.getByText('Sent in 7 s')).toBeTruthy();
+    expect(await screen.findByText('Sent in 6 s', {}, { timeout: 2000 })).toBeTruthy();
+    fireEvent.click(button('Undo'));
+    expect(await screen.findByText('Not sent. The question is open again.')).toBeTruthy();
+    expect(http.post).toHaveBeenCalledWith('/questions/q1/undo');
+  });
+
+  it('offers no Undo once the ten seconds are over', async () => {
+    const board = boardClock(ahead);
+    await open(board.answered({}, board.now() - 12_000));
+    expect(screen.getByText('Sending')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 });
 
@@ -261,7 +290,7 @@ describe('answering', () => {
     fireEvent.click(button(OTHER));
     await screen.findByRole('button', { name: 'Undo' });
     http.post.mockImplementationOnce(() => {
-      put(question({ ...rows[0], state: 'answered', undoUntil: null }));
+      put(question({ ...rows[0], state: 'answered', undoUntil: null, undoLeftMs: null }));
       return refused();
     });
     fireEvent.click(button('Undo'));
@@ -298,7 +327,7 @@ describe('answering', () => {
     await open(answering());
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      await meanwhile(answering({ state: 'answered', undoUntil: null }));
+      await meanwhile(answering({ state: 'answered', undoUntil: null, undoLeftMs: null }));
       expect(await screen.findByText('Sent')).toBeTruthy();
       expect(text()).toContain('The team goes on.');
       await act(() => vi.advanceTimersByTimeAsync(3100));
@@ -315,13 +344,13 @@ describe('answering', () => {
     [{ level: 'can_wait' as const }, 'The team gets it as a message.'],
   ])('says what happens after "Sent": %o', async (over, line) => {
     await open(answering(over));
-    await meanwhile(answering({ ...over, state: 'answered', undoUntil: null }));
+    await meanwhile(answering({ ...over, state: 'answered', undoUntil: null, undoLeftMs: null }));
     expect(await screen.findByText('Sent')).toBeTruthy();
     expect(text()).toContain(line);
   });
 
   it('says "Sending", not "Sent", when the seconds are over and the board has not sent it', async () => {
-    await open(answering({ undoUntil: new Date(Date.now() - 1000).toISOString() }));
+    await open(answering({ undoLeftMs: 0 }));
     expect(screen.getByText('Sending')).toBeTruthy();
     expect(screen.queryByText('Sent')).toBeNull();
     expect(text()).not.toContain('The team goes on.');

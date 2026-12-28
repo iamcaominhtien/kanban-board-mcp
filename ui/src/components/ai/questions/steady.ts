@@ -35,7 +35,7 @@ const places = new WeakMap<Element, Place>();
 const focused = new WeakMap<Element, number>();
 /** When a control came under a pointer that did not move: what lay over it has gone. */
 const uncovered = new WeakMap<Element, number>();
-let pointer = { x: NaN, y: NaN };
+let pointer = { x: Number.NaN, y: Number.NaN };
 let lastPress = -Infinity;
 const cards = new Set<HTMLElement>();
 let timer: number | undefined;
