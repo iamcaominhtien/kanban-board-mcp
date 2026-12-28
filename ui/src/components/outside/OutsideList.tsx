@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useOutsideAis } from '../../api/outsideAis';
+import { SHOWN_FOR_MS, useOutsideAis } from '../../api/outsideAis';
 import { useOnline } from '../../hooks/useOnline';
 import type { OutsideAi } from '../../types/outside';
 import { hhmm, useNow } from '../ai/aiUi';
@@ -9,8 +9,6 @@ import css from './outside.module.css';
 import { OutsideAvatar, OutsideName } from './OutsideName';
 import { lastLine } from './words';
 
-/** The list shows those that called in this long; the server gives all. */
-const SHOWN_FOR_MS = 24 * 60 * 60 * 1000;
 /** Ten minutes after its last call an AI is quiet. */
 const AT_WORK_MS = 10 * 60 * 1000;
 

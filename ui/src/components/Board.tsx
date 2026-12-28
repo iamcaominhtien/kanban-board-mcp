@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useHasOutsideAi } from '../api/outsideAis';
 import {
   DndContext,
   DragOverlay,
@@ -291,6 +292,8 @@ export function Board({
   // The AI Team view exists for a project with AI members; its badge counts what waits for a person
   const hasAiTeam = members.some((m) => m.kind === 'ai');
   const teamOverview = useAiOverview(hasAiTeam ? (projectId ?? '') : '');
+  // a project with no team still has the page once an AI from outside has called: it lists it
+  const hasOutsideAi = useHasOutsideAi(projectId ?? '');
   const waitingForYou = teamOverview.data?.runs.needsInput ?? 0;
 
   function handleDragStart(event: DragStartEvent) {
@@ -354,7 +357,7 @@ export function Board({
       >
         Canvases
       </button>
-      {hasAiTeam && (
+      {(hasAiTeam || hasOutsideAi) && (
         <button
           type="button"
           className={`${styles.viewBtn} ${viewMode === 'ai_team' ? styles.viewBtnActive : ''}`}
