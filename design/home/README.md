@@ -186,7 +186,7 @@ The boards draw no empty state for the other widgets. A ticket that needs one sa
 | `boards.mjs` | The 70 board names by page |
 | `export.mjs` | Renders pictures again: `node design/home/export.mjs <Name> ...`, then `node design/home/check.mjs --write`. Name the boards you changed: with no name all 70 are rendered, and some come out with slightly different bytes each time. Needs Playwright on `NODE_PATH` and a network for the fonts |
 | `check.mjs`, `check.test.mjs` | The check and its tests |
-| `check.mjs --assets`, `assets.mjs`, `assets.test.mjs` | The check of the files Home ships, `ui/src/home/assets/`: sizes, frame counts, weight (14 MB at most) and the contrast of the letters. Needs Playwright on `NODE_PATH` |
+| `check.mjs --assets`, `assets.mjs`, `assets.test.mjs` | The check of the files Home ships, `ui/src/home/assets/`: sizes, frame counts, weight (14 MB at most), the team-colour parts and the contrast of the letters. Needs Playwright on `NODE_PATH` |
 | `characters/` | How the characters are rendered, and a page that shows all of them: its `README.md` |
 | `fonts.mjs` | Writes `ui/src/home/assets/fonts/` from the npm packages of the boards' fonts |
 | `build/` | Scripts from the design hand-over, **for reference only**, see below |

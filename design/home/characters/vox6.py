@@ -2,8 +2,8 @@
 
     blender -b -t 1 -P vox6.py -- OUT SIZE SAMPLES dev,pm,.. work,ask,.. 0,1,.. [--skip]
 
-`art` is the character with a light grey board (the lead also has a light grey head and flag).
-`mask` is white where the team colour goes: 1.0 on the board, 0.6 on the head and flag of the lead.
+`art` is the character, grey where the team colour goes (the board; the helmet badge; all team parts of the lead).
+`mask` is white where the team colour goes; its alpha is the share of the colour on each part (PLATE_SHARE, LEAD_SHARE).
 pack.py joins the frames into the sheets the app ships; README.md says how to run both.
 The names inside (designer, reviewer, ...) are the painter's own; roles.json maps them to file names.
 """
@@ -20,16 +20,22 @@ FONT=dict(B='kkk. k..k kkk. k..k kkk.',X='k..k k..k .kk. k..k k..k',V='k...k k..
 def fine(c): return 5/len(FONT[c].split())   # size of one drawn cell, in letter cells
 def tw(t): return sum(len(FONT[c].split()[0])*fine(c) if c!=' ' else 2 for c in t)+len(t)-1
 def key(k=1,w=0,plate=False): return ('key',k,w,plate)
-# the grey that stands for the team colour: k = strength, w = white mixed in; the mask says how much the app paints
-GREY=.7
+# the grey that stands for the team colour: k = strength, w = white mixed in; the mask says how much the app paints.
+# The shares were fitted to the approved characters (the board CastMeet): below 1 a little white stays in, so that
+# multiply comes out as bright as there. The feet, head and flag of the lead start from a lighter grey for the same reason.
+GREY,GREY_FEET,GREY_LEAD=.7,1.0,.85
+PLATE_SHARE=.84
+# the lead, by (k, w) of the part: head, flag, hands, their light side, feet
+LEAD_SHARE={(1,.05):.65,(1,0):.7,(.75,.25):.42,(.55,.38):.44,(.4,0):.74}
 def mix(h,t,q): return '#'+''.join('%02X'%round(int(h[i:i+2],16)*(1-q)+int(t[i:i+2],16)*q) for i in(1,3,5))
 lin=lambda h:tuple((x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4) for x in(int(h[i:i+2],16)/255 for i in(1,3,5)))+(1,)
 def mat(h):
     m=bpy.data.materials.new('m');m.use_nodes=True;b=m.node_tree.nodes['Principled BSDF'];b.inputs['Roughness'].default_value=.55
     share=0.
     if isinstance(h,tuple):
-        _,q,w,pl=h;v=min(1,GREY*q+w);b.inputs['Base Color'].default_value=(v,v,v,1)
-        share=1. if pl else .6 if ROLE=='lead' and q==1 else 0.
+        _,q,w,pl=h;v=min(1,(GREY_FEET if q==.4 else GREY_LEAD if ROLE=='lead' and q==1 and not pl else GREY)*q+w);b.inputs['Base Color'].default_value=(v,v,v,1)
+        # outside the lead only the board and the badge on the DevOps helmet take the team colour
+        share=PLATE_SHARE if pl else LEAD_SHARE[(q,w)] if ROLE=='lead' else .7
     else: b.inputs['Base Color'].default_value=lin(h)
     m['share']=share
     return m

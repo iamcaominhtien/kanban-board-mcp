@@ -63,6 +63,8 @@ const breaks = [
   ['a json without strips', 'paintings/starry-night.json', (path) => writeFileSync(path, '{}'), /needs loop\.frames, loop\.ms, strips and ratios/],
   ['a json without the time of a frame', 'paintings/starry-night.json', (path) => editJson(path, (data) => delete data.loop.ms), /needs loop\.frames, loop\.ms/],
   ['places that are not a list', 'paintings/starry-night.json', (path) => editJson(path, (data) => (data.ratios['16x9'].places = 7)), /not the shape the app reads/],
+  ['a lead that wears the colour on the board only', 'characters/lead_work_mask.webp', (path) => copyFileSync(join(characters, 'dev_work_mask.webp'), path), /lead_work: no part of the mask has alpha 189/],
+  ['a lead that wears it on the board only in another state', 'characters/lead_done_mask.webp', (path) => copyFileSync(join(characters, 'dev_done_mask.webp'), path), /lead_done: no part of the mask has alpha 189/],
 ];
 
 test('the preview page lists the roles and letters of roles.json', () => {
