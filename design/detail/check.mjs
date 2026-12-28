@@ -265,8 +265,7 @@ async function browser() {
   }
   throw new Error('Playwright was not found. Install it for the project, or name its folder: NODE_PATH=$(npm root -g) node design/detail/check.mjs');
 }
-/** Opens one screen and looks at each of its states in every width and both looks. */
-/** The ground point of every character sheet, measured on its first frame, against the rule of rules.mjs. */
+/** The ground point of every character sheet, measured on its first and last frame, against the rule of rules.mjs. */
 async function ground(chromium, names) {
   const dir = file('../../ui/src/home/assets/characters');
   const page = await chromium.newPage();
@@ -279,10 +278,14 @@ async function ground(chromium, names) {
     }
     // --foot-sit is a `translate` in shares of the 320 px frame
     const [x = 0, y = 0] = (names.get('--foot-sit') ?? '').split(/\s+/).map((v) => (Number.parseFloat(v) * 320) / 100 || 0);
-    return groundFaults(points, { x, y });
+    // the shift counts only if the pages apply it to the sitting sheets
+    const applied = fs.readFileSync(file('cast.css'), 'utf8').split('}').some((rule) => ['is-rest', 'is-stuck', 'translate: var(--foot-sit)'].every((part) => rule.includes(part)));
+    const unused = applied ? [] : ['cast.css does not move the sitting sheets by --foot-sit'];
+    return [...unused, ...groundFaults(points, { x, y })];
   } finally { await page.close(); }
 }
 
+/** Opens one screen and looks at each of its states in every width and both looks. */
 async function drive(chromium, screen, rows, shots) {
   const views = viewsOf(screen);
   const main = views.find((v) => v.main);

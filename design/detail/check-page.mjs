@@ -18,7 +18,13 @@ export function audit({ width, words, touch, typed }) {
     const layers = [];
     for (let n = el; n; n = n.parentElement) {
       // the painting of Home is a picture under everything: nothing may stand on it without a ground of its own
-      if (n.classList.contains('desk')) { faults.push(`${name(el)} stands straight on the painting: it needs a ground of its own`); break; }
+      if (n.classList.contains('desk')) {
+        // The one exception is the bare clock of the lock screen (LkNames): its halo, a text shadow, is its ground
+        const halo = el.closest('[data-halo]') && style(el).textShadow.match(/rgba?\([^)]*\)/)?.[0];
+        if (halo) layers.push({ ...parse(halo), a: 1 });
+        else faults.push(`${name(el)} stands straight on the painting: it needs a ground of its own`);
+        break;
+      }
       if (style(n).backgroundImage !== 'none') faults.push(`${name(n)} has a picture as its ground: the contrast cannot be checked`);
       layers.push(parse(style(n).backgroundColor));
       if (layers.at(-1).a === 1) break;
@@ -248,13 +254,17 @@ export async function feet(url) {
   const img = new Image();
   img.src = url;
   await img.decode();
-  const g = new OffscreenCanvas(320, 320).getContext('2d');
-  g.drawImage(img, 0, 0);
-  const { data } = g.getImageData(0, 0, 320, 320);
-  const solid = (x, y) => data[(y * 320 + x) * 4 + 3] > 128;
-  const across = (y) => Array.from({ length: 320 }, (_, x) => x).filter((x) => solid(x, y));
-  let y = 320;
-  while (y > 1 && !across(y - 1).length) y -= 1;
-  const low = Array.from({ length: 6 }, (_, i) => across(Math.max(0, y - 1 - i))).flat();
-  return { x: (Math.min(...low) + Math.max(...low) + 1) / 2, y };
+  const ground = (frame) => {
+    const g = new OffscreenCanvas(320, 320).getContext('2d');
+    g.drawImage(img, -320 * frame, 0);
+    const { data } = g.getImageData(0, 0, 320, 320);
+    const solid = (x, y) => data[(y * 320 + x) * 4 + 3] > 128;
+    const across = (y) => Array.from({ length: 320 }, (_, x) => x).filter((x) => solid(x, y));
+    let y = 320;
+    while (y > 1 && !across(y - 1).length) y -= 1;
+    const low = Array.from({ length: 6 }, (_, i) => across(Math.max(0, y - 1 - i))).flat();
+    // an empty frame has no ground point: NaN, which the rule reports
+    return low.length ? { x: (Math.min(...low) + Math.max(...low) + 1) / 2, y } : { x: NaN, y: NaN };
+  };
+  return { first: ground(0), last: ground(img.width / 320 - 1) };
 }

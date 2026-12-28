@@ -457,6 +457,12 @@
   --column-two: 308px; /* two squares: a 2 × 1 widget and its gap */
   --column-two-back: -308px;
   --size-910: 910px;
+  --size-1000: 1000px; /* the height of the 16x10 design size */
+  --mask-fade: linear-gradient(to bottom, #000 78%, transparent); /* a long question fades where it goes on */
+  --scale-mini: 0.45; /* the lock screen and its widgets drawn small inside Settings */
+  --space-64: 64px;
+  --text-104: 104px; /* LkNames, the clock of the lock screen */
+  --shadow-clock: 0 2px 16px rgba(4, 10, 30, 0.9); /* the halo that keeps the bare clock readable on the painting */
   --ms-2000: 2000ms; /* one loop of a star: 16 frames of 125 ms (starry-night.json) */
   --ms-4000: 4000ms;
   --leading-num: 1.2; /* the big numbers of a widget: the least the glyphs of Bricolage fit in */
@@ -654,6 +660,8 @@
   --run-x: -420px;
   --run-y: 60px;
   --run-win: 300px;
+  --to-card-x: 700px; /* from the caller to the card of its ticket, when it goes back for later */
+  --to-card-y: -40px;
   --walk-back: -79px; /* one stone of an 11-stone road */
   --walk-step: 79px;
 }

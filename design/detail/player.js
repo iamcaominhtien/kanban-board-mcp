@@ -103,6 +103,8 @@ const KB = (() => {
     S.id = id;
     stage.innerHTML = S.before && page.before ? page.before(id) : page.render[id]();
     stage.dataset.state = id;
+    // the slow bar slows the sheets too, which CSS runs
+    if (S.rate !== 1) for (const a of stage.getAnimations({ subtree: true })) a.playbackRate = S.rate;
     // a control that only stands beside the part of this page plays nothing here; an id that is not in the list stays, for check.mjs
     const goals = new Set(byId.get(id).moves.map((m) => m.to));
     // an open window keeps Tab inside it: beside a scrim everything else is off, under a veil what was drawn before it

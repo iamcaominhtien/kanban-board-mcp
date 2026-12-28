@@ -24,74 +24,84 @@ const { esc, at } = P;
 const HELD = 'Import retries after a dropped connection';
 /** The card of KAN-145 with its character on it: what the whole card says, the line under the title and no brush line. */
 function cardOf(o = {}) {
-  return { ...D.CARDS[145], team: o.team ?? 'Backend team', title: o.title ?? D.CARDS[145].title, line: o.line ?? 'Step 2 of 6', step: '', total: 0, whole: o.whole ?? true };
+  const half = o.whole === false;
+  // a half card has no room for initials beside the face: the title takes both lines
+  return { ...D.CARDS[145], team: o.team ?? 'Backend team', title: o.title ?? D.CARDS[145].title, line: o.line ?? 'Step 2 of 6', step: '', total: 0, whole: o.whole ?? true, ...(half ? { who: '', sub: '', why: 'running' } : {}) };
 }
-/** Puts HTML inside the card `key` of `html` and marks the card, so that its words leave the character room. */
-function onCard(html, key, inside, cls = 'tk-cast') {
-  const at_ = html.indexOf(`data-el="card-${key}"`);
-  if (at_ < 0) return html;
-  const open = html.lastIndexOf('<button', at_);
-  const close = html.indexOf('</button>', at_);
-  const tag = html.slice(open, at_).replace('class="tk ', `class="tk ${cls} `);
-  return `${html.slice(0, open)}${tag}${html.slice(at_, close)}${inside}${html.slice(close)}`;
-}
+const { onCard } = CAST;
 const still = (o) => CAST.figure({ size: 118, el: 'cast-other', ...o });
-/** The board of the sample data with a character on each card a team works on. o: {key, card, figure, place, looks} */
+/** The board of the sample data with a character on each card a team works on. o: {key, card, figure, place, looks, outside} */
 function board(box, o = {}) {
   const columns = ['todo', 'in-progress', 'review', 'testing', 'done'].map((s) => D.columnOf(s));
   const mine = cardOf(o.card);
+  const theirs = o.outside ? { ...D.CARDS[158], team: 'Your Claude Code', line: 'Its own work', step: '', total: 0, whole: true } : D.CARDS[158];
   const progress = columns[1];
-  progress[1] = [{ ...D.CARDS[140], step: '', total: 0 }, o.place === 'testing' ? D.CARDS[158] : mine, o.place === 'testing' ? null : D.CARDS[158]].filter(Boolean);
+  progress[1] = [{ ...D.CARDS[140], step: '', total: 0 }, o.place === 'testing' ? theirs : mine, o.place === 'testing' ? null : theirs].filter(Boolean);
   if (o.place === 'testing') columns[3] = ['testing', [mine], 1];
   let html = D.board(box, { columns, shelfRows: 0, totals: true, looks: o.looks, focus: o.focus });
   html = onCard(html, 'KAN-140', still({ role: 'pm', team: 'Frontend team', state: 'ask' }));
-  return onCard(html, 'KAN-145', o.figure ?? CAST.figure({ role: 'dev', team: 'Backend team', state: 'work', size: 118, ...o.cast }));
+  if (o.outside) html = onCard(html, 'KAN-158', still({ role: 'mcp', team: null, state: 'work' }));
+  return onCard(html, 'KAN-145', o.figure ?? CAST.figure({ role: 'dev', team: 'Backend team', state: 'work', size: 118, ...o.cast }), o.cls);
 }
 const home = (o = {}, extra = () => '') => D.screen((box) => D.header(box) + board(box, o) + extra(box));
 const state = (name, o = {}, extra) => home({ cast: { state: name }, ...o }, extra);
-/** A pill over the card, or a line beside it. */
-const pill = (box, text, o = {}) => `<span class="cast-card-note" data-v="Note over a card" style="left:${box.left + 308 + (o.dx ?? 8)}px;top:${o.y ?? box.head + 40}px"${at({ el: o.el })}>${esc(text)}</span>`;
-const note = (box, text) => `<span class="cast-note" data-el="cast-note" data-v="Line under the board" role="status" style="left:${box.left}px;top:${box.H - 150}px">${esc(text)}</span>`;
+/** The words a pointer shows: the role, the team and the state, as the system draws a title. */
 const tip = (box, text) => `<span class="cast-tip" data-v="Words on pointing" style="left:${box.left + 340}px;top:${box.head + 186}px">${esc(text)}</span>`;
+/** A note of this design page, not a part of Home: it says what the picture cannot show. */
+const note0 = (box, text, x = box.left, y = box.H - 80) => `<span class="calm-note cast-note0" data-el="cast-note" data-v="Line about calls" style="left:${x}px;top:${y}px">${esc(text)}</span>`;
 
-/** Whole cards with a character each, five columns of up to four, of which the first `moving` run their sheet. */
-function crowd(n, moving) {
+/**
+ * Whole cards with a character each. With more than eight, the six that changed last keep their whole card and move; the
+ * others are half cards with a face, which is always still.
+ */
+function crowd(n) {
   const roles = ['dev', 'qa', 'rev', 'sec', 'doc', 'ops', 'ba', 'ux', 'data', 'tri'];
   const teams = ['Backend team', 'Frontend team', 'Docs team'];
-  const perColumn = n > 8 ? 4 : 3;
   return D.screen((box) => {
-    const made = Array.from({ length: n }, (_, i) => ({ ...D.CARDS[145], key: `KAN-${300 + i}`, title: `Ticket ${300 + i} at work`, team: teams[i % 3], line: `Step ${1 + (i % 5)} of 6`, step: '', total: 0, whole: true }));
-    const names = ['in-progress', 'review', 'testing', 'todo', 'done'];
-    const columns = names.slice(0, Math.ceil(n / perColumn)).map((s, c) => [s, made.slice(c * perColumn, (c + 1) * perColumn), Math.min(perColumn, n - c * perColumn)]);
+    const many = n > 8;
+    // five columns of four: where every card is half, the whole ones go to the first six columns and rows
+    // no Done column here: Home draws at most three of its cards
+    const names = ['in-progress', 'review', 'testing', 'todo', 'backlog'];
+    const per = many ? 4 : 3;
+    const whole = (i) => (many ? i % per === 0 || i === 1 : true);
+    const moves = (i) => i < 6 || (many && i % per === 0 && i < 6 * per);
+    const made = Array.from({ length: n }, (_, i) => ({ ...D.CARDS[145], key: `KAN-${300 + i}`, title: `Ticket ${300 + i} at work`, team: teams[i % 3], line: `Step ${1 + (i % 5)} of 6`, step: '', total: 0, whole: whole(i), who: '', sub: '' }));
+    const columns = names.slice(0, Math.ceil(n / per)).map((s, c) => [s, made.slice(c * per, (c + 1) * per), Math.min(per, n - c * per)]);
     let html = D.board(box, { columns, shelfRows: 0, totals: true });
-    made.forEach((card, i) => { html = onCard(html, card.key, still({ role: roles[i % roles.length], team: card.team, still: i >= moving, el: i ? 'cast-other' : 'cast' })); });
-    const counted = `<span class="cast-note" data-v="Line under the board" style="left:${box.left}px;top:${box.H - 80}px">${moving} move, ${n - moving} hold still</span>`;
-    return D.header(box) + html + counted;
+    let moving = 0;
+    made.forEach((card, i) => {
+      const who = { role: roles[i % roles.length], team: card.team };
+      const tall = card.whole && /class="tk [^>]*tk-whole[^>]*$/.test(html.slice(0, html.indexOf(`data-el="card-${card.key}"`)));
+      if (!tall) { html = onCard(html, card.key, CAST.face({ ...who, state: 'work', size: 48, el: 'face' }), 'tk-face'); return; }
+      const run = moving < 6 && moves(i);
+      moving += run ? 1 : 0;
+      html = onCard(html, card.key, still({ ...who, still: !run, el: i ? 'cast-other' : 'cast' }));
+    });
+    return D.header(box) + html;
   });
 }
 
-// ---- the shelf: the team that has no run
-const cell = (o) => `<button type="button"${at({ v: 'Team on the shelf', el: o.el ?? 'shelf-docs', focus: o.focus, f: 'people[]' })} class="${o.look ? `is-${o.look}` : ''}" aria-label="${esc(o.name)}">${CAST.figure({ role: 'lead', team: 'Docs team', tone: o.tone, state: o.state ?? 'rest', size: 200, el: 'cast', label: `Lead, ${o.name}, ${CAST.STATE_WORDS[o.state ?? 'rest']}` })}<b>${esc(o.name)}</b></button>`;
+// ---- the shelf: the lead of a team that has no run, standing on the widgets at the right (AutoHome)
+const cell = (o, x, y) => `<button type="button" class="cast-free${o.look ? ` is-${o.look}` : ''}" style="left:${x}px;top:${y}px"${at({ v: 'Team on the shelf', el: o.el ?? 'shelf-docs', focus: o.focus, f: 'people[]', label: `${o.name}: open its project` })}>${CAST.figure({ role: 'lead', team: 'Docs team', tone: o.tone, state: 'rest', size: 166, el: 'cast', label: `Lead, ${o.name}, resting` })}<b>${esc(o.name)}</b></button>`;
 function shelf(o = {}) {
   return D.screen((box) => {
     const columns = ['todo', 'in-progress', 'review', 'testing', 'done'].map((s) => D.columnOf(s));
     columns[2] = ['review', [columns[2][1][0]], 1];
     columns[3] = ['testing', [], 0];
     columns[4] = ['done', [columns[4][1][0]], 1];
-    // an upright screen has no room at the right: the row stands at the left, above the taller shelf
-    const upright = box.W < 1340;
-    const x = upright ? box.left : box.left + (o.cells?.length > 1 ? 616 : 924);
-    const lift = upright ? 160 : 0;
-    const row = o.empty
-      ? `<span class="cast-note" data-v="Line under the board" style="left:${x}px;top:${box.H - 680 - lift}px">No team rests</span>`
-      : `<div class="cast-row" data-el="shelf-row" data-v="Shelf of resting teams" style="left:${x}px;top:${box.H - 660 - lift}px">${(o.cells ?? [{ name: 'Docs team', ...o }]).map(cell).join('')}${o.more ? `<span data-el="shelf-more" data-v="Teams not drawn">${esc(o.more)}</span>` : ''}</div>`;
-    return D.header(box) + D.board(box, { columns, shelfRows: 2 }) + D.shelf(box) + row;
+    const cells = o.empty ? [] : (o.cells ?? [{ name: 'Docs team', ...o }]);
+    const widgets = D.shelf(box);
+    // just above the widgets, the first at the right edge of the screen, the next ones to its left
+    const top = Math.min(...[...widgets.matchAll(/top:(-?[\d.]+)px/g)].map((m) => Number(m[1])));
+    const drawn = cells.map((c, i) => cell(c, box.right - 200 - i * 180, top - (c.name.length > 20 ? 224 : 188))).join('');
+    const more = o.more ? `<span class="cast-more" data-el="shelf-more" data-v="Teams not drawn" style="left:${box.right - 200 - cells.length * 180 + 20}px;top:${top - 60}px">${esc(o.more)}</span>` : '';
+    return D.header(box) + D.board(box, { columns, shelfRows: 2 }) + widgets + `<div data-el="shelf-row" data-v="Shelf of resting teams">${drawn}${more}</div>`;
   });
 }
 
 // ---- the road: the lead on the release widget
 const STONES = window.SNAPSHOT.release.stones;
-/** The release widget at the foot of Home with the lead on a stone. o: {stones, counts, lead (state, or null), stone, note} */
+/** The release widget at the foot of Home with the lead on a stone. o: {stones, counts, lead (state, or null), stone} */
 function road(o = {}) {
   return D.screen((box) => {
     const stones = o.stones ?? STONES;
@@ -99,13 +109,26 @@ function road(o = {}) {
     const [x, y] = [box.left, box.H - 86 - D.CELL];
     const body = D.releaseBody(stones, 'Release 5.12, Filters that stay', counts, stones.length).replace(/<svg class="svg-lead"[\s\S]*?<\/svg>/, '');
     const step = 790 / Math.max(stones.length - 1, 1);
-    const i = o.stone ?? stones.indexOf('at_work');
+    // the first stone at work, otherwise the first that is not in
+    const first = stones.indexOf('at_work');
+    const i = o.stone ?? (first < 0 ? stones.findIndex((st) => st !== 'in') : first);
     const lead = o.lead === null ? '' : CAST.figure({ role: 'lead', team: 'Frontend team', state: o.lead ?? 'work', size: 72, el: 'lead', cls: 'cast-stand', x: x + Math.round(34 + step * i) - 36, y: y + Math.round(93 + 8 * Math.sin(i / 1.4)) - 66 });
     const widget = D.widget('release', '6x1', 'normal', x, y, { body, hit: false, el: 'release' });
-    return D.header(box) + D.board(box, { shelfRows: 1 }) + widget + lead + (o.note ? `<span class="cast-note" data-v="Line under the board" style="left:${x + 930}px;top:${y + 40}px">${esc(o.note)}</span>` : '');
+    return D.header(box) + D.board(box, { shelfRows: 1 }) + widget + lead;
   });
 }
 const stonesIn = (n) => STONES.map((s, i) => (i < n ? 'in' : i === n ? 'at_work' : s));
+
+// ---- widgets that carry a character: Your turn (AutoHome) and Ticket
+/** The board with one widget at its foot and a character on it. o: {kind, size, who (figure options), at (offset in the widget)} */
+function onWidget(o) {
+  return D.screen((box) => {
+    const [x, y] = [box.left, box.H - 86 - (o.size === '2x2' ? 2 * D.CELL + 14 : D.CELL)];
+    const widget = D.widget(o.kind, o.size, 'normal', x, y, { hit: false, el: o.kind });
+    const who = CAST.figure({ el: 'cast', cls: 'cast-stand', x: x + o.at[0], y: y + o.at[1], ...o.who });
+    return D.header(box) + D.board(box, { shelfRows: o.size === '2x2' ? 2 : 1 }) + widget + who;
+  });
+}
 
 const SPEC = {
   'card.work': () => state('work'),
@@ -117,20 +140,23 @@ const SPEC = {
   'card.hover': () => state('work', { looks: { 'KAN-145': 'hover' } }, (box) => tip(box, 'Developer, Backend team, at work')),
   'card.pressed': () => state('work', { looks: { 'KAN-145': 'pressed' } }),
   'card.focus': () => state('work', { looks: { 'KAN-145': 'focus' }, focus: 'KAN-145' }),
-  'card.face': () => home({ card: { whole: false }, figure: CAST.face({ role: 'dev', team: 'Backend team', size: 48, el: 'face', label: 'Developer, Backend team, at work' }) }),
+  'card.face': () => home({ card: { whole: false }, cls: 'tk-face', figure: CAST.face({ role: 'dev', team: 'Backend team', size: 48, el: 'face', label: 'Developer, Backend team, at work' }) }),
   'card.long': () => state('work', { card: { team: 'Customer support and billing questions team', title: 'Keep the filter state when the user reloads the page or opens another project' }, cast: { team: 'Customer support and billing questions team', label: 'Developer, Customer support and billing questions team, at work' } }),
   'card.vi': () => state('work', { card: { team: 'Nhóm Giao diện người dùng', title: 'Giữ trạng thái bộ lọc khi tải lại trang' }, cast: { team: 'Nhóm Giao diện người dùng' } }),
-  'card.many': () => crowd(8, 6),
-  'card.too_many': () => crowd(20, 6),
+  'card.many': () => crowd(8),
+  'card.too_many': () => crowd(20),
   'card.no_colour': () => state('work', { card: { team: 'Operations team' }, cast: { team: 'Operations team' } }),
   'card.light_colour': () => state('work', { card: { team: 'Design team' }, cast: { team: 'Design team', tone: 'light' } }),
-  'card.own_role': () => state('work', { cast: { role: 'plain' } }, (box) => pill(box, 'Release notes writer', { y: box.head + 212, dx: 190 })),
-  'card.loading': () => home({ figure: CAST.letter('dev', { el: 'face', team: 'Backend team', size: 48 }) }),
-  'card.no_sheet': () => home({ figure: CAST.letter('dev', { el: 'face', team: 'Backend team', size: 48 }) }, (box) => pill(box, 'Picture not loaded', { y: box.head + 40 })),
-  'card.offline': () => state('work', { cast: { still: true } }, (box) => note(box, 'as of 14:32') + `<span class="cast-note" data-v="Line under the board" style="left:${box.left + 130}px;top:${box.H - 150}px">Not connected. Trying again.</span>`),
+  'card.own_role': () => state('work', { cast: { role: 'plain' } }, (box) => tip(box, 'Release notes writer, Backend team, at work')),
+  'card.loading': () => home({ figure: CAST.letter('dev', { el: 'face', team: 'Backend team', size: 118 }) }),
+  'card.no_sheet': () => home({ card: { line: 'Step 3 of 6' }, figure: CAST.letter('dev', { el: 'face', team: 'Backend team', size: 118 }) }),
+  'card.offline': () => state('work', { cast: { still: true } }, (box) => `<span class="cast-note" data-el="cast-note" data-v="Line under the board" role="status" style="left:${box.left}px;top:${box.H - 150}px">Not connected. Trying again. As of 14:32.</span>`),
   'card.moved': () => state('work', { place: 'testing' }),
+  'card.outside': () => state('work', { outside: true }),
+  'card.held': () => state('work', { cast: { still: true } }, (box) => note0(box, 'Calm, low battery or a hidden page: every character holds still')),
+  'card.turn_widget': () => onWidget({ kind: 'your_turn', size: '2x2', who: { role: 'pm', team: 'Frontend team', state: 'ask', size: 138 }, at: [156, -4] }),
+  'card.ticket_widget': () => onWidget({ kind: 'ticket', size: '2x1', who: { role: 'dev', team: 'Backend team', state: 'work', size: 72 }, at: [208, -62] }),
   'shelf.resting': () => shelf(),
-  'shelf.working': () => shelf({ state: 'work' }),
   'shelf.hover': () => shelf({ look: 'hover' }),
   'shelf.pressed': () => shelf({ look: 'pressed' }),
   'shelf.focus': () => shelf({ look: 'focus', focus: true }),
@@ -139,9 +165,9 @@ const SPEC = {
   'shelf.empty': () => shelf({ empty: true }),
   'road.walking': () => road(),
   'road.stepped': () => road({ stones: stonesIn(8), counts: '8 of 11 in, 2 at work, 1 set aside', stone: 8 }),
-  'road.ready': () => road({ stones: STONES.map(() => 'in'), counts: '11 of 11 in', lead: 'done', stone: 10, note: 'Release 5.12 is ready' }),
-  'road.paused': () => road({ lead: 'rest', note: 'Paused' }),
-  'road.asks': () => road({ lead: 'ask', note: 'Waits for you' }),
+  'road.ready': () => road({ stones: STONES.map(() => 'in'), counts: '11 of 11 in, ready', lead: 'done', stone: 10 }),
+  'road.paused': () => road({ counts: '7 of 11 in, paused', lead: 'rest' }),
+  'road.asks': () => road({ counts: '7 of 11 in, waits for you', lead: 'ask' }),
   'road.many': () => road({ stones: Array.from({ length: 140 }, (_, i) => (i < 61 ? 'in' : 'waiting')), counts: '61 of 140 in', lead: null }),
 };
 const render = Object.fromEntries(Object.entries(SPEC).map(([k, v]) => [`cast.${k}`, v]));

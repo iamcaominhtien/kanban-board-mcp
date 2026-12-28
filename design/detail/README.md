@@ -116,7 +116,7 @@ A state that nothing leaves has `leaves_by: ["none: <the rule>"]` and `moves: []
 
 ## Check it
 
-    node design/detail/check.mjs            # everything, about 3 minutes
+    node design/detail/check.mjs            # everything, about 9 minutes
     node design/detail/check.mjs --write    # after a change: makes states.js, the texts of the moves and the tables again
     node --test design/detail/check.test.mjs    # that the check finds each kind of fault
     node --test design/detail/home.test.mjs     # the sample day of Home

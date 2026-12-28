@@ -16,6 +16,15 @@ How to read this page: open `cast.html` in a browser, no server or network neede
 | A very light team colour | Darkened until white letters have 4.5:1 | Dark letters on light teams: two kinds of cast side by side |
 | A role the user made | The plain sheet in the team’s colour, the role’s name in words | The sheet of the nearest built-in role: it says a wrong thing |
 | Every screen | The call, the window, the tab and the lock screen draw a character with the same part, so the colour of a team without one and the plain sheet of a made role are the same there | A rule for each screen |
+| How a light colour is darkened | Scaled toward black in sRGB until white letters have 4.5:1 | A step in another colour space: the app has no such helper |
+| The letters of a role the user made | “AI” on the body, the role’s name in words beside it | The first letters of the name: two roles can share them |
+| A card that Home shows at half size | The face alone, one line of text kept | The whole figure: it covers the title |
+| Who says it for a screen reader | The card’s label carries role and state; the picture on the card is hidden from it. The full role and team are in the title | The picture labelled too: the same words twice |
+| More than six moving at once | The six that changed last move, counted over cards, shelf, road and widgets (not the call); ties by ticket number. The others show frame 0 | All move: the page is never still |
+| Calm, battery saving, a hidden page | As with reduced motion: frame 0 | Slower movement: still movement |
+| The road | The lead of the first team at work, else of the first team not all in, stands on the stone; it walks in 600 ms | One per team on the stone: the road is one line |
+| Done | Its sheet plays once and holds; then the card is as the others (#513), unless the server still says rest | Loop: it asks for attention for good |
+| The shelf | Above the widgets at the right, by name, three at most, then “+n teams rest”, which takes no click | Under the board: it pushes the cards up |
 
 ## Sizes
 
@@ -49,8 +58,8 @@ How to read this page: open `cast.html` in a browser, no server or network neede
 
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
-| `work` | the run of the card starts or goes on | the run stops to ask → ask; the ticket is sent back again and set aside → stuck; the run ends well → done; the run is cancelled or the app closes → rest; the run passes from the Developer to the Reviewer → handover; the pointer is over the card → hover; Tab reaches the card → focus; the column has room for half cards only → face; a team name is very long → long; Vietnamese names come from the board → vi; more than six runs work at once → many; the team has no colour → no_colour; the team colour is very light → light_colour; a role the user made takes the card → own_role; the board cannot be reached → offline; somebody else moves the ticket to Testing → moved; the page opens and the sheet is not there yet → loading | columns[].tickets[].worker.state work, .role, .color | Tab reaches each card; the character is part of the card and takes no focus of its own |
-| `ask` | the run asks a question | the question is answered → work; you cancel the run while it waits → stuck; the question is withdrawn and the run stops → rest | columns[].tickets[].worker.state ask | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `work` | the run of the card starts or goes on | the run stops to ask → ask; the ticket is sent back again and set aside → stuck; the run ends well → done; the run is cancelled or the app closes → rest; the run passes from the Developer to the Reviewer → handover; the pointer is over the card → hover; Tab reaches the card → focus; the column has room for half cards only → face; a team name is very long → long; Vietnamese names come from the board → vi; more than six runs work at once → many; the team has no colour → no_colour; the team colour is very light → light_colour; a role the user made takes the card → own_role; the board cannot be reached → offline; somebody else moves the ticket to Testing → moved; the run comes from your own outside AI → outside; calm is chosen, the battery is low or the page is hidden → held; the Your turn widget is on Home → turn_widget; a Ticket widget is on Home → ticket_widget; the page opens and the sheet is not there yet → loading | columns[].tickets[].worker.state work, .role, .color | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `ask` | the run asks a question | the question is answered → work; you cancel the run, or the question is withdrawn and the run stops → rest | columns[].tickets[].worker.state ask | Tab reaches each card; the character is part of the card and takes no focus of its own |
 | `stuck` | the ticket was sent back twice and is set aside | Try once more → work; Accept anyway → done; Leave it or Move out → rest | columns[].tickets[].worker.state stuck | Tab reaches each card; the character is part of the card and takes no focus of its own |
 | `done` | the run ends well; it cheers once | 5 s pass → rest; the ticket gets a new run → work; the join check fails the third time → stuck | columns[].tickets[].worker.state done, 5 s | Tab reaches each card; the character is part of the card and takes no focus of its own |
 | `rest` | no run goes on; it sits with its eyes closed | a run starts → work | columns[].tickets[].worker.state rest | Tab reaches each card; the character is part of the card and takes no focus of its own |
@@ -70,6 +79,10 @@ How to read this page: open `cast.html` in a browser, no server or network neede
 | `no_sheet` | the sheet cannot be loaded: the first letter stays | the next reading tries the sheet again → loading | columns[].tickets[].worker.role | Tab reaches each card; the character is part of the card and takes no focus of its own |
 | `offline` | the board cannot be reached: still pictures of the last reading | the board is back → work | at | Tab reaches each card; the character is part of the card and takes no focus of its own |
 | `moved` | somebody else moved the ticket: the character goes with its card | the ticket comes back to In progress → work | columns[].tickets[] status | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `outside` | your own outside AI works on a ticket: its character is the MCP one | it stops → work | columns[].tickets[].worker.role mcp | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `held` | calm, a low battery or a hidden page: every character holds its first frame | the page is seen again → work | preference calm, system | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `turn_widget` | the Your turn widget: the one who asks stands on it | the question is answered → work | questions[0].asker | Tab reaches each card; the character is part of the card and takes no focus of its own |
+| `ticket_widget` | a Ticket widget: the one at work on that ticket stands on it | the run ends → work | columns[].tickets[].worker | Tab reaches each card; the character is part of the card and takes no focus of its own |
 
 ### The seventeen kinds
 
@@ -113,9 +126,19 @@ How to read this page: open `cast.html` in a browser, no server or network neede
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
 | Words on pointing | – | --space-7 --space-12 | – | --radius-12 | text --cream; ground --night; shadow --shadow-widget | --text-14, --weight-700, --leading-body | --layer-menu | default | not clickable | not reached | its words | fixed words | none |
 | Face, 48 px | width --size-48; height --size-48 | 0 | – | 50% | text --night; ground --sky | --text-14, --weight-800, --leading-body | – | pointer | not clickable | not reached | “Developer, Backend team, at work” (img) | columns[].tickets[].worker.role | none |
-| Line under the board | – | --space-8 --space-14 | – | --radius-14 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Note over a card | – | --space-4 --space-10 | – | --radius-round | text --night; ground --yellow; shadow --shadow-widget | --text-13, --weight-700, --leading-body | --layer-moving | default | not clickable | not reached | its words | fixed words | none |
-| Letter of a role | width --size-48; height --size-48 | 0 | – | 50% | text --night; ground --sky | --text-14, --weight-800, --leading-body | – | pointer | not clickable | not reached | “Developer, Backend team, at work” (img) | fixed words | none |
+| Letter of a role | width --size-118; height --size-118 | 0 | – | 50% | text --night; ground --sky | --text-44, --weight-800, --leading-body | – | pointer | not clickable | not reached | “Developer, Backend team, at work” (img) | fixed words | none |
+| Line under the board | – | --space-8 --space-14 | – | --radius-14 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words (status) | fixed words | none |
+| Line about calls | height --size-48 | 0 --space-20 | – | --radius-24 | text --cream; ground --navy; edge --space-2 dashed --cream | --text-15, --weight-600, --leading-body | --layer-panel | default | not clickable | not reached | its words | fixed words | none |
+| Progress of a half card | height --size-4 | 0 | – | – | text --night; ground --blue | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
+| Widget, 2x2 | width --size-294; height --size-294 | 0 | – | --radius-24 | text --night; ground --orange; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Your turn” | fixed words | none |
+| Heading of a widget | – | 0 | --space-8 | – | text --night | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | fixed words | none |
+| Main sentence of a widget | – | 0 | – | – | text --night | --text-25, --weight-700, --leading-big | – | default | not clickable | not reached | its words | questions[].text, ticket.title | none |
+| Small line of a widget | – | 0 | – | – | text --night | --text-13, --weight-500, --leading-body | – | default | not clickable | not reached | its words | questions[].default_at, questions[].options, ticket.note | none |
+| Answer button | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --cream; ground --night; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | questions[].options | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --navy; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Answer button, second | min-height --size-touch | 0 --space-12 | – | --radius-14 | text --night; ground --butter-soft; edge 0 solid transparent | --text-15, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | questions[].options | pointer over: colours: text --night; ground --butter; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Character, 138 px | width --size-138; height --size-138 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Project manager, Frontend team, needs you” (img) | columns[].tickets[].worker.role | none |
+| Widget, 2x1 | width --size-294; height --size-140 | 0 | – | --radius-24 | text --night; ground --work; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Ticket” | fixed words | none |
+| Character, 72 px | width --size-72; height --size-72 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Developer, Backend team, at work” (img) | columns[].tickets[].worker.role | none |
 
 ## Part: cast.shelf
 
@@ -123,14 +146,13 @@ How to read this page: open `cast.html` in a browser, no server or network neede
 
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
-| `resting` | a team has no run: its lead rests on the shelf with the team name | the Docs lead opens a ticket → working; the pointer is over a team → hover; Tab reaches a team → focus; a team name is very long → long; three teams rest → many; the last team is removed → empty | teams with no run | Tab reaches each team on the shelf; Enter opens its project |
-| `working` | the lead has a run | its run ends → resting | teams with a run | Tab reaches each team on the shelf; Enter opens its project |
+| `resting` | a team has no run: its lead rests on the widgets at the right, with the team name | the Docs lead opens a ticket → empty; the pointer is over a team → hover; Tab reaches a team → focus; a team name is very long → long; three teams rest → many | teams with no run | Tab reaches each team on the shelf; Enter opens its project |
 | `hover` | the pointer is over a team | the pointer leaves → resting; the team is pressed → pressed | team name | Tab reaches each team on the shelf; Enter opens its project |
 | `pressed` | the pointer button is down | the button is released and the project opens → resting | team name | Tab reaches each team on the shelf; Enter opens its project |
 | `focus` | Tab reaches a team | Tab moves on → resting | team name | the team has the focus; Tab goes on |
 | `long` | a long Vietnamese team name wraps under its lead | the team is renamed → resting | team name | Tab reaches each team on the shelf; Enter opens its project |
-| `many` | three resting teams side by side; a fourth and more are counted | runs start for most teams → resting | teams with no run | Tab reaches each team on the shelf; Enter opens its project |
-| `empty` | no team rests: nothing stands on the shelf | a team stops working → resting | no team without a run | Tab reaches each team on the shelf; Enter opens its project |
+| `many` | three resting teams side by side, leftwards from the edge; a fourth and more are counted | runs start for most teams → resting | teams with no run | Tab reaches each team on the shelf; Enter opens its project |
+| `empty` | no team rests: nothing stands on the widgets | a team stops working → resting | no team without a run | Tab reaches each team on the shelf; Enter opens its project |
 
 ### The seventeen kinds
 
@@ -147,11 +169,11 @@ How to read this page: open `cast.html` in a browser, no server or network neede
 | pressed | `cast.shelf.pressed` |
 | keyboard focus | `cast.shelf.focus` |
 | disabled with its reason | none: a team on the shelf is always open to a click |
-| at work | `cast.shelf.working` |
+| at work | none: a team with a run is not on the widgets: its character is on its card |
 | done | none: the shelf holds the teams with no run: an end is seen on the card |
 | failed | none: a run that failed is shown on its card, set aside |
 | not connected | none: the shelf keeps the last reading; card.offline says the board is not connected |
-| changed by somebody else meanwhile | `cast.shelf.working` |
+| changed by somebody else meanwhile | `cast.shelf.empty` |
 | no right to change | none: the shelf only shows who rests |
 
 ### Values
@@ -183,12 +205,11 @@ How to read this page: open `cast.html` in a browser, no server or network neede
 | Big number | – | 0 | – | – | text --cream | --text-56, --weight-800, --leading-num | – | default | not clickable | not reached | its words | usage[].five_hour.used, reviews.length, overdue.length | none |
 | Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --night; ground --yellow; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Review” | fixed words | none |
 | Folded apps | height 100% | 0 | --space-6 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | apps[] | none |
-| Shelf of resting teams | – | --space-12 --space-18 | --space-14 | --radius-24 | text --night; ground --paper; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Team on the shelf | – | --space-4 | --space-4 | --radius-14 | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | – | pointer | at least 44 × 44 px, grows with its text | in reading order | “Docs team” | people[] | pointer over: colours: text --night; ground --sand-soft; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Character, 200 px | width --size-200; height --size-200 | 0 | – | – | text --quiet | --text-13, --weight-400, --leading-body | – | pointer | not clickable | not reached | “Lead, Docs team, resting” (img) | columns[].tickets[].worker.role | none |
+| Shelf of resting teams | – | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
+| Team on the shelf | width --size-168 | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “Docs team: open its project” | people[] | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Character, 166 px | width --size-166; height --size-166 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | “Lead, Docs team, resting” (img) | columns[].tickets[].worker.role | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Teams not drawn | – | 0 | – | – | text --quiet | --text-13, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
-| Line under the board | – | --space-8 --space-14 | – | --radius-14 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
+| Teams not drawn | – | --space-6 --space-12 | – | --radius-12 | text --cream; ground --navy | --text-14, --weight-700, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
 
 ## Part: cast.road
 
@@ -245,4 +266,3 @@ How to read this page: open `cast.html` in a browser, no server or network neede
 | Heading of a widget | – | 0 | --space-8 | – | text --cream | --text-14, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | release.version, release.name | none |
 | Character, 72 px | width --size-72; height --size-72 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Lead, Frontend team, at work” (img) | columns[].tickets[].worker.role | none |
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
-| Line under the board | – | --space-8 --space-14 | – | --radius-14 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |

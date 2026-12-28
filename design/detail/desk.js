@@ -119,10 +119,10 @@ const D = (() => {
     const width = Math.max(12, Math.round((222 - 6 * c.total) / c.total));
     return `<span class="tk-brush" data-v="Steps on a whole card" data-f="ticket.tasks_done, ticket.tasks_total" aria-hidden="true">${Array.from({ length: c.total }, (_, i) => `<i class="${i < c.done ? 'on' : 'off'} ${i % 2 ? 'tilt-b' : 'tilt-a'}" style="width:${width}px"></i>${i === c.done - 1 ? STAR : ''}`).join('')}</span>`;
   };
-  /** A card. why: waits, running, own, failed, idle (in progress with no run), review, done, or none. */
+  /** A card. why: waits, running, own, failed, idle (in progress with no run), review, done, or none. c.plain keeps a half card to its own words. */
   function card(c, x, y, o = {}) {
     // a half card has no line under its title, so one that waits says it where the key stands
-    const second = c.why === 'waits' && !c.whole ? 'Waits for your answer' : c.sub;
+    const second = c.why === 'waits' && !c.whole && !c.plain ? 'Waits for your answer' : c.sub;
     const cls = `tk${c.why ? ` tk-${c.why}` : ''}${c.whole ? ' tk-whole' : ''}${o.moving ? ' tk-moving' : ''}${o.look ? ` is-${o.look}` : ''}`;
     const sub = second ? `<span class="ts" data-v="Second line of a card" data-f="ticket.key, ticket.note">${esc(second)}</span>` : '';
     const who = c.who ? `<span class="dc dc-${c.who}" data-v="Who works on it" title="${WHO[c.who] ?? c.who}" aria-hidden="true">${c.who === 'CC' ? '&gt;_' : c.who}</span>` : '';

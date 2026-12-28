@@ -60,7 +60,7 @@ const CAST = (() => {
     { id: 'rev', role: 'rev', team: 'Frontend team', who: 'Reviewer, Frontend team', sub: 'KAN-207, A link opens the same filters', text: 'The link shows the name of the person you filter by. Use a code in its place?', options: [['Use a code', 'Suggested. About 20 minutes more.'], ['Keep the name', 'Anyone who gets the link can read it.']], tag: 'KAN-207 waits', said: 'Reviewer, Frontend: Use a code' },
     { id: 'cc', role: 'mcp', team: null, who: 'Your Claude Code', sub: 'KAN-158, Guide page for filters', text: 'The guide page for filters is ready to read.', options: [['Open the page', ''], ['Not now', '']], tag: 'ready to read', news: true },
   ];
-  const LONG_TEXT = 'Người dùng đã đổi tên dự án trong lúc liên kết cũ vẫn còn trong hộp thư: giữ liên kết cũ chạy thêm một phiên bản nữa, hay đổi hướng ngay sang tên mới và báo cho mọi người trong nhóm?';
+  const LONG_TEXT = 'Người dùng đã đổi tên dự án trong lúc liên kết cũ vẫn còn trong hộp thư, trong ghi chú của nhóm khác và trong các trang hướng dẫn đã in ra từ tháng trước. Nếu giữ liên kết cũ chạy thêm một phiên bản, mọi người mở đúng dự án như trước, nhưng bảng phải nhớ cả hai tên, phần lọc phải đọc được cả hai dạng địa chỉ và bài kiểm thử cần thêm sáu trường hợp mới. Nếu đổi hướng ngay sang tên mới, mã gọn hơn và không còn hai đường song song, nhưng ai bấm vào liên kết cũ sẽ thấy một trang trống cho đến khi có người gửi lại địa chỉ mới. Còn một cách nữa: mở liên kết cũ, hiện một dòng nhắc ở đầu trang nói rằng địa chỉ đã đổi, kèm nút chép địa chỉ mới, rồi bỏ hẳn liên kết cũ ở phiên bản sau. Cách này mất thêm khoảng nửa ngày và một lượt xem lại giao diện. Trong ba cách đó, bạn muốn nhóm làm theo cách nào, và có cần báo trước cho những người đang dùng liên kết cũ hay không? Nếu bạn chưa chắc, nhóm sẽ giữ cả hai địa chỉ thêm một phiên bản và hỏi lại bạn trước khi bản sau đó được phát hành. Cảm ơn bạn rất nhiều.';
 
   /**
    * The question card of a caller. o: {call, x, y (or bottom), w, side ('left' or 'right'), later (false hides it), laterWhy, options,
@@ -71,7 +71,9 @@ const CAST = (() => {
     const why = o.off;
     const option = ([name, cost], i) => {
       const k = i ? 'no' : 'yes';
-      return `<button type="button" class="opt opt-${k}${o.look?.[k] ? ` is-${o.look[k]}` : ''}"${at({ v: i ? 'Answer, the other one' : 'Answer, suggested', el: `opt-${k}`, f: 'questions[].options', to: why ? undefined : o.to?.[k], focus: o.focus === k, why })}><b>${esc(name)}</b>${cost ? `<span>${esc(cost)}</span>` : ''}</button>`;
+      // the suggested answer is orange; with no suggestion, and for news, both are alike
+      const paint = c.news || o.neutral ? 'no' : k;
+      return `<button type="button" class="opt opt-${paint}${o.look?.[k] ? ` is-${o.look[k]}` : ''}"${at({ v: i ? 'Answer, the other one' : 'Answer, suggested', el: `opt-${k}`, f: 'questions[].options', to: why ? undefined : o.to?.[k], focus: o.focus === k, why })}><b>${esc(name)}</b>${cost ? `<span>${esc(cost)}</span>` : ''}</button>`;
     };
     const later = o.later === false || c.news ? '' : `<button type="button" class="ask-later${o.look?.later ? ` is-${o.look.later}` : ''}"${at({ v: 'Later', el: 'later', to: why ? undefined : o.laterTo, focus: o.focus === 'later', why })}>Later, remind me in 10 min</button>`;
     const options = o.options === undefined ? c.options : o.options;
@@ -92,8 +94,56 @@ const CAST = (() => {
   /** The tile for those the row has no room for. */
   const more = (n, o) => `<button type="button" class="more-tile${o.look ? ` is-${o.look}` : ''}" style="left:${o.x}px;top:${o.y}px"${at({ v: 'More who wait', el: 'more', to: o.to, focus: o.focus })}>+${n} more</button>`;
   /** "Sent in 10 s · Undo": the words, the seconds left (a move counts them down) and the button. */
-  const toast = (words, o) => `<output class="toast-call" style="left:${o.x}px;top:${o.y}px" data-el="toast" data-v="Line after an answer"><span data-v="Words of the line"><b data-f="questions[].answer">${esc(words)}</b>, sent in <span data-el="count" data-f="questions[].undo_until">${o.seconds ?? 10}</span> s</span><button type="button" class="bt${o.look ? ` is-${o.look}` : ''}"${at({ v: 'Button, main', el: 'undo', to: o.to, focus: o.focus })}>Undo</button></output>`;
+  const toast = (words, o) => `<output class="toast-call" style="left:${o.x}px;top:${o.y}px" data-el="toast${o.n ?? ''}" data-v="Line after an answer"><span data-v="Words of the line"><b data-f="questions[].answer">${esc(words)}</b>, sent in <span data-el="count${o.n ?? ''}" data-f="questions[].undo_until">${o.seconds ?? 10}</span> s</span><button type="button" class="bt${o.look ? ` is-${o.look}` : ''}"${at({ v: 'Button, main', el: `undo${o.n ?? ''}`, to: o.to, focus: o.focus })}>Undo</button></output>`;
 
-  return { figure, face, letter, ask, waiter, more, toast, moving, CALLS, LONG_TEXT, ROLES, STATE_WORDS, FRAMES, nameOf };
+  /** Puts HTML inside the card `key` of `html` and marks the card, so that its words leave the character room. */
+  function onCard(html, key, inside, cls = 'tk-cast') {
+    const at0 = html.indexOf(`data-el="card-${key}"`);
+    if (at0 < 0) return html;
+    const open = html.lastIndexOf('<button', at0);
+    const close = html.indexOf('</button>', at0);
+    const tag = html.slice(open, at0).replace('class="tk ', `class="tk ${cls} `);
+    return `${html.slice(0, open)}${tag}${html.slice(at0, close)}${inside}${html.slice(close)}`;
+  }
+
+  // ---- the board of design/source/CallTry and CallLock, with the characters on their cards
+  const half = (key, title, o = {}) => ({ key, title, who: '', sub: key, team: '', line: '', step: '', done: 0, total: 0, why: o.why, whole: false, ...o });
+  const whole = (key, title, team, line, o = {}) => half(key, title, { team, line, sub: '', whole: true, ...o });
+  const CALL_BOARD = [
+    ['todo', [half('KAN-152', 'Fix ghost card after a cancelled drag', { who: 'HM', sub: '' }), half('KAN-160', 'Shortcut to jump between columns', { who: 'AN', sub: '' })], 2],
+    ['in-progress', [
+      whole('KAN-208', 'Old links still open', 'Backend team', 'Waits for you', { why: 'waits' }),
+      whole('KAN-145', 'Import retries after a dropped connection', 'Backend team', 'Step 2 of 6', { why: 'running' }),
+      half('KAN-161', 'Say when a filter hides a new ticket', { why: 'waits', sub: '', plain: true })], 3],
+    ['review', [
+      whole('KAN-207', 'A link opens the same filters', 'Frontend team', 'Waits for you', { why: 'waits' }),
+      half('KAN-158', 'Guide page for filters', { why: 'review', sub: 'Asks for your review' })], 2],
+    ['testing', [whole('KAN-157', 'Same speed with 400 tickets', 'Backend team', 'Step 4 of 6', { why: 'running' })], 1],
+    ['done', [
+      half('KAN-159', 'Filter by a deleted tag says so', { why: 'done', sub: 'In the release' }),
+      half('KAN-153', 'Copy the link from the bar', { why: 'done', sub: 'In the release' }),
+      half('KAN-154', 'Short words in the address', { why: 'done', sub: 'In the release' })], 7],
+  ];
+  /** Who stands on which card: role, team, state. A card that is not on the board is left out. */
+  const WHOLE_CAST = { 'KAN-208': ['sec', 'Backend team', 'ask'], 'KAN-145': ['dev', 'Backend team', 'work'], 'KAN-207': ['rev', 'Frontend team', 'ask'], 'KAN-157': ['qa', 'Backend team', 'work'], 'KAN-211': ['pm', 'Frontend team', 'ask'] };
+  const HALF_CAST = { 'KAN-161': ['dev', 'Backend team', 'ask'], 'KAN-158': ['mcp', null, 'done'] };
+  const TICK = '<svg class="lock-tick" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7 12.5l3.4 3.4L17 9"/></svg>';
+  /**
+   * The cards of `html` (D.board, still buttons) with their characters. o: {still, states (key to another state)}
+   */
+  function castOn(html, o = {}) {
+    let out = html;
+    // a low window draws a whole card as a half one: it then has room for the face only
+    const tall = (key) => /class="tk [^>]*tk-whole[^>]*$/.test(out.slice(0, out.indexOf(`data-el="card-${key}"`)));
+    for (const [key, [role, team, state]] of Object.entries(WHOLE_CAST)) {
+      const who = { role, team, state: o.states?.[key] ?? state };
+      out = tall(key) ? onCard(out, key, figure({ ...who, size: 118, still: o.still, el: `card-cast-${key}` })) : onCard(out, key, face({ ...who, size: 48, el: `card-cast-${key}` }), 'tk-face');
+    }
+    for (const [key, [role, team, state]] of Object.entries(HALF_CAST)) out = onCard(out, key, face({ role, team, state: o.states?.[key] ?? state, size: 48, el: `card-face-${key}` }), 'tk-face');
+    for (const key of ['KAN-159', 'KAN-153', 'KAN-154']) out = onCard(out, key, TICK, 'tk-face');
+    return out;
+  }
+
+  return { CALL_BOARD, half, whole, castOn, figure, face, letter, ask, waiter, more, toast, onCard, moving, CALLS, LONG_TEXT, ROLES, STATE_WORDS, FRAMES, nameOf };
 })();
 window.CAST = CAST;

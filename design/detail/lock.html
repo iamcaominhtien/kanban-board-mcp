@@ -27,36 +27,28 @@ const E = (s) => `lock.settings.${s}`;
 const Q = (s) => `lock.quiet.${s}`;
 const PW = (s) => `lock.password.${s}`;
 const LONG_TITLE = 'Keep the filter state when the user reloads the page or opens a shared link from a colleague who uses another language';
+const VI = { 'KAN-140': 'Thanh lọc giữ nguyên trạng thái', 'KAN-145': 'Nhập lại sau khi mất kết nối', 'KAN-152': 'Sửa thẻ ma sau khi huỷ kéo thả', 'KAN-208': 'Liên kết cũ vẫn mở được' };
 
-// ---- the board of design/source/CallLock: what the locked screen shows of each ticket
-const half = (key, title, o = {}) => ({ key, title, who: '', sub: key, team: '', line: '', step: '', done: 0, total: 0, why: o.why, whole: false, ...o });
-const whole = (key, title, team, line, o = {}) => half(key, title, { team, line, whole: true, ...o });
-const LOCK = [
-  ['todo', [half('KAN-152', 'Fix ghost card after a cancelled drag', { who: 'HM' }), half('KAN-160', 'Shortcut to jump between columns', { who: 'AN' })], 2],
-  ['in-progress', [
-    whole('KAN-208', 'Old links still open', 'Backend team', 'Waits for you', { why: 'waits', done: 3, total: 5 }),
-    whole('KAN-145', 'Import retries after a dropped connection', 'Backend team', 'Running cargo test', { why: 'running', step: 'Step 2 of 6', done: 2, total: 6 }),
-    half('KAN-161', 'Say when a filter hides a new ticket', { who: 'FE' })], 3],
-  ['review', [
-    whole('KAN-207', 'A link opens the same filters', 'Frontend team', 'Waits for you', { why: 'waits' }),
-    half('KAN-158', 'Guide page for filters', { who: 'CC', why: 'review', sub: 'Asks for your review' })], 2],
-  ['testing', [
-    whole('KAN-157', 'Same speed with 400 tickets', 'Backend team', 'Timing the list', { why: 'running', step: 'Step 4 of 6', done: 4, total: 6 }),
-    half('KAN-159', 'Filter by a deleted tag says so', { sub: 'In the release' })], 2],
-  ['done', [half('KAN-153', 'Copy the link from the bar', { why: 'done', sub: 'In the release' }), half('KAN-154', 'Short words in the address', { why: 'done', sub: 'In the release' })], 2],
-];
-const retitle = (title) => LOCK.map(([status, list, total]) => [status, list.map((c) => ({ ...c, title: title(c) })), total]);
-const HIDDEN = LOCK.map(([status, list, total]) => [status, list.map((c) => ({ ...c, title: c.key, sub: c.why === 'waits' ? 'Waits for you' : '', line: c.why === 'waits' ? 'Waits for you' : '' })), total]);
-const VI = { 'KAN-208': 'Liên kết cũ vẫn mở được', 'KAN-145': 'Giữ trạng thái bộ lọc khi mất kết nối', 'KAN-207': 'Một liên kết mở đúng các bộ lọc', 'KAN-152': 'Sửa thẻ ma sau khi huỷ kéo thả' };
+/** Takes a piece of Home as a picture: nothing on a locked screen takes a click, the focus or a name. */
+const pictureOf = (html) => html.replaceAll('<button type="button"', '<div').replaceAll('</button>', '</div>').replace(/ (aria-label|title|tabindex)="[^"]*"/g, '');
+/** The same without the marks a move or a table reads, for a miniature inside Settings. */
+const inert = (html) => pictureOf(html).replace(/ data-(el|v|f|to|why|focus)="[^"]*"/g, '').replace(/ data-(focus|halo)(?=[ >])/g, '');
 
-/** The cards of the board, drawn as pictures: nothing on a locked screen takes a click or the focus. */
-function pictures(box, columns) {
-  return D.board(box, { columns, shelfRows: 2 }).replaceAll('<button type="button"', '<div').replaceAll('</button>', '</div>').replace(/ aria-label="[^"]*"/g, '');
+// ---- where things stand
+/** The columns of the lock screen stand in the middle, whatever the window's width (LkNames, Lk219). */
+function boardOf(box, o) {
+  const count = o.columns?.length ?? (box.cols >= 12 ? 6 : 5);
+  const upright = box.ratio === '9x16';
+  const dx = upright ? 0 : Math.round((box.W - (count * 308 - 14)) / 2) - box.left;
+  // LkNames starts its columns 722 above the foot of a 1000 high screen; CallLock, with a question, 778
+  const head = upright ? box.head : Math.max(200, box.H - (o.asks ? 778 : 722));
+  const html = D.board({ ...box, head }, { columns: o.columns, shelfRows: 1 });
+  // the characters go onto the cards while these are still buttons; then the whole board becomes a picture
+  return `<div class="lock-board" data-el="lock-board" style="left:${dx}px">${pictureOf(o.cast ? CAST.castOn(html, { still: true }) : html)}</div>`;
 }
-const clock = (box, time = '14:32', date = 'Tuesday 14 October') => `<div class="lock-time" data-el="clock" data-v="Clock of the lock screen" style="left:${Math.round(box.W / 2) - 170}px;top:${box.head - 142}px;width:var(--size-340)"><span class="lock-clock">${time}</span><span class="lock-date">${date}</span></div>`;
-const pass = (box) => `<div class="lock-pass" data-v="Where the system draws its password field" style="left:${Math.round(box.W / 2) - 162}px;top:${box.H - 76}px">Password, drawn by the system</div>`;
-const line = (box, text, el = 'asof', top) => `<div class="lock-line" data-el="${el}" data-v="Line on the lock screen" style="left:${Math.round(box.W / 2) - 260}px;top:${top ?? box.H - 138}px;width:var(--size-520)">${esc(text)}</div>`;
-const face = (c, o) => `<div class="lock-face${c.news ? ' is-news' : ''}" data-v="One who waits, on the lock screen" style="left:${o.x}px;top:${o.y}px">${CAST.figure({ role: c.role, team: c.team, state: c.news ? 'done' : 'ask', size: 96, label: c.who })}<span>${esc(o.tag ?? c.tag)}</span></div>`;
+const clock = (box, time = '14:32', asOf) => `<div class="lock-time" data-halo data-el="clock" data-v="Clock of the lock screen" style="left:${Math.round(box.W / 2) - 170}px;top:${box.ratio === '9x16' ? box.head - 240 : 54}px"><span class="lock-clock" data-el="digits">${time}</span><span class="lock-date">Tuesday 14 October${asOf ? ` <span data-el="asof">· as of ${asOf}</span>` : ''}</span></div>`;
+const pass = (box) => `<div class="lock-pass" data-v="Where the system draws its password field" style="left:${Math.round(box.W / 2) - 162}px;top:${box.H - 88}px">Password, drawn by the system</div>`;
+const line = (box, text, el = 'asof', top) => `<div class="lock-line" data-el="${el}" data-v="Line on the lock screen" style="left:${Math.round(box.W / 2) - 260}px;top:${top ?? box.H - 160}px">${esc(text)}</div>`;
 
 /** The places of a row of things of these widths, centred, wrapping onto rows above when the window is narrow. */
 function place(box, widths, y, gap = 14) {
@@ -73,68 +65,110 @@ function place(box, widths, y, gap = 14) {
     return row.map((w) => { const at0 = { x, y: top }; x += w + gap; return at0; });
   });
 }
-const tile = (o, p) => `<div class="lock-tile t-${o.t}${o.wide ? ' wide' : ''}" data-v="Widget of the lock screen" style="left:${p.x}px;top:${p.y}px">${o.n === undefined ? '' : `<b>${esc(o.n)}</b>`}<span>${esc(o.words)}${o.small ? `<small>${esc(o.small)}</small>` : ''}</span></div>`;
-function tiles(box, list, y) {
-  const places = place(box, list.map((o) => (o.wide ? 294 : 140)), y);
-  return `<div data-el="tiles">${list.map((o, i) => tile(o, places[i])).join('')}</div>`;
+const WIDE = { '1x1': 140, '2x1': 294, '4x1': 602 };
+const BOARD_WIDGETS = [['your_turn', '1x1'], ['review', '1x1'], ['overdue', '1x1'], ['claude_usage', '2x1'], ['done_today', '1x1']];
+const NUMBER_WIDGETS = [['at_work', '2x1'], ['your_turn', '1x1'], ['review', '1x1'], ['overdue', '1x1'], ['done_today', '1x1'], ['claude_usage', '1x1']];
+const widgetPlaces = (box, list, lift = 0) => place(box, list.map(([, sz]) => WIDE[sz]), box.H - 260 - lift);
+/** The widgets of Home (B7a), as pictures. o: {answers (the count of To answer), lift (px above their usual row)} */
+function widgets(box, list, o = {}) {
+  const places = widgetPlaces(box, list, o.lift);
+  const drawn = list.map(([kind, sz], i) => {
+    const html = pictureOf(D.widget(kind, sz, 'normal', places[i].x, places[i].y, { hit: false }));
+    return kind === 'your_turn' && o.answers ? html.replace(/(<span class="wg-n[^>]*>)1</, `$1${o.answers}<`) : html;
+  });
+  return `<div data-el="tiles">${drawn.join('')}</div>`;
 }
-const GLANCE = [
-  { t: 'orange', n: '0', words: 'to answer' }, { t: 'yellow', n: '2', words: 'to review' }, { t: 'late', n: '1', words: 'overdue', small: 'since Monday' },
-  { t: 'navy', n: '62%', words: 'Claude, 5 hours', small: 'opens 16:40, week 41%', wide: true }, { t: 'cypress', n: '2', words: 'done today' },
-];
-const counts = (waits, review) => [
-  { t: 'blue', n: '3', words: 'at work', small: `${waits} waits for you` }, { t: 'orange', n: review, words: 'to answer' }, { t: 'yellow', n: '2', words: 'to review' },
-  { t: 'late', n: '1', words: 'overdue', small: 'since Monday' }, { t: 'cypress', n: '2', words: 'done today' }, { t: 'navy', words: 'Claude', small: 'opens 16:40', n: '62%', wide: true },
-];
+const ROSETTE = ([x, y]) => `<circle cx="${x}" cy="${y}" r="11" fill="none" stroke="var(--yellow)" stroke-width="5" stroke-linecap="round" stroke-dasharray="4 7"/><circle cx="${x}" cy="${y}" r="5" fill="var(--orange)"/>`;
+/** LkRest: the quiet night and what was done today. */
+function rest(box) {
+  const places = place(box, [294, 294], box.H - 260);
+  const quiet = `${D.art('2x1', D.moon(62, 232, 72, 38))}${D.h('Nobody is working')}${D.b('Nothing waits for you', 'questions.length', ' b-18 w-150')}${D.s('next run at 08:00', 'queue[].at', ' low')}`;
+  const done = `${D.art('2x1', `<g>${[[118, 34], [188, 30], [252, 38], [152, 82], [222, 90]].map(ROSETTE).join('')}</g>`)}${D.n('5', 'done_today')}${D.b('done today', '', ' b-17 low')}`;
+  const tile = (body, tone, el, p) => pictureOf(D.widget('claude_usage', '2x1', 'normal', p.x, p.y, { body, tone, el, hit: false }));
+  return `<div data-el="rest">${tile(quiet, 'navy', 'rest-quiet', places[0])}${tile(done, 'cypress', 'rest-done', places[1])}</div>`;
+}
 
-/** Who waits: the first with its question, the others beside it. o: {hidden, others, more} */
+// ---- titles hidden (LkBoard) and titles of other shapes
+const WHO = { HM: 'Ha My', AN: 'An Nguyen', TV: 'Tran Vu', CC: 'Your Claude Code' };
+const HOW = { 'KAN-152': 'Changed yesterday', 'KAN-160': 'Changed 5 days ago', 'KAN-155': 'Asks for your review', 'KAN-156': 'Asks for your review', 'KAN-138': 'Finished today', 'KAN-131': 'Finished 2 days ago', 'KAN-158': '4 of 5, 4 min' };
+/** The columns of Home with each card changed by `change`. */
+const homeColumns = (box, change) => (box.cols >= 12 ? ['backlog', 'todo', 'in-progress', 'review', 'testing', 'done'] : ['todo', 'in-progress', 'review', 'testing', 'done'])
+  .map((status) => { const [name, keys, total] = D.columnOf(status); return [name, keys.map((k) => change(D.CARDS[k])), total]; });
+/** A card without its title: a whole one keeps its number, a half one who has it and what it waits for. */
+const noTitle = (c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who] ?? c.who}`, sub: c.whole ? c.sub : (HOW[c.key] ?? '') });
+/** The CallLock board without its titles. */
+const callHidden = CAST.CALL_BOARD.map(([status, list, total]) => [status, list.map((c) => ({ ...c, title: c.whole || !c.who ? c.key : `${c.key}, ${WHO[c.who]}`, sub: c.whole ? '' : (HOW[c.key] ?? c.sub) })), total]);
+
+/** Who waits: the first with its question, the others beside it, all one row that comes and goes together. */
 function asks(box, o = {}) {
-  const y = box.H - 252;
   const others = o.others ?? [SEC, REV, CC];
   const widths = [756, ...others.map(() => 140), ...(o.more ? [140] : [])];
-  const places = place(box, widths, y);
-  const figure = CAST.figure({ role: PM.role, team: PM.team, state: 'ask', size: 214, label: PM.who });
-  const head = o.hidden ? `<div class="lock-asks-head"><span>PM, Frontend team waits</span></div>` : `<div class="lock-asks-head"><span>PM, Frontend team asks</span><span>2 min</span></div><p class="lock-asks-text" data-f="questions[].text">${esc(PM.text)}</p>`;
-  const banner = `<div class="lock-asks" data-el="banner" data-v="Question on the lock screen" style="left:${places[0].x}px;top:${places[0].y}px">${figure}${head}<p class="lock-asks-foot">Unlock to answer. Home opens on it.</p></div>`;
-  const faces = others.map((c, i) => face(c, { ...places[i + 1] })).join('');
+  const places = place(box, widths, box.H - 252);
+  const figure = CAST.figure({ role: PM.role, team: PM.team, state: 'ask', size: 214, label: PM.who, still: true });
+  const age = o.age === false ? '' : '<span>2 min</span>';
+  const head = o.hidden ? '<div class="lock-asks-head"><span>PM, Frontend team waits</span></div>' : `<div class="lock-asks-head"><span>PM, Frontend team asks</span>${age}</div><p class="lock-asks-text" data-f="questions[].text">${esc(PM.text)}</p>`;
+  const banner = `<div class="lock-asks" data-v="Question on the lock screen" style="left:${places[0].x}px;top:${places[0].y}px">${figure}${head}<p class="lock-asks-foot">Unlock to answer. Home opens on it.</p></div>`;
+  const face = (c, p) => `<div class="lock-face${c.news ? ' is-news' : ''}" data-v="One who waits, on the lock screen" style="left:${p.x}px;top:${p.y}px">${CAST.figure({ role: c.role, team: c.team, state: c.news ? 'done' : 'ask', size: 96, label: c.who, still: true })}<span>${esc(c.tag)}</span></div>`;
   const more = o.more ? `<div class="lock-face" data-v="More who wait" style="left:${places[widths.length - 1].x}px;top:${places[widths.length - 1].y}px"><span>+${o.more} wait</span></div>` : '';
-  return banner + faces + more;
+  return `<div class="lock-row" data-el="banner">${banner}${others.map((c, i) => face(c, places[i + 1])).join('')}${more}</div>`;
 }
 
 /**
- * The lock page. o: {board (columns, or null for none), time, date, bottom(box), note (line at the foot), noteEl,
- * extra(box)}
+ * The lock page, as a function of the window. o: {look ('board', 'numbers', 'picture' or 'rest'), columns, asks (the
+ * options of asks(), or nothing), answers, time, note, noteEl, noteTop(box), clock (false for the saved picture), pass}
  */
-const locked = (o = {}) => D.screen((box) => clock(box, o.time, o.date)
-  + (o.board === null ? '' : `<div class="lock-board" data-el="lock-board">${pictures(box, o.board ?? LOCK)}</div>`)
-  + (o.bottom?.(box) ?? '') + (o.note ? line(box, o.note, o.noteEl, o.noteTop?.(box)) : '') + (o.pass === false ? '' : pass(box)) + (o.extra?.(box) ?? ''), { dock: false });
-const glance = (box) => tiles(box, GLANCE, box.H - 252);
-const numbers = (waits, review) => locked({ board: null, bottom: (box) => tiles(box, counts(waits, review), Math.round(box.H / 2) - 40) });
-const REST = (box) => `<div class="lock-rest" data-el="rest" data-v="Card of a quiet night" style="left:${Math.round(box.W / 2) - 224}px;top:${box.H - 330}px"><b>Nobody is working</b><span>Nothing waits for you</span><span>next run at 08:00</span><span>5 done today</span></div>`;
+const scene = (o = {}) => (box) => {
+  const look = o.look ?? 'board';
+  let body = '';
+  if (look === 'board') body = boardOf(box, { columns: typeof o.columns === 'function' ? o.columns(box) : o.columns, cast: Boolean(o.asks), asks: Boolean(o.asks) }) + (o.asks ? '' : widgets(box, BOARD_WIDGETS, o));
+  // while somebody waits, the counts stand above the question
+  if (look === 'numbers') body = widgets(box, NUMBER_WIDGETS, { ...o, lift: o.asks ? 180 : 0 });
+  if (look === 'rest') body = rest(box);
+  return (o.clock === false ? '' : clock(box, o.time, o.asOf)) + body + (o.asks ? asks(box, o.asks) : '')
+    + (o.note ? line(box, o.note, o.noteEl, o.noteTop?.(box)) : '') + (o.pass === false ? '' : pass(box));
+};
+const locked = (o) => D.screen(scene(o), { dock: false });
+const CALLED = { columns: CAST.CALL_BOARD, asks: {} };
 
 const unlocked = () => D.screen((box) => D.header(box) + D.board(box) + D.shelf(box)
   + '<div class="dim" data-el="dim" data-v="Home behind a caller"></div>'
   + CAST.figure({ role: PM.role, team: PM.team, state: 'ask', size: 460, el: 'caller', cls: 'caller', x: Math.max(20, Math.round((box.W - 1600) / 2) + 70), y: box.H - 670, shadow: true, label: PM.who })
   + CAST.ask({ call: PM, x: Math.max(20, Math.round((box.W - 1600) / 2) + 520), y: box.H - 580, to: {} }));
 
-// ---- Settings, Lock screen
+// ---- Settings, Lock screen (LkEdit)
 const SHOW = {
   board: 'The columns of the project shown on Home, for the same period.',
   numbers: 'Only counts: nothing about one ticket.',
   picture: 'Only the painting and the clock.',
 };
-const WIDGET_PICKS = [['To answer', 1], ['To review', 1], ['Overdue', 1], ['Claude usage', 2], ['Done today', 1], ['Release', 4], ['Tokens', 2]];
+const PICKS = [['At work', 'at_work', '2x1'], ['To answer', 'your_turn', '1x1'], ['To review', 'review', '1x1'], ['Overdue', 'overdue', '1x1'], ['Done today', 'done_today', '1x1'], ['Claude usage', 'claude_usage', '1x1'], ['Claude usage', 'claude_usage', '2x1'], ['Checks', 'checks', '2x1'], ['Tokens this week', 'tokens', '2x1'], ['Context used', 'context', '2x1'], ['While you were away', 'away', '2x1'], ['Day so far', 'day_so_far', '4x1']];
+const SQUARES = { '1x1': 1, '2x1': 2, '4x1': 4 };
 function seg(label, choices) {
   return `<div class="lock-seg" role="radiogroup" aria-label="${esc(label)}">${choices.map((c) => `<button type="button" role="radio" aria-checked="${c.on}"${c.look ? ` class="is-${c.look}"` : ''}${at({ v: 'Choice of a look', el: c.el, to: c.to, focus: c.focus, why: c.why })}>${esc(c.name)}</button>`).join('')}</div>`;
 }
+const MINI = { ratio: '16x10', cols: 10, W: 1600, H: 1000, z: 1, left: 37, right: 1563, head: 158 };
 function preview(show, hidden) {
-  const chip = (text, x, y) => `<span class="lock-mini" style="left:${x}px;top:${y}px">${esc(text)}</span>`;
-  const rows = {
-    board: chip('In progress', 120, 110) + chip(hidden ? 'KAN-208' : 'Old links still open', 120, 150) + chip(hidden ? 'KAN-145' : 'Import retries', 120, 190) + chip('Review', 360, 110) + chip(hidden ? 'KAN-207' : 'A link opens the filters', 360, 150),
-    numbers: chip('3 at work', 160, 170) + chip('1 to answer', 280, 170) + chip('2 to review', 408, 170),
-    picture: '',
-  }[show];
-  return `<div class="lock-preview" data-el="preview" data-v="Preview of the lock screen">${D.picture()}${chip('14:32', 290, 24)}${rows}</div>`;
+  const look = scene({ look: show, columns: hidden ? (box) => homeColumns(box, noTitle) : undefined });
+  return `<div class="lock-preview" data-el="preview" data-v="Preview of the lock screen" aria-hidden="true"><div class="lock-mini">${D.picture()}${inert(look(MINI))}</div></div>`;
+}
+/** The thumbnails of LkEdit: one for each widget that can stand on the lock screen. */
+function picks(o) {
+  const shown = o.full ? [0, 1, 2, 3, 4, 6] : [1, 2, 3, 4, 6];
+  const used = shown.reduce((sum, i) => sum + SQUARES[PICKS[i][2]], 0);
+  const full = shown.length >= 6;
+  const tiles = PICKS.map(([name, kind, sz], i) => {
+    const on = shown.includes(i);
+    const none = !on && (full || used + SQUARES[sz] > 10);
+    let state = 'Add';
+    if (on) state = 'Shown';
+    else if (none) state = 'No room';
+    let to;
+    if (!o.off && !none) to = on ? E('board') : E('full');
+    const why = o.off ?? (none ? 'No room' : undefined);
+    return `<button type="button" class="lock-pick" aria-pressed="${on}"${at({ v: 'Widget to show', el: `pick-${i}`, to, why, label: `${name}, ${sz}, ${state}` })}><span class="lock-thumb sz-${sz}" aria-hidden="true"><span>${inert(D.widget(kind, sz, 'normal', 0, 0, { hit: false }))}</span></span><b>${esc(name)}</b><small>${state}</small></button>`;
+  }).join('');
+  const room = full ? 'Six widgets is the most: hide one to add another.' : `Room for ${10 - used} more squares.`;
+  return `<p class="set-name">Widgets</p><p class="lock-help">Tap to show or hide. ${used} of 10 squares used. ${room}</p><div class="lock-picks">${tiles}</div>`;
 }
 /**
  * Settings, Lock screen. o: {show, hidden, full, look and focus (of the Numbers choice), line (HTML under the choices),
@@ -143,57 +177,62 @@ function preview(show, hidden) {
 function settings(o = {}) {
   const show = o.show ?? 'board';
   const choice = (name, key) => ({ name, on: show === key, to: o.off ? undefined : E(key), why: o.off, el: key === 'numbers' ? 'show-numbers' : undefined, look: key === 'numbers' ? o.look : undefined, focus: key === 'numbers' && o.focus });
-  const picks = WIDGET_PICKS.map(([name, squares], i) => {
-    const on = i < 5 || (o.full && i === 5);
-    const state = on ? 'Shown' : o.full ? 'No room' : 'Add';
-    const to = on ? E('board') : o.full ? undefined : E('full');
-    return `<button type="button" class="lock-pick" aria-pressed="${on}"${at({ v: 'Widget to show', to: o.off ? undefined : to, why: o.off ?? (state === 'No room' ? 'No room' : undefined) })}>${esc(name)}<small>${state}, ${squares} ${squares > 1 ? 'squares' : 'square'}</small></button>`;
-  }).join('');
-  const used = o.full ? 10 : 6;
+  const titles = [{ name: 'Hidden', on: Boolean(o.hidden), to: o.off ? undefined : E('hidden'), why: o.off }, { name: 'Shown', on: !o.hidden, to: o.off ? undefined : E('board'), why: o.off }];
+  const which = o.screens ? `<div data-el="screens"><p class="set-name">Screen</p>${seg('Screen', [{ name: 'Screen 1', on: true }, { name: 'Screen 2', on: false }])}</div>` : '';
+  const said = o.hidden ? 'Cards keep the ticket number, who works on it and how far it is.' : 'Anyone who passes your screen can read them.';
   return D.screen((box) => D.header(box) + D.board(box) + D.shelf(box) + D.veil()
-    + D.panel({ x: Math.round((box.W - 1040) / 2), y: 24, w: 1040, h: Math.min(box.H - 48, 952), title: 'Settings, Home & lock screen', head: D.bt('Done', { el: 'done' }) },
-      D.section('Lock screen')
-      + `<div class="lock-cols">${preview(show, o.hidden)}<div>`
+    + D.panel({ x: Math.max(16, Math.round((box.W - 1480) / 2)), y: Math.max(16, Math.round((box.H - 920) / 2)), w: Math.min(box.W - 32, 1480), h: Math.min(box.H - 32, 920), title: 'Lock screen', head: D.bt('Done', { el: 'done' }) },
+      `<div class="lock-scroll"><div class="lock-cols">${preview(show, o.hidden)}<div class="lock-side">`
       + `<p class="set-name">What it shows</p>${seg('What it shows', [choice('Numbers', 'numbers'), choice('Board', 'board'), choice('Picture', 'picture')])}<p class="lock-help">${SHOW[show]}</p>`
-      + `<p class="set-name">Ticket titles</p>${seg('Ticket titles', [{ name: 'Hidden', on: Boolean(o.hidden), to: o.off ? undefined : E('hidden'), why: o.off }, { name: 'Shown', on: !o.hidden, to: o.off ? undefined : E('board'), why: o.off }])}<p class="lock-help">${o.hidden ? 'Cards keep the ticket number, who works on it and how far it is.' : 'Anyone who passes your screen can read them.'}</p>`
-      + (o.screens ? `<div data-el="screens"><p class="set-name">Screen</p>${seg('Screen', [{ name: 'Screen 1', on: true }, { name: 'Screen 2', on: false }])}</div>` : '')
-      + '</div></div>' + (o.line ?? '')
-      + `<p class="set-name">On this screen</p><p class="lock-help">You can look, but not click. To answer a question, unlock first: Home opens on it.</p><div class="lock-picks">${picks}</div><p class="lock-help">Tap to show or hide. ${used} of 10 squares used, room for ${10 - used} more.</p>`));
+      + `<p class="set-name">Ticket titles</p>${seg('Ticket titles', titles)}<p class="lock-help">${said}</p>${which}`
+      + '<p class="set-name">On this screen</p><p class="lock-help">You can look, but not click. To answer a question, unlock first: Home opens on it.</p>'
+      + `${o.line ?? ''}</div></div>${picks(o)}</div>`));
 }
 const failedSave = () => settings({ line: D.line("Couldn't save the lock screen settings.", { bad: true, after: D.bt('Try again', { el: 'retry', to: E('saving'), focus: true }) }) });
 
+// ---- the quiet screen, the KDE picture and the live lock screen
 /** A short Settings panel over Home, for one choice and its lines. */
 const panelled = (title, body, extra) => D.screen((box) => D.header(box) + D.board(box) + D.shelf(box)
-  + D.settings(box, D.section(title) + body, { h: 420 }) + (extra?.(box) ?? ''));
+  + D.settings(box, D.section(title) + body, { h: 560 }) + (extra?.(box) ?? ''));
+const WAITS = ['Never', '1 minute', '5 minutes', '10 minutes', '30 minutes'];
 function quiet(o = {}) {
   const value = o.never ? 'Never' : '5 minutes';
-  return panelled('Quiet screen', D.setRow('Quiet screen after', 'It is not a lock. Anyone can use the computer.', D.select(value, { el: 'after', name: 'Quiet screen after', to: Q(o.never ? 'set' : 'off') })) + (o.line ?? ''), o.extra);
+  const list = o.choosing ? `<div class="lock-menu" role="listbox" aria-label="Quiet screen after" data-el="menu">${WAITS.map((w) => `<button type="button" role="option" aria-selected="${w === value}"${at({ v: 'Choice in a list', to: Q(w === 'Never' ? 'off' : 'set'), focus: w === value })}>${w}</button>`).join('')}</div>` : '';
+  return panelled('Quiet screen', D.setRow('Quiet screen after', 'It is not a lock. Anyone can use the computer.', D.select(value, { el: 'after', name: 'Quiet screen after', to: Q('choosing') })) + list + (o.line ?? ''), o.extra);
 }
-const live = (text, o = {}) => panelled('Live lock screen, Beta', `<div data-el="line">${D.setRow('Live lock screen', text, o.control ?? '')}</div>` + (o.help ? `<p class="lock-help">${esc(o.help)}</p>` : ''));
-const retry = () => D.bt('Try again', { el: 'retry', to: PW('trial'), focus: true });
+/** The KDE lock picture: a switch under the quiet screen. o: {on, line} */
+const picture = (o = {}) => quiet({ line: `<div data-el="picture">${D.setRow('Lock screen picture', 'The board as the picture of the system’s lock screen. Turned off, your old picture comes back.', D.toggle(Boolean(o.on), 'Lock screen picture', { el: 'picture-switch', to: Q(o.on ? 'picture_restored' : 'picture_on') }))}${o.line ? D.line(o.line) : ''}</div>` });
+const HELP = 'Cannot unlock? Restart the computer. The page stays off after that.';
+/** Lock screen (Beta), the live page of macOS. o: {on, to, extra, why} */
+const live = (text, o = {}) => panelled('Lock screen (Beta)', `<div data-el="line">${D.setRow('Lock screen (Beta)', text, D.toggle(Boolean(o.on), 'Lock screen (Beta)', { el: 'live', to: o.to, why: o.why }))}</div>${o.extra ?? ''}<p class="lock-help">${HELP}</p>`);
+const retry = () => D.line('It can be tried again.', { after: D.bt('Try again', { el: 'retry', to: PW('trial'), focus: true }) });
+const trial = (left) => live(`Trial: the page shows for 10 seconds, then removes itself. ${left} to go.`, { on: true, to: PW('turned_off') });
 function password(o = {}) {
   return D.screen((box) => D.header(box) + D.board(box) + D.shelf(box)
     + D.ask(box, { title: 'Could you see and use the password field each time?', lines: ['The live page was on the lock screen for the last three locks.'], buttons: D.bt('Yes', { sand: true, el: 'yes', to: PW('kept'), look: o.look, focus: o.look === 'focus' }) + D.bt('No', { el: 'no', to: PW('off'), focus: !o.look }) }));
 }
 
 const RENDER = {
-  'page.board': () => locked({ bottom: glance }),
-  'page.minute': () => locked({ time: '14:33', bottom: glance }),
-  'page.board_hidden': () => locked({ board: HIDDEN, bottom: glance }),
-  'page.asks': () => locked({ bottom: (box) => asks(box) }),
-  'page.asks_hidden': () => locked({ board: HIDDEN, bottom: (box) => asks(box, { hidden: true }) }),
-  'page.asks_many': () => locked({ bottom: (box) => asks(box, { others: [SEC, REV], more: 5 }) }),
+  'page.board': () => locked(),
+  'page.minute': () => locked({ time: '14:33' }),
+  'page.board_hidden': () => locked({ columns: (box) => homeColumns(box, noTitle) }),
+  'page.asks': () => locked(CALLED),
+  'page.asks_hidden': () => locked({ columns: callHidden, asks: { hidden: true } }),
+  'page.asks_many': () => locked({ columns: CAST.CALL_BOARD, asks: { others: [SEC, REV], more: 5 } }),
+  'page.asks_numbers': () => locked({ look: 'numbers', asks: {} }),
+  'page.asks_picture': () => locked({ look: 'picture', asks: {} }),
   'page.unlocked': () => unlocked(),
-  'page.numbers': () => numbers(1, '1'),
-  'page.numbers_changed': () => numbers(1, '2'),
-  'page.picture': () => locked({ board: null }),
-  'page.rest': () => locked({ board: null, time: '22:40', bottom: REST }),
-  'page.offline': () => locked({ bottom: glance, note: 'as of 14:32', noteTop: (box) => box.H - 300 }),
-  'page.loading': () => locked({ board: null, note: 'Reading the board…' }),
-  'page.failed': () => locked({ board: null, note: "Couldn't read the board." }),
-  'page.empty': () => locked({ board: null, note: 'This project has no tickets.', noteTop: (box) => Math.round(box.H / 2) }),
-  'page.long': () => locked({ board: retitle((c) => (c.key === 'KAN-145' ? LONG_TITLE : c.title)), bottom: glance }),
-  'page.vi': () => locked({ board: retitle((c) => VI[c.key] ?? c.title), bottom: glance }),
+  'page.numbers': () => locked({ look: 'numbers' }),
+  'page.numbers_changed': () => locked({ look: 'numbers', answers: 2 }),
+  'page.picture': () => locked({ look: 'picture' }),
+  'page.rest': () => locked({ look: 'rest', time: '22:40' }),
+  'page.offline': () => locked({ asOf: '14:32' }),
+  'page.loading': () => locked({ look: 'picture', note: 'Reading the board…' }),
+  'page.failed': () => locked({ look: 'picture', note: "Couldn't read the board." }),
+  'page.empty': () => locked({ look: 'picture', note: 'This project has no tickets.' }),
+  'page.long': () => locked({ columns: (box) => homeColumns(box, (c) => (c.key === 'KAN-145' ? { ...c, title: LONG_TITLE } : c)) }),
+  'page.vi': () => locked({ columns: (box) => homeColumns(box, (c) => ({ ...c, title: VI[c.key] ?? c.title })) }),
+  'page.saved': () => locked({ columns: CAST.CALL_BOARD, asks: { age: false }, clock: false, pass: false }),
 
   'settings.board': () => settings(),
   'settings.numbers': () => settings({ show: 'numbers' }),
@@ -212,19 +251,31 @@ const RENDER = {
 
   'quiet.off': () => quiet({ never: true }),
   'quiet.set': () => quiet(),
-  'quiet.showing': () => D.screen((box) => `<div class="lock-board" data-el="quiet">${clock(box)}${pictures(box, LOCK)}${glance(box)}${line(box, 'Not locked. Any key or move closes this.', 'held-note', box.H - 76)}</div>`, { dock: false }),
+  'quiet.choosing': () => quiet({ choosing: true }),
+  'quiet.showing': () => D.screen((box) => `<div class="lock-board" data-el="quiet">${scene({ pass: false, note: 'Not locked. Any key or move closes this.', noteEl: 'held-note', noteTop: (b) => b.H - 76 })(box)}</div>`, { dock: false }),
   'quiet.leaving': () => D.screen((box) => D.header(box) + D.board(box) + D.shelf(box)),
   'quiet.held': () => quiet({ line: D.line('Not while a video or a full-screen app runs.', { el: 'held-note' }) }),
   'quiet.no_picture': () => quiet({ line: D.line('This system has no lock screen picture. The quiet screen works.', { after: D.bt('Close', { sand: true, el: 'close', to: Q('set'), focus: true }) }) }),
+  'quiet.picture_off': () => picture(),
+  'quiet.picture_on': () => picture({ on: true, line: 'A new picture at most every 5 minutes.' }),
+  'quiet.picture_one': () => picture({ on: true, line: 'This system takes one picture for all screens: it shows the setup of the main screen.' }),
+  'quiet.picture_restored': () => picture({ line: 'Your old lock picture is back.' }),
+  'quiet.picture_gone': () => picture({ line: 'Your old picture is gone: the system’s default is used.' }),
 
+  'password.never': () => live('Off. To try it, turn it on: for three locks the page shows for 10 seconds only.', { to: PW('trial') }),
+  'password.trial': () => trial('3 locks'),
+  'password.trial_two': () => trial('2 locks'),
+  'password.trial_one': () => trial('1 lock'),
   'password.ask': () => password(),
   'password.hover': () => password({ look: 'hover' }),
   'password.pressed': () => password({ look: 'pressed' }),
   'password.focus': () => password({ look: 'focus' }),
-  'password.kept': () => live('On. The page stays while the screen is locked.', { help: 'Cannot unlock? Restart the computer. The page stays off after that.' }),
-  'password.off': () => live('Off. The page is not shown on the lock screen.', { control: retry() }),
-  'password.unanswered': () => live('Off. The question was not answered before the next lock.', { control: retry(), help: 'Nothing was lost: the lock screen of the system is shown.' }),
-  'password.trial': () => live('Trial: the page shows for 10 seconds, then removes itself. 3 locks to go.'),
+  'password.kept': () => live('On. The page stays while the screen is locked.', { on: true, to: PW('turned_off') }),
+  'password.turned_off': () => live('Off. The lock screen is as before.', { to: PW('trial') }),
+  'password.off': () => live('Off. You answered No: the page is not shown on the lock screen.', { to: PW('trial'), extra: retry() }),
+  'password.unanswered': () => live('Off. The question was not answered before the next lock.', { to: PW('trial'), extra: retry() }),
+  'password.crashed': () => live('Off. The last lock did not end well, so the page was turned off.', { to: PW('trial'), extra: retry() }),
+  'password.unsupported': () => live('Off. This version of macOS is not known to the app: the page stays off.', { why: 'This version of macOS' }),
 };
 const render = Object.fromEntries(Object.entries(RENDER).map(([k, v]) => [`lock.${k}`, v]));
 KB.start({ screen: 'lock', title: 'Home on the lock screen', render });

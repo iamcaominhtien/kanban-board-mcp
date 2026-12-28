@@ -3867,15 +3867,11 @@
    "cast.shelf.focus"
   ],
   "disabled with its reason": "none: a team on the shelf is always open to a click",
-  "at work": [
-   "cast.shelf.working"
-  ],
+  "at work": "none: a team with a run is not on the widgets: its character is on its card",
   "done": "none: the shelf holds the teams with no run: an end is seen on the card",
   "failed": "none: a run that failed is shown on its card, set aside",
   "not connected": "none: the shelf keeps the last reading; card.offline says the board is not connected",
-  "changed by somebody else meanwhile": [
-   "cast.shelf.working"
-  ],
+  "changed by somebody else meanwhile": ["cast.shelf.empty"],
   "no right to change": "none: the shelf only shows who rests"
  },
  "cast.road": {

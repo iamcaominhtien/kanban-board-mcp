@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { groundFaults } from './rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let root;
@@ -185,8 +186,33 @@ tests.push(['a release shows one frame of the one who works on it, not the whole
 const run_ = { part: 'dim', on: 'to', property: 'opacity', from: 1, to: 0, ms: 200, delay: 0, curve: 'even', repeat: true };
 finds('a sound on a move that brings no call in', LISTS, ({ rows }) => rows((_, r) => { r('call.caller.hover').moves[0].sound = 'one soft sound'; }), /call\.caller\.hover: .*has a sound, but no call comes in/);
 finds('a second sound for the same call', LISTS, ({ rows }) => rows((_, r) => { const m = r('call.caller.coming').moves[0]; m.sound = 'one soft sound'; m.changes.push({ ...r('call.caller.quiet').moves[0].changes[0] }); }), /call\.caller\.coming: .*sounds again/);
+finds('a call that arrives without a sound', LISTS, ({ rows }) => rows((_, r) => { delete r('call.caller.quiet').moves[0].sound; }), /call\.caller\.quiet: .*a call arrives and has no sound/);
+finds('a screen of calls that never sounds', LISTS, ({ rows }) => rows((l) => { for (const r of l.filter((x) => x.screen === 'corner')) for (const m of r.moves) delete m.sound; }), /corner: no move of this screen has a sound/);
 finds('a sound that keeps running', LISTS, ({ rows }) => rows((_, r) => { r('call.caller.answered').runs[0].sound = 'one soft sound'; }), /call\.caller\.answered: something that keeps running has a sound/);
 finds('a part of Home that flashes', LISTS, ({ rows }) => rows((_, r) => { r('call.caller.asking').runs = [run_]; }), /call\.caller\.asking: “dim” repeats its opacity every 200 ms: more than three times a second/);
 finds('a character that stands off its ground point', ['--screen', 'cast'], ({ edit }) => edit('tokens.css', '--foot-sit: -1.5625% -2.5%;', '--foot-sit: 0% 0%;'), /pm_rest: the ground point is 2\.5 px across and 7 px down from that of pm_work/);
+
+finds('sitting characters that no page moves to the ground point', ['--screen', 'cast'], ({ edit }) => edit('cast.css', 'translate: var(--foot-sit)', 'translate: none'), /cast\.css does not move the sitting sheets by --foot-sit/);
+
+/** The points of one role: every sheet stands at (100, 300), but for what `other` says. */
+const sheets = (other) => ({ pm: { ...Object.fromEntries(['work', 'ask', 'done', 'rest', 'stuck'].map((s) => [s, { first: { x: 100, y: 300 }, last: { x: 100, y: 300 } }])), ...other } });
+const NO_SHIFT = { x: 0, y: 0 };
+
+describe('the ground point', () => {
+  it('passes when every state stands on one point', () => assert.deepEqual(groundFaults(sheets({}), NO_SHIFT), []));
+  it('compares every pair of states, the last frame of one with the first of the other', () => {
+    const moved = sheets({ ask: { first: { x: 103, y: 300 }, last: { x: 103, y: 300 } }, done: { first: { x: 97, y: 300 }, last: { x: 97, y: 300 } } });
+    assert.match(groundFaults(moved, NO_SHIFT).join('\n'), /pm_done: the ground point is -6 px across and 0 px down from that of pm_ask/);
+    const late = sheets({ work: { first: { x: 100, y: 300 }, last: { x: 100, y: 290 } } });
+    assert.match(groundFaults(late, NO_SHIFT).join('\n'), /pm_ask: the ground point is 0 px across and 10 px down from that of pm_work/);
+  });
+  it('says which sheet is empty and which is not there', () => {
+    const empty = { x: NaN, y: NaN };
+    assert.match(groundFaults(sheets({ done: { first: empty, last: empty } }), NO_SHIFT).join('\n'), /pm_done: a frame is empty/);
+    const points = sheets({});
+    delete points.pm.stuck;
+    assert.deepEqual(groundFaults(points, NO_SHIFT), ['pm_stuck: there is no sheet']);
+  });
+});
 
 describe('check.mjs', { concurrency: 4 }, () => { for (const [name, body] of tests) it(name, body); });
