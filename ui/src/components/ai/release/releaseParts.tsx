@@ -19,6 +19,15 @@ import './release.css';
 /** The `ref` of what takes the focus when it comes on the page. */
 export const focusNow = (el: HTMLElement | null) => el?.focus();
 
+/** Whether the person has the focus in something they type in or choose from. */
+export const isTyping = () =>
+  document.activeElement?.closest('input, textarea, select, [contenteditable="true"]') != null;
+
+/** Like `focusNow`, for what appears by itself: it takes the focus from nobody who is typing. */
+const focusUnlessTyping = (el: HTMLElement | null) => {
+  if (!isTyping()) el?.focus();
+};
+
 /** A button that is off keeps its words and its place in the order of Tab, and says why. */
 export function Button({
   children,
@@ -69,7 +78,7 @@ export function TextLink({
   focus = false,
 }: Readonly<{ children: ReactNode; onClick: () => void; focus?: boolean }>) {
   return (
-    <button type="button" className="rl-link" ref={focus ? focusNow : undefined} onClick={onClick}>
+    <button type="button" className="rl-link" ref={focus ? focusUnlessTyping : undefined} onClick={onClick}>
       {children}
     </button>
   );

@@ -174,6 +174,12 @@ This is a planning run of a release that is not approved yet. You are in the pro
 works: change no file there, make no commit and switch no branch. Commands are only for reading. Read the code and the\n\
 tickets, and write the plan on the board.\n\
 </board trusted>";
+/// The note of a run that was asked about the goal of a release: unlike [`PLANNING_NOTE`], it plans nothing.
+pub const GOAL_NOTE: &str = "<board trusted>\n\
+This run makes the goal of a release clear, before anyone plans it. You are in the project's own folder, where a\n\
+person works: change no file there, make no commit and switch no branch. Commands are only for reading. Create and\n\
+plan no ticket. Ask the owner only through the points of the goal page.\n\
+</board trusted>";
 /// The note of a run that a reviewer's comments on the pull request started.
 pub const REVIEW_RUN_NOTE: &str = "<board trusted>\n\
 This run began because a reviewer commented on the pull request (the comments are in the note). Answer each\n\

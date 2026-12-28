@@ -9883,6 +9883,22 @@ pub const META: &[TableMeta] = &[
                 long_text: true,
                 foreign_key: None,
             },
+            ColumnMeta {
+                name: "goal",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "points",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
         ],
     },
     TableMeta {

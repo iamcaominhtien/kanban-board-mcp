@@ -96,6 +96,13 @@ GET /tickets/{ticket_id}/checks
 POST /tickets/{ticket_id}/checks
 GET /tickets/{ticket_id}/checks/folder
 POST /checks/{check_id}/cancel
+PUT /releases/{key}/goal
+PUT /releases/{key}/goal/lines/{line_id}
+POST /releases/{key}/points/take-suggestions
+POST /releases/{key}/points/{point_id}/answer
+POST /releases/{key}/points/{point_id}/reopen
+POST /releases/{key}/ask
+POST /releases/{key}/ask/stop
 GET /releases
 POST /releases
 GET /releases/{key}

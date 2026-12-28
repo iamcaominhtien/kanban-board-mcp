@@ -81,6 +81,14 @@ const DONE = () => eleven({ 211: { state: 'moved_out' } }, {});
 function release(over: Partial<Release> = {}): Release {
   const approved = over.state !== 'draft';
   return {
+    goal: { goal: '', forWhom: '', example: '', doneWhen: [], notThisTime: [], rejectIf: [], mustNotBreak: [] },
+    lines: [],
+    said: '',
+    points: [],
+    asking: 'idle',
+    askingWhy: null,
+    askedTeam: null,
+    pmTeams: [],
     key: 'KAN-200',
     title: 'Filters that stay',
     projectId: 'kan',

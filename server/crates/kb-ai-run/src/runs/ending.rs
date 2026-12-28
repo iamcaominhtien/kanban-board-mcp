@@ -11,6 +11,7 @@ use kb_base::ctx::BoxFuture;
 use kb_base::secrets::redact;
 use kb_base::{pyjson, pytext};
 use kb_board::tickets as svc_tickets;
+use kb_board::tickets::goal;
 use kb_db::database;
 use kb_db::entities::{ai_chat, ai_chat_message, ai_run, member, ticket};
 use kb_db::sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
@@ -205,7 +206,9 @@ async fn finish_inner(run_id: &str, result: &Value) -> Result<(), RunError> {
         let run = ai_run::Entity::find_by_id(run_id).one(&session).await?;
         lines.join("\n\n") + &run.as_ref().map(usage_line).unwrap_or_default()
     };
-    let reply_id = if chat_was_enough(run_id, &report, &status).await? {
+    // what the PM says about a goal stands on the goal page, so no comment repeats it
+    let on_the_page = status != "blocked" && answered_on_the_goal_page(run_id).await?;
+    let reply_id = if on_the_page || chat_was_enough(run_id, &report, &status).await? {
         // the answer is in the ticket chat (with its "Post as comment"): a closing comment would say it twice
         None
     } else {
@@ -228,6 +231,18 @@ async fn finish_inner(run_id: &str, result: &Value) -> Result<(), RunError> {
     let opts = EndOpts { reply_comment_id: Some(reply_id), ..EndOpts::default() };
     end(run_id, "finished", reason.as_deref(), opts).await?;
     Ok(())
+}
+
+/// Whether the run was asked about the goal of a release, or is a retry of such a run, and has written the goal page.
+/// One that wrote nothing has said nothing there, so its words go where those of every run go.
+async fn answered_on_the_goal_page(run_id: &str) -> Result<bool, RunError> {
+    let session = database::session();
+    let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(false) };
+    let Some(ticket_id) = run.ticket_id.as_deref().filter(|_| run.instruction.starts_with(goal::ASK_LEAD)) else {
+        return Ok(false);
+    };
+    let release = kb_board::tickets::releases::release_of(&session, ticket_id).await?;
+    Ok(release.is_some_and(|release| goal::page_of(&release).1.wrote.contains(&run.id)))
 }
 
 /// The run whose lessons are kept, and the name of its lead.
@@ -624,7 +639,14 @@ async fn end_inner(
             log_work(&run, state, reason).await;
         }
         // (the end notice never fails the run: it logs what went wrong itself)
-        kb_notify::on_run_ended(&run.id).await;
+        // the goal page shows that the PM has answered; nothing of the ticket is finished
+        // (a finished run with a reason is one that is blocked)
+        let blocked = reason.is_some_and(|reason| !reason.is_empty());
+        let about_a_goal = run.instruction.starts_with(goal::ASK_LEAD);
+        let on_the_page = state == "finished" && !blocked && about_a_goal && answered_on_the_goal_page(&run.id).await?;
+        if !on_the_page {
+            kb_notify::on_run_ended(&run.id).await;
+        }
         if let Some(ticket_id) = &ticket_id {
             if let Err(err) = worktrees::tidy_after_run(ticket_id, &run.id).await {
                 tracing::debug!(target: "kanban.ai.runs", "tidy after run failed: {err}");

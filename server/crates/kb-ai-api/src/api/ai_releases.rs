@@ -146,6 +146,14 @@ async fn get_release(Path(key): Path<String>) -> ApiResult<Json<Value>> {
     read(&key).await
 }
 
+/// The PM has nothing to say about a release that left the draft. A run that cannot be stopped is logged: what the
+/// person did is done.
+async fn stop_the_question(key: &str, reason: &str) {
+    if let Err(err) = super::ai_goal::stop_asked(key, reason).await {
+        tracing::warn!(target: "kanban.ai.releases", "The question about the goal of {key} was not stopped: {err:?}");
+    }
+}
+
 /// `{confirm}`: approve although the board has nothing to check with.
 #[derive(Debug, Default, Deserialize)]
 struct ApproveBody {
@@ -161,6 +169,7 @@ async fn post_approve(
     only_a_person()?;
     let confirm = if body.unwrap_or_default().confirm { Confirm::WithoutChecks } else { Confirm::NotAsked };
     releases::approve(&key, &by(), confirm).await.map_err(refused)?;
+    stop_the_question(&key, "The release was approved").await;
     read(&key).await
 }
 
@@ -187,6 +196,7 @@ async fn post_go_on(Path(key): Path<String>) -> ApiResult<Json<Value>> {
 async fn post_close(Path(key): Path<String>) -> ApiResult<Json<Value>> {
     only_a_person()?;
     releases::close(&key, &by()).await.map_err(refused)?;
+    stop_the_question(&key, "The release was closed").await;
     read(&key).await
 }
 

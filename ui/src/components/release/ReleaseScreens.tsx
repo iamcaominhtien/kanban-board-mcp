@@ -1,0 +1,103 @@
+/** The pages of a release: its goal while it is planned, the release itself once it runs, and links between them. */
+import { useState } from 'react';
+import { useOpenReleases, useRelease } from '../../api/aiReleases';
+import type { Ticket } from '../../types';
+import { ReleaseFrame, ReleasePage } from '../ai/release/ReleasePage';
+import { Note, TextLink } from '../ai/release/releaseParts';
+import { GoalPage } from './GoalPage';
+import { NO_PLAN_YET } from './goalLogic';
+import { ReleaseNav, type ReleaseTab } from './ReleaseNav';
+import './goal.css';
+
+interface ReleaseScreensProps {
+  ticket: Ticket;
+  allTickets?: Ticket[];
+  onClose: () => void;
+  onOpenTicket: (key: string) => void;
+  onOpenAsTicket: () => void;
+}
+
+const bars = (...widths: string[]) => (
+  <div className="gl-stack">
+    {widths.map((width) => (
+      <div key={width} className="ck-skel" style={{ width }} />
+    ))}
+  </div>
+);
+
+const skeleton = (title: string) => (
+  <div className="gl-home" aria-busy="true">
+    <div className="gl-head">
+      <span className="ck-sr">Loading</span>
+      <div className="gl-title">
+        <h1>{title}</h1>
+      </div>
+    </div>
+    <div className="gl-main">{bars('80%', '60%', '40%')}</div>
+    <div className="gl-side">{bars('80%', '60%')}</div>
+  </div>
+);
+
+/** The goal page or the release page of one release, whichever is chosen. */
+export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
+  const { ticket, onClose, onOpenAsTicket } = props;
+  const query = useRelease(ticket.id);
+  const release = query.data;
+  // while the release is on its way, or does not come, the list of the project knows its version
+  const listed = useOpenReleases(ticket.projectId, !release).data?.find((one) => one.key === ticket.id);
+  const title = listed ? `Release ${listed.version}, ${ticket.title}` : ticket.title;
+  const [chosen, setChosen] = useState<ReleaseTab | null>(null);
+  const [planned, setPlanned] = useState(false);
+  // the page a release opens on is settled by its first answer: a later change does not take it away
+  if (chosen === null && release) setChosen(release.state === 'draft' ? 'goal' : 'release');
+
+  const nav = chosen && <ReleaseNav tab={chosen} onTab={(tab) => setChosen(tab)} />;
+
+  if (chosen === 'release') {
+    return (
+      <ReleasePage
+        {...props}
+        nav={
+          <div className="rl gl gl-above">
+            {nav}
+            {planned && release?.state === 'draft' && <Note>{NO_PLAN_YET}</Note>}
+          </div>
+        }
+      />
+    );
+  }
+  return (
+    <ReleaseFrame ticket={ticket} onClose={onClose} onOpenAsTicket={onOpenAsTicket}>
+      <div className="rl-scroll rl gl">
+        {release && (
+          <GoalPage
+            release={release}
+            since={query.dataUpdatedAt}
+            nav={nav}
+            onPlanned={() => {
+              setPlanned(true);
+              setChosen('release');
+            }}
+            onSeePlan={() => setChosen('release')}
+          />
+        )}
+        {!release && !query.isError && skeleton(title)}
+        {!release && query.isError && (
+          <div className="gl-home gl-loading">
+            <h1>{title}</h1>
+            <Note
+              tone="bad"
+              action={
+                <TextLink focus onClick={() => void query.refetch()}>
+                  Try again
+                </TextLink>
+              }
+            >
+              Couldn’t load the goal.
+            </Note>
+          </div>
+        )}
+      </div>
+    </ReleaseFrame>
+  );
+}

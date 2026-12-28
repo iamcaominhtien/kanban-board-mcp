@@ -38,6 +38,7 @@ pub mod core;
 pub mod criteria;
 pub mod delete;
 mod findings;
+pub mod goal;
 pub mod links;
 pub mod releases;
 pub mod reopen;

@@ -54,7 +54,54 @@ export interface ReleaseBlocked {
   text: string;
 }
 
+/** The parts of the goal page (issue #495). The lists hold one entry per line. */
+export interface ReleaseGoal {
+  goal: string;
+  forWhom: string;
+  example: string;
+  doneWhen: string[];
+  notThisTime: string[];
+  rejectIf: string[];
+  mustNotBreak: string[];
+}
+
+/** One line of "Done when". The id stays with the line as long as it is there, whatever it says. */
+export interface GoalLine {
+  id: string;
+  text: string;
+}
+
+export interface PointOption {
+  key: string;
+  label: string;
+  cost: string;
+  suggested: boolean;
+  /** The line that goes into "Done when" while this is the answer. */
+  line: string;
+}
+
+/** Something the PM cannot decide. */
+export interface GoalPoint {
+  id: string;
+  text: string;
+  options: PointOption[];
+  answer: { key: string | null; text: string; by: string; at: string } | null;
+}
+
 export interface Release {
+  goal: ReleaseGoal;
+  /** `goal.doneWhen` with the id of each line: what a change of one line is sent with. */
+  lines: GoalLine[];
+  /** The goal in the PM's own words. */
+  said: string;
+  points: GoalPoint[];
+  /** Whether the PM is reading the goal now, or its last run failed. */
+  asking: 'idle' | 'asking' | 'waiting' | 'failed';
+  /** Why the run that was asked waits; null unless `asking` is `waiting`. */
+  askingWhy: string | null;
+  askedTeam: string | null;
+  /** The teams of the project that have a PM. */
+  pmTeams: { id: string; name: string }[];
   key: string;
   title: string;
   projectId: string;

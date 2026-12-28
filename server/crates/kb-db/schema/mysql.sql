@@ -1823,6 +1823,8 @@ CREATE TABLE `release` (
 	pr_number INTEGER, 
 	pr_url LONGTEXT, 
 	created_at LONGTEXT NOT NULL, 
+	goal LONGTEXT, 
+	points LONGTEXT, 
 	PRIMARY KEY (ticket_id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 

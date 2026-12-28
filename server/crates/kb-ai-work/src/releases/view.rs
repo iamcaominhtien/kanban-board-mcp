@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use kb_db::entities::{ai_account_state, ai_run, ai_team, release, release_ticket, ticket};
+use kb_board::tickets::goal;
+use kb_db::entities::{ai_account_state, ai_run, ai_team, member, release, release_ticket, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use kb_db::{Session, database};
 use serde_json::{Value, json};
@@ -68,6 +69,83 @@ async fn blocked(session: &Session, release: &release::Model, tickets: usize) ->
     Ok(json!({"code": code, "text": text}))
 }
 
+/// The run that answers the last "Ask the PM": the one that was started, or the newest retry of such a run. A retry is
+/// known by how its instruction begins: a restart, or a request that joined the queue, adds to the end of it.
+///
+/// # Errors
+/// A database error.
+pub async fn asked_run(session: &Session, points: &goal::Points) -> Result<Option<ai_run::Model>, DbErr> {
+    let Some(asked) = points.asked.as_deref() else { return Ok(None) };
+    let Some(run) = ai_run::Entity::find_by_id(asked).one(session).await? else { return Ok(None) };
+    let retry = ai_run::Entity::find()
+        .filter(ai_run::Column::TicketId.eq(run.ticket_id.clone()))
+        .filter(ai_run::Column::Trigger.eq("retry"))
+        .filter(ai_run::Column::Instruction.starts_with(goal::ASK_LEAD))
+        .filter(ai_run::Column::Number.gt(run.number))
+        .order_by_desc(ai_run::Column::Number)
+        .one(session)
+        .await?;
+    Ok(Some(retry.unwrap_or(run)))
+}
+
+/// Where the last "Ask the PM" stands.
+#[derive(Debug, Default)]
+struct Asking {
+    /// `idle`, `asking`, `waiting` or `failed`.
+    state: &'static str,
+    /// The team that was asked.
+    team: Option<String>,
+    /// Why the run waits, when it does.
+    why: Option<String>,
+}
+
+/// What a person reads while the PM's run has stopped with a question.
+const PM_ASKS: &str = "The PM asks you a question on the ticket. Answer it there.";
+
+async fn asking(session: &Session, points: &goal::Points) -> Result<Asking, DbErr> {
+    let Some(run) = asked_run(session, points).await? else {
+        return Ok(Asking { state: "idle", ..Asking::default() });
+    };
+    let why = match run.state.as_str() {
+        "needs_input" => Some(PM_ASKS.to_string()),
+        "queued" => run.waiting_reason.clone().filter(|why| !why.is_empty()),
+        _ => None,
+    };
+    let wrote = |id: &str| points.wrote.iter().any(|wrote| wrote == id);
+    let state = match run.state.as_str() {
+        _ if why.is_some() => "waiting",
+        "queued" | "starting" | "running" => "asking",
+        // stopped by a person: nothing went wrong
+        "cancelled" => "idle",
+        _ if wrote(&run.id) || points.asked.as_deref().is_some_and(wrote) => "idle",
+        _ => "failed",
+    };
+    Ok(Asking { state, team: Some(run.member_id), why })
+}
+
+/// The AI teams of a project whose roles have a PM: the ones that can be asked about a goal.
+///
+/// # Errors
+/// A database error.
+pub async fn pm_teams(session: &Session, project_id: &str) -> Result<Vec<member::Model>, DbErr> {
+    let members = member::Entity::find()
+        .filter(member::Column::ProjectId.eq(project_id))
+        .filter(member::Column::Kind.eq("ai"))
+        .order_by_asc(member::Column::CreatedAt)
+        .all(session)
+        .await?;
+    let mut out = Vec::new();
+    for found in members {
+        let Some(team) = ai_team::Entity::find_by_id(found.id.as_str()).one(session).await? else { continue };
+        let config = serde_json::from_str::<serde_json::Map<String, Value>>(&team.config).unwrap_or_default();
+        let roles = kb_ai_know::roles::roles_for(Some(session), project_id, team.pack_key.as_deref(), &config).await?;
+        if roles.iter().any(|role| role.get("key").and_then(Value::as_str) == Some("pm")) {
+            out.push(found);
+        }
+    }
+    Ok(out)
+}
+
 /// What `GET /api/releases/{key}` answers.
 ///
 /// # Errors
@@ -91,8 +169,24 @@ pub async fn view(key: &str) -> Result<Value, Error> {
     let left = rows.iter().filter(|row| row.state != TicketState::MovedOut.name()).count();
     let approves = matches!(rows::release_state(&release)?, ReleaseState::Draft | ReleaseState::Paused);
     let settings = kb_ai::store::get_settings(&session, &release.project_id).await?;
+    let (page, points) = goal::page_of(&release);
+    let asking = asking(&session, &points).await?;
+    // only a draft is asked about, and finding the teams takes a look at each
+    let found = match release.state.as_str() {
+        "draft" => pm_teams(&session, &release.project_id).await?,
+        _ => Vec::new(),
+    };
+    let teams: Vec<Value> = found.into_iter().map(|team| json!({"id": team.id, "name": team.name})).collect();
     Ok(json!({
         "key": release.ticket_id,
+        "goal": page.fields(),
+        "lines": page.lines(),
+        "said": points.said,
+        "points": points.points,
+        "asking": asking.state,
+        "asking_why": asking.why,
+        "asked_team": asking.team,
+        "pm_teams": teams,
         "title": known.get(key).map(|ticket| ticket.title.as_str()).unwrap_or_default(),
         "project_id": release.project_id,
         "version": release.version,

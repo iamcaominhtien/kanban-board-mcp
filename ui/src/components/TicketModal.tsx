@@ -104,7 +104,7 @@ import { LineIcon } from './ui/LineIcon';
 import { StoryPage } from './StoryPage';
 import { USE_GO, VERSION_OK } from './ai/release/releaseLogic';
 import { Note } from './ai/release/releaseParts';
-import { ReleasePage } from './ai/release/ReleasePage';
+import { ReleaseScreens } from './release/ReleaseScreens';
 import { TicketRelease } from './ai/release/TicketRelease';
 import { Fold } from './ai/code/checksMotion';
 import { useUnsavedTitle } from './unsavedTitles';
@@ -3941,7 +3941,8 @@ export function TicketModal(props: TicketModalProps) {
   }
   if (ticket.type === 'release' && asTicketId !== ticket.id) {
     return (
-      <ReleasePage
+      <ReleaseScreens
+        key={ticket.id}
         ticket={ticket}
         allTickets={allTickets}
         onClose={props.onClose}
