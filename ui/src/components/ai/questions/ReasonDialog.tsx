@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { Question, QuestionOption } from '../../../types/questions';
 import css from './questionCard.module.css';
+import { STEADY_MS } from './steady';
 import { reasonTitle } from './words';
 
 /** The window of an option that needs a reason: nothing is sent before the reason is there. */
@@ -25,6 +26,11 @@ export function ReasonDialog({
   const title = reasonTitle(option.label, question.ticketId);
   const missing = question.action?.missing ?? [];
   const release = question.action?.release;
+  // the second click of a double click on the option was not meant for this window
+  const shown = useRef(performance.now());
+  const send = (e: MouseEvent) => {
+    if (!e.detail || performance.now() - shown.current >= STEADY_MS) onSend();
+  };
   useEffect(() => field.current?.focus(), []);
   return createPortal(
     <div className={`${css.scope} ${css.scrim}`}>
@@ -73,7 +79,7 @@ export function ReasonDialog({
             className={`${css.button} ${css.primary}`}
             aria-disabled={why ? true : undefined}
             title={why || undefined}
-            onClick={why ? undefined : onSend}
+            onClick={why ? undefined : send}
           >
             {option.label}
           </button>

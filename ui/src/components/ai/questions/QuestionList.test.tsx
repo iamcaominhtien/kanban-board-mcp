@@ -133,22 +133,66 @@ describe('Needs you', () => {
     fireEvent.pointerEnter(list());
     await server([numbered(1), numbered(2)]);
     await screen.findByText('1 new question');
-    fireEvent.pointerLeave(list());
+    fireEvent.pointerLeave(screen.getByTestId('at-needs-you'));
     expect(cards()).toEqual(['Question number 1?', 'Question number 2?']);
     expect(screen.queryByText('1 new question')).toBeNull();
   });
 
-  it('goes on holding when the line it shows takes the pointer off the cards', async () => {
+  it('draws the line beside the heading, not among the cards, and holds while the pointer goes to it', async () => {
     open([numbered(1)]);
     await screen.findByText('Question number 1?');
-    const card = list();
-    fireEvent.pointerEnter(card);
+    fireEvent.pointerEnter(list());
     await server([numbered(2), numbered(1)]);
     const line = (await screen.findByText('1 new question')).closest('output')!;
-    // the line pushes the cards down: the pointer is now on the line, not on a card
+    expect(line.parentElement).toBe(screen.getByRole('heading', { name: /Needs you/ }).parentElement);
     fireEvent.pointerOut(screen.getByRole('article'), { relatedTarget: line });
-    expect(screen.getByText('1 new question')).toBeTruthy();
     expect(cards()).toEqual(['Question number 1?']);
+  });
+
+  it('gives the focus to the new card itself after "Show it", so that a space does not answer it', async () => {
+    open([numbered(1)]);
+    await screen.findByText('Question number 1?');
+    act(() => screen.getByRole('button', { name: /Leave it/ }).focus());
+    await server([numbered(2), numbered(1)]);
+    const show = await screen.findByRole('button', { name: 'Show it' });
+    act(() => show.focus());
+    fireEvent.click(show);
+    expect(document.activeElement).toBe(screen.getAllByRole('article')[0]);
+    expect(document.activeElement?.textContent).toContain('Question number 2?');
+  });
+
+  it('gives the focus to the line of a new question that is folded', async () => {
+    open(many(4));
+    await screen.findByText('Question number 1?');
+    fireEvent.pointerEnter(list());
+    await server(many(5));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show it' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Question number 5\?/ }));
+  });
+
+  it('holds a question back over what else waits, and shows it at once where nothing stands', async () => {
+    open([], 1);
+    fireEvent.pointerEnter(await screen.findByText('Another thing that waits'));
+    await waitFor(() => expect(screen.queryByLabelText('Loading the questions')).toBeNull());
+    await server([numbered(1)]);
+    expect(await screen.findByText('1 new question')).toBeTruthy();
+    expect(cards()).toEqual([]);
+    cleanup();
+    open([]);
+    fireEvent.pointerEnter(await screen.findByText('Nothing waits for you.'));
+    await server([numbered(1)]);
+    expect(await screen.findByText('Question number 1?')).toBeTruthy();
+  });
+
+  it('keeps the order of the cards while somebody is in the list', async () => {
+    open([numbered(1), numbered(2)]);
+    await screen.findByText('Question number 1?');
+    fireEvent.pointerEnter(list());
+    await server([numbered(2, { blocks: 3 }), numbered(1)]);
+    expect(await screen.findByText(/holds up 3 tickets/)).toBeTruthy();
+    expect(cards()).toEqual(['Question number 1?', 'Question number 2?']);
+    fireEvent.pointerLeave(screen.getByTestId('at-needs-you'));
+    expect(cards()).toEqual(['Question number 2?', 'Question number 1?']);
   });
 
   it('gives the focus to the next card when the control that had it is gone before the card leaves', async () => {
@@ -289,9 +333,8 @@ describe('the memory of the list', () => {
     expect(remember(gone, [a, b], false).shown).toEqual([a, b]);
   });
 
-  it('holds nothing back in an empty list', () => {
-    const empty = remember(EMPTY_MEMORY, [], true);
-    expect(remember(empty, [a], true).shown).toEqual([a]);
+  it('has nothing to show when nothing was held back', () => {
+    const empty = remember(EMPTY_MEMORY, [], false);
     expect(showHeld(empty, [])).toBe(empty);
   });
 });

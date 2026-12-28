@@ -1,9 +1,10 @@
 /** The pieces of a question card (design/detail/parts.js): head, lines, options, own words and the last line. */
-import type { KeyboardEvent, ReactNode } from 'react';
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import type { Question, QuestionOption } from '../../../types/questions';
 import { LineIcon, type LineIconName } from '../../ui/LineIcon';
 import { AiAvatar, useAiBoardState } from '../aiUi';
 import css from './questionCard.module.css';
+import { useFocusOnShow } from './steady';
 import { askerName, whenLine, WENT_ON_ALREADY } from './words';
 
 /** Who asks, about which ticket and since when, and whether the work waits. */
@@ -58,11 +59,13 @@ export function Note({
   return <output className={className}>{inner}</output>;
 }
 
-/** The link that does a failed action again; it takes the focus. */
-export function TryAgain({ onClick }: { onClick: () => void }) {
+/** The link that does a failed action again; it takes the focus. `sends`: it sends an answer. */
+export function TryAgain({ onClick, sends }: { onClick: () => void; sends?: boolean }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useFocusOnShow(button, true);
   return (
     // the person's answer did not arrive: the way to send it again is where the keyboard is
-    <button type="button" className={css.link} onClick={onClick} autoFocus>
+    <button ref={button} type="button" className={css.link} onClick={onClick} data-sends={sends || undefined}>
       Try again
     </button>
   );
@@ -175,6 +178,7 @@ export function OwnWords({
       <button
         type="button"
         className={`${css.button} ${css.primary}`}
+        data-sends
         aria-disabled={why ? true : undefined}
         title={why || undefined}
         onClick={why ? undefined : onSend}
@@ -260,6 +264,17 @@ function Ring({ left }: { left: number }) {
   );
 }
 
+function UndoButton({ onUndo, focus }: { onUndo: () => void; focus?: boolean }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useFocusOnShow(button, !!focus);
+  return (
+    <button ref={button} type="button" className={css.button} onClick={onUndo}>
+      <LineIcon name="undo" size={13} />
+      <span>Undo</span>
+    </button>
+  );
+}
+
 /** The ten seconds: "Sent in 7 s · Undo", "Taking it back", then "Sent". */
 export function TenSeconds({
   words,
@@ -297,12 +312,7 @@ export function TenSeconds({
           <span>{words}</span>
           <output className={css.line}>{status}</output>
         </span>
-        {counting && (
-          <button type="button" className={css.button} onClick={onUndo} autoFocus={focus}>
-            <LineIcon name="undo" size={13} />
-            <span>Undo</span>
-          </button>
-        )}
+        {counting && <UndoButton onUndo={onUndo} focus={focus} />}
       </div>
       {line && <div className={css.foot}>{line}</div>}
     </>

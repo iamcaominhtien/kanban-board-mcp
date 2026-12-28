@@ -6,7 +6,7 @@ export interface ListMemory {
   loaded: boolean;
   /** The cards of the list, in the order they stand. */
   shown: Question[];
-  /** New rows held back while the pointer or the focus is in the list. */
+  /** New rows held back while the pointer or the focus is in Needs you. */
   held: ReadonlySet<string>;
   /** Cards that have said their last and left. */
   gone: ReadonlySet<string>;
@@ -35,9 +35,17 @@ function merge(shown: Question[], rows: Question[], held: ReadonlySet<string>, g
   return next;
 }
 
+/** `rows` with those that have a card already in the order the cards stand in, the others where the server put them. */
+function inPlace(shown: Question[], rows: Question[]): Question[] {
+  const byId = new Map(rows.map((q) => [q.id, q]));
+  const stands = shown.flatMap((old) => byId.get(old.id) ?? []);
+  const known = new Set(stands.map((q) => q.id));
+  return rows.map((q) => (known.has(q.id) ? (stands.shift() as Question) : q));
+}
+
 /**
  * The memory after the server sent `rows`; the same object when nothing changed. `reading`: the pointer or the focus
- * is in the list, so a new card would move what is about to be clicked.
+ * is in the list, so a new card, or a new order, would move what is about to be clicked.
  */
 export function remember(memory: ListMemory, rows: Question[], reading: boolean): ListMemory {
   const known = new Set(memory.shown.map((q) => q.id));
@@ -45,10 +53,10 @@ export function remember(memory: ListMemory, rows: Question[], reading: boolean)
   let { held, fresh } = memory;
   if (arrived.length) {
     const ids = arrived.map((q) => q.id);
-    if (reading && memory.shown.length) held = new Set([...held, ...ids]);
+    if (reading) held = new Set([...held, ...ids]);
     else fresh = new Set([...fresh, ...ids]);
   }
-  const shown = merge(memory.shown, rows, held, memory.gone);
+  const shown = merge(memory.shown, reading ? inPlace(memory.shown, rows) : rows, held, memory.gone);
   const same = memory.loaded && held === memory.held && fresh === memory.fresh && sameRows(shown, memory.shown);
   return same ? memory : { ...memory, loaded: true, held, fresh, shown };
 }

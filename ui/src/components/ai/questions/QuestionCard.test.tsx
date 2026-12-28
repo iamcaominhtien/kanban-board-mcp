@@ -10,6 +10,7 @@ vi.mock('../../../api/client', () => ({ client: http }));
 import { hhmm } from '../aiUi';
 import { answering, LEAVE, option, question, RETRY } from './fixtures';
 import { TicketQuestions } from './TicketQuestions';
+import { STEADY_MS } from './steady';
 
 /** The rows the stand-in server holds. */
 let rows: Question[] = [];
@@ -63,6 +64,12 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+/** The person sees where the focus went before they press a key: a key in the same moment is not for it. */
+const noticed = () => {
+  const now = performance.now() + STEADY_MS;
+  vi.spyOn(performance, 'now').mockReturnValueOnce(now);
+};
 
 describe('an open question', () => {
   it('shows who asks, what it holds up, the choices with cost and suggestion, a field and when it goes on', async () => {
@@ -184,6 +191,7 @@ describe('answering', () => {
     expect((await screen.findByRole('alert')).textContent).toContain("Couldn't send. Nothing went out.");
     expect(field().value).toBe('Neither');
     expect(document.activeElement).toBe(button('Try again'));
+    noticed();
     fireEvent.click(button('Try again'));
     expect(await screen.findByText('Sent in 10 s')).toBeTruthy();
     expect(http.post).toHaveBeenLastCalledWith('/questions/q1/answer', { text: 'Neither' });
@@ -244,6 +252,7 @@ describe('answering', () => {
     expect((await screen.findByRole('alert')).textContent).toContain(
       "Couldn't take it back. It goes out when the ten seconds are over.",
     );
+    noticed();
     fireEvent.click(button('Try again'));
     expect(await screen.findByText('Not sent. The question is open again.')).toBeTruthy();
   });
@@ -341,6 +350,7 @@ describe('after the answer', () => {
     http.post.mockRejectedValueOnce(new Error('offline'));
     fireEvent.click(button(OTHER));
     expect(await screen.findByText("Couldn't send. Nothing went out.")).toBeTruthy();
+    noticed();
     fireEvent.click(button('Try again'));
     expect(await screen.findByText('Sent in 10 s')).toBeTruthy();
   });

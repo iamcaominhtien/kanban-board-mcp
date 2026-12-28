@@ -76,6 +76,10 @@
   border-radius: 12px;
   background: var(--ask-bg);
 }
+.card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
 .head {
   display: flex;
   flex-wrap: wrap;
@@ -393,6 +397,18 @@ textarea.field {
   flex-direction: column;
   gap: 10px;
 }
+.top {
+  position: relative;
+}
+/* over the free half of the heading's row, so that it moves nothing when it comes and goes */
+.held {
+  position: absolute;
+  right: 0;
+  bottom: -6px;
+  gap: 10px;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
 .folded {
   composes: option;
   align-items: center;
@@ -512,8 +528,15 @@ textarea.field {
   .note {
     align-items: center;
   }
+  .held {
+    padding: 0 10px;
+  }
 }
 @media (max-width: 600px) {
+  /* no room beside the heading: over the gap above it */
+  .held {
+    bottom: calc(100% + 2px);
+  }
   .card {
     padding: 12px;
   }

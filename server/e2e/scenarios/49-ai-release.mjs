@@ -4,6 +4,7 @@ import {
   openTicket,
   closeTicket,
   home,
+  pick,
 } from "../lib/ui.mjs";
 
 export default {
@@ -237,7 +238,7 @@ export default {
       const card = await askFrom("Release notes", "ALP-2", "Leave the note for 5.13?");
       await card.getByText("Stops the work").waitFor();
       await card.getByText("Suggested").waitFor();
-      await choice(card, "Leave it for 5.13").click();
+      await pick(choice(card, "Leave it for 5.13"));
       await card.getByText(/^Sent in \d+ s$/).waitFor();
       await card.getByRole("button", { name: "Undo" }).click();
       await choice(card, "Try once more").and(p.locator(":not([aria-disabled=true])")).waitFor();
@@ -247,7 +248,7 @@ export default {
 
     await s.step("the second answer goes out after ten seconds and the run goes on", async () => {
       const card = dlg().getByRole("article", { name: "Frontend team asks" });
-      await choice(card, "Try once more").click();
+      await pick(choice(card, "Try once more"));
       await card.getByText(/^Sent in \d+ s$/).waitFor();
       await card.getByText("Sent", { exact: true }).waitFor({ timeout: 30000 });
       // the page counts the ten seconds itself; the board sends at its next look
@@ -272,6 +273,66 @@ export default {
       if (row.state !== "defaulted" || row.answer?.label !== "Leave it for 5.13")
         throw new Error(`not defaulted: ${JSON.stringify(row)}`);
       await s.shot("defaulted");
+    });
+
+    await s.step("a question that arrives moves nothing under the pointer, and Show it goes to its card", async () => {
+      await closeTicket(s);
+      const ask = async (key, question) => {
+        s.server.fake({
+          FAKE_CLAUDE_MODE: "v2",
+          FAKE_CLAUDE_V2_ASKS: JSON.stringify([
+            { text: question, options: [{ label: "Yes, do it" }, { label: "No, leave it" }] },
+          ]),
+        });
+        await api("POST", `/tickets/${key}/ai/run`, { team_id: team });
+        for (let i = 0; i < 80; i++) {
+          if ((await rowOf(key))?.state === "open") return;
+          await p.waitForTimeout(250);
+        }
+        throw new Error(`${key} asked nothing`);
+      };
+      for (const title of ["First", "Second", "Third"]) await createTicket(s, { title });
+      await ask("ALP-4", "Number one?");
+      await p.getByRole("button", { name: /^AI Team/ }).click();
+      const list = p.getByTestId("at-needs-you");
+      const option = list.getByRole("button", { name: "No, leave it" });
+      await option.waitFor();
+      const places = () =>
+        list.locator("article, [data-option]").evaluateAll((all) =>
+          all.map((el) => {
+            const { left, top, width, height } = el.getBoundingClientRect();
+            return [left, top, width, height].map(Math.round).join(" ");
+          }),
+        );
+      const focusedCard = () =>
+        p.evaluate(() => document.activeElement?.matches("article") && document.activeElement.textContent);
+
+      for (const [size, key, question, byKey] of [
+        [{ width: 1440, height: 900 }, "ALP-5", "Number two?", false],
+        [{ width: 390, height: 844 }, "ALP-6", "Number three?", true],
+      ]) {
+        await p.setViewportSize(size);
+        await list.getByRole("button", { name: "No, leave it" }).first().hover();
+        const before = await places();
+        await ask(key, question);
+        const show = list.getByRole("button", { name: "Show it" });
+        await show.waitFor();
+        const after = await places();
+        if (before.join() !== after.join()) throw new Error(`the cards moved: ${before} to ${after}`);
+        await s.shot(`held-${size.width}`);
+        if (byKey) {
+          await show.focus();
+          await p.keyboard.press("Enter");
+        } else await show.click();
+        await list.getByText(question).waitFor();
+        const card = await focusedCard();
+        if (!card || !card.includes(question)) throw new Error(`the focus is not on the new card: ${card}`);
+        // a space to scroll on answers nothing
+        await p.keyboard.press("Space");
+        await p.waitForTimeout(300);
+        if ((await rowOf(key)).state !== "open") throw new Error("a space answered the new question");
+      }
+      await p.setViewportSize({ width: 1440, height: 900 });
     });
   },
 };

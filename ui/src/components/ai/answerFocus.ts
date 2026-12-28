@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { giveFocus } from './questions/steady';
 
 const EVENT = 'ai:answer-question';
 let pending: string | null = null;
@@ -44,7 +45,7 @@ export function useAnswerFocus(ticketId: string | null | undefined, ref: RefObje
       if (pending !== ticketId || !el || el.getClientRects().length === 0) return false;
       pending = null;
       el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      el.querySelector<HTMLElement>('[data-option], textarea, input')?.focus({ preventScroll: true });
+      giveFocus(el.querySelector<HTMLElement>('[data-option], textarea, input'), { preventScroll: true });
       return true;
     };
     // a hidden tab shows on the next renders: ask again for a couple of seconds

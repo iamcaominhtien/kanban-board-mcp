@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { home, ensureProject, createTicket, closeTicket } from '../lib/ui.mjs';
+import { home, ensureProject, createTicket, closeTicket, pick } from '../lib/ui.mjs';
 
 // The AI team end to end, through the stand-in CLI (server/crates/fake-claude): accounts and the sign-in terminal, a
 // team, a ticket run (steps, report, run detail), a question that needs the person, the team pages, the settings of
@@ -298,7 +298,7 @@ export default {
       const d = await openCard();
       const card = d.getByRole('article', { name: `${TEAM} asks` });
       await card.getByRole('textbox').fill('SQLite');
-      await card.getByRole('button', { name: 'Send', exact: true }).click();
+      await pick(card.getByRole('button', { name: 'Send', exact: true }));
       await card.getByText(/^Sent in \d+ s$/).waitFor();
       // ten seconds to take it back, then it goes out
       await card.getByText('Sent', { exact: true }).waitFor({ timeout: 40000 });

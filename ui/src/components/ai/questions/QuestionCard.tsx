@@ -6,6 +6,7 @@ import { hhmm, useNow } from '../aiUi';
 import { Answered, Head, Note, OwnWords, Options, Said, Sending, TenSeconds, TryAgain } from './parts';
 import css from './questionCard.module.css';
 import { ReasonDialog } from './ReasonDialog';
+import { giveFocus, mayTakeFocus, useSteady } from './steady';
 import { useCardActions, type CardActions } from './useCardActions';
 import { useReadOnly } from './useReadOnly';
 import {
@@ -67,11 +68,12 @@ function useWatched(state: Question['state']) {
   return watched;
 }
 
-/** Focus the option with this key; without one, the field. */
+/** Focus the option with this key; without one, the field. Not when the person is busy elsewhere by now. */
 function focusOption(card: HTMLElement | null, key: string | undefined) {
+  if (!mayTakeFocus(card)) return;
   const options = [...(card?.querySelectorAll<HTMLElement>('[data-option]') ?? [])];
   const at = options.find((o) => o.dataset.option === key) ?? card?.querySelector<HTMLElement>('input');
-  at?.focus();
+  giveFocus(at);
 }
 
 interface BodyProps {
@@ -100,7 +102,7 @@ const sendWords = (actions: CardActions, draft: Draft) => () => void actions.sen
 
 function SendFailed({ actions, body }: { actions: CardActions; body: AnswerBody }) {
   return (
-    <Note tone="bad" action={<TryAgain onClick={() => void actions.send(body)} />}>
+    <Note tone="bad" action={<TryAgain sends onClick={() => void actions.send(body)} />}>
       Couldn't send. Nothing went out.
     </Note>
   );
@@ -339,6 +341,7 @@ export function QuestionCard(props: QuestionCardProps) {
   const watched = useWatched(q.state);
   const card = useRef<HTMLElement>(null);
   const done = q.state !== 'open';
+  const steady = useSteady(card);
 
   // the window closes when the question was answered meanwhile
   if (draft.asking && done) draft.setAsking(null);
@@ -361,7 +364,9 @@ export function QuestionCard(props: QuestionCardProps) {
 
   const later = async () => {
     const set = await actions.later();
-    if (set) card.current?.querySelector<HTMLElement>('[data-option], input')?.focus();
+    if (set && mayTakeFocus(card.current)) {
+      giveFocus(card.current?.querySelector<HTMLElement>('[data-option], input'));
+    }
     return set;
   };
 
@@ -373,7 +378,13 @@ export function QuestionCard(props: QuestionCardProps) {
   };
 
   return (
-    <article ref={card} className={`${css.scope} ${css.card}`} aria-label={`${askerName(q)} asks`} data-question={q.id}>
+    <article
+      ref={card}
+      className={`${css.scope} ${css.card}`}
+      aria-label={`${askerName(q)} asks`}
+      data-question={q.id}
+      {...steady}
+    >
       <Head question={q} done={done} justNow={justNow} />
       <QuestionText text={q.text} onFold={props.onFold} />
       {justNow && !done && (
