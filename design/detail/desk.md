@@ -40,6 +40,20 @@ How to read this page: open `desk.html` in a browser, no server or network neede
 - The morning note has a block for the team of the release and a block for Board AI. A block with nothing to say is left out; with neither there is no note.
 - The toast comes only after a full round that somebody started by hand or that ended while the board is open.
 
+## How the lines are written
+
+| Line | None | One | More |
+|---|---|---|---|
+| 1, in the head | “Good morning. Nothing is stuck or late.” | “Good morning. 1 ticket is stuck, 1 is late.” | “Good morning. 2 tickets are stuck, 3 are late.” One of the two at none is left out: “2 tickets are stuck.” |
+| 2 | “I tidied nothing this morning.” | “I tidied 1 thing this morning.” | “I tidied 4 things this morning.” |
+| 3 | “Nothing needs your yes.” | “1 thing needs your yes.” | “3 things need your yes.” |
+| The note and the toast | “Nothing is stuck or late.”, “I tidied nothing.”, “Nothing needs your yes.” | “1 late.”, “I tidied 1 thing.”, “1 needs your yes.” | “2 stuck, 1 late.”, “I tidied 4 things.”, “3 need your yes.” |
+
+- Stuck are the findings `stuck` and `ended`, late those `at_risk` past their date. The other kinds stand only in the list.
+- “this morning” is the last full round of today; is it from another day, the line says “yesterday” or “on Friday”.
+- Lines 2 and 3 change at once with a Yes, a No and an Undo, line 1 with the next look. With AI on, the round may write line 1 in other words, with the same numbers and at most 90 characters. Lines 2 and 3 are always written from the numbers.
+- All three at none: “All quiet. Next look at 10:00.” instead of the three lines.
+
 ## What the page needs from the server beyond the ticket
 
 - `needs_yes.items[].by`: `rule` or `ai`. For `priority`, “Always do this” is shown only with `rule`.

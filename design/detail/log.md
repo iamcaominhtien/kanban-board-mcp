@@ -32,6 +32,20 @@ How to read this page: open `log.html` in a browser, no server or network needed
 - Only an admin can start the check and choose the days, as they are for all projects.
 - The number in “entries in all projects” is what the check read, not what the filter shows.
 
+## How a line is written
+
+| Who | Sentence | Example |
+|---|---|---|
+| Board AI by itself | `<name> <what, in the past> <ticket>` | “Board AI added the tag “import” to KAN-145” |
+| Board AI after a Yes | the same, and whose Yes | “Board AI raised the priority of KAN-162 after your yes” |
+| A team | `<team> <what> <ticket>` | “Frontend team finished a run on KAN-140” |
+| An AI from outside | its name in the project | “Your Claude Code changed the text of KAN-163” |
+| Something refused | what it wanted, and “Refused by the board” at the end | “Backend team wanted to push to main” |
+| Several fields in one call | the first two, then the number | “Your Claude Code changed the title, the text and 2 more of KAN-163” |
+| An action without a sentence yet | its stored name | “Backend team: run_resumed, KAN-140” |
+
+The end of a line is one of “Done”, “Refused by the board”, “Failed”, “Undone” and “At work”.
+
 ## What the page needs from the server beyond the ticket
 
 - `counts`: `{total, done, refused, failed}` for the filter that is set.
