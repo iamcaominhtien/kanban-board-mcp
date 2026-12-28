@@ -51,7 +51,7 @@ export function useReleaseActions(key: string) {
       keep(await send());
     } catch (error) {
       const said = refusal(error);
-      if (what === 'approve' && said && said.startsWith(NEEDS_CONFIRM)) setAskChecks(true);
+      if (what === 'approve' && said?.startsWith(NEEDS_CONFIRM)) setAskChecks(true);
       else setHeadProblem(said ? { text: said } : { text: couldNot(words), again });
       look();
     }

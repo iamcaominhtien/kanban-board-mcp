@@ -999,6 +999,25 @@ function TicketModalInner({
     if (found.field) (found.field === 'title' ? titleInputRef : versionInputRef).current?.focus();
   }
 
+  /** What the form of a new ticket sends. */
+  function createData(): CreateTicketData {
+    return {
+      title: title.trim(),
+      description,
+      type,
+      status: 'backlog',
+      priority,
+      tags,
+      dueDate: dueDate || null,
+      startDate: startDate || null,
+      estimate,
+      parentId: null,
+      assignee,
+      createdBy: null,
+      ...(type === 'release' ? { version: version.trim() } : {}),
+    };
+  }
+
   async function handleCreateSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (creating) return;
@@ -1017,21 +1036,7 @@ function TicketModalInner({
 
     try {
       if (onSave) {
-        const data: CreateTicketData = {
-          title: title.trim(),
-          description,
-          type,
-          status: 'backlog',
-          priority,
-          tags,
-          dueDate: dueDate || null,
-          startDate: startDate || null,
-          estimate,
-          parentId: null,
-          assignee,
-          createdBy: null,
-          ...(isRelease ? { version: version.trim() } : {}),
-        };
+        const data = createData();
         await sendKeyed(createKey, async (requestKey) => onSave({ ...data, requestKey }));
       }
       if (shownRef.current) handleClose();
