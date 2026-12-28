@@ -28,9 +28,11 @@ script uses for it. `plain` (letters AI, no tool) is for a role a user made.
 
 For each role and state, two WebP sheets of 320 x 320 frames in one row, of the same size:
 
-- `<role>_<state>_art.webp`: the character with a light grey board (the lead also has a light grey head and flag);
-- `<role>_<state>_mask.webp`: white where the team colour goes. Its alpha is the share: all of it on the
-  board, 60% on the head and flag of the lead.
+- `<role>_<state>_art.webp`: the character, grey where the team colour goes: the board; on `ops` also the badge
+  of the helmet; on `lead` also the head, hands, feet and flag;
+- `<role>_<state>_mask.webp`: white where the team colour goes. Its alpha is the share: 84% on the board, and
+  between 42% (hands) and 74% (feet) on the other parts. Below 100% a little white stays in, which brings the
+  colours close to the approved ones (`vox6.py`, `LEAD_SHARE`).
 
 | State | Frames | Milliseconds for one frame |
 |---|---|---|

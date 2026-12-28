@@ -14,6 +14,10 @@ const FRAMES = { work: 16, ask: 16, done: 16, rest: 8, stuck: 8 };
 const PAINTINGS = { '16x10': [2880, 1800], '16x9': [3840, 2160], '21x9': [3440, 1440], '9x16': [1440, 2560] };
 const TEAMS = ['#1B7A45', '#4F46C8', '#B8327A', '#4A5878'];
 const CONTRAST = 4.5;
+// The alpha of the mask (of 255) on each part that takes the team colour, as vox6.py sets it: the board at 84% on
+// every role; the badge on the DevOps helmet; the flag, head, hands and feet of the lead.
+const BOARD = 214;
+const PARTS = { ops: [BOARD, 179], lead: [BOARD, 189, 179, 166, 107] };
 const MAX_STRIPS = 6;
 
 const problems = [];
@@ -33,6 +37,19 @@ async function measure(url) {
   } catch {
     return null;
   }
+}
+
+/** Runs in the page: the alphas of `parts` that the first frame of a mask does not hold on at least 300 pixels. */
+async function missingShares({ mask, parts }) {
+  const bitmap = await createImageBitmap(await (await fetch(mask)).blob(), 0, 0, 320, 320);
+  const context = new OffscreenCanvas(320, 320).getContext('2d', { willReadFrequently: true });
+  context.drawImage(bitmap, 0, 0);
+  const { data } = context.getImageData(0, 0, 320, 320);
+  return parts.filter((alpha) => {
+    let found = 0;
+    for (let at = 3; at < data.length; at += 4) if (Math.abs(data[at] - alpha) <= 3) found += 1;
+    return found < 300;
+  });
 }
 
 /** Runs in the page: what is wrong with a pair of sheets, apart from their size. */
@@ -67,7 +84,7 @@ async function inspectPair({ art, mask, frames }) {
  * Runs in the page: paints one frame the way the app does (team colour through the mask, multiply) and returns
  * the WCAG contrast of the white letters against the board behind them, for each colour.
  */
-async function contrastOf({ art, mask, colours }) {
+async function contrastOf({ art, mask, colours, plate }) {
   const load = async (url) => createImageBitmap(await (await fetch(url)).blob(), 0, 0, 320, 320);
   const [a, m] = [await load(art), await load(mask)];
   const read = (bitmap) => {
@@ -80,10 +97,11 @@ async function contrastOf({ art, mask, colours }) {
   const linear = (value) => (value <= 10 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4);
   const light = (data, at) => 0.2126 * linear(data[at]) + 0.7152 * linear(data[at + 1]) + 0.0722 * linear(data[at + 2]);
   // the letters are what the mask leaves out in a row, between two parts of the board
+  const isBoard = (at) => Math.abs(maskData[at + 3] - plate) <= 3;
   const letters = [];
   for (let y = 0; y < 320; y += 1) {
     const board = [];
-    for (let x = 0; x < 320; x += 1) if (maskData[(y * 320 + x) * 4 + 3] > 250) board.push(x);
+    for (let x = 0; x < 320; x += 1) if (isBoard((y * 320 + x) * 4)) board.push(x);
     for (let x = board[0]; x < board.at(-1); x += 1) {
       const at = (y * 320 + x) * 4;
       if (maskData[at + 3] < 5 && artData[at + 3] === 255 && light(artData, at) > 0.6) letters.push([x, y]);
@@ -100,7 +118,8 @@ async function contrastOf({ art, mask, colours }) {
     for (let y = Math.min(...ys); y <= Math.max(...ys); y += 1) {
       for (let x = Math.min(...xs); x <= Math.max(...xs); x += 1) {
         const at = (y * 320 + x) * 4;
-        if (maskData[at + 3] > 250) board.push(light([0, 1, 2].map((c) => (artData[at + c] * team[c]) / 255), 0));
+        const share = maskData[at + 3] / 255;
+        if (isBoard(at)) board.push(light([0, 1, 2].map((c) => artData[at + c] * (1 - share + (share * team[c]) / 255)), 0));
       }
     }
     return (white + 0.05) / (median(board) + 0.05);
@@ -127,7 +146,11 @@ async function checkCharacters(page, roles) {
       if (!pair.art || !pair.mask) continue;
       for (const found of await page.evaluate(inspectPair, { ...pair, frames })) problems.push(`characters/${role}_${state}: ${found}`);
       if (state !== 'work') continue;
-      const ratios = await page.evaluate(contrastOf, { ...pair, colours: TEAMS });
+      const parts = PARTS[role] ?? [BOARD];
+      for (const alpha of await page.evaluate(missingShares, { mask: pair.mask, parts })) {
+        problems.push(`characters/${role}_${state}: no part of the mask has alpha ${alpha}, so it lacks a part in the team colour`);
+      }
+      const ratios = await page.evaluate(contrastOf, { ...pair, colours: TEAMS, plate: BOARD });
       if (!ratios) problems.push(`characters/${role}_${state}: no white letters found on the board`);
       ratios?.forEach((ratio, at) => {
         if (ratio < worst[at].ratio) worst[at] = { ratio, role };
