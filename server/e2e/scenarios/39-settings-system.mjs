@@ -643,7 +643,8 @@ export default {
       }
       await q.getByRole('button', { name: 'Later' }).click();
       await q.getByRole('button', { name: 'Settings' }).click();
-      await q.getByRole('navigation', { name: 'Settings pages' }).getByRole('button', { name: 'Updates', exact: true }).click();
+      // with an update waiting the button also carries a dot, which is part of its name
+      await q.getByRole('navigation', { name: 'Settings pages' }).getByRole('button', { name: /^Updates/ }).click();
       const card = q.getByTestId('update-settings');
       await card.getByText('Download it from the releases page.').waitFor();
       await card.getByText('On Linux, get new versions from the releases page').waitFor();
