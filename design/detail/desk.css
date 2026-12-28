@@ -17,7 +17,6 @@
 .strip { position: absolute; overflow: hidden; z-index: var(--layer-painting); }
 .strip img { display: block; height: 100%; width: auto; max-width: none; }
 .is-live .strip img { animation: strip var(--ms-2000) steps(16) infinite; }
-.strip.strip-slow img { animation-duration: var(--ms-4000); }
 @keyframes strip { to { transform: translateX(-100%); } }
 @media (prefers-reduced-motion: reduce) { .is-live .strip img { animation: none; } }
 
@@ -28,7 +27,6 @@
 /* a finger: below the design size a click area would shrink under 44 screen px, so it grows */
 .desk.is-touch .field { min-height: calc(var(--size-touch) / var(--desk-z)); }
 .desk.is-touch.is-touch button { min-height: calc(var(--size-touch) / var(--desk-z)); min-width: calc(var(--size-touch) / var(--desk-z)); }
-.abs { position: absolute; }
 
 /* ---- the header: project chip, Widgets, Layouts, Settings ---- */
 .desk .dchip {
@@ -493,7 +491,6 @@
 .desk .tray .sel { width: 100%; }
 .sys-icon { position: absolute; display: flex; flex-direction: column; align-items: center; gap: var(--space-4); width: var(--size-78); padding: var(--space-6); border-radius: var(--radius-10); background-color: var(--navy); color: var(--cream); font-size: var(--text-12); font-weight: var(--weight-600); z-index: var(--layer-widget); }
 .sys-icon i { display: block; width: var(--size-36); height: var(--size-42); border-radius: var(--radius-6); background-color: var(--sky); }
-.sys-icon.flying { z-index: var(--layer-moving); }
 .app-grid { display: flex; flex-wrap: wrap; gap: var(--space-10); margin-top: var(--space-15); }
 .desk .app-tile { display: flex; flex-direction: column; align-items: center; gap: var(--space-6); width: var(--size-94); padding: var(--space-10) var(--space-4); border-radius: var(--radius-14); background-color: var(--sand-soft); font-size: var(--text-13); font-weight: var(--weight-600); }
 .desk .app-tile:hover, .desk .app-tile.is-hover { background-color: var(--sand); }

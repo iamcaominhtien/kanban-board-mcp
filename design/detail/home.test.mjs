@@ -28,6 +28,12 @@ describe('the sample day', () => {
     assert.deepEqual([...kinds].sort(), ['come', 'go', 'grow', 'leave', 'shrink']);
     assert.ok(EVENTS.some(([, what, , column]) => what === 'go' && column === 4), 'no card is finished');
   });
+  it('plays with the curve of --curve-move', () => {
+    const [, points] = /--curve-move: cubic-bezier\(([^)]*)\)/.exec(fs.readFileSync(path.join(HERE, 'tokens.css'), 'utf8'));
+    const [, mine] = /CURVE = \[([^\]]*)\]/.exec(fs.readFileSync(path.join(HERE, 'day.js'), 'utf8'));
+    assert.deepEqual(mine.split(',').map(Number), points.split(',').map(Number));
+  });
+
   it('never has two cards in the same place', () => {
     for (const second of TIMES) {
       const seen = frame(second).filter((card) => card.opacity > 0.01);

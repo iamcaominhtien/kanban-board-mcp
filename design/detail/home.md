@@ -12,13 +12,35 @@ How to read this page: open `home.html` in a browser, no server or network neede
 | A card changes column | It travels straight across at its height when that place is free, then the column it left closes up. When the place is taken it fades out and fades in | Always travel: it flies over other cards. Always fade: the eye loses the card |
 | A card grows or shrinks | It fades out, the cards below move, it fades in | Scale the card: its words stretch, and only transform and opacity may move |
 | Forty cards change at once | Nothing travels: the columns cross-fade and the heads show the new counts | Each card travels: forty at once cannot be followed |
-| Changes while the pointer is on the board | They wait, one line says how many, and they are played when the pointer leaves or on a click | Move under the pointer: a click lands on another card |
+| Changes while the pointer is on the board | They wait, one line says how many (“1 change waits”, “2 changes wait”), and they are played when the pointer leaves or rests 10 s, or on “Show now” | Move under the pointer: a click lands on another card |
 | What does not fit a column | The head says “5 of 18”; cards never go under the shelf | A column that scrolls: Home has no scrolling |
 | Text zoom 125% and 150% | The whole Home grows, so fewer columns and widgets fit; each column that is shown says what it holds | Only the letters grow: they leave their cards |
 | Click areas on a small screen | 44 px of the design box; below scale 1 they grow to 44 screen pixels on touch only | Always grow: with a mouse the shelf of 1280 × 800 would lose two widgets |
 | Upright screen | Two bands of three columns and four rows of shelf | Scroll sideways: Home has no scrolling |
 | Nothing changed in the period | One line under the header in the words of `HaEmpty`, with “Show all” and “New ticket”. A project with no ticket reads the same without the older ones | A card in the middle, as `HaEmpty` draws it: the board and shelf stay here, so the line stands where the other lines of Home stand |
+| Where a card lands | At its place in the column's order: waits for you, at work, failed, review, then the newest change |
+| A card moves within a column, or into or out of what is shown | Cards that change order move together over 280 ms; one that comes into view or leaves it fades over 240 ms |
+| A card passes several columns | As between neighbours: it travels straight when its height is free on the way, else it fades |
+| Several changes at once | Up to five play together; six or more cross-fade |
+| Done | Shows at most 3 cards; the head has the count |
+| Lines beside the project | One at a time: not connected or failed first, then “waits in” another project, then nothing changed, then waiting changes. A long project name in a line is cut; the count stays |
+| The project menu with many projects | Those with something waiting first, then by name; the list scrolls; Escape or a click outside closes it and the focus goes back to the button |
+| Offline words | The line on the board reads as `README.md` says; a widget has room for “Not connected since 14:32” only |
+| Loading | Heads and one empty card for each column the screen will show |
 | Dark look | Home has one look, the painting’s; the system’s dark mode changes nothing here | A second set of colours: the boards have none |
+
+## The colour and the line of a card
+
+| What the ticket is | Colour | Line |
+|---|---|---|
+| Waits for your answer | orange | “Waits for your answer” |
+| At work | blue | what the run does now |
+| At work with your own Claude Code | lavender | what it does, or “Your Claude Code” |
+| The run failed | red | what failed |
+| Asks for review | yellow | key, “asks for your review” when it is yours |
+| Done | green | key |
+| In progress with nobody on it | sky | key |
+| Anything else | cream | key, when the title is short enough to leave room |
 
 ## Before and after
 
@@ -39,7 +61,7 @@ New: the app has no Home today.
 | `new_ticket` | New ticket was clicked: the app opens its new-ticket window | the app window comes to the front → empty | home snapshot: project, days, columns[] | Tab: project, Widgets, Layouts, Settings, then column by column, then the widgets |
 | `failed` | the board cannot be read: no count is known, so the heads show none | click Try again → loading | home snapshot: project, days, columns[] | Try again has the focus; Enter reads again |
 | `offline` | the connection is lost; what was shown stays and every button that acts is off | the connection is back → normal | home snapshot: project, days, columns[] | the answers, Close and Start are off; cards and heads still open nothing until the connection is back |
-| `waiting` | cards changed while the pointer is on the board: they wait | the pointer leaves the board → moved | home snapshot: project, days, columns[] | Tab: project, Widgets, Layouts, Settings, then column by column, then the widgets |
+| `waiting` | cards changed while the pointer is on the board: they wait | the pointer leaves the board or rests 10 s, or Show now is clicked → moved | home snapshot: project, days, columns[] | Tab: project, Widgets, Layouts, Settings, then column by column, then the widgets |
 | `third_row` | the shelf has a third row: the board shows fewer cards and says how many there are | the third row is empty again → normal | home snapshot: project, days, columns[] | Tab: project, Widgets, Layouts, Settings, then column by column, then the widgets |
 | `many` | columns hold more cards than fit | tickets are done and leave → normal | home snapshot: project, days, columns[] | Tab: project, Widgets, Layouts, Settings, then column by column, then the widgets |
 | `forty` | forty cards changed at once: the board fades to its new cards, none travels | the changes are undone → normal | home snapshot: project, days, columns[] | Tab: project, Widgets, Layouts, Settings, then column by column, then the widgets |
@@ -107,11 +129,11 @@ New: the app has no Home today.
 | Button, main | min-height --size-46 | 0 --space-18 | --space-8 | --radius-14 | text --cream; ground --navy; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 46 px high | in reading order | its words | fixed words | pointer over: colours: text --cream; ground --navy-hover; edge 0 solid transparent. pressed: colours: text --cream; ground --night; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: colours: text --quiet; ground --sand-soft; edge 0 solid transparent, cursor: default |
 | Button, quiet | min-height --size-46 | 0 --space-18 | --space-8 | --radius-14 | text --night; ground --sand; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 46 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --sand-soft; edge 0 solid transparent; edge colour --line-field. pressed: colours: text --night; ground --line-paper; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: colours: text --quiet; ground --sand-soft; edge 0 solid transparent, cursor: default |
 | Line under the project | min-height --size-48 | --space-4 --space-8 --space-4 --space-18 | --space-10 | --radius-26 | text --cream; ground --navy; shadow --shadow-widget | --text-15, --weight-600, --leading-body | --layer-widget | default | not clickable | not reached | its words (status) | fixed words | none |
+| Button in the line | min-height --size-touch | 0 --space-15 | – | --radius-22 | text --night; ground --cream; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --butter; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 | Column head, loading | width --size-294; height --size-63 | 0 --space-18 | – | --radius-18 | text --cream; ground --navy; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
 | Card, loading | width --size-294; height --size-63 | 0 --space-12 0 --space-16 | --space-12 | --radius-18 | text --night; ground --sand; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | nothing | fixed words | none |
 | Loading bars | – | 0 | --space-10 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | its words | fixed words | none |
 | Link in a widget | min-height --size-touch | 0 | – | – | text --night; ground transparent; edge 0 solid transparent | --text-14, --weight-700, --leading-body | --layer-widget | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
-| Button in the line | min-height --size-touch | 0 --space-15 | – | --radius-22 | text --night; ground --cream; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: colours: text --night; ground --butter; edge 0 solid transparent. pressed: colours: text --night; ground --sand; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
 
 ## Part: home.menu
 

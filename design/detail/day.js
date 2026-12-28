@@ -37,7 +37,19 @@
     return out;
   }
   const lerp = (a, b, p) => a + (b - a) * p;
-  const ease = (p) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2);
+  /** The control points of --curve-move (tokens.css), so a day plays with the same easing as the single moves. */
+  const CURVE = [0.45, 0, 0.2, 1];
+  const ease = (p) => {
+    const [x1, y1, x2, y2] = CURVE;
+    const at = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * t ** 2 * (1 - t) + t ** 3;
+    let low = 0, high = 1;
+    for (let i = 0; i < 20; i += 1) {
+      const t = (low + high) / 2;
+      if (at(x1, x2, t) < p) low = t;
+      else high = t;
+    }
+    return at(y1, y2, low);
+  };
   /** One event as steps: each step is [ms, board before, board after, how each changed card looks on the way]. */
   function steps(board, [, what, key, col, at]) {
     const next = clone(board);
