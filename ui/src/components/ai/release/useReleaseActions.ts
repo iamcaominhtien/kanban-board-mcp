@@ -13,7 +13,7 @@ function refusal(error: unknown): string | null {
 }
 
 const couldNot = (what: string) => `Couldn't ${what}. Nothing was changed.`;
-const NEEDS_CONFIRM = /^The board checks nothing here/;
+const NEEDS_CONFIRM = 'The board checks nothing here';
 
 /** What went wrong in the head of the release. */
 export interface HeadProblem {
@@ -51,7 +51,7 @@ export function useReleaseActions(key: string) {
       keep(await send());
     } catch (error) {
       const said = refusal(error);
-      if (what === 'approve' && said && NEEDS_CONFIRM.test(said)) setAskChecks(true);
+      if (what === 'approve' && said && said.startsWith(NEEDS_CONFIRM)) setAskChecks(true);
       else setHeadProblem(said ? { text: said } : { text: couldNot(words), again });
       look();
     }

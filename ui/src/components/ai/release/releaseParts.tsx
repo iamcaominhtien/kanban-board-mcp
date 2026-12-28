@@ -9,13 +9,15 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialogFocus } from '../../../hooks/useDialogFocus';
+import { useEscape } from '../questions/useEscape';
 import { LineIcon, type LineIconName } from '../../ui/LineIcon';
 import { useChanged } from '../code/checksMotion';
 import type { Chip } from './releaseLogic';
 import '../code/checks.css';
 import './release.css';
 
-const focusNow = (el: HTMLElement | null) => el?.focus();
+/** The `ref` of what takes the focus when it comes on the page. */
+export const focusNow = (el: HTMLElement | null) => el?.focus();
 
 /** A button that is off keeps its words and its place in the order of Tab, and says why. */
 export function Button({
@@ -126,7 +128,7 @@ export function useFadeAway(ref: RefObject<HTMLElement | null>) {
       for (const node of [copy, ...copy.querySelectorAll<HTMLElement>('*')]) {
         node.removeAttribute('id');
         node.removeAttribute('role');
-        node.removeAttribute('data-testid');
+        delete node.dataset.testid;
       }
       copy.setAttribute('aria-hidden', 'true');
       copy.setAttribute('inert', '');
@@ -148,33 +150,24 @@ export function Dialog({
   children,
   buttons,
 }: Readonly<{ title: string; onClose: () => void; children: ReactNode; buttons: ReactNode }>) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDialogElement>(null);
   const scrim = useRef<HTMLDivElement>(null);
   useFadeAway(scrim);
   useDialogFocus(ref, undefined, undefined, true);
   // Esc is used here: the page under the window stays open
-  const onKeyDown = (e: ReactKeyboardEvent) => {
-    if (e.key !== 'Escape') return;
+  useEscape(ref, (e) => {
     e.preventDefault();
     e.stopPropagation();
     onClose();
-  };
+  });
   return createPortal(
     <div className="rl rl-scrim" ref={scrim}>
       <button type="button" className="rl-beside" tabIndex={-1} aria-hidden="true" onClick={onClose} />
-      <div
-        className="rl-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        ref={ref}
-        tabIndex={-1}
-        onKeyDown={onKeyDown}
-      >
+      <dialog open className="rl-dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1}>
         <h2>{title}</h2>
         {children}
         <div className="rl-row-end">{buttons}</div>
-      </div>
+      </dialog>
     </div>,
     document.body,
   );

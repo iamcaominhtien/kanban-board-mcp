@@ -204,8 +204,9 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
 /// Moves these files of the folder `dir` into `dest` with their paths kept, and removes the folders that are empty then.
 /// Returns those that were moved, and `dest`.
 async fn move_all(dir: &str, found: Vec<String>, dest: PathBuf) -> Result<(Vec<String>, PathBuf), Error> {
-    let base = std::fs::canonicalize(dir).unwrap_or_else(|_| PathBuf::from(dir));
+    let dir = PathBuf::from(dir);
     tokio::task::spawn_blocking(move || {
+        let base = std::fs::canonicalize(&dir).unwrap_or(dir);
         let mut moved = Vec::new();
         for rel in found {
             let src = std::fs::canonicalize(base.join(&rel)).unwrap_or_else(|_| base.join(&rel));

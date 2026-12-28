@@ -64,6 +64,15 @@ impl Default for NewRun<'_> {
     }
 }
 
+/// Refuses new work on a ticket whose code is on the branch of a release already.
+async fn refuse_joined(session: &Session, ticket_id: Option<&str>) -> Result<(), RunError> {
+    let Some(ticket_id) = ticket_id else { return Ok(()) };
+    match releases::is_joined(session, ticket_id).await? {
+        Some(why) => refuse(why),
+        None => Ok(()),
+    }
+}
+
 /// Queue a run of a team on a ticket; the scheduler starts it when it can.
 ///
 /// Errors: `RunError::Conflict`: the ticket already has a run going (send it a message instead); `RunError::Run`:
@@ -102,11 +111,7 @@ pub async fn create_run(session: &Session, new: NewRun<'_>) -> Result<ai_run::Mo
     if !matches!(new.mode, "work" | "ask") {
         return refuse("mode must be work or ask");
     }
-    if let Some(ticket_id) = ticket_id.filter(|_| new.mode == "work") {
-        if let Some(why) = releases::is_joined(session, ticket_id).await? {
-            return refuse(why);
-        }
-    }
+    refuse_joined(session, ticket_id.filter(|_| new.mode == "work")).await?;
     if let Some(ticket_id) = ticket_id {
         for r in active_runs(session, None, Some(ticket_id)).await? {
             if r.state == "queued" && r.member_id == member_id {

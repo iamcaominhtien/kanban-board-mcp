@@ -994,14 +994,15 @@ function TicketModalInner({
   // this form's create, until the server answers: a new form is a new ticket
   const createKey = useRef<string | null>(null);
 
+  function showProblem(found: CreateProblem) {
+    setProblem(found);
+    if (found.field) (found.field === 'title' ? titleInputRef : versionInputRef).current?.focus();
+  }
+
   async function handleCreateSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (creating) return;
     const isRelease = type === 'release';
-    const showProblem = (found: CreateProblem) => {
-      setProblem(found);
-      if (found.field) (found.field === 'title' ? titleInputRef : versionInputRef).current?.focus();
-    };
     const wrong = isRelease ? releaseProblem(title, version) : null;
     if (wrong) {
       showProblem(wrong);

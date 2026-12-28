@@ -151,40 +151,12 @@ async fn finish_inner(run_id: &str, result: &Value) -> Result<(), RunError> {
         session.commit().await?;
         (name, summary, status, settings.lessons_mode, settings.lessons_max, ticket_id, number, project_id, member_id)
     };
-    // lessons the lead proposes go to the project's memory: kept at once while the project has room for them
-    // (`lessons_max`), else for a person to review
-    let mut room = {
-        let session = database::session();
-        match knowledge::lessons(&session, &project_id, Some("kept")).await {
-            Ok(kept) => i64::from(lessons_max) - kept.len() as i64,
-            // a lesson is a bonus
-            Err(_) => 0,
-        }
-    };
     let lessons: Vec<Value> = match truthy("lessons") {
         Some(Value::Array(list)) => list.iter().take(5).cloned().collect(),
         _ => Vec::new(),
     };
-    for text in lessons {
-        let Some(text) = text.as_str().map(pytext::strip).filter(|t| !t.is_empty()) else { continue };
-        let keep = lessons_mode == "auto" && room > 0;
-        let session = database::session();
-        let opts = knowledge::LessonOpts {
-            state: if keep { "kept" } else { "proposed" },
-            proposed_by: Some(&name),
-            source_ticket_id: ticket_id.as_deref(),
-            source_run_id: Some(run_id),
-        };
-        match knowledge::add_lesson(&session, &project_id, &clip(text, 300), &name, opts).await {
-            Ok(_) => {
-                if keep {
-                    room -= 1;
-                }
-            }
-            // a lesson is a bonus
-            Err(err) => tracing::debug!(target: "kanban.ai.runs", "lesson not kept: {err}"),
-        }
-    }
+    let from = LessonsOf { run_id, ticket_id: ticket_id.as_deref(), project_id: &project_id, name: &name };
+    keep_lessons(from, &lessons, lessons_mode == "auto", i64::from(lessons_max)).await;
     let asks_given = match truthy("asks") {
         Some(Value::Array(list)) => list.clone(),
         _ => Vec::new(),
@@ -256,6 +228,48 @@ async fn finish_inner(run_id: &str, result: &Value) -> Result<(), RunError> {
     let opts = EndOpts { reply_comment_id: Some(reply_id), ..EndOpts::default() };
     end(run_id, "finished", reason.as_deref(), opts).await?;
     Ok(())
+}
+
+/// The run whose lessons are kept, and the name of its lead.
+struct LessonsOf<'a> {
+    run_id: &'a str,
+    ticket_id: Option<&'a str>,
+    project_id: &'a str,
+    name: &'a str,
+}
+
+/// Puts the lessons the lead proposes in the project's memory: kept `at_once` while the project holds fewer than `max`,
+/// else for a person to review.
+async fn keep_lessons(from: LessonsOf<'_>, lessons: &[Value], at_once: bool, max: i64) {
+    let LessonsOf { run_id, ticket_id, project_id, name } = from;
+    let mut room = {
+        let session = database::session();
+        match knowledge::lessons(&session, project_id, Some("kept")).await {
+            Ok(kept) => max - kept.len() as i64,
+            // a lesson is a bonus
+            Err(_) => 0,
+        }
+    };
+    for text in lessons {
+        let Some(text) = text.as_str().map(pytext::strip).filter(|t| !t.is_empty()) else { continue };
+        let keep = at_once && room > 0;
+        let session = database::session();
+        let opts = knowledge::LessonOpts {
+            state: if keep { "kept" } else { "proposed" },
+            proposed_by: Some(name),
+            source_ticket_id: ticket_id,
+            source_run_id: Some(run_id),
+        };
+        match knowledge::add_lesson(&session, project_id, &clip(text, 300), name, opts).await {
+            Ok(_) => {
+                if keep {
+                    room -= 1;
+                }
+            }
+            // a lesson is a bonus
+            Err(err) => tracing::debug!(target: "kanban.ai.runs", "lesson not kept: {err}"),
+        }
+    }
 }
 
 /// The report asks and at least one question stops the work: keep them on the run, say them on the ticket and wait.
