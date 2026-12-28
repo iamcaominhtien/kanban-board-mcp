@@ -705,6 +705,13 @@ fn status_of(
             Ok((path, installed, entry(env, false)))
         }
     })();
+    // nothing to copy or update to while the program would go away with the app (see `install`); before the errors
+    // below return, so that a broken config file does not bring the temporary text back
+    let temporary = in_app_image_mount(&stdio_command_in(env).0);
+    if temporary {
+        status.command = None;
+        status.entry_json = None;
+    }
     let (path, installed, expected) = match looked {
         Ok(found) => found,
         Err(err) if err.code == "\0internal" => return Err(Failure::Internal(err.message)),
@@ -714,12 +721,6 @@ fn status_of(
         }
     };
 
-    // nothing to copy or update to while the program would go away with the app (see `install`)
-    let temporary = in_app_image_mount(&stdio_command_in(env).0);
-    if temporary {
-        status.command = None;
-        status.entry_json = None;
-    }
     status.stored_in = if !status.needs_folder { Some(tilde(env, &path)) } else { None };
     if let Some(Value::Object(installed)) = installed {
         status.installed = true;

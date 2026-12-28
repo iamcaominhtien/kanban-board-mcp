@@ -444,12 +444,17 @@ async fn test_no_entry_is_written_or_offered_while_the_app_runs_from_its_app_ima
     env.system_candidates = Vec::new();
     mcp_clients::set_env_override(Some(env));
     let answer = fx.action("antigravity", "install", json!({"scope": "global"})).await;
+    let kept = std::fs::read(&cfg).unwrap();
+    std::fs::write(&cfg, "not json").unwrap();
+    let broken = fx.action("antigravity", "install", json!({"scope": "global"})).await;
     mcp_clients::set_env_override(None);
+    assert_eq!(broken.json()["error"]["code"], json!("invalid_json"), "{}", broken.json());
+    assert_eq!(broken.json()["entry_json"], Value::Null);
     let status = answer.json();
     assert_eq!(status["error"]["code"], json!("temporary_program"), "{status}");
     assert_eq!(status["entry_json"], Value::Null);
     assert_eq!(status["update_available"], json!(false));
-    assert_eq!(std::fs::read(&cfg).unwrap(), before);
+    assert_eq!(kept, before);
 }
 
 #[tokio::test]
