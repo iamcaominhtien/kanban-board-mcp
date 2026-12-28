@@ -8,6 +8,7 @@ import css from './questionCard.module.css';
 import { ReasonDialog } from './ReasonDialog';
 import { focusCard, focusChoice, mayTakeFocus, useSteady } from './steady';
 import { useCardActions, type CardActions } from './useCardActions';
+import { useEscape } from './useEscape';
 import { useReadOnly } from './useReadOnly';
 import {
   answeredLine,
@@ -46,16 +47,12 @@ function useOff(noRight: boolean) {
   return online ? '' : LOST;
 }
 
-/**
- * Seconds left to take an answer back. An answer this card sent is counted from the moment it left (`sentAt`): the
- * board's time says nothing about it on a computer whose clock is wrong, and the Undo would never show.
- */
-function useSecondsLeft(question: Question, sentAt: number | null): number {
+/** Seconds left to take an answer back, from what the board said is left: its clock and this computer's may differ. */
+function useSecondsLeft(question: Question): number {
   const counting = question.state === 'answering';
   const now = useNow(250, counting);
-  if (!counting || !question.undoUntil) return 0;
-  const until = sentAt === null ? Date.parse(question.undoUntil) : sentAt + UNDO_SECONDS * 1000;
-  const left = Math.ceil((until - now) / 1000);
+  if (!counting || question.undoEndsAt === undefined) return 0;
+  const left = Math.ceil((question.undoEndsAt - now) / 1000);
   return Math.min(UNDO_SECONDS, Math.max(0, left));
 }
 
@@ -342,7 +339,7 @@ export function QuestionCard(props: QuestionCardProps) {
   useEffect(() => onHold?.(actions.holds), [actions.holds, onHold]);
   const draft = useDraft();
   const off = useOff(noRight);
-  const left = useSecondsLeft(q, actions.sentAt);
+  const left = useSecondsLeft(q);
   const watched = useWatched(q.state);
   const card = useRef<HTMLElement>(null);
   const done = q.state !== 'open';
@@ -367,6 +364,12 @@ export function QuestionCard(props: QuestionCardProps) {
     focusCard(card.current, { preventScroll: true });
     draft.setChanging(false);
   };
+  useEscape(card, (e) => {
+    if (!draft.changing || draft.asking || draft.text) return;
+    // or the ticket around the card would close with the same key
+    e.preventDefault();
+    keepIt();
+  });
   const undo = () => {
     takenBack.current = current;
     return actions.undo();
@@ -394,12 +397,6 @@ export function QuestionCard(props: QuestionCardProps) {
       aria-label={`${askerName(q)} asks`}
       data-question={q.id}
       {...steady}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || !draft.changing || draft.asking || draft.text) return;
-        // or the ticket around the card would close with the same key
-        e.preventDefault();
-        keepIt();
-      }}
     >
       <Head question={q} done={done} justNow={justNow} />
       <QuestionText text={q.text} onFold={props.onFold} />

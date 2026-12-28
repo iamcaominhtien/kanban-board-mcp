@@ -76,6 +76,8 @@ function ListCard(props: ListCardProps) {
   }, [delay, onLeave, row.id]);
 
   const line = folded && question.state === 'open';
+  const arrives = fresh ? css.arrives : undefined;
+  const moves = folding ? css.leaving : arrives;
   return (
     <>
       {line && (
@@ -97,7 +99,7 @@ function ListCard(props: ListCardProps) {
         </button>
       )}
       {/* kept while folded, so what was typed stays */}
-      <div className={folding ? css.leaving : fresh ? css.arrives : undefined} hidden={line} data-row={row.id}>
+      <div className={moves} hidden={line} data-row={row.id}>
         <QuestionCard
           question={question}
           justNow={fresh}

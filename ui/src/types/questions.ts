@@ -49,6 +49,10 @@ export interface Question {
   answeredAt: string | null;
   answeredBy: string | null;
   undoUntil: string | null;
+  /** What was left to take the answer back when the server gave this row; `null`: nothing to take back. */
+  undoLeftMs: number | null;
+  /** The end of that time on this computer's clock, which may differ from the server's. Set when the row arrives. */
+  undoEndsAt?: number;
   waitsForOther: boolean;
   /** The answer is given; the run goes on when a check in its folder has ended. */
   waitsForCheck: boolean;

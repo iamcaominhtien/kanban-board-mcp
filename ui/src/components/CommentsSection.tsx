@@ -14,6 +14,7 @@ import { ThreadQuestion, isCardedNote } from './ai/questions/ThreadQuestion';
 import { useTicketCards } from './ai/questions/TicketQuestions';
 import { AnswerTransitions, ThreadChip, AiBadge, RoleChip, RunWorkingRow, type ThreadState } from './ai/AiThread';
 import type { AiRun } from '../types/ai';
+import type { Question } from '../types/questions';
 
 const AI_KIND: Record<string, string> = {
   summary: 'AI summary',
@@ -78,6 +79,12 @@ interface Failed {
   twin?: boolean;
   /** What the server answered; unset when nothing came back. */
   why?: string;
+}
+
+/** The run shown as working in the thread: one that asks shows its cards instead. */
+function workingRun(active: AiRun | undefined, questions: Question[]): AiRun | undefined {
+  const asks = active?.state === 'needs_input' && questions.some((q) => q.runId === active.id);
+  return asks ? undefined : active;
 }
 
 /** `text` without the full stops and white space it ends with. */
@@ -236,9 +243,7 @@ export function CommentsSection({
   // the team at work on this ticket, shown in the thread while its run is queued, working or asking
   const activeRun = aiRuns.find((r) => ['queued', 'starting', 'running', 'needs_input'].includes(r.state));
   const { query: questionsQuery, rows: questions } = useTicketCards(projectId, ticketId);
-  // a run that asks shows its cards instead of the working row
-  const working =
-    activeRun?.state === 'needs_input' && questions.some((q) => q.runId === activeRun.id) ? undefined : activeRun;
+  const working = workingRun(activeRun, questions);
   const askRef = useRef<HTMLDivElement>(null);
   const firstOpen = questions.find((q) => q.state === 'open' && q.level === 'stops');
   useAnswerFocus(firstOpen ? ticketId : null, askRef);

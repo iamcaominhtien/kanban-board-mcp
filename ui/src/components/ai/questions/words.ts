@@ -52,7 +52,8 @@ export function sentLine(q: Question): string {
   if (q.asker.kind === 'board') {
     const reasoned = q.options.some((o) => o.needsReason && o.key === q.answer?.key);
     if (!reasoned) return '';
-    return `The board tries to put it into ${q.action?.release ? `release ${q.action.release}` : 'the release'}.`;
+    const release = q.action?.release ? `release ${q.action.release}` : 'the release';
+    return `The board tries to put it into ${release}.`;
   }
   if (q.level === 'can_wait' || q.changed) return 'The team gets it as a message.';
   if (q.waitsForOther) return 'The team goes on when its other question has an answer too.';
