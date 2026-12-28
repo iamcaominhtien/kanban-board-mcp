@@ -228,6 +228,7 @@ describe('Needs you', () => {
   });
 
   it('does not hold questions back after the control with the focus left the page', async () => {
+    fireEvent.keyDown(document.body, { key: 'Tab' });
     open([numbered(1)]);
     await screen.findByText('Question number 1?');
     const option = screen.getByRole('button', { name: /Leave it/ });

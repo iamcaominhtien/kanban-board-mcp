@@ -80,13 +80,24 @@ const press = (e: PointerEvent) => {
   follow(e);
 };
 
-/** A press that sent nothing (it did not count, or it ended elsewhere) leaves the focus on the choice, and nobody sees it. */
-const released = () => {
-  window.setTimeout(() => {
-    const at = document.activeElement;
-    if (at?.matches(SENDS)) focusCard(at.closest<HTMLElement>('[data-question]'));
-  });
+const release = () => {
+  lastPress = performance.now();
 };
+
+/**
+ * A press gives a choice the focus with no ring; when nothing was sent (it did not count, or it ended elsewhere), a
+ * space would send it unseen. So its card takes the focus at once. A finger gives it only after it has gone up.
+ */
+function comesByPress(e: FocusEvent) {
+  const choice = e.target as Element;
+  if (keys || !choice.matches(SENDS) || performance.now() - lastPress >= STEADY_MS) return;
+  if (performance.now() - (focused.get(choice) ?? -Infinity) < STEADY_MS) return;
+  window.setTimeout(() => {
+    if (document.activeElement === choice) focusCard(cardOf(choice), { preventScroll: true });
+  });
+}
+
+const cardOf = (choice: Element) => choice.closest<HTMLElement>('[data-question]');
 
 function comesUnder(e: PointerEvent) {
   const control = (e.target as Element).closest?.(SENDS);
@@ -105,7 +116,8 @@ function watch(card: HTMLElement): () => void {
     document.addEventListener('pointerover', comesUnder, true);
     document.addEventListener('pointermove', follow, true);
     document.addEventListener('pointerdown', press, true);
-    document.addEventListener('pointerup', released, true);
+    document.addEventListener('pointerup', release, true);
+    document.addEventListener('focusin', comesByPress, true);
   }
   cards.add(card);
   lookAtAll();
@@ -118,7 +130,8 @@ function watch(card: HTMLElement): () => void {
     document.removeEventListener('pointerover', comesUnder, true);
     document.removeEventListener('pointermove', follow, true);
     document.removeEventListener('pointerdown', press, true);
-    document.removeEventListener('pointerup', released, true);
+    document.removeEventListener('pointerup', release, true);
+    document.removeEventListener('focusin', comesByPress, true);
   };
 }
 
@@ -144,7 +157,7 @@ export function focusCard(card: HTMLElement | null | undefined, options?: FocusO
 
 /** Gives a choice (or a field) the focus; after the mouse its card, for nobody would see that a space sends it. */
 export function focusChoice(choice: HTMLElement | null | undefined, options?: FocusOptions): void {
-  const card = keys || !choice?.matches(SENDS) ? null : choice.closest<HTMLElement>('[data-question]');
+  const card = keys || !choice?.matches(SENDS) ? null : cardOf(choice);
   if (card) focusCard(card, options);
   else giveFocus(choice, options);
 }
@@ -195,6 +208,7 @@ export function useSteady(card: RefObject<HTMLElement | null>) {
       if (aimed) return;
       e.preventDefault();
       e.stopPropagation();
+      if (!byKey) focusCard(cardOf(control), { preventScroll: true });
     },
     onKeyDownCapture: (e: KeyboardEvent) => {
       const at = e.target as Element;

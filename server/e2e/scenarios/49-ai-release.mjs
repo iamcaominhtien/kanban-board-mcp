@@ -630,6 +630,17 @@ export default {
         const after = await places();
         if (before.join() !== after.join()) throw new Error(`the cards moved: ${before} to ${after}`);
         await s.shot(`held-${size.width}`);
+        // the counts above the list change with every question: more digits add no line that would push the cards down
+        const grown = await p.getByTestId("at-counts").evaluate((row) => {
+          const was = row.getBoundingClientRect().height;
+          const numbers = [...row.querySelectorAll("b")];
+          const said = numbers.map((b) => b.firstChild.data);
+          for (const b of numbers) b.firstChild.data = "88";
+          const now = row.getBoundingClientRect().height;
+          numbers.forEach((b, i) => (b.firstChild.data = said[i]));
+          return [was, now, row.scrollWidth - row.clientWidth];
+        });
+        if (grown[0] !== grown[1] || grown[2] > 0) throw new Error(`the counts change their size: ${grown}`);
         if (byKey) {
           await show.focus();
           await p.keyboard.press("Enter");

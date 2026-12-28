@@ -114,14 +114,32 @@ describe('a click on a choice', () => {
     expect(sent).toHaveBeenCalledTimes(2);
   });
 
-  it('leaves no focus on the choice when it did not count: a space would send it', async () => {
+  it('leaves no focus on the choice when it did not count: a space would send it', () => {
     render(<Card />);
     act(() => yes().focus());
     click();
-    fireEvent.pointerUp(yes());
-    await act(() => new Promise((done) => window.setTimeout(done, 5)));
     expect(sent).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(screen.getByRole('article'));
+  });
+
+  it.each(['before', 'after'])('takes the focus off a choice that a press gave it %s it ended', async (order) => {
+    render(<Card />);
+    const scrolls = vi.spyOn(HTMLElement.prototype, 'focus');
+    wait(2000);
+    fireEvent.pointerDown(yes());
+    if (order === 'after') {
+      wait(1000);
+      fireEvent.pointerUp(document.body);
+    }
+    act(() => yes().focus());
+    await act(() => new Promise((done) => window.setTimeout(done, 5)));
+    expect(document.activeElement).toBe(screen.getByRole('article'));
+    expect(scrolls).toHaveBeenLastCalledWith({ preventScroll: true });
+    // the Tab key goes there on purpose
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    act(() => yes().focus());
+    await act(() => new Promise((done) => window.setTimeout(done, 5)));
+    expect(document.activeElement).toBe(yes());
   });
 
   it('counts when the button went down on it in time', () => {

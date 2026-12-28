@@ -196,7 +196,7 @@ export function NowTab({ projectId, actions }: { projectId: string; actions: Now
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18, paddingBottom: 24 }} data-testid="at-now">
       {hasTeams && (
-        <div style={{ display: 'flex', gap: 24, fontSize: 13, flexWrap: 'wrap' }} data-testid="at-counts">
+        <div className="at-counts" data-testid="at-counts">
           <span>
             <b>{(counts.running ?? 0) + (counts.starting ?? 0)}</b> running
           </span>
