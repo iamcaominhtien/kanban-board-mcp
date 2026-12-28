@@ -1787,359 +1787,6 @@
   "changed by somebody else meanwhile": "none: it is not changed after it is sent",
   "no right to change": "none: it changes nothing"
  },
- "desk.page": {
-  "empty": [
-   "desk.page.quiet",
-   "desk.page.first_round"
-  ],
-  "loading": [
-   "desk.page.loading"
-  ],
-  "normal": [
-   "desk.page.normal"
-  ],
-  "long text": [
-   "desk.page.long"
-  ],
-  "Vietnamese text": [
-   "desk.page.vietnamese"
-  ],
-  "many": [
-   "desk.page.many"
-  ],
-  "too many": [
-   "desk.page.many_open"
-  ],
-  "pointer over": [
-   "desk.ask.hover",
-   "desk.done.hover"
-  ],
-  "pressed": [
-   "desk.ask.pressed",
-   "desk.done.pressed"
-  ],
-  "keyboard focus": [
-   "desk.ask.focus",
-   "desk.done.focus",
-   "desk.page.typed"
-  ],
-  "disabled with its reason": [
-   "desk.page.no_right",
-   "desk.page.offline",
-   "desk.page.no_ai"
-  ],
-  "at work": [
-   "desk.page.running"
-  ],
-  "done": [
-   "desk.page.round_ended"
-  ],
-  "failed": [
-   "desk.page.load_failed",
-   "desk.page.round_failed"
-  ],
-  "not connected": [
-   "desk.page.offline"
-  ],
-  "changed by somebody else meanwhile": [
-   "desk.page.changed"
-  ],
-  "no right to change": [
-   "desk.page.no_right"
-  ]
- },
- "desk.ask": {
-  "empty": [
-   "desk.ask.all_done"
-  ],
-  "loading": [
-   "desk.page.loading"
-  ],
-  "normal": [
-   "desk.page.normal",
-   "desk.ask.kinds",
-   "desk.ask.start"
-  ],
-  "long text": [
-   "desk.page.long"
-  ],
-  "Vietnamese text": [
-   "desk.page.vietnamese"
-  ],
-  "many": [
-   "desk.page.many"
-  ],
-  "too many": [
-   "desk.page.many_open"
-  ],
-  "pointer over": [
-   "desk.ask.hover"
-  ],
-  "pressed": [
-   "desk.ask.pressed"
-  ],
-  "keyboard focus": [
-   "desk.ask.focus"
-  ],
-  "disabled with its reason": [
-   "desk.page.no_right",
-   "desk.ask.working"
-  ],
-  "at work": [
-   "desk.ask.working",
-   "desk.ask.refusing",
-   "desk.ask.starting",
-   "desk.ask.stopping"
-  ],
-  "done": [
-   "desk.ask.done",
-   "desk.ask.refused",
-   "desk.ask.last_refused",
-   "desk.ask.started",
-   "desk.ask.stopped"
-  ],
-  "failed": [
-   "desk.ask.failed",
-   "desk.ask.refuse_failed",
-   "desk.ask.refused_by_board",
-   "desk.ask.start_failed",
-   "desk.ask.stop_failed"
-  ],
-  "not connected": [
-   "desk.page.offline"
-  ],
-  "changed by somebody else meanwhile": [
-   "desk.ask.taken",
-   "desk.ask.taken_no",
-   "desk.ask.gone"
-  ],
-  "no right to change": [
-   "desk.page.no_right"
-  ]
- },
- "desk.done": {
-  "empty": [
-   "desk.page.quiet"
-  ],
-  "loading": [
-   "desk.page.loading"
-  ],
-  "normal": [
-   "desk.page.normal",
-   "desk.done.theirs"
-  ],
-  "long text": [
-   "desk.page.long"
-  ],
-  "Vietnamese text": [
-   "desk.page.vietnamese"
-  ],
-  "many": "none: one round does 10 things at most; the card grows with them",
-  "too many": "none: more than a visit’s worth is in the log, one click away",
-  "pointer over": [
-   "desk.done.hover"
-  ],
-  "pressed": [
-   "desk.done.pressed"
-  ],
-  "keyboard focus": [
-   "desk.done.focus"
-  ],
-  "disabled with its reason": [
-   "desk.page.offline",
-   "desk.page.no_right"
-  ],
-  "at work": [
-   "desk.done.undoing",
-   "desk.done.undoing_yes"
-  ],
-  "done": [
-   "desk.done.undone",
-   "desk.done.undone_yes",
-   "desk.done.learned"
-  ],
-  "failed": [
-   "desk.done.failed",
-   "desk.done.failed_yes"
-  ],
-  "not connected": [
-   "desk.page.offline"
-  ],
-  "changed by somebody else meanwhile": [
-   "desk.done.changed_since",
-   "desk.done.changed_since_yes",
-   "desk.done.undone_elsewhere",
-   "desk.done.answered"
-  ],
-  "no right to change": [
-   "desk.page.no_right"
-  ]
- },
- "desk.found": {
-  "empty": [
-   "desk.found.empty"
-  ],
-  "loading": [
-   "desk.page.loading"
-  ],
-  "normal": [
-   "desk.found.kinds"
-  ],
-  "long text": [
-   "desk.page.long"
-  ],
-  "Vietnamese text": [
-   "desk.page.vietnamese"
-  ],
-  "many": [
-   "desk.found.kinds"
-  ],
-  "too many": "none: the list grows with the page, the most urgent stands first",
-  "pointer over": "none: the same button as in desk.done.hover",
-  "pressed": "none: the same button as in desk.done.pressed",
-  "keyboard focus": [
-   "desk.found.snooze",
-   "desk.found.snoozed",
-   "desk.found.hidden"
-  ],
-  "disabled with its reason": [
-   "desk.page.offline",
-   "desk.page.no_right"
-  ],
-  "at work": [
-   "desk.page.running"
-  ],
-  "done": [
-   "desk.found.snoozed",
-   "desk.found.dismissed",
-   "desk.found.restored"
-  ],
-  "failed": [
-   "desk.page.load_failed"
-  ],
-  "not connected": [
-   "desk.page.offline"
-  ],
-  "changed by somebody else meanwhile": [
-   "desk.page.changed"
-  ],
-  "no right to change": [
-   "desk.page.no_right"
-  ]
- },
- "desk.panel": {
-  "empty": [
-   "desk.panel.first",
-   "desk.panel.quiet"
-  ],
-  "loading": "none: the panel loads as today",
-  "normal": [
-   "desk.panel.normal",
-   "desk.panel.suggestion",
-   "desk.panel.settings",
-   "desk.panel.schedule",
-   "desk.panel.teams",
-   "desk.panel.team_rows"
-  ],
-  "long text": "none: the rows are those of desk.page.long",
-  "Vietnamese text": "none: the rows are those of desk.page.vietnamese",
-  "many": [
-   "desk.panel.many"
-  ],
-  "too many": [
-   "desk.panel.many_open"
-  ],
-  "pointer over": "none: the same buttons as in desk.ask.hover",
-  "pressed": "none: the same buttons as in desk.ask.pressed",
-  "keyboard focus": [
-   "desk.panel.running",
-   "desk.panel.schedule"
-  ],
-  "disabled with its reason": [
-   "desk.panel.settings"
-  ],
-  "at work": [
-   "desk.panel.running"
-  ],
-  "done": [
-   "desk.panel.answered"
-  ],
-  "failed": [
-   "desk.panel.failed"
-  ],
-  "not connected": "none: as the panel says it today",
-  "changed by somebody else meanwhile": "none: the panel reads again on the events, as today",
-  "no right to change": "none: the server refuses it as today; from C5 on desk.page.no_right"
- },
- "desk.note": {
-  "empty": "none: with nothing new since the last round no note is sent; without a time in Settings none either",
-  "loading": "none: a notification is there whole or not at all",
-  "normal": [
-   "desk.note.normal",
-   "desk.note.alone"
-  ],
-  "long text": "none: the three sentences are the board’s own and short; a request’s result wraps as in desk.note.request",
-  "Vietnamese text": [
-   "desk.note.request"
-  ],
-  "many": "none: one note a morning; more than two results of requests are “and 3 more”",
-  "too many": "none: one note a morning",
-  "pointer over": [
-   "desk.note.hover"
-  ],
-  "pressed": [
-   "desk.note.pressed"
-  ],
-  "keyboard focus": [
-   "desk.note.focus"
-  ],
-  "disabled with its reason": "none: it is one link, always on",
-  "at work": "none: it is written after the round ended",
-  "done": [
-   "desk.note.nothing_needed"
-  ],
-  "failed": "none: a round that failed is said on the desk and on the chip, not in a note",
-  "not connected": "none: the bell’s own line, as today",
-  "changed by somebody else meanwhile": "none: the note keeps what was true at its time; the desk shows what is true now",
-  "no right to change": "none: it only opens the desk, which says it"
- },
- "desk.chip": {
-  "empty": [
-   "desk.chip.quiet"
-  ],
-  "loading": "none: the chip shows its name until the numbers are there",
-  "normal": [
-   "desk.chip.normal"
-  ],
-  "long text": "none: its words are fixed",
-  "Vietnamese text": "none: the words of the app are English",
-  "many": "none: the number is at most 20",
-  "too many": "none: the number is at most 20",
-  "pointer over": [
-   "desk.chip.hover"
-  ],
-  "pressed": [
-   "desk.chip.pressed"
-  ],
-  "keyboard focus": [
-   "desk.chip.focus"
-  ],
-  "disabled with its reason": [
-   "desk.chip.off"
-  ],
-  "at work": [
-   "desk.chip.running"
-  ],
-  "done": [
-   "desk.chip.toast"
-  ],
-  "failed": [
-   "desk.chip.failed"
-  ],
-  "not connected": "none: the sidebar says it for the whole app, as today",
-  "changed by somebody else meanwhile": "none: the number is simply the new one",
-  "no right to change": "none: it only opens the desk, which says it"
- },
  "suggestion.open": {
   "empty": [
    "suggestion.open.last_done"
@@ -2959,5 +2606,358 @@
   "no right to change": [
    "answer.chat.no_right"
   ]
+ },
+ "desk.page": {
+  "empty": [
+   "desk.page.quiet",
+   "desk.page.first_round"
+  ],
+  "loading": [
+   "desk.page.loading"
+  ],
+  "normal": [
+   "desk.page.normal"
+  ],
+  "long text": [
+   "desk.page.long"
+  ],
+  "Vietnamese text": [
+   "desk.page.vietnamese"
+  ],
+  "many": [
+   "desk.page.many"
+  ],
+  "too many": [
+   "desk.page.many_open"
+  ],
+  "pointer over": [
+   "desk.ask.hover",
+   "desk.done.hover"
+  ],
+  "pressed": [
+   "desk.ask.pressed",
+   "desk.done.pressed"
+  ],
+  "keyboard focus": [
+   "desk.ask.focus",
+   "desk.done.focus",
+   "desk.page.typed"
+  ],
+  "disabled with its reason": [
+   "desk.page.no_right",
+   "desk.page.offline",
+   "desk.page.no_ai"
+  ],
+  "at work": [
+   "desk.page.running"
+  ],
+  "done": [
+   "desk.page.round_ended"
+  ],
+  "failed": [
+   "desk.page.load_failed",
+   "desk.page.round_failed"
+  ],
+  "not connected": [
+   "desk.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "desk.page.changed"
+  ],
+  "no right to change": [
+   "desk.page.no_right"
+  ]
+ },
+ "desk.ask": {
+  "empty": [
+   "desk.ask.all_done"
+  ],
+  "loading": [
+   "desk.page.loading"
+  ],
+  "normal": [
+   "desk.page.normal",
+   "desk.ask.kinds",
+   "desk.ask.start"
+  ],
+  "long text": [
+   "desk.page.long"
+  ],
+  "Vietnamese text": [
+   "desk.page.vietnamese"
+  ],
+  "many": [
+   "desk.page.many"
+  ],
+  "too many": [
+   "desk.page.many_open"
+  ],
+  "pointer over": [
+   "desk.ask.hover"
+  ],
+  "pressed": [
+   "desk.ask.pressed"
+  ],
+  "keyboard focus": [
+   "desk.ask.focus"
+  ],
+  "disabled with its reason": [
+   "desk.page.no_right",
+   "desk.ask.working"
+  ],
+  "at work": [
+   "desk.ask.working",
+   "desk.ask.refusing",
+   "desk.ask.starting",
+   "desk.ask.stopping"
+  ],
+  "done": [
+   "desk.ask.done",
+   "desk.ask.refused",
+   "desk.ask.last_refused",
+   "desk.ask.started",
+   "desk.ask.stopped"
+  ],
+  "failed": [
+   "desk.ask.failed",
+   "desk.ask.refuse_failed",
+   "desk.ask.refused_by_board",
+   "desk.ask.start_failed",
+   "desk.ask.stop_failed"
+  ],
+  "not connected": [
+   "desk.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "desk.ask.taken",
+   "desk.ask.taken_no",
+   "desk.ask.gone"
+  ],
+  "no right to change": [
+   "desk.page.no_right"
+  ]
+ },
+ "desk.done": {
+  "empty": [
+   "desk.page.quiet"
+  ],
+  "loading": [
+   "desk.page.loading"
+  ],
+  "normal": [
+   "desk.page.normal",
+   "desk.done.theirs"
+  ],
+  "long text": [
+   "desk.page.long"
+  ],
+  "Vietnamese text": [
+   "desk.page.vietnamese"
+  ],
+  "many": "none: one round does 10 things at most; the card grows with them",
+  "too many": "none: more than a visit’s worth is in the log, one click away",
+  "pointer over": [
+   "desk.done.hover"
+  ],
+  "pressed": [
+   "desk.done.pressed"
+  ],
+  "keyboard focus": [
+   "desk.done.focus"
+  ],
+  "disabled with its reason": [
+   "desk.page.offline",
+   "desk.page.no_right"
+  ],
+  "at work": [
+   "desk.done.undoing",
+   "desk.done.undoing_yes"
+  ],
+  "done": [
+   "desk.done.undone",
+   "desk.done.undone_yes",
+   "desk.done.learned"
+  ],
+  "failed": [
+   "desk.done.failed",
+   "desk.done.failed_yes"
+  ],
+  "not connected": [
+   "desk.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "desk.done.changed_since",
+   "desk.done.changed_since_yes",
+   "desk.done.undone_elsewhere",
+   "desk.done.answered"
+  ],
+  "no right to change": [
+   "desk.page.no_right"
+  ]
+ },
+ "desk.found": {
+  "empty": [
+   "desk.found.empty"
+  ],
+  "loading": [
+   "desk.page.loading"
+  ],
+  "normal": [
+   "desk.found.kinds"
+  ],
+  "long text": [
+   "desk.page.long"
+  ],
+  "Vietnamese text": [
+   "desk.page.vietnamese"
+  ],
+  "many": [
+   "desk.found.kinds"
+  ],
+  "too many": "none: the list grows with the page, the most urgent stands first",
+  "pointer over": "none: the same button as in desk.done.hover",
+  "pressed": "none: the same button as in desk.done.pressed",
+  "keyboard focus": [
+   "desk.found.snooze",
+   "desk.found.snoozed",
+   "desk.found.hidden"
+  ],
+  "disabled with its reason": [
+   "desk.page.offline",
+   "desk.page.no_right"
+  ],
+  "at work": [
+   "desk.page.running"
+  ],
+  "done": [
+   "desk.found.snoozed",
+   "desk.found.dismissed",
+   "desk.found.restored"
+  ],
+  "failed": [
+   "desk.page.load_failed"
+  ],
+  "not connected": [
+   "desk.page.offline"
+  ],
+  "changed by somebody else meanwhile": [
+   "desk.page.changed"
+  ],
+  "no right to change": [
+   "desk.page.no_right"
+  ]
+ },
+ "desk.panel": {
+  "empty": [
+   "desk.panel.first",
+   "desk.panel.quiet"
+  ],
+  "loading": "none: the panel loads as today",
+  "normal": [
+   "desk.panel.normal",
+   "desk.panel.suggestion",
+   "desk.panel.settings",
+   "desk.panel.schedule",
+   "desk.panel.teams",
+   "desk.panel.team_rows"
+  ],
+  "long text": "none: the rows are those of desk.page.long",
+  "Vietnamese text": "none: the rows are those of desk.page.vietnamese",
+  "many": [
+   "desk.panel.many"
+  ],
+  "too many": [
+   "desk.panel.many_open"
+  ],
+  "pointer over": "none: the same buttons as in desk.ask.hover",
+  "pressed": "none: the same buttons as in desk.ask.pressed",
+  "keyboard focus": [
+   "desk.panel.running",
+   "desk.panel.schedule"
+  ],
+  "disabled with its reason": [
+   "desk.panel.settings"
+  ],
+  "at work": [
+   "desk.panel.running"
+  ],
+  "done": [
+   "desk.panel.answered"
+  ],
+  "failed": [
+   "desk.panel.failed"
+  ],
+  "not connected": "none: as the panel says it today",
+  "changed by somebody else meanwhile": "none: the panel reads again on the events, as today",
+  "no right to change": "none: the server refuses it as today; from C5 on desk.page.no_right"
+ },
+ "desk.note": {
+  "empty": "none: with nothing new since the last round no note is sent; without a time in Settings none either",
+  "loading": "none: a notification is there whole or not at all",
+  "normal": [
+   "desk.note.normal",
+   "desk.note.alone"
+  ],
+  "long text": "none: the three sentences are the board’s own and short; a request’s result wraps as in desk.note.request",
+  "Vietnamese text": [
+   "desk.note.request"
+  ],
+  "many": "none: one note a morning; more than two results of requests are “and 3 more”",
+  "too many": "none: one note a morning",
+  "pointer over": [
+   "desk.note.hover"
+  ],
+  "pressed": [
+   "desk.note.pressed"
+  ],
+  "keyboard focus": [
+   "desk.note.focus"
+  ],
+  "disabled with its reason": "none: it is one link, always on",
+  "at work": "none: it is written after the round ended",
+  "done": [
+   "desk.note.nothing_needed"
+  ],
+  "failed": "none: a round that failed is said on the desk and on the chip, not in a note",
+  "not connected": "none: the bell’s own line, as today",
+  "changed by somebody else meanwhile": "none: the note keeps what was true at its time; the desk shows what is true now",
+  "no right to change": "none: it only opens the desk, which says it"
+ },
+ "desk.chip": {
+  "empty": [
+   "desk.chip.quiet"
+  ],
+  "loading": "none: the chip shows its name until the numbers are there",
+  "normal": [
+   "desk.chip.normal"
+  ],
+  "long text": "none: its words are fixed",
+  "Vietnamese text": "none: the words of the app are English",
+  "many": "none: the number is at most 20",
+  "too many": "none: the number is at most 20",
+  "pointer over": [
+   "desk.chip.hover"
+  ],
+  "pressed": [
+   "desk.chip.pressed"
+  ],
+  "keyboard focus": [
+   "desk.chip.focus"
+  ],
+  "disabled with its reason": [
+   "desk.chip.off"
+  ],
+  "at work": [
+   "desk.chip.running"
+  ],
+  "done": [
+   "desk.chip.toast"
+  ],
+  "failed": [
+   "desk.chip.failed"
+  ],
+  "not connected": "none: the sidebar says it for the whole app, as today",
+  "changed by somebody else meanwhile": "none: the number is simply the new one",
+  "no right to change": "none: it only opens the desk, which says it"
  }
 }
