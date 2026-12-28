@@ -32,7 +32,10 @@ pub async fn ask_person(args: Map<String, Value>) -> ToolResult {
                 return Err(ToolError::Value("ask_person(action='check') needs `id`.".to_string()));
             };
             let wait = arg_int(&args, "wait_seconds").unwrap_or(0).max(0).unsigned_abs();
-            let found = questions::check(&id, wait).await.map_err(refusal)?;
+            let found = questions::check(&id, wait).await.map_err(|err| match err {
+                Error::NotFound => ToolError::Value(format!("Question {id} not found.")),
+                other => refusal(other),
+            })?;
             Ok(json!({"id": id, "state": found.state, "answer": found.answer}))
         }
         "" | "ask" => {
