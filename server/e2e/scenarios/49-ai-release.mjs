@@ -876,14 +876,43 @@ export default {
       await releasePage().waitFor();
     };
 
+    const git = (...args) => execFileSync("git", args, { cwd: s.server.dirs.repo, encoding: "utf8" }).trim();
+
     await s.step("plan: Plan it writes three tickets, all ready, and one Approve starts the release", async () => {
       const page = releasePage();
-      s.server.fake({ FAKE_CLAUDE_MODE: "v2", FAKE_CLAUDE_RELEASE_PLAN: plannedTickets(3) });
+      // slow enough for a person to see the plan being written, then read
+      s.server.fake({
+        FAKE_CLAUDE_MODE: "v2",
+        FAKE_CLAUDE_RELEASE_PLAN: plannedTickets(3),
+        FAKE_CLAUDE_RELEASE_PACE: "3",
+        FAKE_CLAUDE_RELEASE_READ: JSON.stringify({ delay: 8 }),
+      });
+      const main = git("rev-parse", "main");
+      const changes = git("status", "--porcelain");
       await openRelease(goalRelease);
       await page.getByRole("button", { name: "Plan it" }).click();
       await page.getByRole("heading", { name: "The plan of release 7.0" }).waitFor({ timeout: 40000 });
+      await page.getByText("PM and BA are writing the plan").waitFor();
+      await page.getByText("You can close the page.").waitFor();
+      await page.getByRole("button", { name: "Stop" }).waitFor();
+      // left and opened again, it shows what is true and the run goes on
+      await openRelease(goalRelease);
+      await page.getByText("The reader is reading all 3 tickets").waitFor({ timeout: 60000 });
+      await page.getByText("This run only reads: it changes no ticket and no file.").waitFor();
+      const off = await page.getByRole("button", { name: "Approve", exact: true }).getAttribute("aria-disabled");
+      if (off !== "true") throw new Error("Approve is on while the reader reads");
       await page.getByText("3 tickets, all ready").waitFor({ timeout: 60000 });
+      await page.getByText("The first ticket is the thinnest slice that works.").waitFor();
       await s.shot("plan-all-ready");
+
+      const view = await api("GET", `/releases/${goalRelease}`);
+      const states = view.tickets.map((t) => t.state);
+      if (String(states) !== "waiting,waiting,waiting") throw new Error(`tickets are ${states}`);
+      const [first, second] = await Promise.all(view.tickets.map((t) => api("GET", `/tickets/${t.key}`)));
+      if (first.acceptance_criteria.some((c) => !c.check)) throw new Error("a criterion has no check");
+      if (!first.sub_tasks.length) throw new Error("a ticket has no sub-task");
+      if (!JSON.stringify(second.blocked_by).includes(view.tickets[0].key)) throw new Error("the order is not stored");
+
       await page.getByRole("button", { name: "Approve", exact: true }).click();
       // a project with no checks asks once more
       const anyway = p.getByRole("button", { name: "Approve anyway" });
@@ -894,11 +923,11 @@ export default {
         if (Date.now() - t0 > 30000) throw new Error("the plan was not approved");
         await p.waitForTimeout(200);
       }
-      const branches = execFileSync("git", ["branch", "--list", "release/7.0"], {
-        cwd: s.server.dirs.repo,
-        encoding: "utf8",
-      });
-      if (!branches.includes("release/7.0")) throw new Error("approve made no release branch");
+      if (!git("branch", "--list", "release/7.0").includes("release/7.0")) throw new Error("no release branch");
+      if (git("rev-parse", "main") !== main) throw new Error("approve moved main");
+      if (git("status", "--porcelain") !== changes) throw new Error("approve left changes in the folder");
+      const started = (await api("GET", `/releases/${goalRelease}`)).tickets.filter((t) => t.runId || t.working);
+      if (started.length) throw new Error("a run started on a ticket");
     });
 
     // Journey 2: a ticket is spoiled, the page says what is missing, and it turns ready once it is fixed.
