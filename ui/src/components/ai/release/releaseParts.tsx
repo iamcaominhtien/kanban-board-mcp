@@ -128,6 +128,7 @@ export function useFadeAway(ref: RefObject<HTMLElement | null>) {
       for (const node of [copy, ...copy.querySelectorAll<HTMLElement>('*')]) {
         node.removeAttribute('id');
         node.removeAttribute('role');
+        node.removeAttribute('aria-modal');
         delete node.dataset.testid;
       }
       copy.setAttribute('aria-hidden', 'true');
