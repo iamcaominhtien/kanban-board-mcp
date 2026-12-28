@@ -19,7 +19,7 @@ pub mod states;
 mod view;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use kb_base::ctx::BoxFuture;
@@ -132,7 +132,7 @@ fn refuse<T>(text: impl Into<String>) -> Result<T, Error> {
 /// Keeps the changes of one release's folder and the moves that depend on it apart, in this process.
 fn turn_of(release_id: &str) -> Arc<tokio::sync::Mutex<()>> {
     static TURNS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
-    let mut turns = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut turns = TURNS.lock().unwrap_or_else(PoisonError::into_inner);
     turns.entry(release_id.to_string()).or_default().clone()
 }
 
@@ -301,7 +301,7 @@ async fn plan(session: &Session, release: &release::Model) -> Result<Plan, Error
         ));
     }
     let folder = worktrees::release_path(&repo, &release.version);
-    if std::fs::symlink_metadata(&folder).is_ok() {
+    if tokio::fs::symlink_metadata(&folder).await.is_ok() {
         return refuse(format!(
             "The folder {} is there already and is not of this release. Nothing was changed. Move it away first.",
             std::path::Path::new(&folder).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()

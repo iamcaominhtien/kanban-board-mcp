@@ -365,6 +365,41 @@ pub(crate) fn repo_setting(settings: &kb_db::entities::ai_project_settings::Mode
     all.get("worktrees").and_then(Value::as_object).and_then(|cfg| setting_text(cfg, "repo"))
 }
 
+/// Makes the folder `path` for `branch`, which starts from `base` when it does not exist yet. Returns whether the folder
+/// was there already.
+async fn add_folder(repo: &str, start: &Start, path: &str, branch: &str, base: &str) -> Result<bool, Error> {
+    if let Some(parent) = Path::new(path).parent() {
+        tokio::fs::create_dir_all(parent).await.map_err(|e| Error::Other(e.to_string()))?;
+    }
+    let ref_name = format!("refs/heads/{branch}");
+    let exists = git_try(repo, &["rev-parse", "--verify", "--quiet", &ref_name]).await?.returncode == 0;
+    let reused = Path::new(path).is_dir() && Path::new(path).join(".git").exists();
+    if matches!(start, Start::Release { .. }) && !reused {
+        // git still lists the folder when somebody deleted it by hand
+        git_try(repo, &["worktree", "prune"]).await?;
+    }
+    if reused {
+        // left from an earlier session of the board: use it as it is
+    } else if exists {
+        git(repo, &["worktree", "add", path, branch]).await?;
+    } else if !matches!(start, Start::Own) {
+        git(repo, &["worktree", "add", "--no-track", "-b", branch, path, base]).await?;
+    } else {
+        git(repo, &["worktree", "add", "-b", branch, path, base]).await?;
+    }
+    Ok(reused)
+}
+
+/// The first port the project's settings give to its folders.
+fn first_port(cfg: &Map<String, Value>) -> Result<i32, Error> {
+    match cfg.get("base_port").filter(|v| kb_base::pyjson::truthy(v)) {
+        Some(v) => kb_ai::store::py_int(v)
+            .and_then(|n| i32::try_from(n).ok())
+            .ok_or_else(|| Error::Other(format!("invalid literal for int(): {}", kb_base::pyjson::py_repr(v)))),
+        None => Ok(5180),
+    }
+}
+
 /// The folder of `ticket` that starts as `start` says, made when it does not exist yet.
 pub(crate) async fn make(
     session: &Session,
@@ -426,25 +461,7 @@ pub(crate) async fn make(
         (_, Some(base)) => base,
         (_, None) => pytext::strip(&git(&repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await?.stdout).to_string(),
     };
-    if let Some(parent) = Path::new(&path).parent() {
-        std::fs::create_dir_all(parent).map_err(|e| Error::Other(e.to_string()))?;
-    }
-    let ref_name = format!("refs/heads/{branch}");
-    let exists = git_try(&repo, &["rev-parse", "--verify", "--quiet", &ref_name]).await?.returncode == 0;
-    let reused = Path::new(&path).is_dir() && Path::new(&path).join(".git").exists();
-    if matches!(start, Start::Release { .. }) && !reused {
-        // git still lists the folder when somebody deleted it by hand
-        git_try(&repo, &["worktree", "prune"]).await?;
-    }
-    if reused {
-        // left from an earlier session of the board: use it as it is
-    } else if exists {
-        git(&repo, &["worktree", "add", &path, &branch]).await?;
-    } else if !matches!(start, Start::Own) {
-        git(&repo, &["worktree", "add", "--no-track", "-b", &branch, &path, &base]).await?;
-    } else {
-        git(&repo, &["worktree", "add", "-b", &branch, &path, &base]).await?;
-    }
+    let reused = add_folder(&repo, start, &path, &branch, &base).await?;
     if !reused {
         if let Some(r) = row.as_mut() {
             // a new folder (the ticket's earlier worktree was merged or removed): it is prepared again
@@ -454,15 +471,7 @@ pub(crate) async fn make(
     }
     let port = match row.as_ref().and_then(|r| r.port).filter(|p| *p != 0) {
         Some(port) => port,
-        None => {
-            let base_port = match cfg.get("base_port").filter(|v| kb_base::pyjson::truthy(v)) {
-                Some(v) => kb_ai::store::py_int(v).and_then(|n| i32::try_from(n).ok()).ok_or_else(|| {
-                    Error::Other(format!("invalid literal for int(): {}", kb_base::pyjson::py_repr(v)))
-                })?,
-                None => 5180,
-            };
-            free_port(session, base_port).await?
-        }
+        None => free_port(session, first_port(&cfg)?).await?,
     };
     let mut saved = match row {
         Some(r) => r,

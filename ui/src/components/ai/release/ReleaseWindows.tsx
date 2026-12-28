@@ -5,7 +5,7 @@ import type { Ticket } from '../../../types';
 import type { Release, ReleaseTicket } from '../../../types/aiReleases';
 import { openSettingsAt } from '../../aiteam/settingsLink';
 import { acceptWithout, closeWords, findTickets, REASON_FIRST } from './releaseLogic';
-import { Button, Dialog, Note, TextLink } from './releaseParts';
+import { Button, Dialog, Note, TextLink, focusNow } from './releaseParts';
 
 /** What every window gets. Its action answers with why it failed, or null when it worked. */
 interface WindowProps {
@@ -129,7 +129,7 @@ export function AcceptWindow({
         <span>Why is it good enough?</span>
         <textarea
           className="rl-field"
-          autoFocus
+          ref={focusNow}
           maxLength={2000}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
@@ -198,7 +198,7 @@ export function AddWindow({
         <span>Find a ticket</span>
         <input
           className="rl-field"
-          autoFocus
+          ref={focusNow}
           autoComplete="off"
           placeholder="Name or number"
           role="combobox"

@@ -10,6 +10,7 @@ const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../../api/client', () => ({ client: http }));
 
 import { applyAiEvent } from '../../../api/aiRunCache';
+import { OPEN_DIALOG } from '../../../utils/openDialogs';
 import { OPEN_SETTINGS_EVENT } from '../../aiteam/settingsLink';
 import { ToastProvider } from '../../Toast';
 import { AiBoardContext } from '../aiUi';
@@ -774,6 +775,23 @@ describe('release.ask', () => {
     expect(screen.queryByRole('dialog', { name: 'Close release 5.12?' })).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(focused()).toBe(close);
+  });
+
+  it('the copy of a window that fades away is no open window any more', async () => {
+    // a browser that can move things: only there is a copy left
+    Object.defineProperty(document, 'getAnimations', { configurable: true, value: () => [] });
+    try {
+      show(release());
+      await shows('Running');
+      fireEvent.click(button('Close'));
+      expect(dialog('Close release 5.12?').matches(OPEN_DIALOG)).toBe(true);
+      fireEvent.click(button('Keep it'));
+      const copy = document.querySelector('.rl-gone');
+      expect(copy?.querySelector('dialog')).toBeTruthy();
+      expect(copy?.querySelector(OPEN_DIALOG)).toBeNull();
+    } finally {
+      Reflect.deleteProperty(document, 'getAnimations');
+    }
   });
 
   it('close: fails and stays open with the reason, then closes', async () => {

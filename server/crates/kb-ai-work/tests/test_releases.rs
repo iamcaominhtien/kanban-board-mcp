@@ -382,10 +382,11 @@ async fn test_a_conflict_changes_neither_branch_and_after_three_tries_a_person_d
     // once more, brought together by hand
     releases::add(&b.key, b.id(1), Asker::Person).await.expect("once more");
     assert_eq!(b.at(1).await, at("at_work", 4));
-    let _ = std::process::Command::new("git")
+    let _ = tokio::process::Command::new("git")
         .args(["-c", "user.email=t@t", "-c", "user.name=T", "merge", "release/5.12"])
         .current_dir(&folder)
-        .output();
+        .output()
+        .await;
     b.work(1, &[("same.txt", "five and six\n")]).await;
     b.join(1).await.expect("joined");
     assert_eq!(common::git(&b.repo, &["show", "release/5.12:same.txt"]), "five and six\n");

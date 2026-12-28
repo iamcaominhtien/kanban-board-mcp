@@ -285,7 +285,6 @@
   height: 27px;
   border-radius: 6px;
   background-color: #ebe9f9;
-  color: #6d5dd3;
 }
 
 .rl .rl-title {
@@ -551,6 +550,10 @@
 }
 
 .rl-dialog {
+  /* what a browser gives a <dialog> by itself */
+  margin: 0;
+  border: 0;
+  color: inherit;
   position: relative;
   display: flex;
   flex-direction: column;

@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kb_board::tickets::releases as board;
@@ -122,7 +122,7 @@ static LOOK: LazyLock<Notify> = LazyLock::new(Notify::new);
 static CLOSING: AtomicBool = AtomicBool::new(false);
 
 fn locked<T>(slot: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    slot.lock().unwrap_or_else(|e| e.into_inner())
+    slot.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn closing() -> bool {

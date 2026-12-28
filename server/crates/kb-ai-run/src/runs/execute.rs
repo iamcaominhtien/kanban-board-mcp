@@ -479,13 +479,43 @@ pub(crate) fn execute_cli<'a>(
         }
         // From here the CLI runs. Python leaves it running when anything below raises (the run is ended as failed and
         // nothing holds the process any more); here it is stopped first: no CLI outlives its run.
-        let driven = drive(run_id, &proc, &writer, &run, &profile, &prepared, &session_id, pid).await;
+        let driven = match note_process(run_id, pid, prepared.live).await {
+            Ok(()) => drive(run_id, &proc, &writer, &run, &profile, &prepared, &session_id).await,
+            Err(e) => Err(e.into()),
+        };
         if driven.is_err() {
             proc.kill();
             let _ = resources::MON.untrack(run_id).await;
         }
         driven
     })
+}
+
+/// Keeps on the run which process it is, and whether it can be written to.
+async fn note_process(run_id: &str, pid: i32, live: bool) -> Result<(), DbErr> {
+    let session = database::session();
+    if let Some(cur) = ai_run::Entity::find_by_id(run_id).one(&session).await? {
+        let mut row = kb_db::edit(cur);
+        row.pid = Set(Some(pid));
+        row.live = Set(live);
+        row.update(&session).await?;
+        session.commit().await?;
+    }
+    Ok(())
+}
+
+/// Keeps on the run how full its conversation is: `held` tokens of a window of `window_tokens`.
+async fn note_context(run_id: &str, held: i64, window_tokens: Option<i64>) -> Result<(), DbErr> {
+    let session = database::session();
+    if let Some(cur) = ai_run::Entity::find_by_id(run_id).one(&session).await? {
+        let window = window_tokens.and_then(|w| i32::try_from(w).ok()).or(cur.context_window);
+        let mut row = kb_db::edit(cur);
+        row.context_used = Set(i32::try_from(held).ok());
+        row.context_window = Set(window);
+        row.update(&session).await?;
+        session.commit().await?;
+    }
+    Ok(())
 }
 
 fn drive<'a>(
@@ -496,9 +526,8 @@ fn drive<'a>(
     profile: &'a kb_db::entities::ai_team::Model,
     prepared: &'a launch::Launch,
     session_id: &'a str,
-    pid: i32,
 ) -> BoxFuture<'a, Result<Option<String>, Failure>> {
-    Box::pin(drive_inner(run_id, proc, writer, run, profile, prepared, session_id, pid))
+    Box::pin(drive_inner(run_id, proc, writer, run, profile, prepared, session_id))
 }
 
 async fn drive_inner(
@@ -509,18 +538,7 @@ async fn drive_inner(
     profile: &kb_db::entities::ai_team::Model,
     prepared: &launch::Launch,
     session_id: &str,
-    pid: i32,
 ) -> Result<Option<String>, Failure> {
-    {
-        let session = database::session();
-        if let Some(cur) = ai_run::Entity::find_by_id(run_id).one(&session).await? {
-            let mut row = kb_db::edit(cur);
-            row.pid = Set(Some(pid));
-            row.live = Set(prepared.live);
-            row.update(&session).await?;
-            session.commit().await?;
-        }
-    }
     let known: HashMap<String, String> = {
         let session = database::session();
         steps::agents(&session, run_id)
@@ -557,15 +575,7 @@ async fn drive_inner(
         // new CLI that resumes the conversation, or ends when the system already restarted it too often. (A CLI that
         // already gave its answer and only lingers is not restarted: the normal ending below takes it.)
         if let Some(held) = held_tokens {
-            let session = database::session();
-            if let Some(cur) = ai_run::Entity::find_by_id(run_id).one(&session).await? {
-                let window = window_tokens.and_then(|w| i32::try_from(w).ok()).or(cur.context_window);
-                let mut row = kb_db::edit(cur);
-                row.context_used = Set(i32::try_from(held).ok());
-                row.context_window = Set(window);
-                row.update(&session).await?;
-                session.commit().await?;
-            }
+            note_context(run_id, held, window_tokens).await?;
         }
         return restart_inside_run(run_id, &request).await;
     }

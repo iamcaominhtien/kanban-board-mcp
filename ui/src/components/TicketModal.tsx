@@ -994,14 +994,34 @@ function TicketModalInner({
   // this form's create, until the server answers: a new form is a new ticket
   const createKey = useRef<string | null>(null);
 
+  function showProblem(found: CreateProblem) {
+    setProblem(found);
+    if (found.field) (found.field === 'title' ? titleInputRef : versionInputRef).current?.focus();
+  }
+
+  /** What the form of a new ticket sends. */
+  function createData(): CreateTicketData {
+    return {
+      title: title.trim(),
+      description,
+      type,
+      status: 'backlog',
+      priority,
+      tags,
+      dueDate: dueDate || null,
+      startDate: startDate || null,
+      estimate,
+      parentId: null,
+      assignee,
+      createdBy: null,
+      ...(type === 'release' ? { version: version.trim() } : {}),
+    };
+  }
+
   async function handleCreateSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (creating) return;
     const isRelease = type === 'release';
-    const showProblem = (found: CreateProblem) => {
-      setProblem(found);
-      if (found.field) (found.field === 'title' ? titleInputRef : versionInputRef).current?.focus();
-    };
     const wrong = isRelease ? releaseProblem(title, version) : null;
     if (wrong) {
       showProblem(wrong);
@@ -1016,21 +1036,7 @@ function TicketModalInner({
 
     try {
       if (onSave) {
-        const data: CreateTicketData = {
-          title: title.trim(),
-          description,
-          type,
-          status: 'backlog',
-          priority,
-          tags,
-          dueDate: dueDate || null,
-          startDate: startDate || null,
-          estimate,
-          parentId: null,
-          assignee,
-          createdBy: null,
-          ...(isRelease ? { version: version.trim() } : {}),
-        };
+        const data = createData();
         await sendKeyed(createKey, async (requestKey) => onSave({ ...data, requestKey }));
       }
       if (shownRef.current) handleClose();
