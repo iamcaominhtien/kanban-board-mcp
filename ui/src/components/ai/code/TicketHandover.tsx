@@ -6,6 +6,7 @@ import { extractError } from '../../../api/extractError';
 import type { Ticket } from '../../../types';
 import type { HandoverRoute, MergeResult } from '../../../types/aiCode';
 import { ROUTE_TEXT, StateChip, mbText, uncommittedText, waitsForYou } from './worktreeUi';
+import { useJoinsRelease } from '../release/TicketRelease';
 import '../activity/design/designBlocks.css';
 
 type Route = Exclude<HandoverRoute, 'auto'>;
@@ -109,6 +110,8 @@ const code = (text: string) => (
  */
 export function TicketHandover({ ticket }: { ticket: Ticket }) {
   const wt = useTicketWorktree(ticket.id);
+  // a ticket of a release joins the release: there is no route to choose and nothing to merge here
+  const joins = useJoinsRelease(ticket.id);
   const ops = useProjectOps(ticket.projectId);
   const board = useAiBoard(ticket.projectId);
   const runHere = board.data?.tickets?.[ticket.id];
@@ -251,7 +254,7 @@ export function TicketHandover({ ticket }: { ticket: Ticket }) {
           <div className="st-hint" style={{ fontSize: 12.5 }}>
             Merged. The worktree is removed and its port is given back.
           </div>
-        ) : (
+        ) : joins ? null : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }} data-testid="ready-to-hand-over">
             <div style={{ fontSize: 13, lineHeight: 1.55 }} data-testid="handover-route">
               This ticket hands over by <b>{ROUTE_VERB[eff]}</b>.{' '}

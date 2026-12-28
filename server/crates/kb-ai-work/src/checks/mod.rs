@@ -12,7 +12,7 @@
 //!   switched; the row says why.
 //! - At start, what the last run of the board left running is stopped ([`recover`]).
 
-mod changes;
+pub(crate) mod changes;
 mod output;
 mod process;
 mod run;
@@ -207,6 +207,10 @@ async fn unfinished(session: &Session, ticket_id: &str) -> Result<Vec<ticket_che
 /// # Errors
 /// A database error.
 pub async fn holds_folder(session: &Session, ticket_id: &str) -> Result<bool, DbErr> {
+    // while the board joins the ticket to its release it merges there
+    if crate::releases::holds_folder(session, ticket_id).await? {
+        return Ok(true);
+    }
     let waiting = unfinished(session, ticket_id).await?;
     if waiting.iter().any(|row| row.state == "running") {
         return Ok(true);
@@ -484,6 +488,88 @@ pub async fn start(ticket_id: &str, asked_by: &str) -> Result<(Option<String>, V
     run::spawn(ticket_id, &batch, &rows);
     run::publish(ticket_id, "queued").await;
     Ok((commit, rows))
+}
+
+/// What the newest check of a ticket says about a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    /// Nothing was checked there, or with other commands, or the check did not get to its end.
+    Unknown,
+    /// It is still on its way.
+    Going,
+    /// Nothing failed; what has no command was skipped.
+    Passed,
+    /// These kinds failed.
+    Failed(Vec<String>),
+    /// The command of this kind does not exist.
+    CouldNotRun {
+        /// Which of [`KINDS`].
+        kind: String,
+        /// The command.
+        command: String,
+    },
+    /// A person stopped it.
+    Stopped,
+    /// It did not start because of how the folder is; the sentence says how.
+    Blocked(String),
+}
+
+/// What the newest check of the ticket says about the commit `head` (its full id) with the commands of now.
+///
+/// # Errors
+/// An unknown ticket, or a database error.
+pub(crate) async fn verdict(session: &Session, ticket_id: &str, head: &str) -> Result<Verdict, Error> {
+    let (_, setup) = ticket_setup(session, ticket_id).await?;
+    let rows = latest(session, ticket_id).await?;
+    if rows.iter().any(|row| matches!(row.state.as_str(), "queued" | "running")) {
+        return Ok(Verdict::Going);
+    }
+    let as_now = |row: &ticket_check::Model| {
+        let skip = setup.command(&row.kind).is_empty() || setup.off.contains(&row.kind);
+        row.command == setup.command(&row.kind) && (row.state == "skipped") == skip
+    };
+    if rows.is_empty() || rows.iter().any(|row| row.commit.as_deref() != Some(head) || !as_now(row)) {
+        return Ok(Verdict::Unknown);
+    }
+    if let Some(row) = rows.iter().find(|row| row.state == "could_not_run") {
+        return Ok(Verdict::CouldNotRun { kind: row.kind.clone(), command: row.command.clone() });
+    }
+    let failed: Vec<String> = rows.iter().filter(|row| row.state == "failed").map(|row| row.kind.clone()).collect();
+    if !failed.is_empty() {
+        return Ok(Verdict::Failed(failed));
+    }
+    if let Some(row) = rows.iter().find(|row| row.state == "cancelled") {
+        let reason = serde_json::from_str::<Value>(&row.reason).unwrap_or_default();
+        return Ok(match reason["code"].as_str() {
+            Some("stopped") => Verdict::Stopped,
+            Some("blocked") => Verdict::Blocked(reason["text"].as_str().unwrap_or_default().to_string()),
+            _ => Verdict::Unknown,
+        });
+    }
+    Ok(Verdict::Passed)
+}
+
+/// Whether the project has no command that a check would run.
+pub(crate) fn nothing_to_run(settings: &ai_project_settings::Model) -> bool {
+    let setup = Setup::of(settings);
+    KINDS.iter().all(|kind| setup.command(kind).is_empty() || setup.off.iter().any(|off| off == kind))
+}
+
+/// Whether the project gives each ticket a folder of its own.
+pub(crate) fn folders_on(settings: &ai_project_settings::Model) -> bool {
+    Setup::of(settings).worktrees_on
+}
+
+/// Stops what is left of the ticket's check, for `by`.
+///
+/// # Errors
+/// A database error.
+pub(crate) async fn stop_all(ticket_id: &str, by: &str) -> Result<(), DbErr> {
+    let session = database::session();
+    for row in unfinished(&session, ticket_id).await? {
+        run::stop(&session, &row, by).await?;
+    }
+    Ok(())
 }
 
 /// Stops the check row `id` (and its command, when it runs); returns the row.

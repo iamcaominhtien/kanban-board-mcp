@@ -195,6 +195,30 @@ export function StoryIcon({ size = 'sm', className, style, ...props }: IconProps
   );
 }
 
+/** Release type icon: a flag (design/detail/release.md). */
+export function ReleaseIcon({ size = 'sm', className, style, ...props }: IconProps) {
+  const isSm = size === 'sm' || size === 15;
+  const dimension = typeof size === 'number' ? size : isSm ? 15 : 24;
+  return (
+    <svg
+      width={dimension}
+      height={dimension}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="#6D5DD3"
+      strokeWidth={isSm ? 2 : 1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      style={{ flexShrink: 0, ...style }}
+      aria-label="Release"
+      {...props}
+    >
+      <path d="M6 21V4M6 4.5h11l-2.5 4L17 12.5H6" />
+    </svg>
+  );
+}
+
 /** Icon for a ticket type. */
 export function TicketTypeIcon({ type, size = 'sm', ...props }: { type: IssueType } & IconProps) {
   switch (type) {
@@ -208,6 +232,8 @@ export function TicketTypeIcon({ type, size = 'sm', ...props }: { type: IssueTyp
       return <ChoreIcon size={size} {...props} />;
     case 'story':
       return <StoryIcon size={size} {...props} />;
+    case 'release':
+      return <ReleaseIcon size={size} {...props} />;
     default:
       return <TaskIcon size={size} {...props} />;
   }

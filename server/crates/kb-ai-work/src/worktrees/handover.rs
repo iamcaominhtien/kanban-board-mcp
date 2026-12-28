@@ -115,8 +115,17 @@ pub async fn on_review(ticket_id: &str) -> Result<Option<Value>, Error> {
     on_review_ending(ticket_id, None).await
 }
 
+/// Why the ticket is not handed over by itself: it joins an open release, or it is one.
+async fn joins_a_release(ticket_id: &str) -> Result<Option<String>, Error> {
+    Ok(kb_board::tickets::releases::no_handover(&kb_db::session(), ticket_id).await?)
+}
+
 /// `on_review` at the end of the run `ended_run`, which the commit of what it left counts for.
 async fn on_review_ending(ticket_id: &str, ended_run: Option<&str>) -> Result<Option<Value>, Error> {
+    // a ticket of a release goes to its branch, and a release goes on with Go: neither is pushed by itself
+    if joins_a_release(ticket_id).await?.is_some() {
+        return Ok(None);
+    }
     // a check in the folder changes files for a while: none of them belongs in a commit
     if !crate::checks::after_the_checks(ticket_id, "review").await? {
         return Ok(None);
@@ -201,6 +210,9 @@ async fn on_review_ending(ticket_id: &str, ended_run: Option<&str>) -> Result<Op
 ///
 /// Returns `{"merged": bool, "conflict": [...files], "refused": "why"}` (and the other keys of the routes).
 pub async fn merge(ticket_id: &str, _by: &str) -> Result<Value, Error> {
+    if let Some(why) = joins_a_release(ticket_id).await? {
+        return Ok(json!({"merged": false, "refused": why, "release": true}));
+    }
     let (row, route) = {
         let session = kb_db::session();
         let row = ai_worktree::Entity::find_by_id(ticket_id).one(&session).await?;
@@ -427,7 +439,7 @@ pub(crate) async fn run_is_working(ticket_id: &str) -> Result<bool, Error> {
 }
 
 /// The id of the run of the ticket that ended last.
-async fn last_run(ticket_id: &str) -> Result<Option<String>, Error> {
+pub(crate) async fn last_run(ticket_id: &str) -> Result<Option<String>, Error> {
     let session = kb_db::session();
     let row = ai_run::Entity::find()
         .filter(ai_run::Column::TicketId.eq(ticket_id))

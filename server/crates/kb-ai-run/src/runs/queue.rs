@@ -7,6 +7,7 @@ use chrono::Utc;
 use kb_ai::providers::merged_config;
 use kb_ai::store::{active_runs, get_profile, get_settings, loads, now_iso, parse_iso};
 use kb_ai::{audit, budget, guard, quota, runner_link};
+use kb_ai_work::releases;
 use kb_base::ctx;
 use kb_db::Session;
 use kb_db::database;
@@ -99,6 +100,11 @@ pub async fn create_run(session: &Session, new: NewRun<'_>) -> Result<ai_run::Mo
     };
     if !matches!(new.mode, "work" | "ask") {
         return refuse("mode must be work or ask");
+    }
+    if let Some(ticket_id) = ticket_id.filter(|_| new.mode == "work") {
+        if let Some(why) = releases::is_joined(session, ticket_id).await? {
+            return refuse(why);
+        }
     }
     if let Some(ticket_id) = ticket_id {
         for r in active_runs(session, None, Some(ticket_id)).await? {
@@ -245,6 +251,11 @@ async fn blocking_reason(
     if let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) {
         if kb_ai_work::checks::holds_folder(session, ticket_id).await? {
             return Ok(Some("Waiting for the checks in this ticket's folder to end".to_string()));
+        }
+        if run.mode == "work" {
+            if let Some(version) = releases::paused_for(session, ticket_id).await? {
+                return Ok(Some(format!("Waiting until release {version} goes on")));
+            }
         }
     }
     if let Some(own_retry) = parse_iso(run.retry_at.as_deref()) {
@@ -410,6 +421,7 @@ pub async fn recover_on_startup() -> Result<(), DbErr> {
     let session = database::session();
     let rows =
         ai_run::Entity::find().filter(ai_run::Column::State.is_in(["starting", "running"])).all(&session).await?;
+    let mut interrupted = Vec::new();
     for run in rows {
         if RT.has_task(&run.id) {
             continue;
@@ -427,9 +439,18 @@ pub async fn recover_on_startup() -> Result<(), DbErr> {
         row.pid = Set(None);
         row.paused = Set(false);
         row.instruction = Set(instruction);
-        row.update(&session).await?;
+        let run = row.update(&session).await?;
+        if let Some(ticket_id) = run.ticket_id.filter(|id| !id.is_empty() && run.mode == "work") {
+            interrupted.push(ticket_id);
+        }
     }
-    session.commit().await
+    session.commit().await?;
+    for ticket_id in interrupted {
+        if let Err(err) = releases::run_ended(&ticket_id, releases::RunEnd::Closed).await {
+            tracing::error!(target: "kanban.ai.runs", "The release of {ticket_id} was not told of a run: {err}");
+        }
+    }
+    Ok(())
 }
 
 /// `_start`: give a queued run its token and its task.
@@ -456,6 +477,11 @@ pub(crate) async fn start(session: &Session, run: ai_run::Model) -> Result<(), D
             row.update(session).await?;
             session.commit().await?;
             return Ok(());
+        }
+        if run.mode == "work" {
+            if let Err(err) = releases::run_started(ticket_id).await {
+                tracing::error!(target: "kanban.ai.runs", "The release of {ticket_id} was not told of a run: {err}");
+            }
         }
     }
     RT.inner().waiting.remove(&run.id);

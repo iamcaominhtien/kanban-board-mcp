@@ -1,7 +1,10 @@
 export type Priority = 'low' | 'medium' | 'high' | 'critical';
 export type Status = 'backlog' | 'todo' | 'in-progress' | 'review' | 'testing' | 'done' | 'wont_do';
-/** `story`: a job handed to the PM, which owns its child tickets (design/screens/ai-story-flow.md A). */
-export type IssueType = 'bug' | 'feature' | 'task' | 'chore' | 'story';
+/**
+ * `story`: a job handed to the PM, which owns its child tickets (design/screens/ai-story-flow.md A). `release`: a
+ * version with a branch of its own, which its tickets join (design/detail/release.md).
+ */
+export type IssueType = 'bug' | 'feature' | 'task' | 'chore' | 'story' | 'release';
 export type RelationType = 'relates_to' | 'causes' | 'caused_by' | 'duplicates' | 'duplicated_by';
 
 export interface TicketLink {

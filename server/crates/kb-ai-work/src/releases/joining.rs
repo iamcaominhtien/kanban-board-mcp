@@ -1,0 +1,750 @@
+//! How the work of a ticket gets on the branch of its release.
+//!
+//! A ticket whose run ended well is `checking`; so is, in effect, one that a person accepted. A task looks for them
+//! every two seconds ([`start`]) and makes one try for each: the ticket's folder is committed, what is missing is
+//! gathered, the release is merged into it and it is checked again, and then the checked tree goes on the release
+//! branch. A try ends in one of four ways: the ticket is in, it is sent back (something is missing, or both branches
+//! change the same lines), it stays and says why (nobody's failed try, looked at again by itself), or it does not
+//! count any more because a person changed something meanwhile.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use kb_board::tickets::releases as board;
+use kb_db::entities::{ai_run, ai_worktree, release, release_ticket, review_finding, ticket};
+use kb_db::sea_orm::{ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter};
+use kb_db::{Session, database};
+use serde_json::Value;
+use tokio::sync::{Notify, watch};
+
+use super::git::{self, Left, Stopped, named};
+use super::rows::{self, Accept, Change, Note, Why, Works, active_runs, folder, note_of};
+use super::states::{ReleaseEvent, ReleaseState, TicketEvent, TicketState, next_release, next_ticket};
+use super::{Asker, Error, NOT_FOR_A_RUN, for_change, not_in, refuse, refused, turn_of};
+use crate::checks::{self, Verdict, changes, short};
+use crate::freshness::{self, Freshness};
+use crate::worktrees::{self, Prepare, Start};
+
+/// How long the request to join waits for the end of the try.
+const ANSWER_WITHIN: Duration = Duration::from_secs(25);
+/// How often the board looks for tickets that can join.
+const EVERY: Duration = Duration::from_secs(2);
+/// How long a ticket rests after a try that something stood in the way of.
+const REST: Duration = Duration::from_secs(20);
+/// How long it rests while a run works in one of the folders.
+const REST_FOR_A_RUN: Duration = Duration::from_secs(3);
+/// How often the release branch may move under one try.
+const MOST_MOVES: usize = 5;
+/// Who the checks of a join are asked by.
+const BOARD: &str = "Kanban Board";
+const REASON_FIRST: &str = "Write a reason first";
+
+tokio::task_local! {
+    static THE_JOIN: ();
+}
+
+/// Whether the current task is a join: what it does in the folders is not held up by itself.
+pub(super) fn is_the_join() -> bool {
+    THE_JOIN.try_with(|()| ()).is_ok()
+}
+
+/// What a request to join gets back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Joined {
+    /// The ticket is in the release.
+    In,
+    /// It is still on its way; it goes on without the request.
+    Going,
+}
+
+/// How a try ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum End {
+    In,
+    Missing(Vec<String>),
+    Conflict(Vec<String>),
+    /// Something stands in the way; it is tried again.
+    Refused(String),
+    /// A run works in one of the folders.
+    Busy(String),
+    /// A command of the checks does not exist: the release is paused.
+    CouldNotRun(String),
+    /// The ticket does not join any more, or the board is closing.
+    Off,
+    /// A person accepted it meanwhile: the try starts again.
+    Again,
+}
+
+/// Why a try stops before the ticket is in.
+enum Stop {
+    End(End),
+    Error(Error),
+}
+
+impl<E: Into<Error>> From<E> for Stop {
+    fn from(err: E) -> Self {
+        match err.into() {
+            // git and the checks refuse with a sentence: that is something in the way, not a fault
+            Error::Refused(text) => Stop::End(End::Refused(text)),
+            err => Stop::Error(err),
+        }
+    }
+}
+
+impl From<Stopped> for Stop {
+    fn from(why: Stopped) -> Self {
+        Stop::End(match why {
+            Stopped::Conflict(files) => End::Conflict(files),
+            Stopped::Refused(text) => End::Refused(text),
+        })
+    }
+}
+
+type Tries = HashMap<(String, String), watch::Receiver<Option<End>>>;
+
+/// The tries that are on their way: release and ticket, and how each ends.
+static TRIES: LazyLock<Mutex<Tries>> = LazyLock::new(Default::default);
+/// The tickets that rest, and until when.
+static RESTS: LazyLock<Mutex<HashMap<(String, String), Instant>>> = LazyLock::new(Default::default);
+static LOOK: LazyLock<Notify> = LazyLock::new(Notify::new);
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
+fn locked<T>(slot: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    slot.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn closing() -> bool {
+    CLOSING.load(Ordering::Relaxed)
+}
+
+/// Something changed that a ticket may have waited for: the board looks at once.
+pub(super) fn look() {
+    locked(&RESTS).clear();
+    LOOK.notify_one();
+}
+
+/// Puts right what the last run of the board left, and looks for tickets that can join from now on. A merge that was
+/// open is taken back when its ticket is tried again, before anything else happens in the folder.
+pub fn start() {
+    CLOSING.store(false, Ordering::Relaxed);
+    tokio::spawn(kb_base::ctx::scope(async {
+        while let Err(err) = recover().await {
+            tracing::error!(target: "kanban.ai.releases", "The releases were not looked at: {err}");
+            tokio::time::sleep(EVERY).await;
+        }
+        while !closing() {
+            if let Err(err) = look_once().await {
+                tracing::error!(target: "kanban.ai.releases", "The releases were not looked at: {err}");
+            }
+            let _ = tokio::time::timeout(EVERY, LOOK.notified()).await;
+        }
+    }));
+}
+
+/// Starts nothing more and waits (at most ten seconds) until no merge is in the middle.
+pub async fn shutdown() {
+    CLOSING.store(true, Ordering::Relaxed);
+    LOOK.notify_one();
+    for _ in 0..200 {
+        if locked(&TRIES).is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// No try of the last run goes on: its folders are free again and its merges are taken back, and each release ticket
+/// gets the status of its release.
+async fn recover() -> Result<(), Error> {
+    let session = database::session();
+    let open = release::Entity::find().filter(release::Column::State.is_not_in(board::ENDED)).all(&session).await?;
+    for release in open {
+        let mut change = Change::open(&release.ticket_id).await?;
+        let held: Vec<String> =
+            change.rows().filter(|row| note_of(row).works.is_some()).map(|row| row.ticket_id.clone()).collect();
+        for ticket_id in std::iter::once(&release.ticket_id).filter(|_| !held.is_empty()).chain(&held) {
+            // while the note still holds the folder: no run starts in an open merge
+            if let Some(row) = folder(&session, ticket_id).await? {
+                if let Err(why) = take_back(ticket_id, &row).await {
+                    tracing::warn!(target: "kanban.ai.releases", "The merge in the folder of {ticket_id}: {why:?}");
+                }
+            }
+        }
+        for ticket_id in held {
+            change.note(&ticket_id, true, |note| note.works = None)?;
+        }
+        change.save().await?;
+        rows::follow_release(&release).await?;
+    }
+    Ok(())
+}
+
+/// Takes back a merge of the board that is open in the folder; one that was finished is noted.
+async fn take_back(ticket_id: &str, row: &ai_worktree::Model) -> Result<(), Stopped> {
+    if let Left::Finished { merge, .. } = git::clean_up(&row.path).await? {
+        worktrees::note_board_commit(ticket_id, &merge, freshness::RELEASE_MERGE, None).await?;
+    }
+    Ok(())
+}
+
+/// Starts a try for every ticket that waits to join and does not rest.
+async fn look_once() -> Result<(), DbErr> {
+    let session = database::session();
+    let running =
+        release::Entity::find().filter(release::Column::State.eq(ReleaseState::Running.name())).all(&session).await?;
+    let waiting = release_ticket::Entity::find()
+        .filter(release_ticket::Column::ReleaseId.is_in(running.iter().map(|release| release.ticket_id.as_str())))
+        .filter(
+            Condition::any()
+                .add(release_ticket::Column::State.eq(TicketState::Checking.name()))
+                .add(release_ticket::Column::State.eq(TicketState::SetAside.name())),
+        )
+        .all(&session)
+        .await?;
+    for row in waiting {
+        if row.state == TicketState::SetAside.name() && note_of(&row).accept.is_none() {
+            continue;
+        }
+        let key = (row.release_id, row.ticket_id);
+        let rests = locked(&RESTS).get(&key).is_some_and(|until| *until > Instant::now());
+        if !rests {
+            begin(key.0, key.1);
+        }
+    }
+    Ok(())
+}
+
+/// The try of this ticket: the one that is on its way, or a new one.
+fn begin(release_id: String, ticket_id: String) -> watch::Receiver<Option<End>> {
+    let mut tries = locked(&TRIES);
+    let key = (release_id, ticket_id);
+    if let Some(going) = tries.get(&key) {
+        return going.clone();
+    }
+    let (tell, told) = watch::channel(None);
+    if closing() {
+        let _ = tell.send(Some(End::Off));
+        return told;
+    }
+    tries.insert(key.clone(), told.clone());
+    drop(tries);
+    // a context of its own: what the board does here is not done by the person whose request started it
+    tokio::spawn(kb_base::ctx::scope(THE_JOIN.scope((), async move {
+        let _token = kb_base::activity::set_actor(Some(BOARD));
+        let end = {
+            // also when the try panics, the ticket can be tried again
+            let _gone = Gone(key.clone());
+            try_it(&key.0, &key.1).await
+        };
+        let _ = tell.send(Some(end));
+        LOOK.notify_one();
+    })));
+    told
+}
+
+/// Takes the try off the list when it is dropped.
+struct Gone((String, String));
+
+impl Drop for Gone {
+    fn drop(&mut self) {
+        locked(&TRIES).remove(&self.0);
+    }
+}
+
+fn rest(release_id: &str, ticket_id: &str, time: Duration) {
+    locked(&RESTS).insert((release_id.to_string(), ticket_id.to_string()), Instant::now() + time);
+}
+
+/// Joins the ticket to the release; with `accept` (a reason) as it is, whatever its checks say.
+///
+/// # Errors
+/// An unknown release or ticket, a person who may not, a run that wants to accept, no reason, a release or a ticket
+/// that is not at that point ([`Error::Refused`]), or something that is missing ([`Error::Missing`]).
+pub async fn join(key: &str, ticket_id: &str, by: &str, asker: Asker, accept: Option<&str>) -> Result<Joined, Error> {
+    if accept.is_some() && asker == Asker::Run {
+        return Err(Error::Forbidden(NOT_FOR_A_RUN.into()));
+    }
+    let session = database::session();
+    let release = for_change(&session, key).await?;
+    let reason = accept.map(str::trim);
+    if reason == Some("") {
+        return refuse(REASON_FIRST);
+    }
+    let state = rows::release_state(&release)?;
+    let paused = state == ReleaseState::Paused;
+    let found = rows::tickets_of(&session, key).await?.into_iter().find(|row| row.ticket_id == ticket_id);
+    let Some(row) = found else { return Err(not_in(&session, &release, ticket_id).await) };
+    let place = rows::place_of(&row)?;
+    if matches!(state, ReleaseState::Draft | ReleaseState::Released | ReleaseState::Closed) {
+        next_release(state, ReleaseEvent::Pause).map_err(refused)?;
+    }
+    let event = if reason.is_some() { TicketEvent::Accepted } else { TicketEvent::Joined };
+    // one that was accepted already is on its way, wherever it stands
+    if note_of(&row).accept.is_none() || place.state == TicketState::In {
+        next_ticket(place, event).map_err(refused)?;
+    }
+    if paused && reason.is_none() {
+        return refuse("The release is paused. Let it go on first.");
+    }
+    if let Some(reason) = reason {
+        let mut change = Change::open(key).await?;
+        let Some(now) = change.row(ticket_id).map(rows::place_of).transpose()? else {
+            return refuse(format!("{ticket_id} is not in release {}.", release.version));
+        };
+        next_ticket(now, TicketEvent::Accepted).map_err(refused)?;
+        let accept = Accept { by: by.to_string(), reason: kb_base::secrets::redact(reason) };
+        change.note(ticket_id, true, |note| note.accept = Some(accept))?;
+        change.save().await?;
+        // what they would say does not matter any more
+        checks::stop_all(ticket_id, by).await?;
+        if paused {
+            return Ok(Joined::Going);
+        }
+    }
+    locked(&RESTS).remove(&(key.to_string(), ticket_id.to_string()));
+    let mut told = begin(key.to_string(), ticket_id.to_string());
+    let end = match tokio::time::timeout(ANSWER_WITHIN, told.wait_for(Option::is_some)).await {
+        Err(_) => return Ok(Joined::Going),
+        Ok(Err(_)) => return Err(Error::Other("The board could not join this ticket. See the log.".into())),
+        Ok(Ok(end)) => end.clone(),
+    };
+    let missing =
+        |missing: Vec<String>| Err(Error::Missing { detail: format!("{ticket_id} cannot join yet"), missing });
+    match end {
+        Some(End::In) => Ok(Joined::In),
+        Some(End::Missing(list)) => missing(list),
+        Some(End::Conflict(files)) => missing(vec![both_change(&files)]),
+        Some(End::Refused(text) | End::Busy(text) | End::CouldNotRun(text)) => refuse(text),
+        Some(End::Off | End::Again) | None => Ok(Joined::Going),
+    }
+}
+
+/// The sentence about files that both branches change.
+fn both_change(files: &[String]) -> String {
+    let what = if files.len() == 1 { "this file" } else { "these files" };
+    format!("Both branches change {what}: {}", named(files))
+}
+
+/// One try, from the note that holds the folder to what follows from its end.
+async fn try_it(release_id: &str, ticket_id: &str) -> End {
+    loop {
+        let end = match attempt(release_id, ticket_id).await {
+            Ok(()) => End::In,
+            Err(Stop::End(end)) => end,
+            Err(Stop::Error(err)) => {
+                tracing::error!(target: "kanban.ai.releases", "{ticket_id} did not join {release_id}: {err}");
+                End::Refused("The board could not join this ticket. It tries again; the log says more.".into())
+            }
+        };
+        let settled = settle(release_id, ticket_id, &end).await;
+        if let Err(err) = settled {
+            tracing::error!(target: "kanban.ai.releases", "The end of the join of {ticket_id} was not kept: {err}");
+            rest(release_id, ticket_id, REST);
+            return end;
+        }
+        match end {
+            End::Again if !closing() => {}
+            End::Refused(_) => {
+                rest(release_id, ticket_id, REST);
+                return end;
+            }
+            End::Busy(_) => {
+                rest(release_id, ticket_id, REST_FOR_A_RUN);
+                return end;
+            }
+            _ => return end,
+        }
+    }
+}
+
+/// Writes what a try came to. A ticket that joined was written already.
+async fn settle(release_id: &str, ticket_id: &str, end: &End) -> Result<(), Error> {
+    let mut change = match Change::open(release_id).await {
+        Err(Error::NotFound(_)) => return Ok(()),
+        change => change?,
+    };
+    let Some(row) = change.row(ticket_id) else { return Ok(()) };
+    let note = note_of(row);
+    let accepted = note.accept.is_some();
+    let checking = row.state == TicketState::Checking.name();
+    match end {
+        End::Missing(missing) if checking && !accepted => {
+            let note = Note { missing: missing.clone(), ..Note::code("missing") };
+            change.move_ticket(ticket_id, TicketEvent::SentBack, note)?;
+        }
+        End::Conflict(files) if checking => {
+            let code = if accepted { "accept_conflict" } else { "conflict" };
+            let by = note.accept.map(|accept| accept.by).unwrap_or_default();
+            let note = Note { by, files: files.clone(), ..Note::code(code) };
+            change.move_ticket(ticket_id, TicketEvent::SentBack, note)?;
+        }
+        End::Conflict(files) => {
+            change.note(ticket_id, true, |note| {
+                let by = note.accept.take().map(|accept| accept.by).unwrap_or_default();
+                *note = Note { by, files: files.clone(), ..Note::code("accept_conflict") };
+            })?;
+        }
+        End::Refused(text) | End::Busy(text) => {
+            let told = note.code != "refused" || note.text != *text;
+            change.note(ticket_id, told, |note| {
+                note.code = "refused".into();
+                note.text = text.clone();
+                note.works = None;
+            })?;
+        }
+        End::CouldNotRun(text) if change.state()? == ReleaseState::Running => {
+            change.fire(ReleaseEvent::CouldNotRun, Some(Why::new("could_not_run", "", text.clone())))?;
+        }
+        _ => {}
+    }
+    // whatever came of it, the board has left the folder
+    change.note(ticket_id, false, |note| note.works = None)?;
+    change.save().await
+}
+
+/// Everything a try works with.
+struct Try {
+    session: Session,
+    release: release::Model,
+    ticket: ticket::Model,
+    accept: Option<Accept>,
+    tree: ai_worktree::Model,
+}
+
+fn end<T>(end: End) -> Result<T, Stop> {
+    Err(Stop::End(end))
+}
+
+async fn attempt(release_id: &str, ticket_id: &str) -> Result<(), Stop> {
+    let the_try = claim(release_id, ticket_id).await?;
+    the_try.commit_what_is_left().await?;
+    the_try.go().await
+}
+
+/// Takes the ticket's folder for the join: the note is written first and then looked whether a run works there, and a
+/// run is noted first and then looks at the note, so one of the two sees the other.
+async fn claim(release_id: &str, ticket_id: &str) -> Result<Try, Stop> {
+    if closing() {
+        return end(End::Off);
+    }
+    let mut change = match Change::open(release_id).await {
+        Err(Error::NotFound(_)) => return end(End::Off),
+        change => change?,
+    };
+    let Some(row) = change.row(ticket_id).cloned() else { return end(End::Off) };
+    let accept = note_of(&row).accept;
+    let joins =
+        row.state == TicketState::Checking.name() || (row.state == TicketState::SetAside.name() && accept.is_some());
+    if change.state()? != ReleaseState::Running || !joins {
+        return end(End::Off);
+    }
+    change.note(ticket_id, false, |note| note.works = Some(Works::Ticket))?;
+    let release = change.release.clone();
+    change.save().await?;
+    let session = database::session();
+    if !active_runs(&session, ticket_id).await?.is_empty() {
+        return end(End::Busy("The team is at work on this ticket. It joins when the run has ended.".into()));
+    }
+    let Some(ticket) = ticket::Entity::find_by_id(ticket_id).one(&session).await? else { return end(End::Off) };
+    if ticket.status == "wont_do" {
+        return end(End::Refused(format!("{ticket_id} will not be done. Open it again, or move it out.")));
+    }
+    let Some(tree) = folder(&session, ticket_id).await? else {
+        return end(End::Refused(format!(
+            "{ticket_id} has no folder of its own, so there is no branch to join. Run it again, or move it out."
+        )));
+    };
+    Ok(Try { session, release, ticket, accept, tree })
+}
+
+impl Try {
+    /// Commits what the last run left in the ticket's folder. What was written after that run ended is committed too,
+    /// and then it is not that run's: its results are older than the code.
+    async fn commit_what_is_left(&self) -> Result<(), Stop> {
+        let dir = Path::new(&self.tree.path);
+        take_back(&self.ticket.id, &self.tree).await?;
+        let seen = in_the_way(changes::look_to_run(dir, &self.tree.branch).await)?;
+        if !seen.files.is_empty() {
+            let run = worktrees::last_run(&self.ticket.id).await?;
+            let run = match run {
+                Some(run) if self.is_of(&run, &changes::names(&seen.files)).await? => Some(run),
+                _ => None,
+            };
+            let message = format!("{}: what the run left, committed by the board", self.ticket.id);
+            worktrees::commit_leftovers(&self.tree, &message, run.as_deref()).await?;
+        }
+        in_the_way(git::ready(&self.tree.path, &self.tree.branch, "The folder of this ticket").await)?;
+        Ok(())
+    }
+
+    /// Whether every one of these files was last written before the run ended.
+    async fn is_of(&self, run: &str, files: &[String]) -> Result<bool, DbErr> {
+        let ended = ai_run::Entity::find_by_id(run).one(&self.session).await?.and_then(|run| run.ended_at);
+        let Some(ended) = ended.and_then(|at| chrono::DateTime::parse_from_rfc3339(&at).ok()) else {
+            return Ok(false);
+        };
+        // the board ends a run a moment after its last word
+        let ended = ended.timestamp() + 2;
+        Ok(files.iter().all(|file| {
+            let Ok(seen) = Path::new(&self.tree.path).join(file).symlink_metadata() else { return true };
+            seen.modified()
+                .ok()
+                .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+                .is_some_and(|at| i64::try_from(at.as_secs()).is_ok_and(|at| at <= ended))
+        }))
+    }
+
+    /// Stops the try when the release does not run any more, the ticket is somewhere else or was accepted meanwhile.
+    async fn still(&self) -> Result<(), Stop> {
+        if closing() {
+            return end(End::Off);
+        }
+        let release = release::Entity::find_by_id(self.release.ticket_id.as_str()).one(&self.session).await?;
+        if release.is_none_or(|release| release.state != ReleaseState::Running.name()) {
+            return end(End::Off);
+        }
+        let row = rows::tickets_of(&self.session, &self.release.ticket_id).await?;
+        let Some(row) = row.into_iter().find(|row| row.ticket_id == self.ticket.id) else { return end(End::Off) };
+        let accept = note_of(&row).accept;
+        let waits = row.state == TicketState::Checking.name() || row.state == TicketState::SetAside.name();
+        if !waits || (accept.is_none() && self.accept.is_some()) {
+            return end(End::Off);
+        }
+        if accept != self.accept { end(End::Again) } else { Ok(()) }
+    }
+
+    /// The commit the release branch is on.
+    async fn release_tip(&self) -> Result<String, Stop> {
+        let branch = &self.release.branch;
+        match git::tip(&self.tree.repo, branch).await? {
+            Some(tip) => Ok(tip),
+            None => end(End::Refused(format!("The branch {branch} is gone. Bring it back, or close this release."))),
+        }
+    }
+
+    /// The commit the ticket's branch is on.
+    async fn ticket_tip(&self) -> Result<String, Stop> {
+        let branch = &self.tree.branch;
+        match git::tip(&self.tree.repo, branch).await? {
+            Some(tip) => Ok(tip),
+            None => end(End::Refused(format!("The branch {branch} is gone. Bring it back, or move the ticket out."))),
+        }
+    }
+
+    async fn go(&self) -> Result<(), Stop> {
+        // before minutes of checks: what a person left in the folder of the release holds every join
+        self.release_folder().await?;
+        for _ in 0..=MOST_MOVES {
+            self.still().await?;
+            let head = self.ticket_tip().await?;
+            let onto = self.release_tip().await?;
+            if let Some(merge) = git::merge_of(&self.tree.repo, &self.release.branch, &head).await? {
+                // the board stopped after the merge and before it was written down
+                return self.write_down(&head, &merge).await;
+            }
+            if self.accept.is_none() {
+                self.nothing_missing(&head).await?;
+            }
+            if !git::holds(&self.tree.repo, &head, &onto).await? && !git::holds(&self.tree.repo, &onto, &head).await? {
+                self.still().await?;
+                let message = format!("Merge {} into {}", self.release.branch, self.tree.branch);
+                let made = git::bring_up_to_date(&self.ticket.id, &self.tree.path, &onto, &message).await?;
+                if self.accept.is_some() {
+                    // for the person to see; what it says does not hold the ticket up
+                    self.check_and_go_on(&made).await?;
+                }
+                continue;
+            }
+            if self.put_in(&head, &onto).await? {
+                return Ok(());
+            }
+        }
+        end(End::Refused(format!(
+            "The branch {} moved {MOST_MOVES} times while this ticket was checked. It is tried again.",
+            self.release.branch
+        )))
+    }
+
+    /// Ends the try with everything that keeps the ticket out at the commit `head`.
+    async fn nothing_missing(&self, head: &str) -> Result<(), Stop> {
+        let failed = self.checked(head).await?;
+        let mut missing = Vec::new();
+        // read again: the checks may have taken half an hour
+        let ticket = ticket::Entity::find_by_id(self.ticket.id.as_str()).one(&self.session).await?;
+        let Some(ticket) = ticket else { return end(End::Off) };
+        let criteria: Vec<Value> = serde_json::from_str(&ticket.acceptance_criteria).unwrap_or_default();
+        for (index, criterion) in criteria.iter().enumerate() {
+            let state = freshness::fresh(&self.session, criterion, &ticket.id).await.map_err(Error::Other)?;
+            let number = index + 1;
+            if state != Freshness::Fresh {
+                missing.push(format!("Criterion {number} has no fresh result"));
+            } else if criterion["result"]["status"].as_str() != Some("pass") {
+                missing.push(format!("Criterion {number} did not pass"));
+            }
+        }
+        for kind in failed {
+            let name = match kind.as_str() {
+                "test" => "Tests",
+                "lint" => "Lint",
+                _ => "Build",
+            };
+            missing.push(format!("{name} failed on {}", short(head)));
+        }
+        let open = review_finding::Entity::find()
+            .filter(review_finding::Column::TicketId.eq(ticket.id.as_str()))
+            .filter(review_finding::Column::MustFix.eq(true))
+            .filter(review_finding::Column::State.eq("open"))
+            .all(&self.session)
+            .await?
+            .len();
+        if open > 0 {
+            missing.push(format!("{open} open must-fix finding{}", if open == 1 { "" } else { "s" }));
+        }
+        missing.extend(board::done_violations(&self.session, &ticket).await?);
+        if missing.is_empty() { Ok(()) } else { end(End::Missing(missing)) }
+    }
+
+    /// The kinds of the checks that failed on `head`; they run first when nothing is known of that commit.
+    async fn checked(&self, head: &str) -> Result<Vec<String>, Stop> {
+        let mut started = false;
+        loop {
+            match checks::verdict(&self.session, &self.ticket.id, head).await? {
+                Verdict::Passed => return Ok(Vec::new()),
+                Verdict::Failed(kinds) => return Ok(kinds),
+                Verdict::Going => {}
+                Verdict::Stopped => {
+                    return end(End::Refused(
+                        "Its checks were stopped. Run them again on the ticket, or accept it anyway.".into(),
+                    ));
+                }
+                Verdict::CouldNotRun { kind, command } if started => {
+                    let name = match kind.as_str() {
+                        "test" => "The tests",
+                        "lint" => "Lint",
+                        _ => "The build",
+                    };
+                    return end(End::CouldNotRun(format!(
+                        "{name} could not run: the command “{command}” does not exist. This does not count as a try."
+                    )));
+                }
+                Verdict::Blocked(why) if started => return end(End::Refused(why)),
+                Verdict::Unknown if started => {
+                    return end(End::Refused("The checks did not get to their end. They are started again.".into()));
+                }
+                _ => {
+                    self.still().await?;
+                    checks::start(&self.ticket.id, BOARD).await?;
+                    started = true;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            self.still().await?;
+        }
+    }
+
+    /// Runs the checks on `head` and waits for them, whatever they say.
+    async fn check_and_go_on(&self, head: &str) -> Result<(), Stop> {
+        match self.checked(head).await {
+            Err(Stop::End(End::Off | End::Again)) => self.still().await,
+            Err(Stop::Error(err)) => Err(Stop::Error(err)),
+            _ => Ok(()),
+        }
+    }
+
+    /// The folder of the release, made again when it is gone, as it must be for a merge.
+    async fn release_folder(&self) -> Result<ai_worktree::Model, Stop> {
+        let release = &self.release;
+        let row = match folder(&self.session, &release.ticket_id).await? {
+            Some(row) => row,
+            None => {
+                self.release_tip().await?;
+                let start = Start::Release {
+                    repo: self.tree.repo.clone(),
+                    version: release.version.clone(),
+                    branch: release.branch.clone(),
+                    base: release.base_branch.clone(),
+                };
+                let own = ticket::Entity::find_by_id(release.ticket_id.as_str()).one(&self.session).await?;
+                let Some(own) = own else { return end(End::Off) };
+                match worktrees::make(&self.session, &own, None, &start, Prepare::Later).await? {
+                    Some(row) => row,
+                    None => return end(End::Refused("Turn on a folder per ticket first".into())),
+                }
+            }
+        };
+        if !active_runs(&self.session, &release.ticket_id).await?.is_empty() {
+            return Ok(row);
+        }
+        let turn = turn_of(&release.ticket_id);
+        let _one = turn.lock().await;
+        git::clean_up(&row.path).await?;
+        let whose = format!("The folder of release {}", release.version);
+        in_the_way(git::ready(&row.path, &release.branch, &whose).await)?;
+        Ok(row)
+    }
+
+    /// Puts the checked commit `head` on the release branch, which was at `onto`. `false` when one of the two has
+    /// moved: then everything is looked at again.
+    async fn put_in(&self, head: &str, onto: &str) -> Result<bool, Stop> {
+        let release = &self.release;
+        let row = self.release_folder().await?;
+        let turn = turn_of(&release.ticket_id);
+        let _one = turn.lock().await;
+        self.still().await?;
+        let mut change = Change::open(&release.ticket_id).await?;
+        change.note(&self.ticket.id, true, |note| note.works = Some(Works::Release))?;
+        change.save().await?;
+        if !active_runs(&self.session, &release.ticket_id).await?.is_empty() {
+            return end(End::Busy(format!(
+                "A run is at work in the folder of release {}. The ticket joins when it has ended.",
+                release.version
+            )));
+        }
+        let whose = format!("The folder of release {}", release.version);
+        in_the_way(git::ready(&row.path, &release.branch, &whose).await)?;
+        if self.release_tip().await? != onto || self.ticket_tip().await? != head {
+            return Ok(false);
+        }
+        if git::holds(&self.tree.repo, onto, head).await? {
+            // nothing of its own: the code of the release is all there is to it
+            self.write_down(head, onto).await?;
+            return Ok(true);
+        }
+        let message = format!("{}: {}", self.ticket.id, self.ticket.title);
+        let merge = git::join(&row.path, head, &message).await?;
+        self.write_down(head, &merge).await?;
+        Ok(true)
+    }
+
+    /// The ticket is in, with the commit `merge` of the release branch.
+    async fn write_down(&self, head: &str, merge: &str) -> Result<(), Stop> {
+        let mut change = Change::open(&self.release.ticket_id).await?;
+        let (event, note) = match &self.accept {
+            Some(accept) => (
+                TicketEvent::Accepted,
+                Note { by: accept.by.clone(), text: accept.reason.clone(), ..Note::code("accepted") },
+            ),
+            None => (TicketEvent::Joined, Note::default()),
+        };
+        change.move_ticket(&self.ticket.id, event, note)?;
+        change.joined(&self.ticket.id, merge)?;
+        change.settle()?;
+        change.save().await?;
+        if let Err(err) = rows::free_port(&self.session, &self.ticket.id).await {
+            tracing::warn!(target: "kanban.ai.releases", "The port of {} was not freed: {err}", self.ticket.id);
+        }
+        tracing::info!(
+            target: "kanban.ai.releases",
+            "{} joined release {} with {} as {}", self.ticket.id, self.release.version, short(head), short(merge)
+        );
+        Ok(())
+    }
+}
+
+/// A sentence about how a folder is ends the try.
+fn in_the_way<T>(seen: Result<T, String>) -> Result<T, Stop> {
+    seen.map_err(|why| Stop::End(End::Refused(kb_base::secrets::redact(&why))))
+}

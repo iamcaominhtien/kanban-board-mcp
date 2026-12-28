@@ -1,0 +1,379 @@
+//! The merges of a release: the release branch into a ticket's branch, and the checked ticket into the release branch.
+//!
+//! Each happens in a folder of the board that has no change and no open operation, with the project's hooks off, and
+//! never over a file that git ignores there. Before a merge the board leaves a mark (`kanban-join` in the git folder of
+//! the worktree) with the commit it merges: a merge that is found open later is only taken back when it is that one.
+
+use std::path::{Path, PathBuf};
+
+use kb_base::pytext;
+
+use crate::checks::changes::{self, Look};
+use crate::worktrees::{self, git_try, git_with};
+
+/// The most a merge or a commit may take, in seconds.
+const MERGE_TIMEOUT_S: f64 = 300.0;
+const MARK: &str = "kanban-join";
+/// Git without the project's hooks, and without conflicts it solved once by itself.
+const QUIET: [&str; 4] = ["-c", "core.hooksPath=/dev/null", "-c", "rerere.enabled=false"];
+
+/// Why a merge did not happen. The folder is as it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Stopped {
+    /// Both branches change these files.
+    Conflict(Vec<String>),
+    /// Something else is in the way; the sentence says what.
+    Refused(String),
+}
+
+impl From<worktrees::Error> for Stopped {
+    fn from(err: worktrees::Error) -> Self {
+        Stopped::Refused(kb_base::secrets::redact(&err.to_string()))
+    }
+}
+
+fn stop<T>(text: impl Into<String>) -> Result<T, Stopped> {
+    Err(Stopped::Refused(text.into()))
+}
+
+/// Some names for a sentence: at most five, then how many more.
+pub(crate) fn named(files: &[String]) -> String {
+    let shown = files.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ");
+    let more = files.len().saturating_sub(5);
+    if more == 0 { shown } else { format!("{shown} and {more} more") }
+}
+
+/// The full id of `name` in the repository of `dir`, `None` when there is none.
+pub(crate) async fn commit(dir: &str, name: &str) -> Result<Option<String>, worktrees::Error> {
+    let wanted = format!("{name}^{{commit}}");
+    let out = git_try(dir, &["rev-parse", "--verify", "--quiet", &wanted]).await?;
+    let id = pytext::strip(&out.stdout).to_string();
+    Ok((out.returncode == 0 && !id.is_empty()).then_some(id))
+}
+
+/// The commit a branch is on, `None` when there is no such branch.
+pub(crate) async fn tip(dir: &str, branch: &str) -> Result<Option<String>, worktrees::Error> {
+    commit(dir, &format!("refs/heads/{branch}")).await
+}
+
+/// Whether `commit` holds `older`.
+pub(crate) async fn holds(dir: &str, commit: &str, older: &str) -> Result<bool, worktrees::Error> {
+    Ok(git_try(dir, &["merge-base", "--is-ancestor", older, commit]).await?.returncode == 0)
+}
+
+/// The merge on `branch` that brought `commit` in, when the board made one.
+pub(crate) async fn merge_of(dir: &str, branch: &str, commit: &str) -> Result<Option<String>, worktrees::Error> {
+    let range = format!("{commit}..refs/heads/{branch}");
+    let out = git_try(dir, &["log", "--first-parent", "--merges", "--format=%H %P", &range]).await?;
+    let found = out.stdout.lines().find_map(|line| {
+        let mut ids = line.split(' ');
+        let merge = ids.next()?;
+        (ids.nth(1) == Some(commit)).then(|| merge.to_string())
+    });
+    Ok(found)
+}
+
+async fn mark_path(dir: &str) -> Result<PathBuf, worktrees::Error> {
+    let out = git_try(dir, &["rev-parse", "--absolute-git-dir"]).await?;
+    Ok(Path::new(pytext::strip(&out.stdout)).join(MARK))
+}
+
+async fn mark(dir: &str, commit: &str) -> Result<(), Stopped> {
+    let path = mark_path(dir).await?;
+    let written = tokio::fs::write(&path, commit).await;
+    written.or_else(|err| stop(format!("The board cannot write in the git folder: {err}")))
+}
+
+async fn unmark(dir: &str) {
+    if let Ok(path) = mark_path(dir).await {
+        // one that stays is looked at again and found done
+        let _ = tokio::fs::remove_file(path).await;
+    }
+}
+
+/// What was found of a merge of the board that did not get to its end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Left {
+    /// Nothing, or it was taken back.
+    Nothing,
+    /// The merge of this commit is finished: the folder's commit is it.
+    Finished {
+        /// The commit that was merged.
+        merged: String,
+        /// The merge.
+        merge: String,
+    },
+}
+
+/// Takes back a merge the board left open in `dir`, after a copy of the files as they are. One that somebody else
+/// opened, or that is another commit's, is left alone.
+///
+/// # Errors
+/// Git cannot say what is there, or cannot take it back.
+pub(crate) async fn clean_up(dir: &str) -> Result<Left, Stopped> {
+    let path = mark_path(dir).await?;
+    let Ok(marked) = tokio::fs::read_to_string(&path).await else { return Ok(Left::Nothing) };
+    let marked = marked.trim().to_string();
+    if commit(dir, "MERGE_HEAD").await?.is_some_and(|open| open == marked) {
+        let files = changes::status(Path::new(dir)).await.map_err(Stopped::Refused)?;
+        let id = format!("join-{}", uuid::Uuid::new_v4().simple());
+        changes::backup_files(Path::new(dir), &id, &files).await.map_err(Stopped::Refused)?;
+        abort(dir).await?;
+        unmark(dir).await;
+        return Ok(Left::Nothing);
+    }
+    let head = commit(dir, "HEAD").await?.unwrap_or_default();
+    let second = commit(dir, "HEAD^2").await?;
+    unmark(dir).await;
+    Ok(if second.as_deref() == Some(marked.as_str()) {
+        Left::Finished { merged: marked, merge: head }
+    } else {
+        Left::Nothing
+    })
+}
+
+async fn abort(dir: &str) -> Result<(), Stopped> {
+    let out = git_with(dir, &["merge", "--abort"], MERGE_TIMEOUT_S, false).await?;
+    if out.returncode != 0 {
+        return stop(format!("The merge could not be taken back: {}", short_problem(&out.problem())));
+    }
+    Ok(())
+}
+
+fn short_problem(text: &str) -> String {
+    kb_base::secrets::redact(text).chars().take(300).collect()
+}
+
+/// The folder as it is, when the board may merge there: on `branch`, no operation open and nothing changed.
+///
+/// # Errors
+/// The sentence that says what is in the way.
+pub(crate) async fn ready(dir: &str, branch: &str, whose: &str) -> Result<Look, String> {
+    let seen = changes::look_to_run(Path::new(dir), branch).await?;
+    if seen.files.is_empty() {
+        return Ok(seen);
+    }
+    let files = named(&changes::names(&seen.files));
+    Err(format!("{whose} has changes that are not in a commit: {files}. Commit them or move them away first."))
+}
+
+/// Refuses when `from` brings a file to a place where the folder holds something git ignores: a merge would write
+/// over it without a word.
+async fn spare_ignored(dir: &str, from: &str) -> Result<(), Stopped> {
+    let list = ["diff", "--no-renames", "--name-only", "-z", "--diff-filter=A", "HEAD", from];
+    let out = git_try(dir, &list).await?;
+    if out.returncode != 0 {
+        return stop(format!("git could not compare the branches: {}", short_problem(&out.problem())));
+    }
+    let root = Path::new(dir);
+    let in_the_way = |name: &&str| {
+        // the folder has no change, so what is there and in no commit is ignored
+        let path = root.join(name);
+        let above = path.ancestors().skip(1).take_while(|above| *above != root);
+        path.symlink_metadata().is_ok()
+            || above.into_iter().any(|above| above.symlink_metadata().is_ok_and(|seen| !seen.is_dir()))
+    };
+    let taken: Vec<String> =
+        out.stdout.split('\0').filter(|name| !name.is_empty()).filter(in_the_way).map(str::to_string).collect();
+    if taken.is_empty() {
+        return Ok(());
+    }
+    stop(format!(
+        "The folder holds files that git ignores and the other branch brings: {}. Move them away first.",
+        named(&taken)
+    ))
+}
+
+/// Merges `from` into the folder without a commit; a conflict is taken back.
+async fn merge_open(dir: &str, from: &str) -> Result<(), Stopped> {
+    spare_ignored(dir, from).await?;
+    mark(dir, from).await?;
+    let mut args = QUIET.to_vec();
+    args.extend(["merge", "--no-ff", "--no-commit", "--no-edit", from]);
+    let out = git_with(dir, &args, MERGE_TIMEOUT_S, false).await?;
+    if out.returncode == 0 {
+        return Ok(());
+    }
+    let list = git_try(dir, &["diff", "--name-only", "-z", "--diff-filter=U"]).await?;
+    let files: Vec<String> = list.stdout.split('\0').filter(|name| !name.is_empty()).map(str::to_string).collect();
+    if commit(dir, "MERGE_HEAD").await?.is_some() {
+        abort(dir).await?;
+    }
+    unmark(dir).await;
+    if files.is_empty() {
+        return stop(format!("git could not merge: {}", short_problem(&out.problem())));
+    }
+    Err(Stopped::Conflict(files))
+}
+
+/// Commits the open merge; returns the new commit.
+async fn commit_merge(dir: &str, message: &str) -> Result<String, Stopped> {
+    let mut args = QUIET.to_vec();
+    args.extend(["commit", "--no-verify", "-m", message]);
+    let out = git_with(dir, &args, MERGE_TIMEOUT_S, false).await?;
+    if out.returncode != 0 {
+        let why = short_problem(&out.problem());
+        abort(dir).await?;
+        unmark(dir).await;
+        return stop(format!("git could not make the commit: {why}"));
+    }
+    match commit(dir, "HEAD").await? {
+        Some(head) => Ok(head),
+        None => stop("git does not say which commit it made."),
+    }
+}
+
+/// Merges the release branch at `from` into the ticket's folder; returns the new commit, which `noted` is told of
+/// before the mark goes.
+///
+/// # Errors
+/// A conflict, or something in the way. The folder is as it was.
+pub(crate) async fn bring_up_to_date(ticket_id: &str, dir: &str, from: &str, message: &str) -> Result<String, Stopped> {
+    merge_open(dir, from).await?;
+    let made = commit_merge(dir, message).await?;
+    let noted = worktrees::note_board_commit(ticket_id, &made, crate::freshness::RELEASE_MERGE, None).await;
+    if let Err(err) = noted {
+        // the mark stays: the next look finds the finished merge and notes it
+        return stop(err.to_string());
+    }
+    unmark(dir).await;
+    Ok(made)
+}
+
+/// Joins the checked commit `ticket` to the release branch in `dir`; returns the merge. What gets on the branch is the
+/// tree of that commit, or nothing.
+///
+/// # Errors
+/// A conflict, another tree than the checked one, or something in the way. The branch is as it was.
+pub(crate) async fn join(dir: &str, ticket: &str, message: &str) -> Result<String, Stopped> {
+    merge_open(dir, ticket).await?;
+    let made = git_try(dir, &["write-tree"]).await?;
+    let wanted = git_try(dir, &["rev-parse", &format!("{ticket}^{{tree}}")]).await?;
+    if made.returncode != 0 || pytext::strip(&made.stdout) != pytext::strip(&wanted.stdout) {
+        abort(dir).await?;
+        unmark(dir).await;
+        return stop("What came together is not what was checked, so nothing was joined.");
+    }
+    let made = commit_merge(dir, message).await?;
+    unmark(dir).await;
+    Ok(made)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn by_hand(dir: &Path, args: &[&str]) -> String {
+        let who = ["-c", "user.email=t@t", "-c", "user.name=T", "-c", "commit.gpgsign=false"];
+        let mut command = std::process::Command::new("git");
+        let out = command.args(who).args(args).current_dir(dir).env("GIT_EDITOR", "true").output().expect("git runs");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    fn commit_file(dir: &Path, name: &str, text: &str) -> String {
+        std::fs::write(dir.join(name), text).expect("write");
+        by_hand(dir, &["add", "-A"]);
+        by_hand(dir, &["commit", "-qm", name]);
+        by_hand(dir, &["rev-parse", "HEAD"])
+    }
+
+    /// `main` with `a.txt`, and `other` one commit ahead with `other.txt`; the folder is on `main`.
+    fn repo() -> (tempfile::TempDir, String) {
+        let dir = tempfile::tempdir().expect("folder");
+        let path = dir.path();
+        by_hand(path, &["init", "-q", "-b", "main"]);
+        by_hand(path, &["config", "user.email", "t@t"]);
+        by_hand(path, &["config", "user.name", "T"]);
+        commit_file(path, "a.txt", "one\n");
+        by_hand(path, &["checkout", "-qb", "other"]);
+        let other = commit_file(path, "other.txt", "other\n");
+        by_hand(path, &["checkout", "-q", "main"]);
+        (dir, other)
+    }
+
+    fn text(dir: &tempfile::TempDir) -> String {
+        dir.path().to_string_lossy().into_owned()
+    }
+
+    #[tokio::test]
+    async fn what_joins_is_the_tree_that_was_checked() {
+        let (dir, other) = repo();
+        let before = by_hand(dir.path(), &["rev-parse", "HEAD"]);
+        let made = join(&text(&dir), &other, "Join").await.expect("joined");
+        assert_eq!(
+            by_hand(dir.path(), &["rev-parse", "HEAD^{tree}"]),
+            by_hand(dir.path(), &["rev-parse", "other^{tree}"])
+        );
+        assert_eq!(by_hand(dir.path(), &["rev-parse", "HEAD^1", "HEAD^2"]), format!("{before}\n{other}"));
+        assert_eq!(merge_of(&text(&dir), "main", &other).await.expect("log"), Some(made));
+        assert!(!dir.path().join(".git").join(MARK).exists());
+
+        // main has moved on since the ticket was checked: the tree would be another one, so nothing is joined
+        let (dir, other) = repo();
+        let before = commit_file(dir.path(), "newer.txt", "newer\n");
+        let why = join(&text(&dir), &other, "Join").await.expect_err("another tree");
+        assert!(matches!(why, Stopped::Refused(text) if text.contains("not what was checked")));
+        assert_eq!(by_hand(dir.path(), &["rev-parse", "HEAD"]), before);
+        assert_eq!(by_hand(dir.path(), &["status", "--porcelain"]), "");
+    }
+
+    #[tokio::test]
+    async fn a_conflict_names_its_files_and_leaves_the_folder_as_it_was() {
+        let (dir, _) = repo();
+        by_hand(dir.path(), &["checkout", "-q", "other"]);
+        let other = commit_file(dir.path(), "a.txt", "theirs\n");
+        by_hand(dir.path(), &["checkout", "-q", "main"]);
+        let before = commit_file(dir.path(), "a.txt", "ours\n");
+        let why = join(&text(&dir), &other, "Join").await.expect_err("conflict");
+        assert_eq!(why, Stopped::Conflict(vec!["a.txt".into()]));
+        assert_eq!(by_hand(dir.path(), &["rev-parse", "HEAD"]), before);
+        assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).expect("a.txt"), "ours\n");
+        assert!(!dir.path().join(".git/MERGE_HEAD").exists());
+    }
+
+    #[tokio::test]
+    async fn an_ignored_file_is_not_written_over() {
+        let (dir, other) = repo();
+        commit_file(dir.path(), ".gitignore", "other.txt\n");
+        std::fs::write(dir.path().join("other.txt"), "mine\n").expect("write");
+        let why = join(&text(&dir), &other, "Join").await.expect_err("in the way");
+        assert!(matches!(why, Stopped::Refused(text) if text.contains("other.txt")));
+        assert_eq!(std::fs::read_to_string(dir.path().join("other.txt")).expect("mine"), "mine\n");
+    }
+
+    #[tokio::test]
+    async fn a_merge_of_the_board_is_taken_back_and_one_of_a_person_is_not() {
+        let (dir, other) = repo();
+        let before = by_hand(dir.path(), &["rev-parse", "HEAD"]);
+        merge_open(&text(&dir), &other).await.expect("open");
+        std::fs::write(dir.path().join("late.txt"), "a person wrote this\n").expect("write");
+        assert_eq!(clean_up(&text(&dir)).await.expect("clean"), Left::Nothing);
+        assert!(!dir.path().join(".git/MERGE_HEAD").exists());
+        assert_eq!(by_hand(dir.path(), &["rev-parse", "HEAD"]), before);
+        assert_eq!(std::fs::read_to_string(dir.path().join("late.txt")).expect("late"), "a person wrote this\n");
+        let kept = by_hand(dir.path(), &["for-each-ref", "--format=%(refname)", "refs/kanban/checks"]);
+        assert!(by_hand(dir.path(), &["ls-tree", "--name-only", &kept]).contains("late.txt"));
+        by_hand(dir.path(), &["clean", "-fdq"]);
+
+        by_hand(dir.path(), &["merge", "--no-ff", "--no-commit", "other"]);
+        assert_eq!(clean_up(&text(&dir)).await.expect("clean"), Left::Nothing);
+        assert!(dir.path().join(".git/MERGE_HEAD").exists(), "a person's merge stays open");
+    }
+
+    #[tokio::test]
+    async fn a_merge_that_was_finished_is_found() {
+        let (dir, other) = repo();
+        merge_open(&text(&dir), &other).await.expect("open");
+        let made = commit_merge(&text(&dir), "Join").await.expect("commit");
+        let left = clean_up(&text(&dir)).await.expect("clean");
+        assert_eq!(left, Left::Finished { merged: other, merge: made });
+        assert_eq!(clean_up(&text(&dir)).await.expect("clean"), Left::Nothing);
+    }
+
+    #[test]
+    fn a_sentence_names_five_files_at_most() {
+        let files: Vec<String> = (1..=8).map(|n| format!("f{n}")).collect();
+        assert_eq!(named(&files), "f1, f2, f3, f4, f5 and 3 more");
+        assert_eq!(named(&files[..1]), "f1");
+    }
+}

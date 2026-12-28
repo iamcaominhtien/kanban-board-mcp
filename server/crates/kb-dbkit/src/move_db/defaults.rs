@@ -416,4 +416,10 @@ pub const DEFAULTS: &[(&str, &str, Default)] = &[
     ("ticket_check", "state", Default::Str("queued")),
     ("ticket_check", "tail", Default::Str("")),
     ("ticket_check", "reason", Default::Str("")),
+    ("release", "base_branch", Default::Str("")),
+    ("release", "state", Default::Str("draft")),
+    ("release", "pause_reason", Default::Str("")),
+    ("release_ticket", "state", Default::Str("waiting")),
+    ("release_ticket", "attempts", Default::Int(0)),
+    ("release_ticket", "reason", Default::Str("")),
 ];

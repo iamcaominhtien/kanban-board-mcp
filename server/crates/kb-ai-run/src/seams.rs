@@ -449,6 +449,10 @@ impl kb_ai_work::seams::Runs for WorkRuns {
             .map(Value::Object)
             .map_err(|err| err.to_string())
     }
+
+    async fn cancel_for_ticket(&self, ticket_id: &str, by: &str, reason: &str) -> Result<(), String> {
+        crate::runs::cancel_for_ticket(ticket_id, by, reason, None).await.map(|_| ()).map_err(|err| err.to_string())
+    }
 }
 
 /// `kb_draw::hooks::CanvasDelivery` as `messaging` backs it. `docs_ai_on` belongs to the assistant: it answers

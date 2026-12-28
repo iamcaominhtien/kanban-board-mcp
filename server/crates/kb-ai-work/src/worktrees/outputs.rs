@@ -355,7 +355,7 @@ pub(crate) async fn commit_leftovers(
     let committed = commit_left(row, message).await?;
     let after = head(&row.path).await?;
     if committed && after != before {
-        note_board_commit(&row.ticket_id, &after, ended_run).await?;
+        note_board_commit(&row.ticket_id, &after, LEFTOVERS, ended_run).await?;
     }
     Ok(committed)
 }
@@ -366,13 +366,20 @@ async fn head(path: &str) -> Result<String, Error> {
     Ok(pytext::strip(&out.stdout).to_string())
 }
 
-async fn note_board_commit(ticket_id: &str, sha: &str, ended_run: Option<&str>) -> Result<(), Error> {
+/// Notes a commit the board made on the ticket's branch: `kind` is one of `crate::freshness`, `ended_run` the run that
+/// ended with it.
+pub(crate) async fn note_board_commit(
+    ticket_id: &str,
+    sha: &str,
+    kind: &str,
+    ended_run: Option<&str>,
+) -> Result<(), Error> {
     let session = kb_db::session();
     board_commit::Model {
         id: time::uuid4(),
         ticket_id: ticket_id.to_string(),
         sha: sha.to_string(),
-        kind: LEFTOVERS.to_string(),
+        kind: kind.to_string(),
         at: time::now_iso(),
         run_id: ended_run.map(str::to_string),
     }
@@ -382,6 +389,7 @@ async fn note_board_commit(ticket_id: &str, sha: &str, ended_run: Option<&str>) 
     session.commit().await?;
     Ok(())
 }
+
 async fn commit_left(row: &ai_worktree::Model, message: &str) -> Result<bool, Error> {
     let result = move_outputs(&row.ticket_id).await?;
     log_tidy(&row.ticket_id, &result, None).await?;

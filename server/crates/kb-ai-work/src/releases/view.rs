@@ -1,0 +1,195 @@
+//! What the screens read of a release.
+
+use std::collections::HashMap;
+
+use kb_db::entities::{ai_account_state, ai_run, ai_team, release, release_ticket, ticket};
+use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
+use kb_db::{Session, database};
+use serde_json::{Value, json};
+
+use super::rows::{self, Works, note_of, why_of};
+use super::states::{ReleaseState, TicketState};
+use super::{ADD_FIRST, Error, NO_FOLDERS, NO_REPOSITORY, may_change, release_row, repository};
+use crate::checks;
+
+/// How the runs of a ticket stand.
+#[derive(Default)]
+struct Standing {
+    /// The run that has not ended.
+    run_id: Option<String>,
+    /// What the ticket waits for: `answer` or `limit`.
+    waits: Option<&'static str>,
+    /// When the usage limit is over, as far as that is known.
+    limit_until: Option<String>,
+}
+
+/// The hold on the account a run spends, if there is one.
+async fn held(session: &Session, run: &ai_run::Model) -> Result<Option<String>, DbErr> {
+    let team = ai_team::Entity::find_by_id(run.member_id.as_str()).one(session).await?;
+    let key = kb_ai::quota::key_for(team.as_ref(), Some(run));
+    let account = ai_account_state::Entity::find_by_id(key.as_str()).one(session).await?;
+    Ok(kb_ai::quota::held(account.as_ref(), None))
+}
+
+async fn standing(session: &Session, ticket_id: &str) -> Result<Standing, DbErr> {
+    let active = rows::active_runs(session, ticket_id).await?;
+    if let Some(run) = active.iter().find(|run| run.state == "needs_input").or(active.first()) {
+        let run_id = Some(run.id.clone());
+        if run.state == "needs_input" {
+            return Ok(Standing { run_id, waits: Some("answer"), limit_until: None });
+        }
+        let until = if run.state == "queued" { held(session, run).await? } else { None };
+        return Ok(Standing { run_id, waits: until.as_ref().map(|_| "limit"), limit_until: until });
+    }
+    let last = ai_run::Entity::find()
+        .filter(ai_run::Column::TicketId.eq(ticket_id))
+        .filter(ai_run::Column::EndedAt.is_not_null())
+        .order_by_desc(ai_run::Column::EndedAt)
+        .one(session)
+        .await?;
+    let Some(last) = last.filter(|run| run.stop_code.as_deref() == Some("rate_limited")) else {
+        return Ok(Standing::default());
+    };
+    Ok(Standing { run_id: None, waits: Some("limit"), limit_until: held(session, &last).await? })
+}
+
+/// Why Approve is off, as far as it is known before a click: `{code, text}`.
+async fn blocked(session: &Session, release: &release::Model, tickets: usize) -> Result<Value, DbErr> {
+    let settings = kb_ai::store::get_settings(session, &release.project_id).await?;
+    let (code, text) = if tickets == 0 {
+        ("no_tickets", ADD_FIRST)
+    } else if repository(session, &release.project_id).await?.is_none() {
+        ("no_repository", NO_REPOSITORY)
+    } else if !checks::folders_on(&settings) {
+        ("no_folder", NO_FOLDERS)
+    } else {
+        return Ok(Value::Null);
+    };
+    Ok(json!({"code": code, "text": text}))
+}
+
+/// What `GET /api/releases/{key}` answers.
+///
+/// # Errors
+/// An unknown release, or a database error.
+pub async fn view(key: &str) -> Result<Value, Error> {
+    let session = database::session();
+    let release = release_row(&session, key).await?;
+    let rows = rows::tickets_of(&session, key).await?;
+    let ids = rows.iter().map(|row| row.ticket_id.as_str()).chain([key]);
+    let known: HashMap<String, ticket::Model> = ticket::Entity::find()
+        .filter(ticket::Column::Id.is_in(ids))
+        .all(&session)
+        .await?
+        .into_iter()
+        .map(|ticket| (ticket.id.clone(), ticket))
+        .collect();
+    let mut tickets = Vec::new();
+    for row in &rows {
+        tickets.push(ticket_view(&session, row, known.get(&row.ticket_id)).await?);
+    }
+    let left = rows.iter().filter(|row| row.state != TicketState::MovedOut.name()).count();
+    let approves = matches!(rows::release_state(&release)?, ReleaseState::Draft | ReleaseState::Paused);
+    let settings = kb_ai::store::get_settings(&session, &release.project_id).await?;
+    Ok(json!({
+        "key": release.ticket_id,
+        "title": known.get(key).map(|ticket| ticket.title.as_str()).unwrap_or_default(),
+        "project_id": release.project_id,
+        "version": release.version,
+        "branch": release.branch,
+        "base_branch": release.base_branch,
+        "state": release.state,
+        "pause_reason": why_of(&release),
+        "approved_by": release.approved_by,
+        "approved_at": release.approved_at,
+        "pr_number": release.pr_number,
+        "pr_url": release.pr_url,
+        "tickets": tickets,
+        // what the buttons need to know before they are pressed
+        "blocked": if approves { blocked(&session, &release, left).await? } else { Value::Null },
+        "no_checks": checks::nothing_to_run(&settings),
+        "can_change": may_change(&session, &release.project_id).await.is_ok(),
+    }))
+}
+
+async fn ticket_view(
+    session: &Session,
+    row: &release_ticket::Model,
+    ticket: Option<&ticket::Model>,
+) -> Result<Value, DbErr> {
+    let note = note_of(row);
+    let over = [TicketState::In.name(), TicketState::MovedOut.name()].contains(&row.state.as_str());
+    let now = if over { Standing::default() } else { standing(session, &row.ticket_id).await? };
+    let reason = (!note.code.is_empty()).then(|| json!({"code": note.code, "by": note.by, "text": note.text}));
+    Ok(json!({
+        "key": row.ticket_id,
+        "title": ticket.map(|ticket| ticket.title.as_str()).unwrap_or_default(),
+        "status": ticket.map(|ticket| ticket.status.as_str()),
+        "deleted": ticket.is_none(),
+        "position": row.position,
+        "state": row.state,
+        "attempts": row.attempts,
+        "reason": reason,
+        "missing": note.missing,
+        "files": note.files,
+        // the word of a person that waits until the ticket can join
+        "accepted": note.accept.map(|accept| json!({"by": accept.by, "text": accept.reason})),
+        "waits": now.waits,
+        "limit_until": now.limit_until,
+        "working": now.run_id.is_some(),
+        "run_id": now.run_id,
+        "joining": note.works == Some(Works::Release),
+        "joined_commit": row.joined_commit,
+        "joined_at": row.joined_at,
+    }))
+}
+
+/// The open releases of a project with the keys of their tickets, for the window that adds one.
+///
+/// # Errors
+/// A database error.
+pub async fn open_ones(project_id: &str) -> Result<Vec<Value>, Error> {
+    let session = database::session();
+    let open = release::Entity::find()
+        .filter(release::Column::ProjectId.eq(project_id))
+        .filter(release::Column::State.is_not_in(kb_board::tickets::releases::ENDED))
+        .order_by_asc(release::Column::TicketId)
+        .all(&session)
+        .await?;
+    let mut out = Vec::new();
+    for release in open {
+        let tickets: Vec<String> = rows::tickets_of(&session, &release.ticket_id)
+            .await?
+            .into_iter()
+            .filter(|row| row.state != TicketState::MovedOut.name())
+            .map(|row| row.ticket_id)
+            .collect();
+        out.push(json!({
+            "key": release.ticket_id,
+            "version": release.version,
+            "state": release.state,
+            "tickets": tickets,
+        }));
+    }
+    Ok(out)
+}
+
+/// The open release the ticket is in, `null` when it is in none.
+///
+/// # Errors
+/// An unknown ticket, or a database error.
+pub async fn of_ticket(ticket_id: &str) -> Result<Value, Error> {
+    let session = database::session();
+    if ticket::Entity::find_by_id(ticket_id).one(&session).await?.is_none() {
+        return Err(Error::NotFound(format!("Ticket {ticket_id} not found")));
+    }
+    let found = kb_board::tickets::releases::open_release_with(&session, ticket_id).await?;
+    Ok(found.map_or(Value::Null, |(release, row)| {
+        json!({
+            "key": release.ticket_id,
+            "version": release.version,
+            "state": release.state,
+            "ticket_state": row.state,
+        })
+    }))
+}

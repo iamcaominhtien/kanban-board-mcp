@@ -28,6 +28,10 @@ impl seams::Runs for FakeRuns {
         self.calls.lock().expect("lock").push((ticket_id.into(), text.into(), by.into(), trigger.into()));
         Ok(self.answer.lock().expect("lock").clone())
     }
+
+    async fn cancel_for_ticket(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 struct Seam(Arc<FakeRuns>);

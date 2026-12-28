@@ -34,8 +34,9 @@ const wt = (over: Partial<Worktree & { route: string }> = {}, uncommitted: strin
     ...over,
   }) as Worktree;
 
-function setup(worktree: Worktree | null, projectRoute = 'auto') {
+function setup(worktree: Worktree | null, projectRoute = 'auto', release: unknown = null) {
   http.get.mockImplementation((url: string) => {
+    if (url.endsWith('/release')) return Promise.resolve({ data: release });
     if (url.endsWith('/ai/worktree')) return Promise.resolve({ data: worktree });
     if (url.endsWith('/ai/settings'))
       return Promise.resolve({ data: { ops: { worktrees: { handover: projectRoute } } } });
@@ -64,6 +65,19 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
 describe('TicketHandover', () => {
+  it('has nothing to merge and no route to choose while the ticket joins a release', async () => {
+    const release = { key: 'KAN-200', version: '5.12', state: 'running', ticketState: 'at_work' };
+    setup(wt({ route: 'local' } as never), 'local', release);
+    renderIt();
+    expect(await screen.findByTestId('handover-worktree')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId('ready-to-hand-over')).toBeNull());
+    expect(screen.queryByTestId('merge-btn')).toBeNull();
+    cleanup();
+    setup(wt({ route: 'local' } as never), 'local', { ...release, ticketState: 'moved_out' });
+    renderIt();
+    expect(await screen.findByTestId('merge-btn')).toBeTruthy();
+  });
+
   it('renders nothing without a worktree or after it is removed', async () => {
     setup(null);
     const { container, unmount } = renderIt();
