@@ -5,6 +5,7 @@ import { StepIcon } from '../ai/run/StepIcon';
 import { useResourcesStream } from '../../api/aiResources';
 import type { ResourceSnapshot } from '../../types/aiResources';
 import { NeedsYou } from './NeedsYou';
+import { OutsideList } from '../outside/OutsideList';
 import { RamChip, rowsByRun } from './RamChip';
 import { RecentList, SpendToday } from './RecentSpend';
 import { openRun } from './runLink';
@@ -233,6 +234,7 @@ export function NowTab({ projectId, actions }: { projectId: string; actions: Now
           </div>
         )}
       </section>
+      <OutsideList projectId={projectId} onOpenTicket={actions.onOpenTicket} />
       <section className="at-sec">
         <h2 className="at-h">Active runs</h2>
         {active.length === 0 ? (

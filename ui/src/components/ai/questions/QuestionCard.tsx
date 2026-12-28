@@ -308,6 +308,15 @@ function DoneBody(props: BodyProps & { draft: Draft; keepIt: () => void; left: n
       </>
     );
   }
+  if (q.askerGone && q.ticketId) {
+    return (
+      <Answered
+        lead={answeredLine(q, chosenActor() ?? OWNER)}
+        words={answerWords(q.answer)}
+        line={`${askerName(q)} is gone. Your answer is a comment on ${q.ticketId}.`}
+      />
+    );
+  }
   if (mine && (q.state === 'answering' || watched)) return <Counting {...props} />;
   if (q.changed && !saysNothingNew(q)) {
     return <Answered lead="Changed to" words={answerWords(q.answer)} line={TEAM_GETS_IT} />;

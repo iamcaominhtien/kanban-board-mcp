@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { OutsideAvatar, OutsideBadge, OutsideName } from './outside/OutsideName';
 import type { Comment, Member } from '../types/ticket';
 import { useToast } from './Toast';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -532,6 +533,8 @@ export function CommentsSection({
     const aiAuthor =
       (authorMember ? aiMembers.get(authorMember.id) : undefined) ??
       (c.ai ? [...aiMembers.values()].find((a) => a.name === c.author) : undefined);
+    // written over MCP by an AI the board did not start: its own name, whatever it signed as
+    const outside = c.ai ? undefined : c.clientLabel;
     const mine = isMine(c);
     // where this comment stands in a thread: an answer to the lead's question
     const threadState: { state: ThreadState; label?: string } | null = c.answerToRun ? { state: 'answer' } : null;
@@ -571,11 +574,26 @@ export function CommentsSection({
           borderRadius: 10,
         }}
       >
-        {aiAuthor ? <AiAvatar color={aiAuthor.color} size={28} title={aiAuthor.name} /> : <Avatar person={p} />}
+        {outside ? (
+          <OutsideAvatar size={24} />
+        ) : aiAuthor ? (
+          <AiAvatar color={aiAuthor.color} size={28} title={aiAuthor.name} />
+        ) : (
+          <Avatar person={p} />
+        )}
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: '#1E2A22' }}>{p.name}</span>
-            {(aiAuthor || c.ai) && (
+            {outside ? (
+              <>
+                <OutsideName label={outside} />
+                <span style={{ alignSelf: 'center', display: 'inline-flex' }}>
+                  <OutsideBadge />
+                </span>
+              </>
+            ) : (
+              <span style={{ fontSize: 13, fontWeight: 700, color: '#1E2A22' }}>{p.name}</span>
+            )}
+            {!outside && (aiAuthor || c.ai) && (
               <span style={{ alignSelf: 'center', display: 'inline-flex' }}>
                 <AiBadge />
               </span>

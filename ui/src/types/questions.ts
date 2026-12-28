@@ -53,6 +53,8 @@ export interface Question {
   /** The answer is given; the run goes on when a check in its folder has ended. */
   waitsForCheck: boolean;
   ticketDeleted?: boolean;
+  /** The AI from outside that asked was gone when the answer went out: the answer is a comment on the ticket. */
+  askerGone?: boolean;
 }
 
 /** What a person sends: an option's `key`, own words, or both when the option needs a reason. */

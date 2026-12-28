@@ -1,4 +1,5 @@
 import { AiAvatar, useAiBoardState } from './ai/aiUi';
+import { OutsideAvatar, OutsideName } from './outside/OutsideName';
 import { useMemo, useState } from 'react';
 import type { ActivityEntry, Member } from '../types';
 import { getAvatarColors } from './MemberAvatar';
@@ -365,7 +366,7 @@ const fmtDay = (iso?: string | null) =>
 
 /** Rows for reopen / pending / resume events (TicketReopen F, TicketPending G). */
 function MarkerRow({ entry, members }: { entry: MarkerEntry; members: Member[] }) {
-  const who = actorLabel(entry.actor, members) ?? 'Someone';
+  const who = entry.clientLabel ?? actorLabel(entry.actor, members) ?? 'Someone';
   const memberName = (id?: string | null) => members.find((m) => m.id === id)?.name ?? id ?? 'Person';
   const quoteTone = {
     reopen: ['#FFF6E5', '#F0C77A'],
@@ -640,6 +641,7 @@ export function ActivitySection({
               to: null,
               at: e.at,
               actor: e.actor,
+              clientLabel: e.clientLabel,
               count: x.acResetCount,
             } as any);
           }
@@ -650,13 +652,14 @@ export function ActivitySection({
               to: null,
               at: e.at,
               actor: e.actor,
+              clientLabel: e.clientLabel,
               count: x.testsResetCount,
             } as any);
           }
         }
         continue;
       }
-      const key = `${e.at.slice(0, 19)}|${e.ref ?? ''}|${e.actor ?? ''}`;
+      const key = `${e.at.slice(0, 19)}|${e.ref ?? ''}|${e.actor ?? ''}|${e.clientLabel ?? ''}`;
       let g = bySave.get(key);
       if (!g) {
         g = {
@@ -665,6 +668,7 @@ export function ActivitySection({
           to: null,
           at: e.at,
           actor: e.actor,
+          clientLabel: e.clientLabel,
           ref: e.ref,
           removedRefs: [],
           addedRefs: [],
@@ -1338,6 +1342,10 @@ export function ActivitySection({
                           >
                             <AiAvatar color={aiMembers.get(entry.memberId)!.color} size={26} title={entry.actor} />
                           </span>
+                        ) : entry.clientLabel ? (
+                          <span style={{ flexShrink: 0, width: 28, display: 'inline-flex', justifyContent: 'center' }}>
+                            <OutsideAvatar size={24} />
+                          </span>
                         ) : (
                           renderBubble(entry.field)
                         )}
@@ -1477,12 +1485,16 @@ export function ActivitySection({
                         </div>
 
                         <span className={styles.acTime} style={isDescription ? { paddingTop: '2px' } : undefined}>
-                          {actorLabel(entry.actor, members) &&
+                          {(entry.clientLabel || actorLabel(entry.actor, members)) &&
                             entry.field !== 'ai_schedule' &&
                             !isReopenField(entry.field) &&
                             !isPendingField(entry.field) && (
                               <span className={styles.acActor}>
-                                {actorLabel(entry.actor, members)}
+                                {entry.clientLabel ? (
+                                  <OutsideName label={entry.clientLabel} />
+                                ) : (
+                                  actorLabel(entry.actor, members)
+                                )}
                                 {entry.ai && entry.onBehalfOf ? `, on behalf of ${entry.onBehalfOf}` : ''}
                                 {entry.suggestedBy ? ` (suggested by ${entry.suggestedBy})` : ''} ·{' '}
                               </span>
