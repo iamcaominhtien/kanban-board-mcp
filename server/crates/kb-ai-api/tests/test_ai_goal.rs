@@ -142,6 +142,10 @@ async fn test_the_pm_writes_the_page_and_keeps_what_the_owner_wrote() {
     assert_eq!(view["said"], "Filters you set stay. That is all of it.");
     assert_eq!(view["points"].as_array().map(Vec::len), Some(2));
     assert_eq!(view["points"][0]["answer"], Value::Null);
+    // the answer stands on the goal page: no closing comment repeats it on the ticket
+    let ticket_now = d.f.c.get(&format!("/tickets/{}", d.key)).await.json();
+    let comments = ticket_now["comments"].as_array().cloned().unwrap_or_default();
+    assert!(comments.iter().all(|c| c["meta"]["kind"] != "summary"), "{comments:?}");
     // asking changes nothing on the ticket itself
     assert_eq!(d.f.c.get(&format!("/tickets/{}", d.key)).await.json()["status"], status);
 
@@ -187,7 +191,11 @@ async fn test_a_question_is_stopped_or_fails_and_one_is_asked_at_a_time() {
     assert_eq!(d.ask().await["asking"], "failed");
 
     d.ctl.set(&[("FAKE_CLAUDE_V2_HANG", "1")]);
-    d.post("ask", json!({"team_id": d.team})).await.assert_status(200);
+    let body = || json!({"team_id": d.team});
+    let (one, other) = tokio::join!(d.post("ask", body()), d.post("ask", body()));
+    let mut both = [one.status, other.status];
+    both.sort_unstable();
+    assert_eq!(both, [200, 409], "two clients at once start one run");
     assert_eq!(d.view().await["asking"], "asking");
     let twice = d.post("ask", json!({"team_id": d.team})).await;
     assert_eq!(said(&twice), (409, "The PM is reading your goal already.".into()));
@@ -209,8 +217,9 @@ async fn test_a_run_writes_only_the_goal_of_a_release_that_is_not_approved_and_a
     exec(server, "UPDATE ai_run SET token_hash = ? WHERE id = ?", &[json!(hash), json!(run_id)]).await;
     let as_run = server.client().header("authorization", "Bearer kbr_test");
     let body = json!({"field": "goal", "value": "From a run", "was": ""});
-    as_run.put(&d.url("goal"), body.clone()).await.assert_status(200);
-    assert_eq!(d.view().await["goal"]["goal"], "From a run");
+    let refused = as_run.put(&d.url("goal"), body).await;
+    assert_eq!(said(&refused), (403, "Only a person can do this with a release.".into()));
+    assert_eq!(d.view().await["goal"]["goal"], "");
     for (what, sent) in [
         ("ask", json!({"team_id": d.team})),
         ("ask/stop", json!({})),
@@ -226,13 +235,10 @@ async fn test_a_run_writes_only_the_goal_of_a_release_that_is_not_approved_and_a
         json!({"worktrees": {"on": true, "handover": "pr"}, "commands": {"test": "true", "lint": "", "build": ""}});
     d.f.c.patch(&format!("/projects/{}/ai/settings", d.pid), json!({"ops": ops})).await.assert_status(200);
     d.post("approve", json!({})).await.assert_status(200);
-    let refused = as_run.put(&d.url("goal"), body).await;
-    let not_for_ai = "Only the goal of a release that is not approved yet can be written by AI.";
-    assert_eq!(said(&refused), (403, not_for_ai.into()));
     let asked = d.post("ask", json!({"team_id": d.team})).await;
     assert_eq!(said(&asked), (409, "The PM is asked before the release is approved.".into()));
     // a person changes the goal of a running release: it is written, and the release waits for them
-    d.write("goal", json!("Changed after approval"), json!("From a run")).await.assert_status(200);
+    d.write("goal", json!("Changed after approval"), json!("")).await.assert_status(200);
     let view = d.view().await;
     assert_eq!((&view["state"], &view["pause_reason"]["code"]), (&json!("paused"), &json!("goal")));
 }

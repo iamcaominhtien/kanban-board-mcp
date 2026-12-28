@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 
 use super::describe::publish_run;
 use super::{ENDED, RT, RunError, clip, ctx_for, thousands};
+use crate::launch::GOAL_ASK_LEAD;
 use crate::questions::{self, Ask, Level};
 use crate::{compact, teams, touches};
 
@@ -205,7 +206,9 @@ async fn finish_inner(run_id: &str, result: &Value) -> Result<(), RunError> {
         let run = ai_run::Entity::find_by_id(run_id).one(&session).await?;
         lines.join("\n\n") + &run.as_ref().map(usage_line).unwrap_or_default()
     };
-    let reply_id = if chat_was_enough(run_id, &report, &status).await? {
+    // what the PM says about a goal stands on the goal page, so no comment repeats it
+    let on_the_page = status != "blocked" && asked_about_a_goal(run_id).await?;
+    let reply_id = if on_the_page || chat_was_enough(run_id, &report, &status).await? {
         // the answer is in the ticket chat (with its "Post as comment"): a closing comment would say it twice
         None
     } else {
@@ -228,6 +231,13 @@ async fn finish_inner(run_id: &str, result: &Value) -> Result<(), RunError> {
     let opts = EndOpts { reply_comment_id: Some(reply_id), ..EndOpts::default() };
     end(run_id, "finished", reason.as_deref(), opts).await?;
     Ok(())
+}
+
+/// Whether the run answers "Ask the PM" about the goal of a release, or is a retry of such a run.
+async fn asked_about_a_goal(run_id: &str) -> Result<bool, RunError> {
+    let session = database::session();
+    let run = ai_run::Entity::find_by_id(run_id).one(&session).await?;
+    Ok(run.is_some_and(|run| run.instruction.starts_with(GOAL_ASK_LEAD)))
 }
 
 /// The run whose lessons are kept, and the name of its lead.
@@ -624,7 +634,10 @@ async fn end_inner(
             log_work(&run, state, reason).await;
         }
         // (the end notice never fails the run: it logs what went wrong itself)
-        kb_notify::on_run_ended(&run.id).await;
+        // the goal page shows that the PM has answered; nothing of the ticket is finished
+        if !(state == "finished" && run.instruction.starts_with(GOAL_ASK_LEAD)) {
+            kb_notify::on_run_ended(&run.id).await;
+        }
         if let Some(ticket_id) = &ticket_id {
             if let Err(err) = worktrees::tidy_after_run(ticket_id, &run.id).await {
                 tracing::debug!(target: "kanban.ai.runs", "tidy after run failed: {err}");

@@ -108,6 +108,19 @@ impl Field {
         }
     }
 
+    /// The words above it on the page.
+    pub fn label(self) -> &'static str {
+        match self {
+            Field::Goal => "The goal",
+            Field::ForWhom => "For whom",
+            Field::Example => "For example",
+            Field::DoneWhen => "Done when",
+            Field::NotThisTime => "Not this time",
+            Field::RejectIf => "What would make you say no",
+            Field::MustNotBreak => "What must not break",
+        }
+    }
+
     /// The field with that name.
     pub fn parse(name: &str) -> Option<Field> {
         Field::ALL.iter().copied().find(|field| field.name() == name)
@@ -144,7 +157,7 @@ fn clean_text(value: &Value, name: &str) -> Result<String, GoalError> {
 
 /// The value of a field as the page keeps it: trimmed, and without empty lines.
 fn clean(field: Field, value: &Value) -> Result<Content, GoalError> {
-    let name = field.name();
+    let name = field.label();
     if !field.is_list() {
         return Ok(Content::Text(clean_text(value, name)?));
     }

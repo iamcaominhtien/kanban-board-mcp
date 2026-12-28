@@ -407,9 +407,12 @@
   gap: 8px;
 }
 
+.gl-own > .gl-own-label {
+  flex: 1;
+}
+
 .gl-own-label {
   display: flex;
-  flex: 1;
   flex-direction: column;
   gap: 6px;
   min-width: 160px;

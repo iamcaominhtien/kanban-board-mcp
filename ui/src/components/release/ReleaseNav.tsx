@@ -2,11 +2,7 @@
 export type ReleaseTab = 'goal' | 'release';
 
 /** The links between the pages of a release; the open one is not a link. */
-export function ReleaseNav({
-  tab,
-  draft,
-  onTab,
-}: Readonly<{ tab: ReleaseTab; draft: boolean; onTab: (tab: ReleaseTab) => void }>) {
+export function ReleaseNav({ tab, onTab }: Readonly<{ tab: ReleaseTab; onTab: (tab: ReleaseTab) => void }>) {
   const item = (key: ReleaseTab, words: string) =>
     key === tab ? (
       <span className="gl-nav-here" aria-current="page">
@@ -25,7 +21,7 @@ export function ReleaseNav({
         Plan
       </button>
       {item('release', 'Release')}
-      {draft && <span className="gl-muted">No plan yet</span>}
+      <span className="gl-muted">No plan yet</span>
     </nav>
   );
 }

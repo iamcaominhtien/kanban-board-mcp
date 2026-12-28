@@ -13,6 +13,8 @@ import { closedWhy, draftPill, openPoints, type Pill } from './goalLogic';
 import { useGoalActions } from './useGoal';
 import './goal.css';
 
+const PAUSES = 'A change of the goal pauses the release.';
+
 /** How long "Plan it" can be taken back. */
 export const PLAN_UNDO_MS = 10_000;
 /** How long the line about somebody else's answer stays. */
@@ -81,6 +83,18 @@ export function GoalPage({ release, since, nav, onPlanned, onSeePlan }: Readonly
     return () => globalThis.clearTimeout(timer);
   }, [planning]);
 
+  const side = useRef<HTMLDivElement>(null);
+  const inSide = useRef(false);
+  const wasPlanning = useRef(false);
+  // "Ask the PM", its answer and "Undo" replace what was pressed: the focus stays in the column
+  useEffect(() => {
+    const undone = wasPlanning.current && !planning;
+    wasPlanning.current = planning;
+    if (!inSide.current || document.activeElement !== document.body) return;
+    const wanted = undone ? '.gl-plan button' : '.gl-done-box button, .gl-option, .gl-row button, .gl-plan button';
+    side.current?.querySelector<HTMLElement>(wanted)?.focus({ preventScroll: true });
+  }, [release.asking, release.said, planning]);
+
   const draft = release.state === 'draft';
   const off = !online || !release.canChange;
   const read = off || planning || closedWhy(release.state) !== null;
@@ -102,9 +116,25 @@ export function GoalPage({ release, since, nav, onPlanned, onSeePlan }: Readonly
         </div>
       </div>
       <div className="gl-main">
-        <GoalFields goal={release.goal} read={read} actions={actions} />
+        <GoalFields
+          goal={release.goal}
+          read={read}
+          actions={actions}
+          releaseKey={release.key}
+          warn={release.state === 'running' || release.state === 'paused' ? PAUSES : null}
+        />
       </div>
-      <div className="gl-side">
+      <div
+        className="gl-side"
+        ref={side}
+        onFocus={() => {
+          inSide.current = true;
+        }}
+        onBlur={(e) => {
+          // a part that goes away takes the focus with it and names no next place
+          if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) inSide.current = false;
+        }}
+      >
         {answeredBy && <Note>{personWords(answeredBy)} answered a point just now.</Note>}
         <GoalSide
           release={release}

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useRelease } from '../../api/aiReleases';
 import type { Ticket } from '../../types';
 import { ReleaseFrame, ReleasePage } from '../ai/release/ReleasePage';
-import { Button, Note } from '../ai/release/releaseParts';
+import { Note, TextLink } from '../ai/release/releaseParts';
 import { GoalPage } from './GoalPage';
 import { NO_PLAN_YET } from './goalLogic';
 import { ReleaseNav, type ReleaseTab } from './ReleaseNav';
@@ -42,7 +42,7 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
   // the page a release opens on is settled by its first answer: a later change does not take it away
   if (chosen === null && release) setChosen(release.state === 'draft' ? 'goal' : 'release');
 
-  const nav = chosen && <ReleaseNav tab={chosen} draft={release?.state === 'draft'} onTab={(tab) => setChosen(tab)} />;
+  const nav = chosen && <ReleaseNav tab={chosen} onTab={(tab) => setChosen(tab)} />;
 
   if (chosen === 'release') {
     return (
@@ -76,12 +76,16 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
         {!release && query.isError && (
           <div className="gl-home gl-loading">
             <h1>{ticket.title}</h1>
-            <Note tone="bad">Couldn’t load the goal.</Note>
-            <div>
-              <Button focus onClick={() => void query.refetch()}>
-                Try again
-              </Button>
-            </div>
+            <Note
+              tone="bad"
+              action={
+                <TextLink focus onClick={() => void query.refetch()}>
+                  Try again
+                </TextLink>
+              }
+            >
+              Couldn’t load the goal.
+            </Note>
           </div>
         )}
       </div>

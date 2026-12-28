@@ -492,6 +492,87 @@ describe('goal.page keeps what was typed', () => {
   });
 });
 
+describe('goal.page after the first tester round', () => {
+  const LINE = 'Line of “Done when”';
+  const enter = async (label: string) => {
+    screen.getByLabelText(label).focus();
+    await act(async () => {
+      fireEvent.keyDown(screen.getByLabelText(label), { key: 'Enter' });
+    });
+  };
+
+  it('another line and another tab keep what was typed', async () => {
+    show(asked());
+    await shows('Reload keeps them');
+    await press('Reload keeps them');
+    type(LINE, 'Half typed');
+    await press('An old link opens');
+    expect(screen.getAllByLabelText(LINE).map((el) => (el as HTMLTextAreaElement).value)).toEqual([
+      'Half typed',
+      'An old link opens',
+    ]);
+    await press('Release');
+    await press('Goal');
+    await shows('For whom');
+    expect((screen.getAllByLabelText(LINE)[0] as HTMLTextAreaElement).value).toBe('Half typed');
+  });
+
+  it('a line saved empty is deleted and can be put back', async () => {
+    show(asked());
+    await shows('Reload keeps them');
+    await press('Reload keeps them');
+    type(LINE, ' ');
+    put({ doneWhen: ['An old link opens'] });
+    await press('Save');
+    await shows('Line deleted', 'Undo');
+  });
+
+  it('the focus goes back to the text after its editor closes', async () => {
+    show(asked());
+    await shows('For whom');
+    await press('For whom: Not written yet');
+    screen.getByLabelText('For whom').focus();
+    await act(async () => {
+      fireEvent.keyDown(screen.getByLabelText('For whom'), { key: 'Escape' });
+    });
+    await waitFor(() => expect(document.activeElement).toBe(button('For whom: Not written yet')));
+    await press('Reload keeps them');
+    put({ doneWhen: WRITTEN.doneWhen });
+    await enter(LINE);
+    await waitFor(() => expect(document.activeElement).toBe(button('Reload keeps them')));
+  });
+
+  it('“Ask the PM” leaves the focus on “Stop”', async () => {
+    show(release({ goal: goal({ goal: 'Filters stay' }) }));
+    await shows('Not asked yet');
+    http.post.mockImplementation(answers(release({ goal: goal({ goal: 'Filters stay' }), asking: 'asking' })));
+    button('Ask the PM').focus();
+    await press('Ask the PM');
+    await waitFor(() => expect(document.activeElement).toBe(button('Stop')));
+  });
+
+  it('a running release warns of the pause where the words are typed', async () => {
+    show(asked({ state: 'running' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Goal' })).not.toBeNull());
+    await press('Goal');
+    await shows('For whom');
+    const before = words().split('A change of the goal pauses the release.').length;
+    await press('For whom: Not written yet');
+    expect(words().split('A change of the goal pauses the release.').length).toBe(before + 1);
+  });
+
+  it('a removed line is said to be removed', async () => {
+    show(asked());
+    await shows('Reload keeps them');
+    await press('Reload keeps them');
+    type(LINE, 'Mine');
+    board.release = asked({ goal: { ...WRITTEN, doneWhen: [] } });
+    http.put.mockRejectedValueOnce(refuse(409, 'Changed by PM'));
+    await press('Save');
+    await shows('The line was removed meanwhile.');
+  });
+});
+
 describe('goal.page by the state of the release', () => {
   const read = async (over: Partial<Release>, ...texts: string[]) => {
     show(asked({ points: [], ...over }));

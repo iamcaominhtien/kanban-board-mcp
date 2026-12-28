@@ -9,9 +9,9 @@ use kb_ai_run::runs::{self as svc_runs, RunError};
 use kb_ai_work::releases::{self, NOT_FOR_A_RUN};
 use kb_base::error::{Body, Path};
 use kb_base::{ApiError, ApiResult, Routes, activity, events, pyjson};
-use kb_board::tickets::goal::{self, Draft, Field, GoalError, Pick};
+use kb_board::tickets::goal::{self, Field, GoalError, Pick};
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 /// The routes of this file.
 pub fn routes() -> Routes {
@@ -82,20 +82,12 @@ struct FieldBody {
     was: Value,
 }
 
+/// A person's write. A run writes the goal through the board's MCP tool only.
 async fn put_goal(Path(key): Path<String>, Body(body): Body<FieldBody>) -> ApiResult<Json<Value>> {
-    for_change(&key).await?;
+    person(&key).await?;
     let field = Field::parse(&body.field)
         .ok_or_else(|| ApiError::bad_request(format!("A goal has no field {}.", body.field)))?;
-    if is_run() {
-        let ai = activity::current_ai();
-        let text = |name: &str| ai.as_ref().and_then(|ai| ai.get(name)).and_then(Value::as_str).map(str::to_string);
-        let mut fields = Map::new();
-        fields.insert(field.name().into(), body.value);
-        let draft = Draft { fields, ..Draft::default() };
-        goal::write_by_ai(&key, draft, &by(), text("run_id").as_deref()).await.map_err(refused)?;
-    } else {
-        goal::write_field(&key, field, &body.value, &body.was, &by()).await.map_err(refused)?;
-    }
+    goal::write_field(&key, field, &body.value, &body.was, &by()).await.map_err(refused)?;
     read(&key).await
 }
 
@@ -157,7 +149,11 @@ struct AskBody {
     team_id: String,
 }
 
+/// One "Ask the PM" at a time, from the look at what runs to the run being written down.
+static ASKING_NOW: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn post_ask(Path(key): Path<String>, Body(body): Body<AskBody>) -> ApiResult<Json<Value>> {
+    let _one = ASKING_NOW.lock().await;
     let release = person(&key).await?;
     if release.state != "draft" {
         return Err(ApiError::conflict("The PM is asked before the release is approved."));
