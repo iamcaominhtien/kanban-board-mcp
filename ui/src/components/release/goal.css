@@ -38,6 +38,7 @@
   --gl-muted: #45506b;
   --gl-line: #eadfbc;
   --gl-line-soft: #f1e8cb;
+  --gl-shimmer: #f6faf7;
   --gl-line-strong: #7a7258;
   --gl-accent: #0e1a3a;
   --gl-accent-hover: #1c2b55;
@@ -107,6 +108,10 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+}
+
+.gl .ck-skel {
+  background-image: linear-gradient(90deg, var(--gl-line-soft) 30%, var(--gl-shimmer) 50%, var(--gl-line-soft) 70%);
 }
 
 .gl-row {

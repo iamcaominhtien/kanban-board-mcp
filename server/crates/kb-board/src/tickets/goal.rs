@@ -221,6 +221,8 @@ pub struct GoneLine {
     pub id: String,
     /// What it said.
     pub text: String,
+    /// Who had written it: a line that is put back is theirs again.
+    pub owner: Writer,
     /// Who took it away. An AI does not bring back what a person removed.
     pub by: Writer,
 }
@@ -286,8 +288,8 @@ impl Goal {
     }
 
     /// Remembers a line, or its wording, that `by` took away.
-    fn forget(&mut self, id: String, text: String, by: &Writer) {
-        self.gone.push(GoneLine { id, text, by: by.clone() });
+    fn forget(&mut self, line: Line, by: &Writer) {
+        self.gone.push(GoneLine { id: line.id, text: line.text, owner: line.by, by: by.clone() });
         if self.gone.len() > MAX_GONE {
             // what a person removed is remembered longest
             let oldest = self.gone.iter().position(|gone| !gone.by.person).unwrap_or(0);
@@ -311,7 +313,7 @@ impl Goal {
             self.done_when.push(line);
         }
         for line in before {
-            self.forget(line.id, line.text, by);
+            self.forget(line, by);
         }
     }
 
@@ -328,7 +330,9 @@ impl Goal {
         let before = std::mem::take(&mut self.done_when);
         let stays = |line: &Line| line.by.person || wanted.contains(&line.text);
         let kept = before.iter().any(|line| line.by.person && !wanted.contains(&line.text));
-        new.truncate(MAX_LINES.saturating_sub(before.iter().filter(|line| stays(line)).count()));
+        let room = MAX_LINES.saturating_sub(before.iter().filter(|line| stays(line)).count());
+        let full = new.len() > room;
+        new.truncate(room);
         let mut new = new.into_iter();
         for line in before {
             if stays(&line) {
@@ -340,13 +344,13 @@ impl Goal {
                 let line = self.new_line(text, by.clone());
                 self.done_when.push(line);
             }
-            self.forget(line.id, line.text, by);
+            self.forget(line, by);
         }
         for text in new {
             let line = self.new_line(text, by.clone());
             self.done_when.push(line);
         }
-        refused || kept
+        refused || kept || full
     }
 
     /// Writes down who changed a field last.
@@ -418,6 +422,29 @@ pub struct Choice {
     pub line: String,
 }
 
+/// How the line of an answer came into "Done when".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Put {
+    /// The answer added it.
+    Added,
+    /// The PM had written it, and the answer made it the person's.
+    Taken(Writer),
+    /// A person had it there already.
+    There,
+}
+
+/// The line of "Done when" that goes with an answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnswerLine {
+    /// The id of the line.
+    pub id: String,
+    /// What it said when the answer was given.
+    pub text: String,
+    /// How it came there.
+    pub put: Put,
+}
+
 /// What a person answered to a point.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -430,8 +457,8 @@ pub struct Answer {
     pub by: String,
     /// When.
     pub at: String,
-    /// The line this answer put into "Done when", empty when it put none.
-    pub line: String,
+    /// The line that goes with this answer; `None` when it has none.
+    pub line: Option<AnswerLine>,
 }
 
 /// Something the PM cannot decide.
@@ -621,6 +648,9 @@ pub struct LineEdit {
     pub was: Option<String>,
     /// Where a new line goes, counted from 0; `None` puts it last.
     pub at: Option<usize>,
+    /// The person knows that the line was removed and puts it back. Without it a new line whose id was removed
+    /// meanwhile is refused: it is the late retry of an add.
+    pub back: bool,
 }
 
 fn is_line_id(id: &str) -> bool {
@@ -660,17 +690,15 @@ pub async fn write_line(release_id: &str, edit: LineEdit, by: &str) -> Result<()
                 return Err(changed_by(Some(&line.by)));
             }
             let before = if text.is_empty() {
-                goal.done_when.remove(at).text
+                goal.done_when.remove(at)
             } else {
-                let line = &mut goal.done_when[at];
-                line.by = by.clone();
-                std::mem::replace(&mut line.text, text)
+                std::mem::replace(&mut goal.done_when[at], Line { id: edit.id, text, by: by.clone() })
             };
-            goal.forget(edit.id, before, &by);
+            goal.forget(before, &by);
         }
         // it is gone already, as this person wants it
         None if text.is_empty() => return Ok(()),
-        None if was.is_some() => {
+        None if was.is_some() || (!edit.back && goal.gone.iter().any(|gone| gone.id == edit.id)) => {
             return Err(changed_by(goal.gone.iter().rev().find(|gone| gone.id == edit.id).map(|gone| &gone.by)));
         }
         None => {
@@ -678,7 +706,10 @@ pub async fn write_line(release_id: &str, edit: LineEdit, by: &str) -> Result<()
                 return Err(GoalError::Invalid(format!("{name} has at most {MAX_LINES} lines.")));
             }
             let at = edit.at.unwrap_or(usize::MAX).min(goal.done_when.len());
-            goal.done_when.insert(at, Line { id: edit.id, text, by: by.clone() });
+            // the same words put back are whose they were, and nobody removed them after all
+            let gone = goal.gone.iter().rposition(|gone| gone.id == edit.id).filter(|&i| goal.gone[i].text == text);
+            let owner = gone.map_or_else(|| by.clone(), |i| goal.gone.remove(i).owner);
+            goal.done_when.insert(at, Line { id: edit.id, text, by: owner });
         }
     }
     goal.sign(Field::DoneWhen, &by);
@@ -886,20 +917,22 @@ fn give(held: &mut Held, id: &str, pick: &Pick, by: &str) -> Result<(), GoalErro
         return Err(GoalError::Refused(format!("Changed by {}", answer.by)));
     }
     let by_person = person(by);
-    let added = !line.is_empty() && !goal.has_line(&line);
-    if let Some(there) = goal.done_when.iter_mut().find(|there| there.text == line) {
-        // the person has chosen it now, so the PM does not take it away
-        there.by = by_person.clone();
-    }
-    if added {
+    let line = if line.is_empty() {
+        None
+    } else if let Some(there) = goal.done_when.iter_mut().find(|there| there.text == line) {
+        // the person has chosen it now, so the PM does not take it away; another person's line stays theirs
+        let put = if there.by.person { Put::There } else { Put::Taken(std::mem::replace(&mut there.by, by_person)) };
+        Some(AnswerLine { id: there.id.clone(), text: line, put })
+    } else {
         if goal.done_when.len() >= MAX_LINES {
             return Err(GoalError::Refused(format!("\"Done when\" has {MAX_LINES} lines already. Delete one first.")));
         }
         let new = goal.new_line(line.clone(), by_person.clone());
+        let id = new.id.clone();
         goal.done_when.push(new);
         goal.sign(Field::DoneWhen, &by_person);
-    }
-    let line = if added { line } else { String::new() };
+        Some(AnswerLine { id, text: line, put: Put::Added })
+    };
     point.answer = Some(Answer { key, text, by: by.into(), at: time::now_iso(), line });
     Ok(())
 }
@@ -973,29 +1006,37 @@ pub async fn reopen(release_id: &str, point_id: &str, at: Option<&str>, by: &str
             return Err(GoalError::Refused(format!("Changed by {}", answer.by)));
         }
     }
-    if let Some(answer) = point.answer.take().filter(|answer| !answer.line.is_empty()) {
-        take_line_back(&mut held, &answer.line, by);
+    if let Some(Answer { line: Some(line), by: giver, .. }) = point.answer.take() {
+        take_line_back(&mut held, line, &person(&giver), &person(by));
     }
     held.save().await?;
     Ok(())
 }
 
-/// Takes the line of a withdrawn answer out of "Done when", unless another answer asks for the same line.
-fn take_line_back(held: &mut Held, line: &str, by: &str) {
-    let other = held.points.points.iter_mut().find(|point| {
-        point.answer.as_ref().is_some_and(|answer| {
-            let chosen = point.options.iter().find(|choice| answer.key.as_ref() == Some(&choice.key));
-            chosen.map_or(answer.text.as_str(), |choice| choice.line.as_str()) == line
-        })
-    });
-    if let Some(answer) = other.and_then(|point| point.answer.as_mut()) {
-        answer.line = line.to_string();
+/// Undoes what a withdrawn answer of `giver` did to its line of "Done when": an added line goes, one of the PM is the
+/// PM's again. A line that somebody worded or wrote anew stays, and so does one that another answer asks for.
+fn take_line_back(held: &mut Held, line: AnswerLine, giver: &Writer, by: &Writer) {
+    let goal = &mut held.goal;
+    let there = goal.done_when.iter().position(|kept| kept.id == line.id && kept.text == line.text);
+    let Some(at) = there.filter(|&at| line.put != Put::There && goal.done_when[at].by == *giver) else { return };
+    let other = held
+        .points
+        .points
+        .iter_mut()
+        .filter_map(|point| point.answer.as_mut())
+        .find(|answer| answer.line.as_ref().is_some_and(|other| other.id == line.id));
+    if let Some(answer) = other {
+        goal.done_when[at].by = person(&answer.by);
+        answer.line = Some(line);
         return;
     }
-    if let Some(at) = held.goal.done_when.iter().position(|kept| kept.text == line) {
-        held.goal.done_when.remove(at);
-        held.goal.sign(Field::DoneWhen, &person(by));
+    if let Put::Taken(owner) = line.put {
+        goal.done_when[at].by = owner;
+        return;
     }
+    let gone = goal.done_when.remove(at);
+    goal.forget(gone, by);
+    goal.sign(Field::DoneWhen, by);
 }
 
 /// Writes down the run that "Ask the PM" started.
@@ -1027,8 +1068,9 @@ mod tests {
         let mut goal = Goal::default();
         assert!(!goal.set_lines_by_ai(&texts(&["One", "Two", "Three"]), &pm()));
         let ids: Vec<String> = goal.done_when.iter().map(|line| line.id.clone()).collect();
-        goal.done_when[1] = Line { id: ids[1].clone(), text: "My two".into(), by: person("Ha") };
-        goal.forget(ids[1].clone(), "Two".into(), &person("Ha"));
+        let mine = Line { id: ids[1].clone(), text: "My two".into(), by: person("Ha") };
+        let before = std::mem::replace(&mut goal.done_when[1], mine);
+        goal.forget(before, &person("Ha"));
 
         // "Two" was worded differently by a person: it does not come back, and what is new takes the free place
         assert!(goal.set_lines_by_ai(&texts(&["One, better", "Two", "Three", "Four"]), &pm()));

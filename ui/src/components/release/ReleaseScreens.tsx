@@ -17,7 +17,13 @@ interface ReleaseScreensProps {
   onOpenAsTicket: () => void;
 }
 
-const BARS = ['80%', '60%', '40%'].map((width) => <div key={width} className="ck-skel" style={{ width }} />);
+const bars = (...widths: string[]) => (
+  <div className="gl-stack">
+    {widths.map((width) => (
+      <div key={width} className="ck-skel" style={{ width }} />
+    ))}
+  </div>
+);
 
 const skeleton = (title: string) => (
   <div className="gl-home" aria-busy="true">
@@ -27,8 +33,8 @@ const skeleton = (title: string) => (
         <h1>{title}</h1>
       </div>
     </div>
-    <div className="gl-main">{BARS}</div>
-    <div className="gl-side">{BARS}</div>
+    <div className="gl-main">{bars('80%', '60%', '40%')}</div>
+    <div className="gl-side">{bars('80%', '60%')}</div>
   </div>
 );
 

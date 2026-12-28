@@ -10,7 +10,15 @@ import type { Saved } from './useGoal';
  */
 export interface Draft {
   text: string;
-  trouble: { said: string | null; conflict: boolean } | null;
+  trouble: Trouble | null;
+}
+
+interface Trouble {
+  said: string | null;
+  /** Somebody else was first. */
+  conflict: boolean;
+  /** What was refused is a delete. */
+  deleting?: true;
 }
 
 /**
@@ -40,6 +48,8 @@ interface EditorProps {
   off: boolean;
   /** The person has just opened it. */
   focus: boolean;
+  /** The person has typed nothing of their own: after a refusal there are no words to keep. */
+  untouched?: boolean;
   /** Leaving the field saves it: it has no buttons. */
   saveOnLeave?: boolean;
   placeholder?: string;
@@ -57,6 +67,13 @@ const nowWords = (tall: boolean, now: string | null) => {
   return now ? `The line now says: “${now}”` : 'The line was removed meanwhile.';
 };
 
+/** The keys belong to an input method that is putting a word together; Safari says so by the key code only. */
+const composing = (e: KeyboardEvent) => e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
+
+/** Whether the focus is here, or nowhere: then moving it takes it from nobody. */
+const mayTakeFocus = (box: HTMLElement | null) =>
+  document.activeElement === document.body || (box?.contains(document.activeElement) ?? false);
+
 /** An open text: Enter saves, Esc leaves it as it was, and words that could not be kept stay here. */
 export function Editor(props: Readonly<EditorProps>) {
   const { label, draft, now, tall, multiline, off, placeholder, onChange, onClose, onDelete } = props;
@@ -64,6 +81,10 @@ export function Editor(props: Readonly<EditorProps>) {
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const focus = useRef(props.focus);
+  // words that stand here unsaved without the person in the field are not saved behind their back: they get buttons
+  const [left, setLeft] = useState(draft.text.trim() !== '');
+  if (off && !left) setLeft(true);
+  const saveOnLeave = Boolean(props.saveOnLeave) && !(left && draft.text.trim());
   useFadeAway(box);
   useEffect(() => {
     if (focus.current) input.current?.focus();
@@ -75,16 +96,25 @@ export function Editor(props: Readonly<EditorProps>) {
     setBusy(false);
   };
   const save = () => void send(props.onSave);
+  const { trouble } = draft;
+  const nothingMine = Boolean(trouble?.conflict && props.untouched);
+  useEffect(() => {
+    if (!trouble || !mayTakeFocus(box.current)) return;
+    // to the words that were refused; without any, or when nothing came back, to what can be done now
+    const first = nothingMine ? '.rl-btn' : '.rl-link';
+    const target = nothingMine || trouble.said === null ? box.current?.querySelector<HTMLElement>(first) : null;
+    (target ?? input.current)?.focus();
+  }, [trouble, nothingMine]);
   const onKeyDown = (e: KeyboardEvent) => {
+    if (composing(e)) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       if (!busy) onClose();
-    } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !multiline) {
+    } else if (e.key === 'Enter' && !e.shiftKey && !multiline) {
       e.preventDefault();
       save();
     }
   };
-  const { trouble } = draft;
   const why = busy ? 'Saving' : null;
   const offWhy = off ? 'Not to be saved now' : null;
   return (
@@ -93,7 +123,10 @@ export function Editor(props: Readonly<EditorProps>) {
       {trouble?.conflict && (
         <>
           <Note tone="warn">{trouble.said}</Note>
-          <p className="gl-muted">Your words are kept here. {nowWords(tall, now)}</p>
+          <p className="gl-muted">
+            {!nothingMine && 'Your words are kept here. '}
+            {nowWords(tall, now)}
+          </p>
         </>
       )}
       {trouble && !trouble.conflict && (
@@ -101,34 +134,39 @@ export function Editor(props: Readonly<EditorProps>) {
           {trouble.said ?? COULD_NOT_SAVE}
         </Note>
       )}
-      <textarea
-        ref={input}
-        className="rl-field"
-        aria-label={trouble?.conflict ? 'Your words' : label}
-        rows={tall ? 3 : 1}
-        placeholder={placeholder}
-        value={draft.text}
-        readOnly={busy || off}
-        onChange={(e) => onChange(e.target.value)}
-        onBlur={props.saveOnLeave ? save : undefined}
-        onKeyDown={onKeyDown}
-      />
-      {props.saveOnLeave && busy && (
+      {!nothingMine && (
+        <textarea
+          ref={input}
+          className="rl-field"
+          aria-label={trouble?.conflict ? 'Your words' : label}
+          rows={tall ? 3 : 1}
+          placeholder={placeholder}
+          value={draft.text}
+          readOnly={busy || off}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={saveOnLeave ? save : undefined}
+          onKeyDown={onKeyDown}
+        />
+      )}
+      {saveOnLeave && busy && (
         <output className="gl-working">
           <span className="ck-spin" />
           Saving
         </output>
       )}
-      {!props.saveOnLeave && (
-        <div className="gl-row">
+      {!saveOnLeave && (
+        // a new row for a new choice: a key pressed twice never lands on a button that has just taken another's place
+        <div className="gl-row" key={trouble?.conflict ? 'refused' : 'open'}>
           {trouble?.conflict ? (
             <>
               <Button small why={why} onClick={onClose}>
-                Use theirs
+                {nothingMine ? 'Keep it' : 'Use theirs'}
               </Button>
-              <Button small primary busy={busy} why={offWhy} onClick={save}>
-                Save mine
-              </Button>
+              {!nothingMine && (
+                <Button small primary busy={busy} why={offWhy} onClick={save}>
+                  Save mine
+                </Button>
+              )}
             </>
           ) : (
             <>
@@ -138,12 +176,12 @@ export function Editor(props: Readonly<EditorProps>) {
               <Button small why={why} onClick={onClose}>
                 Cancel
               </Button>
-              {onDelete && (
-                <Button small why={why ?? offWhy} onClick={() => void send(onDelete)}>
-                  Delete
-                </Button>
-              )}
             </>
+          )}
+          {onDelete && (!trouble?.conflict || trouble.deleting) && (
+            <Button small why={why ?? offWhy} onClick={() => void send(onDelete)}>
+              Delete
+            </Button>
           )}
         </div>
       )}

@@ -832,7 +832,9 @@ export default {
       if ((await fields.inputValue()) !== "My first line") throw new Error("the other open line lost its words");
       await fields.press("Enter");
       await page.getByText("The line was removed meanwhile.").waitFor();
-      await page.getByRole("button", { name: "Save mine" }).click();
+      // the focus is on the refused words: Enter saves them, and no button that throws them away has it
+      await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Your words");
+      await p.keyboard.press("Enter");
       await page.getByRole("button", { name: "My first line" }).waitFor();
       // back where it stood
       await same(["My first line", "Their new line", "My second line", third.text]);

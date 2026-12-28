@@ -7,6 +7,8 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 interface Store {
   values: Map<string, unknown>;
+  /** The names whose value holds words that are nowhere else. */
+  unsaved: Set<string>;
   listeners: Set<() => void>;
 }
 
@@ -14,16 +16,27 @@ interface Store {
 const stores = new WeakMap<QueryClient, Store>();
 
 function storeOf(client: QueryClient): Store {
-  const store = stores.get(client) ?? { values: new Map<string, unknown>(), listeners: new Set<() => void>() };
+  const known = stores.get(client);
+  if (known) return known;
+  const store: Store = { values: new Map(), unsaved: new Set(), listeners: new Set() };
   stores.set(client, store);
+  // closing or reloading the tab is the one way out that takes the words away, so the browser asks first
+  window.addEventListener('beforeunload', (e) => {
+    if (store.unsaved.size > 0) e.preventDefault();
+  });
   return store;
 }
 
 /**
  * The value kept under `name`, and how to change it: always from what is kept at that moment, so two changes that
- * overlap do not undo each other. `initial` must be the same object each time.
+ * overlap do not undo each other. `initial` must be the same object each time. `isUnsaved` tells whether a value holds
+ * words that would be lost with the tab; it must be the same function each time.
  */
-export function useKept<T>(name: string, initial: T): [T, (change: (now: T) => T) => void] {
+export function useKept<T>(
+  name: string,
+  initial: T,
+  isUnsaved: (value: T) => boolean,
+): [T, (change: (now: T) => T) => void] {
   const store = storeOf(useQueryClient());
   const read = useCallback(
     () => (store.values.has(name) ? (store.values.get(name) as T) : initial),
@@ -41,10 +54,13 @@ export function useKept<T>(name: string, initial: T): [T, (change: (now: T) => T
   const value = useSyncExternalStore(subscribe, read);
   const change = useCallback(
     (next: (now: T) => T) => {
-      store.values.set(name, next(read()));
+      const value = next(read());
+      store.values.set(name, value);
+      if (isUnsaved(value)) store.unsaved.add(name);
+      else store.unsaved.delete(name);
       for (const listener of store.listeners) listener();
     },
-    [store, name, read],
+    [store, name, read, isUnsaved],
   );
   return [value, change];
 }

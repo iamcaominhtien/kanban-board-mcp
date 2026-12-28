@@ -1,6 +1,5 @@
 /** The points the PM cannot decide: a question with its answers, or words of one's own (`goal.point.*`). */
 import { useEffect, useRef, useState } from 'react';
-import { chosenActor } from '../../api/actorHeader';
 import type { PointPick } from '../../api/aiReleases';
 import { Button, Note, TextLink } from '../ai/release/releaseParts';
 import type { GoalPoint } from '../../types/aiReleases';
@@ -8,12 +7,17 @@ import { COULD_NOT_ANSWER } from './goalLogic';
 import type { GoalActions } from './useGoal';
 import { useKept } from './useKept';
 
-/** Words typed at a point and not sent, by the point's id, with the question they were typed for. */
-type Unsent = Record<string, { question: string; text: string }>;
+/**
+ * Words typed at a point and not sent, by the point's id, with the question they were typed for. `settled`: the person
+ * has picked another answer beside them, in this window.
+ */
+type Unsent = Record<string, { question: string; text: string; settled?: true }>;
 
 const NOTHING_TYPED: Unsent = {};
 
-const useUnsent = (releaseKey: string) => useKept<Unsent>(`${releaseKey}/own`, NOTHING_TYPED);
+const hasUnsent = (all: Unsent) => Object.values(all).some(({ text, settled }) => text.trim() && !settled);
+
+const useUnsent = (releaseKey: string) => useKept<Unsent>(`${releaseKey}/own`, NOTHING_TYPED, hasUnsent);
 
 /** Words that were typed for a question the PM does not ask any more: they stay until the person lets them go. */
 export function LeftWords({ releaseKey, points }: Readonly<{ releaseKey: string; points: GoalPoint[] }>) {
@@ -67,6 +71,7 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
     if (!ok) return;
     // what was sent is kept now; words typed beside a picked answer come back with "Change"
     if ('text' in choice) setOwn((now) => (now.trim() === choice.text ? '' : now));
+    else setUnsent((all) => (all[point.id] ? { ...all, [point.id]: { ...all[point.id], settled: true } } : all));
     setFocusNext('change');
   };
   const change = async () => {
@@ -77,7 +82,7 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
     );
     if (!ok) return;
     // an answer in one's own words is there to be changed, not to be typed again
-    if (answer.key === null) setOwn((now) => now || answer.text);
+    setOwn((now) => (answer.key === null && !now ? answer.text : now));
     setFocusNext('first');
   };
 
@@ -120,7 +125,7 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
         ))}
       </div>
       {answer?.key === null && <p className="gl-answer">{answer.text}</p>}
-      {answer && answer.by !== (chosenActor() ?? 'user') && own.trim() && (
+      {answered && own.trim() && !unsent[point.id]?.settled && (
         <p className="gl-muted">Your words were not sent: “{own.trim()}”</p>
       )}
       {sending && (

@@ -81,6 +81,18 @@ impl Draft {
         self.f.c.put(&self.url(&format!("goal/lines/{id}")), json!({"text": text, "was": was})).await
     }
 
+    /// Puts a removed line back, on purpose.
+    async fn put_back(&self, id: &str, text: &str, at: usize) -> Resp {
+        let back = json!({"text": text, "was": null, "at": at, "back": true});
+        self.f.c.put(&self.url(&format!("goal/lines/{id}")), back).await
+    }
+
+    /// How many notices say that an AI has finished work.
+    async fn finished_notices(&self) -> usize {
+        let panel = self.f.c.get("/notifications?view=panel&tab=all").await.json();
+        panel["items"].as_array().expect("items").iter().filter(|item| item["kind"] == "ai_finished").count()
+    }
+
     async fn post(&self, what: &str, body: Value) -> Resp {
         self.f.c.post(&self.url(what), body).await
     }
@@ -144,6 +156,7 @@ async fn test_the_pm_writes_the_page_and_keeps_what_the_owner_wrote() {
     assert_eq!(view["asking"], "idle");
     assert_eq!(view["goal"]["goal"], "Filters stay", "the owner's words are kept");
     assert_eq!(view["goal"]["for_whom"], "People who filter every day");
+    assert_eq!(d.finished_notices().await, 0, "the answer stands on the goal page");
     assert_eq!(view["said"], "Filters you set stay. That is all of it.");
     assert_eq!(view["points"].as_array().map(Vec::len), Some(2));
     assert_eq!(view["points"][0]["answer"], Value::Null);
@@ -324,14 +337,15 @@ async fn test_a_change_reaches_its_own_line_however_the_list_moved() {
     assert_eq!(said(&d.line(&ids[3], "Stale", json!("Three")).await), (409, "Changed by user".into()));
     assert_eq!(lines().await, json!(["Two", "Second two", "My three"]));
 
-    // "Save mine" of a removed line adds it; sent twice, an edit is made once
+    // a late retry of an add does not bring back what somebody removed; "Save mine" does, and says so
+    assert_eq!(said(&d.line(&ids[0], "One", Value::Null).await), (409, "Changed by Ha Nguyen".into()));
+    // sent twice, an edit is made once
     for _ in 0..2 {
-        d.line(&ids[0], "My one", Value::Null).await.assert_status(200);
+        d.put_back(&ids[0], "My one", 9).await.assert_status(200);
         d.line(&ids[3], "My three", json!("Three")).await.assert_status(200);
         d.line(&ids[1], "", json!("Two")).await.assert_status(200);
     }
-    let back = json!({"text": "Two", "was": null, "at": 0});
-    d.f.c.put(&d.url(&format!("goal/lines/{}", ids[1])), back).await.assert_status(200);
+    d.put_back(&ids[1], "Two", 0).await.assert_status(200);
     assert_eq!(lines().await, json!(["Two", "Second two", "My three", "My one"]));
 
     // two people at once, on two lines and on a new one: all of it is kept
@@ -345,6 +359,46 @@ async fn test_a_change_reaches_its_own_line_however_the_list_moved() {
 
     assert_eq!(said(&d.line("NO.1", "x", Value::Null).await).0, 400);
     assert_eq!(said(&d.line("c-long", &"x".repeat(4001), Value::Null).await).0, 400);
+}
+
+#[tokio::test]
+async fn test_withdrawing_an_answer_takes_its_own_line_and_nobody_elses() {
+    let Some(d) = draft("goal_withdraw").await else { return };
+    d.write("goal", json!("Filters stay"), json!("")).await.assert_status(200);
+    let asks = json!({"goal": {"done_when": ["Known"]}, "points": [
+        {"text": "One?", "options": [{"label": "Yes", "line": "Added"}, {"label": "No"}]},
+        {"text": "Two?", "options": [{"label": "Yes", "line": "Known"}, {"label": "No"}]}]});
+    d.ctl.set(&[("FAKE_CLAUDE_GOAL", asks.to_string().as_str())]);
+    let view = d.ask().await;
+    let point = |n: usize| view["points"][n]["id"].as_str().expect("point").to_string();
+    let answer = async |n: usize| {
+        d.post(&format!("points/{}/answer", point(n)), json!({"option": "1"})).await.assert_status(200);
+    };
+    let reopen = async |n: usize| {
+        d.post(&format!("points/{}/reopen", point(n)), json!({})).await.assert_status(200);
+        d.view().await["goal"]["done_when"].clone()
+    };
+
+    // the answer's line was worded anew, and somebody wrote the same words as a line of their own
+    answer(0).await;
+    let added = d.view().await["lines"][1]["id"].as_str().expect("line").to_string();
+    d.line(&added, "Reworded", json!("Added")).await.assert_status(200);
+    let ha = d.f.server.client().header("x-actor", "Ha Nguyen");
+    ha.put(&d.url("goal/lines/ha"), json!({"text": "Added", "was": null})).await.assert_status(200);
+    assert_eq!(reopen(0).await, json!(["Known", "Reworded", "Added"]));
+    // it was there when the answer was given again: it stays when the answer goes
+    answer(0).await;
+    assert_eq!(reopen(0).await, json!(["Known", "Reworded", "Added"]));
+
+    // a line of the PM that an answer asked for is the PM's again: it may word it better
+    answer(1).await;
+    assert_eq!(reopen(1).await, json!(["Known", "Reworded", "Added"]));
+    // and so is one that a person deleted and put back
+    let known = d.view().await["lines"][0]["id"].as_str().expect("line").to_string();
+    d.line(&known, "", json!("Known")).await.assert_status(200);
+    d.put_back(&known, "Known", 0).await.assert_status(200);
+    d.ctl.set(&[("FAKE_CLAUDE_GOAL", r#"{"goal": {"done_when": ["Known, better"]}, "points": []}"#)]);
+    assert_eq!(d.ask().await["goal"]["done_when"], json!(["Known, better", "Reworded", "Added"]));
 }
 
 #[tokio::test]
@@ -417,6 +471,7 @@ async fn test_a_run_that_wrote_no_goal_says_so_on_the_ticket_and_a_restarted_ret
         comments.iter().filter(|c| c["kind"] == "summary").count()
     };
     assert_eq!(summaries().await, 1);
+    assert_eq!(d.finished_notices().await, 1);
 
     let runs = d.f.c.get(&format!("/tickets/{}/ai/runs", d.key)).await.json();
     let failed = runs[0]["id"].as_str().expect("run").to_string();

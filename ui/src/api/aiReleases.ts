@@ -17,6 +17,8 @@ export interface LineEdit {
   text: string;
   was: string | null;
   at?: number;
+  /** The line was removed and the person puts it back, knowing that. */
+  back?: true;
 }
 
 /** An answer the point offers, or words of one's own, with what the person read. */

@@ -18,12 +18,16 @@ interface TextFieldProps {
 
 type OpenText = (Draft & { was: FieldValue }) | null;
 
+const hasUnsaved = (open: OpenText) => open !== null && open.text !== asText(open.was);
+
 /** One text of the goal. A click opens its editor; the goal itself stands open until something is written. */
 function TextField({ field, value, read, actions, releaseKey, warn }: Readonly<TextFieldProps>) {
-  const [open, setOpen] = useKept<OpenText>(`${releaseKey}/${field}`, null);
+  const [open, setOpen] = useKept<OpenText>(`${releaseKey}/${field}`, null, hasUnsaved);
   // after the editor closes the focus goes back to the text it came from
   const back = useRef(false);
   const button = useRef<HTMLButtonElement>(null);
+  // the person has just opened it: only then does its editor take the focus from somebody typing elsewhere
+  const opened = useRef(false);
   useEffect(() => {
     if (!back.current || !button.current) return;
     back.current = false;
@@ -47,6 +51,7 @@ function TextField({ field, value, read, actions, releaseKey, warn }: Readonly<T
     const wanted = fromText(field, shown.text, value);
     const saved = await actions.write(field, wanted, was);
     back.current = saved.ok;
+    if (saved.ok) opened.current = false;
     setOpen((now) => now && afterSave(now, shown.text, wanted, saved));
   };
 
@@ -62,7 +67,7 @@ function TextField({ field, value, read, actions, releaseKey, warn }: Readonly<T
           tall
           multiline={!big}
           off={read}
-          focus
+          focus={opened.current || document.activeElement === document.body}
           saveOnLeave={first && !shown.trouble}
           placeholder={first ? 'Write the goal in one sentence' : undefined}
           onChange={(typed) => setOpen((now) => ({ ...(now ?? shown), text: typed }))}
@@ -70,6 +75,7 @@ function TextField({ field, value, read, actions, releaseKey, warn }: Readonly<T
           warn={warn}
           onClose={() => {
             back.current = true;
+            opened.current = false;
             setOpen(() => null);
           }}
         />
@@ -80,7 +86,10 @@ function TextField({ field, value, read, actions, releaseKey, warn }: Readonly<T
           type="button"
           className={`gl-edit ${classes}`}
           aria-label={`${label}: ${text || NOT_WRITTEN}`}
-          onClick={() => setOpen(() => ({ was: value, text, trouble: null }))}
+          onClick={() => {
+            opened.current = true;
+            setOpen(() => ({ was: value, text, trouble: null }));
+          }}
         >
           {text || NOT_WRITTEN}
         </button>

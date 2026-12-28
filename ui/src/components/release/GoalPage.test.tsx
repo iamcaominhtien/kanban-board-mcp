@@ -359,7 +359,7 @@ describe('goal.field', () => {
     http.put.mockImplementation(answers(asked(named(...BOTH, ['new', 'Third']))));
     await press('Undo');
     expect(sentTo()).toBe('/releases/KAN-200/goal/lines/link');
-    expect(sent()).toEqual({ text: OLD_LINK, was: null, at: 1 });
+    expect(sent()).toEqual({ text: OLD_LINK, was: null, at: 1, back: true });
     await waitFor(() => expect(words()).not.toContain('Line deleted'));
   });
 
@@ -452,7 +452,7 @@ describe('goal.page keeps what was typed', () => {
     );
     await press('Save mine');
     expect(sentTo()).toBe('/releases/KAN-200/goal/lines/reload');
-    expect(sent()).toEqual({ text: 'My line', was: null, at: 0 });
+    expect(sent()).toEqual({ text: 'My line', was: null, at: 0, back: true });
     await shows(OLD_LINK, 'Another one', 'My line');
   });
 
@@ -561,6 +561,140 @@ describe('goal.page keeps what was typed', () => {
     fireEvent.change(screen.getAllByLabelText('Or answer in your own words')[0], { target: { value: 'My answer' } });
     await look(asked({ points: [answered('p1', 'Ha'), point('p2')] }));
     await shows('Your words were not sent: “My answer”');
+  });
+
+  it('a refusal gives the focus to the refused words, so a key pressed twice throws nothing away', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    type(LINE, 'My line');
+    button('Save').focus();
+    refused();
+    await press('Save');
+    await shows('Changed by Ha Nguyen');
+    expect(document.activeElement).toBe(screen.getByLabelText('Your words'));
+    expect(button('Use theirs').isConnected).toBe(true);
+  });
+
+  it('a save that did not come through gives the focus to “Try again”, and takes it from nobody', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    screen.getByLabelText(LINE).focus();
+    http.put.mockRejectedValueOnce(new Error('Network Error'));
+    await press('Save');
+    await shows("Couldn't save.");
+    expect(document.activeElement).toBe(button('Try again'));
+    // the person is writing something else by now
+    await press('For whom: Not written yet');
+    const other = screen.getByLabelText('For whom');
+    other.focus();
+    http.put.mockRejectedValueOnce(new Error('Network Error'));
+    await press('Try again');
+    await waitFor(() => expect(http.put).toHaveBeenCalledTimes(2));
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('Esc and Enter of an input method do not close or save', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    type(LINE, 'Bộ lọc');
+    const field = screen.getByLabelText(LINE);
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+    fireEvent.keyDown(field, { key: 'Enter', keyCode: 229 });
+    expect(value(LINE)).toBe('Bộ lọc');
+    expect(http.put).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.queryByLabelText(LINE)).toBeNull();
+  });
+
+  it('the empty goal does not take the focus from somebody typing elsewhere', async () => {
+    show(asked());
+    await shows('For whom');
+    await press('For whom: Not written yet');
+    const field = screen.getByLabelText('For whom');
+    field.focus();
+    await look(asked({ goal: { ...WRITTEN, goal: '' } }));
+    await waitFor(() => expect(screen.getByLabelText('The goal')).toBeTruthy());
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('a first goal left behind by a lost connection has its buttons and is not saved by itself', async () => {
+    show(release());
+    await shows('No goal yet');
+    type('The goal', 'Filters stay');
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await act(async () => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    fireEvent.blur(screen.getByLabelText('The goal'));
+    online.mockReturnValue(true);
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(value('The goal')).toBe('Filters stay');
+    expect(http.put).not.toHaveBeenCalled();
+    put({ goal: 'Filters stay' });
+    await press('Save');
+    expect(sent()).toEqual({ field: 'goal', value: 'Filters stay', was: '' });
+  });
+
+  it('a refused delete shows the line of now, to keep or to delete', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    board.release = asked(named(['reload', 'Their line'], ['link', OLD_LINK]));
+    refused();
+    await press('Delete');
+    await shows('Changed by Ha Nguyen', 'The line now says: “Their line”');
+    expect(words()).not.toContain('Your words are kept here');
+    noButton('Save mine');
+    expect(document.activeElement).toBe(button('Keep it'));
+    http.put.mockImplementation(answers(asked(named(['link', OLD_LINK]))));
+    await press('Delete');
+    expect(sent()).toEqual({ text: '', was: 'Their line' });
+    await shows('Line deleted');
+  });
+
+  it('the browser asks before the tab closes over words that are nowhere else', async () => {
+    // only what this page listens with: the pages of other tests are still in the window
+    const listen = vi.spyOn(window, 'addEventListener');
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    const guards = listen.mock.calls.filter(([name]) => name === 'beforeunload').map(([, guard]) => guard);
+    listen.mockRestore();
+    const page = new EventTarget();
+    for (const guard of guards) page.addEventListener('beforeunload', guard);
+    const asks = () => !page.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(asks()).toBe(false);
+    type(LINE, 'My line');
+    expect(asks()).toBe(true);
+    await press('Cancel');
+    expect(asks()).toBe(false);
+    fireEvent.change(screen.getAllByLabelText('Or answer in your own words')[0], { target: { value: 'My answer' } });
+    expect(asks()).toBe(true);
+    http.post.mockImplementation(answers(asked({ points: [answered('p1'), point('p2')] })));
+    await act(async () => {
+      fireEvent.click(screen.getByText('Yes p1'));
+    });
+    await shows('1 point is not clear yet');
+    // the person picked an answer beside their words: nothing is lost with them
+    expect(asks()).toBe(false);
+    expect(words()).not.toContain('Your words were not sent');
+  });
+
+  it('“Add a line” goes to the new line that is open', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press('Add a line');
+    type(LINE, 'New');
+    screen.getByText('Done when').focus();
+    button('Add a line').focus();
+    await press('Add a line');
+    expect(screen.getAllByLabelText(LINE)).toHaveLength(1);
+    expect(document.activeElement).toBe(screen.getByLabelText(LINE));
   });
 
   it('a refusal for another reason than a change offers no “Save mine”', async () => {

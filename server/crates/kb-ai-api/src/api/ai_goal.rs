@@ -100,11 +100,14 @@ struct LineBody {
     was: Option<String>,
     #[serde(default)]
     at: Option<usize>,
+    /// The writer knows that the line was removed, and puts it back.
+    #[serde(default)]
+    back: bool,
 }
 
 async fn put_line(Path((key, id)): Path<(String, String)>, Body(body): Body<LineBody>) -> ApiResult<Json<Value>> {
     person(&key).await?;
-    let edit = LineEdit { id, text: body.text, was: body.was, at: body.at };
+    let edit = LineEdit { id, text: body.text, was: body.was, at: body.at, back: body.back };
     goal::write_line(&key, edit, &by()).await.map_err(refused)?;
     read(&key).await
 }
