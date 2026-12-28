@@ -22,6 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use async_trait::async_trait;
+use kb_base::ctx::BoxFuture;
 use kb_db::entities::{ai_run, ai_team, ai_worktree, member, project, release, release_ticket, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
@@ -169,7 +170,11 @@ fn was_approved(release: &release::Model) -> bool {
 }
 
 /// Where the folder of a ticket starts from: its release, when it is in an approved one, or is one.
-pub(crate) async fn start_of(session: &Session, ticket: &ticket::Model) -> Result<Start, DbErr> {
+pub(crate) fn start_of<'a>(session: &'a Session, ticket: &'a ticket::Model) -> BoxFuture<'a, Result<Start, DbErr>> {
+    Box::pin(start_of_inner(session, ticket))
+}
+
+async fn start_of_inner(session: &Session, ticket: &ticket::Model) -> Result<Start, DbErr> {
     use kb_board::tickets::releases as board;
     if let Some(release) = board::release_of(session, &ticket.id).await? {
         if !was_approved(&release) {
@@ -320,7 +325,11 @@ pub enum Confirm {
 /// An unknown release, a person who may not, a state that does not allow it, no ticket, no folder per ticket, no
 /// repository, a branch or folder of that name that is not its own, nothing to check with until `confirm` says so, or
 /// git fails. The release is as it was then.
-pub async fn approve(key: &str, by: &str, confirm: Confirm) -> Result<(), Error> {
+pub fn approve<'a>(key: &'a str, by: &'a str, confirm: Confirm) -> BoxFuture<'a, Result<(), Error>> {
+    Box::pin(approve_inner(key, by, confirm))
+}
+
+async fn approve_inner(key: &str, by: &str, confirm: Confirm) -> Result<(), Error> {
     let turn = turn_of(key);
     let _one = turn.lock().await;
     let session = database::session();
@@ -387,7 +396,11 @@ pub enum Runs {
 ///
 /// # Errors
 /// An unknown release, a person who may not, or a release that does not run.
-pub async fn pause(key: &str, by: &str, runs: Runs) -> Result<(), Error> {
+pub fn pause<'a>(key: &'a str, by: &'a str, runs: Runs) -> BoxFuture<'a, Result<(), Error>> {
+    Box::pin(pause_inner(key, by, runs))
+}
+
+async fn pause_inner(key: &str, by: &str, runs: Runs) -> Result<(), Error> {
     let session = database::session();
     for_change(&session, key).await?;
     let turn = turn_of(key);
@@ -446,7 +459,11 @@ pub async fn go_on(key: &str) -> Result<(), Error> {
 ///
 /// # Errors
 /// An unknown release, a person who may not, or a release that is released or closed already.
-pub async fn close(key: &str, by: &str) -> Result<(), Error> {
+pub fn close<'a>(key: &'a str, by: &'a str) -> BoxFuture<'a, Result<(), Error>> {
+    Box::pin(close_inner(key, by))
+}
+
+async fn close_inner(key: &str, by: &str) -> Result<(), Error> {
     let session = database::session();
     for_change(&session, key).await?;
     // not in the middle of a merge, and with what has joined
@@ -587,7 +604,11 @@ async fn merged_in(session: &Session, ticket_id: &str, known: &[String]) -> Resu
 /// Why the ticket is handed over by nobody but a person in git: its branch holds the code of a release it is not in,
 /// and the other tickets' work would go along. `None` for every other ticket; the folder of one that held such
 /// code before is compared with the base branch again.
-pub(crate) async fn held_back(session: &Session, ticket_id: &str) -> Result<Option<String>, Error> {
+pub(crate) fn held_back<'a>(session: &'a Session, ticket_id: &'a str) -> BoxFuture<'a, Result<Option<String>, Error>> {
+    Box::pin(held_back_inner(session, ticket_id))
+}
+
+async fn held_back_inner(session: &Session, ticket_id: &str) -> Result<Option<String>, Error> {
     if let Some(why) = why_held_back(session, ticket_id).await? {
         return Ok(Some(why));
     }
@@ -607,7 +628,14 @@ pub(crate) async fn held_back(session: &Session, ticket_id: &str) -> Result<Opti
 }
 
 /// What [`held_back`] says, and it changes nothing.
-pub(crate) async fn why_held_back(session: &Session, ticket_id: &str) -> Result<Option<String>, Error> {
+pub(crate) fn why_held_back<'a>(
+    session: &'a Session,
+    ticket_id: &'a str,
+) -> BoxFuture<'a, Result<Option<String>, Error>> {
+    Box::pin(why_held_back_inner(session, ticket_id))
+}
+
+async fn why_held_back_inner(session: &Session, ticket_id: &str) -> Result<Option<String>, Error> {
     let Some(release) = carried(session, ticket_id).await? else { return Ok(None) };
     let row = rows::tickets_of(session, &release.ticket_id).await?.into_iter().find(|r| r.ticket_id == ticket_id);
     if row.is_some_and(|row| row.state == TicketState::In.name()) {
@@ -735,7 +763,11 @@ async fn not_in(session: &Session, release: &release::Model, ticket_id: &str) ->
 /// # Errors
 /// An unknown release, a person who may not, a release that has ended, a ticket that is not in it or has joined, or
 /// one whose run has to be stopped first.
-pub async fn move_out(key: &str, ticket_id: &str) -> Result<(), Error> {
+pub fn move_out<'a>(key: &'a str, ticket_id: &'a str) -> BoxFuture<'a, Result<(), Error>> {
+    Box::pin(move_out_inner(key, ticket_id))
+}
+
+async fn move_out_inner(key: &str, ticket_id: &str) -> Result<(), Error> {
     let session = database::session();
     for_change(&session, key).await?;
     // not in the middle of a merge, and not one that has joined
@@ -849,7 +881,11 @@ async fn from_run(
 ///
 /// # Errors
 /// A database error.
-pub async fn run_started(ticket_id: &str, run_id: &str) -> Result<(), Error> {
+pub fn run_started<'a>(ticket_id: &'a str, run_id: &'a str) -> BoxFuture<'a, Result<(), Error>> {
+    Box::pin(run_started_inner(ticket_id, run_id))
+}
+
+async fn run_started_inner(ticket_id: &str, run_id: &str) -> Result<(), Error> {
     // the word of a person was for the code as it was before
     let note = |note| Note { run: Some(run_id.to_string()), accept: None, ..note };
     from_run(ticket_id, run_id, TicketEvent::RunStarted, note).await
@@ -860,7 +896,11 @@ pub async fn run_started(ticket_id: &str, run_id: &str) -> Result<(), Error> {
 ///
 /// # Errors
 /// A database error.
-pub async fn run_ended(ticket_id: &str, run_id: &str, end: RunEnd) -> Result<(), Error> {
+pub fn run_ended<'a>(ticket_id: &'a str, run_id: &'a str, end: RunEnd) -> BoxFuture<'a, Result<(), Error>> {
+    Box::pin(run_ended_inner(ticket_id, run_id, end))
+}
+
+async fn run_ended_inner(ticket_id: &str, run_id: &str, end: RunEnd) -> Result<(), Error> {
     match end {
         RunEnd::Well => from_run(ticket_id, run_id, TicketEvent::RunEndedWell, |_| Note::default()).await?,
         RunEnd::Failed(why) => {
@@ -932,7 +972,11 @@ pub async fn paused_for(session: &Session, ticket_id: &str) -> Result<Option<Str
 ///
 /// # Errors
 /// A database error.
-pub async fn team_gone(session: &Session, team: &member::Model) -> Result<(), Error> {
+pub fn team_gone<'a>(session: &'a Session, team: &'a member::Model) -> BoxFuture<'a, Result<(), Error>> {
+    Box::pin(team_gone_inner(session, team))
+}
+
+async fn team_gone_inner(session: &Session, team: &member::Model) -> Result<(), Error> {
     let running = release::Entity::find()
         .filter(release::Column::ProjectId.eq(team.project_id.as_str()))
         .filter(release::Column::State.eq(ReleaseState::Running.name()))

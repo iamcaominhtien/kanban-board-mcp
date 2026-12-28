@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use kb_ai::store::{active_runs, now_iso};
 use kb_ai::{audit, guard, runner_link, steps, transcripts};
+use kb_base::ctx::BoxFuture;
 use kb_board::tickets as svc_tickets;
 use kb_db::entities::{ai_run, ai_run_message, ticket};
 use kb_db::sea_orm::sea_query::Expr;
@@ -14,12 +15,22 @@ use kb_db::{Session, database};
 use serde_json::{Map, Value, json};
 
 use super::describe::publish_run;
-use super::execute::{Failure, execute_cli, in_task_of};
+use super::execute::{Failure, in_task_of};
 use super::{ENDED, EndOpts, NewRun, RT, RunError, clip, create_run, defers_to_runner, end, refuse, spawn_execute};
 use crate::{questions, resources};
 
 /// Stop a run from any active state; files stay as they are.
-pub async fn cancel(
+pub fn cancel<'a>(
+    run_id: &'a str,
+    by: &'a str,
+    reason: Option<&'a str>,
+    stop_code: Option<&'a str>,
+    quiet: bool,
+) -> BoxFuture<'a, Result<Option<ai_run::Model>, RunError>> {
+    Box::pin(cancel_inner(run_id, by, reason, stop_code, quiet))
+}
+
+async fn cancel_inner(
     run_id: &str,
     by: &str,
     reason: Option<&str>,
@@ -189,14 +200,17 @@ async fn tell_memory(kind: &str, run: &ai_run::Model, title: String, body: Strin
     }
 }
 
-/// The CLI was stopped on purpose: log it and start a new CLI in the same run. After `AUTO_RESTARTS` restarts by the
+/// The CLI was stopped on purpose: log it and say why a new CLI is started in the same run (the caller starts it), or
+/// `None` when the run is over. After `AUTO_RESTARTS` restarts by the
 /// system, the next breach ends the run instead (stop code `memory`).
-pub(crate) async fn restart_inside_run(
-    run_id: &str,
-    token: &str,
-    request: &Map<String, Value>,
-    generation: u64,
-) -> Result<(), Failure> {
+pub(crate) fn restart_inside_run<'a>(
+    run_id: &'a str,
+    request: &'a Map<String, Value>,
+) -> BoxFuture<'a, Result<Option<String>, Failure>> {
+    Box::pin(restart_inside_run_inner(run_id, request))
+}
+
+async fn restart_inside_run_inner(run_id: &str, request: &Map<String, Value>) -> Result<Option<String>, Failure> {
     let by = request.get("by").and_then(Value::as_str).unwrap_or("").to_string();
     let rss = request.get("rss_mb").and_then(Value::as_f64);
     let limit = request.get("limit_mb").and_then(Value::as_f64);
@@ -206,9 +220,9 @@ pub(crate) async fn restart_inside_run(
     );
     let (run, log, by_system, entry) = {
         let session = database::session();
-        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(()) };
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(None) };
         if ENDED.contains(&run.state.as_str()) {
-            return Ok(());
+            return Ok(None);
         }
         let log = resources::restarts_of(&run);
         let by_system = log.iter().filter(|r| r.get("by").and_then(Value::as_str) == Some("system")).count() as i64;
@@ -233,7 +247,7 @@ pub(crate) async fn restart_inside_run(
     };
     if RT.is_cancelled(run_id) {
         // stopped while the restart was being written: say nothing more about a run that ended
-        return Ok(());
+        return Ok(None);
     }
     let ticket = run.ticket_id.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| "A run".to_string());
     // `if rss` / `if limit`: zero counts as unknown
@@ -280,7 +294,7 @@ pub(crate) async fn restart_inside_run(
         );
         let opts = EndOpts { stop_code: Some(Some("memory".to_string())), ..EndOpts::default() };
         end(run_id, "failed", Some(&reason), opts).await?;
-        return Ok(());
+        return Ok(None);
     };
     audit::record(
         &run.project_id,
@@ -311,7 +325,7 @@ pub(crate) async fn restart_inside_run(
     super::append_steps(run_id, vec![json!({"kind": "start", "title": text})], steps::Extras::default()).await?;
     transcripts::note(run_id, "restart", &text, None);
     publish_run(run_id).await?;
-    execute_cli(run_id, token, None, Some(&why), generation).await
+    Ok(Some(why))
 }
 
 /// Whether a check works in the folder of the run's ticket.
@@ -339,7 +353,15 @@ async fn swap_answer(session: &Session, from: &str, to: &ai_run::Model) -> Resul
 }
 
 /// Answer the lead's question: the answer is a comment on the ticket and the run resumes its conversation.
-pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run::Model>, RunError> {
+pub fn answer<'a>(
+    run_id: &'a str,
+    by: &'a str,
+    text: &'a str,
+) -> BoxFuture<'a, Result<Option<ai_run::Model>, RunError>> {
+    Box::pin(answer_inner(run_id, by, text))
+}
+
+async fn answer_inner(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run::Model>, RunError> {
     let text = kb_base::pytext::strip(text);
     if text.is_empty() {
         return refuse("Write an answer first.");
@@ -417,7 +439,18 @@ pub async fn answer(run_id: &str, by: &str, text: &str) -> Result<Option<ai_run:
 /// run starts again and `outbox` is written in one transaction. The caller holds `questions::RESUME`.
 /// `None`: an answer changed since `outbox` was read, so nothing was written and the run still waits. Refused with
 /// `BUSY_FOLDER` while a check works in the folder: the run and its questions are as before, to be given again.
-pub(crate) async fn resume_run(
+pub(crate) fn resume_run<'a>(
+    run_id: &'a str,
+    by: &'a str,
+    comment: &'a str,
+    answer: &'a str,
+    note: String,
+    outbox: questions::Outbox,
+) -> BoxFuture<'a, Result<Option<ai_run::Model>, RunError>> {
+    Box::pin(resume_run_inner(run_id, by, comment, answer, note, outbox))
+}
+
+async fn resume_run_inner(
     run_id: &str,
     by: &str,
     comment: &str,
@@ -602,7 +635,18 @@ async fn deliver_answer(
     Ok(delivered(if stopped { "kept" } else { "answer" }, Some(run_id)))
 }
 
-async fn deliver(
+fn deliver<'a>(
+    run_id: &'a str,
+    text: &'a str,
+    by: &'a str,
+    peer: Option<&'a str>,
+    answers: bool,
+    if_ended: IfEnded,
+) -> BoxFuture<'a, Result<Map<String, Value>, RunError>> {
+    Box::pin(deliver_inner(run_id, text, by, peer, answers, if_ended))
+}
+
+async fn deliver_inner(
     run_id: &str,
     text: &str,
     by: &str,

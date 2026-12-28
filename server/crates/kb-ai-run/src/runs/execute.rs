@@ -2,8 +2,6 @@
 //! `_attach_result`, `_record_messages`.
 
 use std::collections::{HashMap, HashSet};
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,6 +9,7 @@ use kb_ai::context::RunContext;
 use kb_ai::store::{get_profile, loads, now_iso, py_int};
 use kb_ai::{guard, quota, steps, transcripts};
 use kb_ai_work::worktrees;
+use kb_base::ctx::BoxFuture;
 use kb_base::secrets::redact;
 use kb_base::{ctx, events, pyjson, time};
 use kb_db::Session;
@@ -154,8 +153,20 @@ async fn session_for(
     }
 }
 
-async fn execute(run_id: &str, token: &str, note: Option<&str>, generation: u64) {
-    if let Err(err) = execute_cli(run_id, token, note, None, generation).await {
+fn execute<'a>(run_id: &'a str, token: &'a str, note: Option<&'a str>, generation: u64) -> BoxFuture<'a, ()> {
+    Box::pin(execute_inner(run_id, token, note, generation))
+}
+
+async fn execute_inner(run_id: &str, token: &str, note: Option<&str>, generation: u64) {
+    let (mut note, mut restart_why) = (note, None);
+    let ended = loop {
+        match execute_cli(run_id, token, note, restart_why.as_deref(), generation).await {
+            Ok(Some(why)) => (note, restart_why) = (None, Some(why)),
+            Ok(None) => break Ok(()),
+            Err(err) => break Err(err),
+        }
+    };
+    if let Err(err) = ended {
         tracing::error!(target: "kanban.ai.runs", "AI run {run_id} crashed: {err}");
         let reason = format!("The runner failed: {}", clip(&redact(&err.to_string()), 300));
         if let Err(err) = end(run_id, "failed", Some(&reason), EndOpts::default()).await {
@@ -194,7 +205,21 @@ struct Ready {
     fresh_note: Option<String>,
 }
 
-async fn set_up(run_id: &str, token: &str, note: Option<&str>, restart_why: Option<&str>) -> Result<Setup, Failure> {
+fn set_up<'a>(
+    run_id: &'a str,
+    token: &'a str,
+    note: Option<&'a str>,
+    restart_why: Option<&'a str>,
+) -> BoxFuture<'a, Result<Setup, Failure>> {
+    Box::pin(set_up_inner(run_id, token, note, restart_why))
+}
+
+async fn set_up_inner(
+    run_id: &str,
+    token: &str,
+    note: Option<&str>,
+    restart_why: Option<&str>,
+) -> Result<Setup, Failure> {
     let session = database::session();
     let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(Setup::Nothing) };
     if ENDED.contains(&run.state.as_str()) {
@@ -378,23 +403,24 @@ async fn read_stream(
     Ok(out)
 }
 
-/// `_execute_cli`: start the CLI of a run, read it to its end and act on how it ended.
+/// `_execute_cli`: start the CLI of a run, read it to its end and act on how it ended. `Some` says why a new CLI has to be
+/// started in the same run: the caller does it, so the depth of the stack does not grow with the restarts.
 pub(crate) fn execute_cli<'a>(
     run_id: &'a str,
     token: &'a str,
     note: Option<&'a str>,
     restart_why: Option<&'a str>,
     generation: u64,
-) -> Pin<Box<dyn Future<Output = Result<(), Failure>> + Send + 'a>> {
+) -> BoxFuture<'a, Result<Option<String>, Failure>> {
     Box::pin(async move {
         let ready = match set_up(run_id, token, note, restart_why).await? {
             Setup::Go(ready) => *ready,
             Setup::Fail(reason, stop_code) => {
                 let opts = EndOpts { stop_code: stop_code.map(|c| Some(c.to_string())), ..EndOpts::default() };
                 end(run_id, "failed", Some(&reason), opts).await?;
-                return Ok(());
+                return Ok(None);
             }
-            Setup::Nothing => return Ok(()),
+            Setup::Nothing => return Ok(None),
         };
         let Ready { run, profile, prepared, session_id, resume, fresh_note } = ready;
         transcripts::begin(
@@ -434,7 +460,7 @@ pub(crate) fn execute_cli<'a>(
                 let program = prepared.args.first().map(String::as_str).unwrap_or("");
                 let reason = format!("Could not start Claude Code: {}", os_error_text(&err, program));
                 end(run_id, "failed", Some(&reason), EndOpts::default()).await?;
-                return Ok(());
+                return Ok(None);
             }
         };
         {
@@ -453,8 +479,7 @@ pub(crate) fn execute_cli<'a>(
         }
         // From here the CLI runs. Python leaves it running when anything below raises (the run is ended as failed and
         // nothing holds the process any more); here it is stopped first: no CLI outlives its run.
-        let driven =
-            drive(run_id, token, generation, &proc, &writer, &run, &profile, &prepared, &session_id, pid).await;
+        let driven = drive(run_id, &proc, &writer, &run, &profile, &prepared, &session_id, pid).await;
         if driven.is_err() {
             proc.kill();
             let _ = resources::MON.untrack(run_id).await;
@@ -463,10 +488,21 @@ pub(crate) fn execute_cli<'a>(
     })
 }
 
-async fn drive(
+fn drive<'a>(
+    run_id: &'a str,
+    proc: &'a Arc<CliProcess>,
+    writer: &'a StepWriter,
+    run: &'a ai_run::Model,
+    profile: &'a kb_db::entities::ai_team::Model,
+    prepared: &'a launch::Launch,
+    session_id: &'a str,
+    pid: i32,
+) -> BoxFuture<'a, Result<Option<String>, Failure>> {
+    Box::pin(drive_inner(run_id, proc, writer, run, profile, prepared, session_id, pid))
+}
+
+async fn drive_inner(
     run_id: &str,
-    token: &str,
-    generation: u64,
     proc: &Arc<CliProcess>,
     writer: &StepWriter,
     run: &ai_run::Model,
@@ -474,7 +510,7 @@ async fn drive(
     prepared: &launch::Launch,
     session_id: &str,
     pid: i32,
-) -> Result<(), Failure> {
+) -> Result<Option<String>, Failure> {
     {
         let session = database::session();
         if let Some(cur) = ai_run::Entity::find_by_id(run_id).one(&session).await? {
@@ -512,7 +548,7 @@ async fn drive(
     RT.inner().writers.remove(run_id);
     resources::MON.untrack(run_id).await?;
     if RT.is_cancelled(run_id) {
-        return Ok(());
+        return Ok(None);
     }
     let request = RT.inner().restart_requests.remove(run_id);
     let answered = result.as_ref().is_some_and(pyjson::truthy);
@@ -531,15 +567,14 @@ async fn drive(
                 session.commit().await?;
             }
         }
-        restart_inside_run(run_id, token, &request, generation).await?;
-        return Ok(());
+        return restart_inside_run(run_id, &request).await;
     }
     let result = result.filter(pyjson::truthy);
     let question = {
         let session = database::session();
-        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(()) };
+        let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(None) };
         if ENDED.contains(&run.state.as_str()) {
-            return Ok(());
+            return Ok(None);
         }
         let question = run.question.clone();
         let (tokens_in, tokens_out, tokens_cached, cost_usd, context_window) =
@@ -571,16 +606,16 @@ async fn drive(
     };
     if let Some(timed_out) = timed_out {
         end(run_id, "failed", Some(timed_out), EndOpts::default()).await?;
-        return Ok(());
+        return Ok(None);
     }
     if pyjson::truthy(&question) && !question.get("answered_at").is_some_and(pyjson::truthy) {
         needs_input(run_id).await?;
-        return Ok(());
+        return Ok(None);
     }
     if let Some(result) = &result {
         if !result.get("is_error").is_some_and(pyjson::truthy) {
             finish(run_id, result).await?;
-            return Ok(());
+            return Ok(None);
         }
         let said = ["text", "api_error"].iter().find_map(|key| result.get(*key).filter(|v| pyjson::truthy(v))).map(
             |v| match v {
@@ -598,7 +633,7 @@ async fn drive(
         } else {
             end(run_id, "failed", Some(&clip(&redact(&reason), 600)), EndOpts::default()).await?;
         }
-        return Ok(());
+        return Ok(None);
     }
     let tail = proc.stderr_tail();
     let tail = tail[tail.len().saturating_sub(3)..].join(" · ");
@@ -607,7 +642,7 @@ async fn drive(
         reason += &format!(": {tail}");
     }
     end(run_id, "failed", Some(&reason), EndOpts::default()).await?;
-    Ok(())
+    Ok(None)
 }
 
 async fn attach_result(writer: &StepWriter, run_id: &str, res: &Value) -> Result<(), DbErr> {

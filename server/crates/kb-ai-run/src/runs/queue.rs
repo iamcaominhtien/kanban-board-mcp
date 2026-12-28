@@ -9,6 +9,7 @@ use kb_ai::store::{active_runs, get_profile, get_settings, loads, now_iso, parse
 use kb_ai::{audit, budget, guard, quota, runner_link};
 use kb_ai_work::releases;
 use kb_base::ctx;
+use kb_base::ctx::BoxFuture;
 use kb_db::Session;
 use kb_db::database;
 use kb_db::entities::{ai_account, ai_project_settings, ai_run, ai_team, member, ticket};
@@ -476,7 +477,11 @@ pub async fn recover_on_startup() -> Result<(), DbErr> {
 }
 
 /// `_start`: give a queued run its token and its task.
-pub(crate) async fn start(session: &Session, run: ai_run::Model) -> Result<(), DbErr> {
+pub(crate) fn start<'a>(session: &'a Session, run: ai_run::Model) -> BoxFuture<'a, Result<(), DbErr>> {
+    Box::pin(start_inner(session, run))
+}
+
+async fn start_inner(session: &Session, run: ai_run::Model) -> Result<(), DbErr> {
     let token = guard::new_token();
     let started_at = run.started_at.clone().filter(|s| !s.is_empty()).unwrap_or_else(now_iso);
     let (was_started, last_output) = (run.started_at.clone(), run.last_output_at.clone());

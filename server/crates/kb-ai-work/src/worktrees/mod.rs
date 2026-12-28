@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
+use kb_base::ctx::BoxFuture;
 use kb_base::{pypath, pytext, time};
 use kb_db::Session;
 use kb_db::entities::{ai_worktree, ticket};
@@ -291,7 +292,15 @@ fn setting_text(cfg: &Map<String, Value>, key: &str) -> Option<String> {
 ///
 /// A ticket of an approved release starts from the branch of that release, and the release ticket has the folder of the
 /// release (issue #494). A release that was not approved has none: a run on it only reads.
-pub async fn ensure(
+pub fn ensure<'a>(
+    session: &'a Session,
+    ticket: &'a ticket::Model,
+    fallback_folder: Option<&'a str>,
+) -> BoxFuture<'a, Result<Option<ai_worktree::Model>, Error>> {
+    Box::pin(ensure_inner(session, ticket, fallback_folder))
+}
+
+async fn ensure_inner(
     session: &Session,
     ticket: &ticket::Model,
     fallback_folder: Option<&str>,

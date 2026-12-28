@@ -7,6 +7,7 @@ use kb_ai::{audit, guard, steps, transcripts};
 use kb_ai_know::knowledge;
 use kb_ai_work::releases::{self, RunEnd};
 use kb_ai_work::worktrees;
+use kb_base::ctx::BoxFuture;
 use kb_base::secrets::redact;
 use kb_base::{pyjson, pytext};
 use kb_board::tickets as svc_tickets;
@@ -112,7 +113,11 @@ async fn chat_was_enough(run_id: &str, report: &Map<String, Value>, status: &str
 }
 
 /// `_finish`: the lead answered; keep its report, its lessons, its question or its closing comment, and end the run.
-pub(crate) async fn finish(run_id: &str, result: &Value) -> Result<(), RunError> {
+pub(crate) fn finish<'a>(run_id: &'a str, result: &'a Value) -> BoxFuture<'a, Result<(), RunError>> {
+    Box::pin(finish_inner(run_id, result))
+}
+
+async fn finish_inner(run_id: &str, result: &Value) -> Result<(), RunError> {
     let report: Map<String, Value> = match result.get("structured") {
         Some(Value::Object(map)) => map.clone(),
         _ => Map::new(),
@@ -305,7 +310,11 @@ async fn park_on(
 }
 
 /// `_needs_input`: the lead asked a person; the run parks until the answer.
-pub(crate) async fn needs_input(run_id: &str) -> Result<(), RunError> {
+pub(crate) fn needs_input<'a>(run_id: &'a str) -> BoxFuture<'a, Result<(), RunError>> {
+    Box::pin(needs_input_inner(run_id))
+}
+
+async fn needs_input_inner(run_id: &str) -> Result<(), RunError> {
     let (started_by, asked) = {
         let session = database::session();
         let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(()) };
@@ -491,7 +500,16 @@ fn capitalize(text: &str) -> String {
 }
 
 /// Move a run to an ended state (once): kills its token, closes the transcript, logs, tells people.
-pub async fn end(
+pub fn end<'a>(
+    run_id: &'a str,
+    state: &'a str,
+    reason: Option<&'a str>,
+    opts: EndOpts,
+) -> BoxFuture<'a, Result<Option<ai_run::Model>, RunError>> {
+    Box::pin(end_inner(run_id, state, reason, opts))
+}
+
+async fn end_inner(
     run_id: &str,
     state: &str,
     reason: Option<&str>,

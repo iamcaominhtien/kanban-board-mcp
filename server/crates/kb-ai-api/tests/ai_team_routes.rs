@@ -766,3 +766,33 @@ async fn running_run_routes() {
     rec.check("GET touches: what the person did", &c.get(&format!("/projects/{pid}/ai/team/touches")).await);
     rec.finish();
 }
+
+/// Each restart starts a new CLI inside the same run. Were the new one driven from within the old one, the stack would
+/// grow with every restart until the server died.
+#[tokio::test]
+async fn a_run_that_is_restarted_many_times_needs_no_more_stack() {
+    let name = "a_run_that_is_restarted_many_times_needs_no_more_stack";
+    let fake = [("FAKE_CLAUDE_MODE", "v2"), ("FAKE_CLAUDE_V2_WAIT_MESSAGE", "1"), ("FAKE_CLAUDE_WAIT", "60")];
+    let Some(f) = start(name, true, &fake).await else { return };
+    let c = &f.c;
+    sign_in(&f);
+    let (pid, _an) = project(c).await;
+    let team = id(&common::runner(&f, &pid, "Dev An", json!({})).await);
+    let t1 = ticket(c, &pid, "Fix add()", "todo").await;
+    c.post(&format!("/tickets/{t1}/ai/run"), json!({})).await.assert_status(200);
+    let one = format!("/ai/runs/{}", id(&wait_run(c, &t1, &["running", "failed", "finished"]).await));
+    for n in 1..=8 {
+        c.post_empty(&format!("{one}/restart")).await.assert_status(200);
+        let end = tokio::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            let run = c.get(&one).await.json();
+            if run["state"] == "running" && run["restarts"].as_array().is_some_and(|r| r.len() == n) {
+                break;
+            }
+            assert!(tokio::time::Instant::now() < end, "restart {n}: {run}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+    c.post(&format!("/ai/teams/{team}/pause"), json!({"cancel_current": true})).await.assert_status(200);
+    assert_eq!(c.get(&one).await.json()["state"], "cancelled");
+}

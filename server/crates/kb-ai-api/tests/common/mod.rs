@@ -121,6 +121,9 @@ async fn start_on(
         // the server starts the runs of the AI team in its own process (as `monkeypatch.delenv("KANBAN_RUNNER")` of the
         // Python tests does for the app they call), not in a runner process
         ("KANBAN_RUNNER".into(), "inprocess".into()),
+        // a worker thread has 2 MB; what the board does must fit well below that, also in a build without optimisation:
+        // a server whose stack is full dies in the middle of a request
+        ("RUST_MIN_STACK".into(), "1300000".into()),
     ];
     env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
     let server = Server::start_with(Options { env, clock, ..Options::default() }).await;
