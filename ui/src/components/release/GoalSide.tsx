@@ -39,6 +39,9 @@ function Bubble({ head = 'PM, in my own words', children }: Readonly<{ head?: st
       <b className="gl-row">
         <span className="gl-avatar" aria-hidden="true">
           <LineIcon name="asterisk" size={13} />
+          <b>
+            <LineIcon name="asterisk" size={6} />
+          </b>
         </span>
         {head}
       </b>
@@ -146,7 +149,9 @@ function NotAsked({ release, actions, onPlan, onOpenTeams }: Readonly<SideProps>
           <Bubble head="PM">
             <p>{words}</p>
           </Bubble>
-          {!empty && <TeamChoice release={release} team={team} onChoose={setChosen} />}
+          {!empty && (!byHand || release.pmTeams.length > 1) && (
+            <TeamChoice release={release} team={team} onChoose={setChosen} />
+          )}
           {trouble && <Note tone="bad">{trouble}</Note>}
           <div className="gl-row">
             <Button

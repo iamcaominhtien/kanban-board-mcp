@@ -65,7 +65,6 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
   const changeButton = useRef<HTMLButtonElement>(null);
   const ownField = useRef<HTMLInputElement>(null);
   const card = useRef<HTMLElement>(null);
-  const inOwn = useRef(false);
   const { answer } = point;
   const answered = answer !== null;
 
@@ -116,12 +115,6 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
     if (mayTakeFocus(card.current)) target.current.focus();
     setFocusNext(null);
   }, [focusNext, answered]);
-  useEffect(() => {
-    // somebody else's answer took the field away from under the person
-    if (!answered || !inOwn.current) return;
-    inOwn.current = false;
-    if (document.activeElement === document.body) changeButton.current?.focus();
-  }, [answered]);
 
   const chosen = (key: string) =>
     answer?.key === key || (sending !== null && 'option' in sending && sending.option === key);
@@ -209,13 +202,6 @@ export function PointCard({ releaseKey, point, number, off, actions }: Readonly<
               placeholder="Type an answer…"
               value={own}
               readOnly={off}
-              onFocus={() => {
-                inOwn.current = true;
-              }}
-              onBlur={(e) => {
-                // a field that goes away names no next place
-                if (e.relatedTarget) inOwn.current = false;
-              }}
               onChange={(e) => {
                 const { value } = e.target;
                 setOwn(() => value);

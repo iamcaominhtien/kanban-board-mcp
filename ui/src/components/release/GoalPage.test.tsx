@@ -581,6 +581,36 @@ describe('goal.page keeps what was typed', () => {
     await waitFor(() => expect(document.activeElement).toBe(button(RELOAD)));
   });
 
+  it('a save whose answer was lost is not said to have changed nothing', async () => {
+    show(asked());
+    await shows(RELOAD);
+    const lost = (next: Release) => async () => {
+      board.release = next;
+      throw new Error('Network Error');
+    };
+    await press(RELOAD);
+    type(LINE, 'Better words');
+    const saved = named(['reload', 'Better words'], ['link', OLD_LINK]);
+    http.put.mockImplementationOnce(lost(asked(saved)));
+    await press('Save');
+    await waitFor(() => expect(button('Better words')).toBeTruthy());
+    http.post.mockImplementationOnce(lost(asked({ ...saved, points: [answered('p1'), point('p2')] })));
+    await press(/Yes p1/);
+    await waitFor(() => expect(button('Change the answer of point 1')).toBeTruthy());
+    expect(words()).not.toContain("Couldn't");
+  });
+
+  it('somebody else’s answer moves no focus: a space would take it back', async () => {
+    show(asked());
+    await shows('Question p1?');
+    const own = screen.getAllByLabelText('Or answer in your own words')[0];
+    own.focus();
+    own.blur();
+    await look(asked({ points: [answered('p1', 'Ha'), point('p2')] }));
+    await waitFor(() => expect(button('Change the answer of point 1')).toBeTruthy());
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('words typed while an unchanged line is refused are not hidden', async () => {
     show(asked());
     await shows(RELOAD);
@@ -726,6 +756,7 @@ describe('goal.page keeps what was typed', () => {
     show(asked());
     await shows(RELOAD);
     await press(RELOAD);
+    type(LINE, 'Better words');
     screen.getByLabelText(LINE).focus();
     http.put.mockRejectedValueOnce(new Error('Network Error'));
     await press('Save');

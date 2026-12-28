@@ -328,6 +328,7 @@
 }
 
 .gl-avatar {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -336,6 +337,21 @@
   border-radius: 6px;
   background-color: #e2ecf5;
   color: #2f6fb0;
+}
+
+.gl .gl-avatar > b {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid var(--gl-surface);
+  border-radius: 50%;
+  background-color: #1e2a22;
+  color: #ffffff;
 }
 
 .gl-point {
@@ -677,8 +693,8 @@
   /* what needs the person comes before the goal on a phone */
   .gl-needs-you {
     grid-template-areas:
-      'head'
       'side'
+      'head'
       'main';
   }
 
