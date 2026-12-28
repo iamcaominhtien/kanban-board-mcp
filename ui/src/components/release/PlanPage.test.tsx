@@ -277,6 +277,41 @@ describe('plan.list', () => {
     noButton('Approve');
   });
 
+  it('a ticket added by hand is read while the others stay, and Approve waits', () => {
+    const tickets = [...four(), ticket(5, { ready: ready({ ready: false, read: false, reading: true }) })];
+    show(release({ tickets, planning: standing({ state: 'checking' }) }));
+    says('The reader is reading the new ticket', 'Checking', 'Wait for the check');
+    expect(isOff(button('Approve'))).toBe(true);
+  });
+
+  it('lists every reason a ticket is not ready', () => {
+    const missing = [
+      'The title has 3 characters. It needs 5 to 70.',
+      'The title is only “Fix”. Say what is fixed.',
+      'There is no criterion.',
+      '“Where” is empty',
+      'It waits for KAN-190, which is not in 5.12 and not Done.',
+    ];
+    show(release({ tickets: [ticket(1, { title: 'Fix', ready: ready({ ready: false, missing }) })] }));
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(expect.arrayContaining(missing));
+  });
+
+  it('shows a long title and a Vietnamese one whole', () => {
+    const long = 'saveTheFilterOfThePersonForEachProjectAndForEachBoardWithoutAskingAgain';
+    const vietnamese = 'Liên kết mở đúng những bộ lọc đã chọn';
+    show(release({ tickets: [ticket(1, { title: long }), ticket(2, { title: vietnamese })] }));
+    button(long);
+    button(vietnamese);
+    says('2 tickets, all ready');
+  });
+
+  it('says it is approving, and takes no second press', async () => {
+    http.post.mockReturnValue(new Promise(() => {}));
+    show(release());
+    await press('Approve');
+    says('The release is being approved.');
+  });
+
   it('one ticket, eleven, and more than twelve', () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => ticket(i + 1));
     const view = show(release({ tickets: many(1) }));
