@@ -5,7 +5,7 @@
 //   node design/home/fonts.mjs /tmp/fonts
 // Every family is under the SIL Open Font License 1.1; its licence text is copied beside the files.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +25,12 @@ const FONTS = [
 const packed = resolve(process.argv[2] ?? '.');
 const out = fileURLToPath(new URL('../../ui/src/home/assets/fonts/', import.meta.url));
 const work = mkdtempSync(join(tmpdir(), 'kb-fonts-'));
+// look for every package before the old fonts are removed
+const absent = FONTS.map(([, pkg]) => `${pkg}-${VERSION}.tgz`).filter((name) => !existsSync(join(packed, name)));
+if (absent.length) {
+  console.error(`missing in ${packed}: ${absent.join(', ')} (see the top of this file)`);
+  process.exit(1);
+}
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 

@@ -189,6 +189,7 @@ The boards draw no empty state for the other widgets. A ticket that needs one sa
 | `check.mjs --assets`, `assets.mjs`, `assets.test.mjs` | The check of the files Home ships, `ui/src/home/assets/`: sizes, frame counts, weight (14 MB at most) and the contrast of the letters. Needs Playwright on `NODE_PATH` |
 | `characters/` | How the characters are rendered, and a page that shows all of them: its `README.md` |
 | `fonts.mjs` | Writes `ui/src/home/assets/fonts/` from the npm packages of the boards' fonts |
+| `build/` | Scripts from the design hand-over, **for reference only**, see below |
 
 ## What the app ships
 
@@ -205,10 +206,21 @@ The boards draw no empty state for the other widgets. A ticket that needs one sa
 The stills never move. Six sprite strips (five kinds of star and the moon) are laid over them. `strips` gives
 each file and the size of its square frames; a strip is one row of `loop.frames` frames, `loop.ms` each.
 `ratios.<ratio>.places` says where each strip goes on that still, as `x`, `y` (top left corner) and `size`
-in pixels of the still; a strip is used in many places. Frame 0 of a strip is what the still already shows
-there, so a strip that holds still changes nothing. The stills were rendered with code that is not in this
-repository (`NOTICE`).
-| `build/` | Scripts from the design hand-over, **for reference only**, see below |
+in pixels of the still; a strip is used in many places. `x` and `y` can be negative, for a star at the edge.
+
+For whoever builds the Home screen:
+
+- Put the still and its strips in one box of the still's own ratio and give each place in percent of that box
+  (`left: x / width`, `top: y / height`, `width: size / width`), then scale and clip the box as a whole
+  (`overflow: hidden`). For a screen of another ratio, cover it with the nearest still.
+- All places of one strip show the same frame. A different start for each place (`animation-delay`) breaks
+  the unison, and then a place does not start on frame 0.
+- Frame 0 is what the still shows there, apart from the short sparkle rays of some stars. With reduced motion,
+  show the still alone.
+- Whoever imports `fonts/fonts.css` must also ship the `fonts/LICENSE-*.txt` files and `NOTICE` with the app:
+  the fonts' licence asks for it, and a bundler does not copy them by itself.
+
+The stills were rendered with code that is not in this repository (`NOTICE`).
 
 ### `build/`
 

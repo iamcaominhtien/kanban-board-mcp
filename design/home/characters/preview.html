@@ -22,6 +22,7 @@
   .art, .paint { background-repeat: no-repeat; mask-repeat: no-repeat; animation: play var(--loop) steps(var(--frames), jump-none) infinite; }
   .art { background-size: calc(var(--frames) * 100%) 100%; }
   .paint { background-color: var(--team); mix-blend-mode: multiply; mask-size: calc(var(--frames) * 100%) 100%; }
+  @media (prefers-reduced-motion: reduce) { .art, .paint { animation: none; } }
   @keyframes play { from { background-position-x: 0%; mask-position: 0% 0; } to { background-position-x: 100%; mask-position: 100% 0; } }
 </style>
 <h1>Home characters</h1>
@@ -50,6 +51,8 @@
   // a browser does not let a page opened from a file use an image as a CSS mask, so there it is drawn on a canvas
   const fromFile = location.protocol === "file:";
   const drawn = [];
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  let pending = false;
   let team = TEAMS.Frontend;
 
   const make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
@@ -94,7 +97,7 @@
   function tick(now) {
     for (const item of drawn) {
       const [frames, ms] = STATES[item.state];
-      const frame = Math.floor(now / ms) % frames;
+      const frame = still.matches ? 0 : Math.floor(now / ms) % frames;
       const context = item.canvas.getContext("2d");
       context.clearRect(0, 0, 320, 320);
       if (item.tinted.width >= frames * 320) context.drawImage(item.tinted, frame * 320, 0, 320, 320, 0, 0, 320, 320);
@@ -132,7 +135,14 @@
     for (const button of document.querySelectorAll("#teams button")) {
       button.setAttribute("aria-pressed", String(button.dataset.colour === colour));
     }
-    drawn.forEach(tint);
+    // the colour picker sends many events while it is dragged; tinting every sheet once a frame is enough
+    if (fromFile && !pending) {
+      pending = true;
+      requestAnimationFrame(() => {
+        pending = false;
+        drawn.forEach(tint);
+      });
+    }
   }
 
   document.getElementById("head").append(...Object.keys(STATES).map((state) => make("th", { scope: "col", textContent: state })));

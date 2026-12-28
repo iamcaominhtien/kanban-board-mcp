@@ -2,7 +2,7 @@
 // Needs Playwright on NODE_PATH.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,12 @@ after(() => rmSync(root, { recursive: true, force: true }));
 function run() {
   const result = spawnSync(process.execPath, [join(copy, 'design/home/check.mjs'), '--assets'], { cwd: tmpdir(), encoding: 'utf8' });
   return { code: result.status, out: result.stdout + result.stderr };
+}
+
+function editJson(path, change) {
+  const data = JSON.parse(readFileSync(path, 'utf8'));
+  change(data);
+  writeFileSync(path, JSON.stringify(data));
 }
 
 /** Runs the check with `file` changed by `change`, then puts the file back. */
@@ -46,13 +52,24 @@ test('the files as committed pass, and the contrast of each team colour is print
 
 const breaks = [
   ['a missing sheet', 'characters/pm_ask_mask.webp', (path) => rmSync(path), /pm_ask_mask\.webp: missing/],
-  ['15 frames where 16 belong', 'characters/dev_work_art.webp', (path) => copyFileSync(join(characters, 'dev_rest_art.webp'), path), /dev_work_art\.webp: is 2560 x 320, not 5120 x 320/],
+  ['8 frames where 16 belong', 'characters/dev_work_art.webp', (path) => copyFileSync(join(characters, 'dev_rest_art.webp'), path), /dev_work_art\.webp: is 2560 x 320, not 5120 x 320/],
   ['16 frames where 8 belong', 'characters/qa_rest_art.webp', (path) => copyFileSync(join(characters, 'qa_work_art.webp'), path), /qa_rest_art\.webp: is 5120 x 320, not 2560 x 320/],
   ['a picture of another ratio', 'paintings/starry-night-16x9.webp', (path) => copyFileSync(join(assets, 'paintings/starry-night-16x10.webp'), path), /16x9\.webp: is 2880 x 1800, not 3840 x 2160/],
   ['a text file as a sheet', 'characters/ba_done_art.webp', (path) => writeFileSync(path, 'not a picture'), /ba_done_art\.webp: is not a picture/],
   ['assets that are too heavy', 'fonts/fonts.css', (path) => writeFileSync(path, Buffer.alloc(14_000_000)), /over the 14000000 allowed/],
   ['a mask that paints the whole frame', 'characters/ux_rest_mask.webp', (path) => copyFileSync(join(characters, 'ux_rest_art.webp'), path), /ux_rest: frame \d/],
+  ['a place off the still', 'paintings/starry-night.json', (path) => editJson(path, (data) => (data.ratios['16x9'].places[0].x = 9000)), /16x9 places .* off the still/],
+  ['an unknown strip', 'paintings/starry-night.json', (path) => editJson(path, (data) => (data.ratios['21x9'].places[0].strip = 'comet')), /21x9 places an unknown strip comet/],
+  ['a json without strips', 'paintings/starry-night.json', (path) => writeFileSync(path, '{}'), /needs loop\.frames, strips and ratios/],
 ];
+
+test('the preview page lists the roles and letters of roles.json', () => {
+  const read = (file) => readFileSync(join(repo, 'design/home/characters', file), 'utf8');
+  const listed = /const ROLES = (\{[^}]*\});/.exec(read('preview.html'))[1];
+  const shown = JSON.parse(listed.replace(/(\w+):/g, '"$1":'));
+  const wanted = Object.entries(JSON.parse(read('roles.json'))).map(([name, role]) => [name, role.letters]);
+  assert.deepEqual(Object.entries(shown), wanted);
+});
 
 for (const [name, file, change, message] of breaks) {
   test(`${name} fails and is named`, () => {

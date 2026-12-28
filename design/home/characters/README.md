@@ -39,11 +39,32 @@ For each role and state, two WebP sheets of 320 x 320 frames in one row, of the 
 
 The app paints the team colour with CSS, so any colour works without a new file: the art below, and above it
 an element of the same size with `background-color: <team>`, `mask-image: <mask>` and `mix-blend-mode: multiply`,
-both inside an `isolation: isolate` box. `preview.html` does exactly this.
+both inside an `isolation: isolate` box. `preview.html` does exactly this. For the 16 frames of `work`:
+
+```css
+.sprite { position: relative; isolation: isolate; width: 144px; height: 144px; }
+.sprite > * { position: absolute; inset: 0; animation: play 1440ms steps(16, jump-none) infinite; }
+.art { background: url(dev_work_art.webp) 0 0 / 1600% 100% no-repeat; }
+.paint { background-color: #1b7a45; mix-blend-mode: multiply; mask: url(dev_work_mask.webp) 0 0 / 1600% 100% no-repeat; }
+@keyframes play { from { background-position-x: 0%; mask-position: 0% 0; } to { background-position-x: 100%; mask-position: 100% 0; } }
+```
+
+`jump-none` matters: with a plain `steps(16)` each step shows parts of two frames. A page opened from a file
+cannot use an image as a mask.
 
 White letters stay readable (4.5:1 or more) on the team colours `#1B7A45`, `#4F46C8`, `#B8327A` and `#4A5878`.
 A pale team colour (white, neon yellow) makes them hard to read: the screen that lets a user pick one has to
 keep it dark enough.
+
+## Add a role
+
+1. `roles.json`: the file name, the letters, the script's name for it (`model`) and the role in words.
+2. `vox6.py`: the same `model` in `COL` (body colour) and `NAME` (letters), its hat in the `elif w==...` list
+   and its tool in the table of tools (copy `plain`, which has a simple cap and no tool). A letter the script
+   has not drawn yet needs a glyph in `FONT`.
+3. `preview.html`: add it to `ROLES`.
+4. Render that role alone (below, with its `model` as the roles), then `pack.py` and the check.
+   `pack.py` packs every role, so the frames folder needs all of them: render all when it is empty.
 
 ## Render again
 

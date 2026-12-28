@@ -137,6 +137,19 @@ async function checkCharacters(page, roles) {
   return { wanted, worst };
 }
 
+/** Each place of a ratio names a strip and lies on its still, and the json gives the still's own size. */
+function checkPlaces(ratio, entry, strips) {
+  if (!entry) return;
+  const [width, height] = PAINTINGS[ratio];
+  const say = (what) => problems.push(`paintings/starry-night.json: ${ratio} ${what}`);
+  if (entry.width !== width || entry.height !== height) say(`says ${entry.width} x ${entry.height}, not ${width} x ${height}`);
+  for (const { strip, x, y, size } of entry.places ?? []) {
+    if (!strips[strip]) say(`places an unknown strip ${strip}`);
+    const onStill = size > 0 && x < width && y < height && x + size > 0 && y + size > 0;
+    if (!onStill) say(`places ${strip} off the still (x ${x}, y ${y}, size ${size})`);
+  }
+}
+
 async function checkPaintings(page) {
   let data;
   try {
@@ -154,6 +167,10 @@ async function checkPaintings(page) {
       problems.push(`paintings/${file}: is ${size ? size.join(' x ') : 'not a picture'}, not ${width} x ${height}`);
     }
   };
+  if (!data.strips || !data.ratios || !data.loop?.frames) {
+    problems.push('paintings/starry-night.json: needs loop.frames, strips and ratios');
+    return;
+  }
   const strips = Object.entries(data.strips);
   if (strips.length > MAX_STRIPS) problems.push(`paintings/starry-night.json: ${strips.length} strips, at most ${MAX_STRIPS}`);
   for (const [, strip] of strips) await sized(strip.file, strip.frameSize * data.loop.frames, strip.frameSize);
@@ -161,9 +178,7 @@ async function checkPaintings(page) {
     await sized(`starry-night-${ratio}.webp`, width, height);
     const places = data.ratios[ratio]?.places ?? [];
     if (!places.length) problems.push(`paintings/starry-night.json: ${ratio} places no strip`);
-    for (const place of places) {
-      if (!data.strips[place.strip]) problems.push(`paintings/starry-night.json: ${ratio} places an unknown strip ${place.strip}`);
-    }
+    checkPlaces(ratio, data.ratios[ratio], data.strips);
   }
   for (const file of readdirSync(`${assets}paintings`)) {
     if (!wanted.has(file)) problems.push(`paintings/${file}: starry-night.json does not name it`);
@@ -202,7 +217,7 @@ export async function checkAssets() {
     await checkPaintings(page);
     worst.forEach(({ ratio, role }, at) => {
       if (!role) return;
-      console.log(`white letters on ${TEAMS[at]}: ${ratio.toFixed(1)}:1 at least (worst: ${role})`);
+      console.log(`white letters on ${TEAMS[at]}: ${ratio.toFixed(1)}:1 at least (work, first frame; worst: ${role})`);
       if (ratio < CONTRAST) problems.push(`characters/${role}: white letters on ${TEAMS[at]} are ${ratio.toFixed(1)}:1, under ${CONTRAST}:1`);
     });
   } finally {
