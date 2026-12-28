@@ -84,6 +84,16 @@ function getBinaryExtension(platform) {
   return platform === 'win32' ? '.exe' : '';
 }
 
+/** Whether a process with this id exists (one of another user counts too). */
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
 /**
  * Where the packaged server and stdio MCP programs are looked up: `<result>/kanban-mcp-stdio/`.
  *
@@ -110,7 +120,9 @@ function prepareProgramsPath({ env, isPackaged, resourcesPath, userDataPath, ver
     fsImpl.mkdirSync(target, { recursive: true });
     // what a start that was killed while copying left behind
     for (const left of fsImpl.readdirSync(target)) {
-      if (left.endsWith('.tmp')) fsImpl.rmSync(path.join(target, left), { force: true });
+      // a second start may be copying right now: its file carries its process id
+      const writer = /\.(\d+)\.tmp$/.exec(left)?.[1];
+      if (writer && !isRunning(Number(writer))) fsImpl.rmSync(path.join(target, left), { force: true });
     }
     for (const name of names) {
       tmp = path.join(target, `${name}.${process.pid}.tmp`);

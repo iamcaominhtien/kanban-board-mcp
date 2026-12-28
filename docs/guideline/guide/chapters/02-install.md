@@ -19,7 +19,7 @@ The installers are on the project’s Releases page, `github.com/iamcaominhtien/
     The macOS app is not notarized. The first time, right-click it and choose **Open**.
 
 !!! note "Linux and the web version"
-    The app reads the same settings file, `~/.kanban-board/config.json`, so it shows the data folder or database server you chose in the web version. If you chose neither, the app starts with an empty board of its own: before you install, choose a data folder in the web version’s Settings › Storage & backup, then stop the web version.
+    The app reads the same settings file, `~/.kanban-board/config.json`, so it shows the data folder or database server you chose in the web version. Attachments live in the data folder, also when the board is in a database, so choose one before you switch. If you chose neither, the app starts with an empty board of its own: before you install, choose a data folder in the web version’s Settings › Storage & backup (type its full path, do not use `~`), then stop the web version.
 
 !!! note "Linux: remove the app, or if it does not start"
     `sudo dpkg -r kanban-board` removes the deb; your data stays. If an AppImage does nothing when you open it, start it from a terminal to read why. On Ubuntu 23.10 and later prefer the deb, which needs no extra switch.

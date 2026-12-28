@@ -120,7 +120,7 @@ Electron app with the UI, server and MCP stdio in one installer: macOS (x64 + ar
 
 ### Linux
 
-**Coming from the web version? Read this first.** The app reads the same settings file, `~/.kanban-board/config.json`. A data folder you chose in the web version is used by the app too, so you see the same board with its attachments. A PostgreSQL or MySQL database is shared as well, but attachments live in the data folder: choose one before you switch. If you chose neither, the app starts with an empty board of its own in `~/.config/kanban-board-desktop/`. To keep your board, before you install: in the web version open Settings › Storage & backup, choose a data folder (type its full path, for example `/home/<you>/.kanban-board/data`; `~` is not accepted), then stop the web version. Run one of the two at a time on the same data.
+**Coming from the web version? Read this first.** The app reads the same settings file, `~/.kanban-board/config.json`. A data folder you chose in the web version is used by the app too, so you see the same board with its attachments. A PostgreSQL or MySQL database is shared as well, but attachments live in the data folder: choose one before you switch. If you chose neither, the app starts with an empty board of its own in `~/.config/kanban-board-desktop/`. To keep your board, before you install: in the web version open Settings › Storage & backup, choose a data folder (type its full path, for example `/home/<you>/.kanban-board/data`; do not use `~`), then stop the web version. Run one of the two at a time on the same data.
 
 Ubuntu, Debian and others that use `.deb` (the recommended way; it adds the app to the menu):
 

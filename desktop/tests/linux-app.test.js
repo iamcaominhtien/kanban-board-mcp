@@ -214,9 +214,10 @@ test('a copy left half done by a killed start is removed by the next one', () =>
   const { args } = mounted();
   const target = path.join(args.userDataPath, 'kanban-mcp-stdio');
   fs.mkdirSync(target);
-  fs.writeFileSync(path.join(target, 'kanban-server.999.tmp'), 'half');
+  fs.writeFileSync(path.join(target, 'kanban-server.999999999.tmp'), 'half');
+  fs.writeFileSync(path.join(target, `kanban-server.${process.ppid}.tmp`), 'another start is writing');
   prepareProgramsPath(args);
-  assert.deepEqual(fs.readdirSync(target).sort(), ['kanban-mcp-stdio', 'kanban-server']);
+  assert.deepEqual(fs.readdirSync(target).sort(), ['kanban-mcp-stdio', 'kanban-server', `kanban-server.${process.ppid}.tmp`]);
 });
 
 test('the export command of an AppImage started without FUSE keeps that switch', () => {
