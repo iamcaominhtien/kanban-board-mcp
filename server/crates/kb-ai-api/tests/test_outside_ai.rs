@@ -316,3 +316,42 @@ async fn two_stdio_programs_side_by_side_get_two_names() {
     assert_eq!(labels(&list), ["Claude Code", "Claude Code 2"], "{list:?}");
     assert_ne!(list[0]["ticket_id"], list[1]["ticket_id"]);
 }
+
+#[tokio::test]
+async fn an_answer_taken_back_is_never_given_out() {
+    let s = start().await;
+    let (project, first, _) = board(&s).await;
+    let a = session(&s, "one", "claude-code");
+    let id = text(&call(&a, "ask_person", example(&first)).await["id"]);
+    let path = format!("/questions/{id}");
+    s.client().post(&format!("{path}/answer"), json!({"key": "yes"})).await.assert_status(200);
+    s.client().post(&format!("{path}/undo"), json!({})).await.assert_status(200);
+    later(&s, 11);
+    let found = call(&a, "ask_person", json!({"action": "check", "id": id})).await;
+    assert_eq!(found["state"], "open", "{found}");
+    assert_eq!(found.get("answer").filter(|v| !v.is_null()), None, "{found}");
+    assert_eq!(question(&s, &project, "open").await.len(), 1);
+
+    s.client().post(&format!("{path}/answer"), json!({"text": "Ảnh từ staging, 明天"})).await.assert_status(200);
+    later(&s, 11);
+    let waiting = json!({"action": "check", "id": id, "wait_seconds": 20});
+    assert_eq!(call(&a, "ask_person", waiting).await["answer"]["text"], "Ảnh từ staging, 明天");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn twelve_sessions_at_once_get_twelve_names() {
+    let s = start().await;
+    let (project, first, _) = board(&s).await;
+    let mut calls = tokio::task::JoinSet::new();
+    for n in 0..12 {
+        let (a, ticket) = (session(&s, &format!("c{n}"), "claude-code"), first.clone());
+        calls.spawn(async move { comment(&a, &ticket, "hello").await });
+    }
+    calls.join_all().await;
+    let labels = labels(&outside(&s, &project).await);
+    let mut expected: Vec<String> = (2..=12).map(|n| format!("Claude Code {n}")).collect();
+    expected.push("Claude Code".to_string());
+    expected.sort();
+    assert_eq!(labels, expected);
+    assert_eq!(ticket(&s, &first).await["comments"].as_array().expect("comments").len(), 12);
+}
