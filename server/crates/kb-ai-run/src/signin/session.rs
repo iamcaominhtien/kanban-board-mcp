@@ -133,7 +133,7 @@ impl SignIn {
             account_id: account_id.to_string(),
             by: by.to_string(),
             argv,
-            started: kb_base::time::epoch(),
+            started: kb_base::time::real_epoch(),
             was_signed_in,
             console,
             state: Mutex::new(State {
@@ -218,7 +218,7 @@ impl SignIn {
             "exit_code": state.exit_code,
             "signed_in": state.signed_in,
             "duplicate_of": state.duplicate_of,
-            "elapsed": (kb_base::time::epoch() - self.started) as i64,
+            "elapsed": (kb_base::time::real_epoch() - self.started) as i64,
             "account": state.account,
             "phase": screen.phase,
             "url": screen.url,

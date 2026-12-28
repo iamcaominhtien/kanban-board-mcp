@@ -909,7 +909,7 @@ pub async fn plane_png(
     );
     let folder = canvas_dir(&c.id)?;
     // a name of its own, so two pictures of the same canvas at once do not meet
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()); // real time: makes a temporary name unique
     let name = format!(".plane-{}-{stamp}.html", std::process::id());
     std::fs::write(folder.join(&name), page_html)?;
     let shown = ((width * scale).ceil() as i64).max(200);

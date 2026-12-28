@@ -1,2 +1,5 @@
 # Git Bash on Windows does not run a script with CRLF line ends
 *.sh text eol=lf
+
+# design/MANIFEST.json holds the sha256 of these files: never convert their line ends
+design/source/** -text

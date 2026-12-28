@@ -37,6 +37,8 @@ export class Session {
       timezoneId: 'UTC',
     });
     this.context.setDefaultTimeout(8000);
+    // installed before any page loads, so that it can be set later; it goes on running by itself
+    if (this.scenario.clock) await this.context.clock.install();
     if (measuring()) { this.recorder = new Recorder(this); await this.recorder.attachContext(this.context); }
     if (this.apiFallback404) {
       // The Rust server answers a route it does not serve yet with the UI's index.html (200). The UI crashes on that
@@ -57,6 +59,18 @@ export class Session {
     }
     this.page = await this.newPage();
     return this;
+  }
+
+  // Lets hours pass for the server and for every page of this context (`clock: true` on the scenario): the pages'
+  // time is set and goes on running. No timer of a page fires for the hours skipped; what a page shows changes when
+  // it next draws it.
+  get clock() {
+    return {
+      forward: async (hours) => {
+        const seconds = this.server.forwardClock(hours);
+        await this.context.clock.setSystemTime(new Date(Date.now() + seconds * 1000));
+      },
+    };
   }
 
   async newPage() {

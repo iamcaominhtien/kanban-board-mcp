@@ -11,6 +11,7 @@ pub mod docs;
 pub mod docs_page;
 pub mod docs_rich;
 pub mod docs_sites;
+pub mod findings;
 pub mod ideas;
 pub mod members;
 pub mod memory;
@@ -29,8 +30,8 @@ pub use canvases::{
     ticket_guide, update_canvas_frame, write_canvas_design_system,
 };
 pub use checklists::{
-    add_acceptance_criterion, add_sub_task, delete_acceptance_criterion, delete_sub_task, toggle_acceptance_criterion,
-    toggle_sub_task,
+    add_acceptance_criterion, add_sub_task, delete_acceptance_criterion, delete_sub_task, record_criterion_result,
+    toggle_acceptance_criterion, toggle_sub_task, update_acceptance_criterion,
 };
 pub use comments::{add_comment, attach_file, delete_comment, list_comments, restore_comment, update_comment};
 pub use diagrams::{
@@ -44,6 +45,7 @@ pub use docs::{
     restore_docs_version, search_docs, unlink_ticket_doc, update_docs_page, upload_file,
 };
 pub use docs_page::{export_docs, list_docs_templates, set_docs_settings};
+pub use findings::{add_finding, list_findings, update_finding};
 pub use ideas::{
     create_idea_ticket, get_idea_activity_trail, get_idea_ticket, list_idea_assumptions, list_idea_tickets,
 };

@@ -23,4 +23,5 @@ What nobody can answer yet, each with who can. They are answered before anyone b
 
 ## Next
 
-The examples become acceptance criteria and test cases (Given / When / Then).
+The examples become acceptance criteria and test cases (Given / When / Then), each criterion with its check,
+`<what to do> → <exact result>`, in the ticket's field `check`.

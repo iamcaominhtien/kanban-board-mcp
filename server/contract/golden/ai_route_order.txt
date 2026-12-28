@@ -91,6 +91,11 @@ POST /projects/{project_id}/ai/worktrees/cleanup
 POST /tickets/{ticket_id}/ai/merge
 PATCH /tickets/{ticket_id}/ai/handover
 POST /tickets/{ticket_id}/ai/worktree/open
+GET /tickets/{ticket_id}/criteria-state
+GET /tickets/{ticket_id}/checks
+POST /tickets/{ticket_id}/checks
+GET /tickets/{ticket_id}/checks/folder
+POST /checks/{check_id}/cancel
 GET /ai/catalogue
 GET /ai/board-skills
 GET /projects/{project_id}/ai/plugins

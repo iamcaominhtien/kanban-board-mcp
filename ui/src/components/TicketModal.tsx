@@ -14,9 +14,6 @@ import {
   useUpdateComment,
   useDeleteComment,
   useRestoreComment,
-  useAddAcceptanceCriterion,
-  useToggleAcceptanceCriterion,
-  useDeleteAcceptanceCriterion,
   useAddSubTask,
   useToggleSubTask,
   useDeleteSubTask,
@@ -54,7 +51,7 @@ import { itemFromUpload, usePreview } from './preview/PreviewContext';
 import { SketchOwnerContext } from './sketch/SketchContext';
 import { CanvasOwnerContext } from './canvas/CanvasContext';
 import { FileCategoryIcon, getFileTypeMeta, formatFileSize } from '../utils/fileIcons';
-import { AcceptanceCriteriaSection } from './AcceptanceCriteriaSection';
+import { CriteriaPanel } from './criteria/CriteriaPanel';
 import { RelationsSection } from './RelationsSection';
 import { TicketDocsSection } from './docs/TicketDocsSection';
 import { TicketDocsHost } from './docs/TicketDocsHost';
@@ -452,9 +449,6 @@ function TicketModalInner({
   const deleteCommentMutation = useDeleteComment();
   const restoreCommentMutation = useRestoreComment();
   const [focusCommentId, setFocusCommentId] = useState<string | null>(null);
-  const addACMutation = useAddAcceptanceCriterion();
-  const toggleACMutation = useToggleAcceptanceCriterion();
-  const deleteACMutation = useDeleteAcceptanceCriterion();
   const updateTicketStatusMutation = useUpdateTicketStatus();
   const addSubTaskMutation = useAddSubTask();
   const toggleSubTaskMutation = useToggleSubTask();
@@ -624,7 +618,10 @@ function TicketModalInner({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       const el = document.activeElement as HTMLElement | null;
-      if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
+      // a tick box is a control, not a field: nothing is typed into it
+      const field =
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(el?.tagName ?? '') && !el?.matches('input[type="checkbox"]');
+      if (el && (el.isContentEditable || field)) return;
       if (document.querySelectorAll('[role="dialog"]').length > 1) return;
       // the New Ticket form hears Escape from inside itself: one press must not count twice
       if (el && panelRef.current?.contains(el) && createFormRef.current) return;
@@ -2574,19 +2571,7 @@ function TicketModalInner({
                         )}
 
                         {/* Acceptance Criteria */}
-                        <AcceptanceCriteriaSection
-                          acceptanceCriteria={ticket.acceptanceCriteria ?? []}
-                          onAdd={(text) => {
-                            addACMutation.mutate({ ticketId: ticket.id, text });
-                          }}
-                          onToggle={(id) => {
-                            toggleACMutation.mutate({ ticketId: ticket.id, criterionId: id });
-                          }}
-                          onDelete={(id) => {
-                            deleteACMutation.mutate({ ticketId: ticket.id, criterionId: id });
-                          }}
-                          ai={{ projectId: ticket.projectId, ticketId: ticket.id }}
-                        />
+                        <CriteriaPanel ticket={ticket} onOpenRun={aiTicketActions.openRun} />
 
                         {/* Relations */}
                         <RelationsSection

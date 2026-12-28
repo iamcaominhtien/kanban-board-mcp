@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use kb_ai::store::{loads, now_iso, parse_iso, py_int};
 use kb_base::{events, pyjson, time};
 use kb_db::Session;
@@ -51,7 +51,7 @@ fn when(iso: Option<&str>) -> Option<chrono::DateTime<chrono::FixedOffset>> {
 /// `_rows`: the project's insights; a snooze that is over wakes its insight (open, unseen) on the way.
 async fn rows(session: &Session, project_id: &str) -> Result<Vec<ai_insight::Model>, DbErr> {
     let stored = ai_insight::Entity::find().filter(ai_insight::Column::ProjectId.eq(project_id)).all(session).await?;
-    let now = Utc::now();
+    let now = kb_base::time::now();
     let mut woke = false;
     let mut out = Vec::with_capacity(stored.len());
     for i in stored {
@@ -308,7 +308,7 @@ pub async fn set_state(session: &Session, insight_id: &str, action: &str, hours:
     match action {
         "snooze" => {
             row.state = Set("snoozed".to_string());
-            row.snoozed_until = Set(Some(time::iso(&(Utc::now() + Duration::hours(hours.max(1))))));
+            row.snoozed_until = Set(Some(time::iso(&(kb_base::time::now() + Duration::hours(hours.max(1))))));
         }
         "dismiss" => row.state = Set("dismissed".to_string()),
         "restore" => {
@@ -336,7 +336,7 @@ pub async fn snooze_all(session: &Session, project_id: &str, hours: i64) -> Resu
         .filter(ai_insight::Column::State.eq("open"))
         .all(session)
         .await?;
-    let until = time::iso(&(Utc::now() + Duration::hours(hours)));
+    let until = time::iso(&(kb_base::time::now() + Duration::hours(hours)));
     let count = rows.len();
     for i in rows {
         let mut row = kb_db::edit(i);

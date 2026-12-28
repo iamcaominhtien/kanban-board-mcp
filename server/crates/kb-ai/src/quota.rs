@@ -178,7 +178,7 @@ pub fn held(row: Option<&ai_account_state::Model>, now: Option<DateTime<Utc>>) -
     let row = row?;
     let held_until = row.held_until.as_deref().filter(|h| !h.is_empty())?;
     let until = crate::store::parse_iso(Some(held_until))?;
-    (until.with_timezone(&Utc) > now.unwrap_or_else(Utc::now)).then(|| held_until.to_string())
+    (until.with_timezone(&Utc) > now.unwrap_or_else(kb_base::time::now)).then(|| held_until.to_string())
 }
 
 /// Accounts whose window reopened: clear the hold (their runs start in the same tick).

@@ -23,7 +23,7 @@ pub use files::{
     MAX_PREVIEW_BYTES, MAX_UPLOAD_BYTES, SavedText, create_folder, delete_entry, open_in_file_manager,
     read_text_preview, read_text_preview_async, resolve_file, save_text, save_upload, save_upload_limited,
 };
-pub use sweep::{SWEEP_INTERVAL_SECONDS, sweep_expired, sweep_loop};
+pub use sweep::{SWEEP_INTERVAL_SECONDS, check_test_clock, sweep_expired, sweep_loop};
 pub use transfer::{can_keep_copy, keep_copy, move_to_ticket, transfer_workspace};
 
 /// What a function of this module fails with.

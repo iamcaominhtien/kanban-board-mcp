@@ -5,12 +5,13 @@
 
 use std::path::{Path, PathBuf};
 
-use kb_base::pytext;
-use kb_db::entities::{ai_run, ai_worktree};
-use kb_db::sea_orm::EntityTrait;
+use kb_base::{pytext, time};
+use kb_db::entities::{ai_run, ai_worktree, board_commit};
+use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
 use serde_json::{Value, json};
 
 use super::{Error, after_status, fail, git, git_try, porcelain};
+use crate::freshness::LEFTOVERS;
 
 const OUTPUT_DIRS: [&str; 18] = [
     "qa",
@@ -144,6 +145,18 @@ impl MoveOutcome {
     }
 }
 
+/// `parent/name`, with a number behind it when that folder is there: the same second can come twice (a clock set back),
+/// and files moved into the first one would replace those of the same name.
+fn free_folder(parent: &Path, name: &str) -> PathBuf {
+    let mut folder = parent.join(name);
+    let mut n = 1;
+    while folder.exists() {
+        n += 1;
+        folder = parent.join(format!("{name}-{n}"));
+    }
+    folder
+}
+
 fn move_file(src: &Path, target: &Path) -> std::io::Result<()> {
     // `shutil.move`: a rename, or a copy and a delete across file systems
     if std::fs::rename(src, target).is_ok() {
@@ -163,6 +176,10 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
         let Some(row) = row.filter(|r| r.state != "removed" && Path::new(&r.path).is_dir()) else {
             return Ok(MoveOutcome::NoWorktree);
         };
+        // a command of a check may be writing these files
+        if crate::checks::holds_folder(&session, ticket_id).await? {
+            return fail(crate::checks::BUSY_FOLDER);
+        }
         let found = outputs_in(&porcelain(&row.path).await?);
         if found.is_empty() {
             return Ok(MoveOutcome::Nothing);
@@ -178,17 +195,17 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
         (row, (root, found))
     };
     let (root, found) = root;
-    let dest: PathBuf = root.join("from-worktree").join(chrono::Local::now().format("%Y-%m-%d-%H%M%S").to_string());
+    let name = kb_base::time::local_now().format("%Y-%m-%d-%H%M%S").to_string();
     let base = std::fs::canonicalize(&row.path).unwrap_or_else(|_| PathBuf::from(&row.path));
-    let dest_move = dest.clone();
-    let moved = tokio::task::spawn_blocking(move || {
+    let (moved, dest) = tokio::task::spawn_blocking(move || {
+        let dest = free_folder(&root.join("from-worktree"), &name);
         let mut moved = Vec::new();
         for rel in found {
             let src = std::fs::canonicalize(base.join(&rel)).unwrap_or_else(|_| base.join(&rel));
             if !src.is_file() || !src.starts_with(&base) || src == base {
                 continue;
             }
-            let target = dest_move.join(&rel);
+            let target = dest.join(&rel);
             if let Some(parent) = target.parent() {
                 if std::fs::create_dir_all(parent).is_err() {
                     continue;
@@ -207,7 +224,7 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
                 parent = p.parent().map(Path::to_path_buf);
             }
         }
-        moved
+        (moved, dest)
     })
     .await
     .map_err(|e| Error::Other(e.to_string()))?;
@@ -308,6 +325,9 @@ pub async fn log_tidy(ticket_id: &str, result: &MoveOutcome, by: Option<&str>) -
 pub async fn commit_now(ticket_id: &str, by: &str) -> Result<Value, Error> {
     let row = {
         let session = kb_db::session();
+        if crate::checks::holds_folder(&session, ticket_id).await? {
+            return fail(crate::checks::BUSY_FOLDER);
+        }
         ai_worktree::Entity::find_by_id(ticket_id).one(&session).await?
     };
     let Some(row) = row.filter(|r| r.state != "removed" && Path::new(&r.path).is_dir()) else {
@@ -318,14 +338,51 @@ pub async fn commit_now(ticket_id: &str, by: &str) -> Result<Value, Error> {
         return Ok(json!({"committed": false, "moved": [], "left": []}));
     }
     let committed =
-        commit_leftovers(&row, &format!("{ticket_id}: changes left in the worktree, committed by {by}")).await?;
+        commit_leftovers(&row, &format!("{ticket_id}: changes left in the worktree, committed by {by}"), None).await?;
     let left = outputs_in(&porcelain(&row.path).await?);
     Ok(json!({"committed": committed, "left": left}))
 }
 
 /// Commit what the AI left uncommitted on its branch (a hand-over never drops work). True when it committed. Its
-/// outputs (screenshots, logs, reports) go to the Workspace first: they are not code.
-pub(crate) async fn commit_leftovers(row: &ai_worktree::Model, message: &str) -> Result<bool, Error> {
+/// outputs (screenshots, logs, reports) go to the Workspace first: they are not code. The commit is noted in
+/// `board_commit`; `ended_run` is the run that ended with it, when the hand-over of that run's end makes it.
+pub(crate) async fn commit_leftovers(
+    row: &ai_worktree::Model,
+    message: &str,
+    ended_run: Option<&str>,
+) -> Result<bool, Error> {
+    let before = head(&row.path).await?;
+    let committed = commit_left(row, message).await?;
+    let after = head(&row.path).await?;
+    if committed && after != before {
+        note_board_commit(&row.ticket_id, &after, ended_run).await?;
+    }
+    Ok(committed)
+}
+
+/// The id of the commit the folder is on (empty before the first one).
+async fn head(path: &str) -> Result<String, Error> {
+    let out = git_try(path, &["rev-parse", "--verify", "-q", "HEAD"]).await?;
+    Ok(pytext::strip(&out.stdout).to_string())
+}
+
+async fn note_board_commit(ticket_id: &str, sha: &str, ended_run: Option<&str>) -> Result<(), Error> {
+    let session = kb_db::session();
+    board_commit::Model {
+        id: time::uuid4(),
+        ticket_id: ticket_id.to_string(),
+        sha: sha.to_string(),
+        kind: LEFTOVERS.to_string(),
+        at: time::now_iso(),
+        run_id: ended_run.map(str::to_string),
+    }
+    .into_active_model()
+    .insert(&session)
+    .await?;
+    session.commit().await?;
+    Ok(())
+}
+async fn commit_left(row: &ai_worktree::Model, message: &str) -> Result<bool, Error> {
     let result = move_outputs(&row.ticket_id).await?;
     log_tidy(&row.ticket_id, &result, None).await?;
     if !result.left().is_empty() {
@@ -348,4 +405,19 @@ pub(crate) async fn commit_leftovers(row: &ai_worktree::Model, message: &str) ->
     git(&row.path, &["add", "-A"]).await?;
     git_try(&row.path, &["commit", "-m", message, "--no-verify"]).await?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_that_comes_twice_gets_its_own_folder() {
+        let parent = tempfile::tempdir().unwrap();
+        for wanted in ["t", "t-2", "t-3"] {
+            let folder = free_folder(parent.path(), "t");
+            assert_eq!(folder, parent.path().join(wanted));
+            std::fs::create_dir(folder).unwrap();
+        }
+    }
 }

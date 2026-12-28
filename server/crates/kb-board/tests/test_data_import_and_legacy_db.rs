@@ -395,3 +395,29 @@ async fn the_other_servers_export_can_be_imported() {
         assert_eq!(files_in(&s.uploads_dir()), vec!["peer.png"]);
     }
 }
+
+/// A backup brings another board's rows, its schedules too: a clock that a test moved for its own data is refused from
+/// the import on.
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn an_import_ends_the_moved_clock() {
+    if !skip_unless_available("an_import_ends_the_moved_clock") {
+        return;
+    }
+    let s = Server::start_with(testkit::Options { clock: true, ..Default::default() }).await;
+    let c = s.client();
+    // the day a ticket made now is stamped with, in a new project
+    let made = async |key: &str| {
+        let pid = id(&project(&c, key, key).await);
+        let ticket = c.post(&format!("/projects/{pid}/tickets"), json!({"title": "t"})).await.json();
+        ticket["created_at"].as_str().unwrap()[..10].to_string()
+    };
+    let today = || chrono::Utc::now().format("%Y-%m-%d").to_string();
+    project(&c, "Backed up", "BAK").await;
+    let backup = c.get("/data/export").await;
+    s.clock().forward(48);
+    assert_ne!(made("MOV").await, today());
+    let r = import(&c, "kanban-export.zip", backup.body.to_vec()).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(made("REA").await, today(), "{}", s.output());
+}
