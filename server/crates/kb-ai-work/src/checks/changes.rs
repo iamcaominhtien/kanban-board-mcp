@@ -397,7 +397,9 @@ pub async fn restore(dir: &Path, list: &[Change], marks: &Marks) -> Result<Vec<C
         // without `-f` it leaves a file that is there alone; it also grumbles about files that were only staged
         let write = quiet(&["checkout-index", "-q", "-u", "-z", "--stdin"]);
         if git_fed(dir, &write, &[], &tracked).await.is_err() {
-            // git may end at the first file it cannot write: the ones after it are written one by one
+            // git may end at the first file it cannot write: the ones after it are written one by one, without `-u`,
+            // so that a lock somebody else holds on the index is no reason to leave them out
+            let write = quiet(&["checkout-index", "-q", "-z", "--stdin"]);
             for change in list.iter().filter(|c| !new(c)) {
                 if dir.join(change.os_path()).symlink_metadata().is_err() {
                     let _ = git_fed(dir, &write, &[], &[&change.path[..], &[0]].concat()).await;

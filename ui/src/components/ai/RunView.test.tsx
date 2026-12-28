@@ -97,12 +97,12 @@ describe('the run on a ticket', () => {
 
   it('says above the question that words sent to the run wait for the checks, only while they do', async () => {
     const asks = run({ state: 'needs_input', live: false, question: { text: 'Which port?', options: [] } as never });
-    setup(asks, [], { wordsWait: true });
+    setup(asks, [], { wordsWait: ['r2'] });
     expect((await screen.findByTestId('words-wait')).textContent).toBe(
       'Words sent to this run wait until the checks in this folder have ended. There is no need to send them again.',
     );
     cleanup();
-    setup(asks, [], { wordsWait: false });
+    setup(asks, [], { wordsWait: ['r1'] });
     await screen.findByTestId('ai-question-card');
     await waitFor(() => expect(http.get).toHaveBeenCalledWith('/tickets/KAN-1/checks/folder'));
     expect(screen.queryByTestId('words-wait')).toBeNull();

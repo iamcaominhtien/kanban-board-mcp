@@ -34,6 +34,7 @@ use crate::proc::{self, Captured, ProcError, Spec};
 mod handover;
 mod outputs;
 
+pub(crate) use handover::review_pushes;
 pub use handover::{
     Handover, after_run, clear_deferred, guess_route, merge, on_review, on_status, route_for, set_handover, tidy_later,
 };

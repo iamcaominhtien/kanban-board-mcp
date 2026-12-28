@@ -215,24 +215,35 @@ pub async fn holds_folder(session: &Session, ticket_id: &str) -> Result<bool, Db
     Ok(batch_rows(session, &queued.batch).await?.iter().any(|row| row.started_at.is_some()))
 }
 
-/// Whether words for a run of the ticket that asks something lie with the runner, which gives them to the run when the
+/// The runs of the ticket that ask something and for which words lie with the runner: it gives them to the run when the
 /// check in the folder has ended.
-async fn words_wait(session: &Session, ticket_id: &str) -> Result<bool, DbErr> {
+async fn words_wait(session: &Session, ticket_id: &str) -> Result<Vec<String>, DbErr> {
     let asking = ai_run::Entity::find()
         .filter(ai_run::Column::TicketId.eq(ticket_id))
         .filter(ai_run::Column::State.eq("needs_input"))
         .all(session)
         .await?;
     if asking.is_empty() {
-        return Ok(false);
+        return Ok(Vec::new());
     }
     let left = ai_run_command::Entity::find()
         .filter(ai_run_command::Column::RunId.is_in(asking.iter().map(|run| run.id.as_str())))
         .filter(ai_run_command::Column::Command.is_in(["message", "answer"]))
         .filter(ai_run_command::Column::TakenAt.is_null())
-        .one(session)
+        .all(session)
         .await?;
-    Ok(left.is_some())
+    let runs: HashSet<String> = left.into_iter().map(|command| command.run_id).collect();
+    Ok(runs.into_iter().collect())
+}
+
+/// Whether the hand-over that the ticket's status asks for waits for its folder. One of a status that the ticket has
+/// left meanwhile does not happen any more, and Review hands nothing over on the route `local`.
+async fn handover_waits(session: &Session, ticket: &ticket::Model, row: &ai_worktree::Model) -> Result<bool, Error> {
+    if !move_waits(&ticket.id, &ticket.status) {
+        return Ok(false);
+    }
+    Ok(ticket.status != "review"
+        || crate::worktrees::review_pushes(session, row).await.map_err(|err| Error::Other(err.to_string()))?)
 }
 
 /// Whether a run of the team is at work in the ticket's folder now.
@@ -327,6 +338,11 @@ pub async fn folder_info(ticket_id: &str) -> Result<Value, Error> {
             }
         }
     }
+    let handover = match &row {
+        Some(row) if busy => handover_waits(&session, &ticket, row).await?,
+        _ => false,
+    };
+    let words = if busy { words_wait(&session, ticket_id).await? } else { Vec::new() };
     let commands: Map<String, Value> =
         KINDS.iter().map(|kind| ((*kind).to_string(), json!(setup.command(kind)))).collect();
     Ok(json!({
@@ -339,8 +355,8 @@ pub async fn folder_info(ticket_id: &str) -> Result<Value, Error> {
         "blocked": blocked,
         "waits": run::waits(ticket_id),
         // what the person asked for meanwhile and does not see happen: it goes on when the check has ended
-        "handover_waits": busy && ["review", "done"].iter().any(|status| move_waits(ticket_id, status)),
-        "words_wait": busy && words_wait(&session, ticket_id).await?,
+        "handover_waits": handover,
+        "words_wait": words,
         "commands": commands,
         "off": setup.off,
         "minutes": setup.minutes,

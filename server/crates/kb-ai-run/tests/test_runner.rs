@@ -260,7 +260,7 @@ impl Waiting {
     }
 
     async fn told_that_words_wait(&self) -> bool {
-        kb_ai_work::checks::folder_info(&self.ticket_id).await.expect("folder")["words_wait"] == true
+        kb_ai_work::checks::folder_info(&self.ticket_id).await.expect("folder")["words_wait"] == json!([self.run_id])
     }
 
     async fn end_check(&self) {

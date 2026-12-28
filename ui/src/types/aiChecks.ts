@@ -73,8 +73,8 @@ export interface CheckFolder {
   waits: 'run' | 'computer' | null;
   /** A hand-over that a move of the ticket asked for waits until the check has ended. */
   handoverWaits: boolean;
-  /** Words sent to the run that asks something wait until the check has ended. */
-  wordsWait: boolean;
+  /** The runs that ask something and for which words were sent: they get them when the check has ended. */
+  wordsWait: string[];
   commands: Record<CheckKind, string>;
   off: string[];
   minutes: number;

@@ -724,23 +724,33 @@ async fn test_a_message_that_would_answer_is_refused_during_a_check_and_not_stor
     assert_eq!(scalar(&b.f.server, stored, &[json!(asking)]).await, 1);
 }
 
+/// A commit in the ticket's folder, a remote for it in `dir` (whose path is returned) and a stand-in `gh` that notes the
+/// first three words of each call in `dir/gh.log` once it has done `first`.
+fn hands_over_to_github(b: &Board, dir: &Path, first: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let origin = dir.join("origin.git");
+    std::fs::create_dir_all(&origin).expect("origin");
+    git(&origin, &["init", "-q", "--bare"]);
+    git(&b.folder, &["remote", "add", "origin", "https://github.com/o/r.git"]);
+    git(&b.folder, &["remote", "set-url", "--push", "origin", &origin.to_string_lossy()]);
+    git(&b.folder, &["commit", "-q", "--allow-empty", "-m", "work"]);
+    let gh = b.f.bin.join("gh");
+    let log = dir.join("gh.log");
+    let script =
+        format!("#!/bin/sh\n{first}\necho \"$1 $2 $3\" >> '{}'\necho https://github.com/o/r/pull/7\n", log.display());
+    std::fs::write(&gh, script).expect("gh");
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    origin
+}
+
 #[tokio::test]
 async fn test_review_and_then_done_during_a_check_still_opens_the_pull_request() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("temporary folder");
     let (started, go, said) = (dir.path().join("started"), dir.path().join("go"), dir.path().join("gh.log"));
     let mut ops = commands(&waits_for(&started, &go), "", "");
     ops["worktrees"] = json!({"on": true, "handover": "pr"});
     let Some(b) = board("checks_review_then_done", ops).await else { return };
-    let origin = dir.path().join("origin.git");
-    std::fs::create_dir_all(&origin).expect("origin");
-    git(&origin, &["init", "-q", "--bare"]);
-    git(&b.folder, &["remote", "add", "origin", &origin.to_string_lossy()]);
-    git(&b.folder, &["commit", "-q", "--allow-empty", "-m", "work"]);
-    let gh = b.f.bin.join("gh");
-    let script = format!("#!/bin/sh\necho \"$1 $2 $3\" >> '{}'\necho https://github.com/o/r/pull/7\n", said.display());
-    std::fs::write(&gh, script).expect("gh");
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    let origin = hands_over_to_github(&b, dir.path(), ":");
 
     b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
     until(20, async || started.exists()).await;
@@ -767,6 +777,9 @@ async fn test_review_waits_for_nothing_when_the_work_is_merged_on_this_machine()
     let mut ops = commands(&waits_for(&started, &go), "", "");
     ops["worktrees"] = json!({"on": true, "handover": "local"});
     let Some(b) = board("checks_review_local", ops).await else { return };
+    std::fs::write(b.folder.join("done.txt"), "work\n").expect("work");
+    git(&b.folder, &["add", "."]);
+    git(&b.folder, &["commit", "-q", "-m", "work"]);
     b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
     until(20, async || started.exists()).await;
     b.f.c.patch(&format!("/tickets/{}", b.ticket), json!({"status": "review"})).await.assert_status(200);
@@ -775,6 +788,50 @@ async fn test_review_waits_for_nothing_when_the_work_is_merged_on_this_machine()
     b.f.c.patch(&format!("/tickets/{}", b.ticket), json!({"status": "done"})).await.assert_status(200);
     until(10, async || folder_of(&b).await["handover_waits"] == true).await;
     std::fs::write(&go, "").expect("go");
+    until(20, async || !b.folder.exists()).await;
+    assert!(git(&tmp(&b.f).join("repo"), &["log", "--oneline", "main"]).contains("work"), "merged");
+    assert_eq!(folder_of(&b).await["handover_waits"], false);
+}
+
+#[tokio::test]
+async fn test_done_soon_after_review_opens_the_pull_request_also_when_gh_is_slow_to_answer() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (started, go, said) = (dir.path().join("started"), dir.path().join("go"), dir.path().join("gh.log"));
+    let mut ops = commands(&waits_for(&started, &go), "", "");
+    ops["worktrees"] = json!({"on": true, "handover": "auto"});
+    let Some(b) = board("checks_slow_gh", ops).await else { return };
+    hands_over_to_github(&b, dir.path(), "[ \"$1\" = auth ] && { sleep 3; exit 0; }");
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    until(20, async || started.exists()).await;
+    for status in ["review", "done"] {
+        b.f.c.patch(&format!("/tickets/{}", b.ticket), json!({"status": status})).await.assert_status(200);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    std::fs::write(&go, "").expect("go");
+    let told = || std::fs::read_to_string(&said).unwrap_or_default();
+    until(40, async || told().contains("pr ready")).await;
+    assert_eq!(told(), "pr create --draft\npr ready 7\n");
+}
+
+#[tokio::test]
+async fn test_a_hand_over_the_person_took_back_is_not_announced() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (started, go, said) = (dir.path().join("started"), dir.path().join("go"), dir.path().join("gh.log"));
+    let mut ops = commands(&waits_for(&started, &go), "", "");
+    ops["worktrees"] = json!({"on": true, "handover": "pr"});
+    let Some(b) = board("checks_taken_back", ops).await else { return };
+    hands_over_to_github(&b, dir.path(), ":");
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    until(20, async || started.exists()).await;
+    b.f.c.patch(&format!("/tickets/{}", b.ticket), json!({"status": "review"})).await.assert_status(200);
+    until(10, async || folder_of(&b).await["handover_waits"] == true).await;
+    b.f.c.patch(&format!("/tickets/{}", b.ticket), json!({"status": "in-progress"})).await.assert_status(200);
+    assert_eq!(folder_of(&b).await["handover_waits"], false);
+    std::fs::write(&go, "").expect("go");
+    ended(&b.f.c, &b.ticket).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(!said.exists(), "and it does not happen");
 }
 
 #[tokio::test]

@@ -25,7 +25,7 @@ const folder = (over: Partial<CheckFolder> = {}): CheckFolder => ({
   blocked: null,
   waits: null,
   handoverWaits: false,
-  wordsWait: false,
+  wordsWait: [],
   commands: COMMANDS,
   off: [],
   minutes: 30,
