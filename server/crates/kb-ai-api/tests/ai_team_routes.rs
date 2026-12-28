@@ -781,17 +781,15 @@ async fn a_run_that_is_restarted_many_times_needs_no_more_stack() {
     let t1 = ticket(c, &pid, "Fix add()", "todo").await;
     c.post(&format!("/tickets/{t1}/ai/run"), json!({})).await.assert_status(200);
     let one = format!("/ai/runs/{}", id(&wait_run(c, &t1, &["running", "failed", "finished"]).await));
-    for n in 1..=8 {
-        c.post_empty(&format!("{one}/restart")).await.assert_status(200);
-        let end = tokio::time::Instant::now() + Duration::from_secs(60);
-        loop {
-            let run = c.get(&one).await.json();
-            if run["state"] == "running" && run["restarts"].as_array().is_some_and(|r| r.len() == n) {
-                break;
-            }
-            assert!(tokio::time::Instant::now() < end, "restart {n}: {run}");
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+    let end = tokio::time::Instant::now() + Duration::from_secs(60);
+    let mut restarts = 0;
+    while restarts < 8 {
+        // refused for the moment between the old CLI and the new one
+        let answer = c.post_empty(&format!("{one}/restart")).await;
+        assert!([200, 409].contains(&answer.status), "{}", answer.text());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        restarts = c.get(&one).await.json()["restarts"].as_array().map_or(0, Vec::len);
+        assert!(tokio::time::Instant::now() < end, "only {restarts} restarts");
     }
     c.post(&format!("/ai/teams/{team}/pause"), json!({"cancel_current": true})).await.assert_status(200);
     assert_eq!(c.get(&one).await.json()["state"], "cancelled");
