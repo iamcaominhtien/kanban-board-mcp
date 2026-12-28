@@ -11,9 +11,10 @@
   fieldset { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border: 0; margin: 0; padding: 0; }
   legend { float: left; margin-right: 8px; font-weight: 600; }
   button, input[type="color"] { font: inherit; height: 32px; }
+  label { display: flex; gap: 8px; align-items: center; font-weight: 600; }
   button { padding: 0 10px; border: 2px solid transparent; border-radius: 8px; color: #fff; background: var(--swatch, #4a5878); cursor: pointer; }
   button[aria-pressed="true"] { border-color: var(--ink); }
-  table { border-collapse: collapse; }
+  table { border-collapse: collapse; margin: 0 auto; }
   th, td { padding: 0; text-align: center; font-weight: 600; }
   th[scope="row"] { text-align: left; padding-right: 8px; font-size: 13px; }
   th[scope="row"] small { display: block; font-weight: 400; }
@@ -22,14 +23,17 @@
   .art, .paint { background-repeat: no-repeat; mask-repeat: no-repeat; animation: play var(--loop) steps(var(--frames), jump-none) infinite; }
   .art { background-size: calc(var(--frames) * 100%) 100%; }
   .paint { background-color: var(--team); mix-blend-mode: multiply; mask-size: calc(var(--frames) * 100%) 100%; }
-  @media (prefers-reduced-motion: reduce) { .art, .paint { animation: none; } }
+  .strip { overflow: hidden; mix-blend-mode: multiply; }
+  .strip canvas { display: block; width: calc(var(--frames) * 100%); height: 100%; animation: slide var(--loop) steps(var(--frames), jump-none) infinite; }
+  @keyframes slide { to { transform: translateX(calc((1 - var(--frames)) * 100% / var(--frames))); } }
+  @media (prefers-reduced-motion: reduce) { .art, .paint, .strip canvas { animation: none; } }
   @keyframes play { from { background-position-x: 0%; mask-position: 0% 0; } to { background-position-x: 100%; mask-position: 100% 0; } }
 </style>
 <h1>Home characters</h1>
 <div>15 roles in five states. The team colour is painted through the mask; the letters stay white.</div>
 <div class="controls">
   <fieldset id="teams"><legend>Team colour</legend></fieldset>
-  <label>Any colour <input type="color" id="any" value="#ff7a00"></label>
+  <label>Any colour <input type="color" id="any" value="#1b7a45"></label>
   <fieldset id="grounds"><legend>Ground</legend>
     <button type="button" data-ground="light" aria-pressed="true">Light</button>
     <button type="button" data-ground="dark" aria-pressed="false">Dark</button>
@@ -48,11 +52,9 @@
   // state: [frames, milliseconds for one frame]
   const STATES = { work: [16, 90], ask: [16, 65], done: [16, 70], rest: [8, 230], stuck: [8, 170] };
   const TEAMS = { Frontend: "#1B7A45", Backend: "#4F46C8", Docs: "#B8327A", Other: "#4A5878" };
-  // a browser does not let a page opened from a file use an image as a CSS mask, so there it is drawn on a canvas
+  // a browser does not let a page opened from a file use an image as a CSS mask, so there the team colour is drawn on a canvas
   const fromFile = location.protocol === "file:";
   const drawn = [];
-  const still = matchMedia("(prefers-reduced-motion: reduce)");
-  let pending = false;
   let team = TEAMS.Frontend;
 
   const make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
@@ -66,43 +68,28 @@
     return [art, paint];
   }
 
+  // from a file the paint layer is a strip of its own: the mask filled with the team colour, moved like the art.
+  // Half the size of the sheet is enough here, and keeps 75 strips light.
   function onCanvas(role, state) {
-    const canvas = make("canvas", { width: 320, height: 320 });
-    const item = { canvas, state, art: new Image(), mask: new Image(), tinted: document.createElement("canvas"), shown: -1 };
-    item.art.onload = item.mask.onload = () => tint(item);
-    item.art.src = sheet(role, state, "art");
+    const [art] = layered(role, state);
+    const box = make("div", { className: "strip" });
+    const canvas = make("canvas", { width: STATES[state][0] * 160, height: 160 });
+    const item = { canvas, mask: new Image() };
+    item.mask.onload = () => paint(item);
     item.mask.src = sheet(role, state, "mask");
     drawn.push(item);
-    return [canvas];
+    box.append(canvas);
+    return [art, box];
   }
 
-  /** The whole sheet in the team colour: what the two CSS layers show, one frame after another. */
-  function tint({ art, mask, tinted }) {
-    if (!art.complete || !mask.complete || !art.naturalWidth || !mask.naturalWidth) return;
-    tinted.width = art.naturalWidth;
-    tinted.height = art.naturalHeight;
-    const colour = make("canvas", { width: tinted.width, height: tinted.height }).getContext("2d");
-    colour.drawImage(mask, 0, 0);
-    colour.globalCompositeOperation = "source-in";
-    colour.fillStyle = team;
-    colour.fillRect(0, 0, tinted.width, tinted.height);
-    const out = tinted.getContext("2d");
-    out.drawImage(art, 0, 0);
-    out.globalCompositeOperation = "multiply";
-    out.drawImage(colour.canvas, 0, 0);
-    out.globalCompositeOperation = "destination-in";
-    out.drawImage(art, 0, 0);
-  }
-
-  function tick(now) {
-    for (const item of drawn) {
-      const [frames, ms] = STATES[item.state];
-      const frame = still.matches ? 0 : Math.floor(now / ms) % frames;
-      const context = item.canvas.getContext("2d");
-      context.clearRect(0, 0, 320, 320);
-      if (item.tinted.width >= frames * 320) context.drawImage(item.tinted, frame * 320, 0, 320, 320, 0, 0, 320, 320);
-    }
-    requestAnimationFrame(tick);
+  function paint({ canvas, mask }) {
+    if (!mask.complete || !mask.naturalWidth) return;
+    const out = canvas.getContext("2d");
+    out.globalCompositeOperation = "copy";
+    out.drawImage(mask, 0, 0, canvas.width, canvas.height);
+    out.globalCompositeOperation = "source-in";
+    out.fillStyle = team;
+    out.fillRect(0, 0, canvas.width, canvas.height);
   }
 
   function character(role, state) {
@@ -135,14 +122,8 @@
     for (const button of document.querySelectorAll("#teams button")) {
       button.setAttribute("aria-pressed", String(button.dataset.colour === colour));
     }
-    // the colour picker sends many events while it is dragged; tinting every sheet once a frame is enough
-    if (fromFile && !pending) {
-      pending = true;
-      requestAnimationFrame(() => {
-        pending = false;
-        drawn.forEach(tint);
-      });
-    }
+    document.getElementById("any").value = colour.toLowerCase();
+    drawn.forEach(paint);
   }
 
   document.getElementById("head").append(...Object.keys(STATES).map((state) => make("th", { scope: "col", textContent: state })));
@@ -164,6 +145,5 @@
     }
   });
   setTeam(team);
-  if (fromFile) requestAnimationFrame(tick);
 </script>
 </html>

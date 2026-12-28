@@ -60,7 +60,9 @@ const breaks = [
   ['a mask that paints the whole frame', 'characters/ux_rest_mask.webp', (path) => copyFileSync(join(characters, 'ux_rest_art.webp'), path), /ux_rest: frame \d/],
   ['a place off the still', 'paintings/starry-night.json', (path) => editJson(path, (data) => (data.ratios['16x9'].places[0].x = 9000)), /16x9 places .* off the still/],
   ['an unknown strip', 'paintings/starry-night.json', (path) => editJson(path, (data) => (data.ratios['21x9'].places[0].strip = 'comet')), /21x9 places an unknown strip comet/],
-  ['a json without strips', 'paintings/starry-night.json', (path) => writeFileSync(path, '{}'), /needs loop\.frames, strips and ratios/],
+  ['a json without strips', 'paintings/starry-night.json', (path) => writeFileSync(path, '{}'), /needs loop\.frames, loop\.ms, strips and ratios/],
+  ['a json without the time of a frame', 'paintings/starry-night.json', (path) => editJson(path, (data) => delete data.loop.ms), /needs loop\.frames, loop\.ms/],
+  ['places that are not a list', 'paintings/starry-night.json', (path) => editJson(path, (data) => (data.ratios['16x9'].places = 7)), /not the shape the app reads/],
 ];
 
 test('the preview page lists the roles and letters of roles.json', () => {

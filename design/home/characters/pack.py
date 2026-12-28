@@ -43,6 +43,9 @@ def main():
     for name, role in roles.items():
         for state, count in FRAMES.items():
             stem = [source / f"{role['model']}_{state}_{n:02d}" for n in range(count)]
+            absent = [f"{p.name}_{kind}.png" for p in stem for kind in ("art", "mask") if not Path(f"{p}_{kind}.png").is_file()]
+            if absent:
+                sys.exit(f"{len(absent)} frames of {name} {state} are missing in {source}, the first is {absent[0]}: render them (README.md)")
             art = np.concatenate([art_frame(f"{p}_art.png") for p in stem], axis=1)
             mask = np.concatenate([mask_frame(f"{p}_mask.png") for p in stem], axis=1)
             Image.fromarray(art).save(out / f"{name}_{state}_art.webp", quality=76, alpha_quality=90, method=6)

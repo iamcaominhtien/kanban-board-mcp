@@ -8,6 +8,9 @@ Fifteen voxel characters, one for each role, in five states. The app ships them 
 Open `preview.html` in a browser (double-click is enough). It shows all 15 in all five states, in the
 team colours or any other, on a light or a dark ground.
 
+`compare-board.webp` puts the sheets beside the approved characters of the board `CastMeet`. It was made
+by a tester, not by the builder.
+
 ## Roles
 
 `roles.json` is the list: the file name of each role, the letters on its board, and the name the render

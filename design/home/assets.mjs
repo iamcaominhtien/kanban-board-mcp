@@ -167,8 +167,8 @@ async function checkPaintings(page) {
       problems.push(`paintings/${file}: is ${size ? size.join(' x ') : 'not a picture'}, not ${width} x ${height}`);
     }
   };
-  if (!data.strips || !data.ratios || !data.loop?.frames) {
-    problems.push('paintings/starry-night.json: needs loop.frames, strips and ratios');
+  if (!data.strips || !data.ratios || !data.loop?.frames || !data.loop.ms) {
+    problems.push('paintings/starry-night.json: needs loop.frames, loop.ms, strips and ratios');
     return;
   }
   const strips = Object.entries(data.strips);
@@ -206,7 +206,13 @@ export async function checkAssets() {
     console.error('ui/src/home/assets/: missing');
     return 1;
   }
-  const roles = Object.keys(JSON.parse(readFileSync(`${home}characters/roles.json`, 'utf8')));
+  let roles;
+  try {
+    roles = Object.keys(JSON.parse(readFileSync(`${home}characters/roles.json`, 'utf8')));
+  } catch (error) {
+    console.error(`design/home/characters/roles.json: cannot be read: ${error.message}`);
+    return 1;
+  }
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
@@ -214,7 +220,7 @@ export async function checkAssets() {
     for (const file of existsSync(`${assets}characters`) ? readdirSync(`${assets}characters`) : []) {
       if (!wanted.has(file)) problems.push(`characters/${file}: no role and state has this name`);
     }
-    await checkPaintings(page);
+    await checkPaintings(page).catch((error) => problems.push(`paintings/starry-night.json: not the shape the app reads: ${error.message}`));
     worst.forEach(({ ratio, role }, at) => {
       if (!role) return;
       console.log(`white letters on ${TEAMS[at]}: ${ratio.toFixed(1)}:1 at least (work, first frame; worst: ${role})`);
@@ -227,7 +233,7 @@ export async function checkAssets() {
   if (total > LIMIT) problems.push(`ui/src/home/assets/: ${total} bytes, over the ${LIMIT} allowed`);
   if (problems.length) {
     console.error(problems.join('\n'));
-    console.error('Render again what is named (design/home/characters/README.md), or restore it from git.');
+    console.error('Restore what is named from git; the characters can also be rendered again (design/home/characters/README.md).');
     return 1;
   }
   console.log(`${roles.length * Object.keys(FRAMES).length} character pairs, ${Object.keys(PAINTINGS).length} paintings; ${total} of ${LIMIT} bytes.`);
