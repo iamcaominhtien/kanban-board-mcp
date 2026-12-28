@@ -233,7 +233,8 @@ pub fn next_ticket(place: Place, event: TicketEvent) -> Result<Place, Refusal> {
     let to = |state| Ok(Place { state, attempts });
     match (state, event) {
         (S::Waiting, E::RunStarted) => Ok(Place { state: S::AtWork, attempts: attempts.max(1) }),
-        (S::AtWork, E::RunRests) => to(S::AtWork),
+        // sent back before, or a person sent the team to work on it once more: the same try goes on
+        (S::AtWork | S::Checking, E::RunStarted) | (S::AtWork, E::RunRests) => to(S::AtWork),
         (S::AtWork, E::RunEndedWell) => to(S::Checking),
         (S::AtWork, E::RunFailed) | (S::Checking, E::SentBack) => {
             if attempts < MOST_ATTEMPTS {
@@ -317,6 +318,8 @@ mod tests {
         let table = [
             ((S::Waiting, 0), E::RunStarted, (S::AtWork, 1)),
             ((S::Waiting, 2), E::RunStarted, (S::AtWork, 2)),
+            ((S::AtWork, 2), E::RunStarted, (S::AtWork, 2)),
+            ((S::Checking, 2), E::RunStarted, (S::AtWork, 2)),
             ((S::AtWork, 1), E::RunRests, (S::AtWork, 1)),
             ((S::AtWork, 1), E::RunEndedWell, (S::Checking, 1)),
             ((S::AtWork, 1), E::RunFailed, (S::AtWork, 2)),

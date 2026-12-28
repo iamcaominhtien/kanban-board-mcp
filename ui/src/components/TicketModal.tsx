@@ -252,10 +252,6 @@ type TicketModalProps =
       members?: Member[];
     };
 
-/**
- * Why a ticket was not made. With no answer at all it may be there: while the form is open, Create sends the same
- * request key and makes no second one; a form that is closed cannot.
- */
 /** What keeps a new release from being made, and the field to correct. */
 interface CreateProblem {
   field: 'title' | 'version' | null;
@@ -271,9 +267,15 @@ function releaseProblem(title: string, version: string): CreateProblem | null {
 }
 
 /** The server says no to the version (one that is taken, a name no branch can have): that is the field to correct. */
-const isRefused = (err: unknown) =>
-  [400, 409, 422].includes((err as { response?: { status?: number } } | null)?.response?.status ?? 0) && !keyUsed(err);
+const isAboutVersion = (err: unknown) =>
+  [400, 409, 422].includes((err as { response?: { status?: number } } | null)?.response?.status ?? 0) &&
+  !keyUsed(err) &&
+  /\bversion\b/i.test(extractError(err) ?? '');
 
+/**
+ * Why a ticket was not made. With no answer at all it may be there: while the form is open, Create sends the same
+ * request key and makes no second one; a form that is closed cannot.
+ */
 function createFailure(err: unknown, offline: boolean, formOpen: boolean): string {
   const used = keyUsed(err);
   if (used) {
@@ -1033,7 +1035,7 @@ function TicketModalInner({
       if (shownRef.current) handleClose();
     } catch (err) {
       const why = createFailure(err, offline, shownRef.current);
-      if (shownRef.current && isRelease) showProblem({ field: isRefused(err) ? 'version' : null, text: why });
+      if (shownRef.current && isRelease) showProblem({ field: isAboutVersion(err) ? 'version' : null, text: why });
       else if (shownRef.current) setSaveError(why);
       else toast.error(`Couldn't create “${title.trim()}”`, why);
     } finally {
@@ -1217,7 +1219,7 @@ function TicketModalInner({
                     id="new-ticket-version"
                     className={`${styles.ntInput} ${styles.ntInputPlain}`}
                     placeholder="5.12"
-                    maxLength={64}
+                    maxLength={60}
                     autoComplete="off"
                     aria-describedby="new-ticket-version-hint"
                     aria-invalid={problem?.field === 'version' || undefined}

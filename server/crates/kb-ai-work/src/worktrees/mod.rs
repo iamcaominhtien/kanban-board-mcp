@@ -41,7 +41,7 @@ pub(crate) use handover::{last_run, review_pushes};
 pub use outputs::{
     MoveOutcome, commit_now, is_output, log_tidy, move_outputs, note_for, note_text, outputs_in, tidy_after_run,
 };
-pub(crate) use outputs::{commit_leftovers, note_board_commit};
+pub(crate) use outputs::{RUN_ENDED, commit_leftovers, note_board_commit, set_aside};
 
 /// `PORT_SPAN`: a worktree's port is the first free one from the project's base port up to this many above it.
 pub const PORT_SPAN: i32 = 19;

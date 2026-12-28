@@ -115,14 +115,20 @@ pub async fn on_review(ticket_id: &str) -> Result<Option<Value>, Error> {
     on_review_ending(ticket_id, None).await
 }
 
-/// Why the ticket is not handed over by itself: it joins an open release, or it is one.
+/// Why the ticket is not handed over: it joins an open release, or is one, or its branch holds the code of a release it
+/// is not in any more.
 async fn joins_a_release(ticket_id: &str) -> Result<Option<String>, Error> {
-    Ok(kb_board::tickets::releases::no_handover(&kb_db::session(), ticket_id).await?)
+    let session = kb_db::session();
+    if let Some(why) = kb_board::tickets::releases::no_handover(&session, ticket_id).await? {
+        return Ok(Some(why));
+    }
+    crate::releases::held_back(&session, ticket_id).await.map_err(|err| Error::Other(err.to_string()))
 }
 
 /// `on_review` at the end of the run `ended_run`, which the commit of what it left counts for.
 async fn on_review_ending(ticket_id: &str, ended_run: Option<&str>) -> Result<Option<Value>, Error> {
-    // a ticket of a release goes to its branch, and a release goes on with Go: neither is pushed by itself
+    // a ticket of a release goes to its branch, and a release goes on with Go: neither is pushed by itself,
+    // and so is not one that would take the code of a release along
     if joins_a_release(ticket_id).await?.is_some() {
         return Ok(None);
     }

@@ -549,6 +549,15 @@ pub(crate) async fn verdict(session: &Session, ticket_id: &str, head: &str) -> R
     Ok(Verdict::Passed)
 }
 
+/// When the newest check of the ticket ended, if it was of the commit `head`.
+///
+/// # Errors
+/// A database error.
+pub(crate) async fn ended_at(session: &Session, ticket_id: &str, head: &str) -> Result<Option<String>, DbErr> {
+    let rows = latest(session, ticket_id).await?;
+    Ok(rows.into_iter().filter(|row| row.commit.as_deref() == Some(head)).filter_map(|row| row.ended_at).max())
+}
+
 /// Whether the project has no command that a check would run.
 pub(crate) fn nothing_to_run(settings: &ai_project_settings::Model) -> bool {
     let setup = Setup::of(settings);

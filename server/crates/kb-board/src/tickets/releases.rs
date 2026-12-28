@@ -142,13 +142,32 @@ pub(super) async fn check_status(session: &Session, ticket: &ticket::Model, stat
     Ok(())
 }
 
-/// Before a ticket is deleted: an approved release that is still open is closed first. Its rows go with a release; a
-/// ticket that has joined stays in the list of its release by its key. Does not commit.
-pub(super) async fn on_delete(session: &Session, ticket: &ticket::Model) -> Result<(), Error> {
-    if let Some(release) = release_of(session, &ticket.id).await? {
+/// Refuses to delete an approved release that is still open, and a ticket whose code the board puts on the branch of its
+/// release at this moment.
+pub(super) async fn may_delete(session: &Session, ticket_id: &str) -> Result<(), Error> {
+    if let Some(release) = release_of(session, ticket_id).await? {
         if is_open(&release.state) && release.state != "draft" {
             return Err(Error::Conflict(format!("Close release {} first", release.version)));
         }
+    }
+    let rows = release_ticket::Entity::find()
+        .filter(release_ticket::Column::TicketId.eq(ticket_id))
+        .filter(release_ticket::Column::State.ne("in"))
+        .all(session)
+        .await?;
+    let joins = |row: &release_ticket::Model| {
+        serde_json::from_str::<Value>(&row.reason).is_ok_and(|note| note["puts"].is_string())
+    };
+    if rows.iter().any(joins) {
+        return Err(Error::Conflict(format!("{ticket_id} is joining its release now. Try again in a moment.")));
+    }
+    Ok(())
+}
+
+/// With a ticket that is deleted its rows go. One that has joined stays in the list of its release by its key. Does not
+/// commit.
+pub(super) async fn on_delete(session: &Session, ticket: &ticket::Model) -> Result<(), Error> {
+    if let Some(release) = release_of(session, &ticket.id).await? {
         release_ticket::Entity::delete_many()
             .filter(release_ticket::Column::ReleaseId.eq(ticket.id.as_str()))
             .exec(session)

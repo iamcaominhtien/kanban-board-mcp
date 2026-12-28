@@ -99,6 +99,16 @@ describe('release.new', () => {
     expect(form.onClose).not.toHaveBeenCalled();
   });
 
+  it('a refusal about something else does not blame the version', async () => {
+    const detail = 'The title is too long.';
+    const form = open(vi.fn().mockRejectedValue({ response: { status: 422, data: { detail } } }));
+    form.type(form.title, 'Filters that stay');
+    form.type(form.version, '5.12');
+    form.create();
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(detail));
+    expect(form.version.getAttribute('aria-invalid')).toBeNull();
+  });
+
   it('a server that does not answer blames no field', async () => {
     const form = open(vi.fn().mockRejectedValue(Object.assign(new Error('Network Error'), { request: {} })));
     form.type(form.title, 'Filters that stay');

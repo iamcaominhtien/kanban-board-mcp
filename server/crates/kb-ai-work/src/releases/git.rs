@@ -73,6 +73,27 @@ pub(crate) async fn merge_of(dir: &str, branch: &str, commit: &str) -> Result<Op
     Ok(found)
 }
 
+/// Whether two commits hold the same files.
+pub(crate) async fn same_tree(dir: &str, one: &str, other: &str) -> Result<bool, worktrees::Error> {
+    let trees = [format!("{one}^{{tree}}"), format!("{other}^{{tree}}")];
+    let out = git_try(dir, &["rev-parse", &trees[0], &trees[1]]).await?;
+    let ids: Vec<&str> = out.stdout.lines().collect();
+    Ok(out.returncode == 0 && ids.len() == 2 && ids[0] == ids[1])
+}
+
+/// Whether `branch` holds work of the branch `release` that is neither in `base` here nor in the one of `origin`.
+pub(crate) async fn carries(dir: &str, branch: &str, release: &str, base: &str) -> Result<bool, worktrees::Error> {
+    let (Some(own), Some(theirs)) = (tip(dir, branch).await?, tip(dir, release).await?) else { return Ok(false) };
+    let out = git_try(dir, &["merge-base", &own, &theirs]).await?;
+    let shared = pytext::strip(&out.stdout).to_string();
+    Ok(out.returncode == 0 && !in_base(dir, &shared, base).await?)
+}
+
+/// Whether the base branch, here or as `origin` had it last, holds the commit.
+pub(crate) async fn in_base(dir: &str, commit: &str, base: &str) -> Result<bool, worktrees::Error> {
+    Ok(holds(dir, base, commit).await? || holds(dir, &format!("refs/remotes/origin/{base}"), commit).await?)
+}
+
 async fn mark_path(dir: &str) -> Result<PathBuf, worktrees::Error> {
     let out = git_try(dir, &["rev-parse", "--absolute-git-dir"]).await?;
     Ok(Path::new(pytext::strip(&out.stdout)).join(MARK))
@@ -113,17 +134,37 @@ pub(crate) enum Left {
 pub(crate) async fn clean_up(dir: &str) -> Result<Left, Stopped> {
     let path = mark_path(dir).await?;
     let Ok(marked) = tokio::fs::read_to_string(&path).await else { return Ok(Left::Nothing) };
-    let marked = marked.trim().to_string();
+    // a second line says that the copy was made
+    let copied = marked.lines().nth(1).is_some();
+    let marked = marked.lines().next().unwrap_or_default().trim().to_string();
     if commit(dir, "MERGE_HEAD").await?.is_some_and(|open| open == marked) {
-        let files = changes::status(Path::new(dir)).await.map_err(Stopped::Refused)?;
-        let id = format!("join-{}", uuid::Uuid::new_v4().simple());
-        changes::backup_files(Path::new(dir), &id, &files).await.map_err(Stopped::Refused)?;
+        if !copied {
+            // once: a merge that cannot be taken back is tried again and again
+            let files = changes::status(Path::new(dir)).await.map_err(Stopped::Refused)?;
+            let id = format!("join-{}", uuid::Uuid::new_v4().simple());
+            changes::backup_files(Path::new(dir), &id, &files).await.map_err(Stopped::Refused)?;
+            mark(dir, &format!("{marked}\ncopied")).await?;
+        }
         abort(dir).await?;
         unmark(dir).await;
         return Ok(Left::Nothing);
     }
     let head = commit(dir, "HEAD").await?.unwrap_or_default();
     let second = commit(dir, "HEAD^2").await?;
+    if second.as_deref() != Some(marked.as_str()) && commit(dir, "MERGE_HEAD").await?.is_none() {
+        // git was stopped, or is not done yet, before it noted the merge: the mark stays until the folder is clean
+        if path.with_file_name("index.lock").exists() {
+            return stop("Git is at work in this folder, or was stopped there. It is looked at again.");
+        }
+        let half = code(changes::status(Path::new(dir)).await.map_err(Stopped::Refused)?);
+        if !half.is_empty() {
+            return stop(format!(
+                "The board was stopped in the middle of a merge, and this folder has changed files: {}. Look at them, \
+                 then commit them or put them back.",
+                named(&changes::names(&half))
+            ));
+        }
+    }
     unmark(dir).await;
     Ok(if second.as_deref() == Some(marked.as_str()) {
         Left::Finished { merged: marked, merge: head }
@@ -142,6 +183,11 @@ async fn abort(dir: &str) -> Result<(), Stopped> {
 
 fn short_problem(text: &str) -> String {
     kb_base::secrets::redact(text).chars().take(300).collect()
+}
+
+/// The files of `list` that are the project's, without what a run left for a person to see (a screenshot, a log).
+fn code(list: Vec<changes::Change>) -> Vec<changes::Change> {
+    list.into_iter().filter(|file| !(file.untracked() && worktrees::is_output(&file.name()))).collect()
 }
 
 /// The folder as it is, when the board may merge there: on `branch`, no operation open and nothing changed.
@@ -368,6 +414,39 @@ mod tests {
         let left = clean_up(&text(&dir)).await.expect("clean");
         assert_eq!(left, Left::Finished { merged: other, merge: made });
         assert_eq!(clean_up(&text(&dir)).await.expect("clean"), Left::Nothing);
+    }
+
+    #[tokio::test]
+    async fn a_merge_that_git_did_not_get_to_note_keeps_its_mark() {
+        let (dir, other) = repo();
+        let mark = dir.path().join(".git").join(MARK);
+        std::fs::write(&mark, &other).expect("mark");
+        std::fs::write(dir.path().join(".git/index.lock"), "").expect("lock");
+        assert!(matches!(clean_up(&text(&dir)).await, Err(Stopped::Refused(why)) if why.contains("Git is at work")));
+        std::fs::remove_file(dir.path().join(".git/index.lock")).expect("unlock");
+        std::fs::write(dir.path().join("other.txt"), "oth").expect("half a merge");
+        let why = clean_up(&text(&dir)).await.expect_err("changed files");
+        assert!(matches!(why, Stopped::Refused(why) if why.contains("middle of a merge") && why.contains("other.txt")));
+        assert!(mark.exists());
+        std::fs::remove_file(dir.path().join("other.txt")).expect("put back");
+        assert_eq!(clean_up(&text(&dir)).await.expect("clean"), Left::Nothing);
+        assert!(!mark.exists());
+    }
+
+    #[tokio::test]
+    async fn the_copy_before_a_merge_is_taken_back_is_made_once() {
+        let (dir, other) = repo();
+        merge_open(&text(&dir), &other).await.expect("open");
+        let lock = dir.path().join(".git/index.lock");
+        std::fs::write(&lock, "").expect("lock");
+        let copies = || by_hand(dir.path(), &["for-each-ref", "--format=%(refname)", "refs/kanban/checks"]);
+        clean_up(&text(&dir)).await.expect_err("git cannot take it back");
+        let first = copies();
+        clean_up(&text(&dir)).await.expect_err("git cannot take it back");
+        assert_eq!(copies(), first);
+        std::fs::remove_file(&lock).expect("unlock");
+        assert_eq!(clean_up(&text(&dir)).await.expect("clean"), Left::Nothing);
+        assert!(!dir.path().join(".git/MERGE_HEAD").exists());
     }
 
     #[test]

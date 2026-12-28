@@ -16,7 +16,7 @@ use kb_db::sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, Qu
 use serde_json::{Map, Value, json};
 
 use super::describe::publish_run;
-use super::{BOARD_CLOSED, ENDED, RT, RunError, clip, ctx_for, thousands};
+use super::{ENDED, RT, RunError, clip, ctx_for, thousands};
 use crate::{compact, teams, touches};
 
 /// The keyword arguments of `_end` besides the state and the reason.
@@ -452,21 +452,6 @@ async fn log_work(run: &ai_run::Model, state: &str, reason: Option<&str>) {
     }
 }
 
-/// How the end of a run counts for the release its ticket is in.
-fn end_for_release(run: &ai_run::Model, state: &str, reason: Option<&str>) -> RunEnd {
-    let reason = reason.unwrap_or_default();
-    match (state, run.stop_code.as_deref()) {
-        (_, Some(BOARD_CLOSED | "reassigned")) => RunEnd::Closed,
-        ("failed", Some("rate_limited")) => RunEnd::Limit,
-        ("cancelled", _) => RunEnd::Cancelled(run.ended_by.clone().unwrap_or_default()),
-        ("finished", _) => {
-            let report = loads(Some(&run.report), json!({}));
-            if report["status"] == "blocked" { RunEnd::Failed(reason.to_string()) } else { RunEnd::Well }
-        }
-        _ => RunEnd::Failed(reason.to_string()),
-    }
-}
-
 /// `text.capitalize()`.
 fn capitalize(text: &str) -> String {
     let mut chars = text.chars();
@@ -584,7 +569,7 @@ pub async fn end(
     }
     if let Some(ticket_id) = &ticket_id {
         if run.mode == "work" {
-            if let Err(err) = releases::run_ended(ticket_id, end_for_release(&run, state, reason)).await {
+            if let Err(err) = releases::run_ended(ticket_id, &run.id, RunEnd::of(&run)).await {
                 tracing::error!(target: "kanban.ai.runs", "The release of {ticket_id} was not told of a run: {err}");
             }
         }

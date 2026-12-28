@@ -196,9 +196,16 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
     };
     let (root, found) = root;
     let name = kb_base::time::local_now().format("%Y-%m-%d-%H%M%S").to_string();
-    let base = std::fs::canonicalize(&row.path).unwrap_or_else(|_| PathBuf::from(&row.path));
-    let (moved, dest) = tokio::task::spawn_blocking(move || {
-        let dest = free_folder(&root.join("from-worktree"), &name);
+    let dest = free_folder(&root.join("from-worktree"), &name);
+    let (moved, dest) = move_all(&row.path, found, dest).await?;
+    Ok(MoveOutcome::Moved { moved, to: dest.to_string_lossy().into_owned() })
+}
+
+/// Moves these files of the folder `dir` into `dest` with their paths kept, and removes the folders that are empty then.
+/// Returns those that were moved, and `dest`.
+async fn move_all(dir: &str, found: Vec<String>, dest: PathBuf) -> Result<(Vec<String>, PathBuf), Error> {
+    let base = std::fs::canonicalize(dir).unwrap_or_else(|_| PathBuf::from(dir));
+    tokio::task::spawn_blocking(move || {
         let mut moved = Vec::new();
         for rel in found {
             let src = std::fs::canonicalize(base.join(&rel)).unwrap_or_else(|_| base.join(&rel));
@@ -227,8 +234,36 @@ pub async fn move_outputs(ticket_id: &str) -> Result<MoveOutcome, Error> {
         (moved, dest)
     })
     .await
-    .map_err(|e| Error::Other(e.to_string()))?;
-    Ok(MoveOutcome::Moved { moved, to: dest.to_string_lossy().into_owned() })
+    .map_err(|e| Error::Other(e.to_string()))
+}
+
+/// Takes the outputs out of the worktree before its ticket joins a release: into the Workspace, or, when that is off,
+/// into the folder `<worktree>-outputs` beside it, which the board never cleans. The work log says where they are.
+pub(crate) async fn set_aside(row: &ai_worktree::Model) -> Result<(), Error> {
+    let result = move_outputs(&row.ticket_id).await?;
+    let MoveOutcome::WorkspaceOff { left } = result else {
+        return log_tidy(&row.ticket_id, &result, None).await;
+    };
+    let name = kb_base::time::local_now().format("%Y-%m-%d-%H%M%S").to_string();
+    let dest = free_folder(Path::new(&format!("{}-outputs", row.path)), &name);
+    let (moved, dest) = move_all(&row.path, left, dest).await?;
+    if moved.is_empty() {
+        return Ok(());
+    }
+    let names: Vec<String> = moved.iter().take(20).map(|name| format!("- `{name}`")).collect();
+    let more = if moved.len() > 20 { format!("\n- … and {} more", moved.len() - 20) } else { String::new() };
+    let note = format!(
+        "Moved {} output file{} the run left in the worktree to `{}` (Workspace is off):\n{}{more}\n\nThey are not \
+         committed; the worktree holds only code.",
+        moved.len(),
+        if moved.len() == 1 { "" } else { "s" },
+        dest.display(),
+        names.join("\n"),
+    );
+    let session = kb_db::session();
+    let note = kb_board::tickets::NewWorkLog::new("Kanban Board", "Other", &note);
+    kb_board::tickets::add_work_log(&session, &row.ticket_id, note).await.map_err(|e| Error::Other(e.to_string()))?;
+    Ok(())
 }
 
 /// The work-log note that tells the team (and the PM) where a run's outputs are now.

@@ -253,6 +253,10 @@ async fn blocking_reason(
             return Ok(Some("Waiting for the checks in this ticket's folder to end".to_string()));
         }
         if run.mode == "work" {
+            // it joined between the request for this run and now
+            if let Some(why) = releases::is_joined(session, ticket_id).await? {
+                return Ok(Some(why));
+            }
             if let Some(version) = releases::paused_for(session, ticket_id).await? {
                 return Ok(Some(format!("Waiting until release {version} goes on")));
             }
@@ -441,12 +445,12 @@ pub async fn recover_on_startup() -> Result<(), DbErr> {
         row.instruction = Set(instruction);
         let run = row.update(&session).await?;
         if let Some(ticket_id) = run.ticket_id.filter(|id| !id.is_empty() && run.mode == "work") {
-            interrupted.push(ticket_id);
+            interrupted.push((ticket_id, run.id));
         }
     }
     session.commit().await?;
-    for ticket_id in interrupted {
-        if let Err(err) = releases::run_ended(&ticket_id, releases::RunEnd::Closed).await {
+    for (ticket_id, run_id) in interrupted {
+        if let Err(err) = releases::run_ended(&ticket_id, &run_id, releases::RunEnd::Closed).await {
             tracing::error!(target: "kanban.ai.runs", "The release of {ticket_id} was not told of a run: {err}");
         }
     }
@@ -479,7 +483,7 @@ pub(crate) async fn start(session: &Session, run: ai_run::Model) -> Result<(), D
             return Ok(());
         }
         if run.mode == "work" {
-            if let Err(err) = releases::run_started(ticket_id).await {
+            if let Err(err) = releases::run_started(ticket_id, &run.id).await {
                 tracing::error!(target: "kanban.ai.runs", "The release of {ticket_id} was not told of a run: {err}");
             }
         }

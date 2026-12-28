@@ -71,6 +71,13 @@ pub(crate) struct Note {
     /// The board works in a folder for it now.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub works: Option<Works>,
+    /// The checked commit of the ticket that the board puts on the release branch. It is written before the merge, so
+    /// a merge that was made and not written down is known as the board's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub puts: Option<String>,
+    /// The run that is at work on it, until the release is told how that ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 impl Note {
@@ -224,8 +231,11 @@ impl Change {
     }
 
     /// Moves a ticket and writes `note` beside its new state. Returns that state.
-    pub fn move_ticket(&mut self, ticket_id: &str, event: TicketEvent, note: Note) -> Result<TicketState, Error> {
+    pub fn move_ticket(&mut self, ticket_id: &str, event: TicketEvent, mut note: Note) -> Result<TicketState, Error> {
         let row = self.row_mut(ticket_id)?;
+        if event != TicketEvent::RunStarted {
+            note.run = None;
+        }
         let to = next_ticket(place_of(row)?, event).map_err(refused)?;
         self.place(ticket_id, to, note)?;
         if let Some(status) = status_after(event, to.state) {
@@ -257,8 +267,20 @@ impl Change {
         Ok(())
     }
 
-    /// Notes the commit of the release branch a ticket is in with.
+    /// The ticket is in with the commit `commit` of the release branch. That has happened already, so it is written
+    /// wherever the ticket stands; one that was deleted meanwhile gets its row back.
     pub fn joined(&mut self, ticket_id: &str, commit: &str) -> Result<(), Error> {
+        if self.row(ticket_id).is_none() {
+            self.add(ticket_id);
+        }
+        let row = self.row_mut(ticket_id)?;
+        let note = match note_of(row).accept {
+            Some(accept) => Note { by: accept.by, text: accept.reason, ..Note::code("accepted") },
+            None => Note::default(),
+        };
+        let attempts = row.attempts;
+        self.place(ticket_id, Place { state: TicketState::In, attempts }, note)?;
+        self.statuses.push((ticket_id.to_string(), TicketEvent::Joined, "done"));
         let row = self.row_mut(ticket_id)?;
         row.joined_commit = Some(commit.to_string());
         row.joined_at = Some(kb_base::time::now_iso());

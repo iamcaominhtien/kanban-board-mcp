@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use async_trait::async_trait;
-use kb_db::entities::{ai_team, ai_worktree, member, project, release, release_ticket, ticket};
+use kb_db::entities::{ai_run, ai_team, ai_worktree, member, project, release, release_ticket, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
 
@@ -161,11 +161,16 @@ async fn for_change(session: &Session, key: &str) -> Result<release::Model, Erro
     Ok(release)
 }
 
+/// Whether it has a branch. A draft may know its base branch already, when an Approve stopped half way.
+fn was_approved(release: &release::Model) -> bool {
+    release.state != ReleaseState::Draft.name() && !release.base_branch.is_empty()
+}
+
 /// Where the folder of a ticket starts from: its release, when it is in an approved one, or is one.
 pub(crate) async fn start_of(session: &Session, ticket: &ticket::Model) -> Result<Start, DbErr> {
     use kb_board::tickets::releases as board;
     if let Some(release) = board::release_of(session, &ticket.id).await? {
-        if release.base_branch.is_empty() {
+        if !was_approved(&release) {
             return Ok(Start::Planning);
         }
         let repo = repo_of_release(session, &release).await?;
@@ -177,7 +182,7 @@ pub(crate) async fn start_of(session: &Session, ticket: &ticket::Model) -> Resul
         });
     }
     match board::open_release_with(session, &ticket.id).await? {
-        Some((release, _)) if !release.base_branch.is_empty() => {
+        Some((release, _)) if was_approved(&release) => {
             let repo = repo_of_release(session, &release).await?;
             Ok(Start::InRelease { repo, branch: release.branch })
         }
@@ -439,25 +444,120 @@ pub async fn go_on(key: &str) -> Result<(), Error> {
 pub async fn close(key: &str, by: &str) -> Result<(), Error> {
     let session = database::session();
     for_change(&session, key).await?;
-    // not in the middle of a merge
+    // not in the middle of a merge, and with what has joined
     let turn = turn_of(key);
     let _one = turn.lock().await;
+    joining::write_what_joined(key).await?;
     let mut change = Change::open(key).await?;
     change.fire(ReleaseEvent::Close, Some(Why::new("closed", by, "")))?;
-    let base = change.release.base_branch.clone();
-    let mut open = Vec::new();
-    for ticket_id in change.rows().filter(|r| r.state != TicketState::In.name()).map(|r| r.ticket_id.clone()) {
-        open.push(ticket_id);
-    }
+    let release = change.release.clone();
+    // one that was moved out may be in another release by now
+    let over = [TicketState::In.name(), TicketState::MovedOut.name()];
+    let open: Vec<String> =
+        change.rows().filter(|r| !over.contains(&r.state.as_str())).map(|r| r.ticket_id.clone()).collect();
     for ticket_id in &open {
         change.note(ticket_id, false, |note| note.accept = None)?;
     }
     change.save().await?;
-    if !base.is_empty() {
-        // they are handed over by themselves again
-        compare_with(&session, &open, &base).await?;
+    leave(&session, &release, &open).await
+}
+
+/// These tickets are not in the release any more: they are handed over by themselves again. One whose branch holds code
+/// of the release is not: its work log says so, and its folder goes on being compared with the branch of the release.
+async fn leave(session: &Session, release: &release::Model, tickets: &[String]) -> Result<(), Error> {
+    if release.base_branch.is_empty() {
+        return Ok(());
     }
+    let mut free = Vec::new();
+    for ticket_id in tickets {
+        if !carries(session, release, ticket_id).await? {
+            free.push(ticket_id.clone());
+            continue;
+        }
+        let text = format!("{}. Until then the board hands it over to nobody.", foreign_code(ticket_id, release));
+        say_on(session, ticket_id, &text).await?;
+    }
+    Ok(compare_with(session, &free, &release.base_branch).await?)
+}
+
+/// A line of the board in the work log of the ticket.
+async fn say_on(session: &Session, ticket_id: &str, text: &str) -> Result<(), Error> {
+    let note = kb_board::tickets::NewWorkLog::new("Kanban Board", "Other", text);
+    kb_board::tickets::add_work_log(session, ticket_id, note).await?;
     Ok(())
+}
+
+/// Whether the ticket's branch holds code of this release that is not in the base branch: other tickets' work that
+/// would go along with it.
+async fn carries(session: &Session, release: &release::Model, ticket_id: &str) -> Result<bool, Error> {
+    if release.base_branch.is_empty() || release.state == ReleaseState::Released.name() {
+        return Ok(false);
+    }
+    let Some(tree) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(false) };
+    if git::carries(&tree.repo, &tree.branch, &release.branch, &release.base_branch).await? {
+        return Ok(true);
+    }
+    // the same when the branch of the release was deleted
+    for row in rows::tickets_of(session, &release.ticket_id).await? {
+        let Some(joined) = row.joined_commit else { continue };
+        if git::holds(&tree.repo, &format!("refs/heads/{}", tree.branch), &joined).await?
+            && !git::in_base(&tree.repo, &joined, &release.base_branch).await?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The release the ticket is in no more (it was moved out, or the release was closed) whose code its branch holds.
+async fn carried(session: &Session, ticket_id: &str) -> Result<Option<release::Model>, Error> {
+    let rows =
+        release_ticket::Entity::find().filter(release_ticket::Column::TicketId.eq(ticket_id)).all(session).await?;
+    for row in rows {
+        let Some(release) = release::Entity::find_by_id(row.release_id.as_str()).one(session).await? else { continue };
+        let left = row.state == TicketState::MovedOut.name() || !kb_board::tickets::releases::is_open(&release.state);
+        if left && carries(session, &release, ticket_id).await? {
+            return Ok(Some(release));
+        }
+    }
+    Ok(None)
+}
+
+/// Why the ticket is handed over by nobody but a person in git: its branch holds the code of a release it is not in any
+/// more, and the other tickets' work would go along. `None` for every other ticket; the folder of one that held such
+/// code before is compared with the base branch again.
+pub(crate) async fn held_back(session: &Session, ticket_id: &str) -> Result<Option<String>, Error> {
+    if let Some(release) = carried(session, ticket_id).await? {
+        let row = rows::tickets_of(session, &release.ticket_id).await?.into_iter().find(|r| r.ticket_id == ticket_id);
+        if row.is_some_and(|row| row.state == TicketState::In.name()) {
+            return Ok(Some(format!(
+                "{ticket_id} joined release {}, which was closed. Its code is on the branch {}.",
+                release.version, release.branch
+            )));
+        }
+        return Ok(Some(foreign_code(ticket_id, &release)));
+    }
+    let Some(tree) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(None) };
+    let was_in =
+        release_ticket::Entity::find().filter(release_ticket::Column::TicketId.eq(ticket_id)).all(session).await?;
+    let old = release::Entity::find()
+        .filter(release::Column::TicketId.is_in(was_in.iter().map(|row| row.release_id.as_str())))
+        .filter(release::Column::Branch.eq(tree.base.as_str()))
+        .filter(release::Column::BaseBranch.ne(""))
+        .one(session)
+        .await?;
+    if let Some(release) = old {
+        compare_with(session, &[ticket_id.to_string()], &release.base_branch).await?;
+    }
+    Ok(None)
+}
+
+fn foreign_code(ticket_id: &str, release: &release::Model) -> String {
+    let (version, branch, base) = (&release.version, &release.branch, &release.base_branch);
+    format!(
+        "The branch of {ticket_id} also holds code of release {version} that is not in {base}. Take it off first: git \
+         rebase --onto {base} {branch}"
+    )
 }
 
 /// Who asks for something.
@@ -477,6 +577,7 @@ pub enum Asker {
 pub async fn add(key: &str, ticket_id: &str, by: Asker) -> Result<(), Error> {
     let session = database::session();
     for_change(&session, key).await?;
+    let other = carried(&session, ticket_id).await?.filter(|other| other.ticket_id != key);
     let mut change = Change::open(key).await?;
     let state = change.state()?;
     if matches!(state, ReleaseState::Released | ReleaseState::Closed) {
@@ -492,7 +593,8 @@ pub async fn add(key: &str, ticket_id: &str, by: Asker) -> Result<(), Error> {
     if change.row(ticket_id).is_none_or(|row| row.state == TicketState::MovedOut.name()) {
         may_be_in(&change, &ticket).await?;
     }
-    let working = !active_runs(&change.session, ticket_id).await?.is_empty();
+    let runs = active_runs(&change.session, ticket_id).await?;
+    let working = runs.iter().find(|run| run.state != "queued" && run.mode == "work").map(|run| run.id.clone());
     if again {
         let aside = change.row(ticket_id).is_some_and(|row| row.state == TicketState::SetAside.name());
         if aside && state == ReleaseState::Paused {
@@ -502,14 +604,24 @@ pub async fn add(key: &str, ticket_id: &str, by: Asker) -> Result<(), Error> {
     } else {
         change.add(ticket_id);
     }
-    if working && change.row(ticket_id).is_some_and(|row| row.state == TicketState::Waiting.name()) {
-        change.move_ticket(ticket_id, TicketEvent::RunStarted, Note::default())?;
+    if working.is_some() && change.row(ticket_id).is_some_and(|row| row.state == TicketState::Waiting.name()) {
+        change.move_ticket(ticket_id, TicketEvent::RunStarted, Note { run: working, ..Note::default() })?;
     }
     if matches!(state, ReleaseState::Ready | ReleaseState::HandedOver) {
         change.fire(ReleaseEvent::TicketAdded, None)?;
     }
     let approved = (!change.release.base_branch.is_empty()).then(|| change.release.branch.clone());
+    let version = change.release.version.clone();
     change.save().await?;
+    if let Some(other) = other {
+        // a person decides that; it is said, as the other release did not get to the base branch
+        let text = format!(
+            "Added to release {version}. Its branch also holds code of release {} that is not in {}: that code joins \
+             release {version} with it.",
+            other.version, other.base_branch
+        );
+        say_on(&session, ticket_id, &text).await?;
+    }
     if let Some(branch) = approved {
         compare_with(&session, &[ticket_id.to_string()], &branch).await?;
     }
@@ -555,9 +667,10 @@ async fn not_in(session: &Session, release: &release::Model, ticket_id: &str) ->
 pub async fn move_out(key: &str, ticket_id: &str) -> Result<(), Error> {
     let session = database::session();
     for_change(&session, key).await?;
-    // not in the middle of a merge
+    // not in the middle of a merge, and not one that has joined
     let turn = turn_of(key);
     let _one = turn.lock().await;
+    joining::write_what_joined(key).await?;
     let mut change = Change::open(key).await?;
     let state = change.state()?;
     if matches!(state, ReleaseState::Released | ReleaseState::Closed) {
@@ -567,10 +680,13 @@ pub async fn move_out(key: &str, ticket_id: &str) -> Result<(), Error> {
     if place.is_none() {
         return Err(not_in(&change.session, &change.release, ticket_id).await);
     }
+    let runs = active_runs(&change.session, ticket_id).await?;
     match place {
-        Some(place)
-            if place.state == TicketState::AtWork && active_runs(&change.session, ticket_id).await?.is_empty() =>
-        {
+        // sent there by hand while the ticket was set aside, or not told of yet
+        Some(place) if place.state != TicketState::In && runs.iter().any(|run| run.state != "queued") => {
+            return refuse("Stop the run first");
+        }
+        Some(place) if place.state == TicketState::AtWork && runs.is_empty() => {
             change.place(ticket_id, move_out_idle(place), Note::default())?;
         }
         _ => {
@@ -578,12 +694,9 @@ pub async fn move_out(key: &str, ticket_id: &str) -> Result<(), Error> {
         }
     }
     change.settle()?;
-    let base = change.release.base_branch.clone();
+    let release = change.release.clone();
     change.save().await?;
-    if !base.is_empty() {
-        compare_with(&session, &[ticket_id.to_string()], &base).await?;
-    }
-    Ok(())
+    leave(&session, &release, &[ticket_id.to_string()]).await
 }
 
 /// How a run ended, as its ticket sees it.
@@ -601,14 +714,41 @@ pub enum RunEnd {
     Cancelled(String),
 }
 
+impl RunEnd {
+    /// How a run that has ended counts for the release of its ticket. What the board itself did to it is no failed try.
+    pub fn of(run: &ai_run::Model) -> RunEnd {
+        let reason = run.ended_reason.clone().unwrap_or_default();
+        match (run.state.as_str(), run.stop_code.as_deref()) {
+            (_, Some("board_closed" | "reassigned" | "board_fault")) => RunEnd::Closed,
+            ("failed", Some("rate_limited")) => RunEnd::Limit,
+            ("cancelled", _) => RunEnd::Cancelled(run.ended_by.clone().unwrap_or_default()),
+            ("finished", _) => {
+                let report: serde_json::Value = serde_json::from_str(&run.report).unwrap_or_default();
+                if report["status"] == "blocked" { RunEnd::Failed(reason) } else { RunEnd::Well }
+            }
+            _ => RunEnd::Failed(reason),
+        }
+    }
+}
+
 /// A change to the row of a ticket in its open release, from what happened to its run. What the table refuses changes
-/// nothing: the ticket is where another run or a person has put it.
-async fn from_run(ticket_id: &str, event: TicketEvent, note: impl FnOnce(Note) -> Note) -> Result<(), Error> {
+/// nothing: the ticket is where another run or a person has put it. So does the end of a run `run_id` that is not the
+/// one at work there, or whose end was told before.
+async fn from_run(
+    ticket_id: &str,
+    run_id: &str,
+    event: TicketEvent,
+    note: impl FnOnce(Note) -> Note,
+) -> Result<(), Error> {
     let found = kb_board::tickets::releases::open_release_with(&database::session(), ticket_id).await?;
     let Some((release, _)) = found else { return Ok(()) };
     let mut change = Change::open(&release.ticket_id).await?;
     let Some(row) = change.row(ticket_id) else { return Ok(()) };
-    let note = note(note_of(row));
+    let before = note_of(row);
+    if event != TicketEvent::RunStarted && before.run.as_deref() != Some(run_id) {
+        return Ok(());
+    }
+    let note = note(before);
     match change.move_ticket(ticket_id, event, note) {
         Ok(_) => change.save().await,
         Err(Error::Refused(_)) => Ok(()),
@@ -616,30 +756,33 @@ async fn from_run(ticket_id: &str, event: TicketEvent, note: impl FnOnce(Note) -
     }
 }
 
-/// A run started on the ticket. A ticket without an open release: nothing happens.
+/// The run `run_id` started on the ticket. A ticket without an open release: nothing happens.
 ///
 /// # Errors
 /// A database error.
-pub async fn run_started(ticket_id: &str) -> Result<(), Error> {
-    from_run(ticket_id, TicketEvent::RunStarted, |note| note).await
+pub async fn run_started(ticket_id: &str, run_id: &str) -> Result<(), Error> {
+    // the word of a person was for the code as it was before
+    let note = |note| Note { run: Some(run_id.to_string()), accept: None, ..note };
+    from_run(ticket_id, run_id, TicketEvent::RunStarted, note).await
 }
 
-/// A run on the ticket ended. A ticket without an open release: nothing happens. One whose run ended well joins by
+/// The run `run_id` on the ticket ended. A ticket without an open release: nothing happens. One whose run ended well joins by
 /// itself.
 ///
 /// # Errors
 /// A database error.
-pub async fn run_ended(ticket_id: &str, end: RunEnd) -> Result<(), Error> {
+pub async fn run_ended(ticket_id: &str, run_id: &str, end: RunEnd) -> Result<(), Error> {
     match end {
-        RunEnd::Well => from_run(ticket_id, TicketEvent::RunEndedWell, |_| Note::default()).await?,
+        RunEnd::Well => from_run(ticket_id, run_id, TicketEvent::RunEndedWell, |_| Note::default()).await?,
         RunEnd::Failed(why) => {
             let why = kb_base::secrets::redact(&why);
-            from_run(ticket_id, TicketEvent::RunFailed, |_| Note { text: why, ..Note::code("run_failed") }).await?;
+            from_run(ticket_id, run_id, TicketEvent::RunFailed, |_| Note { text: why, ..Note::code("run_failed") })
+                .await?;
         }
-        RunEnd::Limit => from_run(ticket_id, TicketEvent::RunRests, |note| note).await?,
-        RunEnd::Closed => from_run(ticket_id, TicketEvent::RunInterrupted, |note| note).await?,
+        RunEnd::Limit => from_run(ticket_id, run_id, TicketEvent::RunRests, |note| note).await?,
+        RunEnd::Closed => from_run(ticket_id, run_id, TicketEvent::RunInterrupted, |note| note).await?,
         RunEnd::Cancelled(by) => {
-            from_run(ticket_id, TicketEvent::RunCancelled, |_| Note { by, ..Note::code("stopped") }).await?;
+            from_run(ticket_id, run_id, TicketEvent::RunCancelled, |_| Note { by, ..Note::code("stopped") }).await?;
         }
     }
     joining::look();
@@ -770,5 +913,38 @@ impl kb_ai::seams::Releases for BoardReleases {
                 tracing::error!(target: "kanban.ai.releases", "Release {release_id} was not looked at: {err}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kb_db::sea_orm::ActiveValue::Set;
+    use kb_db::sea_orm::TryIntoModel;
+
+    use super::*;
+
+    #[test]
+    fn what_the_board_did_to_a_run_is_no_failed_try() {
+        let end = |state: &str, code: Option<&str>, report: &str| {
+            let mut run = ai_run::new();
+            run.project_id = Set("p".into());
+            run.member_id = Set("m".into());
+            run.state = Set(state.into());
+            run.stop_code = Set(code.map(str::to_string));
+            run.report = Set(report.into());
+            run.ended_reason = Set(Some("why".into()));
+            run.ended_by = Set(Some("An".into()));
+            let run: ai_run::Model = run.try_into_model().expect("a whole row");
+            RunEnd::of(&run)
+        };
+        for code in ["board_closed", "reassigned", "board_fault"] {
+            assert_eq!(end("failed", Some(code), "{}"), RunEnd::Closed, "{code}");
+        }
+        assert_eq!(end("failed", Some("rate_limited"), "{}"), RunEnd::Limit);
+        assert_eq!(end("failed", None, "{}"), RunEnd::Failed("why".into()));
+        assert_eq!(end("cancelled", None, "{}"), RunEnd::Cancelled("An".into()));
+        assert_eq!(end("finished", None, r#"{"status": "blocked"}"#), RunEnd::Failed("why".into()));
+        assert_eq!(end("finished", None, r#"{"status": "done"}"#), RunEnd::Well);
+        assert_eq!(end("finished", None, ""), RunEnd::Well);
     }
 }

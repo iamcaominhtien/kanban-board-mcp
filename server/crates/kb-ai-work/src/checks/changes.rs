@@ -40,7 +40,8 @@ impl Change {
         String::from_utf8_lossy(&self.path).into_owned()
     }
 
-    fn untracked(&self) -> bool {
+    /// Whether git does not know the file.
+    pub fn untracked(&self) -> bool {
         self.status == *b"??"
     }
 

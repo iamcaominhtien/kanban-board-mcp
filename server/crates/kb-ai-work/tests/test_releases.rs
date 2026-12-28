@@ -122,14 +122,14 @@ impl Board {
     async fn run(&self, n: usize, files: &[(&str, &str)], end: RunEnd) {
         let folder = self.folder(n).await;
         let run = common::run(&self.pid, &self.team.id, Some(self.id(n)), "running", |_| {}).await;
-        releases::run_started(self.id(n)).await.expect("started");
+        releases::run_started(self.id(n), &run.id).await.expect("started");
         common::write_files(&folder, files);
         if !files.is_empty() {
             common::git(&folder, &["add", "-A"]);
             common::git(&folder, &["commit", "-qm", "work"]);
         }
         over(&run.id).await;
-        releases::run_ended(self.id(n), end).await.expect("ended");
+        releases::run_ended(self.id(n), &run.id, end).await.expect("ended");
     }
 
     async fn join(&self, n: usize) -> Result<Joined, Error> {
@@ -186,7 +186,7 @@ async fn over(run_id: &str) {
     let session = database::session();
     let row = kb_db::entities::ai_run::Entity::find_by_id(run_id).one(&session).await.expect("read").expect("run");
     let mut row = row.into_active_model();
-    row.state = Set("done".into());
+    row.state = Set("finished".into());
     row.ended_at = Set(Some(kb_base::time::now_iso()));
     row.update(&session).await.expect("update");
     session.commit().await.expect("commit");
@@ -518,15 +518,15 @@ async fn test_nothing_joins_a_paused_release_until_it_goes_on() {
 async fn test_a_stopped_release_gives_its_tickets_back_without_a_lost_try() {
     let _g = common::init().await;
     let b = running("rel_stopped", 1, "true").await;
-    releases::run_started(b.id(0)).await.expect("started");
+    releases::run_started(b.id(0), "one").await.expect("started");
     releases::pause(&b.key, ME, Runs::Stop).await.expect("stopped");
     assert_eq!(b.at(0).await, at("waiting", 1));
     assert_eq!(b.view().await["pause_reason"], json!({"code": "stopped", "by": ME, "text": ""}));
     // the end of the cancelled run says nothing about it any more
-    releases::run_ended(b.id(0), RunEnd::Cancelled(ME.into())).await.expect("ended");
+    releases::run_ended(b.id(0), "one", RunEnd::Cancelled(ME.into())).await.expect("ended");
     assert_eq!(b.at(0).await, at("waiting", 1));
     releases::go_on(&b.key).await.expect("goes on");
-    releases::run_started(b.id(0)).await.expect("started");
+    releases::run_started(b.id(0), "two").await.expect("started");
     assert_eq!(b.at(0).await, at("at_work", 1));
 }
 
@@ -543,7 +543,7 @@ async fn test_a_closed_release_keeps_its_branch_and_takes_nothing_more() {
     assert_eq!(refused(b.join(1).await), "This release is closed. Make a new one.");
     assert_eq!(refused(releases::go_on(&b.key).await), "This release is closed. Make a new one.");
     let row = ai_worktree::Entity::find_by_id(b.id(1)).one(&database::session()).await.expect("read").expect("row");
-    assert_eq!(row.base, "main", "it is handed over by itself again");
+    assert_eq!(row.base, "release/5.12", "its branch began with the code that had joined");
     // the same version again: that branch is not the new release's
     let again = new_release(&b.pid, "5.12").await.expect("a release");
     releases::add(&again, b.id(1), Asker::Person).await.expect("added");
@@ -578,10 +578,10 @@ async fn test_moving_out_waits_for_the_run_and_the_last_one_pauses_the_release()
     let _g = common::init().await;
     let b = running("rel_out", 1, "true").await;
     let run = common::run(&b.pid, &b.team.id, Some(b.id(0)), "running", |_| {}).await;
-    releases::run_started(b.id(0)).await.expect("started");
+    releases::run_started(b.id(0), &run.id).await.expect("started");
     assert_eq!(refused(releases::move_out(&b.key, b.id(0)).await), "Stop the run first");
     over(&run.id).await;
-    releases::run_ended(b.id(0), RunEnd::Failed("boom".into())).await.expect("ended");
+    releases::run_ended(b.id(0), &run.id, RunEnd::Failed("boom".into())).await.expect("ended");
     // sent back, with no run at it: nothing to stop
     releases::move_out(&b.key, b.id(0)).await.expect("moved out");
     let view = b.view().await;
@@ -597,8 +597,8 @@ async fn test_how_a_run_ends_decides_where_its_ticket_goes() {
     let _g = common::init().await;
     let b = running("rel_ends", 1, "true").await;
     let ended = async |end: RunEnd| {
-        releases::run_started(b.id(0)).await.expect("started");
-        releases::run_ended(b.id(0), end).await.expect("ended");
+        releases::run_started(b.id(0), "run").await.expect("started");
+        releases::run_ended(b.id(0), "run", end).await.expect("ended");
         b.at(0).await
     };
     assert_eq!(ended(RunEnd::Limit).await, at("at_work", 1));
@@ -793,20 +793,8 @@ async fn test_after_a_killed_board_nothing_is_half_done_and_the_ticket_joins_onc
     let folder = b.release_folder();
     let head = tip(&b.folder_of(0).await, "HEAD");
     let git_dir = PathBuf::from(common::git(&folder, &["rev-parse", "--absolute-git-dir"]).trim());
-    let held = json!({"works": "release"});
-    let hold = async || {
-        use kb_db::entities::release_ticket;
-        let session = database::session();
-        let row = release_ticket::Entity::find().all(&session).await.expect("read");
-        let row = row.into_iter().find(|row| row.ticket_id == b.id(0)).expect("row");
-        let mut row = row.into_active_model();
-        row.reason = Set(held.to_string());
-        row.update(&session).await.expect("update");
-        session.commit().await.expect("commit");
-    };
-
     // killed in the middle of the merge
-    hold().await;
+    b.note(0, json!({"works": "release", "puts": head})).await;
     std::fs::write(git_dir.join("kanban-join"), &head).expect("mark");
     common::git(&folder, &["merge", "--no-ff", "--no-commit", &head]);
     // and once more after its commit, before it was written down
@@ -818,20 +806,254 @@ async fn test_after_a_killed_board_nothing_is_half_done_and_the_ticket_joins_onc
     b.untouched();
 }
 
+/// Ticket 0 has worked and its merge is on the release branch, but the board was closed before it was written down.
+async fn made_and_not_written(name: &str) -> (Board, String) {
+    let b = running(name, 2, "true").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    let head = tip(&b.folder_of(0).await, "HEAD");
+    b.note(0, json!({"works": "release", "puts": head})).await;
+    common::git(&b.release_folder(), &["merge", "-q", "--no-ff", "-m", "joined", &head]);
+    let made = b.release_tip();
+    (b, made)
+}
+
 #[tokio::test]
 async fn test_a_merge_that_was_made_but_not_written_down_is_found_again() {
     let _g = common::init().await;
-    let b = running("rel_unwritten", 1, "true").await;
+    let (b, made) = made_and_not_written("rel_unwritten").await;
+    // while the board has not looked, nobody takes the ticket away
+    let why = tickets::delete_ticket(&database::session(), b.id(0)).await.expect_err("it joins");
+    assert_eq!(why.to_string(), format!("{} is joining its release now. Try again in a moment.", b.id(0)));
+    let why = refused(releases::move_out(&b.key, b.id(0)).await);
+    assert!(why.starts_with("It is in the release already"), "{why}");
+    assert_eq!(b.release_tip(), made, "no second merge");
+    assert_eq!((b.at(0).await, b.status(b.id(0)).await), (at("in", 1), "done".to_string()));
+    assert_eq!(b.view().await["tickets"][0]["joined_commit"], made);
+
+    // the same when the release is closed first
+    let (b, made) = made_and_not_written("rel_unwritten_closed").await;
+    releases::close(&b.key, ME).await.expect("closed");
+    assert_eq!((b.at(0).await.0.as_str(), b.state().await.as_str()), ("in", "closed"));
+    assert_eq!(b.view().await["tickets"][0]["joined_commit"], made);
+
+    // and by itself, also while the release is paused
+    let (b, _) = made_and_not_written("rel_unwritten_paused").await;
+    releases::pause(&b.key, ME, Runs::GoOn).await.expect("paused");
+    releases::start();
+    common::until(20, async || b.at(0).await.0 == "in").await;
+    assert_eq!(b.state().await, "paused");
+}
+
+#[tokio::test]
+async fn test_a_merge_made_by_hand_does_not_stand_for_the_checks() {
+    let _g = common::init().await;
+    let b = running("rel_by_hand", 1, "test -f right.txt").await;
     b.work(0, &[("a.txt", "a")]).await;
     let head = tip(&b.folder_of(0).await, "HEAD");
-    common::git(&b.release_folder(), &["merge", "-q", "--no-ff", "-m", "joined", &head]);
+    common::git(&b.release_folder(), &["merge", "-q", "--no-ff", "-m", "by hand", &head]);
     let made = b.release_tip();
-    b.join(0).await.expect("joined");
-    assert_eq!(b.release_tip(), made, "no second merge");
+    assert_eq!(b.missing(0).await, [format!("Tests failed on {}", &head[..7])]);
+    assert_eq!((b.at(0).await, b.release_tip()), (at("at_work", 2), made.clone()));
+    // a person takes it as it is: it is there with the merge that was made
+    b.work(0, &[]).await;
+    releases::join(&b.key, b.id(0), ME, Asker::Person, Some("fine")).await.expect("joined");
     assert_eq!(b.view().await["tickets"][0]["joined_commit"], made);
 }
 
+#[tokio::test]
+async fn test_a_ticket_that_leaves_takes_no_code_of_the_release_along() {
+    let _g = common::init().await;
+    let b = running("rel_leaves", 3, "true").await;
+    b.work(2, &[("early.txt", "early")]).await;
+    b.work(0, &[("a.txt", "a")]).await;
+    b.join(0).await.expect("joined");
+    b.work(1, &[("b.txt", "b")]).await;
+    let base_of = async |n: usize| {
+        let row = ai_worktree::Entity::find_by_id(b.id(n)).one(&database::session()).await.expect("read");
+        row.expect("a folder").base
+    };
+    let merge = async |n: usize| kb_ai_work::worktrees::merge(b.id(n), ME).await.expect("an answer");
+    for n in [1, 2] {
+        releases::move_out(&b.key, b.id(n)).await.expect("moved out");
+    }
+    // the folder of ticket 1 began with the code of ticket 0
+    let said = merge(1).await;
+    let wanted = format!(
+        "The branch of {} also holds code of release 5.12 that is not in main. Take it off first: git rebase --onto \
+         main release/5.12",
+        b.id(1)
+    );
+    assert_eq!(said, json!({"merged": false, "refused": wanted, "release": true}));
+    assert_eq!(tip(&b.repo, "main"), b.main);
+    assert_eq!(kb_ai_work::worktrees::on_review(b.id(1)).await.expect("nothing"), None);
+    assert!(b.ticket(1).await.work_log.contains("also holds code of release 5.12"), "it is said on the ticket");
+    assert!(!b.ticket(2).await.work_log.contains("also holds code"));
+    // that of ticket 2 is older: it is handed over as every other ticket
+    assert_eq!((base_of(1).await.as_str(), base_of(2).await.as_str()), ("release/5.12", "main"));
+    assert_eq!(merge(2).await["merged"], true);
+
+    // another release may take it as it is, and the ticket says what comes along
+    let other = new_release(&b.pid, "5.13").await.expect("a release");
+    releases::add(&other, b.id(1), Asker::Person).await.expect("added");
+    assert!(b.ticket(1).await.work_log.contains("that code joins release 5.13 with it"));
+    releases::move_out(&other, b.id(1)).await.expect("moved out");
+    // what the sentence says helps
+    common::git(&b.folder_of(1).await, &["rebase", "-q", "--onto", "main", "release/5.12"]);
+    assert_eq!(merge(1).await["merged"], true);
+    let list = common::git(&b.repo, &["ls-tree", "-r", "--name-only", "main"]);
+    assert!(list.contains("b.txt") && list.contains("early.txt") && !list.contains("a.txt"), "{list}");
+}
+
+#[tokio::test]
+async fn test_after_a_close_nothing_of_the_release_gets_to_the_base_branch() {
+    let _g = common::init().await;
+    let b = running("rel_close_held", 3, "true").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    b.join(0).await.expect("joined");
+    b.work(1, &[("b.txt", "b")]).await;
+    releases::move_out(&b.key, b.id(2)).await.expect("moved out");
+    let other = new_release(&b.pid, "5.13").await.expect("a release");
+    releases::add(&other, b.id(2), Asker::Person).await.expect("added");
+    releases::approve(&other, ME, Confirm::NotAsked).await.expect("approved");
+    b.folder(2).await;
+    releases::close(&b.key, ME).await.expect("closed");
+    let row = ai_worktree::Entity::find_by_id(b.id(2)).one(&database::session()).await.expect("read").expect("row");
+    assert_eq!(row.base, "release/5.13", "it is in another release by now");
+    let merge = async |n: usize| kb_ai_work::worktrees::merge(b.id(n), ME).await.expect("an answer");
+    let said = merge(0).await["refused"].as_str().unwrap_or_default().to_string();
+    let wanted = "joined release 5.12, which was closed. Its code is on the branch release/5.12.";
+    assert_eq!(said, format!("{} {wanted}", b.id(0)));
+    assert!(merge(1).await["refused"].as_str().expect("refused").contains("also holds code of release 5.12"));
+    // also when the branch is gone, and when the release itself was deleted
+    common::git(&b.repo, &["worktree", "remove", "--force", &b.release_folder().to_string_lossy()]);
+    common::git(&b.repo, &["branch", "-D", "release/5.12"]);
+    assert!(merge(1).await["refused"].as_str().expect("refused").contains("also holds code of release 5.12"));
+    tickets::delete_ticket(&database::session(), &b.key).await.expect("deleted");
+    assert_eq!(merge(1).await["merged"], false);
+    assert_eq!(tip(&b.repo, "main"), b.main);
+}
+
+#[tokio::test]
+async fn test_pictures_and_logs_of_a_run_do_not_hold_the_join() {
+    let _g = common::init().await;
+    let session = database::session();
+    kb_board::workspace::update_workspace_settings(&session, Some(false), None, None).await.expect("off");
+    let b = running("rel_outputs", 1, "true").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    let folder = b.folder_of(0).await;
+    common::write_files(&folder, &[("shot.png", "picture"), ("logs/run.log", "log")]);
+    b.join(0).await.expect("joined");
+    assert!(!b.on_release().iter().any(|name| name.ends_with("png") || name.ends_with("log")));
+    let aside = PathBuf::from(format!("{}-outputs", folder.display()));
+    let taken = std::fs::read_dir(&aside).expect("the folder").next().expect("one").expect("entry").path();
+    assert_eq!(std::fs::read_to_string(taken.join("shot.png")).expect("read"), "picture");
+    assert_eq!(std::fs::read_to_string(taken.join("logs/run.log")).expect("read"), "log");
+    let log = b.ticket(0).await.work_log;
+    assert_eq!(log.matches("Workspace is off").count(), 1, "{log}");
+}
+
+#[tokio::test]
+async fn test_a_second_run_on_a_ticket_that_waits_to_join_is_seen() {
+    let _g = common::init().await;
+    let b = running("rel_second_run", 1, "true").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    assert_eq!(b.at(0).await, at("checking", 1));
+    let run = common::run(&b.pid, &b.team.id, Some(b.id(0)), "running", |_| {}).await;
+    releases::run_started(b.id(0), &run.id).await.expect("started");
+    assert_eq!(b.at(0).await, at("at_work", 1), "no new try");
+    // one that started while the ticket was set aside holds it there too
+    b.place(0, "set_aside").await;
+    assert_eq!(refused(releases::move_out(&b.key, b.id(0)).await), "Stop the run first");
+    over(&run.id).await;
+    releases::move_out(&b.key, b.id(0)).await.expect("moved out");
+}
+
+#[tokio::test]
+async fn test_a_run_asked_for_while_the_checks_run_goes_first() {
+    let _g = common::init().await;
+    let b = running("rel_run_while_checked", 1, "sleep 3").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    let tip = b.release_tip();
+    let asks = async {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        common::run(&b.pid, &b.team.id, Some(b.id(0)), "queued", |_| {}).await
+    };
+    let (joined, run) = tokio::join!(b.join(0), asks);
+    assert_eq!(refused(joined), "The team is at work on this ticket. It joins when the run has ended.");
+    assert_eq!((b.at(0).await, b.release_tip()), (at("checking", 1), tip));
+    over(&run.id).await;
+    b.work(0, &[("late.txt", "late")]).await;
+    b.join(0).await.expect("joined");
+    assert!(b.on_release().contains(&"late.txt".to_string()));
+}
+
+#[tokio::test]
+async fn test_the_end_of_a_run_that_nobody_told_is_found() {
+    let _g = common::init().await;
+    let b = running("rel_untold", 1, "true").await;
+    let folder = b.folder(0).await;
+    let run = common::run(&b.pid, &b.team.id, Some(b.id(0)), "running", |_| {}).await;
+    releases::run_started(b.id(0), &run.id).await.expect("started");
+    common::write_files(&folder, &[("a.txt", "a")]);
+    // the board was killed here
+    over(&run.id).await;
+    releases::start();
+    common::until(20, async || b.at(0).await.0 == "in").await;
+    // told once more, or of another run: nothing
+    releases::run_ended(b.id(0), &run.id, RunEnd::Failed("late".into())).await.expect("ended");
+    assert_eq!(b.at(0).await, at("in", 1));
+}
+
+#[tokio::test]
+async fn test_a_failed_check_is_run_again_after_a_run_that_changed_no_file() {
+    let _g = common::init().await;
+    let there = common::folder().join("service-is-up");
+    let b = running("rel_again", 1, &format!("test -f {}", there.display())).await;
+    b.work(0, &[("a.txt", "a")]).await;
+    b.missing(0).await;
+    std::fs::write(&there, "").expect("write");
+    b.work(0, &[]).await;
+    b.join(0).await.expect("joined");
+    assert_eq!(b.at(0).await, at("in", 2));
+}
+
+#[tokio::test]
+async fn test_an_approve_that_stopped_half_way_leaves_a_draft() {
+    let _g = common::init().await;
+    let b = draft("rel_half", 1, "true").await;
+    let session = database::session();
+    let row = kb_db::entities::release::Entity::find_by_id(b.key.as_str()).one(&session).await.expect("read");
+    let mut row = row.expect("release").into_active_model();
+    row.base_branch = Set("main".into());
+    row.update(&session).await.expect("update");
+    session.commit().await.expect("commit");
+    let own = ticket::Entity::find_by_id(b.key.as_str()).one(&session).await.expect("read").expect("ticket");
+    assert!(releases::is_planning(&session, &own).await.expect("read"));
+    assert!(common::ensure_worktree(&own, &b.repo).await.expect("ensure").is_none());
+    releases::approve(&b.key, ME, Confirm::NotAsked).await.expect("approved");
+}
+
 impl Board {
+    async fn edit(&self, n: usize, change: impl FnOnce(&mut kb_db::entities::release_ticket::ActiveModel)) {
+        use kb_db::entities::release_ticket;
+        let session = database::session();
+        let rows = release_ticket::Entity::find().all(&session).await.expect("read");
+        let row = rows.into_iter().find(|r| r.ticket_id == self.id(n) && r.release_id == self.key).expect("row");
+        let mut row = row.into_active_model();
+        change(&mut row);
+        row.update(&session).await.expect("update");
+        session.commit().await.expect("commit");
+    }
+
+    /// Writes what the board keeps beside the state of a ticket.
+    async fn note(&self, n: usize, note: Value) {
+        self.edit(n, |row| row.reason = Set(note.to_string())).await;
+    }
+
+    async fn place(&self, n: usize, state: &str) {
+        self.edit(n, |row| row.state = Set(state.into())).await;
+    }
+
     /// The ticket's folder as its row has it, without a look whether it may be used.
     async fn folder_of(&self, n: usize) -> PathBuf {
         let row = ai_worktree::Entity::find_by_id(self.id(n)).one(&database::session()).await.expect("read");
