@@ -168,6 +168,12 @@ describe('what the second reviews found', () => {
         }
       }
 
+      // a third row of widgets changes three cards: the rest of Home does not blink
+      for (const [id, to] of [['home.board.normal', 'home.board.third_row'], ['home.board.third_row', 'home.board.normal']]) {
+        const move = states.find((s) => s.id === id).moves.find((m) => m.to === to);
+        assert.deepEqual(move.changes.filter((c) => c.part === 'content'), [], `${id} → ${to} fades the whole of Home`);
+      }
+
       // a move that says "click Done" or "click Close" has that button on its page
       for (const state of states) {
         for (const move of (state.moves ?? []).filter((m) => /click (Done|Close) or press Esc/.test(m.start))) {
