@@ -198,7 +198,7 @@ async fn test_the_pm_writes_the_page_and_keeps_what_the_owner_wrote() {
     assert_eq!(view["points"][1]["answer"]["text"], "Yes");
     let lines = view["goal"]["done_when"].as_array().expect("lines");
     assert!(lines.contains(&json!("Only on this computer")), "{lines:?}");
-    // asked for last: a notice is written a moment after its run is over
+    // asked for last, so a notice of the first run has had time to come: it is written a moment after the run is over
     assert_eq!(d.finished_notices().await, 0, "the answer stands on the goal page");
 }
 
