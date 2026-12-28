@@ -4,6 +4,7 @@
 //! A run may write a field of a draft, under the rules of an AI's write; everything else is a person's.
 
 use axum::Json;
+use kb_ai_run::launch::GOAL_ASK_LEAD;
 use kb_ai_run::runs::{self as svc_runs, RunError};
 use kb_ai_work::releases::{self, NOT_FOR_A_RUN};
 use kb_base::error::{Body, Path};
@@ -123,7 +124,7 @@ async fn post_answer(
 
 async fn post_reopen(Path((key, point_id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
     person(&key).await?;
-    goal::reopen(&key, &point_id).await.map_err(refused)?;
+    goal::reopen(&key, &point_id, &by()).await.map_err(refused)?;
     read(&key).await
 }
 
@@ -136,7 +137,7 @@ async fn post_take_suggestions(Path(key): Path<String>) -> ApiResult<Json<Value>
 /// What the PM is told when it is asked about the goal of release `version` on the ticket `key`.
 fn ask_instruction(key: &str, version: &str) -> String {
     format!(
-        "Make the goal of release {version} clear. You are its PM; do not plan or create any ticket and change no file.\n\
+        "{GOAL_ASK_LEAD} {version} clear. You are its PM; do not plan or create any ticket and change no file.\n\
          1. Read the owner's words: ticket_items(item='goal', action='read', ticket_id=\"{key}\").\n\
          2. Read what you need of the code and the tickets.\n\
          3. Write the page with ticket_items(item='goal', action='write', ticket_id=\"{key}\", goal={{...}}, \
@@ -144,7 +145,8 @@ fn ask_instruction(key: &str, version: &str) -> String {
          must_not_break (the last four are lists of lines); what the owner wrote is kept. said: the goal in your own \
          words, two sentences. points: only what you cannot decide yourself, each {{text, options: [{{label, cost, \
          suggested, line}}]}} with two options and one suggested; line is the sentence that goes into done_when when \
-         the owner picks it. Never ask again what is answered. Write in the language of the owner's words. No point \
+         the owner picks it. Never ask again what is answered. Every question for \
+         the owner is a point: never stop to ask one. Write in the language of the owner's words. No point \
          open is a good answer."
     )
 }
@@ -168,7 +170,8 @@ async fn post_ask(Path(key): Path<String>, Body(body): Body<AskBody>) -> ApiResu
     if !teams.iter().any(|team| team.id == body.team_id) {
         return Err(ApiError::bad_request("That is no team of this project with a PM."));
     }
-    if releases::view(&key).await.map_err(release_refused)?["asking"] == "asking" {
+    let current = releases::view(&key).await.map_err(release_refused)?;
+    if ["asking", "waiting"].iter().any(|busy| current["asking"] == *busy) {
         return Err(ApiError::conflict("The PM is reading your goal already."));
     }
     let instruction = ask_instruction(&key, &release.version);
@@ -182,7 +185,13 @@ async fn post_ask(Path(key): Path<String>, Body(body): Body<AskBody>) -> ApiResu
         ..svc_runs::NewRun::default()
     };
     let run = svc_runs::create_run(&session, new).await.map_err(run_refused)?;
-    goal::asked(&key, &run.id).await.map_err(refused)?;
+    if let Err(err) = goal::asked(&key, &run.id).await {
+        // a run the page does not know of would be paid for and never shown
+        svc_runs::cancel(&run.id, &actor, Some("The question could not be written down"), None, false)
+            .await
+            .map_err(run_refused)?;
+        return Err(refused(err));
+    }
     events::publish("invalidate", &[]).await;
     read(&key).await
 }
@@ -196,12 +205,24 @@ fn run_refused(err: RunError) -> ApiError {
     }
 }
 
+/// Stops the run that answers "Ask the PM" about the release `key`, if it has not ended. Other runs go on.
+///
+/// # Errors
+/// A database error, or a run that cannot be stopped.
+pub(crate) async fn stop_asked(key: &str, reason: &str) -> ApiResult<()> {
+    let run = {
+        let session = kb_db::session();
+        let release = kb_board::tickets::releases::release_of(&session, key).await?;
+        let Some(release) = release else { return Ok(()) };
+        releases::asked_run(&session, &goal::page_of(&release).1).await?
+    };
+    let Some(run) = run.filter(|run| !svc_runs::ENDED.contains(&run.state.as_str())) else { return Ok(()) };
+    svc_runs::cancel(&run.id, &by(), Some(reason), None, false).await.map_err(run_refused)?;
+    Ok(())
+}
+
 async fn post_stop(Path(key): Path<String>) -> ApiResult<Json<Value>> {
     person(&key).await?;
-    if releases::view(&key).await.map_err(release_refused)?["asking"] == "asking" {
-        svc_runs::cancel_for_ticket(&key, &by(), "The owner stopped the question about the goal", None)
-            .await
-            .map_err(run_refused)?;
-    }
+    stop_asked(&key, "The owner stopped the question about the goal").await?;
     read(&key).await
 }

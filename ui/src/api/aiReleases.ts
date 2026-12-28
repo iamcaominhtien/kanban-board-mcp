@@ -55,12 +55,20 @@ export const releaseApi = {
 /** A release that can still change by itself. */
 const isMoving = (release: Release | undefined) => release?.state === 'running' || release?.state === 'paused';
 
+/** No event says that the PM's run has ended, so the goal is asked for again while the PM reads it. */
+const ASKING_POLL_MS = 2_000;
+
+function pollMs(release: Release | undefined): number | false {
+  if (release?.asking === 'asking' || release?.asking === 'waiting') return ASKING_POLL_MS;
+  return isMoving(release) ? 10_000 : false;
+}
+
 /** One release; asked again every few seconds while it is on its way, in case an event was lost. */
 export function useRelease(key: string) {
   return useQuery({
     queryKey: releaseKeys.one(key),
     queryFn: () => releaseApi.get(key),
-    refetchInterval: (q) => (isMoving(q.state.data) ? 10_000 : false),
+    refetchInterval: (q) => pollMs(q.state.data),
   });
 }
 

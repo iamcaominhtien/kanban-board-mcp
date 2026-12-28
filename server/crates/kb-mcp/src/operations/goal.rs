@@ -28,8 +28,18 @@ async fn page(ticket_id: &str) -> Result<Value, ToolError> {
     if row.state != "draft" {
         return Err(ToolError::Value(svc::NOT_FOR_AI.to_string()));
     }
-    let (goal, points) = svc::page_of(&row);
-    Ok(json!({"goal": goal.fields(), "said": points.said, "points": points.points}))
+    Ok(json_of(&row))
+}
+
+fn json_of(row: &kb_db::entities::release::Model) -> Value {
+    let (goal, points) = svc::page_of(row);
+    json!({"goal": goal.fields(), "said": points.said, "points": points.points})
+}
+
+async fn kept_page(ticket_id: &str) -> Result<Value, ToolError> {
+    let session = kb_db::session();
+    let row = kb_board::tickets::releases::release_of(&session, ticket_id).await?;
+    row.map(|row| json_of(&row)).ok_or_else(|| ToolError::Value(format!("Release {ticket_id} not found")))
 }
 
 /// Read the goal page of a release that is still a draft.
@@ -55,7 +65,8 @@ pub async fn write_goal(
     let by = text("member_name").unwrap_or_else(kb_base::activity::current_actor);
     let draft = Draft { fields: fields.unwrap_or_default(), said, points };
     let kept = svc::write_by_ai(ticket_id, draft, &by, text("run_id").as_deref()).await?;
-    let mut out = page(ticket_id).await?;
+    // read back without the draft check: an approval in between does not undo what was written
+    let mut out = kept_page(ticket_id).await?;
     out["kept_as_written"] = json!(kept);
     Ok(out)
 }

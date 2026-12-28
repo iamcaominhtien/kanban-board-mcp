@@ -69,18 +69,58 @@ async fn blocked(session: &Session, release: &release::Model, tickets: usize) ->
     Ok(json!({"code": code, "text": text}))
 }
 
+/// The run that answers the last "Ask the PM": the one that was started, or the newest retry of it.
+///
+/// # Errors
+/// A database error.
+pub async fn asked_run(session: &Session, points: &goal::Points) -> Result<Option<ai_run::Model>, DbErr> {
+    let Some(asked) = points.asked.as_deref() else { return Ok(None) };
+    let Some(run) = ai_run::Entity::find_by_id(asked).one(session).await? else { return Ok(None) };
+    let retry = ai_run::Entity::find()
+        .filter(ai_run::Column::TicketId.eq(run.ticket_id.clone()))
+        .filter(ai_run::Column::MemberId.eq(run.member_id.as_str()))
+        .filter(ai_run::Column::Trigger.eq("retry"))
+        .filter(ai_run::Column::Instruction.eq(run.instruction.as_str()))
+        .filter(ai_run::Column::Number.gt(run.number))
+        .order_by_desc(ai_run::Column::Number)
+        .one(session)
+        .await?;
+    Ok(Some(retry.unwrap_or(run)))
+}
+
 /// Where the last "Ask the PM" stands.
-async fn asking(session: &Session, points: &goal::Points) -> Result<(&'static str, Option<String>), DbErr> {
-    let Some(asked) = points.asked.as_deref() else { return Ok(("idle", None)) };
-    let Some(run) = ai_run::Entity::find_by_id(asked).one(session).await? else { return Ok(("idle", None)) };
+#[derive(Debug, Default)]
+struct Asking {
+    /// `idle`, `asking`, `waiting` or `failed`.
+    state: &'static str,
+    /// The team that was asked.
+    team: Option<String>,
+    /// Why the run waits, when it does.
+    why: Option<String>,
+}
+
+/// What a person reads while the PM's run has stopped with a question.
+const PM_ASKS: &str = "The PM asks you a question on the ticket. Answer it there.";
+
+async fn asking(session: &Session, points: &goal::Points) -> Result<Asking, DbErr> {
+    let Some(run) = asked_run(session, points).await? else {
+        return Ok(Asking { state: "idle", ..Asking::default() });
+    };
+    let why = match run.state.as_str() {
+        "needs_input" => Some(PM_ASKS.to_string()),
+        "queued" => run.waiting_reason.clone().filter(|why| !why.is_empty()),
+        _ => None,
+    };
+    let wrote = |id: &str| points.wrote.iter().any(|wrote| wrote == id);
     let state = match run.state.as_str() {
-        "queued" | "starting" | "running" | "needs_input" => "asking",
+        _ if why.is_some() => "waiting",
+        "queued" | "starting" | "running" => "asking",
         // stopped by a person: nothing went wrong
         "cancelled" => "idle",
-        _ if points.wrote.as_deref() == Some(asked) => "idle",
+        _ if wrote(&run.id) || points.asked.as_deref().is_some_and(wrote) => "idle",
         _ => "failed",
     };
-    Ok((state, Some(run.member_id)))
+    Ok(Asking { state, team: Some(run.member_id), why })
 }
 
 /// The AI teams of a project whose roles have a PM: the ones that can be asked about a goal.
@@ -130,19 +170,21 @@ pub async fn view(key: &str) -> Result<Value, Error> {
     let approves = matches!(rows::release_state(&release)?, ReleaseState::Draft | ReleaseState::Paused);
     let settings = kb_ai::store::get_settings(&session, &release.project_id).await?;
     let (page, points) = goal::page_of(&release);
-    let (asking, asked_team) = asking(&session, &points).await?;
-    let teams: Vec<Value> = pm_teams(&session, &release.project_id)
-        .await?
-        .into_iter()
-        .map(|team| json!({"id": team.id, "name": team.name}))
-        .collect();
+    let asking = asking(&session, &points).await?;
+    // only a draft is asked about, and finding the teams takes a look at each
+    let found = match release.state.as_str() {
+        "draft" => pm_teams(&session, &release.project_id).await?,
+        _ => Vec::new(),
+    };
+    let teams: Vec<Value> = found.into_iter().map(|team| json!({"id": team.id, "name": team.name})).collect();
     Ok(json!({
         "key": release.ticket_id,
         "goal": page.fields(),
         "said": points.said,
         "points": points.points,
-        "asking": asking,
-        "asked_team": asked_team,
+        "asking": asking.state,
+        "asking_why": asking.why,
+        "asked_team": asking.team,
         "pm_teams": teams,
         "title": known.get(key).map(|ticket| ticket.title.as_str()).unwrap_or_default(),
         "project_id": release.project_id,

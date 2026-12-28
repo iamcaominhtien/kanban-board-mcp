@@ -17,12 +17,18 @@ interface ReleaseScreensProps {
   onOpenAsTicket: () => void;
 }
 
-const SKELETON = (
-  <div className="gl-home gl-loading" aria-busy="true">
-    <span className="ck-sr">Loading</span>
-    <div className="ck-skel" style={{ width: '80%' }} />
-    <div className="ck-skel" style={{ width: '60%' }} />
-    <div className="ck-skel" style={{ width: '40%' }} />
+const BARS = ['80%', '60%', '40%'].map((width) => <div key={width} className="ck-skel" style={{ width }} />);
+
+const skeleton = (title: string) => (
+  <div className="gl-home" aria-busy="true">
+    <div className="gl-head">
+      <span className="ck-sr">Loading</span>
+      <div className="gl-title">
+        <h1>{title}</h1>
+      </div>
+    </div>
+    <div className="gl-main">{BARS}</div>
+    <div className="gl-side">{BARS}</div>
   </div>
 );
 
@@ -66,9 +72,10 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
             onSeePlan={() => setChosen('release')}
           />
         )}
-        {!release && !query.isError && SKELETON}
+        {!release && !query.isError && skeleton(ticket.title)}
         {!release && query.isError && (
           <div className="gl-home gl-loading">
+            <h1>{ticket.title}</h1>
             <Note tone="bad">Couldn’t load the goal.</Note>
             <div>
               <Button focus onClick={() => void query.refetch()}>

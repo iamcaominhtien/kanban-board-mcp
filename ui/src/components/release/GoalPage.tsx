@@ -4,7 +4,7 @@ import { chosenActor } from '../../api/actorHeader';
 import { useOnline } from '../../hooks/useOnline';
 import type { Release } from '../../types/aiReleases';
 import { AiBoardContext } from '../ai/aiUi';
-import { hourWords } from '../ai/code/checksLogic';
+import { hourWords, personWords } from '../ai/code/checksLogic';
 import { NO_RIGHT, LOST, RELEASE_CHIP } from '../ai/release/releaseLogic';
 import { Note, StateChip } from '../ai/release/releaseParts';
 import { GoalFields } from './GoalFields';
@@ -34,8 +34,8 @@ function useAnsweredByOther(release: Release): string | null {
   }, [release.points, me]);
   useEffect(() => {
     if (!by) return;
-    const timer = window.setTimeout(() => setBy(null), CHANGED_MS);
-    return () => window.clearTimeout(timer);
+    const timer = globalThis.setTimeout(() => setBy(null), CHANGED_MS);
+    return () => globalThis.clearTimeout(timer);
   }, [by]);
   return by;
 }
@@ -77,8 +77,8 @@ export function GoalPage({ release, since, nav, onPlanned, onSeePlan }: Readonly
   planned.current = onPlanned;
   useEffect(() => {
     if (!planning) return;
-    const timer = window.setTimeout(() => planned.current(), PLAN_UNDO_MS);
-    return () => window.clearTimeout(timer);
+    const timer = globalThis.setTimeout(() => planned.current(), PLAN_UNDO_MS);
+    return () => globalThis.clearTimeout(timer);
   }, [planning]);
 
   const draft = release.state === 'draft';
@@ -105,7 +105,7 @@ export function GoalPage({ release, since, nav, onPlanned, onSeePlan }: Readonly
         <GoalFields goal={release.goal} read={read} actions={actions} />
       </div>
       <div className="gl-side">
-        {answeredBy && <Note>{answeredBy} answered a point just now.</Note>}
+        {answeredBy && <Note>{personWords(answeredBy)} answered a point just now.</Note>}
         <GoalSide
           release={release}
           off={off}

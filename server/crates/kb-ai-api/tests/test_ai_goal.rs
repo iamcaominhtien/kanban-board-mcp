@@ -186,7 +186,7 @@ async fn test_a_question_is_stopped_or_fails_and_one_is_asked_at_a_time() {
     // a run that ends without writing the goal
     assert_eq!(d.ask().await["asking"], "failed");
 
-    d.ctl.set(&[("FAKE_CLAUDE_HANG", "1")]);
+    d.ctl.set(&[("FAKE_CLAUDE_V2_HANG", "1")]);
     d.post("ask", json!({"team_id": d.team})).await.assert_status(200);
     assert_eq!(d.view().await["asking"], "asking");
     let twice = d.post("ask", json!({"team_id": d.team})).await;
@@ -235,4 +235,56 @@ async fn test_a_run_writes_only_the_goal_of_a_release_that_is_not_approved_and_a
     d.write("goal", json!("Changed after approval"), json!("From a run")).await.assert_status(200);
     let view = d.view().await;
     assert_eq!((&view["state"], &view["pause_reason"]["code"]), (&json!("paused"), &json!("goal")));
+}
+
+#[tokio::test]
+async fn test_a_retry_of_the_question_answers_it_and_leaving_the_draft_stops_it() {
+    let Some(d) = draft("goal_retry").await else { return };
+    d.write("goal", json!("Filters stay"), json!("")).await.assert_status(200);
+    assert_eq!(d.ask().await["asking"], "failed");
+
+    let runs = d.f.c.get(&format!("/tickets/{}/ai/runs", d.key)).await.json();
+    let failed = runs[0]["id"].as_str().expect("run").to_string();
+    let page = PAGE.replace('\n', " ");
+    d.ctl.set(&[("FAKE_CLAUDE_GOAL", page.as_str())]);
+    d.f.c.post(&format!("/ai/runs/{failed}/retry"), json!({})).await.assert_status(200);
+    until(10, async || d.view().await["asking"] != "asking").await;
+    assert_eq!(d.view().await["asking"], "idle");
+
+    // the PM has nothing to say about a release that is approved: its question is stopped
+    d.ctl.set(&[("FAKE_CLAUDE_V2_HANG", "1")]);
+    d.post("ask", json!({"team_id": d.team})).await.assert_status(200);
+    let tid = ticket(&d.f.c, &d.pid, "A ticket", "todo").await;
+    d.post("tickets", json!({"key": tid})).await.assert_status(200);
+    let ops =
+        json!({"worktrees": {"on": true, "handover": "pr"}, "commands": {"test": "true", "lint": "", "build": ""}});
+    d.f.c.patch(&format!("/projects/{}/ai/settings", d.pid), json!({"ops": ops})).await.assert_status(200);
+    d.post("approve", json!({})).await.assert_status(200);
+    until(30, async || d.view().await["asking"] == "idle").await;
+    let runs = d.f.c.get(&format!("/tickets/{}/ai/runs", d.key)).await.json();
+    assert_eq!(runs[0]["state"], "cancelled", "{}", runs[0]["ended_reason"]);
+}
+
+#[tokio::test]
+async fn test_answers_that_share_a_line_keep_it_until_the_last_is_withdrawn() {
+    let Some(d) = draft("goal_lines").await else { return };
+    d.write("goal", json!("Filters stay"), json!("")).await.assert_status(200);
+    let shared = r#"{"points":[
+{"text":"One?","options":[{"label":"Yes","suggested":true,"line":"Shared line"},{"label":"No"}]},
+{"text":"Two?","options":[{"label":"Yes","suggested":true,"line":"Shared line"},{"label":"No"}]}]}"#;
+    let shared = shared.replace('\n', " ");
+    d.ctl.set(&[("FAKE_CLAUDE_GOAL", shared.as_str())]);
+    let view = d.ask().await;
+    d.post("points/take-suggestions", json!({})).await.assert_status(200);
+    assert_eq!(d.view().await["goal"]["done_when"], json!(["Shared line"]));
+    let ids: Vec<&str> = view["points"].as_array().expect("points").iter().filter_map(|p| p["id"].as_str()).collect();
+    d.post(&format!("points/{}/reopen", ids[0]), json!({})).await.assert_status(200);
+    assert_eq!(d.view().await["goal"]["done_when"], json!(["Shared line"]), "the second answer still needs it");
+    d.post(&format!("points/{}/reopen", ids[1]), json!({})).await.assert_status(200);
+    assert_eq!(d.view().await["goal"]["done_when"], json!([]));
+
+    let full: Vec<String> = (1..=50).map(|n| format!("Line {n}")).collect();
+    d.write("done_when", json!(full), json!([])).await.assert_status(200);
+    let refused = d.post(&format!("points/{}/answer", ids[0]), json!({"option": "1"})).await;
+    assert_eq!(said(&refused), (409, "\"Done when\" has 50 lines already. Delete one first.".into()));
 }

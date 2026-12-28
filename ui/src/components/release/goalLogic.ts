@@ -33,6 +33,9 @@ export function closedWhy(state: Release['state']): string | null {
   return null;
 }
 
+/** Whether the run that was asked is still on its way, at work or waiting. */
+export const isBusy = (release: Release) => release.asking === 'asking' || release.asking === 'waiting';
+
 /** How many points nobody has answered. */
 export const openPoints = (release: Release) => release.points.filter((p) => !p.answer).length;
 
@@ -52,6 +55,7 @@ export interface Pill {
 export function draftPill(release: Release, planning: boolean): Pill {
   if (planning) return { text: 'Planning', tone: 'work', busy: true };
   if (release.asking === 'asking') return { text: 'PM at work', tone: 'work', busy: true };
+  if (release.asking === 'waiting') return { text: 'PM is waiting', tone: 'warn' };
   if (!release.goal.goal) return { text: 'No goal yet', tone: 'grey' };
   const open = openPoints(release);
   if (open === 1) return { text: '1 point is not clear yet', tone: 'warn' };
@@ -68,7 +72,7 @@ function waitsFor(open: number): string {
 
 /** Why "Plan it" is off; null when it can be used. */
 export function planWhy(release: Release): string | null {
-  if (release.asking === 'asking') return WAIT_FOR_PM;
+  if (isBusy(release)) return WAIT_FOR_PM;
   if (!release.goal.goal) return WRITE_FIRST;
   const open = openPoints(release);
   return open ? waitsFor(open) : null;

@@ -28,7 +28,7 @@ use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
 
 pub use joining::{Joined, join, shutdown, start};
-pub use view::{of_ticket, open_ones, pm_teams, view};
+pub use view::{asked_run, of_ticket, open_ones, pm_teams, view};
 
 use crate::checks;
 use crate::worktrees::{self, Prepare, Start};

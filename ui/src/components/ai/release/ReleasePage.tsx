@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRelease } from '../../../api/aiReleases';
 import { useProject } from '../../../api/projects';
 import { useMembers } from '../../../api/members';
 import type { Ticket } from '../../../types';
@@ -30,18 +31,20 @@ function SideLine({ label, value }: Readonly<{ label: string; value: string }>) 
   );
 }
 
-/** The goal and the criteria of the release, as they are written on its ticket. */
+/** The goal of the release as its goal page has it, the notes of its ticket, and the criteria. */
 function Goal({ ticket }: Readonly<{ ticket: Ticket }>) {
+  const goal = useRelease(ticket.id).data?.goal?.goal;
   return (
     <>
       <section>
         <h2 className="rl-caps">Goal</h2>
+        {goal && <p className="rl-goal">{goal}</p>}
         {ticket.description.trim() ? (
           <div className="rl-goal">
             <MarkdownRenderer>{ticket.description}</MarkdownRenderer>
           </div>
         ) : (
-          <p className="rl-muted">No goal written yet.</p>
+          !goal && <p className="rl-muted">No goal written yet.</p>
         )}
       </section>
       <section>

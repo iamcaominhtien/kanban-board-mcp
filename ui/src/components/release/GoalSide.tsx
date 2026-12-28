@@ -13,6 +13,7 @@ import {
   planWhy,
   pointsHead,
   takeWords,
+  isBusy,
   writtenByHand,
 } from './goalLogic';
 import type { GoalActions, Saved } from './useGoal';
@@ -73,13 +74,18 @@ function useSend() {
 function Asking({ release, actions }: Readonly<{ release: Release; actions: GoalActions }>) {
   const { trouble, busy, send } = useSend();
   const again = Boolean(release.said) || release.points.length > 0;
+  const waiting = release.asking === 'waiting';
   return (
     <>
       <div className="gl-bubble">
-        <output className="gl-working">
-          <span className="ck-spin" />
-          PM is reading your goal
-        </output>
+        {waiting ? (
+          <output>{release.askingWhy}</output>
+        ) : (
+          <output className="gl-working">
+            <span className="ck-spin" />
+            PM is reading your goal
+          </output>
+        )}
         <p className="gl-muted">
           {again ? 'Your lines stay as you wrote them.' : 'You can go on writing. What you change is kept.'}
         </p>
@@ -168,7 +174,11 @@ function Asked(props: Readonly<SideProps>) {
   const { team, setChosen } = useTeam(release);
   const open = openPoints(release);
   const failed = release.asking === 'failed';
-  const suggested = release.points.some((p) => !p.answer && p.options.some((o) => o.suggested));
+  const suggested = release.points.filter((p) => !p.answer && p.options.some((o) => o.suggested)).length;
+  const written = Boolean(release.said) || release.points.length > 0;
+  const take = !off && suggested > 0 && (
+    <TextLink onClick={() => void send(actions.takeSuggestions)}>{takeWords(suggested)}</TextLink>
+  );
   const askAgain = () => {
     if (team) void send(() => actions.ask(team));
   };
@@ -184,30 +194,38 @@ function Asked(props: Readonly<SideProps>) {
           <p>{release.said}</p>
         </Bubble>
       )}
-      {open > 0 && (
-        <>
-          <div className="gl-row">
-            <h2 className="gl-h3 rl-grow">{pointsHead(open)}</h2>
-            {!off && suggested && (
-              <TextLink onClick={() => void send(actions.takeSuggestions)}>{takeWords(open)}</TextLink>
-            )}
-          </div>
+      {release.points.length > 0 && (
+        <div className="gl-stack gl-side-new">
+          {open > 0 && !off && (
+            <div className="gl-row">
+              <h2 className="gl-h3 rl-grow">{pointsHead(open)}</h2>
+              {open > 1 && take}
+            </div>
+          )}
           {release.points.map((point, i) => (
             <PointCard key={point.id} point={point} number={i + 1} off={off} actions={actions} />
           ))}
-        </>
-      )}
-      {open === 0 && <p className="gl-muted">Nothing is open. Smaller choices are taken for you and marked.</p>}
-      {trouble && <Note tone="bad">{trouble}</Note>}
-      {!off && !failed && team && (
-        <div className="gl-row">
-          {release.pmTeams.length > 1 && <TeamChoice release={release} team={team} onChoose={setChosen} />}
-          <span aria-busy={busy || undefined}>
-            <TextLink onClick={askAgain}>Ask again</TextLink>
-          </span>
         </div>
       )}
-      <PlanIt why={offlineWhy ?? planWhy(release)} onPlan={onPlan} />
+      {written && open === 0 && (
+        <p className="gl-muted">Nothing is open. Smaller choices are taken for you and marked.</p>
+      )}
+      {!written && !failed && <p className="gl-muted">Not asked yet.</p>}
+      {trouble && <Note tone="bad">{trouble}</Note>}
+      {!off && (
+        <div className="gl-row">
+          {!failed && team && (
+            <>
+              {release.pmTeams.length > 1 && <TeamChoice release={release} team={team} onChoose={setChosen} />}
+              <span aria-busy={busy || undefined}>
+                <TextLink onClick={askAgain}>Ask again</TextLink>
+              </span>
+            </>
+          )}
+          {open === 1 && take}
+        </div>
+      )}
+      {release.canChange && <PlanIt why={offlineWhy ?? planWhy(release)} onPlan={onPlan} />}
     </>
   );
 }
@@ -234,7 +252,10 @@ function Draft(props: Readonly<SideProps>) {
       </>
     );
   }
-  if (release.asking === 'asking' && !off) return <Asking release={release} actions={actions} />;
+  if (isBusy(release)) {
+    if (!off) return <Asking release={release} actions={actions} />;
+    return <p className="gl-muted">PM is at work on this goal.</p>;
+  }
   const asked = Boolean(release.said) || release.points.length > 0;
   if (asked || off) return <Asked {...props} />;
   if (release.asking === 'failed') return <Asked {...props} />;

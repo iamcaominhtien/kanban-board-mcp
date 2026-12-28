@@ -61,6 +61,7 @@ function release(over: Partial<Release> = {}): Release {
     said: '',
     points: [],
     asking: 'idle',
+    askingWhy: null,
     askedTeam: null,
     pmTeams: [{ id: 'team-1', name: 'Frontend team' }],
     ...over,
@@ -125,6 +126,13 @@ const press = async (name: string | RegExp) => {
 const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
+const put = (next: Partial<ReleaseGoal>) =>
+  http.put.mockImplementation(answers(asked({ goal: { ...WRITTEN, ...next } })));
+const sent = () => {
+  const [call] = http.put.mock.calls.slice(-1);
+  return call?.[1];
+};
+
 beforeEach(() => {
   for (const mock of Object.values(http)) mock.mockReset();
   http.get.mockImplementation(async (url: string) => {
@@ -172,6 +180,13 @@ describe('goal.page before the PM', () => {
     expect(words()).toContain('Wait for the PM, or stop it');
     await press('Stop');
     expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/ask/stop');
+  });
+
+  it('asking: looks again until the PM’s run has ended', async () => {
+    show(release({ goal: goal({ goal: 'Filters stay' }), asking: 'asking' }));
+    await shows('PM is reading your goal');
+    board.release = asked();
+    await waitFor(() => expect(words()).toContain('2 points are not clear yet'), { timeout: 4000 });
   });
 
   it('by hand: what was written may be planned without asking', async () => {
@@ -285,10 +300,6 @@ describe('Plan it', () => {
 });
 
 describe('goal.field', () => {
-  const put = (next: Partial<ReleaseGoal>) =>
-    http.put.mockImplementation(answers(asked({ goal: { ...WRITTEN, ...next } })));
-  const sent = () => http.put.mock.calls[http.put.mock.calls.length - 1]?.[1];
-
   it('a line is changed with Enter and left with Esc, which does not close the page', async () => {
     show(asked());
     await shows('Reload keeps them');
@@ -359,6 +370,125 @@ describe('goal.field', () => {
     put({ notThisTime: ['One', 'Two'] });
     await press('Try again');
     expect(sent()).toEqual({ field: 'not_this_time', value: ['One', 'Two'], was: [] });
+  });
+});
+
+describe('the Release page', () => {
+  it('shows the goal of the goal page, not “No goal written yet”', async () => {
+    show(release({ goal: goal({ goal: 'Filters stay' }), state: 'running' }));
+    await shows('Filters stay');
+    expect(words()).not.toContain('No goal written yet.');
+  });
+});
+
+describe('goal.page keeps what was typed', () => {
+  const value = (label: string) => (screen.getByLabelText(label) as HTMLTextAreaElement).value;
+  const LINE = 'Line of “Done when”';
+  const look = async (next: Release) => {
+    board.release = next;
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+  };
+  const refused = () => http.put.mockRejectedValueOnce(refuse(409, 'Changed by Ha Nguyen'));
+
+  it('a refused line keeps the words and replaces that line on “Save mine”', async () => {
+    show(asked());
+    await shows('Reload keeps them');
+    await press('Reload keeps them');
+    type(LINE, 'My line');
+    board.release = asked({ goal: { ...WRITTEN, doneWhen: ['Their line', 'An old link opens'] } });
+    refused();
+    await press('Save');
+    await shows('Changed by Ha Nguyen', 'The line now says: “Their line”');
+    expect(value('Your words')).toBe('My line');
+    put({ doneWhen: ['My line', 'An old link opens'] });
+    await press('Save mine');
+    expect(sent()).toEqual({
+      field: 'done_when',
+      value: ['My line', 'An old link opens'],
+      was: ['Their line', 'An old link opens'],
+    });
+  });
+
+  it('an open line keeps its words when the line changes or goes underneath', async () => {
+    show(asked());
+    await shows('Reload keeps them');
+    await press('Reload keeps them');
+    type(LINE, 'Half typed');
+    await look(asked({ goal: { ...WRITTEN, doneWhen: ['An old link opens'] } }));
+    await waitFor(() => expect(screen.queryByText('Reload keeps them')).toBeNull());
+    expect(value(LINE)).toBe('Half typed');
+  });
+
+  it('the first goal is not lost when somebody else writes it first', async () => {
+    show(release());
+    await shows('No goal yet');
+    type('The goal', 'My goal');
+    await look(release({ goal: goal({ goal: 'Their goal' }) }));
+    expect(value('The goal')).toBe('My goal');
+    refused();
+    await act(async () => {
+      fireEvent.keyDown(screen.getByLabelText('The goal'), { key: 'Enter' });
+    });
+    await shows('Changed by Ha Nguyen', 'The text now says: “Their goal”');
+    expect(value('Your words')).toBe('My goal');
+  });
+
+  it('a lost connection leaves the editor and its words, with saving off', async () => {
+    show(asked());
+    await shows('For whom');
+    await press('For whom: Not written yet');
+    type('For whom', 'My words');
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await act(async () => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    expect(value('For whom')).toBe('My words');
+    expect(isOff(button('Save'))).toBe(true);
+    online.mockReturnValue(true);
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(value('For whom')).toBe('My words');
+    expect(isOff(button('Save'))).toBe(false);
+  });
+
+  it('a refusal that is no conflict offers no “Save mine”', async () => {
+    show(asked());
+    await shows('For whom');
+    await press('For whom: Not written yet');
+    type('For whom', 'Too long');
+    http.put.mockRejectedValueOnce(refuse(400, 'for_whom has at most 4000 characters.'));
+    await press('Save');
+    await shows('for_whom has at most 4000 characters.');
+    noButton('Save mine');
+  });
+
+  it('after “Change” an answer of one’s own can be typed, and nothing takes the focus on opening', async () => {
+    show(asked({ points: [answered('p1'), point('p2')] }));
+    await shows('1 point is not clear yet');
+    expect(document.activeElement).toBe(document.body);
+    http.post.mockImplementation(answers(asked()));
+    await press('Change the answer of point 1');
+    await waitFor(() => expect(document.activeElement?.textContent).toContain('Yes p1'));
+    const own = screen.getAllByLabelText('Or answer in your own words')[0];
+    own.focus();
+    fireEvent.change(own, { target: { value: 'm' } });
+    expect(document.activeElement).toBe(own);
+  });
+
+  it('a reader gets no “Plan it”', async () => {
+    show(release({ goal: WRITTEN, canChange: false }));
+    await shows('You can read this project, not change it.', 'Not asked yet.');
+    noButton('Plan it');
+    expect(words()).not.toContain('Nothing is open');
+  });
+
+  it('a PM that waits says why, and Plan it stays off', async () => {
+    show(release({ goal: WRITTEN, asking: 'waiting', askingWhy: 'AI is paused.' }));
+    await shows('PM is waiting', 'AI is paused.', 'Wait for the PM, or stop it');
+    expect(words()).not.toContain('PM is reading your goal');
   });
 });
 

@@ -1,5 +1,5 @@
 /** The points the PM cannot decide: a question with its answers, or words of one's own (`goal.point.*`). */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Note, TextLink } from '../ai/release/releaseParts';
 import type { GoalPoint } from '../../types/aiReleases';
 import { COULD_NOT_ANSWER } from './goalLogic';
@@ -20,7 +20,10 @@ export function PointCard({ point, number, off, actions }: Readonly<PointCardPro
   const [own, setOwn] = useState('');
   const [sending, setSending] = useState<Pick | null>(null);
   const [trouble, setTrouble] = useState<{ said: string | null; again: () => void } | null>(null);
-  const [reopened, setReopened] = useState(false);
+  // where the focus goes after what was just done in this window, once
+  const [focusNext, setFocusNext] = useState<'first' | 'change' | null>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  const changeButton = useRef<HTMLButtonElement>(null);
   const { answer } = point;
   const answered = answer !== null;
 
@@ -38,15 +41,26 @@ export function PointCard({ point, number, off, actions }: Readonly<PointCardPro
       () => void pick(choice),
     );
     setSending(null);
-    if (ok) setOwn('');
+    if (!ok) return;
+    setOwn('');
+    setFocusNext('change');
   };
   const change = async () => {
     const ok = await run(
       () => actions.reopen(point.id),
       () => void change(),
     );
-    if (ok) setReopened(true);
+    if (ok) setFocusNext('first');
   };
+
+  useEffect(() => {
+    let target = null;
+    if (focusNext === 'first' && !answered) target = first;
+    if (focusNext === 'change' && answered) target = changeButton;
+    if (!target?.current) return;
+    target.current.focus();
+    setFocusNext(null);
+  }, [focusNext, answered]);
 
   const chosen = (key: string) =>
     answer?.key === key || (sending !== null && 'option' in sending && sending.option === key);
@@ -54,7 +68,7 @@ export function PointCard({ point, number, off, actions }: Readonly<PointCardPro
   const sendWhy = own.trim() ? null : 'Type an answer first';
 
   return (
-    <section className="gl-point" aria-label={`Point ${number}`}>
+    <section className={`gl-point${focusNext ? ' gl-point-changed' : ''}`} aria-label={`Point ${number}`}>
       <h3>{point.text}</h3>
       <div className="gl-options">
         {point.options.map((option, i) => (
@@ -64,8 +78,7 @@ export function PointCard({ point, number, off, actions }: Readonly<PointCardPro
             className={`gl-option${chosen(option.key) ? ' is-chosen' : ''}`}
             aria-pressed={chosen(option.key)}
             aria-disabled={locked || undefined}
-            // after "Change" the focus is back on the first answer
-            ref={reopened && !answered && i === 0 ? (el) => el?.focus() : undefined}
+            ref={i === 0 ? first : undefined}
             onClick={() => void pick({ option: option.key })}
           >
             <span>
@@ -105,10 +118,7 @@ export function PointCard({ point, number, off, actions }: Readonly<PointCardPro
             type="button"
             className="rl-link"
             aria-label={`Change the answer of point ${number}`}
-            ref={(el) => {
-              // the answer that was just given leaves the focus on the way back
-              if (el && document.activeElement === document.body) el.focus();
-            }}
+            ref={changeButton}
             onClick={() => void change()}
           >
             Change

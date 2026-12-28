@@ -84,6 +84,7 @@ function release(over: Partial<Release> = {}): Release {
     said: '',
     points: [],
     asking: 'idle',
+    askingWhy: null,
     askedTeam: null,
     pmTeams: [],
     key: 'KAN-200',

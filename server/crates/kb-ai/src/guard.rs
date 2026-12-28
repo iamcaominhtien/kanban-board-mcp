@@ -334,7 +334,9 @@ where
     };
     // Omitted optional arguments arrive as None and mean "unchanged": they never count as a change
     let mut given: Map<String, Value> = given.into_iter().filter(|(_, v)| !v.is_null()).collect();
-    let fp = (!context.run_id.is_empty() && WRITE_TOOLS.contains(&tool)).then(|| fingerprint(tool, action, &given));
+    // the goal of a release is read for what the owner changed meanwhile, so that read is never answered from memory
+    let writes = WRITE_TOOLS.contains(&tool) && action != "goal.read";
+    let fp = (!context.run_id.is_empty() && writes).then(|| fingerprint(tool, action, &given));
     if let Some(fp) = &fp {
         if let Some(earlier) = repeat_of(&context.run_id, fp, monotonic()).filter(|v| !v.is_null()) {
             return Ok(match earlier {

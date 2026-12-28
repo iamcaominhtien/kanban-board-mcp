@@ -293,8 +293,8 @@ pub struct Points {
     pub points: Vec<Point>,
     /// The run of the last "Ask the PM".
     pub asked: Option<String>,
-    /// The run that wrote the page last.
-    pub wrote: Option<String>,
+    /// The runs that wrote the page since that "Ask the PM".
+    pub wrote: Vec<String>,
 }
 
 impl Points {
@@ -306,6 +306,13 @@ impl Points {
 
 fn stored<T: Default + for<'de> Deserialize<'de>>(text: Option<&str>) -> T {
     text.and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default()
+}
+
+fn read_stored<T: Default + for<'de> Deserialize<'de>>(text: Option<&str>) -> Result<T, GoalError> {
+    text.map_or_else(
+        || Ok(T::default()),
+        |text| serde_json::from_str(text).map_err(|err| GoalError::Db(DbErr::Json(err.to_string()))),
+    )
 }
 
 /// The goal page of a release, as it is kept.
@@ -338,7 +345,7 @@ impl Held {
         let Some(before) = row else {
             return Err(GoalError::NotFound(format!("Release {release_id} not found")));
         };
-        let (goal, points) = page_of(&before);
+        let (goal, points) = (read_stored(before.goal.as_deref())?, read_stored(before.points.as_deref())?);
         Ok(Held { session, before, goal, points })
     }
 
@@ -535,11 +542,12 @@ pub async fn write_by_ai(
         // the lines the answers put there stay
         if let (Field::DoneWhen, Content::Lines(lines)) = (field, &mut content) {
             let answered = held.points.points.iter().filter_map(|p| p.answer.as_ref()).map(|a| &a.line);
-            for line in answered {
-                if held.goal.done_when.contains(line) && !lines.contains(line) {
-                    lines.push(line.clone());
-                }
-            }
+            let kept: Vec<String> = answered
+                .filter(|line| held.goal.done_when.contains(*line) && !lines.contains(*line))
+                .cloned()
+                .collect();
+            lines.truncate(MAX_LINES.saturating_sub(kept.len()));
+            lines.extend(kept);
         }
         if held.goal.get(field) == content {
             continue;
@@ -558,7 +566,9 @@ pub async fn write_by_ai(
         held.points.points = merge_points(&held.points.points, points)?;
     }
     if let Some(run_id) = run_id {
-        held.points.wrote = Some(run_id.to_string());
+        if !held.points.wrote.iter().any(|wrote| wrote == run_id) {
+            held.points.wrote.push(run_id.to_string());
+        }
     }
     held.save().await?;
     Ok(kept)
@@ -599,8 +609,12 @@ fn give(held: &mut Held, id: &str, pick: &Pick, by: &str) -> Result<(), GoalErro
         return Err(GoalError::Refused(format!("Changed by {}", answer.by)));
     }
     let added = !line.is_empty() && !goal.done_when.contains(&line);
-    if added && goal.done_when.len() < MAX_LINES {
+    if added {
+        if goal.done_when.len() >= MAX_LINES {
+            return Err(GoalError::Refused(format!("\"Done when\" has {MAX_LINES} lines already. Delete one first.")));
+        }
         goal.done_when.push(line.clone());
+        goal.by.insert(Field::DoneWhen.name().into(), Writer { name: by.into(), person: true });
     }
     let line = if added { line } else { String::new() };
     point.answer = Some(Answer { key, text, by: by.into(), at: time::now_iso(), line });
@@ -647,18 +661,34 @@ pub async fn take_suggestions(release_id: &str, by: &str) -> Result<(), GoalErro
 ///
 /// # Errors
 /// An unknown release or point, or a release that is not a draft.
-pub async fn reopen(release_id: &str, point_id: &str) -> Result<(), GoalError> {
+pub async fn reopen(release_id: &str, point_id: &str, by: &str) -> Result<(), GoalError> {
     let mut held = Held::open(release_id).await?;
     held.may_answer()?;
     let point = held.points.points.iter_mut().find(|point| point.id == point_id);
     let Some(point) = point else { return Err(GoalError::NotFound(format!("Point {point_id} not found"))) };
     if let Some(answer) = point.answer.take().filter(|answer| !answer.line.is_empty()) {
-        if let Some(at) = held.goal.done_when.iter().position(|line| *line == answer.line) {
-            held.goal.done_when.remove(at);
-        }
+        take_line_back(&mut held, &answer.line, by);
     }
     held.save().await?;
     Ok(())
+}
+
+/// Takes the line of a withdrawn answer out of "Done when", unless another answer asks for the same line.
+fn take_line_back(held: &mut Held, line: &str, by: &str) {
+    let other = held.points.points.iter_mut().find(|point| {
+        point.answer.as_ref().is_some_and(|answer| {
+            let chosen = point.options.iter().find(|choice| answer.key.as_ref() == Some(&choice.key));
+            chosen.map_or(answer.text.as_str(), |choice| choice.line.as_str()) == line
+        })
+    });
+    if let Some(answer) = other.and_then(|point| point.answer.as_mut()) {
+        answer.line = line.to_string();
+        return;
+    }
+    if let Some(at) = held.goal.done_when.iter().position(|kept| kept == line) {
+        held.goal.done_when.remove(at);
+        held.goal.by.insert(Field::DoneWhen.name().into(), Writer { name: by.into(), person: true });
+    }
 }
 
 /// Writes down the run that "Ask the PM" started.
@@ -668,6 +698,7 @@ pub async fn reopen(release_id: &str, point_id: &str) -> Result<(), GoalError> {
 pub async fn asked(release_id: &str, run_id: &str) -> Result<(), GoalError> {
     let mut held = Held::open(release_id).await?;
     held.points.asked = Some(run_id.to_string());
+    held.points.wrote.clear();
     held.save().await?;
     Ok(())
 }

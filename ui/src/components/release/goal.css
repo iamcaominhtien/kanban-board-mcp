@@ -28,6 +28,29 @@
 
 .gl-home {
   --gl-head: 'Bricolage Grotesque', var(--font-body);
+  /* the board's colours: the `.home` look of design/detail/tokens.css */
+  --gl-page: #fffbee;
+  --gl-surface: #fff;
+  --gl-side: #f3e9c8;
+  --gl-tint: #fbf3da;
+  --gl-pressed: #efe3bc;
+  --gl-ink: #0e1a3a;
+  --gl-muted: #45506b;
+  --gl-line: #eadfbc;
+  --gl-line-soft: #f1e8cb;
+  --gl-line-strong: #7a7258;
+  --gl-accent: #0e1a3a;
+  --gl-accent-hover: #1c2b55;
+  --gl-on-accent: #fff6dc;
+  --gl-accent-soft: #e4ebf9;
+  --gl-focus: #2f55b0;
+  --gl-off-bg: #e9e1c2;
+  --gl-off-ink: #545a6b;
+  --gl-ok-bg: #cfe4cb;
+  --gl-ok-ink: #14361c;
+  --gl-need: #f4a02c;
+
+  color: var(--gl-ink);
 
   display: grid;
   grid-template-areas:
@@ -38,15 +61,15 @@
   width: 100%;
   max-width: 1600px;
   margin-inline: auto;
-  border: 1px solid #e3e8e5;
+  border: 1px solid var(--gl-line);
   border-radius: 34px;
-  background-color: #f6faf7;
+  background-color: var(--gl-page);
   overflow: clip;
   font-size: 15px;
   overflow-wrap: anywhere;
 }
 
-.gl-loading {
+.gl .gl-home.gl-loading {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -76,7 +99,7 @@
   grid-area: side;
   gap: 20px;
   padding: 32px 34px;
-  background-color: #fbfcfb;
+  background-color: var(--gl-side);
 }
 
 .gl-stack {
@@ -95,7 +118,7 @@
 
 .gl-muted,
 .gl .gl-muted {
-  color: #5b6b60;
+  color: var(--gl-muted, #5b6b60);
 }
 
 .gl .rl-field {
@@ -136,17 +159,22 @@
 }
 
 .gl .gl-nav button[aria-disabled='true'] {
-  color: #5b6b60;
+  color: var(--gl-muted, #5b6b60);
   font-weight: 400;
   text-decoration: none;
   cursor: default;
+}
+
+.gl .gl-nav span.gl-muted {
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .gl-nav-here {
   display: inline-flex;
   align-items: center;
   min-height: 34px;
-  border-bottom: 2px solid #1e2a22;
+  border-bottom: 2px solid var(--gl-ink, #1e2a22);
 }
 
 /* ---- the goal */
@@ -180,7 +208,7 @@
 .gl .gl-label,
 .gl h2.gl-label {
   margin: 0;
-  color: #5b6b60;
+  color: var(--gl-muted);
   font-size: 15px;
   font-weight: 700;
   line-height: 1.25;
@@ -216,7 +244,7 @@
 }
 
 .gl .is-none {
-  color: #5b6b60;
+  color: var(--gl-muted);
 }
 
 .gl-grid {
@@ -253,7 +281,7 @@
   width: 16px;
   height: 16px;
   margin-top: 3px;
-  border: 2px solid #7d8f84;
+  border: 2px solid var(--gl-line-strong);
   border-radius: 50%;
 }
 
@@ -262,11 +290,11 @@
 }
 
 .gl button.gl-line:hover {
-  background-color: #f1f5f2;
+  background-color: var(--gl-tint);
 }
 
 .gl button.gl-line:active {
-  background-color: #e8efea;
+  background-color: var(--gl-pressed);
 }
 
 /* ---- the PM */
@@ -276,7 +304,7 @@
   display: flex;
   flex-direction: column;
   border-radius: 22px;
-  background-color: #fff;
+  background-color: var(--gl-surface);
   padding: 16px 20px;
 }
 
@@ -286,7 +314,7 @@
 }
 
 .gl-bubble > b {
-  color: #5b6b60;
+  color: var(--gl-muted);
   font-size: 14px;
 }
 
@@ -303,7 +331,7 @@
 
 .gl-point {
   gap: 12px;
-  border: 2px solid #f0dfa8;
+  border: 2px solid var(--gl-need);
 }
 
 .gl .gl-point h3 {
@@ -324,9 +352,9 @@
   gap: 12px;
   min-height: 44px;
   padding: 10px 12px;
-  border: 1px solid #e3e8e5;
+  border: 1px solid var(--gl-line);
   border-radius: 10px;
-  background-color: #fff;
+  background-color: var(--gl-surface);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -334,14 +362,14 @@
 }
 
 .gl .gl-option:hover {
-  border-color: #2e6f40;
-  background-color: #f6faf7;
+  border-color: var(--gl-accent);
+  background-color: var(--gl-page);
 }
 
 .gl .gl-option:active,
 .gl .gl-option.is-chosen {
-  border-color: #2e6f40;
-  background-color: #f1f8f3;
+  border-color: var(--gl-accent);
+  background-color: var(--gl-accent-soft);
 }
 
 .gl .gl-option[aria-disabled='true'] {
@@ -349,8 +377,8 @@
 }
 
 .gl .gl-option[aria-disabled='true']:not(.is-chosen) {
-  border-color: #e3e8e5;
-  background-color: #eef3ef;
+  border-color: var(--gl-line);
+  background-color: var(--gl-line-soft);
 }
 
 .gl-option-name {
@@ -364,7 +392,7 @@
 
 .gl-option-cost {
   display: block;
-  color: #5b6b60;
+  color: var(--gl-muted);
   font-size: 12px;
 }
 
@@ -403,8 +431,8 @@
   gap: 12px;
   padding: 14px 16px;
   border-radius: 16px;
-  background-color: #e6f2ea;
-  color: #1f5a31;
+  background-color: var(--gl-ok-bg);
+  color: var(--gl-ok-ink);
   font-weight: 700;
 }
 
@@ -418,6 +446,125 @@
   padding: 10px 24px;
   border-radius: 16px;
   font-size: 19px;
+}
+
+/* ---- the parts of the release screen, in the board's colours */
+
+.gl .gl-home .rl-btn {
+  border-color: var(--gl-line);
+  background-color: var(--gl-surface);
+  color: var(--gl-ink);
+}
+
+.gl .gl-home .rl-btn:hover {
+  background-color: var(--gl-tint);
+}
+
+.gl .gl-home .rl-btn:active {
+  background-color: var(--gl-pressed);
+}
+
+.gl .gl-home .rl-btn-primary,
+.gl .gl-home .rl-btn-primary:hover {
+  border-color: var(--gl-accent);
+  background-color: var(--gl-accent);
+  color: var(--gl-on-accent);
+}
+
+.gl .gl-home .rl-btn-primary:hover {
+  background-color: var(--gl-accent-hover);
+}
+
+.gl .gl-home .rl-btn[aria-disabled='true'] {
+  border-color: var(--gl-off-bg);
+  background-color: var(--gl-off-bg);
+  color: var(--gl-off-ink);
+}
+
+.gl .gl-home .rl-link {
+  color: var(--gl-ink);
+}
+
+.gl .gl-home .rl-field {
+  border-color: var(--gl-line-strong);
+  color: var(--gl-ink);
+}
+
+.gl .gl-home :focus-visible {
+  outline: 2px solid var(--gl-focus);
+  outline-offset: 2px;
+}
+
+.gl .gl-home .rl-chip-ok {
+  background-color: var(--gl-ok-bg);
+  color: var(--gl-ok-ink);
+}
+
+/* a point that waits for the owner: the colour of what needs you */
+.gl .gl-home .gl-title .rl-chip-warn {
+  background-color: var(--gl-need);
+  color: var(--gl-ink);
+}
+
+.gl .gl-point h3 {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.gl .gl-point h3::before {
+  content: '';
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 2px solid var(--gl-need);
+  border-radius: 50%;
+}
+
+.gl .gl-edit:hover {
+  background-color: var(--gl-tint);
+}
+
+.gl .gl-edit:active {
+  background-color: var(--gl-pressed);
+}
+
+/* ---- the moves of design/detail/states.json: only a change moves */
+
+@media (prefers-reduced-motion: no-preference) {
+  .gl .gl-home,
+  .gl-fade,
+  .gl .gl-bubble,
+  .gl .gl-lines,
+  .gl .gl-point-changed,
+  .gl .rl-chip {
+    animation: ck-appear 180ms var(--ck-out);
+  }
+
+  .gl .gl-side-new,
+  .gl .gl-done-box {
+    animation: rl-rise 240ms var(--ck-out);
+  }
+
+  .gl .rl-note {
+    animation: ck-appear 180ms var(--ck-out);
+  }
+
+  /* the answer just given settles from the soft accent */
+  .gl .gl-option.is-chosen {
+    animation: gl-settle 280ms var(--ck-out) 120ms backwards;
+  }
+
+  .gl .rl-gone {
+    animation: ck-fade-away 120ms var(--ck-in) forwards;
+  }
+}
+
+@keyframes gl-settle {
+  from {
+    background-color: var(--gl-surface);
+  }
 }
 
 @media (max-width: 1100px) {
@@ -490,4 +637,8 @@
   .gl .gl-goal {
     font-size: 27px;
   }
+}
+
+.gl textarea.rl-field[rows='1'] {
+  min-height: 34px;
 }

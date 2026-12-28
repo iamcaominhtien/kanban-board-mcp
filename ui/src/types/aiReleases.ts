@@ -88,7 +88,9 @@ export interface Release {
   said: string;
   points: GoalPoint[];
   /** Whether the PM is reading the goal now, or its last run failed. */
-  asking: 'idle' | 'asking' | 'failed';
+  asking: 'idle' | 'asking' | 'waiting' | 'failed';
+  /** Why the run that was asked waits; null unless `asking` is `waiting`. */
+  askingWhy: string | null;
   askedTeam: string | null;
   /** The teams of the project that have a PM. */
   pmTeams: { id: string; name: string }[];
