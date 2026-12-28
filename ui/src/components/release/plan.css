@@ -1,0 +1,120 @@
+/* The plan page of a release, with the values of design/detail/plan.html; the rest is the goal page's (goal.css). */
+
+.gl .pl-goal {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.gl .pl-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gl .pl-row {
+  display: grid;
+  grid-template-columns: 24px 72px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 6px;
+  border-top: 1px solid var(--gl-line);
+}
+
+.gl .pl-row:hover {
+  background-color: var(--gl-tint);
+}
+
+.gl .pl-more {
+  display: flex;
+  flex-direction: column;
+  grid-column: 3 / -1;
+  gap: 8px;
+  color: var(--gl-muted);
+  font-size: 13px;
+}
+
+.gl .pl-more:empty {
+  display: none;
+}
+
+.gl .pl-more p {
+  margin: 0;
+}
+
+.pl-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background-color: #d6e3f7;
+  color: #14305e;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pl-name {
+  min-width: 0;
+}
+
+.gl .pl-title {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gl-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.gl .pl-title:hover {
+  text-decoration: underline;
+}
+
+.gl .pl-title:active {
+  color: var(--gl-accent-pressed);
+}
+
+.gl .pl-missing {
+  margin: 0;
+  padding-left: 16px;
+  list-style: circle;
+  color: var(--gl-body);
+}
+
+/* in the title the warning keeps the goal page's solid colour (goal.css) */
+.gl .gl-home .pl-row .rl-chip-warn {
+  background-color: #ffe9bf;
+  color: #5a3a00;
+}
+
+.gl .gl-home .rl-chip-bad {
+  background-color: #f9d3cc;
+  color: #7d1f10;
+}
+
+@media (max-width: 1100px) {
+  .gl .pl-title {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 599px) {
+  .gl .pl-row {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+
+  .gl .pl-row > :nth-child(n + 3) {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

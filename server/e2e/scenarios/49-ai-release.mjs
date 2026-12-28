@@ -851,5 +851,94 @@ export default {
       // back where it stood
       await same(["My first line", "Their new line", "My second line", third.text]);
     });
+
+    // The plan of a release (issue #496), journey 1: "Plan it", the team writes the tickets, one Approve.
+    const plannedTickets = (count) =>
+      JSON.stringify(
+        Array.from({ length: count }, (_, i) => ({
+          title: `Keep filter number ${i + 1}`,
+          description: described("Reload the board and the filter is on."),
+          criteria: [1, 2, 3].map((n) => ({ text: `It stays ${n}`, check: "npx vitest run filters" })),
+          sub_tasks: ["Store it"],
+          waits_for: i === 1 ? [0] : [],
+        })),
+      );
+    const described = (example) =>
+      `## Why\nIt is lost.\n## In\nThe filter.\n## Not in\nNone\n## Example\n${example}\n` +
+      "## Where\nui/board\n## Edge cases\nNone\n## Waits for\nNone";
+    const releasePage = () => p.getByTestId("release-page");
+    const openRelease = async (key) => {
+      await home(s);
+      await p
+        .getByRole("button", { name: new RegExp(`${key} `) })
+        .first()
+        .click();
+      await releasePage().waitFor();
+    };
+
+    await s.step("plan: Plan it writes three tickets, all ready, and one Approve starts the release", async () => {
+      const page = releasePage();
+      s.server.fake({ FAKE_CLAUDE_MODE: "v2", FAKE_CLAUDE_RELEASE_PLAN: plannedTickets(3) });
+      await openRelease(goalRelease);
+      await page.getByRole("button", { name: "Plan it" }).click();
+      await page.getByRole("heading", { name: "The plan of release 7.0" }).waitFor({ timeout: 40000 });
+      await page.getByText("3 tickets, all ready").waitFor({ timeout: 60000 });
+      await s.shot("plan-all-ready");
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      // a project with no checks asks once more
+      const anyway = p.getByRole("button", { name: "Approve anyway" });
+      const running = async () => (await api("GET", `/releases/${goalRelease}`)).state === "running";
+      const t0 = Date.now();
+      while (!(await running())) {
+        if (await anyway.isVisible()) await anyway.click();
+        if (Date.now() - t0 > 30000) throw new Error("the plan was not approved");
+        await p.waitForTimeout(200);
+      }
+      const branches = execFileSync("git", ["branch", "--list", "release/7.0"], {
+        cwd: s.server.dirs.repo,
+        encoding: "utf8",
+      });
+      if (!branches.includes("release/7.0")) throw new Error("approve made no release branch");
+    });
+
+    // Journey 2: a ticket is spoiled, the page says what is missing, and it turns ready once it is fixed.
+    await s.step("plan: a spoiled ticket says what is missing, asks on Approve, and turns ready when fixed", async () => {
+      const made = await api("GET", "/projects");
+      const pid = (made.projects ?? made)[0].id;
+      const release = await api("POST", "/releases", { project_id: pid, title: "Filters in links", version: "7.1" });
+      await api("PUT", `/releases/${release.key}/goal`, {
+        field: "goal",
+        value: "A link opens the same filters.",
+        was: "",
+      });
+      s.server.fake({ FAKE_CLAUDE_MODE: "v2", FAKE_CLAUDE_RELEASE_PLAN: plannedTickets(4) });
+      await api("POST", `/releases/${release.key}/plan`);
+      const page = releasePage();
+      await openRelease(release.key);
+      await page.getByText("4 tickets, all ready").waitFor({ timeout: 60000 });
+      const last = (await api("GET", `/releases/${release.key}`)).tickets[3].key;
+      const whole = await api("GET", `/tickets/${last}`);
+      // the title opens the ticket, and its release link is the way back to the plan
+      await page.getByRole("button", { name: "Keep filter number 4" }).click();
+      const ticket = p.getByRole("dialog", { name: `Ticket ${last}` });
+      await ticket.getByRole("button", { name: "Release 7.1" }).waitFor();
+      const third = whole.acceptance_criteria[2];
+      const criterion = `/tickets/${last}/acceptance-criteria/${third.id}`;
+      await api("PATCH", `/tickets/${last}`, { description: described("") });
+      await api("PATCH", criterion, { check: "" });
+      await ticket.getByRole("button", { name: "Release 7.1" }).click();
+      await page.getByText("3 ready, 1 not ready").waitFor();
+      await page.getByText("“Example” is empty").waitFor();
+      await page.getByText("Criterion 3 has no check").waitFor();
+      await s.shot("plan-not-ready");
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      const ask = p.getByRole("dialog", { name: "Approve with 1 ticket not ready?" });
+      await ask.getByText(`${last} Keep filter number 4`).waitFor();
+      await ask.getByRole("button", { name: "Cancel" }).click();
+      if ((await api("GET", `/releases/${release.key}`)).state !== "draft") throw new Error("Cancel approved");
+      await api("PATCH", `/tickets/${last}`, { description: whole.description });
+      await api("PATCH", criterion, { check: third.check });
+      await page.getByText("4 tickets, all ready").waitFor({ timeout: 30000 });
+    });
   },
 };

@@ -21,7 +21,7 @@ export const NOBODY_WORKS =
   'No team is at work. Open a ticket and start a run on it: when the run has ended well, the ticket joins by itself.';
 const PRESS_RUN = 'No run is at work on it. Open it and press Run.';
 
-export type Tone = 'grey' | 'plain' | 'ok' | 'warn' | 'work';
+export type Tone = 'grey' | 'plain' | 'ok' | 'warn' | 'bad' | 'work';
 
 export interface Chip {
   text: string;

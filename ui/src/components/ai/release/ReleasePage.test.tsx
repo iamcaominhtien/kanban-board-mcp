@@ -105,6 +105,8 @@ function release(over: Partial<Release> = {}): Release {
     blocked: null,
     noChecks: false,
     canChange: true,
+    planning: { state: 'idle', planned: false, again: false, runId: null, team: null, why: null },
+    changed: null,
     ...over,
   };
 }

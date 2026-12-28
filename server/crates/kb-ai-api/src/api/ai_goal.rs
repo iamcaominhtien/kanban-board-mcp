@@ -69,7 +69,7 @@ async fn person(key: &str) -> ApiResult<kb_db::entities::release::Model> {
 }
 
 async fn read(key: &str) -> ApiResult<Json<Value>> {
-    Ok(Json(releases::view(key).await.map_err(release_refused)?))
+    Ok(Json(kb_ai_run::ready::view(key).await.map_err(release_refused)?))
 }
 
 /// One field of the goal page: the new value, and what it held when the writer started.

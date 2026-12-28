@@ -14,6 +14,7 @@
 
 mod git;
 mod joining;
+pub mod plan;
 mod rows;
 pub mod states;
 mod view;
@@ -136,6 +137,16 @@ fn turn_of(release_id: &str) -> Arc<tokio::sync::Mutex<()>> {
     turns.entry(release_id.to_string()).or_default().clone()
 }
 
+/// The keys of the tickets that are in the release `key`: every one that was not moved out.
+///
+/// # Errors
+/// A database error.
+pub async fn live_keys(session: &Session, key: &str) -> Result<HashSet<String>, DbErr> {
+    let rows = rows::tickets_of(session, key).await?;
+    let live = rows.into_iter().filter(|row| row.state != TicketState::MovedOut.name());
+    Ok(live.map(|row| row.ticket_id).collect())
+}
+
 /// Refuses a member of the project whose role is viewer.
 ///
 /// # Errors
@@ -155,6 +166,14 @@ async fn release_row(session: &Session, key: &str) -> Result<release::Model, Err
     let there = ticket::Entity::find_by_id(key).one(session).await?.is_some();
     let found = release::Entity::find_by_id(key).one(session).await?.filter(|_| there);
     found.ok_or_else(|| Error::NotFound(format!("Release {key} not found")))
+}
+
+/// Refuses a person who may not change the release `key`.
+///
+/// # Errors
+/// An unknown release, a person who may only read, or a database error.
+pub async fn may_change_release(key: &str) -> Result<(), Error> {
+    for_change(&database::session(), key).await.map(|_| ())
 }
 
 /// The release, after a look whether the person may change it.

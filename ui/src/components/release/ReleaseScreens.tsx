@@ -1,11 +1,13 @@
 /** The pages of a release: its goal while it is planned, the release itself once it runs, and links between them. */
 import { useState } from 'react';
-import { useOpenReleases, useRelease } from '../../api/aiReleases';
+import { useQueryClient } from '@tanstack/react-query';
+import { releaseApi, releaseKeys, useOpenReleases, useRelease } from '../../api/aiReleases';
 import type { Ticket } from '../../types';
 import { ReleaseFrame, ReleasePage } from '../ai/release/ReleasePage';
 import { Note, TextLink } from '../ai/release/releaseParts';
 import { GoalPage } from './GoalPage';
-import { NO_PLAN_YET } from './goalLogic';
+import { PlanPage } from './PlanPage';
+import { hasPlan } from './planLogic';
 import { ReleaseNav, type ReleaseTab } from './ReleaseNav';
 import './goal.css';
 
@@ -38,47 +40,61 @@ const skeleton = (title: string) => (
   </div>
 );
 
-/** The goal page or the release page of one release, whichever is chosen. */
+/** The page a release opens on: a draft on its plan once it has one, else on its goal; a release that runs on itself. */
+function firstTab(state: string, plan: boolean): ReleaseTab {
+  if (state !== 'draft') return 'release';
+  return plan ? 'plan' : 'goal';
+}
+
+/** The goal, the plan or the release page of one release, whichever is chosen. */
 export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
-  const { ticket, onClose, onOpenAsTicket } = props;
+  const { ticket, onClose, onOpenAsTicket, onOpenTicket } = props;
+  const qc = useQueryClient();
   const query = useRelease(ticket.id);
   const release = query.data;
   // while the release is on its way, or does not come, the list of the project knows its version
   const listed = useOpenReleases(ticket.projectId, !release).data?.find((one) => one.key === ticket.id);
   const title = listed ? `Release ${listed.version}, ${ticket.title}` : ticket.title;
   const [chosen, setChosen] = useState<ReleaseTab | null>(null);
-  const [planned, setPlanned] = useState(false);
+  const plan = !!release && hasPlan(release);
   // the page a release opens on is settled by its first answer: a later change does not take it away
-  if (chosen === null && release) setChosen(release.state === 'draft' ? 'goal' : 'release');
+  if (chosen === null && release) setChosen(firstTab(release.state, plan));
 
-  const nav = chosen && <ReleaseNav tab={chosen} onTab={(tab) => setChosen(tab)} />;
+  const nav = chosen && <ReleaseNav tab={chosen} plan={plan} onTab={(tab) => setChosen(tab)} />;
+
+  /** "See the plan" after a changed goal: the waiting tickets are checked again. */
+  const seePlan = () => {
+    setChosen('plan');
+    void releaseApi
+      .check(ticket.id)
+      .then((now) => qc.setQueryData(releaseKeys.one(ticket.id), now))
+      // the plan page says how things stand, and offers "Read again"
+      .catch(() => undefined);
+  };
 
   if (chosen === 'release') {
-    return (
-      <ReleasePage
-        {...props}
-        nav={
-          <div className="rl gl gl-above">
-            {nav}
-            {planned && release?.state === 'draft' && <Note>{NO_PLAN_YET}</Note>}
-          </div>
-        }
-      />
-    );
+    return <ReleasePage {...props} nav={<div className="rl gl gl-above">{nav}</div>} />;
   }
   return (
     <ReleaseFrame ticket={ticket} onClose={onClose} onOpenAsTicket={onOpenAsTicket}>
       <div className="rl-scroll rl gl">
-        {release && (
+        {release && chosen === 'goal' && (
           <GoalPage
             release={release}
             since={query.dataUpdatedAt}
             nav={nav}
-            onPlanned={() => {
-              setPlanned(true);
-              setChosen('release');
-            }}
-            onSeePlan={() => setChosen('release')}
+            onPlanned={() => setChosen('plan')}
+            onSeePlan={seePlan}
+          />
+        )}
+        {release && chosen === 'plan' && (
+          <PlanPage
+            release={release}
+            since={query.dataUpdatedAt}
+            nav={nav}
+            onOpenTicket={onOpenTicket}
+            onApproved={() => setChosen('release')}
+            onStopped={() => setChosen('goal')}
           />
         )}
         {!release && !query.isError && skeleton(title)}

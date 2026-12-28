@@ -113,6 +113,10 @@ POST /releases/{key}/close
 POST /releases/{key}/tickets
 POST /releases/{key}/tickets/{ticket_id}/join
 POST /releases/{key}/tickets/{ticket_id}/move-out
+POST /releases/{key}/tickets/{ticket_id}/accept
+POST /releases/{key}/plan
+POST /releases/{key}/plan/stop
+POST /releases/{key}/check
 GET /tickets/{ticket_id}/release
 GET /ai/catalogue
 GET /ai/board-skills

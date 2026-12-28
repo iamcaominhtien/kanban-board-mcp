@@ -85,6 +85,7 @@ pub async fn ai_run(args: Map<String, Value>) -> ToolResult {
             Ok(Value::Object(out))
         }
         "message" => {
+            ctx.may_write()?;
             let target = pytext::strip(&arg_str(&args, "to").unwrap_or_default()).to_string();
             let body = pytext::strip(&arg_str(&args, "text").unwrap_or_default()).to_string();
             if target.is_empty() || body.is_empty() {

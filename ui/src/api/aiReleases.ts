@@ -40,9 +40,22 @@ export const releaseApi = {
   ofTicket: async (ticketId: string) =>
     (await client.get<ReleaseOfTicket | null>(`/tickets/${ticketId}/release`)).data || null,
   create: async (body: NewRelease) => (await client.post<Release>('/releases', body)).data,
-  /** `confirm`: approve although the project has nothing to check with. */
-  approve: async (key: string, confirm: boolean) =>
-    (await client.post<Release>(`${at(key)}/approve`, confirm ? { confirm } : {})).data,
+  /**
+   * `confirm`: approve although the project has nothing to check with. `anyway`: approve although a ticket is not ready
+   * or was not read.
+   */
+  approve: async (key: string, confirm: boolean, anyway = false) =>
+    (await client.post<Release>(`${at(key)}/approve`, { ...(confirm && { confirm }), ...(anyway && { anyway }) })).data,
+  /** "Plan it" and "Plan it again". */
+  plan: async (key: string) => (await client.post<Release>(`${at(key)}/plan`)).data,
+  stopPlan: async (key: string) => (await client.post<Release>(`${at(key)}/plan/stop`)).data,
+  /** "Read again": the reader reads what it has to. */
+  check: async (key: string) => (await client.post<Release>(`${at(key)}/check`)).data,
+  /** A ticket written in one sentence; the board makes it and adds it. */
+  addByTitle: async (key: string, title: string) => (await client.post<Release>(`${at(key)}/tickets`, { title })).data,
+  /** Takes a waiting ticket as it is, before it starts. */
+  acceptAnyway: async (key: string, ticketId: string) =>
+    (await client.post<Release>(`${at(key)}/tickets/${ticketId}/accept`)).data,
   goOn: async (key: string) => (await client.post<Release>(`${at(key)}/go-on`)).data,
   close: async (key: string) => (await client.post<Release>(`${at(key)}/close`)).data,
   /** One field of the goal; `was` is what it held when the person started. The field is named as the server names it. */
@@ -83,11 +96,17 @@ export const releaseApi = {
 /** A release that can still change by itself. */
 const isMoving = (release: Release | undefined) => release?.state === 'running' || release?.state === 'paused';
 
-/** No event says that the PM's run has ended, so the goal is asked for again while the PM reads it. */
+/**
+ * No event says that the PM's run has ended, or a run of the plan, so the release is asked for again while one of them
+ * goes on.
+ */
 const ASKING_POLL_MS = 2_000;
 
+const isPlanning = (release: Release | undefined) =>
+  ['planning', 'checking', 'answering'].includes(release?.planning?.state ?? '');
+
 function pollMs(release: Release | undefined): number | false {
-  if (release?.asking === 'asking' || release?.asking === 'waiting') return ASKING_POLL_MS;
+  if (release?.asking === 'asking' || release?.asking === 'waiting' || isPlanning(release)) return ASKING_POLL_MS;
   return isMoving(release) ? 10_000 : false;
 }
 

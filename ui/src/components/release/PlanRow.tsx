@@ -1,0 +1,139 @@
+/** One ticket of the plan: its number, key, title and chip, and under them what keeps it from being ready. */
+import { useState } from 'react';
+import type { ReleaseTicket } from '../../types/aiReleases';
+import type { Chip } from '../ai/release/releaseLogic';
+import { Button, StateChip, TextLink } from '../ai/release/releaseParts';
+import { TicketQuestions } from '../ai/questions/TicketQuestions';
+import { ANSWERED_WORDS, READY_WORDS, UNREAD_WORDS } from './planLogic';
+
+export interface PlanRowProps {
+  ticket: ReleaseTicket;
+  number: number;
+  chip: Chip;
+  projectId: string;
+  releaseKey: string;
+  /** A run of the plan writes or reads: what is known about the ticket is not said. */
+  quiet: boolean;
+  /** Whether the person may accept it here: the plan is a draft they can change. */
+  canAccept: boolean;
+  /** Why "Accept anyway" is off; null when it can be used. */
+  off: string | null;
+  accepting: boolean;
+  /** The goal changed: a ticket that is not ready is changed by the person. */
+  byHand: boolean;
+  /** "Read again" under the ticket, when it alone was not read; null otherwise. */
+  onReadAgain: (() => void) | null;
+  onOpen: () => void;
+  onAccept: () => void;
+}
+
+function Missing({ items }: Readonly<{ items: string[] }>) {
+  if (!items.length) return null;
+  return (
+    <ul className="pl-missing">
+      {items.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** The BA asks the owner: the question opens under the ticket. */
+function Asks({ ticket, projectId, releaseKey }: Readonly<Pick<PlanRowProps, 'ticket' | 'projectId' | 'releaseKey'>>) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <p>What the BA cannot know is asked of you.</p>
+      <div className="gl-row">
+        <StateChip chip={{ text: 'Waits for your answer', tone: 'warn' }} mark="asks" />
+        <Button small onClick={() => setOpen((was) => !was)}>
+          Answer
+        </Button>
+      </div>
+      {open && <TicketQuestions projectId={projectId} ticketId={releaseKey} runId={ticket.ready?.answerRunId} />}
+    </>
+  );
+}
+
+/** What is said under a ticket whose reader or board check has something against it. */
+function Lacking(props: Readonly<PlanRowProps>) {
+  const { ticket, byHand, canAccept, off, accepting } = props;
+  const ready = ticket.ready;
+  if (!ready) return null;
+  return (
+    <>
+      {ready.fixing && (
+        <output className="gl-working">
+          <span className="ck-spin" />
+          BA is answering in the ticket
+        </output>
+      )}
+      <Missing items={ready.missing} />
+      {ready.reader.map((question) => (
+        <p key={question}>
+          <b>The reader asks:</b> {question}
+        </p>
+      ))}
+      {byHand && (
+        <>
+          <p>Change the ticket yourself, then it is checked again.</p>
+          <div className="gl-row">
+            <Button small onClick={props.onOpen}>
+              Open the ticket
+            </Button>
+          </div>
+        </>
+      )}
+      {canAccept && !ready.fixing && (
+        <div className="gl-row">
+          <Button small busy={accepting} why={off} onClick={props.onAccept}>
+            Accept anyway
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function More(props: Readonly<PlanRowProps>) {
+  const { ticket, quiet, onReadAgain } = props;
+  const ready = ticket.ready;
+  if (!ready) return null;
+  if (ready.accepted) return <Missing items={ready.missing} />;
+  if (ready.asks) return <Asks {...props} />;
+  if (quiet || ready.reading) return null;
+  if (ready.missing.length || ready.reader.length) return <Lacking {...props} />;
+  if (ready.read) return <p>{ready.answered ? ANSWERED_WORDS : READY_WORDS}</p>;
+  return (
+    <>
+      <p>{UNREAD_WORDS}</p>
+      {onReadAgain && (
+        <div className="gl-row">
+          <TextLink onClick={onReadAgain}>Read again</TextLink>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** One row of the plan's list. */
+export function PlanRow(props: Readonly<PlanRowProps>) {
+  const { ticket, number, chip } = props;
+  return (
+    <li className="pl-row" data-testid={`plan-row-${ticket.key}`}>
+      <span className="pl-n">{number}</span>
+      <span className="rl-mono rl-muted">{ticket.key}</span>
+      <span className="pl-name">
+        <button type="button" className="pl-title" onClick={props.onOpen}>
+          {ticket.title}
+        </button>
+      </span>
+      <span>
+        <StateChip chip={chip} mark={chip.text} />
+      </span>
+      <div className="pl-more">
+        <More {...props} />
+      </div>
+    </li>
+  );
+}

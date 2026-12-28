@@ -5,6 +5,8 @@
 //! uncaught exception (a missing `--session-id`, a closed stdin at the sign-in prompt) this program prints one line on
 //! stderr and exits 1, as Python does after its traceback.
 
+mod release;
+
 use std::io::{IsTerminal, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio, exit};
@@ -921,6 +923,15 @@ fn call_board(args: &[String], params: &Value) -> String {
 /// AI v2: the lead runs a command, asks a subagent (its events carry parent_tool_use_id), and ends with the structured
 /// report (--json-schema). FAKE_CLAUDE_V2_WAIT_MESSAGE: wait for one message on stdin first. Returns the report.
 fn v2_turn(mode: &str, args: &[String], prompt_text: &str, live: bool, stdin: &mut Stdin) -> Value {
+    if let Some(report) = release::turn(args, prompt_text) {
+        emit(json!({
+            "type": "assistant",
+            "message": {"content": [
+                {"type": "tool_use", "id": "v2out", "name": "StructuredOutput", "input": report.clone()}
+            ]},
+        }));
+        return report;
+    }
     emit(json!({
         "type": "assistant",
         "message": {"content": [

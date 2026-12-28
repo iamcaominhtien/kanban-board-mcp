@@ -10,8 +10,8 @@ import { Note, StateChip } from '../ai/release/releaseParts';
 import { GoalFields } from './GoalFields';
 import { useSettledWords } from './GoalPoints';
 import { GoalSide } from './GoalSide';
-import { closedWhy, draftPill, openPoints, type Pill } from './goalLogic';
-import { useGoalActions } from './useGoal';
+import { COULD_NOT_PLAN, closedWhy, draftPill, openPoints, type Pill } from './goalLogic';
+import { useGoalActions, type GoalActions, type Saved } from './useGoal';
 import './goal.css';
 
 const PAUSES = 'A change of the goal pauses the release.';
@@ -59,12 +59,53 @@ function Pills({ release, planning }: Readonly<{ release: Release; planning: boo
   );
 }
 
+/**
+ * "Plan it": the team starts at once and "Undo" stops it. `onPlanned` runs when 10 seconds have passed, or as soon as
+ * the plan has a ticket to show.
+ */
+function usePlanIt(release: Release, actions: GoalActions, onPlanned: () => void) {
+  const [planning, setPlanning] = useState(false);
+  const [trouble, setTrouble] = useState<string | null>(null);
+  const sent = useRef<Promise<Saved> | null>(null);
+  const had = useRef(0);
+  const planned = useRef(onPlanned);
+  planned.current = onPlanned;
+  useEffect(() => {
+    if (!planning) return;
+    const timer = globalThis.setTimeout(() => planned.current(), PLAN_UNDO_MS);
+    return () => globalThis.clearTimeout(timer);
+  }, [planning]);
+  const shows = release.tickets.length > had.current || release.planning?.state === 'checking';
+  useEffect(() => {
+    if (planning && shows) planned.current();
+  }, [planning, shows]);
+
+  const start = async () => {
+    had.current = release.tickets.length;
+    setPlanning(true);
+    setTrouble(null);
+    sent.current = actions.plan();
+    const saved = await sent.current;
+    if (saved.ok) return;
+    setPlanning(false);
+    setTrouble(saved.said ?? COULD_NOT_PLAN);
+  };
+  const undo = async () => {
+    setPlanning(false);
+    // the run has to be there before it can be stopped
+    if (!(await sent.current)?.ok) return;
+    const stopped = await actions.stopPlan();
+    if (!stopped.ok) setTrouble(stopped.said ?? COULD_NOT_PLAN);
+  };
+  return { planning, trouble, start, undo };
+}
+
 interface GoalPageProps {
   release: Release;
   /** When the board last answered, as milliseconds. */
   since: number;
   nav: ReactNode;
-  /** "Plan it" was pressed and its 10 seconds have passed. */
+  /** The team writes the plan and it is time to look at it. */
   onPlanned: () => void;
   onSeePlan: () => void;
 }
@@ -75,14 +116,8 @@ export function GoalPage({ release, since, nav, onPlanned, onSeePlan }: Readonly
   const actions = useGoalActions(release.key);
   const online = useOnline();
   const answeredBy = useAnsweredByOther(release);
-  const [planning, setPlanning] = useState(false);
-  const planned = useRef(onPlanned);
-  planned.current = onPlanned;
-  useEffect(() => {
-    if (!planning) return;
-    const timer = globalThis.setTimeout(() => planned.current(), PLAN_UNDO_MS);
-    return () => globalThis.clearTimeout(timer);
-  }, [planning]);
+  const planIt = usePlanIt(release, actions, onPlanned);
+  const { planning } = planIt;
 
   const side = useRef<HTMLDivElement>(null);
   const inSide = useRef(false);
@@ -137,14 +172,15 @@ export function GoalPage({ release, since, nav, onPlanned, onSeePlan }: Readonly
         }}
       >
         {answeredBy && <Note>{personWords(answeredBy)} answered a point just now.</Note>}
+        {planIt.trouble && <Note tone="bad">{planIt.trouble}</Note>}
         <GoalSide
           release={release}
           off={off}
           offlineWhy={online ? null : LOST}
           planning={planning}
           actions={actions}
-          onPlan={() => setPlanning(true)}
-          onUndoPlan={() => setPlanning(false)}
+          onPlan={() => void planIt.start()}
+          onUndoPlan={() => void planIt.undo()}
           onSeePlan={onSeePlan}
           onOpenTeams={() => openAiPage?.()}
         />

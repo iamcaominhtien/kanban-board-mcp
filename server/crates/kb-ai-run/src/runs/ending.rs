@@ -545,12 +545,15 @@ async fn end_inner(
     opts: EndOpts,
 ) -> Result<Option<ai_run::Model>, RunError> {
     let EndOpts { by, quiet, stop_code, reply_comment_id } = opts;
+    // held until the end of the function: the next step is known to be coming while this run is written down
+    let handing;
     let (run, member) = {
         let session = database::session();
         let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(None) };
         if ENDED.contains(&run.state.as_str()) {
             return Ok(Some(run));
         }
+        handing = crate::ready::hand_over(&run, state);
         let mut row = kb_db::edit(run);
         row.state = Set(state.to_string());
         row.ended_at = Set(Some(now_iso()));
@@ -659,6 +662,7 @@ async fn end_inner(
                 tracing::error!(target: "kanban.ai.runs", "The release of {ticket_id} was not told of a run: {err}");
             }
         }
+        crate::ready::run_ended(&run, handing).await;
         // a Review hand-over (push, pull request) that waited for this run to stop goes now
         worktrees::after_run(ticket_id);
         // a compaction asked for in the chat is a convenience

@@ -15,7 +15,7 @@ use kb_db::entities::{ai_run, ai_team, member, project, ticket};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 
-use super::{Error, GOAL_NOTE, PLANNING_NOTE, run_note};
+use super::{ASK_NOTE, Error, GOAL_NOTE, PLANNING_NOTE, run_note};
 use crate::seams;
 
 /// roles that change the repository's code
@@ -364,6 +364,9 @@ pub async fn build_prompt(
         } else if let Some(note) = releases::told_to_run(session, &ticket.id).await? {
             parts.push(note);
         }
+    }
+    if run.mode == "ask" {
+        parts.push(ASK_NOTE.to_string());
     }
     parts.push(instruction_block(&ctx, &run.instruction, !names.contains(&run.started_by)));
     if let Some(note) = run_note(&run.trigger) {

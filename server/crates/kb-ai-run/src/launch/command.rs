@@ -21,6 +21,7 @@ use super::{
     DEFAULT_DENY, Error, Launch, PromptOpts, REPORT_SCHEMA, RUN_TOKEN_SHOWN, board_plugin_dir, build_prompt, data_root,
     path_text, run_dir,
 };
+use crate::ready;
 use crate::{accounts, cli};
 
 /// `str(value)`.
@@ -303,6 +304,23 @@ pub struct PrepareOpts<'a> {
 /// The tools a planning run of a release does without: it reads in the project's own folder, where a person works.
 const PLANNING_DISALLOWED: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
 
+/// The tools a run that only reads (mode `ask`) does without: nothing that writes a file or runs a command.
+const READ_ONLY_DISALLOWED: [&str; 4] = ["Edit", "Write", "NotebookEdit", "Bash"];
+
+/// Adds the tools a run does without for what it is: one that only reads, or one that plans a release.
+fn disallow_for(disallowed: &mut Vec<String>, mode: &str, planning: bool) {
+    let also: &[&str] = match (mode, planning) {
+        ("ask", _) => &READ_ONLY_DISALLOWED,
+        (_, true) => &PLANNING_DISALLOWED,
+        _ => &[],
+    };
+    for tool in also {
+        if !disallowed.iter().any(|known| known == tool) {
+            disallowed.push((*tool).to_string());
+        }
+    }
+}
+
 /// Whether the run works on a release that was not approved yet.
 async fn plans_a_release(session: &Session, run: &ai_run::Model) -> Result<bool, Error> {
     let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) else { return Ok(false) };
@@ -415,9 +433,10 @@ pub async fn prepare(
         Some(Value::Array(tools)) => tools.iter().map(text_of).collect(),
         _ => Vec::new(),
     };
-    if plans_a_release(session, run).await? {
-        disallowed.extend(PLANNING_DISALLOWED.map(str::to_string));
-    }
+    // a run of a plan writes no file, also on a release that was approved and waits for its goal again
+    let step = ready::step_of(run);
+    let planning = step.is_some() || plans_a_release(session, run).await?;
+    disallow_for(&mut disallowed, &run.mode, planning);
     let effort = [run.effort.clone(), profile.effort.clone()]
         .into_iter()
         .flatten()
@@ -435,7 +454,10 @@ pub async fn prepare(
         agents_file: (!agents.is_empty()).then_some(agents_file.as_str()),
         mcp: mcp_real,
         settings: settings_json(&deny),
-        schema: (run.kind == "team").then_some(&*REPORT_SCHEMA),
+        schema: (run.kind == "team").then_some(match step {
+            Some(ready::Step::Read) => &*ready::READ_SCHEMA,
+            _ => &*REPORT_SCHEMA,
+        }),
         plugin_dirs: &plugin_dirs,
         permission_mode: mode,
         tools: None,

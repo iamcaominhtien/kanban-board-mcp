@@ -46,6 +46,46 @@ export interface ReleaseTicket {
   joining: boolean;
   joinedCommit: string | null;
   joinedAt: string | null;
+  /** How the ticket stands before it starts; only on a ticket that waits. */
+  ready?: Readiness;
+}
+
+/** What the board's check and the reader say about a waiting ticket (issue #496). */
+export interface Readiness {
+  /** Nothing is missing and the reader has read it without a question left, or its BA answered. */
+  ready: boolean;
+  /** The sentences of the board's own check. */
+  missing: string[];
+  /** The reader's questions that are still open. */
+  reader: string[];
+  /** The reader has read what is there now. */
+  read: boolean;
+  /** The reader is on it. */
+  reading: boolean;
+  /** The BA is writing the answers into it. */
+  fixing: boolean;
+  /** The BA asks the owner. */
+  asks: boolean;
+  /** The run that asks; null unless `asks`. */
+  answerRunId: string | null;
+  /** The BA answered the reader's questions; the reader does not read a second time. */
+  answered: boolean;
+  /** A person takes it as it is. */
+  accepted: boolean;
+}
+
+/** Where the plan of a release stands. */
+export interface PlanStanding {
+  state: 'planning' | 'checking' | 'answering' | 'failed' | 'idle';
+  /** A planning run was started at least once. */
+  planned: boolean;
+  /** The plan is being changed, not written for the first time. */
+  again: boolean;
+  runId: string | null;
+  /** The team of the run the state is about. */
+  team: string | null;
+  /** Why the run that was asked waits. */
+  why: string | null;
 }
 
 /** What stands in the way of Approve, as far as it is known before the click. */
@@ -119,6 +159,9 @@ export interface Release {
   /** No check of the project has a command. */
   noChecks: boolean;
   canChange: boolean;
+  planning: PlanStanding;
+  /** Who changed the list of tickets last, and when; null when nobody has since the board started. */
+  changed: { by: string; at: string } | null;
 }
 
 /** An open release of a project, with the keys of the tickets that are in it. */

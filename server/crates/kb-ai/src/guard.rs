@@ -23,6 +23,28 @@ use crate::context::RunContext;
 use crate::runner_link::token_urlsafe;
 use crate::store::{get_profile, get_settings, now_iso};
 
+/// What a run in mode `ask` is told when it tries to change something.
+pub const ONLY_READS: &str = "This run only reads";
+
+/// The tools that change nothing, whatever their action.
+const READING_TOOLS: [&str; 9] = [
+    "get_projects",
+    "list_tickets",
+    "get_ticket",
+    "docs_read",
+    "board_wait",
+    "list_idea_tickets",
+    "get_idea_ticket",
+    "list_idea_assumptions",
+    "get_idea_activity_trail",
+];
+
+/// Whether `action` of `tool` changes nothing. Anything that is not known to be a read counts as a write.
+pub fn is_read(tool: &str, action: &str) -> bool {
+    READING_TOOLS.contains(&tool)
+        || (tool == "ticket_items" && (action.ends_with(".list") || action.ends_with(".read")))
+}
+
 /// The run the current task acts for (`_ctx`); `None` is "nobody", which `suspend` sets.
 #[derive(Clone)]
 struct Current(Option<RunContext>);
@@ -332,6 +354,9 @@ where
     let Some(context) = resolved else {
         return call(given).await.map_err(GuardedError::Call);
     };
+    if context.only_reads() && !is_read(tool, action) {
+        return Err(GuardedError::Guard(AiActionError(ONLY_READS.to_string()).into()));
+    }
     // Omitted optional arguments arrive as None and mean "unchanged": they never count as a change
     let mut given: Map<String, Value> = given.into_iter().filter(|(_, v)| !v.is_null()).collect();
     // the goal of a release is read for what the owner changed meanwhile, so that read is never answered from memory

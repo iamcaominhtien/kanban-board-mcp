@@ -174,6 +174,11 @@ This is a planning run of a release that is not approved yet. You are in the pro
 works: change no file there, make no commit and switch no branch. Commands are only for reading. Read the code and the\n\
 tickets, and write the plan on the board.\n\
 </board trusted>";
+/// The note of a run in mode `ask`: it has no tool that writes, and the board refuses its changes.
+pub const ASK_NOTE: &str = "<board trusted>\n\
+This run only reads. You have no tool that writes a file or runs a command, and the board refuses every change you\n\
+try to make, a comment too. Put your answer in your final report.\n\
+</board trusted>";
 /// The note of a run that was asked about the goal of a release: unlike [`PLANNING_NOTE`], it plans nothing.
 pub const GOAL_NOTE: &str = "<board trusted>\n\
 This run makes the goal of a release clear, before anyone plans it. You are in the project's own folder, where a\n\
