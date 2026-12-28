@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home: Apps and the gathered icons (B15)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="desk.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script src="desk.js"></script>
+<script>
+'use strict';
+const { esc, at } = P;
+const y = (state) => `apps.tray.${state}`;
+const g = (state) => `apps.gather.${state}`;
+const HOME = 'home.board.normal';
+const APPS = ['Mail', 'Calendar', 'Terminal', 'Editor', 'Browser', 'Files', 'Music', 'Notes', 'Photos', 'Chat', 'Maps', 'Clock', 'Camera', 'Books', 'Design', 'Database'];
+const initials = (name) => name.slice(0, 2);
+const tile = (name, o = {}) => `<button type="button" class="app-tile${o.gone ? ' gone' : ''}${o.look ? ` is-${o.look}` : ''}" role="listitem"${at({ v: 'App in the tray', label: o.gone ? `${name}, not found` : `Open ${name}`, to: o.to, focus: o.focus })}><i aria-hidden="true">${esc(initials(name))}</i><span class="app-name">${esc(name)}</span>${o.gone ? '<span class="gal-why">Not found</span>' : ''}</button>`;
+const grid = (names, o = {}) => `<div class="app-grid" role="list" data-el="grid" data-v="Apps of the tray">${names.map((n) => tile(n, { ...o[n] })).join('')}</div>`;
+/** The tray over Home: a search field and every chosen app. o: {query, body, gatherTo} */
+function tray(o = {}) {
+  return D.screen((box) => {
+    const behind = D.header(box, {}) + D.board(box) + D.shelf(box);
+    const search = `<input class="field" data-v="Field to find an app" aria-label="Find an app" placeholder="Find an app" value="${esc(o.query ?? '')}"${o.fieldFocus === false ? '' : ' data-focus'}>`;
+    const panel = D.panel({ x: Math.round((box.W - 700) / 2), y: 120, w: 700, title: 'Apps', head: D.bt('Close', { el: 'close', to: HOME }) }, `${search}<div data-el="body">${o.body ?? grid(APPS, o.apps)}</div>${o.foot ?? ''}`);
+    return behind + D.veil() + panel;
+  });
+}
+const gatherRow = (on, to, note = '') => `${D.setRow('Gather desktop icons in Apps', 'No file is moved or renamed.', D.toggle(on, 'Gather desktop icons in Apps', { to }))}${note}`;
+/** Settings, the Computer part, where gathering is turned on. */
+function computer(o = {}) {
+  return D.screen((box) => {
+    const body = `${D.section('Computer')}<div data-el="body">${gatherRow(Boolean(o.on), o.to, o.note)}${D.setRow('Lock screen', 'What it shows, and when.', D.select('Board', { name: 'Lock screen' }))}</div>`;
+    return D.header(box, {}) + D.board(box) + D.shelf(box) + D.settings(box, body, { doneTo: HOME, h: 420 });
+  });
+}
+const question = (o) => D.screen((box) => D.header(box, {}) + D.board(box) + D.shelf(box) + D.ask(box, o));
+const ASK = 'Your files stay where they are. Only the icons are hidden.';
+const yesNo = (yes, to) => `${D.bt('Cancel', { sand: true, to: g('off') })}${D.bt(yes, { to, focus: true })}`;
+const SPEC = {
+  'tray.loading': () => tray({ body: D.skel() }),
+  'tray.failed': () => tray({ body: D.line("Couldn't read your apps.", { bad: true, after: D.bt('Try again', { sand: true, to: y('loading'), focus: true }) }) }),
+  'tray.open': () => tray({ apps: { Mail: { to: y('opened') }, Terminal: { to: y('not_found') } } }),
+  'tray.hover': () => tray({ apps: { Terminal: { look: 'hover' } } }),
+  'tray.pressed': () => tray({ apps: { Terminal: { look: 'pressed' } } }),
+  'tray.focus': () => tray({ apps: { Mail: { focus: true, look: 'focus', to: y('opened') } } }),
+  'tray.results': () => tray({ query: 'ca', body: grid(['Calendar', 'Camera']) }),
+  'tray.no_match': () => tray({ query: 'spreadsheet', body: `<p class="ask-line">No app matches “spreadsheet”.</p><div class="btns">${D.bt('Show all again', { sand: true, to: y('open'), focus: true })}</div>` }),
+  'tray.empty': () => tray({ body: `<p class="ask-line">No app is chosen.</p><div class="btns">${D.bt('Choose apps', { to: g('off'), focus: true })}</div>` }),
+  'tray.too_many': () => tray({ body: '<p class="ask-line">512 apps. Type a name to find one.</p>' }),
+  'tray.long': () => tray({ body: grid(['Phần mềm quản lý kho và đơn hàng', 'Trình phát nhạc', 'An application with a very long name indeed']) }),
+  'tray.not_found': () => tray({ apps: { Terminal: { gone: true } }, foot: D.line('Terminal is not on this computer any more.', { after: D.bt('Remove', { sand: true, to: y('open') }) }) }),
+  'tray.opened': () => D.screen((box) => D.header(box, {}) + D.board(box) + D.shelf(box) + D.news(box, 'Opening Mail…')),
+  'gather.off': () => computer({ to: g('ask') }),
+  'gather.on': () => computer({ on: true, to: g('restoring') }),
+  'gather.ask': () => question({ title: 'Gather desktop icons?', lines: [ASK], buttons: yesNo('Gather', g('gathering')) }),
+  'gather.ask_mac': () => question({ title: 'Gather desktop icons?', lines: [ASK, 'Finder restarts. Wait until copies in Finder have finished.'], buttons: yesNo('Gather', g('gathering')) }),
+  'gather.gathering': () => computer({ note: D.line('Hiding the icons…') }),
+  'gather.restoring': () => computer({ on: true, note: D.line('Showing the icons again…') }),
+  'gather.blocked': () => computer({ note: D.line('A rule of this computer does not let apps hide the icons.', { bad: true }) }),
+  'gather.failed': () => computer({ note: D.line("Couldn't hide the icons. Nothing changed.", { bad: true, after: D.bt('Try again', { sand: true, to: g('gathering') }) }) }),
+  'gather.after_crash': () => question({ title: 'Your desktop icons are still hidden', lines: ['The app stopped before it showed them again. Your files are all there.'], buttons: `${D.bt('Keep hidden', { sand: true, to: g('on') })}${D.bt('Show icons', { to: g('restoring'), focus: true })}` }),
+};
+const render = Object.fromEntries(Object.entries(SPEC).map(([k, v]) => [`apps.${k}`, v]));
+KB.start({ screen: 'apps', title: 'Home: Apps and the gathered icons', render });
+</script>
+</body>
+</html>

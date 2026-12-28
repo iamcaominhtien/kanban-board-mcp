@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home: every widget in every size (B7a, B7b)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="desk.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script src="desk.js"></script>
+<script>
+'use strict';
+const { an, b, btns, bar, grow, h, link, n, rows, s, LONG } = D;
+const to = (part, state) => `widgets.${part}.${state}`;
+const answers = (o = {}) => btns(an('In the URL', o.first ?? {}), an('In memory', { soft: true, ...o.second }));
+const question = () => `${h('Frontend team asks', 'KAN-140')}${grow}${b('Keep the filter state in the URL, or only in memory?', 'questions[].text')}${s('Filter bar keeps its state', 'questions[].title')}`;
+const ticket = (line, o = {}) => `${h('KAN-145 · Backend team', o.step ?? '2 of 4')}${b('Export a board as CSV', 'ticket.title', ' wg-b-one')}${s(line, 'ticket.note')}${grow}${bar(o.done ?? 50, 'ticket.tasks_done, ticket.tasks_total')}`;
+const stones = (count) => `<span class="stones" aria-hidden="true">${Array.from({ length: count }, (_, i) => `<i class="${i < count * 0.6 ? 'in' : ''}"></i>`).join('')}</span>`;
+const sent = (part) => `${h('Frontend team asks', 'KAN-140')}${grow}${b('In the URL', 'questions[].options')}<span class="wg-s" data-v="Small line of a widget" role="status">Sent in <b data-el="countdown">10</b> s</span>${link('Undo', { el: 'undo', to: to(part, 'normal'), focus: true })}`;
+
+/** The states that are more than the five every widget has: [kind, size, state] → what is drawn. */
+const EXTRA = {
+  'your_turn_2x2.hover': { opts: { look: 'hover', answer: to('your_turn_2x2', 'sent') } },
+  'your_turn_2x2.pressed': { opts: { look: 'pressed', answer: to('your_turn_2x2', 'sent') } },
+  'your_turn_2x2.focus': { opts: { look: 'focus', focus: true, answer: to('your_turn_2x2', 'sent') } },
+  'your_turn_2x2.sent': { opts: { body: sent('your_turn_2x2'), hit: false } },
+  'your_turn_2x2.answered': { opts: { body: `${h('Your turn', '1 more')}${grow}${b('Answered. Frontend team goes on.', 'questions[].answer')}${link('Show the next question', { to: to('your_turn_2x2', 'normal'), focus: true })}`, tone: 'paper', hit: false } },
+  'your_turn_2x2.answer_failed': { opts: { body: `${question()}<span class="wg-s" data-v="Small line of a widget" role="alert">Not sent: the run ended first.</span>${answers()}`, hit: false } },
+  'your_turn_2x2.text_field': { opts: { body: `${h('Backend team asks', 'KAN-145')}${grow}${b('What should the file be called?', 'questions[].text')}<input class="field" data-v="Field of an answer" aria-label="Your answer" placeholder="Your answer">${btns(an('Send', { to: to('your_turn_2x2', 'sent'), focus: true }))}`, hit: false } },
+  'ready_to_close_2x1.hover': { opts: { look: 'hover', act: to('ready_to_close_2x1', 'confirm') } },
+  'ready_to_close_2x1.pressed': { opts: { look: 'pressed', act: to('ready_to_close_2x1', 'confirm') } },
+  'ready_to_close_2x1.focus': { opts: { look: 'focus', focus: true, act: to('ready_to_close_2x1', 'confirm') } },
+  'ready_to_close_2x1.confirm': { opts: { body: `${h('Close KAN-138?')}${s('It moves to Done and leaves this widget.')}${grow}${btns(an('Close', { to: to('ready_to_close_2x1', 'closed'), focus: true }), an('Keep', { soft: true, to: to('ready_to_close_2x1', 'normal') }))}`, hit: false } },
+  'ready_to_close_2x1.closed': { opts: { body: `${h('Ready to close')}${grow}${b('KAN-138 is closed.', 'ready_to_close.title')}${s('No other ticket is waiting.')}`, hit: false } },
+  'next_up_2x1.confirm': { opts: { body: `${h('Start with Frontend team?', 'KAN-160')}${s('It uses your Claude plan.')}${grow}${btns(an('Start', { to: to('next_up_2x1', 'started'), focus: true }), an('Not now', { soft: true, to: to('next_up_2x1', 'normal') }))}`, hit: false } },
+  'next_up_2x1.started': { opts: { body: `${h('Next up', 'KAN-160')}${grow}${b('Frontend team started.', 'next_up.title')}${s('The card moved to In progress.')}`, tone: 'work', hit: false } },
+  'next_up_2x1.no_team': { opts: { body: `${h('Next up', 'KAN-160')}${b('Shortcut to jump between columns', 'next_up.title', ' wg-b-one')}${s('No team can take it: set one up.')}`, hit: false } },
+  'claude_usage_2x1.no_reading': { opts: { body: `${h('Claude usage')}${grow}${s('No reading yet. It comes with the next AI run.')}`, hit: false } },
+  'claude_usage_2x1.opens': { opts: { body: `${h('Claude usage')}${grow}${n('0%', 'usage[].used', ' wg-n-mid')}${s('The 5 hours opened again at 16:40.')}${bar(0, 'usage[].used')}` } },
+  'ticket_2x1.waits': { opts: { body: ticket('Waits for your answer'), tone: 'orange' } },
+  'ticket_2x1.editing': { opts: { body: ticket('Editing docs/filters.md') } },
+  'ticket_2x1.idle': { opts: { body: ticket('No step for 25 min'), tone: 'paper' } },
+  'ticket_2x1.tests_failed': { opts: { body: ticket('Tests did not start'), tone: 'late' } },
+  'ticket_2x1.finished': { opts: { body: ticket('Finished, now in Review', { done: 100, step: '4 of 4' }), tone: 'yellow' } },
+  'release_6x1.many': { opts: { body: `${h('Release 5.13', 'Go needs 8 more')}${b('14 of 22 in, 3 at work', 'release.in, release.total', ' wg-b-one')}${grow}${stones(22)}` } },
+  'release_6x1.too_many': { opts: { body: `${h('Release 5.13', 'Go needs 17 more')}${b('24 of 41 in, 6 at work', 'release.in, release.total', ' wg-b-one')}${grow}${bar(58, 'release.in, release.total')}` } },
+  'release_6x1.ready': { opts: { body: `${h('Release 5.13', 'Ready')}${b('11 of 11 in. Go can start.', 'release.in, release.total', ' wg-b-one')}${grow}${bar(100, 'release.in, release.total')}`, tone: 'green' } },
+  'board_ai_2x1.field': { opts: { body: `<input class="field" data-v="Field of an answer" aria-label="Ask about the board" placeholder="Ask about the board">${grow}${btns(an('Send', { to: to('board_ai_2x1', 'needs_yes'), focus: true }))}`, hit: false } },
+  'board_ai_2x1.needs_yes': { opts: { body: `${h('Board AI', '1 needs your yes')}${s('Move KAN-152 to next week?')}${grow}${btns(an('Yes', { to: to('board_ai_2x1', 'normal'), focus: true }), an('No', { soft: true }))}`, hit: false } },
+  'open_board_2x1.hover': { opts: { hitLook: 'hover' } },
+  'open_board_2x1.pressed': { opts: { hitLook: 'pressed' } },
+  'open_board_2x1.focus': { opts: { hitLook: 'focus' } },
+};
+const BASE = ['normal', 'long', 'loading', 'empty', 'failed'];
+function draw(part, state) {
+  const [, kind, size] = /^(.+)_(\dx\d)$/.exec(part);
+  const extra = EXTRA[`${part}.${state}`];
+  if (!extra && !BASE.includes(state)) throw new Error(`no drawing of ${part}.${state}`);
+  return D.alone(kind, size, extra ? 'normal' : state, { retry: to(part, 'loading'), answer: part === 'your_turn_2x2' ? to(part, 'sent') : undefined, act: to(part, part === 'board_ai_2x1' ? 'field' : 'confirm'), focus: state === 'failed', ...extra?.opts });
+}
+const render = Object.fromEntries(window.STATES.filter((r) => r.screen === 'widgets').map((r) => [r.id, () => draw(r.part, r.state)]));
+KB.start({ screen: 'widgets', title: 'Home: every widget', render });
+</script>
+</body>
+</html>

@@ -388,6 +388,179 @@
   --picture-ink: #c4d2f0;
 }
 
+
+/* Home, the live desktop (gh-502): the boards in design/source, WidgetKit, HaMenu, HaSet, WgTry, Home*. Sizes are
+   board pixels at the design size of each ratio; the whole Home scales from there. */
+:root {
+  --space-5: 5px;
+  --space-9: 9px;
+  --space-11: 11px;
+  --space-13: 13px;
+  --space-15: 15px;
+  --space-18: 18px;
+  --space-22: 22px;
+  --space-26: 26px;
+  --space-30: 30px;
+  --space-36: 36px;
+  --space-37: 37px;
+  --space-44: 44px;
+  --space-46: 46px;
+  --size-2: 2px;
+  --size-3: 3px;
+  --size-4: 4px;
+  --size-10: 10px;
+  --size-12: 12px;
+  --size-32: 32px;
+  --size-38: 38px;
+  --size-42: 42px;
+  --size-46: 46px;
+  --size-48: 48px;
+  --size-50: 50px;
+  --size-52: 52px;
+  --size-58: 58px;
+  --size-62: 62px;
+  --size-63: 63px;
+  --size-64: 64px;
+  --size-66: 66px;
+  --size-70: 70px;
+  --size-78: 78px;
+  --size-86: 86px;
+  --size-94: 94px;
+  --size-96: 96px;
+  --size-120: 120px;
+  --size-125: 125px;
+  --size-133: 133px;
+  --size-134: 134px;
+  --size-136: 136px;
+  --size-140: 140px;
+  --size-154: 154px;
+  --size-148: 148px;
+  --size-160: 160px;
+  --size-166: 166px;
+  --size-168: 168px;
+  --size-171: 171px;
+  --size-184: 184px;
+  --size-196: 196px;
+  --size-200: 200px;
+  --size-220: 220px;
+  --size-232: 232px;
+  --size-240: 240px;
+  --size-260: 260px;
+  --size-280: 280px;
+  --size-290: 290px;
+  --size-294: 294px;
+  --size-300: 300px;
+  --size-304: 304px;
+  --size-320: 320px;
+  --size-324: 324px;
+  --size-360: 360px;
+  --size-420: 420px;
+  --size-430: 430px;
+  --size-448: 448px;
+  --size-460: 460px;
+  --size-560: 560px;
+  --size-568: 568px;
+  --size-587: 587px;
+  --size-600: 600px;
+  --size-640: 640px;
+  --size-660: 660px;
+  --size-700: 700px;
+  --size-760: 760px;
+  --size-820: 820px;
+  --size-860: 860px;
+  --size-900: 900px;
+  --size-938: 938px;
+  --size-1000: 1000px;
+  --size-1080: 1080px;
+  --size-1200: 1200px;
+  --size-1526: 1526px;
+  --radius-14: 14px;
+  --radius-15: 15px;
+  --radius-18: 18px;
+  --radius-26: 26px;
+  --radius-28: 28px;
+  --text-26: 26px;
+  --text-32: 32px;
+  --text-34: 34px;
+  --text-44: 44px;
+  --text-50: 50px;
+  --text-58: 58px;
+  --text-96: 96px;
+  --size-602: 602px;
+  --space-96: 96px;
+  --column-back: -308px; /* one column to the left: a card travels in from there */
+  --row-up: -77px; /* one half card and its gap */
+  --row-down: 77px;
+  --row-down-two: 154px; /* one row of the shelf */
+  --column-two: 308px; /* two squares: a 2 × 1 widget and its gap */
+  --column-two-back: -308px;
+  --size-910: 910px;
+  --ms-2000: 2000ms; /* one loop of a star: 16 frames of 125 ms (starry-night.json) */
+  --ms-4000: 4000ms;
+  --leading-num: 1.2; /* the big numbers of a widget: the least the glyphs of Bricolage fit in */
+  --leading-big: 1.12; /* a widget's main sentence */
+  --leading-body: 1.3;
+  --leading-note: 1.35;
+  --leading-help: 1.4;
+  --tracking-num: -0.05em;
+  --tracking-big: -0.02em;
+  --layer-painting: 0;
+  --layer-widget: 2;
+  --layer-moving: 8; /* the one card or widget that travels */
+  --layer-panel: 11;
+  --layer-shade: 10;
+  --layer-gallery: 12;
+  --ms-60: 60ms;
+  --ms-260: 260ms; /* WgTry: the gallery comes in */
+  --ms-420: 420ms; /* a card changes column */
+  --ms-600: 600ms; /* a widget changes size, a layout changes */
+  --ms-900: 900ms; /* icons fly into Apps */
+  --ms-1200: 1200ms; /* the board makes room for a third row, step by step */
+  --ms-3000: 3000ms; /* "Show numbers" */
+  --ms-6000: 6000ms; /* why an answer failed stays for six seconds */
+  --ms-60000: 60000ms; /* the sample day */
+  --curve-move: cubic-bezier(0.45, 0, 0.2, 1); /* something travels across the board */
+}
+
+/* The colours of Home with The Starry Night. B16 gives the other six paintings their own worth of the same names; the
+   pages of Home have no dark look: the painting is the look. */
+.desk {
+  --desk-z: 1; /* the scale Home is drawn at; desk.js sets it on the element */
+  --night: #0e1a3a; /* text on light, the board's navy */
+  --navy: #13224a; /* headers, chips and dark widgets */
+  --navy-hover: #1d3268;
+  --navy-deep: #1b2e62; /* the Apps tile */
+  --cream: #fff6dc; /* text on navy */
+  --cream-soft: #fff9e6;
+  --paper: #fffbee; /* panels: gallery, layouts, settings */
+  --sand: #efe3bc; /* a select, a quiet button */
+  --sand-soft: #f3e9c8; /* the side of the gallery */
+  --orange: #f4a02c; /* needs you */
+  --late: #ee7f3b; /* overdue */
+  --yellow: #f8d04a; /* to review; the focus ring on the painting */
+  --butter: #fbe7a1; /* the suggested layout */
+  --butter-soft: #ffe9bf; /* the second answer button */
+  --sky: #d6e3f7; /* pale blue widgets */
+  --work: #a3c1ea; /* at work */
+  --blue: #2f55b0; /* a switch that is on */
+  --green: #a5cba0; /* done */
+  --own: #c9cdf5; /* a card worked on by the owner's Claude */
+  --quiet: #45506b; /* help text on paper */
+  --red-ink: #8f2a12; /* a failure on a light ground */
+  --amber-ink: #7a4300;
+  --label: #b9c9ea; /* a label on navy */
+  --checks-ink: #eaf1ff;
+  --card-todo: #f7f0d8;
+  --line-paper: #d9cca0; /* the edge of a field on paper */
+  --line-field: #8a7c4c; /* 3:1 on paper for the edge of a field or a switch that is off */
+  --line-navy: #6d7fb0; /* 3:1 on navy */
+  --veil: rgba(8, 14, 36, 0.5); /* behind a panel */
+  --drop: rgba(248, 208, 74, 0.22); /* where a dragged widget lands */
+  --shadow-widget: 0 10px 24px rgba(5, 12, 34, 0.42); /* every thing on the painting: it keeps text readable */
+  --shadow-panel: 0 20px 50px rgba(5, 12, 34, 0.6);
+  --ring: #2f55b0; /* the focus ring on paper */
+}
+
 [data-look='dark'] {
   color-scheme: dark;
   --type-task: #8fbdea;

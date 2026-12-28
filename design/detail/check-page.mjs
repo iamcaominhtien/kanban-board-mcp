@@ -64,7 +64,7 @@ export function audit({ width, words, touch, typed }) {
       if (s.position === 'absolute') { floats = true; break; }
     }
     if (!cut && boxes.some((b) => b.left < 0 || b.right > width + 1)) faults.push(`the text ${name(el)} is outside the window`);
-    if (!cut) texts.push({ el, boxes, layer: el.closest('.pop, .dialog, .toast'), floats });
+    if (!cut) texts.push({ el, boxes, layer: el.closest('.pop, .dialog, .toast, .panel, .tray'), floats });
   }
   for (let i = 0; i < texts.length; i += 1) for (let j = i + 1; j < texts.length; j += 1) {
     const [a, b] = [texts[i], texts[j]];

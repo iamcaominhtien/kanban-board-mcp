@@ -1,0 +1,73 @@
+// The sample day of Home: no two things are ever in the same place, and playing it animates only transform and opacity.
+//   node --test design/detail/home.test.mjs
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const { frame, EVENTS, SECONDS } = require('./day.js');
+const WIDTH = 294; // a column is 308 px and the gap 14 px
+const TIMES = Array.from({ length: SECONDS * 50 + 1 }, (_, i) => i / 50);
+
+describe('the sample day', () => {
+  it('has cards that arrive, move, change size, finish and leave', () => {
+    const kinds = new Set(EVENTS.map(([, what]) => what));
+    assert.deepEqual([...kinds].sort(), ['come', 'go', 'grow', 'leave', 'shrink']);
+    assert.ok(EVENTS.some(([, what, , column]) => what === 'go' && column === 4), 'no card is finished');
+  });
+  it('never has two cards in the same place', () => {
+    for (const second of TIMES) {
+      const seen = frame(second).filter((card) => card.opacity > 0.01);
+      for (const [i, a] of seen.entries()) for (const b of seen.slice(i + 1)) {
+        const across = Math.min(a.x, b.x) + WIDTH - Math.max(a.x, b.x);
+        const down = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+        assert.ok(across <= 1 || down <= 1, `at ${second} s the cards ${a.key} and ${b.key} overlap`);
+      }
+    }
+  });
+  it('keeps every card above the shelf of 1600 px × 1000', () => {
+    const floor = 1000 - 86 - 140 - 154 - 14;
+    for (const second of TIMES) for (const card of frame(second)) assert.ok(card.y + card.h <= floor + 14, `at ${second} s the card ${card.key} reaches the shelf`);
+  });
+});
+
+describe('playing Home in a browser', () => {
+  it('animates only transform and opacity, and never a background', async () => {
+    const { chromium } = require('playwright');
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+      await page.goto(`${pathToFileURL(path.join(HERE, 'home.html'))}?state=home.day.playing&bar=0`);
+      const seen = await page.evaluate(async () => {
+        const styles = new Set(), animated = new Set();
+        const watch = new MutationObserver((list) => {
+          for (const { target, oldValue } of list) {
+            const before = document.createElement('i');
+            before.setAttribute('style', oldValue ?? '');
+            for (const name of new Set([...before.style, ...target.style])) if (before.style.getPropertyValue(name) !== target.style.getPropertyValue(name)) styles.add(name);
+          }
+        });
+        watch.observe(document.querySelector('.stage'), { subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true });
+        const read = () => document.getAnimations().forEach((a) => a.effect.getKeyframes().forEach((k) => Object.keys(k).filter((n) => !['offset', 'easing', 'composite', 'computedOffset'].includes(n)).forEach((n) => animated.add(n))));
+        for (let second = 0; second <= 60; second += 0.1) {
+          window.DAY.at(second);
+          read();
+          await new Promise((done) => requestAnimationFrame(done));
+        }
+        watch.disconnect();
+        const strip = document.querySelector('.strip img');
+        return { styles: [...styles], animated: [...animated], timing: strip && getComputedStyle(strip).animationTimingFunction, clipped: strip && getComputedStyle(strip.parentElement).overflow };
+      });
+      assert.deepEqual(seen.styles.filter((n) => !['transform', 'opacity'].includes(n)), []);
+      assert.deepEqual(seen.animated.filter((n) => !['transform', 'opacity'].includes(n)), []);
+      assert.ok(seen.styles.includes('transform') && seen.styles.includes('opacity'), 'the day did not play');
+      assert.match(seen.timing, /^steps\(16/);
+      assert.equal(seen.clipped, 'hidden');
+    } finally {
+      await browser.close();
+    }
+  });
+});
