@@ -519,6 +519,5 @@
 .app-choices .set-row .btns > i svg { width: var(--space-22); height: var(--space-22); }
 .desk-btns { padding-bottom: var(--space-6); }
 .desk .panel.copy-menu { position: static; flex-shrink: 0; align-self: flex-start; min-width: var(--size-232); }
-.screen-num { position: absolute; top: var(--space-4); left: var(--space-40); font-size: var(--size-78); font-weight: var(--weight-800); line-height: var(--leading-tight); color: var(--cream); text-shadow: var(--shadow-panel); z-index: var(--layer-moving); }
 .desk [data-el="arranged"] .wg-h { padding-left: var(--space-24); }
 .gal-live > .wg { left: var(--space-0); top: var(--space-0); }
