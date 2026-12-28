@@ -93,13 +93,7 @@ function Output({ output }: Readonly<{ output: OutputView }>) {
   return (
     // a long output scrolls: the keyboard has to reach it. It is laid out from its end, so it opens there also when
     // it is drawn before it is on the screen
-    <pre
-      className="ck-output"
-      ref={(el) => {
-        if (el) el.tabIndex = 0;
-      }}
-      aria-label="End of the output"
-    >
+    <pre className="ck-output" tabIndex={0} aria-label="End of the output">
       <div>
         {output.cut && <small>last 200 lines</small>}
         {output.lines.map((line) => (
