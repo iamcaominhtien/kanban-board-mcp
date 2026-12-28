@@ -1,0 +1,106 @@
+/** A release and its tickets (issue #494), as the API gives them with its keys camel-cased. */
+
+export type ReleaseState = 'draft' | 'running' | 'paused' | 'ready' | 'handed_over' | 'released' | 'closed';
+
+export type ReleaseTicketState = 'waiting' | 'at_work' | 'checking' | 'in' | 'set_aside' | 'moved_out';
+
+/** Why a release is paused or closed. */
+export interface PauseReason {
+  code: 'paused' | 'stopped' | 'goal' | 'team' | 'could_not_run' | 'branch' | 'nothing_left' | 'closed';
+  /** Who did it; empty when the board did. */
+  by: string;
+  /** The sentence, where the code does not say all of it. */
+  text: string;
+}
+
+/** What happened to a ticket last. */
+export interface TicketReason {
+  code: 'missing' | 'conflict' | 'run_failed' | 'stopped' | 'refused' | 'accepted' | 'accept_conflict';
+  by: string;
+  text: string;
+}
+
+/** One ticket of a release. */
+export interface ReleaseTicket {
+  key: string;
+  title: string;
+  status: string | null;
+  deleted: boolean;
+  position: number;
+  state: ReleaseTicketState;
+  /** The work attempts so far, the one that runs included; more than three when a person asked for one more. */
+  attempts: number;
+  reason: TicketReason | null;
+  /** What was missing when it was sent back. */
+  missing: string[];
+  /** The files both branches change. */
+  files: string[];
+  /** The word of a person that takes it as it is, until it has joined. */
+  accepted: { by: string; text: string } | null;
+  waits: 'answer' | 'limit' | null;
+  limitUntil: string | null;
+  /** A run on it has not ended. */
+  working: boolean;
+  runId: string | null;
+  /** The board works on its join now. */
+  joining: boolean;
+  joinedCommit: string | null;
+  joinedAt: string | null;
+}
+
+/** What stands in the way of Approve, as far as it is known before the click. */
+export interface ReleaseBlocked {
+  code: 'no_tickets' | 'no_folder' | 'no_repository';
+  text: string;
+}
+
+export interface Release {
+  key: string;
+  title: string;
+  projectId: string;
+  version: string;
+  branch: string;
+  baseBranch: string;
+  state: ReleaseState;
+  pauseReason: PauseReason | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  prNumber: number | null;
+  prUrl: string | null;
+  tickets: ReleaseTicket[];
+  blocked: ReleaseBlocked | null;
+  /** No check of the project has a command. */
+  noChecks: boolean;
+  canChange: boolean;
+}
+
+/** An open release of a project, with the keys of the tickets that are in it. */
+export interface OpenRelease {
+  key: string;
+  version: string;
+  state: ReleaseState;
+  tickets: string[];
+}
+
+/** The open release a ticket is in. */
+export interface ReleaseOfTicket {
+  key: string;
+  version: string;
+  state: ReleaseState;
+  ticketState: ReleaseTicketState;
+}
+
+/** What a new release is made from. */
+export interface NewRelease {
+  projectId: string;
+  title: string;
+  version: string;
+  description?: string;
+  priority?: string;
+  estimate?: number | null;
+  dueDate?: string | null;
+  startDate?: string | null;
+  tags?: string[];
+  assignee?: string | null;
+  requestKey?: string;
+}

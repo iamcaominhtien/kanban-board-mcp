@@ -110,8 +110,10 @@ pub async fn record_activity_actor(request: Request, next: Next) -> Response {
         };
         // on the ticket routes a run's token says it is that run, as on the MCP endpoint: it may not decline a
         // must-fix finding there either, and what it records carries its name
-        let run_token =
-            guard::request_token_of(&header("authorization")).filter(|_| request.uri().path().starts_with("/tickets/"));
+        // (and on the routes of a release: it may not accept a ticket or approve anything)
+        let path = request.uri().path();
+        let of_a_run = path.starts_with("/tickets/") || path == "/releases" || path.starts_with("/releases/");
+        let run_token = guard::request_token_of(&header("authorization")).filter(|_| of_a_run);
         (actor_name(&header("x-actor")), header("x-origin"), run_token)
     };
     ctx::scope(async move {

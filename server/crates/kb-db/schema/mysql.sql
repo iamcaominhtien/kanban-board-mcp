@@ -1809,3 +1809,38 @@ CREATE INDEX ix_ai_question_project_id ON ai_question (project_id);
 CREATE INDEX ix_ai_question_run_id ON ai_question (run_id);
 
 CREATE INDEX ix_ai_question_ticket_id ON ai_question (ticket_id);
+
+CREATE TABLE `release` (
+	ticket_id VARCHAR(255) NOT NULL, 
+	project_id VARCHAR(255) NOT NULL, 
+	version VARCHAR(255) NOT NULL, 
+	branch LONGTEXT NOT NULL, 
+	base_branch LONGTEXT NOT NULL, 
+	state VARCHAR(255) NOT NULL, 
+	pause_reason LONGTEXT NOT NULL, 
+	approved_by LONGTEXT, 
+	approved_at LONGTEXT, 
+	pr_number INTEGER, 
+	pr_url LONGTEXT, 
+	created_at LONGTEXT NOT NULL, 
+	PRIMARY KEY (ticket_id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_release_project_id ON `release` (project_id);
+
+CREATE TABLE release_ticket (
+	id VARCHAR(255) NOT NULL, 
+	release_id VARCHAR(255) NOT NULL, 
+	ticket_id VARCHAR(255) NOT NULL, 
+	position INTEGER NOT NULL, 
+	state VARCHAR(255) NOT NULL, 
+	attempts INTEGER NOT NULL, 
+	reason LONGTEXT NOT NULL, 
+	joined_commit LONGTEXT, 
+	joined_at LONGTEXT, 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_release_ticket_release_id ON release_ticket (release_id);
+
+CREATE INDEX ix_release_ticket_ticket_id ON release_ticket (ticket_id);

@@ -67,6 +67,27 @@ pub trait TicketRuns: Send + Sync {
     fn on_status(&self, ticket_id: &str, status: &str, previous: &str, by_ai: bool);
 }
 
+/// What the board's ticket code asks of the releases (`kb_ai_work::releases`, issue #494).
+#[async_trait::async_trait]
+pub trait Releases: Send + Sync {
+    /// The goal of a release was changed: a running one waits until it is approved again.
+    async fn goal_changed(&self, release_id: &str);
+    /// A ticket these open releases listed was deleted: each is looked at again.
+    async fn lost_ticket(&self, release_ids: &[String]);
+}
+
+static RELEASES: RwLock<Option<Arc<dyn Releases>>> = RwLock::new(None);
+
+/// Fill the releases seam (a later call replaces the earlier one).
+pub fn set_releases(releases: Option<Arc<dyn Releases>>) {
+    *RELEASES.write().unwrap_or_else(|e| e.into_inner()) = releases;
+}
+
+/// The releases seam, when `kb-ai-work` is registered.
+pub fn releases() -> Option<Arc<dyn Releases>> {
+    RELEASES.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 static TICKET_RUNS: RwLock<Option<Arc<dyn TicketRuns>>> = RwLock::new(None);
 
 /// Fill the ticket-runs seam (a later call replaces the earlier one).

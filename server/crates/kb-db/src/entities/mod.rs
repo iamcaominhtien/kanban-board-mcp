@@ -84,6 +84,8 @@ pub mod notify_event;
 pub mod notify_follow;
 pub mod notify_prefs;
 pub mod project;
+pub mod release;
+pub mod release_ticket;
 pub mod review_finding;
 pub mod sketch;
 pub mod story;
@@ -180,6 +182,8 @@ pub const TABLES: &[&str] = &[
     "ticket_check",
     "ai_question",
     "mcp_client",
+    "release",
+    "release_ticket",
 ];
 
 /// A column of a table, as the Python metadata described it.
@@ -9772,6 +9776,184 @@ pub const META: &[TableMeta] = &[
             },
             ColumnMeta {
                 name: "last_action",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+        ],
+    },
+    TableMeta {
+        name: "release",
+        columns: &[
+            ColumnMeta {
+                name: "ticket_id",
+                kind: "str",
+                nullable: false,
+                primary_key: true,
+                long_text: false,
+                foreign_key: Some(("ticket", "id")),
+            },
+            ColumnMeta {
+                name: "project_id",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: Some(("project", "id")),
+            },
+            ColumnMeta {
+                name: "version",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "branch",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "base_branch",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "state",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "pause_reason",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "approved_by",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "approved_at",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "pr_number",
+                kind: "int",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "pr_url",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "created_at",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+        ],
+    },
+    TableMeta {
+        name: "release_ticket",
+        columns: &[
+            ColumnMeta {
+                name: "id",
+                kind: "str",
+                nullable: false,
+                primary_key: true,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "release_id",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: Some(("release", "ticket_id")),
+            },
+            ColumnMeta {
+                name: "ticket_id",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "position",
+                kind: "int",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "state",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "attempts",
+                kind: "int",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "reason",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "joined_commit",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "joined_at",
                 kind: "str",
                 nullable: true,
                 primary_key: false,

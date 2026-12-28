@@ -72,6 +72,18 @@ impl AiRunsHook for BoardRuns {
             runs.on_status(ticket_id, status, previous, by_ai);
         }
     }
+
+    async fn release_goal_changed(&self, release_id: &str) {
+        if let Some(releases) = seams::releases() {
+            releases.goal_changed(release_id).await;
+        }
+    }
+
+    async fn release_lost_ticket(&self, release_ids: &[String]) {
+        if let Some(releases) = seams::releases() {
+            releases.lost_ticket(release_ids).await;
+        }
+    }
 }
 
 /// Register the hooks this crate can back (once, at startup; a second call is ignored).

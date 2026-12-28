@@ -96,6 +96,17 @@ GET /tickets/{ticket_id}/checks
 POST /tickets/{ticket_id}/checks
 GET /tickets/{ticket_id}/checks/folder
 POST /checks/{check_id}/cancel
+GET /releases
+POST /releases
+GET /releases/{key}
+POST /releases/{key}/approve
+POST /releases/{key}/pause
+POST /releases/{key}/go-on
+POST /releases/{key}/close
+POST /releases/{key}/tickets
+POST /releases/{key}/tickets/{ticket_id}/join
+POST /releases/{key}/tickets/{ticket_id}/move-out
+GET /tickets/{ticket_id}/release
 GET /ai/catalogue
 GET /ai/board-skills
 GET /projects/{project_id}/ai/plugins

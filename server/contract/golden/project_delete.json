@@ -1,6 +1,14 @@
 {
  "tables": [
   {
+   "table": "release_ticket",
+   "where": "release_ticket.release_id IN (SELECT release.ticket_id FROM release WHERE release.project_id = 'P')"
+  },
+  {
+   "table": "release",
+   "where": "release.project_id = 'P'"
+  },
+  {
    "table": "mcp_client",
    "where": "mcp_client.project_id = 'P'"
   },

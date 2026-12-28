@@ -11,11 +11,12 @@ pub mod ai_hooks;
 pub mod ai_knowledge;
 pub mod ai_power;
 pub mod ai_questions;
+pub mod ai_releases;
 pub mod ai_tools;
 pub mod schedules;
 
 /// Every route of this area (the app merges them, in the order `main.py` includes the routers): accounts, `ai`, hooks,
-/// knowledge, code, checks, tools, board, power, questions.
+/// knowledge, code, checks, releases, tools, board, power, questions.
 pub fn routes() -> Routes {
     Routes::new()
         .merge(ai_accounts::routes())
@@ -24,6 +25,7 @@ pub fn routes() -> Routes {
         .merge(ai_knowledge::routes())
         .merge(ai_code::routes())
         .merge(ai_checks::routes())
+        .merge(ai_releases::routes())
         .merge(ai_tools::routes())
         .merge(ai_board::routes())
         .merge(ai_power::routes())

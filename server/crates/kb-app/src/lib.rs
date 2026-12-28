@@ -143,6 +143,7 @@ pub async fn serve(listener: std::net::TcpListener, t0: Instant) -> std::io::Res
             lifespan::stop_signal().await;
             // now, not after the last open page has gone: the server waits for those, and a command must not
             kb_ai_work::checks::shutdown().await;
+            kb_ai_work::releases::shutdown().await;
             kb_draw::comment_streams::close_all();
         })
         .await;

@@ -99,6 +99,12 @@ pub trait AiRunsHook: Send + Sync {
     /// `ai_worktrees.on_status(ticket_id, status, previous, by_ai=)`: the hand-over on a ticket's move (Review pushes
     /// and opens the draft PR, Done merges), started in the background.
     fn on_status(&self, ticket_id: &str, status: &str, previous: &str, by_ai: bool);
+
+    /// The goal of a release (its description) was changed: a running one waits until it is approved again.
+    async fn release_goal_changed(&self, _release_id: &str) {}
+
+    /// A ticket these open releases listed was deleted: one of them may be ready now, or have nothing left.
+    async fn release_lost_ticket(&self, _release_ids: &[String]) {}
 }
 
 static AI_RUNS: OnceLock<Box<dyn AiRunsHook>> = OnceLock::new();

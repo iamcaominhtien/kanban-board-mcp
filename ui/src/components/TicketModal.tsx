@@ -102,6 +102,11 @@ import { ResumeDialog } from './ResumeDialog';
 import styles from './TicketModal.module.css';
 import { LineIcon } from './ui/LineIcon';
 import { StoryPage } from './StoryPage';
+import { USE_GO, VERSION_OK } from './ai/release/releaseLogic';
+import { Note } from './ai/release/releaseParts';
+import { ReleasePage } from './ai/release/ReleasePage';
+import { TicketRelease } from './ai/release/TicketRelease';
+import { Fold } from './ai/code/checksMotion';
 import { useUnsavedTitle } from './unsavedTitles';
 import { OPEN_DIALOG } from '../utils/openDialogs';
 
@@ -133,6 +138,7 @@ const TYPE_CONFIG: Record<IssueType, { label: string }> = {
   task: { label: 'Task' },
   chore: { label: 'Chore' },
   story: { label: 'Story' },
+  release: { label: 'Release' },
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -216,6 +222,8 @@ type CreateTicketData = {
   createdBy: string | null;
   /** Names this create, so that a second press of Create after a lost answer makes no second ticket. */
   requestKey?: string;
+  /** Of a release: what it is called, and its branch with it. */
+  version?: string;
 };
 
 type TicketModalProps =
@@ -244,6 +252,26 @@ type TicketModalProps =
       onOpenSettings?: () => void;
       members?: Member[];
     };
+
+/** What keeps a new release from being made, and the field to correct. */
+interface CreateProblem {
+  field: 'title' | 'version' | null;
+  text: string;
+}
+
+function releaseProblem(title: string, version: string): CreateProblem | null {
+  if (!title.trim()) return { field: 'title', text: 'Write a title first' };
+  if (!version.trim()) return { field: 'version', text: 'Write a version first' };
+  if (!VERSION_OK.test(version.trim()))
+    return { field: 'version', text: 'A version can have letters, digits, “.”, “-” and “_”, and no spaces.' };
+  return null;
+}
+
+/** The server says no to the version (one that is taken, a name no branch can have): that is the field to correct. */
+const isAboutVersion = (err: unknown) =>
+  [400, 409, 422].includes((err as { response?: { status?: number } } | null)?.response?.status ?? 0) &&
+  !keyUsed(err) &&
+  /\bversion\b/i.test(extractError(err) ?? '');
 
 /**
  * Why a ticket was not made. With no answer at all it may be there: while the form is open, Create sends the same
@@ -428,6 +456,11 @@ function TicketModalInner({
   const [dismissPrompt, setDismissPrompt] = useState(false);
   const reopenHistoryRef = useRef<HTMLDivElement>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const openRelease = useOpenByKey(allTickets, onOpenTicket);
+  // a new release: its version, and what has to be corrected
+  const [version, setVersion] = useState('');
+  const [problem, setProblem] = useState<CreateProblem | null>(null);
+  const versionInputRef = useRef<HTMLInputElement>(null);
   const showSaveError = useCallback((el: HTMLDivElement | null) => el?.scrollIntoView?.({ block: 'nearest' }), []);
   const [creating, setCreating] = useState(false);
   // false once the dialog is gone: a late answer to Create must not close whatever is open by then
@@ -575,7 +608,7 @@ function TicketModalInner({
   // New Ticket: Esc or a click outside is easily a slip, so typed words are not thrown away without asking. Cancel and
   // the close button say it outright
   const [askLeave, setAskLeave] = useState(false);
-  const typed = !ticket && [title, description, tagsText].some((words) => words.trim() !== '');
+  const typed = !ticket && [title, description, tagsText, version].some((words) => words.trim() !== '');
   const asking = askLeave && typed;
   function keepWriting() {
     setAskLeave(false);
@@ -747,6 +780,10 @@ function TicketModalInner({
   const [closeConfirmStatus, setCloseConfirmStatus] = useState<'done' | 'wont_do' | null>(null);
 
   function handleStatusChange(newStatus: Status, confirmed = false) {
+    if (ticket?.type === 'release' && newStatus === 'done') {
+      toast.warning(...USE_GO);
+      return;
+    }
     // A pending ticket that is closed loses its flag: confirm first (TicketPending E2)
     if (ticket?.pending && (newStatus === 'done' || newStatus === 'wont_do') && !confirmed) {
       setCloseConfirmStatus(newStatus);
@@ -959,8 +996,20 @@ function TicketModalInner({
 
   async function handleCreateSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim() || creating) return;
+    if (creating) return;
+    const isRelease = type === 'release';
+    const showProblem = (found: CreateProblem) => {
+      setProblem(found);
+      if (found.field) (found.field === 'title' ? titleInputRef : versionInputRef).current?.focus();
+    };
+    const wrong = isRelease ? releaseProblem(title, version) : null;
+    if (wrong) {
+      showProblem(wrong);
+      return;
+    }
+    if (!title.trim()) return;
     setSaveError(null);
+    setProblem(null);
     setCreating(true);
     // asked before sending: a network that drops with the request on its way says nothing about what arrived
     const offline = !navigator.onLine;
@@ -980,13 +1029,15 @@ function TicketModalInner({
           parentId: null,
           assignee,
           createdBy: null,
+          ...(isRelease ? { version: version.trim() } : {}),
         };
         await sendKeyed(createKey, async (requestKey) => onSave({ ...data, requestKey }));
       }
       if (shownRef.current) handleClose();
     } catch (err) {
       const why = createFailure(err, offline, shownRef.current);
-      if (shownRef.current) setSaveError(why);
+      if (shownRef.current && isRelease) showProblem({ field: isAboutVersion(err) ? 'version' : null, text: why });
+      else if (shownRef.current) setSaveError(why);
       else toast.error(`Couldn't create “${title.trim()}”`, why);
     } finally {
       setCreating(false);
@@ -1117,6 +1168,10 @@ function TicketModalInner({
                 </div>
               )}
 
+              <Fold show={!!problem}>
+                <Note tone="bad">{problem?.text}</Note>
+              </Fold>
+
               <div className={styles.ntField}>
                 <span className={styles.ntLabel}>Title</span>
                 <input
@@ -1124,7 +1179,12 @@ function TicketModalInner({
                   className={styles.ntInput}
                   placeholder="Ticket title…"
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  aria-label="Title"
+                  aria-invalid={(type === 'release' && problem?.field === 'title') || undefined}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setProblem(null);
+                  }}
                   autoFocus
                 />
               </div>
@@ -1132,12 +1192,16 @@ function TicketModalInner({
               <div className={styles.ntField}>
                 <span className={styles.ntLabel}>Type</span>
                 <div className={styles.typeButtonsGrid}>
-                  {(['task', 'bug', 'feature', 'chore', 'story'] as IssueType[]).map((t) => (
+                  {(['task', 'bug', 'feature', 'chore', 'story', 'release'] as IssueType[]).map((t) => (
                     <button
                       key={t}
                       type="button"
                       className={`${styles.ntTypeBtn} ${type === t ? styles.ntTypeBtnActive : ''}`}
-                      onClick={() => setType(t)}
+                      aria-pressed={type === t}
+                      onClick={() => {
+                        setType(t);
+                        setProblem(null);
+                      }}
                     >
                       <TicketTypeIcon type={t} size={13} />
                       {TYPE_CONFIG[t].label}
@@ -1145,6 +1209,34 @@ function TicketModalInner({
                   ))}
                 </div>
               </div>
+
+              {type === 'release' && (
+                <div className={styles.ntField}>
+                  <label className={styles.ntLabel} htmlFor="new-ticket-version">
+                    Version
+                  </label>
+                  <input
+                    ref={versionInputRef}
+                    id="new-ticket-version"
+                    className={`${styles.ntInput} ${styles.ntInputPlain}`}
+                    placeholder="5.12"
+                    maxLength={60}
+                    autoComplete="off"
+                    aria-describedby="new-ticket-version-hint"
+                    aria-invalid={problem?.field === 'version' || undefined}
+                    value={version}
+                    onChange={(e) => {
+                      setVersion(e.target.value);
+                      setProblem(null);
+                    }}
+                  />
+                  <span id="new-ticket-version-hint" className={styles.ntHint}>
+                    {VERSION_OK.test(version.trim())
+                      ? `Branch: release/${version.trim()}`
+                      : 'The branch gets its name from it: release/<version>'}
+                  </span>
+                </div>
+              )}
 
               <div className={styles.ntField}>
                 <span className={styles.ntLabel}>Description</span>
@@ -1417,13 +1509,24 @@ function TicketModalInner({
                   value={ticket.type}
                   onChange={(e) => handleTypeChange(e.target.value as IssueType)}
                 >
-                  <option value="task">Task</option>
-                  <option value="bug">Bug</option>
-                  <option value="feature">Feature</option>
-                  <option value="chore">Chore</option>
+                  <option value="task" disabled={ticket.type === 'release'}>
+                    Task
+                  </option>
+                  <option value="bug" disabled={ticket.type === 'release'}>
+                    Bug
+                  </option>
+                  <option value="feature" disabled={ticket.type === 'release'}>
+                    Feature
+                  </option>
+                  <option value="chore" disabled={ticket.type === 'release'}>
+                    Chore
+                  </option>
                   {/* A Story is made as one (New Ticket › Story); a ticket does not become a Story later */}
                   <option value="story" disabled={ticket.type !== 'story'}>
                     Story
+                  </option>
+                  <option value="release" disabled={ticket.type !== 'release'}>
+                    Release
                   </option>
                 </select>
               </div>
@@ -2250,6 +2353,8 @@ function TicketModalInner({
                             <TagPicker projectTags={projectTags} currentTags={tags} onAdd={handleAddTag} />
                           </div>
                         </div>
+
+                        <TicketRelease ticket={ticket} onOpen={openRelease} />
 
                         {/* Description */}
                         <div
@@ -3796,15 +3901,25 @@ function TicketModalInner({
   );
 }
 
+/** Opens a ticket by its key: in this window when the list has it, through the app when it is of another project. */
+function useOpenByKey(allTickets: Ticket[], onOpenTicket?: (ticket: Ticket) => void) {
+  const { openTicket } = useIdeaLinks();
+  return (id: string) => {
+    const next = allTickets.find((t) => t.id.toLowerCase() === id.toLowerCase());
+    if (next) onOpenTicket?.(next);
+    else openTicket(id);
+  };
+}
+
 /** The ticket modal, with doc and ticket pills wired to the side panel and navigation. */
 export function TicketModal(props: TicketModalProps) {
   const { ticket, allTickets = [], onOpenTicket, onOpenDocsPage } = props;
   const toast = useToast();
   const updateTicket = useUpdateTicket();
-  const { openTicket } = useIdeaLinks();
+  const openByKey = useOpenByKey(allTickets, onOpenTicket);
   const latestTicket = useRef(ticket);
   latestTicket.current = ticket; // a drawing can take minutes: add it to the description as it is by then
-  // A Story opens as the Story page; its menu can still show it as a ticket (the choice holds for that Story only)
+  // A Story opens as the Story page, a release as its own; the menu can still show it as a ticket (the choice holds for that one only)
   const [asTicketId, setAsTicketId] = useState<string | null>(null);
   if (!ticket) return <TicketModalInner {...props} />;
   if (ticket.type === 'story' && asTicketId !== ticket.id) {
@@ -3814,6 +3929,17 @@ export function TicketModal(props: TicketModalProps) {
         allTickets={allTickets}
         onClose={props.onClose}
         onOpenTicket={onOpenTicket}
+        onOpenAsTicket={() => setAsTicketId(ticket.id)}
+      />
+    );
+  }
+  if (ticket.type === 'release' && asTicketId !== ticket.id) {
+    return (
+      <ReleasePage
+        ticket={ticket}
+        allTickets={allTickets}
+        onClose={props.onClose}
+        onOpenTicket={openByKey}
         onOpenAsTicket={() => setAsTicketId(ticket.id)}
       />
     );
@@ -3852,11 +3978,7 @@ export function TicketModal(props: TicketModalProps) {
           projectId={ticket.projectId}
           ticketId={ticket.id}
           onOpenDocsPage={(pageId) => onOpenDocsPage?.(pageId)}
-          onOpenTicket={(id) => {
-            const next = allTickets.find((t) => t.id.toLowerCase() === id.toLowerCase());
-            if (next) onOpenTicket?.(next);
-            else openTicket(id);
-          }}
+          onOpenTicket={openByKey}
         >
           <TicketModalInner {...props} />
         </TicketDocsHost>

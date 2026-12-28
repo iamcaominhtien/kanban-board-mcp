@@ -70,6 +70,9 @@ pub async fn reopen_ticket(
     if !matches!(ticket.status.as_str(), "done" | "wont_do") {
         return value_error("Only tickets in Done or Won't Do can be reopened");
     }
+    if ticket.r#type == "release" {
+        return Err(Error::Conflict("A release is not opened again: make a new one.".to_string()));
+    }
 
     let clean_reason = clean_reason(options.reason, "reason")?;
     let now_iso = time::now_iso();

@@ -48,7 +48,7 @@ impl From<kb_board::tickets::Error> for Error {
     fn from(err: kb_board::tickets::Error) -> Self {
         use kb_board::tickets::Error as T;
         match err {
-            T::Value(message) => Error::Value(message),
+            T::Value(message) | T::Conflict(message) => Error::Value(message),
             T::Db(err) => Error::Db(err),
             T::NoResult(message) | T::Other(message) => Error::Other(message),
         }

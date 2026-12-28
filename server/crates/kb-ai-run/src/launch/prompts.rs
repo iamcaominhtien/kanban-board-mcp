@@ -8,13 +8,14 @@ use kb_ai::providers::merged_config;
 use kb_ai::store::{ai_names, loads};
 use kb_ai_know::knowledge;
 use kb_ai_know::roles::Role;
+use kb_ai_work::releases;
 use kb_base::{pyjson, pytext};
 use kb_db::Session;
 use kb_db::entities::{ai_run, ai_team, member, project, ticket};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 
-use super::{Error, run_note};
+use super::{Error, PLANNING_NOTE, run_note};
 use crate::seams;
 
 /// roles that change the repository's code
@@ -355,6 +356,13 @@ pub async fn build_prompt(
     }
     if let Some(note) = opts.note.filter(|n| !n.is_empty()) {
         parts.push(note.to_string());
+    }
+    if let Some(ticket) = ticket.as_ref().filter(|_| run.mode == "work") {
+        if releases::is_planning(session, ticket).await? {
+            parts.push(PLANNING_NOTE.to_string());
+        } else if let Some(note) = releases::told_to_run(session, &ticket.id).await? {
+            parts.push(note);
+        }
     }
     parts.push(instruction_block(&ctx, &run.instruction, !names.contains(&run.started_by)));
     if let Some(note) = run_note(&run.trigger) {

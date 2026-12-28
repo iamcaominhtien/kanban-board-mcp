@@ -168,6 +168,12 @@ pub const CI_RUN_NOTE: &str = "<board trusted>\n\
 This run began because the pull request's CI is red (the failing log is in the note). Fix what the log shows,\n\
 push to the branch and say in your report what you changed. It is not a chat message: do not use ai_run(action='reply').\n\
 </board trusted>";
+/// The note of a run on a release that was not approved yet.
+pub const PLANNING_NOTE: &str = "<board trusted>\n\
+This is a planning run of a release that is not approved yet. You are in the project's own folder, where a person\n\
+works: change no file there, make no commit and switch no branch. Commands are only for reading. Read the code and the\n\
+tickets, and write the plan on the board.\n\
+</board trusted>";
 /// The note of a run that a reviewer's comments on the pull request started.
 pub const REVIEW_RUN_NOTE: &str = "<board trusted>\n\
 This run began because a reviewer commented on the pull request (the comments are in the note). Answer each\n\

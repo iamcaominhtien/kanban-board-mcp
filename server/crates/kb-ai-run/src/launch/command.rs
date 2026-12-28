@@ -13,7 +13,7 @@ use kb_ai::{mcp_sources, ops, pictures};
 use kb_ai_know::{board_skills, plugins, roles};
 use kb_base::{ctx, pyjson, pytext};
 use kb_db::Session;
-use kb_db::entities::{ai_account, ai_run, ai_team, member};
+use kb_db::entities::{ai_account, ai_run, ai_team, member, ticket};
 use kb_db::sea_orm::EntityTrait;
 use serde_json::{Map, Value, json};
 
@@ -300,6 +300,16 @@ pub struct PrepareOpts<'a> {
     pub workspace: Option<&'a str>,
 }
 
+/// The tools a planning run of a release does without: it reads in the project's own folder, where a person works.
+const PLANNING_DISALLOWED: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
+
+/// Whether the run works on a release that was not approved yet.
+async fn plans_a_release(session: &Session, run: &ai_run::Model) -> Result<bool, Error> {
+    let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) else { return Ok(false) };
+    let Some(ticket) = ticket::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(false) };
+    Ok(kb_ai_work::releases::is_planning(session, &ticket).await?)
+}
+
 /// Everything the CLI of this run is started with. Writes the run's folder (agents, prompts, log).
 pub async fn prepare(
     session: &Session,
@@ -401,10 +411,13 @@ pub async fn prepare(
     let mcp_shown = mcp_config(&config, RUN_TOKEN_SHOWN, Some(opts.cwd), config_dir.as_deref(), opts.board_url);
     let mut mcp_real = mcp_shown.clone();
     mcp_real["mcpServers"]["kanban"]["headers"]["Authorization"] = json!(format!("Bearer {}", opts.token));
-    let disallowed: Vec<String> = match config.get("disallowed_tools").filter(|v| pyjson::truthy(v)) {
+    let mut disallowed: Vec<String> = match config.get("disallowed_tools").filter(|v| pyjson::truthy(v)) {
         Some(Value::Array(tools)) => tools.iter().map(text_of).collect(),
         _ => Vec::new(),
     };
+    if plans_a_release(session, run).await? {
+        disallowed.extend(PLANNING_DISALLOWED.map(str::to_string));
+    }
     let effort = [run.effort.clone(), profile.effort.clone()]
         .into_iter()
         .flatten()
