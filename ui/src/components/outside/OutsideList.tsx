@@ -59,6 +59,9 @@ function State({ ai, now }: { ai: OutsideAi; now: number }) {
   return <span className={[css.chip, css.work].join(' ')}>At work</span>;
 }
 
+// one function for every render, so the focus moves only when the button appears
+const takeFocus = (button: HTMLButtonElement | null) => button?.focus();
+
 /** AI Team › AI from outside: the programs that called the board over MCP in the last 24 hours, and on what. */
 export function OutsideList({ projectId, onOpenTicket }: Props) {
   const list = useOutsideAis(projectId);
@@ -79,7 +82,7 @@ export function OutsideList({ projectId, onOpenTicket }: Props) {
         <LineIcon name="warning" size={13} />
         <span className={css.grow}>Couldn't load the AIs from outside.</span>
         {/* the way to read it again is where the keyboard is */}
-        <button type="button" className={css.link} autoFocus onClick={() => void list.refetch()}>
+        <button type="button" className={css.link} ref={takeFocus} onClick={() => void list.refetch()}>
           Try again
         </button>
       </div>
