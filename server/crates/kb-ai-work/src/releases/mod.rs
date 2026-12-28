@@ -150,7 +150,9 @@ pub async fn may_change(session: &Session, project_id: &str) -> Result<(), Error
 }
 
 async fn release_row(session: &Session, key: &str) -> Result<release::Model, Error> {
-    let found = release::Entity::find_by_id(key).one(session).await?;
+    // a closed one that was deleted is still written down, for the branches that hold its code only
+    let there = ticket::Entity::find_by_id(key).one(session).await?.is_some();
+    let found = release::Entity::find_by_id(key).one(session).await?.filter(|_| there);
     found.ok_or_else(|| Error::NotFound(format!("Release {key} not found")))
 }
 
@@ -477,7 +479,10 @@ async fn leave(session: &Session, release: &release::Model, tickets: &[String]) 
             free.push(ticket_id.clone());
             continue;
         }
-        let text = format!("{}. Until then the board hands it over to nobody.", foreign_code(ticket_id, release));
+        let text = format!(
+            "{}. Until then the board hands it over to nobody.",
+            foreign_code(session, ticket_id, release).await?
+        );
         say_on(session, ticket_id, &text).await?;
     }
     Ok(compare_with(session, &free, &release.base_branch).await?)
@@ -558,15 +563,35 @@ pub(crate) async fn why_held_back(session: &Session, ticket_id: &str) -> Result<
             release.version, release.branch
         )));
     }
-    Ok(Some(foreign_code(ticket_id, &release)))
+    foreign_code(session, ticket_id, &release).await.map(Some)
 }
 
-fn foreign_code(ticket_id: &str, release: &release::Model) -> String {
-    let (version, branch, base) = (&release.version, &release.branch, &release.base_branch);
-    format!(
+/// Says that the ticket's branch holds code of the release, with the command that takes it off.
+async fn foreign_code(session: &Session, ticket_id: &str, release: &release::Model) -> Result<String, Error> {
+    let (version, base) = (&release.version, &release.base_branch);
+    let from = what_to_take_off(session, ticket_id, release).await?;
+    Ok(format!(
         "The branch of {ticket_id} also holds code of release {version} that is not in {base}. Take it off first: git \
-         rebase --onto {base} {branch}"
-    )
+         rebase --onto {base} {from}"
+    ))
+}
+
+/// Where the code of the release ends in the ticket's branch: the branch of the release, or the last commit that joined
+/// when that branch is gone or was set back.
+async fn what_to_take_off(session: &Session, ticket_id: &str, release: &release::Model) -> Result<String, Error> {
+    let Some(tree) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else {
+        return Ok(release.branch.clone());
+    };
+    let mut joined = rows::tickets_of(session, &release.ticket_id).await?;
+    joined.sort_by(|a, b| b.joined_at.cmp(&a.joined_at));
+    for commit in joined.into_iter().filter_map(|row| row.joined_commit) {
+        if !git::holds(&tree.repo, &format!("refs/heads/{}", tree.branch), &commit).await? {
+            continue;
+        }
+        let there = git::holds(&tree.repo, &format!("refs/heads/{}", release.branch), &commit).await?;
+        return Ok(if there { release.branch.clone() } else { commit.get(..12).unwrap_or(&commit).to_string() });
+    }
+    Ok(release.branch.clone())
 }
 
 /// Who asks for something.
@@ -613,7 +638,9 @@ pub async fn add(key: &str, ticket_id: &str, by: Asker) -> Result<(), Error> {
     } else {
         change.add(ticket_id);
     }
-    if working.is_some() && change.row(ticket_id).is_some_and(|row| row.state == TicketState::Waiting.name()) {
+    // a run that is at work already, also one that was started while the ticket was set aside: its end counts
+    let waits = [TicketState::Waiting.name(), TicketState::AtWork.name()];
+    if working.is_some() && change.row(ticket_id).is_some_and(|row| waits.contains(&row.state.as_str())) {
         change.move_ticket(ticket_id, TicketEvent::RunStarted, Note { run: working, ..Note::default() })?;
     }
     if matches!(state, ReleaseState::Ready | ReleaseState::HandedOver) {
@@ -757,9 +784,15 @@ async fn from_run(
     if event != TicketEvent::RunStarted && before.run.as_deref() != Some(run_id) {
         return Ok(());
     }
+    let accepted = before.accept.is_some();
     let note = note(before);
     match change.move_ticket(ticket_id, event, note) {
         Ok(_) => change.save().await,
+        // set aside, it stays so; but the word of a person was for the code before this run
+        Err(Error::Refused(_)) if event == TicketEvent::RunStarted && accepted => {
+            change.note(ticket_id, true, |note| note.accept = None)?;
+            change.save().await
+        }
         Err(Error::Refused(_)) => Ok(()),
         Err(err) => Err(err),
     }

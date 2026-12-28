@@ -164,10 +164,14 @@ pub(super) async fn may_delete(session: &Session, ticket_id: &str) -> Result<(),
     Ok(())
 }
 
-/// With a ticket that is deleted its rows go. One that has joined stays in the list of its release by its key. Does not
-/// commit.
+/// With a ticket that is deleted its rows go. One that has joined stays in the list of its release by its key. What a
+/// closed release had joined stays written too, also when its ticket is deleted: other branches may hold that code, and
+/// the board keeps it out of the base branch. Does not commit.
 pub(super) async fn on_delete(session: &Session, ticket: &ticket::Model) -> Result<(), Error> {
     if let Some(release) = release_of(session, &ticket.id).await? {
+        if release.state == "closed" && !release.base_branch.is_empty() {
+            return Ok(());
+        }
         release_ticket::Entity::delete_many()
             .filter(release_ticket::Column::ReleaseId.eq(ticket.id.as_str()))
             .exec(session)

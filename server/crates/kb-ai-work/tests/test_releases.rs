@@ -979,8 +979,87 @@ async fn test_after_a_close_nothing_of_the_release_gets_to_the_base_branch() {
     common::git(&b.repo, &["branch", "-D", "release/5.12"]);
     assert!(merge(1).await["refused"].as_str().expect("refused").contains("also holds code of release 5.12"));
     tickets::delete_ticket(&database::session(), &b.key).await.expect("deleted");
-    assert_eq!(merge(1).await["merged"], false);
+    assert!(matches!(releases::view(&b.key).await, Err(Error::NotFound(_))));
+    assert!(merge(1).await["refused"].as_str().expect("refused").contains("also holds code of release 5.12"));
+    // also when its folder is made again, from the project's base branch
+    let folder = b.folder_of(1).await;
+    common::git(&b.repo, &["worktree", "remove", "--force", &folder.to_string_lossy()]);
+    b.folder(1).await;
+    let said = merge(1).await["refused"].as_str().expect("refused").to_string();
+    assert!(said.contains("also holds code of release 5.12"), "{said}");
     assert_eq!(tip(&b.repo, "main"), b.main);
+
+    // the command it names takes that code off, also with the branch of the release gone
+    let command = said.split("Take it off first: git ").nth(1).expect("a command").trim_end_matches('.');
+    let folder = b.folder_of(1).await;
+    common::git(&folder, &command.split(' ').collect::<Vec<_>>());
+    assert!(folder.join("b.txt").exists() && !folder.join("a.txt").exists());
+    assert_eq!(merge(1).await["refused"], serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn test_the_word_of_a_person_is_not_for_what_a_later_run_writes() {
+    let _g = common::init().await;
+    let b = running("rel_word", 1, "false").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    b.place(0, "set_aside").await;
+    releases::pause(&b.key, ME, Runs::GoOn).await.expect("paused");
+    let accept = async || releases::join(&b.key, b.id(0), ME, Asker::Person, Some("Fine.")).await;
+    assert_eq!(accept().await.expect("written down"), Joined::Going);
+    let before = b.release_tip();
+
+    let run = common::run(&b.pid, &b.team.id, Some(b.id(0)), "running", |_| {}).await;
+    releases::run_started(b.id(0), &run.id).await.expect("started");
+    assert!(refused(accept().await).contains("A run is at work on this ticket."), "not for what it still writes");
+    common::write_files(&b.folder_of(0).await, &[("later.txt", "nobody saw this")]);
+    over(&run.id).await;
+    releases::run_ended(b.id(0), &run.id, RunEnd::Well).await.expect("ended");
+    releases::go_on(&b.key).await.expect("goes on");
+    releases::start();
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    assert_eq!(b.at(0).await.0, "set_aside", "the person is asked again");
+    assert_eq!(b.release_tip(), before);
+
+    accept().await.expect("joined");
+    assert!(b.on_release().contains(&"later.txt".to_string()));
+}
+
+#[tokio::test]
+async fn test_a_release_without_its_repository_holds_up_no_other() {
+    let _g = common::init().await;
+    let gone = running("rel_no_repo", 1, "true").await;
+    gone.work(0, &[("a.txt", "a")]).await;
+    let b = running("rel_healthy", 1, "true").await;
+    b.work(0, &[("b.txt", "b")]).await;
+    let away = gone.repo.with_extension("away");
+    // and the board was closed in the middle of a join
+    let head = common::git(&gone.folder_of(0).await, &["rev-parse", "HEAD"]);
+    gone.note(0, json!({"works": "release", "puts": head.trim()})).await;
+    std::fs::rename(&gone.repo, &away).expect("moved");
+    releases::start();
+    common::until(20, async || b.at(0).await.0 == "in").await;
+    common::until(20, async || gone.view().await["state"] == "paused").await;
+    let why = gone.view().await["pause_reason"]["text"].as_str().expect("a sentence").to_string();
+    assert!(why.starts_with("The board cannot read the repository "), "{why}");
+    assert_eq!(refused(releases::go_on(&gone.key).await), why);
+    std::fs::rename(&away, &gone.repo).expect("back");
+    releases::go_on(&gone.key).await.expect("goes on");
+    common::until(20, async || gone.at(0).await.0 == "in").await;
+}
+
+#[tokio::test]
+async fn test_a_run_started_before_try_once_more_counts() {
+    let _g = common::init().await;
+    let b = running("rel_early_run", 1, "true").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    b.place(0, "set_aside").await;
+    let run = common::run(&b.pid, &b.team.id, Some(b.id(0)), "running", |_| {}).await;
+    releases::run_started(b.id(0), &run.id).await.expect("started");
+    releases::add(&b.key, b.id(0), Asker::Person).await.expect("once more");
+    assert_eq!(b.at(0).await.0, "at_work");
+    over(&run.id).await;
+    releases::run_ended(b.id(0), &run.id, RunEnd::Well).await.expect("ended");
+    assert_eq!(b.at(0).await.0, "checking");
 }
 
 #[tokio::test]

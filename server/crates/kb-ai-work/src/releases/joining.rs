@@ -167,7 +167,11 @@ async fn recover() -> Result<(), Error> {
     let open = release::Entity::find().filter(release::Column::State.is_not_in(board::ENDED)).all(&session).await?;
     for release in open {
         // before the notes that hold the folders are taken away: a person may move a ticket out from then on
-        write_what_joined(&release.ticket_id).await?;
+        let known = write_what_joined(&release.ticket_id).await;
+        if let Err(err) = &known {
+            // one repository that cannot be read holds up no other release
+            tracing::error!(target: "kanban.ai.releases", "What joined {} is not known: {err}", release.ticket_id);
+        }
         let mut change = Change::open(&release.ticket_id).await?;
         let held: Vec<String> =
             change.rows().filter(|row| note_of(row).works.is_some()).map(|row| row.ticket_id.clone()).collect();
@@ -182,7 +186,9 @@ async fn recover() -> Result<(), Error> {
         for ticket_id in held {
             change.note(&ticket_id, true, |note| {
                 note.works = None;
-                note.puts = None;
+                if known.is_ok() {
+                    note.puts = None;
+                }
             })?;
         }
         change.save().await?;
@@ -272,9 +278,19 @@ async fn look_for_lost_joins(session: &Session) -> Result<(), Error> {
     for row in puts.into_iter().filter(|row| note_of(row).works.is_none()) {
         let turn = turn_of(&row.release_id);
         let _one = turn.lock().await;
-        write_what_joined(&row.release_id).await?;
+        if let Err(err) = write_what_joined(&row.release_id).await {
+            say_once(&row.release_id, &format!("What joined {} is not known: {err}", row.release_id));
+        }
     }
     Ok(())
+}
+
+/// Writes an error about a release to the log, once until it is another one: the board looks every two seconds.
+fn say_once(release_id: &str, text: &str) {
+    static SAID: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
+    if locked(&SAID).insert(release_id.to_string(), text.to_string()).as_deref() != Some(text) {
+        tracing::error!(target: "kanban.ai.releases", "{text}");
+    }
 }
 
 /// Pauses a running release whose branch is gone or does not hold what joined any more: a person changed it in git, and
@@ -287,7 +303,9 @@ async fn pause_without_code(session: &Session, release: &release::Model) -> Resu
     // with the number of joins: a branch set back right after a join may be on a commit that was seen before it
     let joined = rows::tickets_of(session, &release.ticket_id).await?;
     let joined = joined.iter().filter(|row| row.state == TicketState::In.name()).count();
-    let seen = git::tip(&tree.repo, &release.branch).await?.map(|tip| format!("{tip} {joined}"));
+    // a repository that cannot be read has no tip; `lost_code` says so
+    let tip = if git::readable(&tree.repo).await { git::tip(&tree.repo, &release.branch).await? } else { None };
+    let seen = tip.map(|tip| format!("{tip} {joined}"));
     if seen.is_some() && locked(&SEEN).get(&release.ticket_id) == seen.as_ref() {
         return Ok(());
     }
@@ -321,6 +339,12 @@ pub(super) async fn lost_code(session: &Session, release: &release::Model) -> Re
     let Some(tree) = ai_worktree::Entity::find_by_id(release.ticket_id.as_str()).one(session).await? else {
         return Ok(None);
     };
+    if !git::readable(&tree.repo).await {
+        return Ok(Some(format!(
+            "The board cannot read the repository {}. Bring it back, then go on. Or close this release.",
+            tree.repo
+        )));
+    }
     let branch = &release.branch;
     // twelve letters name a commit in any repository of a normal size, and fit in the note on a phone
     let last = joined.last().map(|(_, _, commit)| commit.get(..12).unwrap_or(commit));
@@ -353,7 +377,10 @@ async fn look_once() -> Result<(), Error> {
     let running =
         release::Entity::find().filter(release::Column::State.eq(ReleaseState::Running.name())).all(&session).await?;
     for release in &running {
-        pause_without_code(&session, release).await?;
+        // one release never holds up the others
+        if let Err(err) = pause_without_code(&session, release).await {
+            say_once(&release.ticket_id, &format!("Release {} was not looked at: {err}", release.version));
+        }
     }
     let waiting = release_ticket::Entity::find()
         .filter(release_ticket::Column::ReleaseId.is_in(running.iter().map(|release| release.ticket_id.as_str())))
@@ -455,6 +482,10 @@ pub async fn join(key: &str, ticket_id: &str, by: &str, asker: Asker, accept: Op
             return refuse(format!("{ticket_id} is not in release {}.", release.version));
         };
         next_ticket(now, TicketEvent::Accepted).map_err(refused)?;
+        // the word is for the code as it is, not for what a run still writes
+        if active_runs(&change.session, ticket_id).await?.iter().any(|run| run.state != "queued") {
+            return refuse("A run is at work on this ticket. Accept it when the run has ended, or stop the run first.");
+        }
         let accept = Accept { by: by.to_string(), reason: kb_base::secrets::redact(reason) };
         change.note(ticket_id, true, |note| note.accept = Some(accept))?;
         change.save().await?;

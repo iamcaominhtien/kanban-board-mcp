@@ -43,6 +43,11 @@ pub(crate) fn named(files: &[String]) -> String {
     if more == 0 { shown } else { format!("{shown} and {more} more") }
 }
 
+/// Whether git can read the repository at `dir`: it is there, and git does not refuse it.
+pub(crate) async fn readable(dir: &str) -> bool {
+    git_try(dir, &["rev-parse", "--git-dir"]).await.is_ok_and(|out| out.returncode == 0)
+}
+
 /// The full id of `name` in the repository of `dir`, `None` when there is none.
 pub(crate) async fn commit(dir: &str, name: &str) -> Result<Option<String>, worktrees::Error> {
     let wanted = format!("{name}^{{commit}}");
