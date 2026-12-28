@@ -124,10 +124,23 @@ pub async fn send(
         Some((team, scope_id)) => {
             let note = team_note(by, &ai.id, text);
             let sent = match seams::runs() {
-                Some(runs) => runs.deliver_to_ticket(&scope_id, &note, by).await.map_err(|err| match err {
-                    seams::DeliverError::Run(message) => Error::Value(message),
-                    seams::DeliverError::Other(message) => Error::Other(message),
-                })?,
+                Some(runs) => {
+                    match runs.deliver_from_chat(&scope_id, by, text, &note).await {
+                        Ok(sent) => sent,
+                        Err(err) => {
+                            // nobody got it: it leaves the chat, which else would wait for an answer for ever
+                            for id in [&user.id, &ai.id] {
+                                ai_chat_message::Entity::delete_by_id(id.as_str()).exec(session).await?;
+                            }
+                            session.commit().await?;
+                            return Err(match err {
+                                // for the person to read, who still has their words
+                                seams::DeliverError::Run(message) => AssistError::new("conflict", message).into(),
+                                seams::DeliverError::Other(message) => Error::Other(message),
+                            });
+                        }
+                    }
+                }
                 None => {
                     return Err(Error::Other(
                         "The AI team's runs are not connected (kb_assist::seams::Runs): the note was not delivered."

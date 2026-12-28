@@ -81,7 +81,7 @@ const POST_PYTHON: [(&str, &str, &str); 5] = [
 
 /// Tables a migration after the Python server made: asserted, then stripped like the request keys' table.
 fn strip_post_python_tables(dump: &mut Value) {
-    for table in ["board_commit", "review_finding", "ticket_check"] {
+    for table in ["board_commit", "review_finding", "ticket_check", "ai_question"] {
         let data = dump["data"].as_object_mut().expect("data by table");
         assert!(data.remove(table).is_some(), "{table} missing");
         for rows in dump["schema"].as_object_mut().expect("schema by kind").values_mut() {

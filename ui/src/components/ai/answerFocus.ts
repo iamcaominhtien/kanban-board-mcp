@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { focusChoice } from './questions/steady';
 
 const EVENT = 'ai:answer-question';
 let pending: string | null = null;
@@ -6,7 +7,7 @@ let pending: string | null = null;
 /**
  * "Answer" on a notice: bring the ticket's open question in front of the person. The ticket may be open already (then
  * the notice has nothing to open) or about to open (then its question is not drawn yet), so the request waits a few
- * seconds for the question to appear and scrolls to it, with its answer box focused.
+ * seconds for the question to appear and scrolls to it, with its first choice or its answer box focused.
  */
 export function requestAnswerFocus(ticketId: string | null | undefined): void {
   if (!ticketId) return;
@@ -44,7 +45,7 @@ export function useAnswerFocus(ticketId: string | null | undefined, ref: RefObje
       if (pending !== ticketId || !el || el.getClientRects().length === 0) return false;
       pending = null;
       el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      (el.querySelector('textarea, input') as HTMLElement | null)?.focus({ preventScroll: true });
+      focusChoice(el.querySelector<HTMLElement>('[data-option], textarea, input'), { preventScroll: true });
       return true;
     };
     // a hidden tab shows on the next renders: ask again for a couple of seconds

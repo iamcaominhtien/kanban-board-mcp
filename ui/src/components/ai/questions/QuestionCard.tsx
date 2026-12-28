@@ -1,0 +1,419 @@
+import { useEffect, useRef, useState } from 'react';
+import { chosenActor } from '../../../api/actorHeader';
+import { useOnline } from '../../../hooks/useOnline';
+import type { AnswerBody, Question, QuestionOption } from '../../../types/questions';
+import { hhmm, useNow } from '../aiUi';
+import { Answered, Head, Note, OwnWords, Options, Said, Sending, TenSeconds, TryAgain } from './parts';
+import css from './questionCard.module.css';
+import { ReasonDialog } from './ReasonDialog';
+import { focusCard, focusChoice, mayTakeFocus, useSteady } from './steady';
+import { useCardActions, type CardActions } from './useCardActions';
+import { useReadOnly } from './useReadOnly';
+import {
+  answeredLine,
+  answerWords,
+  askerName,
+  LOST,
+  ON_ITS_WAY,
+  OWNER,
+  RIGHT,
+  saysNothingNew,
+  sentLine,
+} from './words';
+
+/** How long "Sent" stays before the card shows the answer as it is read later. */
+export const SENT_MS = 3000;
+/** The seconds in which an answer can be taken back. */
+const UNDO_SECONDS = 10;
+const TEAM_GETS_IT = 'The team gets it as a message.';
+
+export interface QuestionCardProps {
+  question: Question;
+  /** It arrived while the list was open. */
+  justNow?: boolean;
+  /** Set on a card that was opened by hand in a list: a click on its text folds it again. */
+  onFold?: () => void;
+  /** When the board last answered, shown while offline. A list says it once itself and leaves this out. */
+  offlineSince?: string;
+  /** Told when the card has something left to say (`true`) and when it has not: a list must not let it go. */
+  onHold?: (holds: boolean) => void;
+}
+
+/** Why nothing on the card can be pressed; empty: it can. */
+function useOff(noRight: boolean) {
+  const online = useOnline();
+  if (noRight) return RIGHT;
+  return online ? '' : LOST;
+}
+
+/**
+ * Seconds left to take an answer back. An answer this card sent is counted from the moment it left (`sentAt`): the
+ * board's time says nothing about it on a computer whose clock is wrong, and the Undo would never show.
+ */
+function useSecondsLeft(question: Question, sentAt: number | null): number {
+  const counting = question.state === 'answering';
+  const now = useNow(250, counting);
+  if (!counting || !question.undoUntil) return 0;
+  const until = sentAt === null ? Date.parse(question.undoUntil) : sentAt + UNDO_SECONDS * 1000;
+  const left = Math.ceil((until - now) / 1000);
+  return Math.min(UNDO_SECONDS, Math.max(0, left));
+}
+
+/** Whether this card saw the ten seconds: then it says "Sent" for a moment once they are over. */
+function useWatched(state: Question['state']) {
+  const [watched, setWatched] = useState(state === 'answering');
+  if (state === 'answering' && !watched) setWatched(true);
+  if (state === 'open' && watched) setWatched(false);
+  useEffect(() => {
+    if (!watched || state !== 'answered') return undefined;
+    const timer = window.setTimeout(() => setWatched(false), SENT_MS);
+    return () => window.clearTimeout(timer);
+  }, [watched, state]);
+  return watched;
+}
+
+/** Focus the option with this key; without one, the field. Not when the person is busy elsewhere by now. */
+function focusOption(card: HTMLElement | null, key: string | undefined) {
+  if (!mayTakeFocus(card)) return;
+  const options = [...(card?.querySelectorAll<HTMLElement>('[data-option]') ?? [])];
+  const at = options.find((o) => o.dataset.option === key) ?? card?.querySelector<HTMLElement>('input');
+  focusChoice(at);
+}
+
+interface BodyProps {
+  question: Question;
+  actions: CardActions;
+  off: string;
+}
+
+/** What the person typed and chose on this card; it outlives the states, so an Undo finds it again. */
+function useDraft() {
+  const [text, setText] = useState('');
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [asking, setAsking] = useState<QuestionOption | null>(null);
+  const [changing, setChanging] = useState(false);
+  return { text, setText, reasons, setReasons, asking, setAsking, changing, setChanging };
+}
+
+type Draft = ReturnType<typeof useDraft>;
+
+function pick(option: QuestionOption, actions: CardActions, draft: Draft) {
+  if (option.needsReason) draft.setAsking(option);
+  else void actions.send({ key: option.key });
+}
+
+const sendWords = (actions: CardActions, draft: Draft) => () => void actions.send({ text: draft.text.trim() });
+
+function SendFailed({ actions, body }: { actions: CardActions; body: AnswerBody }) {
+  return (
+    <Note tone="bad" action={<TryAgain sends onClick={() => void actions.send(body)} />}>
+      Couldn't send. Nothing went out.
+    </Note>
+  );
+}
+
+/** The line that says what failed or changed, above the options. */
+function Before({ question, actions, noRight, offlineSince }: BodyProps & QuestionCardProps & { noRight?: boolean }) {
+  const { failure, notice } = actions;
+  const online = useOnline();
+  if (noRight) return <Note icon="lock">{RIGHT}</Note>;
+  if (!online) {
+    return offlineSince ? (
+      <Note tone="warn">Not connected. This is what the board last said, at {offlineSince}.</Note>
+    ) : null;
+  }
+  if (failure?.kind === 'send') return <SendFailed actions={actions} body={failure.body} />;
+  if (failure?.kind === 'later') return <Note tone="bad">Couldn't set the reminder. Nothing was changed.</Note>;
+  if (notice !== 'undone') return null;
+  return (
+    <Note>
+      {question.level === 'can_wait'
+        ? 'Not sent. It goes on with the suggestion, as before.'
+        : 'Not sent. The question is open again.'}
+    </Note>
+  );
+}
+
+/** The last line of an open card: when it goes on, and "Later". */
+function Foot({ question, actions, off }: BodyProps) {
+  if (question.level === 'can_wait') {
+    return (
+      <div className={css.foot}>
+        <Said icon="play">It went on with the suggestion. You can change it until the ticket is done.</Said>
+      </div>
+    );
+  }
+  const goesOn = question.defaultAt ? `At ${hhmm(question.defaultAt)} it goes on with the suggestion.` : '';
+  if (question.remindAt) {
+    return (
+      <div className={css.foot}>
+        <Said icon="clock">You are reminded at {hhmm(question.remindAt)}.</Said>
+        {goesOn && <span>{goesOn}</span>}
+      </div>
+    );
+  }
+  return (
+    <div className={css.foot}>
+      <Said icon={goesOn ? 'clock' : 'pause'}>{goesOn || 'It waits for your answer.'}</Said>
+      {!off && (
+        <>
+          <span className={css.grow} />
+          <button type="button" className={css.link} onClick={() => void actions.later()}>
+            Later, remind me in 10 min
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function OpenBody(props: BodyProps & QuestionCardProps & { draft: Draft; noRight: boolean }) {
+  const { question: q, actions, off, draft } = props;
+  const failed = actions.failure?.kind === 'send' ? actions.failure.body.key : undefined;
+  const taken = q.level === 'can_wait' ? q.options.find((o) => o.suggested)?.key : undefined;
+  return (
+    <>
+      <Before {...props} />
+      <Options options={q.options} chosen={failed} taken={taken} off={off} onPick={(o) => pick(o, actions, draft)} />
+      {q.asker.kind !== 'board' && (
+        <OwnWords
+          text={draft.text}
+          off={off}
+          label={q.options.length ? 'Or answer in your own words' : 'Your answer'}
+          onText={draft.setText}
+          onSend={sendWords(actions, draft)}
+        />
+      )}
+      <Foot question={q} actions={actions} off={off} />
+    </>
+  );
+}
+
+function SendingBody({ question: q, actions, draft }: BodyProps & { draft: Draft }) {
+  const { pending } = actions;
+  return (
+    <>
+      <Options options={q.options} chosen={pending?.key} off={ON_ITS_WAY} dim onPick={() => undefined} />
+      {pending?.key === undefined && (
+        <OwnWords
+          text={draft.text}
+          off={ON_ITS_WAY}
+          label={q.options.length ? 'Or answer in your own words' : 'Your answer'}
+          onText={draft.setText}
+          onSend={() => undefined}
+        />
+      )}
+      <Sending />
+    </>
+  );
+}
+
+function Counting({ question: q, actions, left }: BodyProps & { left: number }) {
+  const words = answerWords(q.answer);
+  if (actions.failure?.kind === 'undo' && left > 0) {
+    return (
+      <>
+        <Note tone="bad" action={<TryAgain onClick={() => void actions.undo()} />}>
+          Couldn't take it back. It goes out when the ten seconds are over.
+        </Note>
+        <div className={css.sent}>
+          <span className={css.grow}>{words}</span>
+        </div>
+      </>
+    );
+  }
+  // "Sent" only when the board says so: the seconds here are counted on this computer's clock
+  const onItsWay = q.state === 'answering';
+  return (
+    <TenSeconds
+      words={words}
+      left={left}
+      onItsWay={onItsWay}
+      undoing={actions.undoing}
+      focus={actions.answeredHere}
+      onUndo={() => void actions.undo()}
+      line={left > 0 || actions.undoing || onItsWay ? undefined : sentLine(q)}
+    />
+  );
+}
+
+/** A question that took its suggestion: it can be changed while the work was stopped for it. */
+function Defaulted({ question: q, actions, off, draft, keepIt }: BodyProps & { draft: Draft; keepIt: () => void }) {
+  const canChange = q.level === 'stops';
+  if (canChange && draft.changing) {
+    const current = q.answer?.key;
+    return (
+      <div className={css.stack}>
+        {actions.failure?.kind === 'send' && <SendFailed actions={actions} body={actions.failure.body} />}
+        <Options
+          options={q.options.map((o) => (o.key === current ? { ...o, cost: 'It went on with this' } : o))}
+          taken={current}
+          off={off}
+          onPick={(o) => pick(o, actions, draft)}
+        />
+        <OwnWords
+          text={draft.text}
+          off={off}
+          label="Or answer in your own words"
+          onText={draft.setText}
+          onSend={sendWords(actions, draft)}
+        />
+        <div className={css.foot}>
+          <button type="button" className={css.link} onClick={keepIt}>
+            Keep it
+          </button>
+        </div>
+      </div>
+    );
+  }
+  const waits = q.waitsForOther || q.waitsForCheck;
+  const change = canChange && !off && (
+    <button type="button" className={css.button} onClick={() => draft.setChanging(true)}>
+      Change
+    </button>
+  );
+  return (
+    <>
+      {actions.failure?.kind === 'send' && <SendFailed actions={actions} body={actions.failure.body} />}
+      <Answered
+        lead={waits ? 'Took the suggestion' : 'Went on with the suggestion'}
+        words={answerWords(q.answer)}
+        icon="clock"
+        action={change}
+        line={waits ? sentLine(q) : undefined}
+      />
+    </>
+  );
+}
+
+/** The card after the answer: the ten seconds, "Sent", or the answer as it is read later. */
+function DoneBody(props: BodyProps & { draft: Draft; keepIt: () => void; left: number; watched: boolean }) {
+  const { question: q, actions, watched } = props;
+  if (q.state === 'withdrawn') {
+    return (
+      <div className={css.foot}>
+        <Said icon="close">
+          {q.ticketDeleted ? 'The ticket was deleted.' : 'No longer needed. The run was stopped.'}
+        </Said>
+      </div>
+    );
+  }
+  if (q.state === 'defaulted') return <Defaulted {...props} />;
+  const mine = q.answeredBy === (chosenActor() ?? OWNER);
+  if (actions.notice === 'late') {
+    return (
+      <>
+        <Note tone="warn">Already sent. To change it, write in the ticket chat.</Note>
+        <Answered lead={answeredLine(q, chosenActor() ?? OWNER)} words={answerWords(q.answer)} />
+      </>
+    );
+  }
+  if (mine && (q.state === 'answering' || watched)) return <Counting {...props} />;
+  if (q.changed && !saysNothingNew(q)) {
+    return <Answered lead="Changed to" words={answerWords(q.answer)} line={TEAM_GETS_IT} />;
+  }
+  return <Answered lead={answeredLine(q, chosenActor() ?? OWNER)} words={answerWords(q.answer)} />;
+}
+
+function QuestionText({ text, onFold }: { text: string; onFold?: () => void }) {
+  if (!onFold) return <div className={css.text}>{text}</div>;
+  return (
+    <button type="button" className={css.text} aria-expanded onClick={onFold}>
+      {text}
+    </button>
+  );
+}
+
+/** One question of an AI or of the board, the same wherever it stands (design/detail/question.md). */
+export function QuestionCard(props: QuestionCardProps) {
+  const { question: q, justNow } = props;
+  const noRight = useReadOnly(q.projectId);
+  const actions = useCardActions(q);
+  const { onHold } = props;
+  useEffect(() => onHold?.(actions.holds), [actions.holds, onHold]);
+  const draft = useDraft();
+  const off = useOff(noRight);
+  const left = useSecondsLeft(q, actions.sentAt);
+  const watched = useWatched(q.state);
+  const card = useRef<HTMLElement>(null);
+  const done = q.state !== 'open';
+  const steady = useSteady(card);
+
+  // the window closes when the question was answered meanwhile
+  if (draft.asking && done) draft.setAsking(null);
+  if (draft.changing && q.state !== 'defaulted') draft.setChanging(false);
+
+  // after "Undo" the focus goes back to what was chosen; "Change" starts on the answer that counts
+  const takenBack = useRef<string | undefined>(undefined);
+  const undone = actions.notice === 'undone' && q.state === 'open';
+  useEffect(() => {
+    if (undone) focusOption(card.current, takenBack.current);
+  }, [undone]);
+  const current = q.answer?.key;
+  useEffect(() => {
+    if (draft.changing) focusOption(card.current, current);
+  }, [draft.changing, current]);
+  // the controls of "Change" go: the focus stays on the card
+  const keepIt = () => {
+    focusCard(card.current, { preventScroll: true });
+    draft.setChanging(false);
+  };
+  const undo = () => {
+    takenBack.current = current;
+    return actions.undo();
+  };
+
+  const later = async () => {
+    const set = await actions.later();
+    if (set && mayTakeFocus(card.current)) {
+      focusChoice(card.current?.querySelector<HTMLElement>('[data-option], input'));
+    }
+    return set;
+  };
+
+  const body = () => {
+    const common = { ...props, noRight, actions: { ...actions, undo, later }, off, draft, keepIt };
+    if (actions.pending) return <SendingBody {...common} />;
+    if (q.state === 'open') return <OpenBody {...common} />;
+    return <DoneBody {...common} left={left} watched={watched} />;
+  };
+
+  return (
+    <article
+      ref={card}
+      className={`${css.scope} ${css.card}`}
+      aria-label={`${askerName(q)} asks`}
+      data-question={q.id}
+      {...steady}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !draft.changing || draft.asking || draft.text) return;
+        // or the ticket around the card would close with the same key
+        e.preventDefault();
+        keepIt();
+      }}
+    >
+      <Head question={q} done={done} justNow={justNow} />
+      <QuestionText text={q.text} onFold={props.onFold} />
+      {justNow && !done && (
+        <div>
+          <span className={`${css.chip} ${css.chipWork}`}>New</span>
+        </div>
+      )}
+      {body()}
+      {draft.asking && (
+        <ReasonDialog
+          question={q}
+          option={draft.asking}
+          reason={draft.reasons[draft.asking.key] ?? ''}
+          onReason={(value) => draft.setReasons({ ...draft.reasons, [(draft.asking as QuestionOption).key]: value })}
+          onCancel={() => draft.setAsking(null)}
+          onSend={() => {
+            const key = (draft.asking as QuestionOption).key;
+            draft.setAsking(null);
+            void actions.send({ key, text: (draft.reasons[key] ?? '').trim() });
+          }}
+        />
+      )}
+    </article>
+  );
+}

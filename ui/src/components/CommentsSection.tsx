@@ -8,6 +8,9 @@ import { useTicketRuns } from '../api/ai';
 import { ASK_AI_EVENT } from './ai/AiTicketContext';
 import type { SendOpts } from './ai/ComposerAi';
 import { useAiSuggest } from './ai/useMentionList';
+import { useAnswerFocus } from './ai/answerFocus';
+import { ThreadQuestion, isCardedNote } from './ai/questions/ThreadQuestion';
+import { useTicketCards } from './ai/questions/TicketQuestions';
 import { AnswerTransitions, ThreadChip, AiBadge, RoleChip, RunWorkingRow, type ThreadState } from './ai/AiThread';
 import type { AiRun } from '../types/ai';
 
@@ -230,7 +233,14 @@ export function CommentsSection({
   const aiRunsData = useTicketRuns(ticketId).data;
   const aiRuns: AiRun[] = useMemo(() => aiRunsData ?? [], [aiRunsData]);
   // the team at work on this ticket, shown in the thread while its run is queued, working or asking
-  const working = aiRuns.find((r) => ['queued', 'starting', 'running', 'needs_input'].includes(r.state));
+  const activeRun = aiRuns.find((r) => ['queued', 'starting', 'running', 'needs_input'].includes(r.state));
+  const { query: questionsQuery, rows: questions } = useTicketCards(projectId, ticketId);
+  // a run that asks shows its cards instead of the working row
+  const working =
+    activeRun?.state === 'needs_input' && questions.some((q) => q.runId === activeRun.id) ? undefined : activeRun;
+  const askRef = useRef<HTMLDivElement>(null);
+  const firstOpen = questions.find((q) => q.state === 'open' && q.level === 'stops');
+  useAnswerFocus(firstOpen ? ticketId : null, askRef);
   const rootRef = useRef<HTMLDivElement>(null);
   const [composing, setComposing] = useState(false);
   // the text of an unsent comment, or a mention from a hover card, put below what the open box holds
@@ -712,6 +722,22 @@ export function CommentsSection({
 
   const rows: React.ReactNode[] = [];
   let shownDivider = false;
+  const newest = sortOrder === 'newest';
+  const waitingCards = newest ? [...questions].reverse() : [...questions];
+  // each question is an entry of its own, among the comments by the time it was asked
+  const placeQuestions = (before?: string) => {
+    while (waitingCards.length) {
+      const next = waitingCards[0];
+      const goesHere = !before || (newest ? next.askedAt > before : next.askedAt < before);
+      if (!goesHere) return;
+      waitingCards.shift();
+      rows.push(
+        <div key={`q-${next.id}`} ref={next.id === firstOpen?.id ? askRef : undefined}>
+          <ThreadQuestion question={next} readAt={questionsQuery.dataUpdatedAt} />
+        </div>,
+      );
+    }
+  };
   visible.forEach((it, idx) => {
     if (it.kind === 'g') {
       rows.push(
@@ -745,6 +771,8 @@ export function CommentsSection({
       return;
     }
     const { c, i } = it;
+    placeQuestions(c.at);
+    if (isCardedNote(c, questions)) return;
     const isCollapsed =
       collapseMiddle &&
       (sortOrder === 'newest' ? idx >= TAIL && idx < visible.length - 1 : idx > 0 && idx < visible.length - TAIL);
@@ -779,6 +807,7 @@ export function CommentsSection({
     }
     rows.push(renderComment(c, i));
   });
+  placeQuestions();
 
   return (
     <div
@@ -1050,17 +1079,21 @@ export function CommentsSection({
             </div>
           )}
 
-          {comments.length === 0 && ghosts.length === 0 && queue.length === 0 && notSent.length === 0 && (
-            <div
-              data-testid="comments-empty"
-              style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 0 4px' }}
-            >
-              <span style={{ fontSize: 14, fontWeight: 700, color: '#1E2A22' }}>No comments yet</span>
-              <span style={{ fontSize: 13, color: '#5B6B60' }}>
-                Start the conversation. Type @ to mention a teammate or [[ to link a doc.
-              </span>
-            </div>
-          )}
+          {comments.length === 0 &&
+            !questions.length &&
+            ghosts.length === 0 &&
+            queue.length === 0 &&
+            notSent.length === 0 && (
+              <div
+                data-testid="comments-empty"
+                style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 0 4px' }}
+              >
+                <span style={{ fontSize: 14, fontWeight: 700, color: '#1E2A22' }}>No comments yet</span>
+                <span style={{ fontSize: 13, color: '#5B6B60' }}>
+                  Start the conversation. Type @ to mention a teammate or [[ to link a doc.
+                </span>
+              </div>
+            )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {working && sortOrder === 'newest' && <RunWorkingRow run={working} />}
             {rows}

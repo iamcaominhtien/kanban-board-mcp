@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { home, ensureProject, createTicket, closeTicket } from '../lib/ui.mjs';
+import { home, ensureProject, createTicket, closeTicket, pick } from '../lib/ui.mjs';
 
 // The AI team end to end, through the stand-in CLI (server/crates/fake-claude): accounts and the sign-in terminal, a
 // team, a ticket run (steps, report, run detail), a question that needs the person, the team pages, the settings of
@@ -267,23 +267,41 @@ export default {
       await home(s);
       const d = await openCard();
       await d.getByRole('button', { name: `Run ${TEAM}` }).click();
-      await d.getByText(`${TEAM} asks a question`).waitFor({ timeout: 40000 });
-      await d.getByText('Which database: SQLite or PostgreSQL?').first().waitFor();
-      await d.getByRole('button', { name: 'Answer and resume' }).waitFor();
+      const card = d.getByRole('article', { name: `${TEAM} asks` });
+      await card.waitFor({ timeout: 40000 });
+      await card.getByText('Which database: SQLite or PostgreSQL?').waitFor();
+      await card.getByRole('button', { name: 'Send', exact: true }).waitFor();
       await d.getByText('Needs input', { exact: true }).first().waitFor();
       await closeTicket(s);
       await p.getByText(/Asks user: Which database/).waitFor();
       await p.getByRole('button', { name: /^Notifications, 1 needs you/ }).waitFor();
       await p.getByRole('button', { name: /^AI Team 1/ }).waitFor();
+      // "Answer" in the bell opens the ticket with the focus on the question's card
+      await p.getByRole('button', { name: /^Notifications, 1 needs you/ }).click();
+      await p.getByRole('dialog', { name: 'Notifications' }).getByRole('button', { name: 'Answer', exact: true }).click();
+      await p.waitForFunction(() => !!document.activeElement?.closest('article[data-question]'));
+      await closeTicket(s);
+      // on a narrow window the chip goes under the asker's name and the name stays on one line
+      await aiTeamView();
+      const asked = p.getByRole('article', { name: `${TEAM} asks` });
+      await asked.waitFor();
+      await p.setViewportSize({ width: 390, height: 844 });
+      const name = await asked.getByText(TEAM, { exact: true }).boundingBox();
+      await s.shot('question-narrow');
+      await p.setViewportSize({ width: 1440, height: 900 });
+      if (name.height > 24) throw new Error(`the asker's name is broken: ${JSON.stringify(name)}`);
+      await home(s);
     });
 
     await s.step('answer the question: the same run resumes and finishes with the answer', async () => {
       s.server.fake({ FAKE_CLAUDE_MODE: 'v2' });
       const d = await openCard();
-      await d.getByRole('textbox', { name: 'Type an answer…' }).fill('SQLite');
-      await d.getByRole('button', { name: 'Answer and resume' }).click();
-      await d.getByRole('button', { name: 'Answer and resume' }).waitFor({ state: 'detached', timeout: 40000 });
-      await d.getByText('Answer sent to the lead').first().waitFor().catch(() => {});
+      const card = d.getByRole('article', { name: `${TEAM} asks` });
+      await card.getByRole('textbox').fill('SQLite');
+      await pick(card.getByRole('button', { name: 'Send', exact: true }));
+      await card.getByText(/^Sent in \d+ s$/).waitFor();
+      // ten seconds to take it back, then it goes out
+      await card.getByText('Sent', { exact: true }).waitFor({ timeout: 40000 });
       // the ticket opens on its own tab or on its runs, as it was left: look at the run in both cases
       await p.waitForTimeout(500);
       if (await d.getByRole('tablist', { name: 'Ticket or AI activity' }).count()) {

@@ -961,15 +961,24 @@ fn v2_turn(mode: &str, args: &[String], prompt_text: &str, live: bool, stdin: &m
             }
         }
     }
-    let report = if mode == "v2_ask" {
+    // a resume with the answers ends the run; FAKE_CLAUDE_V2_ASKS (a JSON list of texts or objects) is what it asks
+    // before that
+    let answered = ["answered your question", "Your questions are answered."]
+        .iter()
+        .find_map(|mark| prompt_text.split_once(mark))
+        .filter(|_| args.iter().any(|a| a == "--resume"));
+    let asks = env_set("FAKE_CLAUDE_V2_ASKS").filter(|_| answered.is_none()).map(|text| {
+        serde_json::from_str::<Value>(&text).unwrap_or_else(|_| crash("ValueError: FAKE_CLAUDE_V2_ASKS is not JSON"))
+    });
+    let report = if let Some(asks) = asks {
+        json!({"status": "question", "summary": "I need your answer.", "asks": asks})
+    } else if mode == "v2_ask" {
         json!({
             "status": "question",
             "summary": "I need to know the database.",
             "asks": ["Which database: SQLite or PostgreSQL?"],
         })
-    } else if let Some((_, after)) =
-        prompt_text.split_once("answered your question").filter(|_| args.iter().any(|a| a == "--resume"))
-    {
+    } else if let Some((_, after)) = answered {
         let head: String = after.chars().take(120).collect();
         json!({"status": "done", "summary": format!("Done with your answer: {}", strip(&head)), "lessons": []})
     } else {
