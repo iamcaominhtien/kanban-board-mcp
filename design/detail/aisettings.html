@@ -47,7 +47,7 @@ function logOf(o = {}) {
   const yes = o.kept ? '' : btn('Empty after 90 days', { primary: true, to: `${G}confirm`, why: o.off, busy: o.busy, focus: o.yesFocus, el: 'keepyes' });
   const [title, words] = o.bad ? ['The log', ''] : o.checked ?? ['Checked today at 08:00', '4,812 entries in all projects, all in order.'];
   return AI.rows([
-    AI.setting('Keep the text of entries for', o.kept ? 'You said yes on 14 October. The first texts are emptied on 30 December.' : 'Nothing is deleted yet. After your yes, older text is gone for good.', `<span class="ai-acts">${days}${yes}</span>`, { wide: true, more: o.line }),
+    AI.setting('Keep the text of entries for', o.kept ? `You said yes on 14 October. ${o.first ?? 'The first texts are emptied on 30 December.'}` : 'Nothing is deleted yet. After your yes, older text is gone for good.', `<span class="ai-acts">${days}${yes}</span>`, { wide: true, more: o.line }),
     AI.setting(title, words, `<span class="ai-acts">${o.shows ? btn('Open the log', { primary: true, to: 'log.check.broken', focus: true }) : ''}${btn(o.checking ? 'Checking the log' : 'Check the log now', { to: `${G}checking`, busy: o.checking, why: o.off, focus: o.checkFocus, el: 'checknow' })}</span>`, { wide: true, more: o.bad ? `<p class="ai-bad" role="alert" data-v="Setting, what is wrong" data-f="ai_audit_state.broken">${esc(o.bad)}</p>` : o.offWhy }),
   ]);
 }
@@ -117,6 +117,8 @@ KB.start({
 
     [`${G}normal`]: () => page({ log: logOf({ daysFocus: true }) }),
     [`${G}confirm`]: () => page({ dialog: AI.askEmpty({ no: `${G}normal`, yes: `${G}saving` }) }),
+    [`${G}confirm_old`]: () => page({ dialog: AI.askEmpty({ old: '430', no: `${G}normal`, yes: `${G}saving` }) }),
+    [`${G}kept_old`]: () => page({ log: logOf({ kept: true, daysFocus: true, first: '430 entries are older. Their text is emptied tonight at 03:00. Until then “Keep everything” keeps it.', line: AI.word('Saved.') }) }),
     [`${G}saving`]: () => page({ log: logOf({ busy: true, yesFocus: true }) }),
     [`${G}save_failed`]: () => page({ log: logOf({ yesFocus: true, line: AI.word('Couldn\'t save this. Everything stays as it is.', { bad: true }) }) }),
     [`${G}kept`]: () => page({ log: logOf({ kept: true, daysFocus: true, line: AI.word('Saved.') }) }),

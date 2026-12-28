@@ -19,12 +19,13 @@ How to read this page: open `desk.html` in a browser, no server or network neede
 | “Read them” | Stands in the place of “Yes” for new criteria: it opens the suggestion, and the Yes is there | A Yes to text that nobody read |
 | “Yes, and always do this” | Says Yes to this one, and sets the kind to “Does it”; the line afterwards says both. The words say it before the click. Only for the kinds that may be set to “Does it” (#536) | Only the setting: the suggestion would still stand there |
 | How many | At most 5 suggestions, then “Show all 20”. 20 open ones is the most there can be (#536) | “Show all 40” (#534): the server never has 40 |
-| New things while the page is open | A round that ends puts new rows below those that are there. The line with the date says so: “Your round ended at 08:20: …”. It has its place already, so nothing that is read moves | A page that sorts itself again under the pointer |
+| New things while the page is open | A round that ends puts new rows below those that are there. The line with the date says so: “Checked just now. 1 new thing needs your yes, at the end of the list.”. It has its place already, so nothing that is read moves | A page that sorts itself again under the pointer |
 | Findings | Below the suggestions, each with Snooze and Dismiss. A finding that also has a suggestion says “I ask above.” | Only in one list: a finding that is dismissed would take the question with it |
 | The keys | ↑ ↓ Y N under the suggestions and U under “Done for you”, at 1280 only. The keys work at every width | On a phone: there is no keyboard |
 | Somebody else answered first | The suggestion keeps its place and says who said what; its buttons are gone. It leaves when the page is opened again | It leaves at once: the row under the pointer would be another one |
 | Lines on top of the page | Only for what stops the page: not connected, paused, no account, no right | For news too: they push down what is read |
 | Other than on the board | The blue disc is a little larger, for the tabs of all pages alike. “How I asked” leads to the page of a check-in. “No”, “Undo”, “Snooze” and “Dismiss” have an edge of 3:1, because on the board they do not look like buttons | As on the board |
+| “Uses your Claude plan” | Stands beside “Check the board now” while a round may use AI; the board does not draw it | Only in Settings: a press that costs something would not say so |
 | “All quiet” | One sentence and the time of the next look; the sky and the character stay | An empty page |
 | The panel until C5 | #535, #536 and #537 are built before this page. Their rows stand in the Board health panel of today, drawn as `desk.panel.*` with the same parts | A second look for a few weeks |
 | “Yesterday in numbers” | The four numbers of the daily digest stay, small, under the teams | Leave them out: who reads them today would miss them |
@@ -39,6 +40,8 @@ How to read this page: open `desk.html` in a browser, no server or network neede
 - “Needs your yes” is sorted by the score of its finding, “Done for you” by time, newest first, “What I found” by score.
 - The number in the head of a part is the total, also when fewer rows are shown.
 - A row of “Done for you” whose Undo is over keeps its place until the page is opened again, with one line that says what happened. The number beside “Done for you” counts what is still done.
+- A finding stays when its suggestion was answered, with what is true now (“Due on Friday, not started.”); the next look takes it away when it is no fault any more.
+- “The page is opened again” leads to `desk.page.normal`, the first example of the day, in most states. In the app what was answered stays answered; `desk.ask.after_no` shows it. In the same way the Undo of a second answer plays with the other two suggestions of the example.
 - Undo of a Yes: the old value is back and the suggestion does not come back for 30 days.
 - A “Yes” to `start`, and to `assign` when it is a team, asks once more in a window; so does the Undo of a run. After it nobody has the ticket, as before.
 - When the page opens, the focus is on its heading. The keys ↑ ↓ Y N U work from there, in the panel too, but not while somebody writes in a field or a window is open.

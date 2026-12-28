@@ -200,7 +200,7 @@ const KB = (() => {
       const said = `“${nameOf(node)}” is not in the list of ${S.id}. It plays as in ${owner.id}, with the example of that state.`;
       show(to, true);
       hint = said;
-    } else hint = `“${nameOf(node)}” does the same here as in the rows and states that play it. It is not played a second time.`;
+    } else hint = `“${nameOf(node)}” is drawn here and not played. It does what the same control does elsewhere on these pages, with its own value.`;
     renderTools();
   }
 

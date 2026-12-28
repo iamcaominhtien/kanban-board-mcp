@@ -84,7 +84,8 @@ function desk(o = {}) {
   const did = o.done ?? DONE;
   const own = o.own ?? DONE.length;
   const nothing = o.quiet && !did.length; // no card that says 0
-  const finds = asked(o.found ?? FOUND, asks.filter((k) => !o.over?.[k]?.said).map((k) => o.over?.[k]?.id ?? ASKS[k].id));
+  const moved = (o.done ?? []).some((d) => d.what === MOVED.what && !d.state);
+  const finds = asked(o.found ?? FOUND, asks.filter((k) => !o.over?.[k]?.said).map((k) => o.over?.[k]?.id ?? ASKS[k].id)).map(([id, title, why]) => [id, title, id === MOVED.id && moved ? why.replace('Monday', 'Friday') : why]);
   const quiet = o.quiet;
   const lines = o.lines ?? [
     ['Good morning. 2 tickets are stuck, 1 is late.'],
@@ -94,7 +95,7 @@ function desk(o = {}) {
   const check = btn(o.running ? 'Checking the board' : 'Check the board now', { to: 'desk.page.running', busy: o.running, why: o.off, look: o.checkLook, focus: o.checkFocus, title: o.off ? '' : 'A full round: it may tidy, and uses your Claude plan', el: 'check' });
   const head = AI.head({ tab: 'desk', desk: true, after: `${check}${o.free || o.offLink ? '' : AI.plan()}`, figure: o.figure ?? (total ? 'ask' : 'done'), news: o.news, date: o.date ?? 'Kanban Redesign, Wednesday 14 October, 08:12. Next look at 09:00, next round tomorrow at 08:00.', lines, sub: o.sub });
   const ask = (k, i) => AI.ask({ off: o.off, offYes: ASKS[k].starts || ASKS[k].plan ? o.noStart : undefined, el: `ask-${k}`, ...ASKS[k], ...(i ? {} : { focus: o.focusFirst, first: o.focusHead }), ...o.over?.[k] });
-  const need = AI.card('need', `${AI.top('Needs your yes', total, { f: 'needs_yes.total', focusTitle: o.focusHead })}<p class="ai-small${o.lastSaid ? ' ai-name' : ''}"${o.lastSaid ? ' role="status" data-el="note" data-v="Changed just now"' : ''}>${o.lastSaid ?? (total ? 'Nothing here has happened yet.' : 'Nothing waits for you.')}</p>${asks.length ? AI.rows(asks.map(ask), { el: 'asks', label: 'Needs your yes' }) : ''}${o.more ?? ''}${asks.length ? '<p class="ai-keys" data-v="Keys"><kbd>↑</kbd><kbd>↓</kbd> move, <kbd>Y</kbd> yes, <kbd>N</kbd> no</p>' : ''}`, { el: 'needs' });
+  const need = AI.card('need', `${AI.top('Needs your yes', total, { f: 'needs_yes.total', focusTitle: o.focusHead })}<p class="ai-small${o.lastSaid ? ' ai-name' : ''}"${o.lastSaid ? ' role="status" data-el="note" data-v="Changed just now"' : ''}>${o.lastSaid ?? (total ? (o.changed ?? 'Nothing here has happened yet.') : 'Nothing waits for you.')}</p>${asks.length ? AI.rows(asks.map(ask), { el: 'asks', label: 'Needs your yes' }) : ''}${o.more ?? ''}${asks.length ? '<p class="ai-keys" data-v="Keys"><kbd>↑</kbd><kbd>↓</kbd> move, <kbd>Y</kbd> yes, <kbd>N</kbd> no</p>' : ''}`, { el: 'needs' });
   const doneRow = (d, i) => AI.done({ to: i === 0 ? 'desk.done.undoing' : '', off: o.off, el: `done-${d.id.slice(4)}`, ...d, first: i === 0, ...(i === 0 ? o.first : {}) });
   const doneCard = AI.card('done', `${AI.top('Done for you', did.filter((d) => d.state !== 'off').length, { f: 'done.total', el: 'done-count' })}${o.sinceNone ? '' : '<p class="ai-small" data-f="done.since">Since you were here yesterday at 17:40.</p>'}${did.length ? AI.rows(did.map(doneRow), { el: 'done', label: 'Done for you' }) : '<p>Nothing was changed.</p>'}<div class="ai-top"><span class="grow">${link('See all in the log', { to: 'log.page.normal' })}</span><span class="ai-keys"><kbd>U</kbd> undo</span></div>`, { el: 'done-card' });
   const teams = AI.card('says', `${AI.top('What the teams say')}<ul class="ai-talk">${o.teams ?? AI.team('frontend', '07:02', 'KAN-140', '“Filters are kept in the address. Next: the share link. The tests run now.”', { more: HOW })}</ul>`, { el: 'teams' });
@@ -159,8 +160,8 @@ KB.start({
     'desk.page.loading': () => loadingDesk(skeleton()),
     'desk.page.load_failed': () => loadingDesk(failed('the desk of Board AI', 'desk.page.loading')),
     'desk.page.offline': () => desk({ off: OFFLINE, barWhy: OFFLINE, note: P.note('Not connected. This is what the board last said, at 08:12.', 'warn') }),
-    'desk.page.changed': () => desk({ over: { 162: { said: 'An Nguyen said yes at 08:13. It is High now.' } } }),
-    'desk.page.changed_no': () => desk({ over: { 162: { said: 'An Nguyen said no at 08:13. It stays Medium.' } } }),
+    'desk.page.changed': () => desk({ over: { 162: { said: 'An Nguyen said yes at 08:13. It is High now.' } }, changed: 'The other two have not happened yet.' }),
+    'desk.page.changed_no': () => desk({ over: { 162: { said: 'An Nguyen said no at 08:13. It stays Medium.' } }, changed: 'The other two have not happened yet.' }),
     'desk.page.no_right': () => desk({ off: RIGHT, note: P.note(`${RIGHT} A member who can change it answers here.`, '', { icon: 'lock' }) }),
     'desk.page.off': () => offDesk(),
     'desk.page.off_first': () => offDesk({ ...NOTHING_DONE }),

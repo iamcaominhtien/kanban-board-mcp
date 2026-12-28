@@ -307,7 +307,7 @@
 [data-w='390'] .ai-wire { display: none; }
 .ai-ways { display: flex; flex-direction: column; gap: var(--space-6); font-size: var(--text-14); }
 .ai-head-row { display: flex; align-items: flex-start; gap: var(--space-14); }
-.ai-head-row > .grow { display: flex; flex-direction: column; gap: var(--space-4); }
+.ai-head-row > div.grow { display: flex; flex-direction: column; gap: var(--space-4); }
 [data-w='390'] .ai-head-row { flex-wrap: wrap; }
 [data-w='390'] .ai-head-row > .grow { flex-basis: 100%; }
 .row > .ai-plan { align-self: center; }

@@ -20,7 +20,7 @@ const { btn, link, failed, skeleton, windowOf, plainHead, esc } = P;
 const OFFLINE = 'Not connected';
 const RIGHT = 'You can read this project, not change it.';
 const S = 'suggestion.open.';
-const ticket = (id, title, sub, lang) => `<div class="ai-ticket" data-v="Ticket on paper"${lang ? ` lang="${lang}"` : ''}>${AI.key(id)}<span class="ai-name" data-f="ticket.title">${esc(title)}</span><span class="ai-small muted" data-f="evidence[].line">${esc(sub)}</span></div>`;
+const ticket = (id, title, sub, lang) => `<div class="ai-ticket" data-v="Ticket on paper" data-f="ticket.title, evidence[].line"${lang ? ` lang="${lang}"` : ''}>${AI.key(id)}<span class="ai-name">${esc(title)}</span><span class="ai-small muted">${esc(sub)}</span></div>`;
 const pair = (...tickets) => `<div class="ai-tickets" data-v="Two tickets side by side">${tickets.join('')}</div>`;
 const chain = (first, ...rest) => `<div class="ai-wait" data-v="Tickets that wait for one">${first}<svg class="ai-wire" viewBox="0 0 24 100" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M24 25H12V75H24M12 50H2M7 45L2 50L7 55"/></svg><div class="stack" data-v="Tickets that wait">${rest.join('')}</div></div>`;
 const paper = (html) => `<div class="ai-paper" data-v="Paper, what changes">${html}</div>`;

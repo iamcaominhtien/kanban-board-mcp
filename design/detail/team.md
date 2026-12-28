@@ -18,6 +18,7 @@ How to read this page: open `team.html` in a browser, no server or network neede
 | “Ask the team” | Asks at once. It says “Uses your Claude plan” beside it | A window that asks once more: one turn is little, and the words are there |
 | At most 3 teams in one look | The fourth is asked at the next look, and the page says so | Drop it: nobody would know |
 | An AI in somebody’s own window | Only “Last sign of life 14:20”, no button | A button that can never work |
+| Other than on the board | “Back to Today” stands beside “Open the ticket”: the page opens from the desk | As on the board: “Open the ticket” alone. The only way back would be the tab |
 
 ## Rules
 

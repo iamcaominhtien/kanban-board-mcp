@@ -173,9 +173,18 @@ tests.push(['a tab that the state does not list opens the page of the other scre
   await page.waitForURL(/log\.html/);
   assert.equal(new URL(page.url()).searchParams.get('state'), 'log.page.normal');
 })]);
+tests.push(['a heading with a ticket key stays on one line at 1280', async () => {
+  for (const [address, heading] of [['suggestion.html?state=suggestion.open.priority', /^Give KAN-162/], ['log.html?state=log.entry.open', /^Board AI linked KAN-163/]]) {
+    await onPage(address, async (page) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const [height, line] = await page.locator('.stage :is(h2, h3)', { hasText: heading }).first().evaluate((e) => [e.getBoundingClientRect().height, parseFloat(getComputedStyle(e).lineHeight)]);
+      assert.ok(height < line * 1.5, `${address}: the heading is ${height} px high`);
+    });
+  }
+}]);
 tests.push(['a control that nothing plays says so', () => onPage('desk.html?state=desk.panel.suggestion&motion=reduced', async (page) => {
   await page.locator('.stage').getByRole('button', { name: /^Dismissed/ }).click();
-  assert.match(await page.textContent('.kb-info'), /It is not played a second time/);
+  assert.match(await page.textContent('.kb-info'), /is drawn here and not played/);
 })]);
 
 describe('check.mjs', { concurrency: 4 }, () => { for (const [name, body] of tests) it(name, body); });
