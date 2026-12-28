@@ -4,6 +4,7 @@ import { extractError } from '../../../api/extractError';
 import type { AiRunFull, RunStep } from '../../../types/ai';
 import { useToast } from '../../Toast';
 import { QuestionCard } from '../QuestionCard';
+import { WordsWait } from '../code/WordsWait';
 import { RunMessageBox, RunMessages, RunReportCard } from '../RunView';
 import { RunChip } from './RunHistoryTable';
 import { LineIcon } from '../../ui/LineIcon';
@@ -820,7 +821,12 @@ export function RunPanel({ runId }: { runId: string }) {
             {run.endedReason}
           </Notice>
         )}
-        {run.state === 'needs_input' && run.question && !run.answer && <QuestionCard run={{ ...run }} />}
+        {run.state === 'needs_input' && run.question && !run.answer && (
+          <>
+            <WordsWait ticketId={run.ticketId} />
+            <QuestionCard run={{ ...run }} />
+          </>
+        )}
         <RunReportCard run={run} />
         {!plainHint && (
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>

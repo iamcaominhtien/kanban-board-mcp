@@ -29,10 +29,11 @@ export function useChecks(ticketId: string) {
 }
 
 /** Where the ticket's folder is and what a check would run. A commit made in a terminal sends no event: ask again. */
-export function useCheckFolder(ticketId: string) {
+export function useCheckFolder(ticketId: string, enabled = true) {
   return useQuery({
     queryKey: checkKeys.folder(ticketId),
     queryFn: () => checkApi.folder(ticketId),
     refetchInterval: 10_000,
+    enabled,
   });
 }

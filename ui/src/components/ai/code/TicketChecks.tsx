@@ -14,6 +14,7 @@ import {
   COMPUTER_BUSY,
   EDITS_ARE_PUT_BACK,
   FOLDER_GONE,
+  HANDOVER_WAITS,
   NO_COMMANDS,
   NO_FOLDER,
   NO_RIGHT,
@@ -306,6 +307,9 @@ function Notes(props: Readonly<NotesProps>) {
       {/* what a person writes there meanwhile cannot be told from what a command writes */}
       <Fold show={!offline && isWorking(rows)}>
         <Note tone="plain" icon="warning" text={EDITS_ARE_PUT_BACK} />
+      </Fold>
+      <Fold show={!offline && running && folder.handoverWaits}>
+        <Note tone="plain" icon="clock" text={HANDOVER_WAITS} />
       </Fold>
       <Fold show={!offline && waits === 'run'}>
         <Note tone="plain" icon="clock" text={RUN_AT_WORK} />

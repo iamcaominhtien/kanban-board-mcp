@@ -807,8 +807,7 @@ async fn left_behind(session: &Session, row: &ticket_check::Model) -> Result<Vec
     };
     let dir = Path::new(&worktree.path);
     let mut lines = copy_lines(&changes::copies(dir, &row.id).await);
-    let files: Vec<String> =
-        changes::status(dir).await.map_or_else(|_| Vec::new(), |list| list.iter().map(changes::Change::name).collect());
+    let files = changes::status(dir).await.map_or_else(|_| Vec::new(), |list| changes::names(&list));
     if !files.is_empty() {
         let names = kb_base::secrets::redact(&some_of(&files));
         lines.push(format!("The stopped command may have left changes in the folder: {names}"));

@@ -99,8 +99,22 @@ pub async fn on_review(ticket_id: &str) -> Result<Option<Value>, Error> {
     on_review_ending(ticket_id, None).await
 }
 
+/// Whether a check works in the ticket's folder and Review hands nothing over on the ticket's route: then no hand-over
+/// waits for the check, and the ticket does not say that one does.
+async fn hands_nothing_over_at_review(ticket_id: &str) -> Result<bool, Error> {
+    let session = kb_db::session();
+    if !crate::checks::holds_folder(&session, ticket_id).await? {
+        return Ok(false);
+    }
+    let Some(row) = ai_worktree::Entity::find_by_id(ticket_id).one(&session).await? else { return Ok(false) };
+    Ok(row.state == "active" && route_for(&session, &row).await? == "local")
+}
+
 /// `on_review` at the end of the run `ended_run`, which the commit of what it left counts for.
 async fn on_review_ending(ticket_id: &str, ended_run: Option<&str>) -> Result<Option<Value>, Error> {
+    if hands_nothing_over_at_review(ticket_id).await? {
+        return Ok(Some(json!({"route": "local"})));
+    }
     // a check in the folder changes files for a while: none of them belongs in a commit
     if !crate::checks::after_the_checks(ticket_id, "review").await? {
         return Ok(None);
@@ -377,7 +391,7 @@ pub fn on_status(ticket_id: &str, status: &str, previous: &str, by_ai: bool) {
             } else {
                 // a move to Review that still waits for the checks gives up now that the ticket is Done: its push and
                 // its pull request are made here, before the merge that needs them
-                let review_waits = crate::checks::review_waits(&ticket_id);
+                let review_waits = crate::checks::move_waits(&ticket_id, "review");
                 // a check may start again between the wait and the merge: the merge then says so and waits once more
                 while crate::checks::after_the_checks(&ticket_id, "done").await? {
                     if review_waits {

@@ -21,7 +21,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use kb_db::entities::{ai_project_settings, ai_run, ai_team, ai_worktree, project, ticket, ticket_check};
+use kb_db::entities::{
+    ai_project_settings, ai_run, ai_run_command, ai_team, ai_worktree, project, ticket, ticket_check,
+};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use kb_db::{Session, database};
 use serde_json::{Map, Value, json};
@@ -213,6 +215,26 @@ pub async fn holds_folder(session: &Session, ticket_id: &str) -> Result<bool, Db
     Ok(batch_rows(session, &queued.batch).await?.iter().any(|row| row.started_at.is_some()))
 }
 
+/// Whether words for a run of the ticket that asks something lie with the runner, which gives them to the run when the
+/// check in the folder has ended.
+async fn words_wait(session: &Session, ticket_id: &str) -> Result<bool, DbErr> {
+    let asking = ai_run::Entity::find()
+        .filter(ai_run::Column::TicketId.eq(ticket_id))
+        .filter(ai_run::Column::State.eq("needs_input"))
+        .all(session)
+        .await?;
+    if asking.is_empty() {
+        return Ok(false);
+    }
+    let left = ai_run_command::Entity::find()
+        .filter(ai_run_command::Column::RunId.is_in(asking.iter().map(|run| run.id.as_str())))
+        .filter(ai_run_command::Column::Command.is_in(["message", "answer"]))
+        .filter(ai_run_command::Column::TakenAt.is_null())
+        .one(session)
+        .await?;
+    Ok(left.is_some())
+}
+
 /// Whether a run of the team is at work in the ticket's folder now.
 async fn team_at_work(session: &Session, ticket_id: &str) -> Result<bool, DbErr> {
     let run = ai_run::Entity::find()
@@ -290,10 +312,10 @@ pub async fn folder_info(ticket_id: &str) -> Result<Value, Error> {
     let mut head = None;
     let mut dirty = 0;
     let mut blocked = None;
+    // while a check runs, its own commands change the folder: that is not a person's doing
+    let busy = holds_folder(&session, ticket_id).await?;
     if let ("ready", Some(row)) = (folder, &row) {
         let seen = changes::look_to_run(Path::new(&row.path), &row.branch).await;
-        // while a check runs, its own commands change the folder: that is not a person's doing
-        let busy = holds_folder(&session, ticket_id).await?;
         match seen {
             Ok(seen) => {
                 head = Some(short(&seen.head).to_string());
@@ -316,6 +338,9 @@ pub async fn folder_info(ticket_id: &str) -> Result<Value, Error> {
         // an unfinished merge and the like, another branch, or a folder git cannot read: the whole sentence
         "blocked": blocked,
         "waits": run::waits(ticket_id),
+        // what the person asked for meanwhile and does not see happen: it goes on when the check has ended
+        "handover_waits": busy && ["review", "done"].iter().any(|status| move_waits(ticket_id, status)),
+        "words_wait": busy && words_wait(&session, ticket_id).await?,
         "commands": commands,
         "off": setup.off,
         "minutes": setup.minutes,
@@ -347,14 +372,15 @@ pub(crate) async fn after_the_checks(ticket_id: &str, status: &str) -> Result<bo
     if !WAITING.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone()) {
         return Ok(false);
     }
+    run::publish(ticket_id, "handover").await;
     let waited = wait_for_folder(ticket_id, status).await;
     WAITING.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
     waited
 }
 
-/// Whether a move of the ticket to Review waits for its folder: a move to Done that overtakes it does its work too.
-pub(crate) fn review_waits(ticket_id: &str) -> bool {
-    let key = (ticket_id.to_string(), "review".to_string());
+/// Whether the hand-over of a move of the ticket to `status` waits for its folder.
+pub(crate) fn move_waits(ticket_id: &str, status: &str) -> bool {
+    let key = (ticket_id.to_string(), status.to_string());
     WAITING.lock().unwrap_or_else(|e| e.into_inner()).contains(&key)
 }
 

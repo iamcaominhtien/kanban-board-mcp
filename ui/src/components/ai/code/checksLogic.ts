@@ -11,6 +11,9 @@ export const CHECK_NAME: Record<CheckKind, string> = { test: 'Tests', lint: 'Lin
 export const NO_RIGHT = 'You can read this project, not run its commands.';
 export const EDITS_ARE_PUT_BACK = 'Do not edit this folder while the checks run: what changes in it is put back.';
 export const RUN_AT_WORK = 'The team is at work in this folder. The checks start when its run has ended.';
+export const HANDOVER_WAITS = 'The hand-over of this ticket waits until the checks have ended.';
+export const WORDS_WAIT =
+  'Words sent to this run wait until the checks in this folder have ended. There is no need to send them again.';
 export const COMPUTER_BUSY = 'Two other checks run on this computer. This one waits its turn.';
 export const NO_WORKTREE = 'There is no work on this ticket yet. Its folder comes with the first run.';
 export const FOLDER_GONE = 'The folder of this ticket is gone, so nothing can be checked again.';
@@ -193,7 +196,8 @@ function cancelledWords(row: Check, me: string, speaks: boolean): string | null 
   if (alone) return alone;
   if (!speaks) return null;
   if (code === 'stopped') return `Stopped by ${by === me ? 'you' : personWords(by ?? '')}`;
-  if (code === 'closed') return 'The board was closed while this ran.';
+  if (code === 'closed')
+    return row.startedAt ? 'The board was closed while this ran.' : 'Not run: the board was closed.';
   if (code === 'new_commit') return newCommitWords(reason);
   if (code === 'moved') return 'Not run: the branch has a new commit.';
   if (code === 'uncommitted') return 'Not run: the folder has changes that are not in a commit.';

@@ -259,6 +259,10 @@ impl Waiting {
         ai_run::Entity::find_by_id(self.run_id.as_str()).one(&session).await.expect("query").expect("the run").state
     }
 
+    async fn told_that_words_wait(&self) -> bool {
+        kb_ai_work::checks::folder_info(&self.ticket_id).await.expect("folder")["words_wait"] == true
+    }
+
     async fn end_check(&self) {
         let session = database::session();
         let row = ticket_check::Entity::find_by_id(self.check_id.as_str()).one(&session).await.expect("query");
@@ -295,11 +299,13 @@ async fn test_words_for_a_waiting_run_are_kept_during_a_check_and_given_once() {
             commands().await.last().expect("the command").taken_at.is_none(),
             "a runner that starts anew still finds them"
         );
+        assert!(w.told_that_words_wait().await, "{command}: the run's page says that they wait");
         w.end_check().await;
         assert_eq!(runner::poll_commands(false).await.expect("poll"), 1);
         assert_ne!(w.state().await, "needs_input", "{command}");
         assert_eq!(w.stored().await.len(), stored, "{command}");
         assert_eq!(runner::poll_commands(false).await.expect("poll"), 0);
+        assert!(!w.told_that_words_wait().await, "{command}");
         assert_eq!((w.stored().await.len(), w.runs().await), (stored, 1), "{command}");
         w.env.stop().await;
     }

@@ -101,6 +101,11 @@ async fn checked(b: &Board) -> Vec<Value> {
     ended(&b.f.c, &b.ticket).await
 }
 
+/// What the ticket says about its folder and what waits for it.
+async fn folder_of(b: &Board) -> Value {
+    b.f.c.get(&format!("/tickets/{}/checks/folder", b.ticket)).await.json()
+}
+
 async fn row_state(c: &Client, ticket: &str, index: usize) -> String {
     c.get(&url(ticket)).await.json()[index]["state"].as_str().unwrap_or("").to_string()
 }
@@ -744,13 +749,32 @@ async fn test_review_and_then_done_during_a_check_still_opens_the_pull_request()
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     assert!(!said.exists(), "nothing is handed over while the check runs");
+    assert_eq!(folder_of(&b).await["handover_waits"], true, "and the ticket says that it waits");
     std::fs::write(&go, "").expect("go");
 
     let told = || std::fs::read_to_string(&said).unwrap_or_default();
     until(20, async || told().lines().count() >= 2).await;
     assert_eq!(told(), "pr create --draft\npr ready 7\n");
+    assert_eq!(folder_of(&b).await["handover_waits"], false);
     let branch = git(&b.folder, &["symbolic-ref", "--short", "HEAD"]);
     assert_eq!(git(&origin, &["rev-parse", branch.trim()]), git(&b.folder, &["rev-parse", "HEAD"]));
+}
+
+#[tokio::test]
+async fn test_review_waits_for_nothing_when_the_work_is_merged_on_this_machine() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (started, go) = (dir.path().join("started"), dir.path().join("go"));
+    let mut ops = commands(&waits_for(&started, &go), "", "");
+    ops["worktrees"] = json!({"on": true, "handover": "local"});
+    let Some(b) = board("checks_review_local", ops).await else { return };
+    b.f.c.post_empty(&url(&b.ticket)).await.assert_status(202);
+    until(20, async || started.exists()).await;
+    b.f.c.patch(&format!("/tickets/{}", b.ticket), json!({"status": "review"})).await.assert_status(200);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(folder_of(&b).await["handover_waits"], false);
+    b.f.c.patch(&format!("/tickets/{}", b.ticket), json!({"status": "done"})).await.assert_status(200);
+    until(10, async || folder_of(&b).await["handover_waits"] == true).await;
+    std::fs::write(&go, "").expect("go");
 }
 
 #[tokio::test]

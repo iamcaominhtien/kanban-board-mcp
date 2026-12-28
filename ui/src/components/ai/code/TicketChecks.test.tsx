@@ -24,6 +24,8 @@ const folder = (over: Partial<CheckFolder> = {}): CheckFolder => ({
   uncommitted: 0,
   blocked: null,
   waits: null,
+  handoverWaits: false,
+  wordsWait: false,
   commands: COMMANDS,
   off: [],
   minutes: 30,
@@ -729,6 +731,24 @@ describe('what a command did to the folder', () => {
     show({ rows: [...(skipped.length ? [] : [row('test')]), ...waited, ...skipped] });
     await shows('Not run. A merge is open in this folder.');
     expect(words().match(/Not run\./g)).toHaveLength(1);
+  });
+
+  it('a row that waited when the board was closed does not say that it ran', async () => {
+    const reason = { code: 'closed' as const };
+    const waited = row('lint', { state: 'cancelled', startedAt: null, endedAt: null, reason });
+    show({ rows: [row('test'), waited, row('build', { state: 'skipped', reason: { code: 'no_command' } })] });
+    await shows('Not run: the board was closed.');
+    expect(words()).not.toContain('while this ran');
+  });
+
+  it('says while the checks run that the hand-over waits for them', async () => {
+    const rows = [row('test', { state: 'running', took: undefined, endedAt: null }), ...PASSED().slice(1)];
+    show({ rows, folder: folder({ handoverWaits: true }) });
+    await shows('The hand-over of this ticket waits until the checks have ended.');
+    board.rows = PASSED();
+    board.folder = folder();
+    await act(async () => event('passed'));
+    await waitFor(() => expect(words()).not.toContain('The hand-over of this ticket'));
   });
 
   it('with the folder on another branch says so, and not that the ticket has a newer commit', async () => {

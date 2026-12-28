@@ -71,6 +71,10 @@ export interface CheckFolder {
   /** Why no check can start on the folder as it is (an open merge, another branch), as a sentence. */
   blocked: string | null;
   waits: 'run' | 'computer' | null;
+  /** A hand-over that a move of the ticket asked for waits until the check has ended. */
+  handoverWaits: boolean;
+  /** Words sent to the run that asks something wait until the check has ended. */
+  wordsWait: boolean;
   commands: Record<CheckKind, string>;
   off: string[];
   minutes: number;

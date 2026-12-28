@@ -361,7 +361,8 @@ pub async fn copies(dir: &Path, id: &str) -> Vec<String> {
     names.into_iter().filter(|name| found.lines().any(|line| line == name)).collect()
 }
 
-/// Puts back the files of `list`, of which there is a copy, and touches no other; returns what still differs from the
+/// Puts back the files of `list`, of which there is a copy, and touches no other (only after [`backup`]: that refuses a
+/// path which now leads out of the folder through a link); returns what still differs from the
 /// folder's commit. Nothing is overwritten: a file goes only while it is the one of the copy (`marks`), and git then
 /// writes the commit's file only where there is none. A file that was saved again meanwhile stays and is returned.
 ///
@@ -395,7 +396,14 @@ pub async fn restore(dir: &Path, list: &[Change], marks: &Marks) -> Result<Vec<C
     if !tracked.is_empty() {
         // without `-f` it leaves a file that is there alone; it also grumbles about files that were only staged
         let write = quiet(&["checkout-index", "-q", "-u", "-z", "--stdin"]);
-        let _ = git_fed(dir, &write, &[], &tracked).await;
+        if git_fed(dir, &write, &[], &tracked).await.is_err() {
+            // git may end at the first file it cannot write: the ones after it are written one by one
+            for change in list.iter().filter(|c| !new(c)) {
+                if dir.join(change.os_path()).symlink_metadata().is_err() {
+                    let _ = git_fed(dir, &write, &[], &[&change.path[..], &[0]].concat()).await;
+                }
+            }
+        }
     }
     status(dir).await
 }
@@ -589,6 +597,51 @@ mod tests {
             let text = std::fs::read_to_string(path.join(kept)).expect(kept);
             assert_eq!(text, if late { "by hand\n" } else { "one\n" });
         }
+    }
+
+    #[tokio::test]
+    async fn a_file_git_cannot_write_does_not_keep_the_others_away() {
+        let dir = repo().await;
+        let path = dir.path();
+        std::fs::create_dir(path.join("d")).expect("folder");
+        std::fs::write(path.join("d/x"), "one\n").expect("d/x");
+        std::fs::write(path.join("z.txt"), "one\n").expect("z.txt");
+        by_hand(path, &["add", "."]);
+        by_hand(path, &["commit", "-qm", "more"]);
+        std::fs::remove_dir_all(path.join("d")).expect("delete");
+        std::fs::write(path.join("d"), "by the command\n").expect("a file in its place");
+        std::fs::write(path.join("z.txt"), "by the command\n").expect("edit");
+        let list = status(path).await.expect("status");
+        let marks = mark(path, &list).await.expect("marks");
+        std::fs::write(path.join("d"), "saved by hand\n").expect("save");
+
+        let left = restore(path, &list, &marks).await.expect("restore");
+
+        assert_eq!(names(&left), ["d/x", "d"]);
+        assert_eq!(std::fs::read_to_string(path.join("d")).expect("d"), "saved by hand\n");
+        assert_eq!(std::fs::read_to_string(path.join("z.txt")).expect("z.txt"), "one\n");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_folder_that_became_a_link_out_of_the_repository_gets_no_copy_so_nothing_is_put_back() {
+        let dir = repo().await;
+        let path = dir.path();
+        let outside = tempfile::tempdir().expect("outside");
+        std::fs::write(outside.path().join("x"), "a file of a person\n").expect("outside file");
+        std::fs::create_dir(path.join("d")).expect("folder");
+        std::fs::write(path.join("d/x"), "one\n").expect("d/x");
+        by_hand(path, &["add", "."]);
+        by_hand(path, &["commit", "-qm", "more"]);
+        std::fs::remove_dir_all(path.join("d")).expect("delete");
+        std::os::unix::fs::symlink(outside.path(), path.join("d")).expect("link");
+        let list = status(path).await.expect("status");
+
+        let copy = backup(path, "row", &list).await;
+
+        assert!(copy.is_err(), "{copy:?}");
+        let kept = std::fs::read_to_string(outside.path().join("x")).expect("outside file");
+        assert_eq!(kept, "a file of a person\n");
     }
 
     #[tokio::test]
