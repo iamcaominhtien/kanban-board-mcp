@@ -39,6 +39,10 @@ export const road = (release: Release): Stone[] =>
 /** A ticket that waits for a person: it gets the card at the side. */
 export const isAside = (t: ReleaseTicket) => t.state === 'set_aside' && !t.accepted && !t.deleted;
 
+/** An accepted ticket whose join the board refused: it waits until what stands in the way is gone. */
+export const isHeld = (t: ReleaseTicket, release: Release) =>
+  release.state === 'running' && accepted(t) && t.reason?.code === 'refused';
+
 /** "Monday" within the last six days, else "24 Dec". */
 function shownDay(iso: string, now: number): string {
   const at = new Date(iso);
@@ -88,6 +92,7 @@ export function stateWords(t: ReleaseTicket, release: Release, me: string, now: 
   if (t.state === 'in') return inWords(t, me, now);
   if (t.state === 'moved_out') return 'Moved out';
   if (release.state === 'closed') return 'Not in it';
+  if (isHeld(t, release)) return 'Accepted, cannot join yet';
   if (accepted(t)) return acceptedWords(who(t.accepted?.by ?? me, me), release.state === 'paused');
   switch (t.state) {
     case 'set_aside':

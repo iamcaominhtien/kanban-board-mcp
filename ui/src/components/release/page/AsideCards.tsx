@@ -12,11 +12,11 @@ import { TenSeconds } from '../../ai/questions/parts';
 import { useCardActions } from '../../ai/questions/useCardActions';
 import { AiAvatar } from '../../ai/aiUi';
 import { questionOf } from '../../ai/release/AskedRow';
-import { PAUSED_WHY, rowView, type Viewer } from '../../ai/release/releaseLogic';
+import { PAUSED_WHY, rowView, who, type Viewer } from '../../ai/release/releaseLogic';
 import { Button, Note, TextLink } from '../../ai/release/releaseParts';
 import type { ReleaseActions } from '../../ai/release/useReleaseActions';
 import { hourWords } from '../../ai/code/checksLogic';
-import { isAside, pageSaid } from './pageLogic';
+import { isAside, isHeld, pageSaid } from './pageLogic';
 
 type Choice = 'leave' | 'once';
 /** What the board's question can be answered with: "Accept anyway" is pressed in Needs you, or through the window. */
@@ -242,8 +242,11 @@ function failedAnswer(rows: Question[] | undefined, release: Release, ticket: Re
   );
   // a later question means the ticket was set aside again: what failed before that is over
   const newest = about?.reduce<Question | undefined>((a, b) => (a && a.askedAt > b.askedAt ? a : b), undefined);
-  if (!newest?.action?.result || !newest.action.failed) return null;
-  const key = newest.answer?.key;
+  let key: string | undefined;
+  if (newest?.action?.result && newest.action.failed) key = newest.answer?.key ?? 'leave';
+  // asked again at once because it failed: the board says so on the new question
+  else if (newest?.state === 'open') key = newest.action?.unmet;
+  if (!key) return null;
   return key === 'once' || key === 'accept' ? key : 'leave';
 }
 
@@ -362,6 +365,17 @@ function DoneCard({
   );
 }
 
+/** A ticket somebody accepted that the board cannot join yet: its reason, as the plain list says it. */
+function HeldCard({ ticket, viewer }: Readonly<{ ticket: ReleaseTicket; viewer: Viewer }>) {
+  return (
+    <section className="rp-aside" data-ticket={ticket.key} aria-label={`Cannot join yet: ${ticket.key}`}>
+      <h2 className="rp-h3">Cannot join yet: {ticket.key}</h2>
+      <p>{`Accepted by ${who(ticket.accepted?.by ?? viewer.me, viewer.me)}.`}</p>
+      <Note tone="bad">{ticket.reason?.text}</Note>
+    </section>
+  );
+}
+
 /** What a card says once its ticket is not set aside any more; null when the card goes. */
 function after(ticket: ReleaseTicket, before: Done | null): Done | null {
   if (ticket.state === 'moved_out') return 'left';
@@ -389,6 +403,7 @@ export function AsideCards(
       {release.tickets.map((ticket) => {
         if (isAside(ticket))
           return <AsideCard key={ticket.key} {...props} ticket={ticket} onAccept={() => onAccept(ticket.key)} />;
+        if (isHeld(ticket, release)) return <HeldCard key={ticket.key} ticket={ticket} viewer={props.viewer} />;
         const done = next.get(ticket.key);
         return (
           done && (

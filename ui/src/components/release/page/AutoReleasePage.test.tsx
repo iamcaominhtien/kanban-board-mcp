@@ -482,6 +482,23 @@ describe('releasepage.aside, what can go another way', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('a failed answer is still said when the board has asked again at once', async () => {
+    const action = { ...asked().action, unmet: 'leave' };
+    board.questions = [asked({ id: 'q2', action })];
+    show();
+    await shows("Couldn't move it out. Nothing was changed.");
+  });
+
+  it('an accepted ticket the board cannot join says why', async () => {
+    show(
+      without('KAN-211', {
+        accepted: { by: 'user', text: 'good enough' },
+        reason: { code: 'refused', by: '', text: 'The folder of release 5.12 has changes.' },
+      }),
+    );
+    await shows('Cannot join yet: KAN-211', 'The folder of release 5.12 has changes.', 'Accepted, cannot join yet');
+  });
+
   it('failed_accept: said on the card, and "Try again" opens the window', async () => {
     show();
     await waitFor(() => expect(button('Accept anyway')).toBeTruthy());
