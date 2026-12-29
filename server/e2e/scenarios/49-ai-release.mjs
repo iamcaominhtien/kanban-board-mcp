@@ -1083,6 +1083,30 @@ export default {
         (body) => body.tickets.splice(1),
         (page) => page.getByText("0 of 1 in, 1 waiting").waitFor(),
       );
+      // eleven tickets with long and Vietnamese names, in the narrower of the two desk windows: nothing is cut off
+      const names = [
+        "Giữ bộ lọc khi người dùng quay lại trang, kể cả sau khi đóng trình duyệt và mở lại vào hôm sau",
+        `Keep the filter ${"and the sort order ".repeat(8)}`,
+      ];
+      await p.setViewportSize({ width: 1280, height: 900 });
+      await look(
+        "page-eleven",
+        (body) => {
+          const [first] = body.tickets;
+          body.tickets = Array.from({ length: 11 }, (_, n) => ({
+            ...first,
+            key: `${first.key}0${n}`,
+            title: names[n] ?? first.title,
+          }));
+        },
+        async (page) => {
+          await page.getByText("0 of 11 in, 11 waiting").waitFor();
+          await page.getByText(names[0]).waitFor();
+          const cut = await page.locator(".rp-home").evaluate((el) => el.scrollWidth - el.clientWidth);
+          if (cut > 0) throw new Error(`long names push the page sideways: ${cut}`);
+        },
+      );
+      await p.setViewportSize({ width: 1440, height: 900 });
       await look(
         "page-many",
         (body) => {
