@@ -358,6 +358,6 @@ const KB = (() => {
     show(wanted, query.get('live') === '1');
     if (query.get('from')) arrive(query.get('from'), wanted);
   }
-  return { start, show: open, go, set, redraw: again, over, ids: () => Object.keys(page.render), state: S, picked: () => S.picked };
+  return { start, show: open, go, set, redraw: again, over, ids: () => Object.keys(page.render), state: S, picked: () => S.picked, leaving: () => Boolean(busy) && leaving };
 })();
 window.KB = KB;

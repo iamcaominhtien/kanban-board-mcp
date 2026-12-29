@@ -53,7 +53,7 @@
 .face-118 { width: var(--size-118); height: var(--size-118); font-size: var(--text-44); }
 
 /* ---- characters on a card, on the shelf and on the road ---- */
-.desk .tk.tk-cast { overflow: visible; padding-right: var(--space-118); }
+.desk .tk.tk-cast { overflow: visible; padding: var(--space-14) var(--space-118) var(--space-15) var(--space-18); }
 .tk-cast > .cast { position: absolute; right: var(--space-4); bottom: var(--space-0); }
 .tk-cast > .face { position: absolute; right: var(--space-10); top: var(--space-8); }
 /* a letter stands where the character would */
@@ -183,7 +183,7 @@
 .lock-date { margin-top: calc(var(--space-4) * -1); font-size: var(--text-20); font-weight: var(--weight-700); }
 .lock-board { position: absolute; top: var(--space-0); }
 .lock-board .tk, .lock-board .col-head { cursor: default; }
-.desk .tk.tk-face { overflow: visible; padding-right: var(--space-64); }
+.desk .tk.tk-face { overflow: visible; padding: var(--space-0) var(--space-64) var(--space-0) var(--space-16); }
 .tk-face > .face { position: absolute; right: var(--space-10); top: var(--space-8); }
 .lock-tick { position: absolute; right: var(--space-14); top: var(--space-18); width: var(--size-28); height: var(--size-28); }
 .lock-tick circle { fill: var(--paint-cypress); }

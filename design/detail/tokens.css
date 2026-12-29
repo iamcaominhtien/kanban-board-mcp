@@ -276,6 +276,25 @@
   --at-line-step: 68px;
   --at-list-y: 300px;
   --at-tall-foot: 210px;
+  /* the same on an upright screen: from the foot, but for the first and the last */
+  --at-up-caller-x: 20px;
+  --at-up-caller: 1240px;
+  --at-up-card: 780px;
+  --at-up-tall-foot: 386px;
+  --at-up-row: 370px;
+  --at-up-take: 150px;
+  --at-up-list: 1140px;
+  --at-up-line: 126px;
+  /* a character on a card and on the shelf: cast.md */
+  --at-cast-right: 4px;
+  --at-cast-words: 118px;
+  --at-face-right: 10px;
+  --at-face-top: 8px;
+  --at-face-words: 64px;
+  --at-shelf-right: 200px;
+  --at-shelf-up: 188px;
+  --at-shelf-step: 180px;
+  --at-shelf-two: 36px;
   /* a call over another app: corner.md */
   --at-window-foot: 48px;
   --at-window-caller-x: 568px;

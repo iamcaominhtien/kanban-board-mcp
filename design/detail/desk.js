@@ -194,7 +194,12 @@ const D = (() => {
   const skel = () => '<span class="wg-skel" data-v="Loading bars"><i></i><i></i><i></i></span><span class="sr">Loading</span>';
   const h = (a, b) => `<h2 class="wg-h" data-v="Heading of a widget"><span>${esc(a)}</span>${b ? `<span>${esc(b)}</span>` : ''}</h2>`;
   const s = (t, f, cls = '') => `<span class="wg-s${cls}" data-v="Small line of a widget"${at({ f })}>${esc(t)}</span>`;
-  const b = (t, f, cls = '') => `<span class="wg-b${cls}" data-v="Main sentence of a widget"${at({ f })}>${esc(t)}</span>`;
+  /** The main sentence. Each of its sizes (`b-17` and so on) has its own row in the tables. */
+  const b = (t, f, cls = '') => {
+    const size = / b-(\d+)/.exec(cls);
+    const name = size ? `Main sentence of a widget, ${size[1]} px` : 'Main sentence of a widget';
+    return `<span class="wg-b${cls}" data-v="${name}"${at({ f })}>${esc(t)}</span>`;
+  };
   const n = (t, f, cls = '') => `<span class="wg-n${cls}" data-v="Big number" ${at({ f })}>${esc(t)}</span>`;
   const rows = (list, f) => `<span class="wg-rows wg-low">${list.map(([a, c, d]) => `<span class="wg-row" data-v="Row in a widget"${at({ f })}><span class="wg-two"><b>${esc(a)}</b>${d ? `<span>${esc(d)}</span>` : ''}</span><em>${esc(c)}</em></span>`).join('')}</span>`;
   const grow = '<span class="wg-grow"></span>';

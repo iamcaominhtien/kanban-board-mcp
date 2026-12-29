@@ -97,6 +97,8 @@ const FLOW = (() => {
   /** Whether the card on the stage takes a click: not while it moves, nor for 400 ms after another question came in front. */
   function takes() {
     const now = performance.now();
+    // what stands on the stage is on its way out: a click on its card would count on the card that comes
+    if (KB.leaving()) return false;
     const card = document.querySelector('.stage .ask');
     const who = card ? caller ?? 'offer' : '';
     if (stood !== null && who !== stood) opens = Infinity;

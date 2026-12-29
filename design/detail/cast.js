@@ -108,8 +108,10 @@ const CAST = (() => {
     // the card speaks for its character: one text for each card, the picture itself is hidden
     const spoken = said === undefined ? /role="img" aria-label="([^"]*)"/.exec(inside)?.[1] : esc(said);
     const rest = spoken ? html.slice(at0, close).replace(/ aria-label="([^"]*)"/, (m, label) => ` aria-label="${label}. ${spoken}"`) : html.slice(at0, close);
+    // its room for the words is smaller than that of a card without one: a row of its own in the tables
+    const named = rest.replace(/data-v="(Card, (?:whole|half))"/, 'data-v="$1, with a character"');
     const picture = spoken ? inside.replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"') : inside;
-    return `${html.slice(0, open)}${tag}${rest}${picture}${html.slice(close)}`;
+    return `${html.slice(0, open)}${tag}${named}${picture}${html.slice(close)}`;
   }
 
   // ---- the board of design/source/CallTry and CallLock, with the characters on their cards
