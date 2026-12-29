@@ -49,6 +49,10 @@ export default {
       await rules().getByRole("button", { name: "Names of new test files" }).waitFor();
       const time = await rules().getByLabel("Sent once a day, at").inputValue();
       if (time !== "07:30") throw new Error(`the time is ${time}`);
+      // Esc closes the rules only: Settings stays behind them
+      await p.keyboard.press("Escape");
+      await rules().waitFor({ state: "detached" });
+      await p.getByRole("button", { name: "What AI may do without you" }).click();
       await rules().getByRole("button", { name: "Back to Settings" }).click();
       await rules().waitFor({ state: "hidden" });
     });

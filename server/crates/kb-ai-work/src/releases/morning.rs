@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::Error;
+use super::states::ReleaseState;
 
 /// How often the time is looked at.
 const EVERY: Duration = Duration::from_secs(30);
@@ -23,6 +24,16 @@ const LATE_MINUTES: i64 = 15;
 const FIRST_LOOK_HOURS: i64 = 24;
 /// The author of the comment on the release.
 const BOARD: &str = "The board";
+
+/// The states of a release that a note can tell about.
+const PAST_DRAFT: [ReleaseState; 6] = [
+    ReleaseState::Running,
+    ReleaseState::Paused,
+    ReleaseState::Ready,
+    ReleaseState::HandedOver,
+    ReleaseState::Released,
+    ReleaseState::Closed,
+];
 
 /// When this server started.
 static STARTED: OnceLock<DateTime<Utc>> = OnceLock::new();
@@ -88,7 +99,8 @@ pub async fn look() -> Result<(), Error> {
     let looked = LOOKED.lock().unwrap_or_else(PoisonError::into_inner).replace(now);
     let local = kb_notify::local(&now);
     let releases = release::Entity::find()
-        .filter(release::Column::State.ne("draft"))
+        // the states past draft, by name: a row in no known state must not make the board take the lock below
+        .filter(release::Column::State.is_in(PAST_DRAFT.map(ReleaseState::name)))
         .order_by_asc(release::Column::CreatedAt)
         .all(&session)
         .await?;

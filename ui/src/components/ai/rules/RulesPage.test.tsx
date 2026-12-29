@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** The states of design/detail/states.json for `rules.page.*`. */
+import { ROLE_DIALOG } from '../../../utils/openDialogs';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -70,6 +71,12 @@ it('normal: three lists, the last one fixed and marked with what the board stops
   expect(words()).toContain('Spending moneyasked of the AI');
   expect(words()).toContain('The board itself stops a push to develop');
   expect(screen.queryByRole('button', { name: /Spending money/ })).toBeNull();
+});
+
+it('dialog: the screen behind it leaves the keys to it', async () => {
+  await show();
+  const page = screen.getByRole('dialog', { name: 'What AI may do without you' });
+  expect(page.matches(ROLE_DIALOG)).toBe(true);
 });
 
 it('adding: Enter stores the new sentence and says who added it', async () => {
