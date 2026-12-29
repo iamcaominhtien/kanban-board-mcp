@@ -106,6 +106,7 @@ import { USE_GO, VERSION_OK } from './ai/release/releaseLogic';
 import { Note } from './ai/release/releaseParts';
 import { ReleaseScreens } from './release/ReleaseScreens';
 import { TicketRelease } from './ai/release/TicketRelease';
+import { ChosenForYou } from './ai/rules/ChosenForYou';
 import { Fold } from './ai/code/checksMotion';
 import { useUnsavedTitle } from './unsavedTitles';
 import { OPEN_DIALOG } from '../utils/openDialogs';
@@ -2369,6 +2370,7 @@ function TicketModalInner({
                         </div>
 
                         <TicketRelease ticket={ticket} onOpen={openRelease} />
+                        <ChosenForYou key={ticket.id} ticketId={ticket.id} onOpen={openRelease} />
 
                         {/* Description */}
                         <div

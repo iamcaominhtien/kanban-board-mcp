@@ -24,6 +24,30 @@ pub const USE_GO: &str = "Use Go";
 /// The refusal of any other status set by hand on an open release.
 pub const STATUS_FOLLOWS: &str = "The status of a release follows the release.";
 
+/// The refusal a run gets when it would change what a person approved (issue #498).
+pub const FROZEN: &str = "403: this release was approved, so a run cannot change its goal, or add, change or delete a \
+                          criterion of a ticket in it, or delete that ticket. Ask a person with ai_run(action='ask').";
+
+/// Refuses a run that would change what was approved: the ticket is an approved open release, or is in one. A person
+/// is never refused.
+pub(super) async fn keep_approved(session: &Session, ticket_id: &str) -> Result<(), Error> {
+    if !act::current_ai().is_some_and(|ai| kb_base::pyjson::truthy(&ai)) {
+        return Ok(());
+    }
+    // released ones are held too: what went out is what was approved
+    let approved = |release: &release::Model| !["draft", "closed"].contains(&release.state.as_str());
+    let mut frozen = release_of(session, ticket_id).await?.is_some_and(|release| approved(&release));
+    let rows = release_ticket::Entity::find()
+        .filter(release_ticket::Column::TicketId.eq(ticket_id))
+        .filter(release_ticket::Column::State.ne("moved_out"))
+        .all(session)
+        .await?;
+    for row in rows {
+        frozen = frozen || release_of(session, &row.release_id).await?.is_some_and(|release| approved(&release));
+    }
+    if frozen { Err(Error::Forbidden(FROZEN.to_string())) } else { Ok(()) }
+}
+
 /// Whether a release in `state` is open.
 pub fn is_open(state: &str) -> bool {
     !ENDED.contains(&state)
@@ -133,6 +157,7 @@ pub(super) async fn check_status(session: &Session, ticket: &ticket::Model, stat
         return Ok(());
     }
     let Some(release) = release_of(session, &ticket.id).await? else { return Ok(()) };
+    keep_approved(session, &ticket.id).await?;
     if status == "done" && release.state != "released" {
         return Err(Error::Conflict(USE_GO.to_string()));
     }

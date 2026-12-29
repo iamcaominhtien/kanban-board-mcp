@@ -36,6 +36,7 @@ fn settings_events(overrides: &[(&str, Value)]) -> Value {
         ("budget_warning", "Budget passed a warning level", false, false),
         ("access_request", "Someone asked for access to Docs", false, false),
         ("day_card", "The day in one card", false, false),
+        ("morning_note", "The morning note of a release", false, false),
         ("window_wait", "Runs wait for the next usage window", false, false),
         ("lesson", "An AI proposed a lesson for the project", false, false),
     ];

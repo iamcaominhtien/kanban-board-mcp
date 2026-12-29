@@ -392,6 +392,14 @@ describe('answering', () => {
     expect(await screen.findByText(/Answered by Ha Nguyen, /)).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('says where to change a choice that is built into joined work', async () => {
+    await open(question());
+    const why = 'KAN-205 has joined already: change this from “Chosen for you” on the ticket.';
+    http.post.mockImplementationOnce(() => refused(why));
+    fireEvent.click(button(SUGGESTED));
+    expect(await screen.findByText(why)).toBeTruthy();
+  });
 });
 
 const taken = (over: Partial<Question> = {}) =>
@@ -403,6 +411,15 @@ const taken = (over: Partial<Question> = {}) =>
   });
 
 describe('after the answer', () => {
+  it('says where to change a suggestion that is built into joined work', async () => {
+    await open(taken());
+    const why = 'KAN-205 has joined already: change this from “Chosen for you” on the ticket.';
+    http.post.mockImplementationOnce(() => refused(why));
+    fireEvent.click(button('Change'));
+    fireEvent.click(button(OTHER));
+    expect(await screen.findByText(why)).toBeTruthy();
+  });
+
   it('keeps its answer on Esc after a click by mouse too, when the focus is on the card', async () => {
     await open(question({ state: 'defaulted', answer: { key: 'leave', label: 'Leave it for 5.13' } }));
     fireEvent.pointerDown(button('Change'));

@@ -71,7 +71,7 @@ impl From<svc_tickets::Error> for ToolError {
     fn from(err: svc_tickets::Error) -> Self {
         match err {
             svc_tickets::Error::Value(message) => ToolError::Value(message),
-            svc_tickets::Error::Conflict(message) => ToolError::Value(message),
+            svc_tickets::Error::Conflict(message) | svc_tickets::Error::Forbidden(message) => ToolError::Value(message),
             svc_tickets::Error::NoResult(message) | svc_tickets::Error::Other(message) => ToolError::Other(message),
             svc_tickets::Error::Db(err) => err.into(),
         }
