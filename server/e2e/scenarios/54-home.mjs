@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ensureProject, createTicket } from '../lib/ui.mjs';
 
@@ -254,6 +255,144 @@ c.commit()`;
       const status = (await api('get', `/tickets/${made.id}`)).status;
       if (status !== 'done') throw new Error(`the ticket is ${status}`);
       await s.shot('closed');
+    });
+    await s.step('the next ticket is started from Home, only after "Start"', async () => {
+      s.server.signIn();
+      s.server.fake({ FAKE_CLAUDE_MODE: 'v2' });
+      const [alpha] = (await api('get', '/projects')).filter((x) => x.name === 'Alpha');
+      await api('post', `/projects/${alpha.id}/ai/teams`, {
+        name: 'Frontend team',
+        working_dir: s.server.dirs.repo,
+      });
+      await p.setViewportSize({ width: 1920, height: 1080 });
+      await home();
+      const next = widget('Next up');
+      await next.getByText('Write the guide').waitFor({ timeout: 15000 });
+      const runs = async () => {
+        const list = await api('get', '/tickets/ALP-2/ai/runs');
+        return (Array.isArray(list) ? list : list.runs).length;
+      };
+      await next.getByRole('button', { name: 'Start the next ticket' }).click();
+      await next.getByText('Start with Frontend team?').waitFor();
+      await next.getByRole('button', { name: 'Not now' }).click();
+      if (await runs()) throw new Error('a run was started without "Start"');
+      await next.getByRole('button', { name: 'Start the next ticket' }).click();
+      await s.shot('confirm');
+      await next.getByRole('button', { name: 'Start', exact: true }).click();
+      await next.getByText('Frontend team started.').waitFor();
+      if ((await runs()) !== 1) throw new Error(`${await runs()} runs`);
+      await s.shot('started');
+    });
+    await s.step('every widget keeps its words inside its box, with sample, long and empty data', async () => {
+      const read = (name) => JSON.parse(readFileSync(new URL(`../../../design/home/${name}`, import.meta.url)));
+      const sample = read('home-snapshot.json');
+      const long = 'Giữ trạng thái bộ lọc khi người dùng tải lại trang hoặc đổi dự án và cả khi mất mạng giữa chừng';
+      // every string a person wrote gets long; keys, states and times stay what the widgets read
+      const written = new Set(['title', 'name', 'text', 'note', 'by', 'person', 'account']);
+      const stretch = (value, key) => {
+        // the columns' names are the board's own, not the person's
+        if (key === 'columns') return value.map((c) => ({ ...stretch(c, ''), name: c.name }));
+        if (Array.isArray(value)) return value.map((v) => stretch(v, key));
+        if (value && typeof value === 'object')
+          return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, stretch(v, k)]));
+        if (typeof value === 'string' && written.has(key)) return long;
+        return value;
+      };
+      const empty = {
+        ...sample,
+        columns: sample.columns.map((c) => ({ ...c, total: 0, tickets: [] })),
+        reviews: [],
+        questions: [],
+        overdue: [],
+        ready_to_close: [],
+        waiting_on: [],
+        pulls: [],
+        usage: [],
+        tokens_by_day: [],
+        next_up: null,
+        away: null,
+        release: null,
+        queue: [],
+        recent: [],
+        people: [],
+        context: [],
+        done_today: 0,
+        day: { ...sample.day, rows: [] },
+        board_ai: { ready: false, account: null },
+      };
+      const batches = [
+        ['your_turn:3x1', 'next_up:2x1', 'away:2x1', 'ticket:2x1', 'at_work:2x2', 'board:6x2', 'release:6x1'],
+        [
+          'waiting_to_start:2x1',
+          'just_now:2x1',
+          'day_so_far:4x1',
+          'context:2x1',
+          'one_column:2x2',
+          'people:2x1',
+          'board_ai:2x1',
+          'done_today:1x1',
+        ],
+        ['your_turn:1x1', 'review:2x1', 'claude_usage:1x1', 'at_work:2x1', 'apps:2x1', 'open_board:1x1'],
+      ];
+      await p.setViewportSize({ width: 2560, height: 1080 });
+      let body = sample;
+      await p.route('**/api/home*', (route) => route.fulfill({ json: body }));
+      try {
+        for (const [name, data] of [
+          ['sample', sample],
+          ['long', stretch(sample, '')],
+          ['empty', empty],
+        ]) {
+          body = data;
+          for (const [i, batch] of batches.entries()) {
+            await p.goto(`${s.server.base}/?home=1&widgets=${batch.join(',')}`);
+            await p.locator('section.wg .wg-p > *').first().waitFor();
+            await p.waitForFunction(() => !document.querySelector('.wg-skel'));
+            const drawn = await p.locator('section.wg').count();
+            if (drawn !== batch.length) throw new Error(`${name} ${i}: ${drawn} of ${batch.length} widgets are drawn`);
+            const out = await p.evaluate(() => {
+              const found = [];
+              for (const section of document.querySelectorAll('section.wg')) {
+                const box = section.getBoundingClientRect();
+                for (const el of section.querySelectorAll('.wg-p *:not(svg, svg *, .sr)')) {
+                  if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+                  if (el.closest('.sr')) continue;
+                  const r = el.getBoundingClientRect();
+                  if (
+                    r.right > box.right + 1 ||
+                    r.bottom > box.bottom + 1 ||
+                    r.left < box.left - 1 ||
+                    r.top < box.top - 1
+                  ) {
+                    found.push(`${section.getAttribute('aria-label')}: "${el.textContent.slice(0, 40)}"`);
+                  }
+                }
+              }
+              // a time of a 12-hour clock ("4:40 PM") stays on one line
+              for (const at of document.querySelectorAll('.wg-queue em')) {
+                if (
+                  at.getClientRects().length &&
+                  at.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(at).fontSize)
+                ) {
+                  found.push(`Waiting to start: "${at.textContent}" wraps`);
+                }
+              }
+              return found;
+            });
+            // the picture is taken once the widgets have faded in
+            await p.waitForFunction(() =>
+              document
+                .getAnimations()
+                .every((a) => a.playState !== 'running' || a.effect.getTiming().iterations === Infinity),
+            );
+            await s.shot(`${name}-${i}`);
+            if (out.length) throw new Error(`${name}: words outside the box: ${out.join('; ')}`);
+          }
+        }
+      } finally {
+        await p.unroute('**/api/home*');
+        await p.setViewportSize({ width: 1600, height: 1000 });
+      }
     });
   },
 };

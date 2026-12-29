@@ -30,6 +30,8 @@ export interface Reading {
 interface Question {
   project: string | null;
   days: Period;
+  /** Set after an absence: the answer then says what changed since. */
+  since?: string;
 }
 
 const statusOf = (error: unknown): number | undefined =>
@@ -90,7 +92,7 @@ function onEvents(onEvent: () => void): () => void {
  * @param gone - Called when the asked project is not there any more.
  * @returns `ask` reads again at once, forgetting the last answer's tag; `stop` ends it.
  */
-function watch({ project, days }: Question, set: Show, gone: () => void) {
+function watch({ project, days, since }: Question, set: Show, gone: () => void) {
   let live = true;
   let running = false;
   let again = false;
@@ -101,7 +103,7 @@ function watch({ project, days }: Question, set: Show, gone: () => void) {
   async function once() {
     try {
       const response = await client.get<HomeSnapshot>('/api/home', {
-        params: { project: project ?? undefined, days },
+        params: { project: project ?? undefined, days, since },
         headers: etag ? { 'If-None-Match': etag } : {},
         validateStatus: (status) => status === 200 || status === 304,
         timeout: TIMEOUT_MS,
@@ -173,7 +175,7 @@ function watch({ project, days }: Question, set: Show, gone: () => void) {
  * @param ready - False while the desktop app is still starting its server.
  * @param onGone - Called when the asked project is not there any more.
  */
-export function useSnapshot({ project, days }: Question, ready: boolean, onGone: () => void): Reading {
+export function useSnapshot({ project, days, since }: Question, ready: boolean, onGone: () => void): Reading {
   const [reading, setReading] = useState<Shown>({ data: null, state: 'loading', since: null });
   const ask = useRef<() => void>(() => undefined);
   const gone = useRef(onGone);
@@ -181,10 +183,10 @@ export function useSnapshot({ project, days }: Question, ready: boolean, onGone:
 
   useEffect(() => {
     if (!ready) return undefined;
-    const watching = watch({ project, days }, setReading, () => gone.current());
+    const watching = watch({ project, days, since }, setReading, () => gone.current());
     ask.current = watching.ask;
     return watching.stop;
-  }, [project, days, ready]);
+  }, [project, days, since, ready]);
 
   const retry = useCallback(() => {
     setReading((r) => (r.state === 'failed' ? { ...r, state: 'loading' } : r));

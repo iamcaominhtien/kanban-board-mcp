@@ -20,10 +20,12 @@ import type { AnswerBody, Question, QuestionOption } from '../../types/questions
 import { sentLine } from '../../components/ai/questions/words';
 import { detailOf } from './detail';
 import { useFocusBack } from './useFocusBack';
+import { opener } from './open';
 import { short, when } from './format';
+import { SUN_SMALL, SUN_WIDE } from './moreArt';
 import { SUN_ART } from './shelfArt';
 import type { WidgetProps } from './types';
-import { Art, Frame, Head } from './Widget';
+import { Art, Frame, Head, Why } from './Widget';
 
 /** How long why something did not happen stays. */
 export const WHY_MS = 6000;
@@ -258,6 +260,12 @@ function useShown(open: readonly Question[], flow: Flow | null, posting: Questio
 export const askerOf = ({ asker }: Question): string =>
   asker?.kind === 'board' ? 'The board' : (asker?.team ?? asker?.label ?? 'The team');
 
+/** "At 14:40: In the URL", the same in the heading of the widget of 3 × 1. */
+function headDeadline({ defaultAt, options }: Question, now: number): string | null {
+  const suggested = options.find((o) => o.suggested);
+  return defaultAt && suggested ? `At ${when(defaultAt, now)}: ${suggested.label}` : null;
+}
+
 /** "At 14:40 it goes on with “In the URL”.", for a question that takes its suggestion by itself. */
 function Deadline({ question, now }: { question: Question; now: number }) {
   const suggested = question.options.find((o) => o.suggested);
@@ -308,14 +316,14 @@ interface FieldProps extends Omit<ChoicesProps, 'openTicket'> {
 }
 
 /** A question without options: a field that takes the focus only when clicked, and "Send". */
-function TextAnswer({ question, off, send, text, setText }: FieldProps) {
+function TextAnswer({ question, off, send, text, setText, row }: FieldProps & { row?: boolean }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const words = text.trim();
     if (words && !off) send(question, { text: words }, 'Your answer');
   };
   return (
-    <form className="wg-answer" onSubmit={submit}>
+    <form className={row ? 'field-row' : 'wg-answer'} onSubmit={submit}>
       <input
         className="field wg-over"
         aria-label="Your answer"
@@ -332,28 +340,41 @@ function TextAnswer({ question, off, send, text, setText }: FieldProps) {
   );
 }
 
-/** Why an answer did not go, for six seconds. */
-const Why = ({ words }: { words: string }) => (
-  <span className="wg-s t-red" role="alert">
-    {words}
-  </span>
-);
+interface QuestionBodyProps {
+  question: Question;
+  more: number;
+  /** Said in the heading instead of how many more wait. */
+  right?: string | null;
+  /** The widget of 3 × 1. */
+  wide: boolean;
+  children: ReactNode;
+}
 
 /** The question as the widget draws it, with what stands under it. */
-function QuestionBody({ question, more, children }: { question: Question; more: number; children: ReactNode }) {
+function QuestionBody({ question, more, right, wide, children }: QuestionBodyProps) {
+  const rest = more > 0 ? `${short(more)} more` : null;
   return (
     <>
-      <Art size="2x2">{SUN_ART}</Art>
-      <Head right={more > 0 ? `${short(more)} more` : null}>{askerOf(question)} asks</Head>
-      <span className="wg-b b-25 wg-ask">{question.text}</span>
+      <Art size={wide ? '3x1' : '2x2'}>{wide ? SUN_WIDE : SUN_ART}</Art>
+      <Head right={right ?? rest}>{askerOf(question)} asks</Head>
+      <span className={wide ? 'wg-b b-17 up-5' : 'wg-b b-25 wg-ask'}>{question.text}</span>
       {children}
     </>
   );
 }
 
 /** The field and its button for a question without options. */
-function FieldBody(props: FieldProps & { why: string | null }) {
-  const { question, why } = props;
+function FieldBody(props: FieldProps & { why: string | null; wide: boolean }) {
+  const { question, why, wide } = props;
+  if (wide) {
+    return (
+      <>
+        <Head right={question.ticketId}>{askerOf(question)} asks</Head>
+        {why ? <Why words={why} /> : <span className="wg-b wg-b-one b-17 up-5">{question.text}</span>}
+        <TextAnswer key={question.id} {...props} row />
+      </>
+    );
+  }
   return (
     <>
       <Head right={question.ticketId}>{askerOf(question)} asks</Head>
@@ -426,21 +447,54 @@ function Answered({ question, row, why, more, next }: AnsweredProps) {
 }
 
 /** Nothing to answer: the next thing to do is what was done today. */
-function NothingToAnswer({ done, why }: { done: number; why: string | null }) {
+function NothingToAnswer({ done, why, wide }: { done: number; why: string | null; wide: boolean }) {
   return (
     <>
       <Head>Next up</Head>
       <span className="wg-grow" />
       {why && <Why words={why} />}
-      <span className="wg-n">0</span>
-      <span className="wg-b b-17">to answer</span>
+      {!wide && (
+        <>
+          <span className="wg-n">0</span>
+          <span className="wg-b b-17">to answer</span>
+        </>
+      )}
       <span className="wg-b wg-b-one b-17">{short(done)} done today</span>
     </>
   );
 }
 
+/** How many questions wait, at 1 × 1: a click opens the one that has waited longest. */
+function ToAnswer(props: WidgetProps) {
+  const open = waiting(props.snapshot?.questions ?? []);
+  const [first] = open;
+  const long = open.length >= 1000;
+  return (
+    <Frame
+      {...props}
+      id="your_turn"
+      name="Your turn"
+      tone="orange"
+      what="your questions"
+      title={first?.text}
+      empty={!first}
+      onOpen={first?.ticketId ? opener(props, first.ticketId) : undefined}
+      openLabel="Open Your turn"
+    >
+      {first && !long && <Art size="1x1">{SUN_SMALL}</Art>}
+      <span className={long ? 'wg-n n-42' : 'wg-n'}>{short(open.length)}</span>
+      <span className="wg-b b-17 low">to answer</span>
+    </Frame>
+  );
+}
+
 /** The question that has waited longest, answered on Home. */
 export function YourTurn(props: WidgetProps) {
+  return props.size === '1x1' ? <ToAnswer {...props} /> : <Turn {...props} />;
+}
+
+/** "Your turn" with its answers, at 2 × 2 and at 3 × 1. */
+function Turn(props: WidgetProps) {
   const { snapshot, off, ask } = props;
   // F8: the button that was pressed goes away, so the focus goes to what took its place
   const focusBack = useFocusBack('.wg-btns button:not(:disabled)', 'input:not(:disabled)', '.wg-hit');
@@ -489,26 +543,29 @@ export function YourTurn(props: WidgetProps) {
     else ask({ command: 'open-board', project: shown.projectId });
   };
   const empty = !shown;
+  const wide = props.size === '3x1';
   const answered = flow?.phase === 'answered';
 
   let body: ReactNode;
-  if (!shown) body = <NothingToAnswer done={snapshot?.doneToday ?? 0} why={why} />;
+  if (!shown) body = <NothingToAnswer done={snapshot?.doneToday ?? 0} why={why} wide={wide} />;
   else if (flow?.phase === 'answered')
     body = <Answered question={shown} row={flow.row} why={why} more={more} next={answer.next} />;
   else if (flow) {
     body = (
-      <QuestionBody question={shown} more={more}>
+      <QuestionBody question={shown} more={more} wide={wide}>
         <OnItsWay flow={flow} why={why} off={off} undo={answer.undo} />
       </QuestionBody>
     );
   } else if (shown.options.length === 0) {
     const setText = (text: string) => setDrafts((all) => ({ ...all, [shown.id]: text }));
     const field = { question: shown, off: off || sending, send, text: drafts[shown.id] ?? '', setText };
-    body = <FieldBody {...field} why={why} />;
+    body = <FieldBody {...field} why={why} wide={wide} />;
   } else {
+    // at 3 × 1 the time of the suggestion stands in the heading, and why nothing went in the line under it
+    const under = wide ? null : <Deadline question={shown} now={props.now} />;
     body = (
-      <QuestionBody question={shown} more={more}>
-        {why ? <Why words={why} /> : <Deadline question={shown} now={props.now} />}
+      <QuestionBody question={shown} more={more} wide={wide} right={wide ? headDeadline(shown, props.now) : null}>
+        {why ? <Why words={why} /> : under}
         <Choices question={shown} off={off || sending} send={send} openTicket={openTicket} />
       </QuestionBody>
     );

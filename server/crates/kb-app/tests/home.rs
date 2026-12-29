@@ -634,6 +634,9 @@ async fn the_lists_beside_the_board_follow_their_rules() {
     assert_eq!(body["waiting_on"][0]["person"], "Tran Vu");
     assert_eq!(body["overdue"], json!([{"key": "KAN-5", "title": "Title of KAN-5", "due": date(-2)}]));
     assert_eq!(body["next_up"]["key"], "KAN-3", "KAN-4 is more urgent and blocked");
+    // a person has it, so a run would go to the project's only team
+    assert_eq!(body["next_up"]["team"], json!({"id": "team1", "name": "Frontend team"}));
+    assert_eq!(body["next_up"]["teams"], 1);
     assert_eq!(
         body["ready_to_close"],
         json!([{"key": "KAN-20", "title": "Title of KAN-20", "criteria_done": 4,
@@ -1155,6 +1158,10 @@ async fn what_a_running_release_tries_again_is_not_a_failure_and_waits_in_the_qu
     assert_eq!(body["queue"][0]["reason"], "limit");
     // the release whose tickets were worked on last is the one shown
     assert_eq!(body["release"]["key"], "ONE-1");
+    // the other one that goes on is named, so that the widget can say there are more
+    let also = body["release"]["also"].as_array().expect("the other releases");
+    assert_eq!(also.len(), 1, "{also:?}");
+    assert!(also[0].as_str().is_some_and(|name| name.starts_with("Release ONE-9, ")), "{also:?}");
 }
 
 #[tokio::test]
@@ -1520,4 +1527,28 @@ async fn an_answer_the_board_still_holds_is_listed_apart_from_the_open_questions
     assert!(body["answering"][0]["undo_left_ms"].as_i64().is_some_and(|left| left > 0), "{body:#}");
     // "Undo" is the answerer's: nobody else is offered it
     assert!(h.home("Minh Le", "").await.get("answering").is_none());
+}
+
+#[tokio::test]
+async fn next_up_names_no_team_when_there_is_none_or_more_than_one_to_pick() {
+    if !skip_unless_available("next_up_names_no_team_when_there_is_none_or_more_than_one_to_pick") {
+        return;
+    }
+    let h = start().await;
+    h.projects(&[("p1", "Kanban Redesign", "KAN"), ("p2", "Notes", "NOT")]).await;
+    h.members(&[
+        ("a", "p1", "Backend team", "ai"),
+        ("b", "p1", "Frontend team", "ai"),
+        ("gone", "p2", "Old team", "ai_removed"),
+    ])
+    .await;
+    h.add("ticket", vec![ticket("KAN-1", "p1", json!({}))]).await;
+    let next = h.home("Minh Le", "").await["next_up"].clone();
+    assert_eq!((&next["team"], &next["teams"]), (&Value::Null, &json!(2)), "two teams");
+
+    // a removed team counts for nothing, also when the ticket still names it
+    h.add("ticket", vec![ticket("NOT-1", "p2", json!({"priority": "critical", "assignee": "gone"}))]).await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let next = h.home("Minh Le", "").await["next_up"].clone();
+    assert_eq!((&next["key"], &next["team"], &next["teams"]), (&json!("NOT-1"), &Value::Null, &json!(0)));
 }

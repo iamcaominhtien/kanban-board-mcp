@@ -259,6 +259,7 @@ describe('what Home asks the app', () => {
       projectGone: say('gone'),
       newTicket: say('new'),
       showColumn: say('column'),
+      boardAi: vi.fn(),
     };
     return { app, calls };
   };
@@ -426,13 +427,27 @@ describe('the widgets this version draws', () => {
   it('are found by their id, and one of a newer version leaves its place free', () => {
     expect(WIDGETS.map((w) => w.id)).toEqual([
       'your_turn',
+      'next_up',
+      'away',
+      'ticket',
+      'at_work',
       'checks',
+      'waiting_to_start',
+      'just_now',
+      'day_so_far',
       'ready_to_close',
       'waiting_on',
       'claude_usage',
       'review',
       'overdue',
       'tokens',
+      'context',
+      'board',
+      'one_column',
+      'done_today',
+      'people',
+      'board_ai',
+      'release',
       'apps',
       'open_board',
       'new_ticket',

@@ -78,6 +78,58 @@ export interface HomeSnapshot {
   tokensByDay?: { day: string; tokens: number }[];
   /** How many tickets went to Done today. */
   doneToday?: number;
+  nextUp?: NextTicket | null;
+  /** The work that starts by itself later. */
+  queue?: { key: string; title: string; reason: 'limit' | 'after'; after: string | null; at: string | null }[];
+  /** What happened last, the newest first. */
+  recent?: { at: string; kind: string; text: string; key: string }[];
+  /** The other people of the project and the ticket each is at. */
+  people?: { name: string; initials: string; key: string; since: string }[];
+  /** Today: for each team, when it worked and when it waited. */
+  day?: { from: string; rows: { name: string; spans: DaySpan[] }[] };
+  /** How full each running team's context is, in percent. */
+  context?: { key: string; percent: number }[];
+  release?: HomeRelease | null;
+  /** What changed since the time Home asked about; `null` when it asked about none. */
+  away?: { since: string; moved: number; questions: number; failedRuns: number } | null;
+  boardAi?: { ready: boolean; account: string | null };
+}
+
+export interface DaySpan {
+  from: string;
+  to: string;
+  kind: 'work' | 'waited' | 'failed';
+}
+
+/** The ticket to start next and the team a run of it would go to; `null` when there is none to pick. */
+export interface NextTicket {
+  key: string;
+  title: string;
+  priority: string;
+  due: string | null;
+  team?: { id: string; name: string } | null;
+  /** How many teams the ticket's project has. */
+  teams?: number;
+}
+
+export type Stone = 'in' | 'at_work' | 'waiting' | 'set_aside';
+
+/** The release that goes on and was changed last. */
+export interface HomeRelease {
+  key: string;
+  version: string;
+  name: string;
+  state: string;
+  in: number;
+  atWork: number;
+  setAside: number;
+  waiting: number;
+  total: number;
+  stones: Stone[];
+  team: string | null;
+  teamColor: string | null;
+  /** The other releases that go on, when there are any. */
+  also?: string[];
 }
 
 export interface ReadyTicket {

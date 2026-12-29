@@ -4,11 +4,36 @@ import type { WidgetSize } from '../layout';
 import type { WidgetProps } from './types';
 
 /** The design size of each widget, for its drawing. */
-const VIEW: Record<WidgetSize, string> = { '1x1': '0 0 140 140', '2x1': '0 0 294 140', '2x2': '0 0 294 294' };
+const VIEW: Record<WidgetSize, string> = {
+  '1x1': '0 0 140 140',
+  '2x1': '0 0 294 140',
+  '3x1': '0 0 448 140',
+  '2x2': '0 0 294 294',
+  '4x1': '0 0 602 140',
+  '6x1': '0 0 910 140',
+  '6x2': '0 0 910 294',
+};
 /** Grounds that stay while a widget loads or fails; the light ones become paper. */
-const DARK = new Set<Tone>(['navy', 'deep', 'blue']);
+const DARK = new Set<Tone>(['navy', 'deep', 'blue', 'cypress']);
 
-export type Tone = 'blue' | 'cream' | 'deep' | 'green' | 'late' | 'navy' | 'orange' | 'paper' | 'sky' | 'yellow';
+export type Tone =
+  | 'blue'
+  | 'butter'
+  | 'cream'
+  | 'cypress'
+  | 'deep'
+  | 'failed'
+  | 'green'
+  | 'late'
+  | 'navy'
+  | 'orange'
+  | 'own'
+  | 'paper'
+  | 'queue'
+  | 'sky'
+  | 'waiting'
+  | 'work'
+  | 'yellow';
 
 /** The words of a widget: heading left, a count or a note right. */
 export function Head({ children, right }: { children: ReactNode; right?: ReactNode }) {
@@ -17,6 +42,26 @@ export function Head({ children, right }: { children: ReactNode; right?: ReactNo
       <span>{children}</span>
       {right !== undefined && right !== null && <span>{right}</span>}
     </h2>
+  );
+}
+
+/** A widget with nothing to show: its name and one sentence. */
+export function Empty({ title, words }: { title: string; words: string }) {
+  return (
+    <>
+      <Head>{title}</Head>
+      <span className="wg-grow" />
+      <span className="wg-s">{words}</span>
+    </>
+  );
+}
+
+/** Why something did not happen. */
+export function Why({ words, className = '' }: { words: string; className?: string }) {
+  return (
+    <span className={`wg-s t-red ${className}`.trim()} role="alert">
+      {words}
+    </span>
   );
 }
 

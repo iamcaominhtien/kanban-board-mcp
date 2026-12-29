@@ -19,13 +19,14 @@ import { floorOf, rowsAsked, shelfRows, shownColumns, type Box } from './layout'
 import { MOVE, OPENING_MS, STAR_LOOP, useStill } from './motion';
 import { Line, NoProject, Nothing } from './notices';
 import { Painting } from './Painting';
-import { defaultPlaces } from './places';
+import { defaultPlaces, placesAsked } from './places';
 import { useHomeSettings } from './settings';
 import { Shelf } from './Shelf';
 import './tokens.css';
 import type { HomeColumn, HomeSnapshot, Period } from './types';
 import { useHeld, type HoldHandlers } from './useHeld';
 import { useSnapshot, type Reading } from './useSnapshot';
+import { useAway } from './useAway';
 import { useBox, useNow } from './useWindow';
 
 const NO_COLUMNS: HomeColumn[] = [];
@@ -41,6 +42,8 @@ const OPENING: Record<HomeAction['command'], (action: HomeAction) => string> = {
   'open-board': () => 'The board opens in the app',
   'new-ticket': () => 'A new ticket opens in the app',
   'new-project': () => 'The app opens to add a project',
+  'ask-board-ai': () => 'Board AI answers in the app',
+  'open-board-ai': () => 'Board AI opens in the app',
 };
 
 /** The second click of a double click comes within this. */
@@ -248,7 +251,9 @@ export default function HomeApp() {
   const { status } = useBackendStatus();
   const [settings, change] = useHomeSettings();
   const gone = useCallback(() => change({ project: null }), [change]);
-  const reading = useSnapshot(settings, status === 'ready', gone);
+  const away = useAway();
+  const { project: chosen, days } = settings;
+  const reading = useSnapshot({ project: chosen, days, since: away?.since }, status === 'ready', gone);
   const { data, state } = reading;
   const box = useBox();
   const still = useStill(settings.movement === 'calm');
@@ -262,7 +267,8 @@ export default function HomeApp() {
   const held = useHeld(data?.columns ?? NO_COLUMNS, question, off);
   const showNow = useFocusBoard(held.showNow);
   const appShows = useSyncExternalStore(onStorage, appProject);
-  const places = defaultPlaces(box.ratio, box.cols);
+  const asked = placesAsked(window.location.search, box.cols, box.ratio === '9x16' ? 4 : 3);
+  const places = asked ?? defaultPlaces(box.ratio, box.cols);
   const rows = shelfRows(box, rowsAsked(box, places));
 
   const boardState = boardStateOf(reading);
@@ -343,6 +349,7 @@ export default function HomeApp() {
           state={boardState}
           now={now}
           off={off}
+          backAt={away?.backAt}
           otherProject={otherThanApps(project, appShows)}
           ask={ask}
           retry={reading.retry}

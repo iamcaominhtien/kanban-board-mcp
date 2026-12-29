@@ -77,7 +77,7 @@ export function boxOf(innerWidth: number, innerHeight: number, textZoom = 1): Bo
 }
 
 /** A widget's size in squares. */
-export type WidgetSize = '1x1' | '2x1' | '2x2';
+export type WidgetSize = '1x1' | '2x1' | '3x1' | '2x2' | '4x1' | '6x1' | '6x2';
 
 /** A widget's place on the shelf: its column, and its row counted from the bottom. */
 export interface Place {

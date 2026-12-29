@@ -99,6 +99,9 @@ fn urgency(priority: &str) -> u8 {
 
 /// The ticket to start next: in To do, waiting for nothing, and one somebody can work on.
 /// By priority, then due date, then age.
+///
+/// `team` is the team a run of it would go to, as `POST /tickets/{id}/ai/run` picks it: the assigned one, else the
+/// project's only team. It is `null` when there is none to pick; `teams` then says how many the project has.
 pub fn next_up(board: &Board) -> Value {
     let open: HashSet<&str> = board.tickets.iter().filter(|t| t.is_open()).map(|t| t.id.as_str()).collect();
     let parents: HashSet<&str> =
@@ -116,7 +119,13 @@ pub fn next_up(board: &Board) -> Value {
         let due = due(t);
         (urgency(&t.priority), due.is_none(), due, time(&t.created_at), t.id.clone())
     });
-    next.map_or(Value::Null, |t| json!({"key": t.id, "title": t.title, "priority": t.priority, "due": due(t)}))
+    next.map_or(Value::Null, |t| {
+        let teams: Vec<_> = board.members.values().filter(|m| m.kind == "ai" && m.project_id == t.project_id).collect();
+        let only = (teams.len() == 1).then(|| teams[0]);
+        let team = board.member(t.assignee.as_deref()).filter(|m| m.kind == "ai").or(only);
+        json!({"key": t.id, "title": t.title, "priority": t.priority, "due": due(t),
+               "team": team.map(|m| json!({"id": m.id, "name": m.name})), "teams": teams.len()})
+    })
 }
 
 /// Open tickets whose criteria are all ticked and whose last check did not fail.

@@ -16,6 +16,8 @@ export interface AppSurface {
   projectGone: () => void;
   newTicket: () => void;
   showColumn: (status: string) => void;
+  /** Opens the Board AI panel of the project; with `text`, asks it in a new chat. */
+  boardAi: (project: string, text?: string) => void;
 }
 
 /** What showing the ticket of a card needs of the app. */
@@ -60,4 +62,6 @@ export function doFromHome(action: HomeAction, app: AppSurface): void {
   app.showBoard(action.project);
   if (action.command === 'new-ticket') app.newTicket();
   else if (action.command === 'open-column') app.showColumn(action.status);
+  else if (action.command === 'ask-board-ai') app.boardAi(action.project, action.text);
+  else if (action.command === 'open-board-ai') app.boardAi(action.project);
 }

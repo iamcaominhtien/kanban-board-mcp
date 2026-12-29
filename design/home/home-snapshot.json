@@ -363,7 +363,12 @@
   "key": "KAN-160",
   "title": "Shortcut to jump between columns",
   "priority": "high",
-  "due": null
+  "due": null,
+  "team": {
+   "id": "team1",
+   "name": "Frontend team"
+  },
+  "teams": 1
  },
  "ready_to_close": [
   {

@@ -8,6 +8,8 @@ const COMMANDS = {
   'open-column': ['project', 'status'],
   'new-ticket': ['project'],
   'new-project': [],
+  'ask-board-ai': ['project', 'text'],
+  'open-board-ai': ['project'],
 };
 
 /** The command for the app's page that `action` asks for, with only the fields it takes; null for anything else. */
