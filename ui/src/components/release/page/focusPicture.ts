@@ -26,7 +26,9 @@ export function usePictureFocus(release: string): [string | null, () => void] {
     const listener = () => setTicket(read());
     listeners.add(listener);
     listener();
-    return () => void listeners.delete(listener);
+    return () => {
+      listeners.delete(listener);
+    };
   });
   const done = () => {
     wanted = null;
