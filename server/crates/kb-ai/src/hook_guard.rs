@@ -260,6 +260,16 @@ words() {
   '
 }
 
+# The command without the text of its heredocs, where a quote or a bracket opens nothing for a shell.
+no_heredocs() {
+  awk '
+  end != "" { t = $0; if (dash) sub(/^[ \t]+/, "", t); if (t == end) end = ""; next }
+  { print }
+  match($0, /<<-?[ \t]*["\047\\]?[A-Za-z_][A-Za-z0-9_]*/) {
+    end = substr($0, RSTART + 2, RLENGTH - 2); dash = sub(/^-/, "", end); gsub(/[ \t"\047\\]/, "", end) }
+  '
+}
+
 # prints why a command of the run of a release must be refused, or nothing
 check_words() {
   unit=$(printf '\037')
@@ -317,9 +327,11 @@ if [ -z "$reason" ] && [ -n "$base" ]; then
   case "$cmd" in
     *git*push* | *gh*merge*)
       # line breaks stay line breaks here, so that a comment ends where it ends
-      reason=$(printf '%s' "$input" | sed -nE 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n 1 \
-        | awk '{ gsub(/\\\\/, "\001"); gsub(/\\n/, "\n"); gsub(/\\t/, " "); gsub(/\\"/, "\""); gsub(/\001/, "\\"); print }' \
-        | check_words 2>/dev/null)
+      whole=$(printf '%s' "$input" | sed -nE 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n 1 \
+        | awk '{ gsub(/\\\\/, "\001"); gsub(/\\n/, "\n"); gsub(/\\t/, " "); gsub(/\\"/, "\""); gsub(/\001/, "\\"); print }')
+      reason=$(printf '%s\n' "$whole" | check_words 2>/dev/null)
+      # read once more without the heredocs, so that a stray quote in one hides nothing that follows
+      [ -n "$reason" ] || reason=$(printf '%s\n' "$whole" | no_heredocs | check_words 2>/dev/null)
       ;;
   esac
 fi
