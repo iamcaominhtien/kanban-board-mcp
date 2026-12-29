@@ -38,6 +38,7 @@ use super::errors::{AssistError, Error};
 use super::settings::{self as svc_settings, Usage};
 use super::{sessions, skills};
 use crate::seams;
+use writer::StepWriter;
 
 mod oneshot;
 mod run;
@@ -422,12 +423,14 @@ impl<'a> TurnOpts<'a> {
 
 /// What a turn holds while it runs. Python's `finally` (the token stops working, the CLI is forgotten) happens when
 /// this is dropped; a turn that is dropped before it ended (Python: `asyncio.CancelledError`) also has its CLI
-/// stopped and its run finished as cancelled.
+/// stopped and its run finished as cancelled, after what the writer still holds: a batch written later would say
+/// the run is running again.
 struct Running {
     run_id: String,
     token: String,
     member: String,
     model: Option<String>,
+    writer: StepWriter,
     ended: bool,
 }
 
@@ -439,7 +442,9 @@ impl Drop for Running {
             out.state = "cancelled".to_string();
             out.error = Some("Stopped.".to_string());
             if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                let writer = self.writer.clone();
                 runtime.spawn(async move {
+                    writer.close().await;
                     if let Err(err) = finish(&out.run_id, &out).await {
                         tracing::debug!(target: "kanban.assistant", "a stopped turn was not finished: {err}");
                     }
@@ -615,6 +620,7 @@ pub async fn turn(project_id: &str, opts: TurnOpts<'_>) -> Result<Turn, Error> {
         token: token.clone(),
         member: member_name.to_string(),
         model: run.model.clone(),
+        writer: StepWriter::new(&run.id),
         ended: false,
     };
     let ran = {
@@ -624,6 +630,7 @@ pub async fn turn(project_id: &str, opts: TurnOpts<'_>) -> Result<Turn, Error> {
             &run,
             &mut out,
             run::RunArgs {
+                writer: &running.writer,
                 name,
                 skill,
                 inputs,
@@ -651,6 +658,8 @@ pub async fn turn(project_id: &str, opts: TurnOpts<'_>) -> Result<Turn, Error> {
         out.state = "failed".to_string();
         out.error = Some(format!("The assistant failed: {}", first_chars(&redact(&exc), 300)));
     }
+    // also for a turn that failed half way, whose writer may still hold a batch
+    running.writer.close().await;
     running.ended = true;
     drop(running);
     finish(&run.id, &out).await?;
