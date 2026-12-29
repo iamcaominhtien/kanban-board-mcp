@@ -245,15 +245,22 @@
   cursor: pointer;
 }
 .lg-line {
+  display: block;
   margin: 0;
   font-size: 14px;
   font-weight: 700;
 }
 .lg-ask {
+  min-width: 0;
+  margin: 0;
   padding: 14px;
   border: 1px solid #f0dfa8;
   border-radius: 12px;
   background: #fef3d9;
+}
+.lg-ask > legend {
+  padding: 0 4px;
+  font-weight: 800;
 }
 @container (max-width: 820px) {
   .lg-cols {

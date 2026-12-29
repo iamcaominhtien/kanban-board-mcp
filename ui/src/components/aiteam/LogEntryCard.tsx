@@ -188,27 +188,36 @@ function AroundIt({ entry, around, you }: { entry: LogEntry; around: LogEntry[];
   );
 }
 
+function Answer({ text, bad }: { text: string; bad: boolean }) {
+  if (bad) {
+    return (
+      <p className="lg-line" role="alert">
+        {text}
+      </p>
+    );
+  }
+  return <output className="lg-line">{text}</output>;
+}
+
 /** The open entry, in the place of its line. */
 export function LogEntryCard({ entry, you, onClose, onOpenTicket, onChanged }: Props) {
   const query = useLogEntry(entry.id);
   const full: OneEntry = query.data?.entry ?? entry;
   const { ask, setAsk, line, run } = useUndo(full.actionId, entry.id, onChanged);
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLElement>(null);
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    const card = ref.current;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    card?.addEventListener('keydown', onKey);
+    return () => card?.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const { who, did, face } = sentenceOf(full, you);
   const undoable = full.actionId && full.undoWhy !== 'already_undone';
   return (
-    <div
-      className="lg-card"
-      ref={ref}
-      tabIndex={-1}
-      role="group"
-      aria-label={`${who} ${did}`}
-      data-testid="log-entry"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose();
-      }}
-    >
+    <section className="lg-card" ref={ref} tabIndex={-1} aria-label={`${who} ${did}`} data-testid="log-entry">
       <div className="lg-card-head">
         <span className="lg-time">{clockTime(full.createdAt)}</span>
         <LogFace face={face} who={who} />
@@ -235,13 +244,10 @@ export function LogEntryCard({ entry, you, onClose, onOpenTicket, onChanged }: P
       <p className="lg-ended">{ENDING_WORDS[full.ending]}</p>
       <Facts list={factsOf(full, you, onOpenTicket)} />
       {full.undoWhy === 'no_right' ? <p className="lg-line">{RIGHT}</p> : null}
-      {line ? (
-        <p className="lg-line" role={line.bad ? 'alert' : 'status'}>
-          {line.text}
-        </p>
-      ) : null}
+      {line ? <Answer {...line} /> : null}
       {ask ? (
-        <div className="lg-ask" role="alertdialog" aria-label="Undo, and stop the team?">
+        <fieldset className="lg-ask">
+          <legend>Undo, and stop the team?</legend>
           <p>The team is at work on {full.target}. What it wrote so far stays in its branch.</p>
           <span className="lg-row">
             <button type="button" className="lg-btn" onClick={() => setAsk(false)}>
@@ -258,7 +264,7 @@ export function LogEntryCard({ entry, you, onClose, onOpenTicket, onChanged }: P
               Stop the team
             </button>
           </span>
-        </div>
+        </fieldset>
       ) : null}
       {query.isLoading ? <p className="lg-muted">Loading what was around it…</p> : null}
       {query.isError ? (
@@ -272,6 +278,6 @@ export function LogEntryCard({ entry, you, onClose, onOpenTicket, onChanged }: P
         </div>
       ) : null}
       <AroundIt entry={full} around={query.data?.around ?? []} you={you} />
-    </div>
+    </section>
   );
 }

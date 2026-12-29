@@ -283,11 +283,7 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
       />
       <div className="lg-cols">
         <div className="lg-main">
-          {!online ? (
-            <p className="lg-line" role="status">
-              Not connected. This is what the board last said.
-            </p>
-          ) : null}
+          {!online ? <output className="lg-line">Not connected. This is what the board last said.</output> : null}
           {waiting > 0 ? (
             <button type="button" className="lg-btn" onClick={reload}>
               {waiting === 1 ? 'Show 1 new entry' : `Show ${waiting} new entries`}
