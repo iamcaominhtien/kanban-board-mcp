@@ -114,7 +114,7 @@ export function ReleaseFrame({ ticket, onClose, onOpenAsTicket, children }: Read
     more.current?.focus();
   };
   return (
-    <div className={page.page} role="dialog" aria-label={`Release ${ticket.id}`} data-testid="release-page">
+    <section className={page.page} aria-label={`Release ${ticket.id}`} data-over-board data-testid="release-page">
       <nav className={page.crumb} aria-label="Where you are" ref={crumb}>
         <button type="button" onClick={onClose}>
           {project.data?.name ?? 'Project'}
@@ -158,7 +158,7 @@ export function ReleaseFrame({ ticket, onClose, onOpenAsTicket, children }: Read
         </span>
       </nav>
       {children}
-    </div>
+    </section>
   );
 }
 

@@ -38,6 +38,7 @@ import { StillCanvases } from '../canvas/still';
 import { useIdeaCapture } from './captureContext';
 import { pageEvidence } from './pageEvidence';
 import { MarkdownRenderer } from '../MarkdownRenderer';
+import { ROLE_DIALOG } from '../../utils/openDialogs';
 import { useProjectRights } from './ideaRights';
 import { DigestCard } from './DigestCard';
 import { hasMarks, isFormatted } from './triageText';
@@ -201,7 +202,7 @@ export function Triage({
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement | null;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
-      if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"]')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector(ROLE_DIALOG)) return;
       const k = e.key.toLowerCase();
       if (k === 'k') decide('keep');
       else if (k === 'p') decide('park');
