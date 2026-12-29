@@ -15,6 +15,7 @@ finds the clock by the board's URL and moves its browser with it (the step {"do"
 """
 import argparse, json, os, re, signal, sqlite3, subprocess, sys, time, urllib.request, urllib.error
 from pathlib import Path
+import datetime
 import board_clock, common, fake_board
 
 def repo_root(given=None) -> Path:
@@ -173,13 +174,17 @@ def start(a):
                HOME=str(T / "home"), KANBAN_AI_KEY_FILE=str(T / "ai.key"), KANBAN_AI_ACCOUNTS_HOME=str(T / "accounts"),
                KANBAN_AI_ROOTS=str(T), KANBAN_RUNNER="inprocess", KANBAN_DIAGRAM_EXPORT="off", PYTHONUNBUFFERED="1")
     if a.clock:
-        (T / "clock").write_text("0")
+        # A staged board starts on the hour, so a film made late in the hour does not drift past 18:00. The clock only
+        # goes forward, to the next full hour, and the board's time zone is chosen one hour back to make up for it.
+        past = datetime.datetime.now(datetime.timezone.utc)
+        ahead = 3600 - past.minute * 60 - past.second if a.fake else 0
+        (T / "clock").write_text(str(ahead))
         env["KANBAN_TEST_CLOCK"] = str(T / "clock")
     if a.run: env["CLAUDE_CONFIG_DIR"] = str(Path(a.account_folder).expanduser())
     if a.fake:
         # no key or sign-in of the person reaches a board that plays the AI: nothing on it can spend their money
         env = {k: v for k, v in env.items() if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "GIT_DIR", "GIT_WORK_TREE"))}
-        env.update(fake_board.prepare(T, stand_in_binary(repo), a.hour))
+        env.update(fake_board.prepare(T, stand_in_binary(repo), (a.hour - 1) % 24 if a.clock else a.hour))
     out = open(T / "server.out", "w"); err = open(T / "server.err", "w")
     srv = subprocess.Popen([str(binary)], cwd=T, env=env, stdout=out, stderr=err, start_new_session=True)
     (T / "pid").write_text(str(srv.pid))

@@ -135,17 +135,6 @@ def prepare(T: Path, fake_claude: Path, hour: int) -> dict:
             "CLAUDE_CONFIG_DIR": str(T / "claude"), "FAKE_CLAUDE_ACCOUNTS": "1", "TZ": zone_at(hour),
             "KANBAN_DRAWIO_DIR": str(T / "none"), **OWNER}
 
-def _pictures(out: Path):
-    common.ensure_deps()
-    from playwright.sync_api import sync_playwright
-    with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=common.chromium_exe())
-        page = browser.new_page(viewport={"width": 640, "height": 400})
-        for name, html in PICTURES.items():
-            page.set_content(html)
-            page.screenshot(path=str(out / name))
-        browser.close()
-
 def _repository(T: Path) -> Path:
     """The code the team works on: a tiny shop with one passing test."""
     repo = T / "bakery"

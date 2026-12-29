@@ -57,7 +57,7 @@ by `scripts/fake_board.py` and `scripts/fake_ai.py`: no account, no real AI, not
 works: the goal and two open points, "Plan it", approve, one ticket asks a question, one is set aside after three tries, the
 morning note and "Go". The answers are staged, so a video made on it must say so on its end card.
 
-`--hour 0-23` (default 16) is the time of day on the board when it starts. From 18:00 the app shows its card for the day over
+`--hour 0-23` (default 16) is the time of day on the board when it starts (with `--clock`, on the hour). From 18:00 the app shows its card for the day over
 the board, so start earlier. `--clock` needs a debug build of the server. A scenario is for one fresh board: after a build,
 stop it and start a new one.
 
