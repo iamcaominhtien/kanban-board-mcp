@@ -5,6 +5,9 @@ import type {
   AssistDraft,
   AssistErrorBody,
   AssistState,
+  BoardAction,
+  BoardActionKind,
+  BoardActions,
   ChatDetail,
   ChatMessage,
   Chat,
@@ -23,6 +26,7 @@ export const assistKeys = {
   draft: (id: string) => ['assist', 'draft', id] as const,
   health: (projectId: string) => ['assist', 'health', projectId] as const,
   chips: (projectId: string) => ['assist', 'chips', projectId] as const,
+  actions: (projectId: string) => ['assist', 'actions', projectId] as const,
   docDrafts: (projectId: string, docId: string) => ['assist', 'doc-drafts', projectId, docId] as const,
   scope: (kind: string, id: string) => ['assist', 'scope', kind, id] as const,
 };
@@ -85,6 +89,16 @@ export function useHealth(projectId: string | null | undefined, enabled = true) 
       // a round that is being made ends with an event; this is for a page that missed it
       return q.state.data?.rounds?.some((r) => r.kind === 'full' && !r.endedAt) ? 2000 : 60000;
     },
+  });
+}
+
+/** What Board AI changed and suggests on this board. */
+export function useBoardActions(projectId: string | null | undefined) {
+  return useQuery({
+    queryKey: assistKeys.actions(projectId ?? ''),
+    queryFn: async () => (await client.get<BoardActions>(`/projects/${projectId}/board-ai/actions`)).data,
+    enabled: !!projectId,
+    refetchInterval: 60000,
   });
 }
 
@@ -191,6 +205,13 @@ export const assistApi = {
         params: { text: params.text, ticket_id: params.ticketId },
       })
     ).data,
+  /** Yes to a suggestion; `always` sets its kind to "Does it" when the change worked. */
+  boardYes: async (id: string, always = false) =>
+    (await client.post<BoardAction>(`/board-ai/actions/${id}/yes`, { always })).data,
+  boardNo: async (id: string) => (await client.post<BoardAction>(`/board-ai/actions/${id}/no`)).data,
+  /** Takes a change back; `learned` is the kind that went back to "Asks me" by it. */
+  boardUndo: async (id: string) =>
+    (await client.post<{ action: BoardAction; learned: BoardActionKind | null }>(`/board-ai/actions/${id}/undo`)).data,
   runHealth: async (projectId: string) => (await client.post(`/projects/${projectId}/ai/assist/health/run`)).data,
   healthSeen: async (projectId: string) => {
     await client.post(`/projects/${projectId}/ai/assist/health/seen`);

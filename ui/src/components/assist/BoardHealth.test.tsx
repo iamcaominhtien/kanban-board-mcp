@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BoardRound, HealthConfig, HealthPanel, Insight } from '../../types/assist';
+import type { BoardAction, BoardActions, BoardRound, HealthConfig, HealthPanel, Insight } from '../../types/assist';
 import { AiBoardContext, type AiBoardState } from '../ai/aiUi';
 import { BoardHealthPanel, BoardHealthToast } from './BoardHealth';
 import { dayText, everyText, fullRoundText, modelText, sidebarUnseen, whenText } from './roundText';
@@ -12,12 +12,17 @@ const api = vi.hoisted(() => ({
   snoozeAll: vi.fn(async () => {}),
   insight: vi.fn(async () => ({})),
   updateSettings: vi.fn(async () => ({})),
+  boardYes: vi.fn(async () => ({})),
+  boardNo: vi.fn(async () => ({})),
+  boardUndo: vi.fn(async (): Promise<{ learned: string | null }> => ({ learned: null })),
 }));
 const shown = vi.hoisted(() => ({
   panel: undefined as unknown,
   failed: null as Error | null,
   state: undefined as unknown,
   refetch: vi.fn(async () => ({})),
+  actions: undefined as unknown,
+  refetchActions: vi.fn(async () => ({})),
   event: undefined as ((data: string) => void) | undefined,
 }));
 const openTicket = vi.hoisted(() => vi.fn());
@@ -26,6 +31,7 @@ vi.mock('../../api/assist', () => ({
   assistApi: api,
   useHealth: () => ({ data: shown.panel, isError: !!shown.failed, error: shown.failed, refetch: shown.refetch }),
   useAssistState: () => ({ data: shown.state }),
+  useBoardActions: () => ({ data: shown.actions, isError: false, error: null, refetch: shown.refetchActions }),
 }));
 vi.mock('../../hooks/sseEvents', () => ({
   subscribeSSE: (listener: (data: string) => void) => {
@@ -60,6 +66,19 @@ const cfg: HealthConfig = {
   ai: true,
   model: 'haiku',
   effort: 'low',
+  may: {
+    tag: 'does',
+    link: 'does',
+    comment: 'does',
+    priority: 'asks',
+    dueDate: 'asks',
+    assign: 'asks',
+    status: 'asks',
+    criteria: 'asks',
+    duplicate: 'asks',
+    start: 'asks',
+  },
+  learned: null,
 };
 
 const round = (over: Partial<BoardRound> = {}): BoardRound => ({
@@ -589,5 +608,277 @@ describe('the words of a round', () => {
     expect(fullRoundText([2, 0], '08:00', false)).toBe('Mon, Wed at 08:00');
     expect(fullRoundText([], '08:00', true)).toBe('Weekends at 08:00');
     expect(fullRoundText([], '08:00', false)).toBe('No day');
+  });
+});
+
+const action = (over: Partial<BoardAction>): BoardAction => ({
+  id: 'ba-1',
+  projectId: 'p1',
+  kind: 'priority',
+  ticketId: 'KAN-162',
+  ticketTitle: 'Export with files',
+  change: { field: 'priority', old: 'medium', new: 'high' },
+  reason: 'It is due on Friday and two tickets wait for it.',
+  by: 'rule',
+  evidence: [
+    { ticketId: 'KAN-162', title: 'Export with files', line: 'Due Friday 16 Oct, not started' },
+    { ticketId: 'KAN-170', title: 'Share an export by link', line: 'Waits for KAN-162' },
+  ],
+  state: 'suggested',
+  decidedBy: null,
+  createdAt: at(14, 8),
+  decidedAt: null,
+  undoneAt: null,
+  recent: true,
+  toMember: null,
+  fromMember: null,
+  runActive: false,
+  runSince: null,
+  had: [],
+  ...over,
+});
+
+const priority = action({});
+const date = action({
+  id: 'ba-2',
+  kind: 'due_date',
+  ticketId: 'KAN-120',
+  ticketTitle: 'Print a board on one page',
+  change: { field: 'due_date', old: '2026-10-12', new: '2026-10-16' },
+  reason: 'It was due on Monday and nobody has started it.',
+  evidence: [],
+  by: 'ai',
+});
+const start = action({
+  id: 'ba-3',
+  kind: 'start',
+  ticketId: 'KAN-174',
+  change: { field: 'assignee', old: null, new: 'team-1' },
+  toMember: { id: 'team-1', name: 'Frontend team', kind: 'ai' },
+  evidence: [],
+  by: 'ai',
+});
+const tagged = action({
+  id: 'ba-9',
+  kind: 'tag',
+  ticketId: 'KAN-145',
+  change: { tag: 'import' },
+  reason: 'Its title says import.',
+  state: 'done',
+  evidence: [],
+});
+
+function withActions(items: BoardAction[], over: Partial<BoardActions> = {}, panelOver: Partial<HealthPanel> = {}) {
+  shown.actions = { total: items.length, items, canChange: true, ...over };
+  return open(panelOver);
+}
+
+/** What the client raises for a refused request. */
+const refused = (detail: unknown, status = 409) => ({ isAxiosError: true, response: { status, data: { detail } } });
+
+const press = async (name: string | RegExp) => {
+  await act(async () => {
+    fireEvent.click(button(name));
+  });
+};
+
+const escape = () => {
+  fireEvent.keyDown(document, { key: 'Escape' });
+};
+
+describe('what Board AI did and asks', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.clearAllMocks();
+    shown.actions = undefined;
+  });
+
+  it('shows neither card before Board AI did or asked anything', () => {
+    withActions([]);
+    expect(screen.queryByTestId('needs-yes')).toBeNull();
+    expect(screen.queryByTestId('done-for-you')).toBeNull();
+  });
+
+  it('asks with the question, the reason and the change, and marks what always asks', () => {
+    const found = { ...finding, ticketId: 'KAN-162' };
+    withActions([priority, date], {}, { needsAction: [found] });
+    const [first, second] = [screen.getByTestId('suggestion-priority'), screen.getByTestId('suggestion-due_date')];
+    expect(first.textContent).toContain('Give KAN-162 a higher priority?');
+    expect(first.textContent).toContain('It is due on Friday and two tickets wait for it.');
+    expect(first.textContent).toMatch(/Priority.*Medium.*becomes.*High/);
+    expect(first.textContent).not.toContain('Always asks you');
+    expect(second.textContent).toContain('Move KAN-120 to Friday?');
+    expect(second.textContent).toMatch(/Due.*12 Oct.*becomes.*16 Oct/);
+    expect(second.textContent).toContain('Always asks you');
+    expect(screen.getByTestId('needs-yes').textContent).toContain('Nothing here has happened yet.');
+    expect(screen.getByTestId('insight-stuck').textContent).toContain('I ask above.');
+  });
+
+  it('sends Yes and No for the row that was pressed', async () => {
+    withActions([priority, date]);
+    await press('Yes: Give KAN-162 a higher priority?');
+    expect(api.boardYes).toHaveBeenCalledWith('ba-1', false);
+    await press('No: Move KAN-120 to Friday?');
+    expect(api.boardNo).toHaveBeenCalledWith('ba-2');
+    expect(shown.refetchActions).toHaveBeenCalled();
+  });
+
+  it('asks once more before a Yes starts a team, and Esc closes only that question', async () => {
+    withActions([start]);
+    await press('Yes: Start the Frontend team on KAN-174?');
+    const box = screen.getByRole('alertdialog');
+    expect(box.textContent).toContain('The team starts at once');
+    expect(api.boardYes).not.toHaveBeenCalled();
+    escape();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(close).not.toHaveBeenCalled();
+    await press('Yes: Start the Frontend team on KAN-174?');
+    await press('Start the team');
+    expect(api.boardYes).toHaveBeenCalledWith('ba-3', false);
+  });
+
+  it('opens one suggestion from Why, with the tickets it counts, and offers to always do it', async () => {
+    withActions([priority]);
+    await press('Why: Give KAN-162 a higher priority?');
+    const shownOne = screen.getByTestId('suggestion-open');
+    expect(shownOne.textContent).toContain('Waits for KAN-162');
+    expect(shownOne.textContent).toContain('What changes');
+    expect(shownOne.textContent).toContain('Priority of KAN-162');
+    expect(shownOne.textContent).toContain('I do not ask this about KAN-162 again for 30 days.');
+    expect(document.activeElement).toBe(button('Yes, make it high'));
+    await press('Always do this');
+    expect(api.boardYes).toHaveBeenCalledWith('ba-1', true);
+    escape();
+    expect(screen.queryByTestId('suggestion-open')).toBeNull();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('never offers Always for what only asks, nor for a priority the AI proposed', async () => {
+    withActions([action({ by: 'ai' }), date]);
+    await press('Why: Give KAN-162 a higher priority?');
+    expect(screen.queryByRole('button', { name: 'Always do this' })).toBeNull();
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('suggestion-open')).getByRole('button', { name: 'Close' }));
+    });
+    await press('Why: Move KAN-120 to Friday?');
+    expect(screen.queryByRole('button', { name: 'Always do this' })).toBeNull();
+    expect(screen.getByTestId('suggestion-open').textContent).toContain('This one always asks you.');
+  });
+
+  it('says that somebody else answered first, and keeps the row without its buttons', async () => {
+    api.boardYes.mockRejectedValueOnce(refused({ state: 'done', decided_by: 'An Nguyen', decided_at: at(14, 8, 13) }));
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 0, items: [], canChange: true };
+      return {};
+    });
+    withActions([priority]);
+    await press('Yes: Give KAN-162 a higher priority?');
+    const row = screen.getByTestId('suggestion-priority');
+    expect(within(row).getByRole('alert').textContent).toBe(
+      'An Nguyen already said yes since 08:13. Your click changed nothing.',
+    );
+    expect(within(row).queryByRole('button', { name: /^Yes/ })).toBeNull();
+  });
+
+  it('says what the board refused and keeps the suggestion', async () => {
+    api.boardYes.mockRejectedValueOnce(refused('KAN-162 is in a release that runs.'));
+    withActions([priority]);
+    await press('Yes: Give KAN-162 a higher priority?');
+    expect(screen.getByRole('alert').textContent).toBe('The board says no: KAN-162 is in a release that runs.');
+    expect(button('Yes: Give KAN-162 a higher priority?')).toBeTruthy();
+  });
+
+  it('undoes what was done, and says when the kind asks again from now on', async () => {
+    api.boardUndo.mockResolvedValueOnce({ learned: 'tag' });
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...tagged, state: 'undone' }], canChange: true };
+      return {};
+    });
+    withActions([tagged]);
+    expect(screen.getByTestId('done-tag').textContent).toContain('Added the tag “import”');
+    await press('Undo: Added the tag “import”, KAN-145');
+    expect(api.boardUndo).toHaveBeenCalledWith('ba-9');
+    expect(screen.getByTestId('done-tag').textContent).toContain(
+      'Put back: the tag “import” is gone. Three tags were undone in 14 days, so from now on I ask before I add one.',
+    );
+    expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
+    expect(screen.getByTestId('needs-yes').textContent).toContain('Nothing waits for you.');
+  });
+
+  it('says who changed the ticket when an Undo is not possible', async () => {
+    api.boardUndo.mockRejectedValueOnce(refused({ reason: 'changed', by: 'Ha My' }));
+    withActions([tagged]);
+    await press(/^Undo: /);
+    expect(screen.getByRole('alert').textContent).toBe('Changed by Ha My since. Nothing was changed.');
+  });
+
+  it('asks before an Undo stops a team at work', async () => {
+    withActions([{ ...start, state: 'done', runActive: true, runSince: at(14, 8, 9) }]);
+    await press(/^Undo: /);
+    const box = screen.getByRole('alertdialog', { name: 'Undo, and stop the Frontend team?' });
+    expect(box.textContent).toContain('The team is at work on KAN-174 for 3 minutes.');
+    expect(api.boardUndo).not.toHaveBeenCalled();
+    await press('Stop the team');
+    expect(api.boardUndo).toHaveBeenCalledWith('ba-3');
+  });
+
+  it('shows somebody who only reads what waits, with nothing to press', () => {
+    withActions([priority, tagged], { canChange: false });
+    expect(screen.getByTestId('needs-yes').textContent).toContain(
+      'You can read this project, not change it. A member who can change it answers here.',
+    );
+    expect(screen.queryByRole('button', { name: /^(Yes|No|Undo)/ })).toBeNull();
+    expect(button('Why: Give KAN-162 a higher priority?')).toBeTruthy();
+  });
+
+  it('shows five and the rest on demand', async () => {
+    const many = Array.from({ length: 7 }, (_, i) => action({ id: `ba-${i}`, ticketId: `KAN-${i}` }));
+    withActions(many);
+    expect(screen.getAllByTestId('suggestion-priority')).toHaveLength(5);
+    await press('Show all 7');
+    expect(screen.getAllByTestId('suggestion-priority')).toHaveLength(7);
+    await press('Show 5');
+    expect(screen.getAllByTestId('suggestion-priority')).toHaveLength(5);
+  });
+
+  it('looks again when another window answers a suggestion', () => {
+    withActions([priority]);
+    act(() => shown.event?.('{"type":"board_ai.action","project_id":"p1","id":"ba-1"}'));
+    expect(shown.refetchActions).toHaveBeenCalledTimes(1);
+    expect(shown.refetch).not.toHaveBeenCalled();
+  });
+
+  it('lets the owner say what it may do, and locks what it may only ask about', async () => {
+    withActions([]);
+    await press('Settings');
+    const settings = screen.getByTestId('may-settings');
+    expect(settings.textContent).toContain('It can ask you, but never does it by itself.');
+    const row = (name: string) => within(within(settings).getByRole('group', { name }));
+    const choice = (name: string, value: string | RegExp) =>
+      row(name).getByRole<HTMLInputElement>('radio', { name: value });
+    expect(choice('Add a tag', 'Does it').checked).toBe(true);
+    expect(choice('Set or move a date', /^Does it\./).disabled).toBe(true);
+    await act(async () => {
+      fireEvent.click(choice('Change a priority', 'Does it'));
+    });
+    expect(api.updateSettings).toHaveBeenLastCalledWith('p1', { health: { may: { priority: 'does' } } });
+    await act(async () => {
+      fireEvent.click(choice('Set or move a date', 'Leaves it'));
+    });
+    expect(api.updateSettings).toHaveBeenLastCalledWith('p1', { health: { may: { dueDate: 'leaves' } } });
+  });
+
+  it('lets somebody who only reads change none of it', async () => {
+    withActions([], { canChange: false });
+    await press('Settings');
+    const group = within(screen.getByTestId('may-settings')).getByRole<HTMLFieldSetElement>('group', {
+      name: 'Add a tag',
+    });
+    expect(group.disabled).toBe(true);
   });
 });

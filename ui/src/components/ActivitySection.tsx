@@ -1488,6 +1488,7 @@ export function ActivitySection({
                               {renderValueChip(entry.field, entry.to, false)}
                             </div>
                           )}
+                          {entry.reason && <p className={styles.acReason}>{entry.reason}</p>}
                         </div>
 
                         <span className={styles.acTime} style={isDescription ? { paddingTop: '2px' } : undefined}>

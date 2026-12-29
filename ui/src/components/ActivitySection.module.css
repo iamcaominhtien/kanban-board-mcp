@@ -181,6 +181,15 @@
   gap: 8px;
 }
 
+/* why Board AI made or suggested the change */
+.acReason {
+  margin: 4px 0 0;
+  color: #5b6b60;
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 .acChip {
   display: inline-flex;
   align-items: center;

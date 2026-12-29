@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { assistApi, useAssistState, useHealth } from '../../api/assist';
+import { assistApi, useAssistState, useBoardActions, useHealth } from '../../api/assist';
 import { subscribeSSE } from '../../hooks/sseEvents';
 import { extractError } from '../../api/extractError';
 import type { HealthPanel, Insight, InsightChip } from '../../types/assist';
@@ -8,6 +8,8 @@ import { useAssist } from './AssistContext';
 import boardAiFace from '../../assets/boardai_work.webp';
 import { TicketPill } from './assistUi';
 import { RoundSettings } from './BoardHealthSettings';
+import { AskOnce, SuggestionCards, SuggestionOpen, waiting } from './BoardSuggestions';
+import { useSuggestionAnswers } from './useSuggestionAnswers';
 import { PickButton } from './PickButton';
 import { clockText, dayText, isRunning, lastFull, updatedText, whenText } from './roundText';
 import './assist.css';
@@ -39,7 +41,18 @@ const SNOOZES = [
 ];
 
 /** One finding: the ticket, one sentence, and Snooze and Dismiss (or Restore). */
-function InsightRow({ ins, onChanged, onLeave }: { ins: Insight; onChanged: () => void; onLeave: () => void }) {
+function InsightRow({
+  ins,
+  asked,
+  onChanged,
+  onLeave,
+}: {
+  ins: Insight;
+  /** A suggestion about its ticket waits above. */
+  asked: boolean;
+  onChanged: () => void;
+  onLeave: () => void;
+}) {
   const ctx = useAssist();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +93,10 @@ function InsightRow({ ins, onChanged, onLeave }: { ins: Insight; onChanged: () =
             <WithPills text={ins.title} beforeOpen={onLeave} />
           </span>
         </p>
-        <p className="bh-muted">{ins.detail}</p>
+        <p className="bh-muted">
+          {ins.detail}
+          {asked && ' I ask above.'}
+        </p>
         {error && <p className="bh-wrong">{error}</p>}
       </div>
       {restorable ? (
@@ -218,10 +234,16 @@ function PanelBody({
   onRetry,
   onConnect,
   onLeave,
+  cards,
+  asked,
 }: {
   panel: HealthPanel;
   tab: Tab;
   running: boolean;
+  /** What Board AI did and asks, above the numbers. */
+  cards: ReactNode;
+  /** The tickets a suggestion waits for. */
+  asked: ReadonlySet<string>;
   onChanged: () => void;
   onRetry: () => void;
   onConnect: () => void;
@@ -233,7 +255,13 @@ function PanelBody({
   const list = (
     <ul className="bh-rows">
       {rows.map((ins) => (
-        <InsightRow key={ins.id} ins={ins} onChanged={onChanged} onLeave={onLeave} />
+        <InsightRow
+          key={ins.id}
+          ins={ins}
+          asked={tab === 'needs' && !!ins.ticketId && asked.has(ins.ticketId)}
+          onChanged={onChanged}
+          onLeave={onLeave}
+        />
       ))}
     </ul>
   );
@@ -252,6 +280,7 @@ function PanelBody({
           <p className="bh-when">{whenText(panel)}</p>
         </>
       )}
+      {cards}
       {nothingYet ? (
         <section className="bh-section">
           <h3 className="bh-h">Nothing to show yet</h3>
@@ -286,6 +315,10 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
   const projectId = ctx?.projectId ?? '';
   const { openAiTab } = useContext(AiBoardContext);
   const panel = useHealth(projectId);
+  const actions = useBoardActions(projectId);
+  const refetchActions = actions.refetch;
+  const answers = useSuggestionAnswers(refetchActions);
+  const { openId, asking, close: closeSuggestion, cancelAsk } = answers;
   const [tab, setTab] = useState<Tab>('needs');
   const [settings, setSettings] = useState<'closed' | 'open' | 'closing'>('closed');
   const [pressing, setPressing] = useState(false);
@@ -314,9 +347,12 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
   useEffect(
     () =>
       subscribeSSE((data) => {
-        if (data.includes('board_ai.round') && data.includes(projectId)) void refetch();
+        if (!data.includes(projectId)) return;
+        if (data.includes('board_ai.round')) void refetch();
+        // a round writes its suggestions before it ends, and another window may answer one
+        if (data.includes('board_ai.round') || data.includes('board_ai.action')) void refetchActions();
       }),
-    [projectId, refetch],
+    [projectId, refetch, refetchActions],
   );
 
   useEffect(() => {
@@ -328,27 +364,32 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      // Esc closes the settings first, then the panel
+      // Esc closes what lies on top: the question, the open suggestion, the settings, then the panel
+      if (asking) return cancelAsk();
+      if (openId) return closeSuggestion();
       if (settings !== 'open') return onClose();
       gear.current?.focus();
       setSettings('closing');
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [settings, onClose]);
+  }, [settings, onClose, asking, openId, cancelAsk, closeSuggestion]);
 
   const p = panel.data;
   const running = pressing || isRunning(p?.rounds ?? []);
+  const opened = actions.data?.items.find((i) => i.id === openId);
+  const asked = new Set(waiting(actions.data, answers).map((i) => i.ticketId));
 
   const check = async () => {
     if (running) return;
     setPressing(true);
     setSettings('closed');
     setTab('needs');
+    closeSuggestion();
     setError(null);
     try {
       await assistApi.runHealth(projectId);
-      await refetch();
+      await Promise.all([refetch(), refetchActions()]);
     } catch (e) {
       setError(extractError(e));
     } finally {
@@ -394,6 +435,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
                 onClick={() => {
                   setTab(k);
                   setSettings('closed');
+                  closeSuggestion();
                 }}
               >
                 {label}
@@ -409,7 +451,10 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               type="button"
               className="bh-small"
               aria-expanded={settings === 'open'}
-              onClick={() => setSettings((v) => (v === 'open' ? 'closing' : 'open'))}
+              onClick={() => {
+                closeSuggestion();
+                setSettings((v) => (v === 'open' ? 'closing' : 'open'));
+              }}
             >
               Settings
             </button>
@@ -435,14 +480,30 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
                   projectId={projectId}
                   cfg={p.schedule}
                   nextFull={p.nextFull}
+                  canChange={actions.data?.canChange ?? false}
                   onSaved={refetch}
                   onError={setError}
                 />
               </div>
             </div>
           )}
-          {p && settings === 'closed' && (
+          {opened && settings === 'closed' && (
+            <SuggestionOpen
+              key={opened.id}
+              item={opened}
+              canChange={actions.data?.canChange ?? false}
+              answers={answers}
+              onLeave={onClose}
+              onSettings={() => {
+                closeSuggestion();
+                setSettings('open');
+              }}
+            />
+          )}
+          {p && settings === 'closed' && !opened && (
             <PanelBody
+              asked={asked}
+              cards={<SuggestionCards data={actions.data} answers={answers} onLeave={onClose} />}
               panel={p}
               tab={tab}
               running={running}
@@ -455,6 +516,15 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               }}
             />
           )}
+          {actions.isError && settings === 'closed' && (
+            <div className="bh-note bh-note-bad" role="alert">
+              <LineIcon name="warning" size={13} />
+              <span>Couldn&apos;t load what needs your yes. {extractError(actions.error)}</span>
+              <button type="button" className="bh-link" onClick={() => void refetchActions()}>
+                Try again
+              </button>
+            </div>
+          )}
           {!p && panel.isError && (
             <div className="bh-note bh-note-bad" role="alert">
               <LineIcon name="warning" size={13} />
@@ -465,6 +535,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
             </div>
           )}
         </div>
+        {asking && <AskOnce asking={asking} answers={answers} />}
       </div>
     </div>
   );

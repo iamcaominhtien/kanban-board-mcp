@@ -9,7 +9,7 @@ use kb_db::entities::board_action;
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 
-use super::board::{Board, is_open, when};
+use super::board::{self, Board, is_open, when};
 use super::may::Kind;
 use super::state;
 use crate::assistant::round::{self, rules};
@@ -20,10 +20,6 @@ const LIST_MAX: usize = 200;
 fn counted(n: usize) -> String {
     let words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
     words.get(n).map_or_else(|| n.to_string(), |word| (*word).to_string())
-}
-
-fn priority_name(stored: &str) -> String {
-    if stored == "critical" { "Urgent".to_string() } else { rules::title_case(stored) }
 }
 
 /// The sentence of a reason: the words of the AI, or the numbers of a rule filled in.
@@ -56,7 +52,7 @@ pub fn sentence(reason: &Value, board: &Board) -> String {
             let higher = top
                 .filter(|top| top.get("id").and_then(Value::as_str) == Some(*one))
                 .and_then(|top| top.get("priority").and_then(Value::as_str))
-                .map(|priority| format!(" and is {}", priority_name(priority)));
+                .map(|priority| format!(" and is {}", rules::title_case(priority)));
             parts.push(format!("{one} waits for it{}", higher.unwrap_or_default()));
         }
         many => parts.push(format!("{} tickets wait for it", counted(many.len()))),
@@ -79,10 +75,24 @@ fn name_of(board: &Board, id: Option<&Value>) -> Value {
     member.map_or(Value::Null, |m| json!({"id": m.id, "name": m.name, "kind": m.kind}))
 }
 
+/// What the ticket has now of what a tag or a link adds to: its tags, or the tickets it is linked to.
+fn had(kind: Option<Kind>, board: &Board, ticket_id: &str) -> Vec<String> {
+    let Some(ticket) = board.ticket(ticket_id) else { return Vec::new() };
+    match kind {
+        Some(Kind::Tag) => board::tags_of(ticket),
+        Some(Kind::Link) => board::list(&ticket.links)
+            .iter()
+            .filter_map(|l| l.get("target_id").and_then(Value::as_str).map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// One row as the page reads it. `recent`: the last full round made it, or it was answered since.
 pub fn item(row: &board_action::Model, board: &Board, recent: bool) -> Value {
     let change = loads(Some(&row.change), json!({}));
-    let member = matches!(Kind::of(&row.kind), Some(Kind::Assign | Kind::Start));
+    let kind = Kind::of(&row.kind);
+    let member = matches!(kind, Some(Kind::Assign | Kind::Start));
     let to = if member { name_of(board, change.get("new")) } else { Value::Null };
     let from = if member { name_of(board, change.get("old")) } else { Value::Null };
     json!({
@@ -107,6 +117,8 @@ pub fn item(row: &board_action::Model, board: &Board, recent: bool) -> Value {
         "to_member": to,
         "from_member": from,
         "run_active": board.has_run(&row.ticket_id),
+        "run_since": board.run_since(&row.ticket_id),
+        "had": had(kind, board, &row.ticket_id),
     })
 }
 

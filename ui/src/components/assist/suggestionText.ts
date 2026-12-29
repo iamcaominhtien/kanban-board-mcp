@@ -1,0 +1,361 @@
+/** The words of each kind of change Board AI makes or suggests (design/detail/suggestion.md). */
+import type { BoardAction, BoardActionKind } from '../../types/assist';
+import { clockText, dayText } from './roundText';
+
+/** The ten kinds, in the order the settings list them, with the words of their row. */
+export const KINDS: [BoardActionKind, string][] = [
+  ['tag', 'Add a tag'],
+  ['link', 'Link two tickets'],
+  ['comment', 'Comment on what is missing'],
+  ['priority', 'Change a priority'],
+  ['due_date', 'Set or move a date'],
+  ['assign', 'Give it to a person or team'],
+  ['status', 'Move to To do, In progress or Backlog'],
+  ['criteria', 'Write missing criteria'],
+  ['duplicate', 'Close one of two equal tickets'],
+  ['start', 'Start a team'],
+];
+
+const ONLY_ASKS: ReadonlySet<BoardActionKind> = new Set([
+  'due_date',
+  'assign',
+  'status',
+  'criteria',
+  'duplicate',
+  'start',
+]);
+
+/** Whether the kind is one Board AI may ask about but never does by itself. */
+export const alwaysAsks = (kind: BoardActionKind) => ONLY_ASKS.has(kind);
+
+/** Whether "Always do this" may follow a Yes: never for a kind that only asks, nor for a priority the AI proposed. */
+export const mayAlways = (item: BoardAction) =>
+  !alwaysAsks(item.kind) && !(item.kind === 'priority' && item.by === 'ai');
+
+const PRIORITIES = ['low', 'medium', 'high', 'critical'];
+const PRIORITY_NAMES: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
+const STATUS_NAMES: Record<string, string> = {
+  backlog: 'Backlog',
+  todo: 'To do',
+  'in-progress': 'In progress',
+  wont_do: 'Won’t do',
+};
+const STATUS_ORDER = ['backlog', 'todo', 'in-progress'];
+
+const word = (names: Record<string, string>, value: string | null | undefined) =>
+  (value && (names[value] ?? value)) || 'None';
+
+/** A stored date ("2026-10-16") as a date of this computer. */
+function dateOf(stored: string): Date {
+  const [y, m, d] = stored.slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+const shortDate = (stored: string | null | undefined) =>
+  stored ? dateOf(stored).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'None';
+
+const longDate = (stored: string) => dateOf(stored).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+
+/** "Friday" for a day of the coming week, else "16 October". */
+function soonDate(stored: string, now: Date): string {
+  const at = dateOf(stored);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const days = Math.round((at.getTime() - today) / 86_400_000);
+  if (days === 0) return 'today';
+  if (days === 1) return 'tomorrow';
+  return days > 1 && days < 7 ? at.toLocaleDateString('en-GB', { weekday: 'long' }) : longDate(stored);
+}
+
+const teamName = (name: string) => (/team$/i.test(name) ? name : `${name} team`);
+
+/** Whether the member a change gives the ticket to is an AI team. */
+const toTeam = (item: BoardAction) => item.kind === 'start' || item.toMember?.kind === 'ai';
+
+const memberName = (item: BoardAction) => item.toMember?.name ?? 'somebody';
+
+/** Who has the ticket, as "the Backend team" or "Ha My". */
+export const whoGets = (item: BoardAction) => (toTeam(item) ? `the ${teamName(memberName(item))}` : memberName(item));
+
+const raises = (item: BoardAction) =>
+  PRIORITIES.indexOf(item.change.new ?? '') > PRIORITIES.indexOf(item.change.old ?? '');
+
+const goesForward = (item: BoardAction) =>
+  STATUS_ORDER.indexOf(item.change.new ?? '') > STATUS_ORDER.indexOf(item.change.old ?? '');
+
+const count = (item: BoardAction) => {
+  const n = item.change.criteria?.length ?? 0;
+  return { n, text: `${n} ${n === 1 ? 'criterion' : 'criteria'}` };
+};
+
+const linked = (item: BoardAction) => item.change.link?.ticketId ?? '';
+
+/** The question a suggestion asks. */
+export function question(item: BoardAction, now: Date = new Date()): string {
+  const key = item.ticketId;
+  switch (item.kind) {
+    case 'tag':
+      return `Add the tag “${item.change.tag}” to ${key}?`;
+    case 'link':
+      return `Link ${key} to ${linked(item)}?`;
+    case 'comment':
+      return item.change.comment?.includes('criteria') ? `Ask for criteria on ${key}?` : `Comment on ${key}?`;
+    case 'priority':
+      return `Give ${key} a ${raises(item) ? 'higher' : 'lower'} priority?`;
+    case 'due_date':
+      return `${item.change.old ? 'Move' : 'Set'} ${key} to ${soonDate(item.change.new ?? '', now)}?`;
+    case 'assign':
+      return `Give ${key} to ${whoGets(item)}?`;
+    case 'status': {
+      const to = word(STATUS_NAMES, item.change.new);
+      return goesForward(item) ? `Move ${key} to ${to}?` : `Move ${key} back to ${to}?`;
+    }
+    case 'criteria':
+      return `Add ${count(item).text} to ${key}?`;
+    case 'duplicate':
+      return `Close ${key} as a duplicate?`;
+    case 'start':
+      return `Start ${whoGets(item)} on ${key}?`;
+  }
+}
+
+/** One field, before and after. */
+export interface FieldChange {
+  field: string;
+  from: string;
+  to: string;
+}
+
+/** What a suggestion would change, field by field; empty for a comment, whose words are shown whole. */
+export function changes(item: BoardAction): FieldChange[] {
+  const { change } = item;
+  const list = (values: string[]) => values.join(', ') || 'None';
+  switch (item.kind) {
+    case 'tag':
+      return [{ field: 'Tags', from: list(item.had), to: list([...item.had, change.tag ?? '']) }];
+    case 'link':
+      return [{ field: 'Links', from: list(item.had), to: list([...item.had, linked(item)]) }];
+    case 'comment':
+      return [];
+    case 'priority':
+      return [{ field: 'Priority', from: word(PRIORITY_NAMES, change.old), to: word(PRIORITY_NAMES, change.new) }];
+    case 'due_date':
+      return [{ field: 'Due', from: shortDate(change.old), to: shortDate(change.new) }];
+    case 'assign':
+    case 'start':
+      return [
+        { field: toTeam(item) ? 'Team' : 'Person', from: item.fromMember?.name ?? 'Nobody', to: memberName(item) },
+      ];
+    case 'status':
+      return [{ field: 'Status', from: word(STATUS_NAMES, change.old), to: word(STATUS_NAMES, change.new) }];
+    case 'criteria':
+      return [{ field: 'Criteria', from: 'None', to: String(count(item).n) }];
+    case 'duplicate':
+      return [
+        { field: 'Status', from: word(STATUS_NAMES, change.oldStatus), to: 'Won’t do' },
+        { field: 'Link', from: 'None', to: `Duplicate of ${change.duplicateOf}` },
+      ];
+  }
+}
+
+/** The button that says yes in the open suggestion. */
+export function yesText(item: BoardAction): string {
+  switch (item.kind) {
+    case 'tag':
+      return 'Yes, add it';
+    case 'link':
+      return 'Yes, link them';
+    case 'comment':
+      return 'Yes, write it';
+    case 'priority':
+      return `Yes, make it ${word(PRIORITY_NAMES, item.change.new).toLowerCase()}`;
+    case 'due_date':
+      return 'Yes, move it';
+    case 'assign':
+      return `Yes, give it to ${toTeam(item) ? 'the team' : memberName(item)}`;
+    case 'status':
+      return goesForward(item) ? 'Yes, move it' : 'Yes, move it back';
+    case 'criteria':
+      return `Yes, add all ${count(item).n}`;
+    case 'duplicate':
+      return `Yes, close ${item.ticketId}`;
+    case 'start':
+      return 'Yes, start the team';
+  }
+}
+
+/** What the card says after the Yes. */
+export function afterYes(item: BoardAction): string {
+  const key = item.ticketId;
+  switch (item.kind) {
+    case 'tag':
+      return `${key} has the tag “${item.change.tag}” now`;
+    case 'link':
+      return `${key} is linked to ${linked(item)} now`;
+    case 'comment':
+      return item.change.comment?.includes('criteria')
+        ? `${key} has a comment that asks for criteria`
+        : `${key} has the comment`;
+    case 'priority':
+      return `${key} is ${word(PRIORITY_NAMES, item.change.new)} now`;
+    case 'due_date':
+      return `${key} is due on ${longDate(item.change.new ?? '')} now`;
+    case 'assign':
+      return toTeam(item)
+        ? `The ${teamName(memberName(item))} has ${key} and works on it`
+        : `${key} is with ${memberName(item)} now`;
+    case 'status': {
+      const to = word(STATUS_NAMES, item.change.new);
+      return goesForward(item) ? `${key} is ${to} now` : `${key} is in ${to} again`;
+    }
+    case 'criteria':
+      return `${key} has ${count(item).text} now`;
+    case 'duplicate':
+      return `${key} is closed, and ${item.change.duplicateOf} goes on`;
+    case 'start':
+      return `The ${teamName(memberName(item))} works on ${key}`;
+  }
+}
+
+/** The row of "Done for you". */
+export function doneText(item: BoardAction): string {
+  switch (item.kind) {
+    case 'tag':
+      return `Added the tag “${item.change.tag}”`;
+    case 'link':
+      return `Linked to ${linked(item)}`;
+    case 'comment':
+      return item.change.comment?.includes('criteria') ? 'Asked for criteria in a comment' : 'Wrote a comment';
+    case 'priority':
+      return `${raises(item) ? 'Raised' : 'Lowered'} the priority to ${word(PRIORITY_NAMES, item.change.new)}`;
+    case 'due_date':
+      return `Moved to ${longDate(item.change.new ?? '')}`;
+    case 'assign':
+      return `Given to ${whoGets(item)}`;
+    case 'status':
+      return `Moved ${goesForward(item) ? '' : 'back '}to ${word(STATUS_NAMES, item.change.new)}`;
+    case 'criteria':
+      return `Added ${count(item).text}`;
+    case 'duplicate':
+      return `Closed as a duplicate of ${item.change.duplicateOf}`;
+    case 'start':
+      return `Started the ${teamName(memberName(item))}`;
+  }
+}
+
+/** Under a row of "Done for you": the reason, or who said yes and when. `actor`: the person looking. */
+export function doneWhy(item: BoardAction, actor: string, now: Date = new Date()): string {
+  if (!item.decidedBy || !item.decidedAt) return item.reason;
+  const at = new Date(item.decidedAt);
+  const day = dayText(at, now);
+  const who = item.decidedBy === actor ? 'You' : item.decidedBy;
+  return `${who} said yes ${day === 'today' ? '' : `${day} `}at ${clockText(at)}.`;
+}
+
+/** What stands after a No. */
+export function afterNo(item: BoardAction): string {
+  const key = item.ticketId;
+  switch (item.kind) {
+    case 'tag':
+      return `${key} stays without the tag`;
+    case 'link':
+      return 'The two stay without a link';
+    case 'comment':
+      return 'No comment was written';
+    case 'priority':
+      return `${key} stays ${word(PRIORITY_NAMES, item.change.old)}`;
+    case 'due_date':
+      return item.change.old ? `${key} stays on ${longDate(item.change.old)}` : `${key} stays without a date`;
+    case 'assign':
+      return `${key} stays with ${item.fromMember?.name ?? 'nobody'}`;
+    case 'status':
+      return `${key} stays ${word(STATUS_NAMES, item.change.old)}`;
+    case 'criteria':
+      return `${key} stays as it is`;
+    case 'duplicate':
+      return `${key} stays open`;
+    case 'start':
+      return `The ${teamName(memberName(item))} stays free`;
+  }
+}
+
+const STOPPED = 'nobody has the ticket. The team stopped, and its work is kept in its branch';
+
+/** What an Undo put back. */
+export function afterUndo(item: BoardAction): string {
+  const key = item.ticketId;
+  const put = (text: string) => `Put back: ${text}`;
+  switch (item.kind) {
+    case 'tag':
+      return put(`the tag “${item.change.tag}” is gone`);
+    case 'link':
+      return put(`the link to ${linked(item)} is gone`);
+    case 'comment':
+      return put('the comment is gone');
+    case 'priority':
+      return put(`${key} is ${word(PRIORITY_NAMES, item.change.old)} again`);
+    case 'due_date':
+      return put(item.change.old ? `${key} is due on ${longDate(item.change.old)} again` : `${key} has no date`);
+    case 'assign':
+      if (toTeam(item)) return put(STOPPED);
+      return put(item.fromMember ? `${item.fromMember.name} has ${key}` : `nobody has ${key}`);
+    case 'status':
+      return put(`${key} is ${word(STATUS_NAMES, item.change.old)} again`);
+    case 'criteria':
+      return put(`the ${count(item).text} are gone`);
+    case 'duplicate':
+      return put(`${key} is in ${word(STATUS_NAMES, item.change.oldStatus)} again`);
+    case 'start':
+      return put(STOPPED);
+  }
+}
+
+const FROM_NOW_ON: Partial<Record<BoardActionKind, string>> = {
+  tag: 'I add a tag by myself when it fits and the project already uses it',
+  link: 'I link two tickets by myself when one names the other',
+  comment: 'I ask for what is missing by myself, once in 7 days for a ticket',
+  priority: 'I change a priority by myself when my count shows it is wrong',
+};
+
+/** "From now on I …", after "Always do this". */
+export const fromNowOn = (kind: BoardActionKind) =>
+  `From now on ${FROM_NOW_ON[kind] ?? 'I do this by myself'}. Each one stands under “Done for you”.`;
+
+const WHEN: Partial<Record<BoardActionKind, string>> = {
+  tag: 'when a tag that the project already uses fits, I add it',
+  link: 'when a ticket names another one, I link them',
+  comment: 'when a ticket at work misses something, I ask for it in a comment, once in 7 days,',
+  priority: 'when the board’s own count shows that a priority is wrong, I change it',
+};
+
+/** What "Yes, and always do this" means, as the open suggestion says it. */
+export const alwaysMeans = (kind: BoardActionKind) =>
+  `${WHEN[kind] ?? 'I do this by myself'} and show it under “Done for you”. Turn it off in Settings.`;
+
+/** What a Yes does, in the open suggestion. */
+export function yesMeans(item: BoardAction): string {
+  const key = item.ticketId;
+  switch (item.kind) {
+    case 'link':
+      return 'both tickets show the link at once and you can undo it.';
+    case 'comment':
+      return 'the comment is written by you, as suggested by Board AI. You can undo it until somebody answers.';
+    case 'assign':
+      return toTeam(item)
+        ? 'the team starts to work at once. You can stop it on the ticket.'
+        : `${memberName(item)} gets it and a notification. You can undo it.`;
+    case 'criteria':
+      return 'they go to the end of the ticket. You can change or delete each one there.';
+    case 'duplicate':
+      return `${key} closes and links to ${item.change.duplicateOf}. Its text stays. You can undo both together.`;
+    case 'start':
+      return 'the team starts to work at once. You can stop it on the ticket.';
+    default:
+      return 'it changes at once and you can undo it. The activity of the ticket says you did it, suggested by Board AI.';
+  }
+}
+
+/** What a No does, in the open suggestion. */
+export const noMeans = (item: BoardAction) => `I do not ask this about ${item.ticketId} again for 30 days.`;
+
+/** Whether the Yes starts a team, which is asked once more. */
+export const startsTeam = (item: BoardAction) => item.kind === 'start' || (item.kind === 'assign' && toTeam(item));

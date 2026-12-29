@@ -147,6 +147,8 @@ export interface ActivityEntry {
   memberId?: string | null;
   /** A person applied a Board AI draft: the AI that suggested the change. */
   suggestedBy?: string | null;
+  /** Why Board AI made or suggested the change. */
+  reason?: string | null;
 }
 
 export type WorkLogRole = 'PM' | 'Developer' | 'BA' | 'Tester' | 'Designer' | 'Other';

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { assistApi } from '../../api/assist';
 import { extractError } from '../../api/extractError';
-import type { HealthConfig } from '../../types/assist';
+import type { BoardActionKind, HealthConfig, MayChoice, MayKey } from '../../types/assist';
 import { toggleNumber } from '../../utils/sorted';
 import { LineIcon } from '../ui/LineIcon';
 import { PickButton, type Option } from './PickButton';
-import { everyText, fullRoundText, modelText, serverTimeText } from './roundText';
+import { READ_ONLY } from './BoardSuggestions';
+import { dayText, everyText, fullRoundText, modelText, serverTimeText } from './roundText';
+import { alwaysAsks, KINDS } from './suggestionText';
 
 const EVERY = [0, 15, 30, 60, 120, 240];
 const MODELS: [HealthConfig['model'], HealthConfig['effort']][] = [
@@ -174,17 +176,89 @@ const numberOptions = (values: number[], current: number, text: (n: number) => s
 const daysText = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 const moreThan = (n: number) => `More than ${n}`;
 
+const CHOICES: [MayChoice, string][] = [
+  ['does', 'Does it'],
+  ['asks', 'Asks me'],
+  ['leaves', 'Leaves it'],
+];
+const NEVER = 'It can ask you, but never does it by itself';
+
+const mayKey = (kind: BoardActionKind): MayKey => (kind === 'due_date' ? 'dueDate' : kind);
+
+/** Does it, Asks me or Leaves it for one kind; the first is locked for a kind it may only ask about. */
+function MayRow({
+  kind,
+  name,
+  value,
+  off,
+  since,
+  onChoose,
+}: {
+  kind: BoardActionKind;
+  name: string;
+  value: MayChoice;
+  /** The person may not change it. */
+  off: boolean;
+  /** When the kind went back to "Asks me" by itself. */
+  since?: string;
+  onChoose: (choice: MayChoice) => void;
+}) {
+  return (
+    <Setting
+      name={name}
+      more={
+        since && (
+          <p className="bh-muted">Asks since {dayText(new Date(since))}: three of these were undone in 14 days.</p>
+        )
+      }
+    >
+      <fieldset className="bh-seg" disabled={off}>
+        <legend className="bh-sr">{name}</legend>
+        {CHOICES.map(([id, text]) => {
+          const never = id === 'does' && alwaysAsks(kind);
+          return (
+            <label key={id} title={never ? NEVER : undefined}>
+              <input
+                type="radio"
+                name={`may-${kind}`}
+                checked={value === id}
+                disabled={never}
+                onChange={() => onChoose(id)}
+              />
+              <span>
+                {never ? (
+                  <>
+                    <LineIcon name="lock" size={13} />
+                    <span className="bh-sr">
+                      {text}. {NEVER}.
+                    </span>
+                  </>
+                ) : (
+                  text
+                )}
+              </span>
+            </label>
+          );
+        })}
+      </fieldset>
+    </Setting>
+  );
+}
+
 /** The settings of the round, as the panel shows them under "Settings". */
 export function RoundSettings({
   projectId,
   cfg: saved,
   nextFull,
+  canChange,
   onSaved,
   onError,
 }: {
   projectId: string;
   cfg: HealthConfig;
   nextFull: string | null;
+  /** Whether the person may say what Board AI does. */
+  canChange: boolean;
   onSaved: () => Promise<unknown>;
   /** Says why a choice was not saved; `null` takes it back. */
   onError: (message: string | null) => void;
@@ -198,11 +272,12 @@ export function RoundSettings({
     setEditing(false);
     roundButton.current?.focus();
   };
-  const save = async (health: Partial<HealthConfig>) => {
+  // `sent`: what to write, when it is less than what shows
+  const save = async (health: Partial<HealthConfig>, sent: object = health) => {
     onError(null);
     setChosen((before) => ({ ...before, ...health }));
     try {
-      await assistApi.updateSettings(projectId, { health });
+      await assistApi.updateSettings(projectId, { health: sent });
       await onSaved();
     } catch (e) {
       onError(extractError(e));
@@ -215,6 +290,30 @@ export function RoundSettings({
   const model = modelText(cfg.model, cfg.effort);
   return (
     <>
+      <section className="bh-section" data-testid="may-settings">
+        <h3 className="bh-h">How much it may do</h3>
+        <p>This is about its rounds. In the chat it does what you ask it to, with your rights.</p>
+        {!canChange && <p className="bh-name">{READ_ONLY}</p>}
+        <p className="bh-lock">
+          <LineIcon name="lock" size={14} /> {NEVER}.
+        </p>
+        <ul className="bh-rows">
+          {KINDS.map(([kind, name]) => {
+            const key = mayKey(kind);
+            return (
+              <MayRow
+                key={kind}
+                kind={kind}
+                name={name}
+                value={cfg.may?.[key] ?? 'asks'}
+                off={!canChange}
+                since={saved.learned?.kind === kind ? saved.learned.at : undefined}
+                onChoose={(choice) => void save({ may: { ...cfg.may, [key]: choice } }, { may: { [key]: choice } })}
+              />
+            );
+          })}
+        </ul>
+      </section>
       <section className="bh-section">
         <h3 className="bh-h">How often</h3>
         <ul className="bh-rows">
