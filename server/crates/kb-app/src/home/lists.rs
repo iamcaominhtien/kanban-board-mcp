@@ -159,8 +159,9 @@ pub async fn ready_to_close(session: &Session, board: &Board) -> ApiResult<Vec<V
     Ok(out.collect())
 }
 
-/// Tickets of other people, in progress or in review, unchanged for a day: the longest wait first.
-pub fn waiting_on(board: &Board) -> Vec<Value> {
+/// Tickets of other people, in progress or in review, unchanged for a day: the longest wait first. The second value is
+/// how many there are in all; only the first [`MOST_WAITED_ON`] are listed.
+pub fn waiting_on(board: &Board) -> (Vec<Value>, usize) {
     let before = board.now - Duration::hours(WAITED_ON_AFTER_HOURS);
     let mut out: Vec<(DateTime<Utc>, &Ticket, &str)> = board
         .tickets
@@ -174,10 +175,13 @@ pub fn waiting_on(board: &Board) -> Vec<Value> {
         .map(|(at, t, other)| (at, t, other.name.as_str()))
         .collect();
     out.sort_by(|a, b| (a.0, &a.1.id).cmp(&(b.0, &b.1.id)));
-    out.into_iter()
+    let total = out.len();
+    let listed = out
+        .into_iter()
         .take(MOST_WAITED_ON)
         .map(|(at, t, person)| json!({"key": t.id, "title": t.title, "person": person, "since": stamp(at)}))
-        .collect()
+        .collect();
+    (listed, total)
 }
 
 /// The other people and the ticket each is at: the one in progress changed last, else the open one changed last.

@@ -1,0 +1,62 @@
+/** "Claude usage": how much of the 5 hours and of the week is used, as the last AI run reported it. */
+import type { HomeUsage } from '../types';
+import { age, clock, when } from './format';
+import { moon } from './shelfArt';
+import type { WidgetProps } from './types';
+import { Art, Frame, Head } from './Widget';
+
+/** A reading older than this says when it was taken. */
+const OLD_MS = 3_600_000;
+
+/** The account used last first. */
+const lastUsed = (usage: readonly HomeUsage[]) =>
+  [...usage].sort((a, b) => Date.parse(b.readAt) - Date.parse(a.readAt));
+
+/** What stands before "week 41%": when it opens, or opened, or was read; with two accounts, whose it is. */
+function note(shown: HomeUsage, accounts: number, now: number): string | null {
+  if (shown.openedAt) return `opened again at ${clock(shown.openedAt)}`;
+  if (now - Date.parse(shown.readAt) > OLD_MS) return `read ${age(shown.readAt, now)} ago`;
+  if (accounts > 1) return shown.account;
+  const resets = shown.fiveHour?.resetsAt;
+  return resets ? `opens ${when(resets, now)}` : null;
+}
+
+const sentence = (u: HomeUsage) =>
+  `Account ${u.account}: 5 hours ${u.fiveHour?.used ?? 0}%, week ${u.sevenDay?.used ?? 0}%`;
+
+/** The 5 hours and the week of the account used last; the others are in the tooltip. */
+export function ClaudeUsage(props: WidgetProps) {
+  const [shown, ...others] = lastUsed(props.snapshot?.usage ?? []);
+  const five = shown?.fiveHour;
+  const rest = others.map(sentence).join('. ');
+  const week = shown?.sevenDay ? `week ${shown.sevenDay.used}%` : null;
+  return (
+    <Frame
+      {...props}
+      id="claude_usage"
+      name="Claude usage"
+      tone="navy"
+      what="the usage"
+      empty={!five}
+      title={rest || undefined}
+    >
+      {shown && five ? (
+        <>
+          <Art size="2x1">{moon(five.used)}</Art>
+          <Head>Claude, 5 hours</Head>
+          <span className="wg-n n-56 up-14">{five.used}%</span>
+          <span className="wg-s w-180 low">
+            {[note(shown, others.length + 1, props.now), week].filter(Boolean).join(', ')}
+          </span>
+          {rest && <span className="sr">{rest}</span>}
+        </>
+      ) : (
+        <>
+          <Head>Claude usage</Head>
+          <span className="wg-grow" />
+          <span className="wg-s">{shown ? 'No reading yet.' : 'No reading yet. It comes with the next AI run.'}</span>
+        </>
+      )}
+    </Frame>
+  );
+}

@@ -429,7 +429,7 @@ try {
     await app.page.evaluate(() => window.electronAPI.setKeepAwake(true));
   });
 
-  await step('11b. View, Home: a click on Home acts in the app window, which it can open again, and Home gets no secret', async () => {
+  await step('11b. View, Home: a click on Home acts in the app window, which it can open again, and Home gets the secret', async () => {
     const made = await user('POST', `/projects/${ctx.projectId}/tickets`, { title: 'Seen on Home' });
     assert.ok(made.status < 300, JSON.stringify(made.body));
     const key = made.body.id;
@@ -438,7 +438,7 @@ try {
     const homePage = await until(() => app.electron.windows().find((w) => w.url().includes('home=1')), 'the Home window');
     const card = homePage.getByRole('button', { name: new RegExp(`^${key}, Seen on Home`) });
     await card.waitFor({ timeout: 20000 });
-    assert.equal(await homePage.evaluate(() => window.electronAPI.getApiSecret()), '', 'Home cannot change the board');
+    assert.ok((await homePage.evaluate(() => window.electronAPI.getApiSecret())).length > 0, 'Home can change the board');
     const smallest = await app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Home').getMinimumSize());
     assert.deepEqual(smallest, [1024, 640]);
 

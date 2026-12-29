@@ -1,5 +1,13 @@
 /** Home: the painting, the grid, the board and its widgets (`index.html?home=1`). */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react';
 import { client } from '../api/client';
 import { useBackendStatus } from '../hooks/useBackendStatus';
 import { askApp, type HomeAction } from './actions';
@@ -147,6 +155,23 @@ function Lines({ reading, opening, otherWaits, waiting, pointer, hold, onShowNow
   );
 }
 
+/**
+ * "Show now" takes its own line away, so the focus goes to the first head of the board once that is drawn: nobody is
+ * left on nothing.
+ */
+function useFocusBoard(showNow: () => void) {
+  const [asked, setAsked] = useState(false);
+  useLayoutEffect(() => {
+    if (!asked) return;
+    document.querySelector<HTMLElement>('.col-head:not(:disabled)')?.focus();
+    setAsked(false);
+  }, [asked]);
+  return useCallback(() => {
+    showNow();
+    setAsked(true);
+  }, [showNow]);
+}
+
 /** The boot splash of index.html goes: the painting is what Home shows while it starts. */
 function useNoSplash() {
   useEffect(() => {
@@ -230,6 +255,7 @@ export default function HomeApp() {
   const question = `${project?.id}/${data?.days}`;
   const off = state === 'offline';
   const held = useHeld(data?.columns ?? NO_COLUMNS, question, off);
+  const showNow = useFocusBoard(held.showNow);
   const appShows = useSyncExternalStore(onStorage, appProject);
   const places = defaultPlaces(box.ratio, box.cols);
   const rows = shelfRows(box, rowsAsked(box, places));
@@ -274,7 +300,7 @@ export default function HomeApp() {
           waiting={held.waiting}
           pointer={held.pointer}
           hold={held.handlers}
-          onShowNow={held.showNow}
+          onShowNow={showNow}
         />
       </div>
       {noProject && <NoProject box={box} off={off} onAdd={() => ask({ command: 'new-project' })} />}
@@ -310,6 +336,7 @@ export default function HomeApp() {
           places={places}
           snapshot={data}
           state={boardState}
+          now={now}
           off={off}
           otherProject={otherThanApps(project, appShows)}
           ask={ask}

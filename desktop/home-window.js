@@ -1,5 +1,5 @@
-// The Home window (View › Home): one normal window that shows `index.html?home=1`. Home changes nothing itself: a click
-// on it asks the app's own window to act, which comes to the front (and is opened first when it is closed).
+// The Home window (View › Home): one normal window that shows `index.html?home=1`. A click that opens something asks
+// the app's own window to act, which comes to the front (and is opened first when it is closed).
 
 // What Home may ask the app to do, and the fields each command takes. Anything else from the page is dropped.
 const COMMANDS = {
@@ -93,7 +93,10 @@ function createHomeWindow({ BrowserWindow, options, indexFile, wire, getMain, cr
     if (isOpen()) win.webContents.send(channel, payload);
   }
 
-  return { open, ask, ready, reloading, tell, isOpen };
+  /** The Home window, `null` while it is closed. */
+  const current = () => win;
+
+  return { open, ask, ready, reloading, tell, isOpen, current };
 }
 
 module.exports = { createHomeWindow, homeCommand };

@@ -1,12 +1,24 @@
 /** The frame every widget shares: its ground, the whole-widget button and the words while it loads or fails. */
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import type { WidgetSize } from '../layout';
 import type { WidgetProps } from './types';
 
 /** The design size of each widget, for its drawing. */
 const VIEW: Record<WidgetSize, string> = { '1x1': '0 0 140 140', '2x1': '0 0 294 140', '2x2': '0 0 294 294' };
 /** Grounds that stay while a widget loads or fails; the light ones become paper. */
-const DARK = new Set(['navy', 'deep', 'cypress', 'blue']);
+const DARK = new Set<Tone>(['navy', 'deep', 'blue']);
+
+export type Tone = 'blue' | 'cream' | 'deep' | 'green' | 'late' | 'navy' | 'orange' | 'paper' | 'sky' | 'yellow';
+
+/** The words of a widget: heading left, a count or a note right. */
+export function Head({ children, right }: { children: ReactNode; right?: ReactNode }) {
+  return (
+    <h2 className="wg-h">
+      <span>{children}</span>
+      {right !== undefined && right !== null && <span>{right}</span>}
+    </h2>
+  );
+}
 
 /** A drawing that lies under the words of a widget. */
 export function Art({ size, children }: { size: WidgetSize; children: ReactNode }) {
@@ -20,28 +32,48 @@ export function Art({ size, children }: { size: WidgetSize; children: ReactNode 
 export interface FrameProps extends Pick<WidgetProps, 'size' | 'state' | 'off' | 'retry'> {
   id: string;
   name: string;
-  tone: 'blue' | 'cream';
-  /** Whether a click on the widget does something, and what. */
-  onOpen: () => void;
+  tone: Tone;
+  /** What could not be read, in the words of a failed widget. */
+  what?: string;
+  /** There is nothing to show: a light ground becomes paper. */
+  empty?: boolean;
+  /** Whether a click on the widget does something, and what. A widget without it has no button over it. */
+  onOpen?: () => void;
+  /** What that button is called when not "Open …" or the widget's name. */
+  openLabel?: string;
+  /** Says what the widget has no room for. */
+  title?: string;
   /** Set when the widget's project is gone: it says so, and offers to add one. */
   onAdd?: () => void;
+  /** What watches the pointer and the focus on the whole widget. */
+  holds?: HTMLAttributes<HTMLElement>;
   children: ReactNode;
 }
 
+/** The ground of a widget: a light one becomes paper while there is nothing to read in it. */
+function groundOf(tone: Tone, state: WidgetProps['state'], empty: boolean): Tone {
+  return (state === 'ready' && !empty) || DARK.has(tone) ? tone : 'paper';
+}
+
 /** A widget. `children` is its content once it is read. */
-export function Frame({ id, name, tone, size, state, off, retry, onOpen, onAdd, children }: FrameProps) {
+export function Frame(props: FrameProps) {
+  const { id, name, tone, size, state, off, retry, onOpen, onAdd, children, what = 'the project' } = props;
   const ready = state === 'ready' && !onAdd;
-  const ground = state === 'ready' || DARK.has(tone) ? tone : 'paper';
   return (
-    <section className={`wg wg-${size} wg-k-${id} t-${ground}`} aria-label={name}>
-      {ready && <button type="button" className="wg-hit" aria-label={name} disabled={off} onClick={onOpen} />}
+    <section
+      className={`wg wg-${size} wg-k-${id} t-${groundOf(tone, state, props.empty ?? false)}`}
+      aria-label={name}
+      title={props.title}
+      {...props.holds}
+    >
+      {ready && onOpen && (
+        <button type="button" className="wg-hit" aria-label={props.openLabel ?? name} disabled={off} onClick={onOpen} />
+      )}
       <div className="wg-p">
         {ready && children}
         {state === 'ready' && onAdd && (
           <>
-            <h2 className="wg-h">
-              <span>{name}</span>
-            </h2>
+            <Head>{name}</Head>
             <span className="wg-grow" />
             <span className="wg-s">No project yet.</span>
             <button type="button" className="wg-link" disabled={off} onClick={onAdd}>
@@ -51,9 +83,7 @@ export function Frame({ id, name, tone, size, state, off, retry, onOpen, onAdd, 
         )}
         {state === 'loading' && (
           <>
-            <h2 className="wg-h">
-              <span>{name}</span>
-            </h2>
+            <Head>{name}</Head>
             <span className="wg-skel" aria-hidden="true">
               <i />
               <i />
@@ -64,11 +94,9 @@ export function Frame({ id, name, tone, size, state, off, retry, onOpen, onAdd, 
         )}
         {state === 'failed' && (
           <>
-            <h2 className="wg-h">
-              <span>{name}</span>
-            </h2>
+            <Head>{name}</Head>
             <span className="wg-grow" />
-            <span className="wg-s">{size === '1x1' ? 'No answer.' : "Couldn't read the project."}</span>
+            <span className="wg-s">{size === '1x1' ? 'No answer.' : `Couldn't read ${what}.`}</span>
             <button type="button" className="wg-link" onClick={retry}>
               Try again
             </button>

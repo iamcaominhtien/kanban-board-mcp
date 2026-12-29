@@ -19,6 +19,8 @@ import { installClientLogging } from './utils/clientLog';
 
 // Home (View › Home) is a screen of its own, in a file of its own: the app does not load it
 const HomeApp = lazy(() => import('./home/HomeApp'));
+// `?home=1&kit=1`: every widget and state with sample data, for development; a build leaves it out
+const Kit = import.meta.env.DEV ? lazy(() => import('./home/kit/Kit')) : null;
 
 // `?public=<token>`: a public page, read without signing in; it asks the server for that page and nothing else
 const publicToken = publicTokenOf();
@@ -37,9 +39,10 @@ function AppWindow() {
 function Screen() {
   if (publicToken) return <PublicPageApp token={publicToken} />;
   if (isHome) {
+    const params = new URLSearchParams(window.location.search);
     return (
       <Suspense fallback={null}>
-        <HomeApp />
+        {Kit && params.get('kit') === '1' ? <Kit only={params.get('state')} /> : <HomeApp />}
       </Suspense>
     );
   }

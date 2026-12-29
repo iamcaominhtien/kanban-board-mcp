@@ -1,0 +1,188 @@
+/** "Ready to close": a finished ticket that is still open. A click asks, then sets it to Done. */
+import { useEffect, useRef, useState } from 'react';
+import { client } from '../../api/client';
+import type { ReadyTicket } from '../types';
+import { TICKS_ART } from './shelfArt';
+import type { WidgetProps } from './types';
+import { Art, Frame, Head } from './Widget';
+import { WHY_MS } from './yourTurn';
+
+interface Read {
+  status: string;
+  acceptanceCriteria?: { done: boolean }[];
+}
+
+const detailOf = (error: unknown): string | undefined =>
+  (error as { response?: { data?: { detail?: unknown } } } | null)?.response?.data?.detail?.toString();
+
+/**
+ * Sets `key` to Done, after reading it again: the list is a few seconds old, and a criterion added since keeps it open.
+ * @returns Why it stayed open, or `null`.
+ */
+async function close(key: string): Promise<string | null> {
+  try {
+    const { data } = await client.get<Read>(`/tickets/${key}`);
+    if (data.status === 'done') return 'it is done already.';
+    const criteria = data.acceptanceCriteria ?? [];
+    if (criteria.length === 0 || criteria.some((c) => !c.done)) return 'a criterion was added.';
+    await client.patch(`/tickets/${key}/status`, { status: 'done' });
+    return null;
+  } catch (error) {
+    return detailOf(error) ?? 'the board did not answer.';
+  }
+}
+
+/** What happens to the widget after its click: it asks, then it says what came of it. */
+function useClosing(list: readonly ReadyTicket[]) {
+  const [asked, setAsked] = useState<ReadyTicket | null>(null);
+  const [closed, setClosed] = useState<string | null>(null);
+  const [why, setWhy] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const still = useRef(false);
+
+  useEffect(() => {
+    if (!why) return undefined;
+    const timer = setTimeout(() => setWhy(null), WHY_MS);
+    return () => clearTimeout(timer);
+  }, [why]);
+
+  // "closed" stays while nothing else is ready; with another ticket waiting it goes after a while
+  const others = closed ? list.filter((t) => t.key !== closed).length : 0;
+  useEffect(() => {
+    if (!closed || !others) return undefined;
+    const timer = setTimeout(() => setClosed(null), WHY_MS);
+    return () => clearTimeout(timer);
+  }, [closed, others]);
+
+  // a question about a ticket that is not ready any more is not asked further
+  const gone = asked && !busy && !list.some((t) => t.key === asked.key);
+  useEffect(() => {
+    if (gone) setAsked(null);
+  }, [gone]);
+
+  const confirm = async (key: string) => {
+    if (still.current) return;
+    still.current = true;
+    setBusy(true);
+    const failed = await close(key);
+    still.current = false;
+    setBusy(false);
+    setAsked(null);
+    if (failed) setWhy(`Not closed: ${failed}`);
+    else setClosed(key);
+  };
+  const ask = (ticket: ReadyTicket) => {
+    setClosed(null);
+    setWhy(null);
+    setAsked(ticket);
+  };
+
+  return { asked, closed, why, busy, others, ask, keep: () => setAsked(null), confirm };
+}
+
+interface ConfirmProps {
+  ticket: ReadyTicket;
+  off: boolean;
+  onClose: () => void;
+  onKeep: () => void;
+}
+
+function Confirm({ ticket, off, onClose, onKeep }: ConfirmProps) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    button.current?.focus();
+  }, []);
+  return (
+    <>
+      <Head>Close {ticket.key}?</Head>
+      <span className="wg-s">It moves to Done and leaves this widget.</span>
+      <span className="wg-grow" />
+      <span className="wg-btns">
+        <button ref={button} type="button" className="an" disabled={off} onClick={onClose}>
+          Close
+        </button>
+        <button type="button" className="an an-soft" disabled={off} onClick={onKeep}>
+          Keep
+        </button>
+      </span>
+    </>
+  );
+}
+
+function Closed({ ticket, others }: { ticket: string; others: number }) {
+  return (
+    <>
+      <Head>Ready to close</Head>
+      <span className="wg-grow" />
+      <output className="wg-b">{ticket} is closed.</output>
+      <span className="wg-s">{others ? `${others} more wait.` : 'No other ticket is waiting.'}</span>
+    </>
+  );
+}
+
+function Ready({ ticket, why }: { ticket: ReadyTicket; why: string | null }) {
+  const tests = ticket.testsPass ? ', tests pass' : '';
+  return (
+    <>
+      <Art size="2x1">{TICKS_ART}</Art>
+      <Head>Ready to close</Head>
+      <span className="wg-b up-8 w-180">{ticket.title}</span>
+      {why ? (
+        <span className="wg-s t-red" role="alert">
+          {why}
+        </span>
+      ) : (
+        <span className="wg-s low">
+          {ticket.criteriaDone} of {ticket.criteriaTotal} criteria{tests}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** The first finished ticket that is still open, and closing it after a question. */
+export function ReadyToClose(props: WidgetProps) {
+  const list = props.snapshot?.readyToClose ?? [];
+  const closing = useClosing(list);
+  const { asked, closed } = closing;
+  const next = list.find((t) => t.key !== closed);
+  const done = closed !== null;
+  const empty = !asked && !next && !done;
+  const open = !asked && !done && next ? () => closing.ask(next) : undefined;
+
+  let body;
+  if (asked) {
+    const confirm = () => void closing.confirm(asked.key);
+    body = <Confirm ticket={asked} off={props.off || closing.busy} onClose={confirm} onKeep={closing.keep} />;
+  } else if (closed) body = <Closed ticket={closed} others={closing.others} />;
+  else if (next) body = <Ready ticket={next} why={closing.why} />;
+  else {
+    body = (
+      <>
+        <Head>Ready to close</Head>
+        <span className="wg-grow" />
+        {closing.why && (
+          <span className="wg-s t-red" role="alert">
+            {closing.why}
+          </span>
+        )}
+        <span className="wg-s">No ticket is finished and still open.</span>
+      </>
+    );
+  }
+
+  return (
+    <Frame
+      {...props}
+      id="ready_to_close"
+      name="Ready to close"
+      tone="green"
+      what="finished tickets"
+      empty={empty}
+      onOpen={open}
+      openLabel="Close the ticket"
+    >
+      {body}
+    </Frame>
+  );
+}

@@ -28,6 +28,8 @@ use board::{Board, Person};
 
 /// The days the board's columns may look back when the request does not say.
 const DEFAULT_DAYS: i64 = 7;
+/// The days of tokens the answer always holds: the widget "Tokens this week" shows them whatever the period is.
+const WEEK: i64 = 7;
 /// The longest period a request may ask for.
 const MOST_DAYS: i64 = 90;
 /// The word that asks for every ticket, however old: what Home's "Show all" reads.
@@ -184,6 +186,7 @@ async fn build(asked: &Asked) -> ApiResult<Answer> {
     let chosen = board.chosen(asked.project.as_deref());
     let columns = cards::columns(&session, &board, chosen).await?;
     let project = chosen.map(|p| json!({"id": p.id, "name": p.name, "prefix": p.prefix}));
+    let (waiting_on, waited) = lists::waiting_on(&board);
     let mut body = json!({
         "project": project,
         "projects": lists::projects(&board),
@@ -194,7 +197,7 @@ async fn build(asked: &Asked) -> ApiResult<Answer> {
         "overdue": lists::overdue(&board),
         "next_up": lists::next_up(&board),
         "ready_to_close": lists::ready_to_close(&session, &board).await?,
-        "waiting_on": lists::waiting_on(&board),
+        "waiting_on": waiting_on,
         "queue": release::queue(&session, &board).await?,
         "pulls": lists::pulls(&session, &board).await?,
         "recent": lists::recent(&session, &board).await?,
@@ -202,12 +205,18 @@ async fn build(asked: &Asked) -> ApiResult<Answer> {
         "people": lists::people(&board),
         "day": spend::day(&session, &board).await?,
         "usage": spend::usage(&session, &board).await?,
-        "tokens_by_day": spend::tokens_by_day(&session, &board, asked.days.days()).await?,
+        "tokens_by_day": spend::tokens_by_day(&session, &board, asked.days.days().max(WEEK)).await?,
         "context": lists::context(&board),
         "release": release::current(&session, &board).await?,
         "away": asked.since.map(|since| lists::away(&board, since)),
         "board_ai": release::board_ai(&session, chosen.map(|p| p.id.as_str())).await?,
     });
+    // only when the list is cut, so that an answer without more to say keeps the keys of the sample
+    if let Value::Object(fields) = &mut body
+        && waited > fields["waiting_on"].as_array().map_or(0, Vec::len)
+    {
+        fields.insert("waiting_on_total".into(), json!(waited));
+    }
     // the tag says whether anything but the time of asking changed
     let mut hasher = DefaultHasher::new();
     body.to_string().hash(&mut hasher);

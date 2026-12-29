@@ -1,0 +1,262 @@
+// @vitest-environment jsdom
+/** What the widgets below the board do: what a click sends and opens, and what they say when it does not work. */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { question } from '../kit/states';
+import type { HomeSnapshot, HomeUsage } from '../types';
+import { widgetOf } from '.';
+import { short, sinceDay } from './format';
+
+const get = vi.hoisted(() => vi.fn());
+const post = vi.hoisted(() => vi.fn());
+const patch = vi.hoisted(() => vi.fn());
+vi.mock('../../api/client', () => ({ client: { get, post, patch } }));
+
+const NOW = Date.parse('2026-10-14T14:32:00Z');
+
+const snapshot = (over: Partial<HomeSnapshot> = {}): HomeSnapshot => ({
+  at: '2026-10-14T14:32:00Z',
+  project: { id: 'p1', name: 'KAN', prefix: 'KAN' },
+  projects: [],
+  days: 7,
+  columns: [],
+  reviews: [],
+  ...over,
+});
+
+const ask = vi.fn();
+
+function show(id: string, data: HomeSnapshot, off = false) {
+  const Body = widgetOf(id)!.component;
+  const props = { size: widgetOf(id)!.sizes[0], state: 'ready' as const, now: NOW, off, otherProject: null };
+  const view = render(<Body {...props} snapshot={data} ask={ask} retry={vi.fn()} />);
+  return (next: HomeSnapshot) => view.rerender(<Body {...props} snapshot={next} ask={ask} retry={vi.fn()} />);
+}
+
+const wait = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
+const button = (name: string) => screen.getByRole('button', { name });
+const click = async (name: string) => {
+  fireEvent.click(button(name));
+  await wait();
+};
+const said = () => document.body.textContent ?? '';
+const widget = () => document.querySelector('section') as HTMLElement;
+const refused = (detail: string) => Object.assign(new Error(detail), { response: { data: { detail } } });
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+  vi.clearAllMocks();
+  post.mockResolvedValue({ data: question('q1', { state: 'answering', undoLeftMs: 10_000 }) });
+  get.mockResolvedValue({ data: [question('q1', { state: 'answered' })] });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('Your turn', () => {
+  const one = snapshot({ questions: [question('q1')], doneToday: 3 });
+
+  it('sends the answer, and takes it back with "Undo"', async () => {
+    show('your_turn', one);
+    await click('In the URL');
+    expect(post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'url' });
+    expect(said()).toContain('In the URL: sent in 10 s');
+    expect(document.activeElement).toBe(button('Undo'));
+    await click('Undo');
+    expect(post).toHaveBeenLastCalledWith('/questions/q1/undo');
+    expect(button('In the URL')).toBeTruthy();
+    await wait(20_000);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('says it was answered once it went, and goes on to what is next, under the pointer too', async () => {
+    show('your_turn', one);
+    fireEvent.pointerEnter(widget());
+    await click('In the URL');
+    await wait(10_000);
+    await wait();
+    expect(said()).toContain('Answered. Frontend team goes on.');
+    // the snapshot may still hold the question for a few seconds
+    await click('Show the next question');
+    expect(said()).toContain('to answer');
+    expect(said()).toContain('3 done today');
+  });
+
+  it('says why an answer did not go, for six seconds', async () => {
+    post.mockRejectedValue(refused('This question was already answered.'));
+    show('your_turn', one);
+    await click('In memory');
+    expect(screen.getByRole('alert').textContent).toBe('Not sent: This question was already answered.');
+    await wait(6000);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(button('In memory')).toBeTruthy();
+  });
+
+  it('says so when the run ended before the answer went', async () => {
+    get.mockResolvedValue({ data: [question('q1', { state: 'withdrawn' })] });
+    show('your_turn', one);
+    await click('In the URL');
+    await wait(10_000);
+    expect(said()).toContain('Not sent: the run ended first.');
+  });
+
+  it('keeps the question under the pointer when an older one arrives, and takes it once the pointer left', async () => {
+    const update = show('your_turn', one);
+    fireEvent.pointerEnter(widget());
+    const older = question('q0', { text: 'An older one?', askedAt: '2026-01-01T00:00:00Z' });
+    update(snapshot({ questions: [question('q1'), older] }));
+    expect(said()).toContain('1 more');
+    expect(said()).not.toContain('An older one?');
+    fireEvent.pointerLeave(widget());
+    expect(said()).toContain('An older one?');
+  });
+
+  it('takes words for a question without options, and no focus before a click', async () => {
+    show('your_turn', snapshot({ questions: [question('q1', { options: [] })] }));
+    const field = screen.getByRole('textbox', { name: 'Your answer' });
+    expect(document.activeElement).not.toBe(field);
+    await click('Send');
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: '  notes.md ' } });
+    await click('Send');
+    expect(post).toHaveBeenCalledWith('/questions/q1/answer', { text: 'notes.md' });
+  });
+
+  it('opens the ticket for a third answer and for one that needs a reason', async () => {
+    const option = (key: string, needsReason = false) => ({
+      key,
+      label: key,
+      cost: '',
+      suggested: false,
+      needsReason,
+    });
+    show(
+      'your_turn',
+      snapshot({ questions: [question('q1', { options: [option('a', true), option('b'), option('c')] })] }),
+    );
+    await click('a');
+    await click('Other answers');
+    expect(post).not.toHaveBeenCalled();
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(ask).toHaveBeenLastCalledWith({ command: 'open-ticket', project: 'p1', ticket: 'KAN-q1' });
+  });
+
+  it('sends nothing while there is no connection', () => {
+    show('your_turn', one, true);
+    expect((button('In the URL') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('Ready to close', () => {
+  const ready = snapshot({
+    readyToClose: [{ key: 'KAN-5', title: 'Filters', criteriaDone: 2, criteriaTotal: 2, testsPass: false }],
+  });
+  const read = (done: boolean, status = 'testing') =>
+    get.mockResolvedValue({ data: { status, acceptanceCriteria: [{ done }] } });
+
+  it('asks before it sets the ticket to Done, and "Keep" changes nothing', async () => {
+    read(true);
+    show('ready_to_close', ready);
+    expect(said()).toContain('2 of 2 criteria');
+    expect(said()).not.toContain('tests pass');
+    await click('Close the ticket');
+    expect(document.activeElement).toBe(button('Close'));
+    await click('Keep');
+    expect(patch).not.toHaveBeenCalled();
+    await click('Close the ticket');
+    await click('Close');
+    expect(patch).toHaveBeenCalledWith('/tickets/KAN-5/status', { status: 'done' });
+    expect(said()).toContain('KAN-5 is closed.');
+    expect(said()).toContain('No other ticket is waiting.');
+  });
+
+  it.each([
+    [false, 'testing', 'Not closed: a criterion was added.'],
+    [true, 'done', 'Not closed: it is done already.'],
+  ])('reads the ticket again first (criterion done: %s, status: %s)', async (done, status, words) => {
+    read(done, status);
+    show('ready_to_close', ready);
+    await click('Close the ticket');
+    await click('Close');
+    expect(patch).not.toHaveBeenCalled();
+    expect(said()).toContain(words);
+    await wait(6000);
+    expect(said()).not.toContain(words);
+  });
+
+  it("says the server's reason when it refuses", async () => {
+    read(true);
+    patch.mockRejectedValueOnce(refused('Acceptance criteria are not all done.'));
+    show('ready_to_close', ready);
+    await click('Close the ticket');
+    await click('Close');
+    expect(said()).toContain('Not closed: Acceptance criteria are not all done.');
+  });
+});
+
+describe('a click on a widget', () => {
+  it.each([
+    [
+      'review',
+      'Open Review',
+      {
+        reviews: [
+          { key: 'KAN-2', title: '', by: '', since: null },
+          { key: 'KAN-1', title: '', by: '', since: null },
+        ],
+      },
+    ],
+    ['overdue', 'Open Overdue', { overdue: [{ key: 'KAN-1', title: '', due: '2026-10-12T09:00:00Z' }] }],
+    [
+      'waiting_on',
+      'Open Waiting on someone',
+      { waitingOn: [{ key: 'KAN-1', title: 'a', person: 'b', since: '2026-10-11T09:00:00Z' }] },
+    ],
+    [
+      'checks',
+      'Open Checks',
+      {
+        pulls: [
+          { number: 3, key: 'KAN-3', state: 'passed' as const },
+          { number: 1, key: 'KAN-1', state: 'failed' as const },
+        ],
+      },
+    ],
+  ])('%s opens the ticket that waits longest or failed', async (id, name, data) => {
+    show(id, snapshot(data));
+    await click(name);
+    expect(ask).toHaveBeenCalledWith({ command: 'open-ticket', project: 'p1', ticket: 'KAN-1' });
+  });
+});
+
+describe('Claude usage', () => {
+  const account = (name: string, used: number, readAt: string): HomeUsage => ({
+    account: name,
+    fiveHour: { used, resetsAt: null },
+    sevenDay: { used: 41, resetsAt: null },
+    readAt,
+  });
+
+  it('shows the account used last and tells the other one in its tooltip', () => {
+    const usage = [account('spare', 8, '2026-10-14T14:00:00Z'), account('main', 62, '2026-10-14T14:30:00Z')];
+    show('claude_usage', snapshot({ usage }));
+    expect(said()).toContain('62%');
+    expect(said()).toContain('main, week 41%');
+    expect(widget().title).toBe('Account spare: 5 hours 8%, week 41%');
+    expect(widget().querySelector('button')).toBeNull();
+  });
+});
+
+describe('the numbers', () => {
+  it('are written short from a thousand on', () => {
+    expect([999, 1000, 1234].map(short)).toEqual(['999', '1k', '1.2k']);
+    expect([535_000, 693_000_000].map(short)).toEqual(['535k', '693M']);
+  });
+
+  it('name the weekday of a date of the last six days, and the date of an older one', () => {
+    expect(sinceDay('2026-10-12T09:00:00Z', NOW)).toBe('since Monday');
+    expect(sinceDay('2026-10-03T09:00:00Z', NOW)).toBe('since 3 Oct');
+  });
+});

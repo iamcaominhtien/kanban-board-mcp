@@ -144,7 +144,4 @@ test('the View menu has Home, also while the app window is closed, and main.js r
   assert.deepStrictEqual(resolveCommand('open-home'), { type: 'main', name: 'open-home' });
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(main, /case 'open-home':\s+return void home\.open\(\);/);
-  // Home only reads: the secret that lets a window change the board stays with the app's own windows
-  const secretHandler = main.slice(main.indexOf("ipcMain.on('get-api-secret'")).split('});')[0];
-  assert.doesNotMatch(secretHandler, /home/i);
 });

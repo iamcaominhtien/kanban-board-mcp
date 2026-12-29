@@ -420,17 +420,19 @@ test('the data folder dialog starts where the person picked last and remembers t
   assert.equal(remembered.length, 1);
 });
 
-test('only the app window and its Docs windows get the secret that lets a page change the board', () => {
+test('only the app window, its Docs windows and Home get the secret that lets a page change the board', () => {
   const window = (destroyed = false) => ({ webContents: {}, isDestroyed: () => destroyed });
   const [main, popout, home, closed] = [window(), window(), window(), window(true)];
-  const asks = (sender) => mayChangeBoard(sender, main, new Set([popout, closed]));
+  const asks = (sender) => mayChangeBoard(sender, main, new Set([popout, closed]), home);
   assert.strictEqual(asks(main.webContents), true);
   assert.strictEqual(asks(popout.webContents), true);
-  // Home only reads; a page of anyone else is no window of the app
-  assert.strictEqual(asks(home.webContents), false);
+  // Home answers questions and closes tickets; a page of anyone else is no window of the app
+  assert.strictEqual(asks(home.webContents), true);
+  assert.strictEqual(mayChangeBoard(closed.webContents, main, new Set(), closed), false);
+  assert.strictEqual(mayChangeBoard(home.webContents, main, new Set(), null), false);
   assert.strictEqual(asks({}), false);
   assert.strictEqual(asks(closed.webContents), false);
   assert.strictEqual(mayChangeBoard(main.webContents, null, new Set()), false);
   const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../main.js'), 'utf8');
-  assert.match(source, /mayChangeBoard\(event\.sender, mainWindow, docsWindows\)/);
+  assert.match(source, /mayChangeBoard\(event\.sender, mainWindow, docsWindows, home\.current\(\)\)/);
 });

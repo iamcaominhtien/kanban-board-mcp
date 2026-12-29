@@ -1443,3 +1443,43 @@ async fn what_the_board_did_and_what_cannot_start_are_not_said_otherwise() {
     // the same name in another case is the same person
     assert_eq!(body["people"].as_array().expect("people").len(), 1, "{}", body["people"]);
 }
+
+/// The board's widgets need three numbers beside what the lists hold.
+#[tokio::test]
+async fn the_widgets_get_a_week_of_tokens_the_time_a_limit_opened_and_how_many_are_waited_on() {
+    if !skip_unless_available("the_widgets_get_a_week_of_tokens_the_time_a_limit_opened_and_how_many_are_waited_on") {
+        return;
+    }
+    let h = start().await;
+    h.projects(&[("p1", "One", "ONE")]).await;
+    h.members(&[("me", "p1", "Minh Le", "human"), ("hamy", "p1", "Ha My", "human")]).await;
+    let others = |n: usize| {
+        let waited = json!({"status": "in-progress", "assignee": "hamy", "updated_at": days(3)});
+        (1..=n).map(|i| ticket(&format!("ONE-{i}"), "p1", waited.clone())).collect::<Vec<_>>()
+    };
+    h.add("ticket", others(5)).await;
+    // a team on the local account makes it one the board knows
+    h.add("ai_team", vec![team("team1", "local")]).await;
+    h.add(
+        "ai_account_state",
+        vec![json!({"key": "local", "max_parallel": 2, "move_urgent": false, "keep_five_hour": 25, "keep_week": 10,
+            "five_hour_used": "0.9", "five_hour_resets_at": minutes(10), "updated_at": minutes(20)})],
+    )
+    .await;
+
+    // one day asked: the week of the tokens widget is still there
+    let body = h.home("Minh Le", "days=1").await;
+    assert_eq!(body["tokens_by_day"].as_array().unwrap().len(), 7);
+    let window = &body["usage"][0]["five_hour"];
+    assert_eq!(window["used"], 0);
+    assert!(body["usage"][0]["opened_at"].as_str().is_some_and(|at| at.ends_with('Z')), "{body:#}");
+    // five are listed and there are five: nothing more to say
+    assert!(body.get("waiting_on_total").is_none(), "{body:#}");
+
+    let more = json!({"status": "in-progress", "assignee": "hamy", "updated_at": days(4)});
+    h.add("ticket", vec![ticket("ONE-6", "p1", more)]).await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let body = h.home("Minh Le", "").await;
+    assert_eq!(body["waiting_on"].as_array().unwrap().len(), 5);
+    assert_eq!(body["waiting_on_total"], 6);
+}
