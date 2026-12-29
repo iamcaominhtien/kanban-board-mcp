@@ -123,6 +123,12 @@ function useAnswer(held: Question | undefined, onUndone: (question: Question) =>
   const [restored, setRestored] = useState<Question | null>(null);
   const [posting, setPosting] = useState<Question | null>(null);
   const busy = useRef(false);
+  const pressed = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (posting) return;
+    if (document.activeElement === document.body && pressed.current?.isConnected) pressed.current.focus();
+    pressed.current = null;
+  }, [posting]);
   const [done, setDone] = useState<ReadonlySet<string>>(() => new Set());
 
   useEffect(() => {
@@ -156,6 +162,10 @@ function useAnswer(held: Question | undefined, onUndone: (question: Question) =>
     if (busy.current) return;
     busy.current = true;
     setWhy(null);
+    // a second "Undo" is compared with its own snapshot, not the first one's
+    setRestored(null);
+    // the buttons are off while it goes, which takes the focus from the pressed one
+    pressed.current = document.activeElement as HTMLElement | null;
     setPosting(question);
     try {
       followed.current.add(question.id);
@@ -218,7 +228,8 @@ function useShown(open: readonly Question[], flow: Flow | null, posting: Questio
   const swappedAt = useRef(0);
   const acted = useRef(false);
   const before = last.current;
-  if (before && before.id !== shown?.id && !acted.current && !open.some((q) => q.id === before.id)) {
+  const unasked = !acted.current || !flow;
+  if (before && before.id !== shown?.id && unasked && !open.some((q) => q.id === before.id)) {
     swappedAt.current = Date.now();
   }
   acted.current = Boolean(answering ?? posting);
@@ -432,7 +443,7 @@ function NothingToAnswer({ done, why }: { done: number; why: string | null }) {
 export function YourTurn(props: WidgetProps) {
   const { snapshot, off, ask } = props;
   // F8: the button that was pressed goes away, so the focus goes to what took its place
-  const focusBack = useFocusBack('.wg-btns button', '.wg-hit');
+  const focusBack = useFocusBack('.wg-btns button:not(:disabled)', 'input:not(:disabled)', '.wg-hit');
   // only the first answer of the board that Home reads: a later one was given somewhere else, and the next question
   // is what shows then
   const [first, setFirst] = useState<{ held?: Question } | null>(null);

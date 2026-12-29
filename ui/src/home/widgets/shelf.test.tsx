@@ -317,6 +317,21 @@ describe('Your turn, while the board catches up', () => {
 });
 
 describe('what a person does not lose', () => {
+  it('gives the focus back to the pressed answer when the board refuses it', async () => {
+    let refuse = (_: Error) => {};
+    post.mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+    show('your_turn', snapshot({ questions: [question('q1')] }));
+    button('In memory').focus();
+    await click('In memory');
+    // a browser takes the focus off a button that is turned off; jsdom does not
+    const other = document.body.appendChild(document.createElement('input'));
+    other.focus();
+    other.remove();
+    refuse(refused('This question was already answered.'));
+    await wait();
+    expect(document.activeElement).toBe(button('In memory'));
+  });
+
   it('keeps what was typed after "Undo", and gives the focus to what took the button\'s place', async () => {
     show('your_turn', snapshot({ questions: [question('q1', { options: [] })] }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'notes.md' } });
@@ -561,6 +576,14 @@ describe('a long account name', () => {
       ({ account: name, readAt: '2026-10-14T14:00:00Z', fiveHour: { used: 5 } }) as HomeUsage;
     show('claude_usage', snapshot({ usage: [account('开发团队共享账户名称很长'), account('b')] }));
     expect(said()).toContain('开发团队共享…');
+  });
+
+  it('counts the widest Latin letters as two', () => {
+    const account = (name: string) =>
+      ({ account: name, readAt: '2026-10-14T14:00:00Z', fiveHour: { used: 5 } }) as HomeUsage;
+    show('claude_usage', snapshot({ usage: [account('WWWWWWWWWWWWWWWW'), account('b')] }));
+    expect(said()).toContain('WWWWWW…');
+    expect(said()).not.toContain('WWWWWWW…');
   });
 });
 

@@ -8,8 +8,8 @@ import { Art, Frame, Head } from './Widget';
 /** A reading older than this says when it was taken. */
 const OLD_MS = 3_600_000;
 
-/** How wide a letter is drawn, in Latin letters: CJK and other wide scripts take two. */
-const widthOf = (letter: string) => ((letter.codePointAt(0) ?? 0) >= 0x2e80 ? 2 : 1);
+/** How wide a letter is drawn, in Latin letters: M, W, CJK and other wide scripts take two. */
+const widthOf = (letter: string) => ('MWmw@'.includes(letter) || (letter.codePointAt(0) ?? 0) >= 0x2e80 ? 2 : 1);
 
 /** A name alone before the week, and one with more to say between them. */
 const NAME_WIDTH = 14;

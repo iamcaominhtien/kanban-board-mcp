@@ -69,11 +69,13 @@ function useClosing(list: readonly ReadyTicket[]) {
 
   // a question about a ticket that is not ready any more is not asked further
   const gone = asked && !busy && !list.some((t) => t.key === asked.key);
+  const focusBack = useFocusBack('.wg-hit');
   useEffect(() => {
     if (!gone || !asked) return;
+    focusBack();
     setAsked(null);
     setWhy({ words: 'It is not ready to close any more.', key: asked.key });
-  }, [gone, asked]);
+  }, [gone, asked, focusBack]);
 
   const confirm = async (ticket: ReadyTicket) => {
     if (still.current) return;
@@ -94,7 +96,6 @@ function useClosing(list: readonly ReadyTicket[]) {
     setAsked(ticket);
   };
 
-  const focusBack = useFocusBack('.wg-hit');
   const keep = () => {
     focusBack();
     setAsked(null);
