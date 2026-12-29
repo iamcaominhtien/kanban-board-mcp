@@ -15,6 +15,7 @@ pub struct Running {
     rescans: JoinHandle<()>,
     docs_convert: JoinHandle<()>,
     idea_digests: JoinHandle<()>,
+    board_rounds: JoinHandle<()>,
 }
 
 /// Bring the database up and start the background work.
@@ -34,6 +35,7 @@ pub async fn startup() -> Result<Running, DatabaseError> {
     // (as in `main.py`, a failure of either stops the start)
     kb_assist::docs_ai::jobs::recover().await.map_err(DatabaseError::from)?;
     kb_assist::assistant::chat::recover().await.map_err(DatabaseError::from)?;
+    kb_assist::assistant::round::recover().await.map_err(DatabaseError::from)?;
     kb_ai_run::schedules::start_scheduler();
     kb_notify::start();
     // what the last run of the board left checking is stopped and marked as cancelled
@@ -45,7 +47,8 @@ pub async fn startup() -> Result<Running, DatabaseError> {
     let rescans = tokio::spawn(rescan_loop());
     let docs_convert = tokio::spawn(docs_convert_loop());
     let idea_digests = tokio::spawn(kb_assist::assistant::idea_digest::digest_loop());
-    Ok(Running { follow, sweeper, db_watcher, rescans, docs_convert, idea_digests })
+    let board_rounds = tokio::spawn(kb_assist::assistant::round::round_loop());
+    Ok(Running { follow, sweeper, db_watcher, rescans, docs_convert, idea_digests, board_rounds })
 }
 
 /// Refuses a test's clock on a board whose workspace folder the test did not name, before anything goes by it.
@@ -118,6 +121,7 @@ pub async fn shutdown(running: Running) {
     running.rescans.abort();
     running.docs_convert.abort();
     running.idea_digests.abort();
+    running.board_rounds.abort();
     kb_notify::stop().await;
     // No CLI process outlives the board: cancel the AI runs and kill their process trees
     kb_ai_run::schedules::stop_scheduler().await;

@@ -198,6 +198,8 @@ pub static SCHEMAS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
         "board-health",
         obj(
             json!({
+                "order": {"type": "array", "items": s()},
+                "groups": {"type": "array", "items": {"type": "array", "items": s()}},
                 "insights": {
                     "type": "array",
                     "items": obj(
@@ -207,14 +209,13 @@ pub static SCHEMAS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
                             "title": s(),
                             "detail": s(),
                             "score": {"type": "integer"},
-                            "data": {"type": "object"},
                         }),
-                        &["kind", "title"],
+                        &["kind", "ticket_id", "title"],
                     ),
                 },
                 "summary": s(),
             }),
-            &["insights"],
+            &["order", "summary"],
         ),
     );
     put(

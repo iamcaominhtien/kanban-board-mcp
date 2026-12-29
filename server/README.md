@@ -201,6 +201,7 @@ npm run build`) and Playwright installed globally (`NODE_PATH`).
 | 48 | text kept: a word typed just before a reload (description, unsent comment), HTML comments in a page made from Markdown, numbered tasks as boxes |
 | 49 (`ai`) | AI release: a criterion with its check, a recorded pass and fail, the old result gone after new words, review findings, the note at 390 px; the checks the board runs in a ticket's folder: passed on the commit shown, a failing line to read, an older result after a new commit; three approved tickets that the board starts by itself, in the order of what waits for what, all in without a click; the settings of the work alone |
 | 49b (`ai`) | AI release: a release with three tickets is approved and gets its branch; the board starts its tickets by itself; a ticket whose run ended well joins by itself and the next one starts with its code; one that fails its checks is sent back, corrected, and joins with all of its work; a release is not done by hand; closing it keeps the branch |
+| 51 (`ai`) | Board AI's round by itself: before the first round the panel says when it comes; the full round is set two minutes ahead, the server's clock passes it, and the open panel lists what was found without a click, with no AI call |
 | 52 | the test clock: two hours pass for the server and the browser, and a ticket says "2 hours ago" |
 | 53 | AI from outside: two sessions listed by name, the name on a comment, its question answered in one click and read with `ask_person` check, an asker that is gone gets the answer as a comment |
 

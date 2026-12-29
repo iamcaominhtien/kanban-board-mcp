@@ -19,6 +19,27 @@ export interface HealthConfig {
   returnIfWorse: boolean;
   weekend: boolean;
   badgeToast: boolean;
+  /** Minutes between two looks at the board; 0 turns the looks off. */
+  everyMinutes: number;
+  /** Whether AI helps with the full round. */
+  ai: boolean;
+  model: 'haiku' | 'sonnet' | 'opus';
+  effort: 'low' | 'medium' | 'high';
+}
+
+/** One look or full round of Board AI, newest first in the panel. */
+export interface BoardRound {
+  id: string;
+  kind: 'look' | 'full';
+  startedAt: string;
+  endedAt: string | null;
+  found: number;
+  new: number;
+  resolved: number;
+  /** What became of the AI part. */
+  ai: 'used' | 'off' | 'nothing_new' | 'not_ready' | 'limit';
+  runId: string | null;
+  error: string | null;
 }
 
 export interface AssistState {
@@ -390,7 +411,7 @@ export interface AssistDraft {
 export interface Insight {
   id: string;
   projectId: string;
-  kind: 'stuck' | 'wip' | 'chain' | 'unassigned' | 'at_risk' | 'priority';
+  kind: 'stuck' | 'wip' | 'chain' | 'unassigned' | 'at_risk' | 'priority' | 'ended' | 'question' | 'no_criteria';
   ticketId: string | null;
   title: string;
   detail: string;
@@ -416,8 +437,8 @@ export interface HealthPanel {
     blocked: string[];
     text: string;
     tickets: number;
-    /** One line per Docs page that may be out of date; only on the Monday digest (Docs AI). */
-    docs?: string[];
+    /** Docs pages that may be out of date; absent on a digest made before 5.13. */
+    stalePages?: number;
   } | null;
   needsAction: Insight[];
   snoozed: Insight[];
@@ -425,6 +446,9 @@ export interface HealthPanel {
   unseen: number;
   drafts: AssistDraft[];
   schedule: HealthConfig;
+  rounds: BoardRound[];
+  nextLook: string | null;
+  nextFull: string | null;
   boardAi: string | null;
   enabled: boolean;
 }

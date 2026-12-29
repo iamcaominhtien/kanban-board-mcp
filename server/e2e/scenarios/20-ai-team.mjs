@@ -655,26 +655,16 @@ export default {
       await a.waitFor({ state: 'detached' });
     });
 
-    await s.step('Board health: Check now lists what the AI found', async () => {
-      const board = await (await fetch(`${s.server.base}/projects`)).json();
-      const pid = (Array.isArray(board) ? board : board.projects)[0].id;
-      const tickets = await (await fetch(`${s.server.base}/projects/${pid}/tickets`)).json();
-      const tid = (Array.isArray(tickets) ? tickets : tickets.tickets)[0].id;
-      s.server.fake({
-        FAKE_CLAUDE_MODE: 'assistant',
-        FAKE_CLAUDE_ASSISTANT_JSON: JSON.stringify({
-          insights: [{ kind: 'stuck', ticket_id: tid, title: 'ALP-1 has not moved for 6 days', detail: 'In backlog since Monday.', score: 80 }],
-          summary: 'One ticket is stuck.',
-        }),
-      });
+    await s.step('Board health: "Check the board now" makes a round and says when the next one is', async () => {
       await home(s);
       await p.getByRole('button', { name: 'Board health' }).click();
       const d = p.getByRole('dialog', { name: 'Board health' });
       await d.getByText(/Not checked yet/).waitFor();
-      await d.getByRole('button', { name: 'Check now' }).click();
-      await d.getByText('ALP-1 has not moved for 6 days').waitFor({ timeout: 40000 });
-      await d.getByText('One ticket is stuck.').waitFor();
-      await d.getByRole('button', { name: 'Needs action 1' }).waitFor();
+      await d.getByRole('button', { name: 'Check the board now' }).click();
+      await d.getByText(/Updated \d\d:\d\d today/).waitFor({ timeout: 40000 });
+      await d.getByRole('button', { name: 'Check the board now' }).waitFor();
+      await d.getByText(/Last round today at .*, without AI: AI help is off\./).waitFor();
+      await d.getByTestId('health-digest').getByText('In progress').waitFor();
       await d.getByRole('button', { name: 'Close' }).click();
       await d.waitFor({ state: 'detached' });
     });

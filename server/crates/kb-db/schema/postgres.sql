@@ -1856,3 +1856,18 @@ CREATE TABLE release_driver (
 	expires_at VARCHAR NOT NULL, 
 	PRIMARY KEY (id)
 );
+
+CREATE TABLE board_round (
+	id VARCHAR NOT NULL, 
+	project_id VARCHAR NOT NULL, 
+	kind VARCHAR NOT NULL, 
+	started_at VARCHAR NOT NULL, 
+	ended_at VARCHAR, 
+	found INTEGER NOT NULL, 
+	new INTEGER NOT NULL, 
+	resolved INTEGER NOT NULL, 
+	ai VARCHAR NOT NULL, 
+	run_id VARCHAR, 
+	error VARCHAR, 
+	PRIMARY KEY (id)
+);

@@ -151,7 +151,6 @@ async fn the_pure_functions_are_python_s() {
         row.health = kb_db::sea_orm::ActiveValue::Set(case["health"].as_str().expect("health").into());
         let row = kb_db::sea_orm::TryIntoModel::try_into_model(row).expect("a row");
         assert_eq!(json!(pyjson::dumps(&settings::features(&row))), case["out_features"], "{case}");
-        assert_eq!(json!(pyjson::dumps(&settings::health_config(&row))), case["out_health"], "{case}");
     }
 
     // sessions
@@ -683,6 +682,10 @@ async fn do_call(pid: &str, call: &Value) -> Value {
             }
         }
         "health" => {
+            let s = database::session();
+            let ai_on = object(&json!({"ai": true}));
+            kb_assist::assistant::round::config::save(&s, pid, ai_on).await.expect("AI help on");
+            drop(s);
             let panel = match health::check(pid, text("by")).await {
                 Ok(panel) => panel,
                 Err(err) => return refused(&err),

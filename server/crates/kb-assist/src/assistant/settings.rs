@@ -87,11 +87,6 @@ pub fn features(row: &ai_assist_settings::Model) -> Map<String, Value> {
     merged(default_features(), &row.features)
 }
 
-/// The board-health schedule, with defaults.
-pub fn health_config(row: &ai_assist_settings::Model) -> Map<String, Value> {
-    merged(default_health(), &row.health)
-}
-
 /// Whether a feature is switched on.
 pub async fn feature_on(session: &Session, feature: &str) -> Result<bool, DbErr> {
     Ok(features(&get(session).await?).get(feature).is_none_or(pyjson::truthy))
@@ -241,7 +236,8 @@ pub async fn describe(session: &Session, project_id: &str) -> Result<Map<String,
     out.insert("tone".into(), json!(if row.tone.is_empty() { "neutral" } else { row.tone.as_str() }));
     out.insert("style_guide".into(), json!(row.style_guide));
     out.insert("style_guide_max".into(), json!(STYLE_GUIDE_MAX));
-    out.insert("health".into(), Value::Object(health_config(&row)));
+    let round = super::round::config::stored(session, project_id).await?;
+    out.insert("health".into(), Value::Object(super::round::config::shown(&round)));
     out.insert("sent".into(), json!({}));
     Ok(out)
 }
@@ -255,7 +251,8 @@ fn cut(value: &Value, limit: usize) -> Result<String, Error> {
     }
 }
 
-/// Change the board-wide assistant settings; keys left out stay as they are.
+/// Change the board-wide assistant settings; keys left out stay as they are. The settings of the rounds are each
+/// project's own (`round::config`).
 pub async fn update(session: &Session, data: &Map<String, Value>) -> Result<ai_assist_settings::Model, Error> {
     let row = get(session).await?;
     let mut changed = kb_db::edit(row.clone());
@@ -276,11 +273,6 @@ pub async fn update(session: &Session, data: &Map<String, Value>) -> Result<ai_a
     }
     if let Some(style_guide) = data.get("style_guide") {
         changed.style_guide = Set(cut(style_guide, STYLE_GUIDE_MAX)?);
-    }
-    if let Some(Value::Object(given)) = data.get("health") {
-        let mut config = health_config(&row);
-        config.extend(given.clone());
-        changed.health = Set(pyjson::dumps(&config));
     }
     // an update that changes nothing writes nothing
     let row = if changed.is_changed() { changed.update(session).await? } else { row };

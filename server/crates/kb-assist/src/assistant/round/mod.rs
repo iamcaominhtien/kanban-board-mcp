@@ -1,0 +1,626 @@
+//! Board AI's round (issue #535). A **look** is plain code, often and free: it reads the board and keeps what needs a
+//! person in `ai_insight`. A **full round** is a look and then the AI part, once on each working day at the time the
+//! project chose, and whenever a person presses "Check the board now". Every round is one row of `board_round`; two
+//! servers on one database make one round, because the one that inserts the row's id first has it.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, Local, TimeZone, Utc};
+use kb_ai::store::{get_settings, loads, now_iso, parse_iso};
+use kb_base::{events, pyjson, time};
+use kb_db::Session;
+use kb_db::database;
+use kb_db::entities::{ai_digest, ai_insight, board_round, project, ticket};
+use kb_db::sea_orm::ActiveValue::Set;
+use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use serde_json::{Map, Value, json};
+
+use self::ai::Skip;
+use self::config::Config;
+use self::rules::{BOARD_AI, Facts};
+use self::store::{Changes, Tickets};
+use super::errors::Error;
+use super::settings as svc_settings;
+use crate::docs_ai;
+
+pub mod ai;
+pub mod config;
+pub mod rules;
+pub mod store;
+
+/// How long a look is kept.
+const LOOKS_KEPT_DAYS: i64 = 30;
+/// How often the loop looks for a round that is due.
+const CHECK_EVERY: Duration = Duration::from_secs(30);
+/// A full round that has been open longer than this is not running any more.
+const OPEN_FOR: i64 = 600;
+/// The error of a round the board was closed in the middle of.
+const INTERRUPTED: &str = "The board closed while it was checking.";
+
+/// One lock for each project, so this process makes one round of it at a time.
+static LOCKS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// How many full rounds this process has started for each project.
+static STARTED: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Mutex::default);
+
+fn full_rounds_started(project_id: &str) -> u64 {
+    STARTED.lock().unwrap_or_else(|e| e.into_inner()).get(project_id).copied().unwrap_or(0)
+}
+
+fn count_full_round(project_id: &str) {
+    *STARTED.lock().unwrap_or_else(|e| e.into_inner()).entry(project_id.to_string()).or_default() += 1;
+}
+
+fn lock_of(project_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+    let mut locks = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    locks.entry(project_id.to_string()).or_default().clone()
+}
+
+/// `2027-01-04T07:00:00Z`.
+fn utc_text(stored: &str) -> String {
+    parse_iso(Some(stored)).map_or_else(|| stored.to_string(), |at| time::iso(&at.with_timezone(&Utc)))
+}
+
+/// A round as the API shows it.
+pub fn round_out(row: &board_round::Model) -> Value {
+    json!({
+        "id": row.id,
+        "kind": row.kind,
+        "started_at": utc_text(&row.started_at),
+        "ended_at": row.ended_at.as_deref().map(utc_text),
+        "found": row.found,
+        "new": row.new,
+        "resolved": row.resolved,
+        "ai": row.ai,
+        "run_id": row.run_id,
+        "error": row.error,
+    })
+}
+
+/// The newest rounds of a project, newest first.
+pub async fn list(session: &Session, project_id: &str, limit: u64) -> Result<Vec<board_round::Model>, DbErr> {
+    board_round::Entity::find()
+        .filter(board_round::Column::ProjectId.eq(project_id))
+        .order_by_desc(board_round::Column::StartedAt)
+        .order_by_desc(board_round::Column::Id)
+        .limit(limit)
+        .all(session)
+        .await
+}
+
+/// The newest round of one kind.
+async fn newest(session: &Session, project_id: &str, kind: &str) -> Result<Option<board_round::Model>, DbErr> {
+    board_round::Entity::find()
+        .filter(board_round::Column::ProjectId.eq(project_id))
+        .filter(board_round::Column::Kind.eq(kind))
+        .order_by_desc(board_round::Column::StartedAt)
+        .one(session)
+        .await
+}
+
+/// The newest full round of a project.
+///
+/// # Errors
+///
+/// When the database cannot be read.
+pub async fn last_full(session: &Session, project_id: &str) -> Result<Option<board_round::Model>, DbErr> {
+    newest(session, project_id, "full").await
+}
+
+/// The id of the full round of a date: the one by the clock; a person's gets a number after it.
+fn day_id(project_id: &str, date: chrono::NaiveDate) -> String {
+    format!("full-{date}-{project_id}")
+}
+
+async fn exists(session: &Session, id: &str) -> Result<bool, DbErr> {
+    Ok(board_round::Entity::find_by_id(id).one(session).await?.is_some())
+}
+
+/// The full round of the project that is being made right now.
+async fn running(project_id: &str) -> Result<Option<String>, DbErr> {
+    let session = database::session();
+    let row = board_round::Entity::find()
+        .filter(board_round::Column::ProjectId.eq(project_id))
+        .filter(board_round::Column::Kind.eq("full"))
+        .filter(board_round::Column::EndedAt.is_null())
+        .order_by_desc(board_round::Column::StartedAt)
+        .one(&session)
+        .await?;
+    let now = time::now();
+    Ok(row
+        .filter(|r| parse_iso(Some(&r.started_at)).is_some_and(|at| (now - at.to_utc()).num_seconds() < OPEN_FOR))
+        .map(|r| r.id))
+}
+
+/// Inserts the row of a round. False: somebody else already has this id.
+async fn claim(id: &str, project_id: &str, kind: &str) -> Result<bool, DbErr> {
+    let session = database::session();
+    let started = now_iso();
+    let row = board_round::ActiveModel {
+        id: Set(id.to_string()),
+        project_id: Set(project_id.to_string()),
+        kind: Set(kind.to_string()),
+        started_at: Set(started.clone()),
+        ended_at: Set(None),
+        found: Set(0),
+        new: Set(0),
+        resolved: Set(0),
+        ai: Set(Skip::Off.word().to_string()),
+        run_id: Set(None),
+        error: Set(None),
+    };
+    database::insert_missing(&session, row).await?;
+    session.commit().await?;
+    let got = board_round::Entity::find_by_id(id).one(&session).await?;
+    Ok(got.is_some_and(|row| row.started_at == started))
+}
+
+/// What a round ends with.
+#[derive(Debug)]
+struct Ended {
+    found: i32,
+    changes: Changes,
+    ai: &'static str,
+    run_id: Option<String>,
+    error: Option<String>,
+}
+
+/// Writes the end of a round and says so on `/events`.
+async fn end(id: &str, project_id: &str, ended: Ended) -> Result<(), DbErr> {
+    let session = database::session();
+    let Some(row) = board_round::Entity::find_by_id(id).one(&session).await? else { return Ok(()) };
+    let kind = row.kind.clone();
+    let mut row = kb_db::edit(row);
+    row.ended_at = Set(Some(now_iso()));
+    row.found = Set(ended.found);
+    row.new = Set(ended.changes.new);
+    row.resolved = Set(ended.changes.resolved);
+    row.ai = Set(ended.ai.to_string());
+    row.run_id = Set(ended.run_id);
+    row.error = Set(ended.error);
+    row.update(&session).await?;
+    session.commit().await?;
+    let mut event = Map::new();
+    event.insert("project_id".into(), json!(project_id));
+    event.insert("id".into(), json!(id));
+    events::publish_typed("board_ai.round", &event).await;
+    // a full round wrote a digest; a look is news only when the findings changed
+    if kind == "full" || ended.changes != Changes::default() {
+        events::publish(events::INVALIDATE, &[]).await;
+    }
+    Ok(())
+}
+
+fn ticket_sets(facts: &Facts) -> Tickets {
+    let all = facts.tickets.iter().map(|t| t.id.clone()).collect();
+    let open = facts.tickets.iter().filter(|t| !matches!(t.status.as_str(), "done" | "wont_do"));
+    Tickets { all, open: open.map(|t| t.id.clone()).collect() }
+}
+
+async fn look_now(project_id: &str) -> Result<(i32, Changes), DbErr> {
+    let session = database::session();
+    let cfg = config::load(&session, project_id).await?;
+    let facts = rules::load(&session, project_id).await?;
+    let findings = rules::find(&facts, &cfg, &time::local_now());
+    let tickets = ticket_sets(&facts);
+    let changes = store::apply(&session, project_id, &findings, &tickets, cfg.return_if_worse, true).await?;
+    session.commit().await?;
+    Ok((i32::try_from(findings.len()).unwrap_or(i32::MAX), changes))
+}
+
+/// Makes the look `id`, unless it was already claimed.
+async fn look(project_id: &str, id: &str) -> Result<(), DbErr> {
+    let lock = lock_of(project_id);
+    let _guard = lock.lock().await;
+    if !claim(id, project_id, "look").await? {
+        return Ok(());
+    }
+    let made = look_now(project_id).await;
+    let (found, changes, error) = match &made {
+        Ok((found, changes)) => (*found, *changes, None),
+        Err(_) => (0, Changes::default(), Some("The look could not finish.".to_string())),
+    };
+    end(id, project_id, Ended { found, changes, ai: Skip::Off.word(), run_id: None, error }).await?;
+    let session = database::session();
+    let old = (time::now() - chrono::Duration::days(LOOKS_KEPT_DAYS)).to_rfc3339();
+    board_round::Entity::delete_many()
+        .filter(board_round::Column::ProjectId.eq(project_id))
+        .filter(board_round::Column::Kind.eq("look"))
+        .filter(board_round::Column::StartedAt.lt(old))
+        .exec(&session)
+        .await?;
+    session.commit().await?;
+    made.map(|_| ())
+}
+
+/// Whether there is something the AI has not read: a finding that came or went, or a ticket somebody changed, since
+/// the last full round whose AI part did not fail. A failed one is tried again whatever happened.
+async fn has_news(project_id: &str, id: &str, facts: &Facts, changes: Changes, found: i32) -> Result<bool, DbErr> {
+    let session = database::session();
+    let rounds = board_round::Entity::find()
+        .filter(board_round::Column::ProjectId.eq(project_id))
+        .filter(board_round::Column::Id.ne(id))
+        .order_by_desc(board_round::Column::StartedAt)
+        .all(&session)
+        .await?;
+    let last_full = rounds.iter().find(|r| r.kind == "full" && r.ended_at.is_some());
+    if last_full.is_some_and(|r| r.error.is_some()) {
+        return Ok(true);
+    }
+    let read = |r: &&board_round::Model| {
+        r.kind == "full" && r.error.is_none() && matches!(r.ai.as_str(), "used" | "nothing_new")
+    };
+    let Some(baseline) = rounds.iter().find(read) else { return Ok(found > 0) };
+    let since = parse_iso(Some(&baseline.started_at)).map(|at| at.with_timezone(&Utc));
+    let came_or_went = changes != Changes::default()
+        || rounds.iter().any(|r| r.started_at > baseline.started_at && (r.new > 0 || r.resolved > 0));
+    Ok(came_or_went || facts.tickets.iter().any(|t| rules::written_at(t) > since))
+}
+
+/// The tickets that were moved to done yesterday, in progress, and blocked.
+fn day_numbers<Tz: TimeZone>(facts: &Facts, now: &DateTime<Tz>) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let yesterday = now.date_naive().pred_opt();
+    let on_yesterday = |entry: &Value| {
+        entry.get("field").and_then(Value::as_str) == Some("status")
+            && entry.get("to").and_then(Value::as_str) == Some("done")
+            && parse_iso(entry.get("at").and_then(Value::as_str))
+                .is_some_and(|at| Some(at.with_timezone(&now.timezone()).date_naive()) == yesterday)
+    };
+    let done = |t: &ticket::Model| {
+        t.status == "done"
+            && loads(Some(&t.activity_log), json!([])).as_array().is_some_and(|log| log.iter().any(on_yesterday))
+    };
+    let open: HashSet<&str> = facts
+        .tickets
+        .iter()
+        .filter(|t| !matches!(t.status.as_str(), "done" | "wont_do"))
+        .map(|t| t.id.as_str())
+        .collect();
+    let blocked = |t: &ticket::Model| {
+        let blockers = loads(Some(&t.blocked_by), json!([]));
+        let waits = blockers.as_array().is_some_and(|l| l.iter().any(|v| v.as_str().is_some_and(|b| open.contains(b))));
+        open.contains(t.id.as_str()) && (t.pending || waits)
+    };
+    let ids = |wanted: &dyn Fn(&ticket::Model) -> bool| -> Vec<String> {
+        facts.tickets.iter().filter(|t| wanted(t)).map(|t| t.id.clone()).collect()
+    };
+    (ids(&done), ids(&|t| t.status == "in-progress"), ids(&blocked))
+}
+
+fn counted(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// Writes the digest of a full round: "Last check" and the toast read it. Without the AI's two sentences it says
+/// the numbers.
+async fn write_digest(project_id: &str, facts: &Facts, found: i32, answer: Option<&ai::Answer>) -> Result<(), DbErr> {
+    let session = database::session();
+    let now = time::local_now();
+    let (done, in_progress, blocked) = day_numbers(facts, &now);
+    // the Docs AI may be off: then no page is counted
+    let docs = docs_ai::health::get(&session, project_id, false).await.ok();
+    let stale = docs.and_then(|d| d.get("counts")?.get("out_of_date")?.as_i64()).unwrap_or(0);
+    let found = usize::try_from(found).unwrap_or(0);
+    let attention = match found {
+        0 => "Nothing needs your attention.".to_string(),
+        n => format!("{} attention.", counted(n, "thing needs your", "things need your")),
+    };
+    let numbers = format!(
+        "{} done yesterday, {} in progress, {} blocked. {attention}",
+        done.len(),
+        in_progress.len(),
+        blocked.len()
+    );
+    let text = answer.map(|a| a.summary.clone()).filter(|s| !s.is_empty()).unwrap_or(numbers);
+    let mut row = ai_digest::new();
+    row.project_id = Set(project_id.to_string());
+    row.day = Set(now.date_naive().to_string());
+    row.summary = Set(pyjson::dumps(&json!({
+        "text": text,
+        "done": done,
+        "in_progress": in_progress,
+        "blocked": blocked,
+        "stale_pages": stale,
+        "tickets": found,
+        "by_ai": answer.is_some(),
+    })));
+    row.cost = Set(answer.map_or(0.0, |a| a.cost).into());
+    row.tokens = Set(answer.map_or(0, |a| i32::try_from(a.tokens).unwrap_or(i32::MAX)));
+    row.insert(&session).await?;
+    session.commit().await
+}
+
+/// The work of the full round `id`, after it was claimed.
+async fn work(project_id: &str, id: &str, by: &str) -> Result<Ended, DbErr> {
+    let session = database::session();
+    let cfg = config::load(&session, project_id).await?;
+    let paused = get_settings(&session, project_id).await?.paused_all;
+    let facts = rules::load(&session, project_id).await?;
+    drop(session);
+    let findings = rules::find(&facts, &cfg, &time::local_now());
+    let found = i32::try_from(findings.len()).unwrap_or(i32::MAX);
+    let mut skip = ai::unready(project_id, &cfg, paused).await?;
+    let session = database::session();
+    // with AI off nothing speaks for what the AI added before
+    let keep_ai = skip != Some(Skip::Off);
+    let tickets = ticket_sets(&facts);
+    let mut changes = store::apply(&session, project_id, &findings, &tickets, cfg.return_if_worse, keep_ai).await?;
+    session.commit().await?;
+    drop(session);
+    if skip.is_none() && !has_news(project_id, id, &facts, changes, found).await? {
+        skip = Some(Skip::NothingNew);
+    }
+    if skip.is_none() && ai::limited(project_id).await? {
+        skip = Some(Skip::Limit);
+    }
+    let mut ended = Ended { found, changes, ai: "used", run_id: None, error: None };
+    let mut answer = None;
+    if skip.is_none() {
+        let note = id.to_string();
+        let on_run = Box::new(move |run_id: &str| note_run(note, run_id.to_string()));
+        match ai::ask(project_id, &cfg, &facts, by, on_run).await? {
+            Err(why) => skip = Some(why),
+            Ok(outcome) => {
+                ended.run_id = outcome.run_id;
+                match outcome.answer {
+                    Ok(said) => answer = Some(said),
+                    Err(why) => ended.error = Some(why),
+                }
+            }
+        }
+    }
+    if let Some(skip) = skip {
+        ended.ai = skip.word();
+    }
+    if let Some(said) = &answer {
+        let session = database::session();
+        let more = store::apply_ai(&session, project_id, &said.added).await?;
+        store::arrange(&session, project_id, &said.order, &said.groups).await?;
+        session.commit().await?;
+        changes.new += more.new;
+        changes.resolved += more.resolved;
+        ended.changes = changes;
+        ended.found = found.saturating_add(i32::try_from(said.added.len()).unwrap_or(0));
+    }
+    write_digest(project_id, &facts, ended.found, answer.as_ref()).await?;
+    Ok(ended)
+}
+
+/// Puts the run of the AI part on its round as soon as it exists, so the page can point at it.
+fn note_run(id: String, run_id: String) {
+    tokio::spawn(async move {
+        let session = database::session();
+        let noted = async {
+            let Some(row) = board_round::Entity::find_by_id(&id).one(&session).await? else { return Ok(()) };
+            if row.ended_at.is_none() {
+                let mut row = kb_db::edit(row);
+                row.run_id = Set(Some(run_id));
+                row.update(&session).await?;
+                session.commit().await?;
+            }
+            Ok::<(), DbErr>(())
+        };
+        if let Err(err) = noted.await {
+            tracing::debug!(target: "kanban.ai.round", "The run of round {id} was not noted: {err}");
+        }
+    });
+}
+
+/// Makes the claimed full round `id` to its end; a failure closes the row with a sentence.
+async fn finish_full(project_id: &str, id: &str, by: &str) -> Result<(), DbErr> {
+    match work(project_id, id, by).await {
+        Ok(ended) => end(id, project_id, ended).await,
+        Err(err) => {
+            let ended = Ended {
+                found: 0,
+                changes: Changes::default(),
+                ai: Skip::Off.word(),
+                run_id: None,
+                error: Some("The round could not finish.".to_string()),
+            };
+            end(id, project_id, ended).await?;
+            Err(err)
+        }
+    }
+}
+
+/// Waits until the round `id` has ended.
+async fn wait_for(id: &str) -> Result<(), DbErr> {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(360) {
+        let session = database::session();
+        let row = board_round::Entity::find_by_id(id).one(&session).await?;
+        if row.is_none_or(|r| r.ended_at.is_some()) {
+            return Ok(());
+        }
+        drop(session);
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    Ok(())
+}
+
+/// A full round a person asked for. While one is being made, whoever asks joins it. Returns when it has ended.
+pub async fn check_now(project_id: &str, by: &str) -> Result<(), Error> {
+    let seen = full_rounds_started(project_id);
+    loop {
+        if let Some(id) = running(project_id).await? {
+            return Ok(wait_for(&id).await?);
+        }
+        let lock = lock_of(project_id);
+        let _guard = lock.lock().await;
+        if running(project_id).await?.is_some() {
+            continue;
+        }
+        // one was made while this press waited for its turn: that is the answer
+        if full_rounds_started(project_id) != seen {
+            return Ok(());
+        }
+        let day = day_id(project_id, time::local_now().date_naive());
+        let mut n = 1;
+        let id = {
+            let session = database::session();
+            loop {
+                let id = format!("{day}-{n}");
+                if !exists(&session, &id).await? {
+                    break id;
+                }
+                n += 1;
+            }
+        };
+        if !claim(&id, project_id, "full").await? {
+            continue;
+        }
+        count_full_round(project_id);
+        // on its own task: a person who closes the page does not stop the round
+        let (project, round, by) = (project_id.to_string(), id.clone(), by.to_string());
+        let made = tokio::spawn(async move { finish_full(&project, &round, &by).await });
+        match made.await {
+            Ok(done) => done?,
+            Err(err) => return Err(Error::Other(format!("The round stopped: {err}"))),
+        }
+        return Ok(());
+    }
+}
+
+/// Today's full round by the clock, when it is due and nobody made it.
+async fn full_by_clock(project_id: &str, cfg: &Config, now: &DateTime<Local>) -> Result<(), DbErr> {
+    if !cfg.due_now(now) {
+        return Ok(());
+    }
+    let id = day_id(project_id, now.date_naive());
+    if exists(&database::session(), &id).await? {
+        return Ok(());
+    }
+    let lock = lock_of(project_id);
+    let _guard = lock.lock().await;
+    if !claim(&id, project_id, "full").await? {
+        return Ok(());
+    }
+    count_full_round(project_id);
+    finish_full(project_id, &id, BOARD_AI).await
+}
+
+/// The look that is due: its id names the moment it was due, so two servers make it once.
+async fn due_look(project_id: &str, cfg: &Config) -> Result<Option<String>, DbErr> {
+    if cfg.every_minutes == 0 {
+        return Ok(None);
+    }
+    let last = newest(&database::session(), project_id, "look").await?;
+    let Some(last) = last.and_then(|row| parse_iso(Some(&row.started_at))) else {
+        return Ok(Some(format!("look-first-{project_id}")));
+    };
+    let next = last.with_timezone(&Utc) + chrono::Duration::minutes(cfg.every_minutes);
+    let due = next <= time::now();
+    Ok(due.then(|| format!("look-{}-{project_id}", next.format("%Y%m%dT%H%M%SZ"))))
+}
+
+/// Whether the board makes rounds by itself for this project: not paused, and board health on.
+async fn by_itself(session: &Session, project_id: &str, cfg: &Config) -> Result<bool, DbErr> {
+    Ok(cfg.on
+        && !get_settings(session, project_id).await?.paused_all
+        && svc_settings::feature_on(session, "health").await?)
+}
+
+/// When the next look and the next full round by the clock come, in UTC; null when none will.
+pub async fn next_times(session: &Session, project_id: &str) -> Result<(Value, Value), DbErr> {
+    let cfg = config::load(session, project_id).await?;
+    if !by_itself(session, project_id, &cfg).await? {
+        return Ok((Value::Null, Value::Null));
+    }
+    let now = time::local_now();
+    let text = |at: DateTime<Utc>| json!(time::iso(&at));
+    let look = if cfg.every_minutes == 0 {
+        Value::Null
+    } else {
+        let last = newest(session, project_id, "look").await?.and_then(|r| parse_iso(Some(&r.started_at)));
+        let next = last.map(|at| at.with_timezone(&Utc) + chrono::Duration::minutes(cfg.every_minutes));
+        text(next.map_or_else(time::now, |next| next.max(time::now())))
+    };
+    let done = exists(session, &day_id(project_id, now.date_naive())).await?;
+    let full = cfg.next_full(&now, done).map_or(Value::Null, |at| text(at.with_timezone(&Utc)));
+    Ok((look, full))
+}
+
+/// Makes every round that is due, one project after the other.
+pub async fn tick() -> Result<(), DbErr> {
+    let projects: Vec<String> = project::Entity::find()
+        .select_only()
+        .column(project::Column::Id)
+        .order_by_asc(project::Column::Id)
+        .into_tuple()
+        .all(&database::session())
+        .await?;
+    for project_id in projects {
+        // one project that fails does not stop the others
+        if let Err(err) = tick_project(&project_id).await {
+            tracing::error!(target: "kanban.ai.round", "The round of project {project_id} failed: {err}");
+        }
+    }
+    Ok(())
+}
+
+async fn tick_project(project_id: &str) -> Result<(), DbErr> {
+    let session = database::session();
+    let cfg = config::load(&session, project_id).await?;
+    if !by_itself(&session, project_id, &cfg).await? {
+        return Ok(());
+    }
+    drop(session);
+    full_by_clock(project_id, &cfg, &time::local_now()).await?;
+    if let Some(id) = due_look(project_id, &cfg).await? {
+        look(project_id, &id).await?;
+    }
+    Ok(())
+}
+
+/// Closes the rounds the last run of the board left open, so no page waits for them.
+pub async fn recover() -> Result<(), DbErr> {
+    let session = database::session();
+    let open = board_round::Entity::find().filter(board_round::Column::EndedAt.is_null()).all(&session).await?;
+    for row in open {
+        let mut row = kb_db::edit(row);
+        row.ended_at = Set(Some(now_iso()));
+        row.error = Set(Some(INTERRUPTED.to_string()));
+        row.update(&session).await?;
+    }
+    session.commit().await
+}
+
+/// Makes the rounds for as long as the board runs.
+pub async fn round_loop() {
+    loop {
+        if let Err(err) = tick().await {
+            tracing::error!(target: "kanban.ai.round", "Looking for due rounds failed: {err}");
+        }
+        tokio::time::sleep(time::nap(CHECK_EVERY)).await;
+    }
+}
+
+/// The open findings the panel may show: none of a ticket that is gone or finished.
+pub async fn alive(session: &Session, project_id: &str) -> Result<HashMap<String, (String, usize)>, DbErr> {
+    let rows: Vec<(String, String, String)> = ticket::Entity::find()
+        .select_only()
+        .column(ticket::Column::Id)
+        .column(ticket::Column::Title)
+        .column(ticket::Column::Status)
+        .filter(ticket::Column::ProjectId.eq(project_id))
+        .order_by_asc(ticket::Column::CreatedAt)
+        .order_by_asc(ticket::Column::Id)
+        .into_tuple()
+        .all(session)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .filter(|(_, _, status)| !matches!(status.as_str(), "done" | "wont_do"))
+        .enumerate()
+        .map(|(age, (id, title, _))| (id, (title, age)))
+        .collect())
+}
+
+/// Whether the row is shown: it names no ticket, or an open one.
+pub fn shown(row: &ai_insight::Model, alive: &HashMap<String, (String, usize)>) -> bool {
+    row.ticket_id.as_deref().filter(|t| !t.is_empty()).is_none_or(|t| alive.contains_key(t))
+}
