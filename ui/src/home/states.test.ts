@@ -14,6 +14,7 @@ import HomeApp from './HomeApp';
 import { boxOf } from './layout';
 import { SETTINGS_KEY } from './settings';
 import type { HomeColumn, HomeProject, HomeSnapshot, HomeTicket, Status } from './types';
+import { widgetOf } from './widgets';
 
 const get = vi.hoisted(() => vi.fn());
 vi.mock('../api/client', () => ({ client: { get } }));
@@ -144,6 +145,7 @@ const longName = 'Cửa hàng trực tuyến của gia đình chúng tôi ở Đ
 
 /** How each widget shows each state; `WORD` is its name. */
 function widgetStates(id: string, name: string, failed: string): Record<string, () => Promise<void>> {
+  const [kind, size] = id === 'open_board_2x1' ? ['open_board', '2x1' as const] : ['new_ticket', '1x1' as const];
   const hit = () => widget(name).querySelector('button.wg-hit') as HTMLElement;
   const shows = async (state: () => void) => {
     await open();
@@ -162,10 +164,16 @@ function widgetStates(id: string, name: string, failed: string): Record<string, 
       expect(widget(name).textContent).toContain(longName);
     },
     // without a project there is no widget: the card of the whole screen says it (`home.board.no_project`)
+    // Home draws no widget without any project (`home.board.no_project`): this is the widget whose project is gone
     [`widgets.${id}.empty`]: async () => {
-      await open(() => snapshot({ project: null, projects: [], columns: [] }));
-      expect(widget(name)).toBeNull();
-      says('No project yet', 'Add a project');
+      const ask = vi.fn();
+      const answer = snapshot({ project: null, columns: [] });
+      const props = { snapshot: answer, size, state: 'ready' as const, off: false, otherProject: null, retry: vi.fn() };
+      render(createElement(widgetOf(kind)!.component, { ...props, ask }));
+      says('No project yet.', 'Add a project');
+      expect(widget(name).querySelector('.wg-hit')).toBeNull();
+      await click('Add a project');
+      expect(ask).toHaveBeenCalledWith({ command: 'new-project' });
     },
     [`widgets.${id}.failed`]: async () => {
       await open(() => new Error('down'));

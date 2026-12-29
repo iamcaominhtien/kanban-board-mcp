@@ -23,19 +23,32 @@ export interface FrameProps extends Pick<WidgetProps, 'size' | 'state' | 'off' |
   tone: 'blue' | 'cream';
   /** Whether a click on the widget does something, and what. */
   onOpen: () => void;
+  /** Set when the widget's project is gone: it says so, and offers to add one. */
+  onAdd?: () => void;
   children: ReactNode;
 }
 
 /** A widget. `children` is its content once it is read. */
-export function Frame({ id, name, tone, size, state, off, retry, onOpen, children }: FrameProps) {
+export function Frame({ id, name, tone, size, state, off, retry, onOpen, onAdd, children }: FrameProps) {
+  const ready = state === 'ready' && !onAdd;
   const ground = state === 'ready' || DARK.has(tone) ? tone : 'paper';
   return (
     <section className={`wg wg-${size} wg-k-${id} t-${ground}`} aria-label={name}>
-      {state === 'ready' && (
-        <button type="button" className="wg-hit" aria-label={name} disabled={off} onClick={onOpen} />
-      )}
+      {ready && <button type="button" className="wg-hit" aria-label={name} disabled={off} onClick={onOpen} />}
       <div className="wg-p">
-        {state === 'ready' && children}
+        {ready && children}
+        {state === 'ready' && onAdd && (
+          <>
+            <h2 className="wg-h">
+              <span>{name}</span>
+            </h2>
+            <span className="wg-grow" />
+            <span className="wg-s">No project yet.</span>
+            <button type="button" className="wg-link" disabled={off} onClick={onAdd}>
+              Add a project
+            </button>
+          </>
+        )}
         {state === 'loading' && (
           <>
             <h2 className="wg-h">
