@@ -23,7 +23,15 @@ const ONLY_ASKS: ReadonlySet<BoardActionKind> = new Set([
   'criteria',
   'duplicate',
   'start',
+  'answer',
+  'restart',
 ]);
+
+/** What a check-in asks of the owner: there is nothing to take back, and the words about next time differ. */
+export const ofCheckIn = (item: BoardAction) => item.kind === 'answer' || item.kind === 'restart';
+
+/** The row of the settings for stopping a team that does not answer. */
+export const RESTART_ROW = 'Stop a team that does not answer, and let it go on';
 
 /** Whether the kind is one Board AI may ask about but never does by itself. */
 export const alwaysAsks = (kind: BoardActionKind) => ONLY_ASKS.has(kind);
@@ -75,7 +83,10 @@ function soonDate(stored: string, now: Date): string {
   return days > 1 && days < 7 ? at.toLocaleDateString('en-GB', { weekday: 'long' }) : longDate(stored);
 }
 
-const teamName = (name: string) => (/team$/i.test(name) ? name : `${name} team`);
+/** "Frontend team" for a team called "Frontend" or "Frontend team". */
+export const teamName = (name: string) => (/team$/i.test(name) ? name : `${name} team`);
+
+const askedTeam = (item: BoardAction) => teamName(item.change.team ?? '');
 
 /** Whether the member a change gives the ticket to is an AI team. */
 const toTeam = (item: BoardAction) => item.kind === 'start' || item.toMember?.kind === 'ai';
@@ -149,6 +160,10 @@ export function question(item: BoardAction, now: Date = new Date()): string {
       return `Close ${key} as a duplicate?`;
     case 'start':
       return `Start ${whoGets(item)} on ${key}?`;
+    case 'answer':
+      return `The ${askedTeam(item)} cannot go on with ${key}`;
+    case 'restart':
+      return `Stop the ${askedTeam(item)} and let it go on with ${key}?`;
   }
 }
 
@@ -169,6 +184,8 @@ export function changes(item: BoardAction): FieldChange[] {
     case 'link':
       return [{ field: 'Links', from: list(item.had), to: list([...item.had, linked(item)]) }];
     case 'comment':
+    case 'answer':
+    case 'restart':
       return [];
     case 'priority':
       return [{ field: 'Priority', from: word(PRIORITY_NAMES, change.old), to: word(PRIORITY_NAMES, change.new) }];
@@ -214,6 +231,10 @@ export function yesText(item: BoardAction): string {
       return `Yes, close ${item.ticketId}`;
     case 'start':
       return 'Yes, start the team';
+    case 'answer':
+      return 'Answer on the ticket';
+    case 'restart':
+      return 'Yes, stop it and go on';
   }
 }
 
@@ -249,6 +270,10 @@ export function afterYes(item: BoardAction): string {
       return item.runActive
         ? `The ${teamName(memberName(item))} works on ${key}`
         : `The ${teamName(memberName(item))} was started on ${key}`;
+    case 'answer':
+      return `You answered the ${askedTeam(item)}`;
+    case 'restart':
+      return `The ${askedTeam(item)} goes on`;
   }
 }
 
@@ -275,6 +300,10 @@ export function doneText(item: BoardAction): string {
       return `Closed as a duplicate of ${item.change.duplicateOf}`;
     case 'start':
       return `Started the ${teamName(memberName(item))}`;
+    case 'answer':
+      return `Answered the ${askedTeam(item)}`;
+    case 'restart':
+      return `Stopped the ${askedTeam(item)}, and it went on`;
   }
 }
 
@@ -318,6 +347,10 @@ export function afterNo(item: BoardAction): string {
       return `${key} stays open`;
     case 'start':
       return `The ${teamName(memberName(item))} stays free`;
+    case 'answer':
+      return `The ${askedTeam(item)} waits`;
+    case 'restart':
+      return `${key} is left alone`;
   }
 }
 
@@ -348,6 +381,10 @@ function putBack(item: BoardAction, name: string): string {
       return `${name} is in ${word(STATUS_NAMES, item.change.oldStatus)} again`;
     case 'start':
       return `nobody has ${name}`;
+    case 'answer':
+    case 'restart':
+      // neither can be taken back
+      return 'nothing was changed';
   }
 }
 
@@ -418,6 +455,10 @@ function yesDoes(item: BoardAction): string {
   const key = item.ticketId;
   if (startsTeam(item)) return 'I ask once more, because the team starts to work at once.';
   switch (item.kind) {
+    case 'answer':
+      return 'the ticket opens at the answer of the team. What you write there goes to the team, as every comment to a team does.';
+    case 'restart':
+      return 'the team reads where it was and goes on.';
     case 'tag':
       return 'it changes at once and you can undo it.';
     case 'link':
@@ -502,6 +543,10 @@ function noLeaves(item: BoardAction): string {
       return 'nothing is written. ';
     case 'start':
       return 'the team stays free. ';
+    case 'answer':
+      return 'the team waits. ';
+    case 'restart':
+      return 'it is left alone. ';
     default:
       return '';
   }
@@ -509,6 +554,8 @@ function noLeaves(item: BoardAction): string {
 
 /** That a refused suggestion does not come back for a while. */
 export function notAgain(item: BoardAction): string {
+  if (item.kind === 'answer') return 'I do not show this again; the question stays on the ticket.';
+  if (item.kind === 'restart') return 'I do not ask this run again for 2 hours.';
   const about = item.kind === 'link' || item.kind === 'duplicate' ? 'them' : item.ticketId;
   return `I do not ask this about ${about} again for 30 days.`;
 }
@@ -521,3 +568,16 @@ export const startsTeam = (item: BoardAction) => item.kind === 'start' || (item.
 
 /** Whether making the change did start a run. */
 const ranTeam = (item: BoardAction) => startsTeam(item) && !!item.change.runId;
+
+/** Where what a check-in suggests comes from, under the open suggestion. */
+export const comesFrom = (item: BoardAction) =>
+  item.kind === 'answer'
+    ? 'The team’s own answer. Board AI did not change it.'
+    : 'The board saw no step, no command and no answer.';
+
+/** "Last step 13:52, 2 of 4 criteria ticked", as far as the board knew it. */
+export function lastSeen(item: BoardAction): string {
+  const { lastStepAt, done, total, of } = item.change;
+  const step = lastStepAt ? `Last step ${clockText(new Date(lastStepAt))}` : 'No step yet';
+  return total ? `${step}, ${done ?? 0} of ${total} ${of} ticked` : step;
+}

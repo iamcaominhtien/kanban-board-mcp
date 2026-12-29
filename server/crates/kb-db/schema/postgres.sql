@@ -468,6 +468,8 @@ CREATE TABLE ai_run_command (
 	payload VARCHAR NOT NULL, 
 	created_at VARCHAR NOT NULL, 
 	taken_at VARCHAR, 
+	result VARCHAR, 
+	expires_at VARCHAR, 
 	PRIMARY KEY (id)
 );
 
@@ -1898,3 +1900,25 @@ CREATE TABLE board_action (
 CREATE INDEX ix_board_action_project_id ON board_action (project_id, state, created_at);
 
 CREATE INDEX ix_board_action_ticket_id ON board_action (ticket_id, kind);
+
+CREATE TABLE board_checkin (
+	id VARCHAR NOT NULL, 
+	project_id VARCHAR NOT NULL, 
+	run_id VARCHAR NOT NULL, 
+	ticket_id VARCHAR NOT NULL, 
+	team VARCHAR NOT NULL, 
+	asked_by VARCHAR, 
+	asked_at VARCHAR NOT NULL, 
+	known VARCHAR NOT NULL, 
+	question VARCHAR NOT NULL, 
+	answer VARCHAR, 
+	blocked BOOLEAN, 
+	reason VARCHAR, 
+	state VARCHAR NOT NULL, 
+	answered_at VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_board_checkin_project_id ON board_checkin (project_id, asked_at);
+
+CREATE INDEX ix_board_checkin_ticket_id ON board_checkin (ticket_id, asked_at);

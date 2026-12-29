@@ -11,6 +11,8 @@ export interface AssistFeature {
 }
 
 export interface HealthConfig {
+  /** Whether Board AI asks a team that is quiet. */
+  askTeams: boolean;
   time: string;
   days: number[];
   stuckDays: number;
@@ -32,7 +34,19 @@ export interface HealthConfig {
 }
 
 export type BoardActionKind =
-  'tag' | 'link' | 'comment' | 'priority' | 'due_date' | 'assign' | 'status' | 'criteria' | 'duplicate' | 'start';
+  | 'tag'
+  | 'link'
+  | 'comment'
+  | 'priority'
+  | 'due_date'
+  | 'assign'
+  | 'status'
+  | 'criteria'
+  | 'duplicate'
+  | 'start'
+  // what a check-in of a team asks of the owner
+  | 'answer'
+  | 'restart';
 
 export type MayChoice = 'does' | 'asks' | 'leaves';
 
@@ -52,6 +66,15 @@ export interface BoardChange {
   oldStatus?: string;
   runId?: string;
   undoneBy?: string;
+  /** The team a check-in asked, and what it said or how far it was. */
+  team?: string;
+  answer?: string;
+  askedAt?: string;
+  answeredAt?: string;
+  lastStepAt?: string | null;
+  done?: number | null;
+  total?: number | null;
+  of?: string | null;
 }
 
 /** One thing Board AI changed, or suggests to change. */
@@ -622,4 +645,35 @@ export interface ScopeState {
   estimate: CostEstimate | null;
   work: { allowed: boolean; estimate: CostEstimate | null };
   chatId: string | null;
+}
+
+/** One look of Board AI at a team, as `board_checkin` keeps it. */
+export interface Checkin {
+  id: string;
+  askedBy: string | null;
+  askedAt: string;
+  answeredAt: string | null;
+  answer: string | null;
+  blocked: boolean | null;
+  reason: 'command' | 'question' | 'paused' | 'ended' | 'not_live' | null;
+  state: 'asked' | 'answered' | 'no_answer' | 'not_needed';
+  known: { command: { name: string; since: string } | null };
+}
+
+/** What a ticket's "How it goes" shows. */
+export interface CheckinLine {
+  ticketId: string;
+  team: string | null;
+  checkin: Checkin | null;
+  answered: Checkin | null;
+  run: { id: string; state: string; endedAt: string | null } | null;
+  lastStep: { text: string; at: string } | null;
+  tasks: string | null;
+  tasksOf: string | null;
+  outside: { label: string; lastSeen: string } | null;
+  limitUntil: string | null;
+  /** Why "Ask the team" cannot be pressed. */
+  off: 'outside' | 'no_run' | 'waits' | 'limit' | 'no_right' | null;
+  /** What makes a question needless now. */
+  explains: 'command' | 'question' | 'paused' | 'ended' | null;
 }

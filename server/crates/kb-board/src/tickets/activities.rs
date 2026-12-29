@@ -1,13 +1,14 @@
 //! `services/tickets.py`, lines 1647-1697: the activity feed of a project (the event timeline), read from the
 //! activity logs and comments of its tickets.
 
+use kb_base::activity as act;
 use kb_base::pyjson::truthy;
 use kb_db::Session;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::core::list_tickets;
-use super::{Error, field, loads, py_str};
+use super::core::{for_edit, list_tickets};
+use super::{Error, commit, field, loads, py_str};
 
 /// One activity entry as returned by the activity feed (`ActivityEventRead` of `models.py`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -28,6 +29,28 @@ fn at_of(item: &Value, created_at: &str) -> Result<String, Error> {
         Some(Value::String(at)) => Ok(at.clone()),
         Some(other) => Err(Error::Other(format!("ActivityEventRead.at: Input should be a valid string, got {other}"))),
     }
+}
+
+/// Adds one line to the Activity of a ticket and changes nothing else of it, its `updated_at` neither: for something
+/// that happened beside the ticket, such as a question Board AI asked its team. A ticket that is gone gets none.
+///
+/// # Errors
+///
+/// The database could not be read or written.
+pub async fn add_line(
+    session: &Session,
+    ticket_id: &str,
+    name: &str,
+    from: Value,
+    to: Value,
+    reference: &str,
+    actor: &str,
+) -> Result<(), Error> {
+    let Some(stored) = for_edit(session, ticket_id).await? else { return Ok(()) };
+    let mut ticket = stored.clone();
+    act::record(&mut ticket.activity_log, name, from, to, Some(reference), Some(actor));
+    commit(session, &stored, ticket).await?;
+    Ok(())
 }
 
 /// Return the project's most recent activity across tickets, newest first.

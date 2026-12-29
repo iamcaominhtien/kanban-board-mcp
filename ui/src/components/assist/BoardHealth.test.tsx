@@ -91,6 +91,7 @@ const cfg: HealthConfig = {
   wipLimit: 3,
   maxInsights: 8,
   returnIfWorse: true,
+  askTeams: false,
   weekend: false,
   badgeToast: true,
   everyMinutes: 60,
@@ -108,6 +109,8 @@ const cfg: HealthConfig = {
     criteria: 'asks',
     duplicate: 'asks',
     start: 'asks',
+    answer: 'asks',
+    restart: 'asks',
   },
   learned: null,
 };
@@ -1650,5 +1653,113 @@ describe('the states of the design', () => {
   it('stands the tickets of any other kind than a priority side by side (suggestion.open.duplicate)', async () => {
     const card = await opened(action({ kind: 'duplicate', change: { duplicateOf: 'KAN-170' } }));
     expect(card.querySelectorAll('.bh-evidence.is-pairs > *')).toHaveLength(2);
+  });
+});
+
+describe('what a check-in suggests', () => {
+  const answer = action({
+    id: 'ba-answer',
+    kind: 'answer',
+    ticketId: 'KAN-150',
+    change: { team: 'Frontend team', answer: 'Which date format do you want?', answeredAt: at(14, 7, 40) },
+    reason: 'It said it is blocked.',
+    by: 'ai',
+    evidence: [],
+  });
+  const restart = action({
+    id: 'ba-restart',
+    kind: 'restart',
+    ticketId: 'KAN-151',
+    change: { team: 'Backend team', lastStepAt: at(14, 6, 52), done: 2, total: 4, of: 'criteria' },
+    reason: 'No answer for 15 minutes.',
+    by: 'rule',
+    evidence: [],
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.clearAllMocks();
+    shown.actions = undefined;
+  });
+
+  it('shows what a blocked team said, and leads to the ticket to answer it', async () => {
+    withActions([answer]);
+    expect(text()).toContain('The Frontend team cannot go on with KAN-150');
+    expect(text()).toContain('“Which date format do you want?”');
+    await press(/^Answer on the ticket: /);
+    expect(openTicket).toHaveBeenCalledWith('KAN-150');
+    expect(api.boardYes).not.toHaveBeenCalled();
+  });
+
+  it('opens a blocked answer with the words of the team, and offers no Always', async () => {
+    withActions([answer]);
+    await press(/^Why: /);
+    const one = screen.getByTestId('suggestion-open').textContent ?? '';
+    expect(one).toContain('The team’s own answer. Board AI did not change it.');
+    expect(one).toContain('I do not show this again; the question stays on the ticket.');
+    expect(one).not.toContain('This one always asks you.');
+    expect(screen.queryByRole('button', { name: 'Always do this' })).toBeNull();
+  });
+
+  it('asks before it stops a team that does not answer, and says what a Yes costs', async () => {
+    withActions([restart]);
+    expect(text()).toContain('Stop the Backend team and let it go on with KAN-151?');
+    expect(text()).toContain('It goes on in the same conversation. Nothing it wrote is lost.');
+    expect(text()).toContain('Uses your Claude plan');
+    await press(/^Yes: /);
+    expect(api.boardYes).toHaveBeenCalledWith('ba-restart', false, false);
+  });
+
+  it('opens a restart with what the board last saw', async () => {
+    withActions([restart]);
+    await press(/^Why: /);
+    const one = screen.getByTestId('suggestion-open').textContent ?? '';
+    expect(one).toContain('2 of 4 criteria ticked');
+    expect(one).toContain('The board saw no step, no command and no answer.');
+    expect(one).toContain('it is left alone. I do not ask this run again for 2 hours.');
+  });
+
+  it('keeps a done check-in in the list without an Undo', () => {
+    withActions([{ ...restart, state: 'done' }]);
+    expect(text()).toContain('Stopped the Backend team, and it went on');
+    expect(screen.queryByRole('button', { name: /^Undo: / })).toBeNull();
+  });
+});
+
+describe('the settings for asking teams', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    shown.actions = undefined;
+  });
+
+  it('turns asking teams on, and says it uses the plan', async () => {
+    open();
+    fireEvent.click(button('Settings'));
+    const teams = screen.getByTestId('team-settings');
+    expect(teams.textContent).toContain('After 25 minutes, one question. Each is one more turn for the team.');
+    expect(teams.textContent).toContain('Uses your Claude plan');
+    await act(async () => fireEvent.click(screen.getByRole('switch', { name: 'Ask teams that are quiet' })));
+    expect(api.updateSettings).toHaveBeenLastCalledWith('p1', { health: { askTeams: true } });
+  });
+
+  it('lets stopping a silent team only be asked or left', async () => {
+    withActions([]);
+    fireEvent.click(button('Settings'));
+    const row = screen.getByRole('group', { name: 'Stop a team that does not answer, and let it go on' });
+    expect(
+      within(row)
+        .getAllByRole('radio')
+        .map((r) => r.parentElement?.textContent),
+    ).toEqual(['Asks me', 'Leaves it']);
+    await act(async () => fireEvent.click(within(row).getByRole('radio', { name: 'Leaves it' })));
+    expect(api.updateSettings).toHaveBeenLastCalledWith('p1', {
+      health: { may: { restart: 'leaves' } },
+    });
   });
 });

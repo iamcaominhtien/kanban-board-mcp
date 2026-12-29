@@ -7,7 +7,7 @@ import { LineIcon } from '../ui/LineIcon';
 import { PickButton, type Option } from './PickButton';
 import { READ_ONLY } from './BoardSuggestions';
 import { everyText, fullRoundText, modelText, serverTimeText } from './roundText';
-import { alwaysAsks, KINDS } from './suggestionText';
+import { alwaysAsks, KINDS, RESTART_ROW } from './suggestionText';
 
 const EVERY = [0, 15, 30, 60, 120, 240];
 const MODELS: [HealthConfig['model'], HealthConfig['effort']][] = [
@@ -182,6 +182,8 @@ const CHOICES: [MayChoice, string][] = [
   ['leaves', 'Leaves it'],
 ];
 const NEVER = 'It can ask you, but never does it by itself';
+// stopping a team is never done by itself, so the row does not offer it
+const ASK_OR_LEAVE = CHOICES.filter(([id]) => id !== 'does');
 
 const mayKey = (kind: BoardActionKind): MayKey => (kind === 'due_date' ? 'dueDate' : kind);
 
@@ -208,11 +210,14 @@ function MayRow({
   off,
   since,
   failed,
+  choices = CHOICES,
   onChoose,
 }: {
   kind: BoardActionKind;
   name: string;
   value: MayChoice;
+  /** The answers the row offers. */
+  choices?: [MayChoice, string][];
   /** The person may not change it. */
   off: boolean;
   /** When the kind went back to "Asks me" by itself. */
@@ -244,7 +249,7 @@ function MayRow({
     >
       <fieldset className="bh-seg" disabled={off}>
         <legend className="bh-sr">{name}</legend>
-        {CHOICES.map(([id, text]) => {
+        {choices.map(([id, text]) => {
           const never = id === 'does' && alwaysAsks(kind);
           return (
             <label key={id} title={never ? NEVER : undefined}>
@@ -417,6 +422,31 @@ export function RoundSettings({
               }}
             />
           </Setting>
+        </ul>
+      </section>
+      <section className="bh-section" data-testid="team-settings">
+        <h3 className="bh-h">Teams</h3>
+        <ul className="bh-rows">
+          <Setting
+            name="Ask teams that are quiet"
+            what="After 25 minutes, one question. Each is one more turn for the team."
+            more={<span className="bh-plan">Uses your Claude plan</span>}
+          >
+            <Switch
+              on={cfg.askTeams}
+              label="Ask teams that are quiet"
+              onChange={(askTeams) => void save({ askTeams })}
+            />
+          </Setting>
+          <MayRow
+            kind="restart"
+            name={RESTART_ROW}
+            value={cfg.may?.restart ?? 'asks'}
+            off={!canChange}
+            choices={ASK_OR_LEAVE}
+            failed={notSaved === 'restart'}
+            onChoose={(restart) => void save({ may: { ...cfg.may, restart } }, { may: { restart } }, 'restart')}
+          />
         </ul>
       </section>
       <section className="bh-section">

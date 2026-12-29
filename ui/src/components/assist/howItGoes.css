@@ -1,0 +1,132 @@
+/* "How it goes" on a ticket, as design/detail/team.html draws it (team.ticket.*). */
+.hig {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 20px;
+  color: #1e2a22;
+  font-size: 13px;
+}
+.hig p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.hig .hig-title {
+  margin: 0;
+  color: #5b6b60;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.hig-say {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.hig-face,
+.hig-ai {
+  position: relative;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+}
+.hig-face {
+  overflow: hidden;
+  border-radius: 999px;
+  background: #d6e3f7;
+}
+.hig-face > img {
+  position: absolute;
+  top: -45%;
+  left: -62%;
+  width: 230%;
+  height: 230%;
+}
+.hig-words {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+.hig .hig-small {
+  font-size: 12px;
+}
+.hig .is-strong {
+  font-weight: 700;
+}
+.hig-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.hig-btn {
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid #e3e8e5;
+  border-radius: 8px;
+  background: #fff;
+  color: #1e2a22;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hig-btn:hover {
+  background: #f6faf7;
+}
+.hig-btn:active {
+  background: #e8efea;
+}
+.hig-btn[aria-disabled='true'] {
+  background: #eef3ef;
+  color: #5b6b60;
+  cursor: default;
+}
+.hig-btn:focus-visible,
+.hig-link:focus-visible {
+  outline: 2px solid #2e6f40;
+  outline-offset: 2px;
+}
+.hig-why {
+  color: #5b6b60;
+}
+.hig-plan {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f8d978;
+  color: #0e1a3a;
+  font-size: 12px;
+  font-weight: 700;
+}
+.hig .hig-note {
+  padding: 8px 10px;
+  border: 1px solid;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.hig-note.is-warn {
+  border-color: #f0dfa8;
+  background: #fef3d9;
+  color: #7a5a06;
+}
+.hig-note.is-bad {
+  border-color: #f0c4b8;
+  background: #fdece8;
+  color: #a5321e;
+}
+.hig-link {
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (max-width: 820px) {
+  .hig-btn {
+    min-height: 44px;
+  }
+}

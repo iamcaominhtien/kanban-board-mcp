@@ -7,6 +7,7 @@
 //! (`docs`, `editor` and `ideas` are not ported yet).
 
 pub mod chat;
+pub mod checkin;
 pub mod docs;
 pub mod drafts;
 pub mod editor;

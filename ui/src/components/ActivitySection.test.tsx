@@ -90,3 +90,29 @@ describe('a change Board AI made or suggested', () => {
     expect(document.body.textContent).toContain(sentence);
   });
 });
+
+describe('the lines of a check-in', () => {
+  const show = (to: string, actor: string) =>
+    render(
+      <ActivitySection
+        ticketId="KAN-162"
+        entries={[
+          { at: new Date().toISOString(), field: 'checkin', from: 'Frontend team', to, ref: 'bc_0123abcd', actor },
+        ]}
+      />,
+    );
+
+  it.each([
+    ['asked', 'Board AI', 'Board AI asked the Frontend team how it goes'],
+    ['asked', 'An Nguyen', 'An Nguyen asked the Frontend team how it goes'],
+    ['asked', 'user', 'You asked the Frontend team how it goes'],
+    ['answered', 'Frontend team', 'The Frontend team answered Board AI'],
+    ['answered_person', 'Frontend team', 'The Frontend team answered you'],
+    ['no_answer', 'Board AI', 'The Frontend team did not answer for 15 minutes'],
+    ['status', 'Frontend team', 'The Frontend team wrote how it goes'],
+  ])('says %s by %s as a sentence, without the id of the check-in', (to, actor, words) => {
+    show(to, actor);
+    expect(document.body.textContent).toContain(words);
+    expect(document.body.textContent).not.toContain('bc_0123abcd');
+  });
+});

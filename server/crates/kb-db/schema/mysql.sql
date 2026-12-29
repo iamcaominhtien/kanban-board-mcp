@@ -468,6 +468,8 @@ CREATE TABLE ai_run_command (
 	payload LONGTEXT NOT NULL, 
 	created_at LONGTEXT NOT NULL, 
 	taken_at LONGTEXT, 
+	result LONGTEXT, 
+	expires_at LONGTEXT, 
 	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
@@ -1898,3 +1900,25 @@ CREATE TABLE board_action (
 CREATE INDEX ix_board_action_project_id ON board_action (project_id, state, created_at);
 
 CREATE INDEX ix_board_action_ticket_id ON board_action (ticket_id, kind);
+
+CREATE TABLE board_checkin (
+	id VARCHAR(255) NOT NULL, 
+	project_id VARCHAR(255) NOT NULL, 
+	run_id VARCHAR(255) NOT NULL, 
+	ticket_id VARCHAR(255) NOT NULL, 
+	team VARCHAR(255) NOT NULL, 
+	asked_by VARCHAR(255), 
+	asked_at VARCHAR(255) NOT NULL, 
+	known LONGTEXT NOT NULL, 
+	question LONGTEXT NOT NULL, 
+	answer LONGTEXT, 
+	blocked BOOL, 
+	reason VARCHAR(255), 
+	state VARCHAR(255) NOT NULL, 
+	answered_at VARCHAR(255), 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_board_checkin_project_id ON board_checkin (project_id, asked_at);
+
+CREATE INDEX ix_board_checkin_ticket_id ON board_checkin (ticket_id, asked_at);

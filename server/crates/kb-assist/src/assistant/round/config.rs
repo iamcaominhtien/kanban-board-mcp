@@ -27,6 +27,7 @@ pub fn defaults() -> Map<String, Value> {
     let mut map = default_health();
     map.insert("every_minutes".into(), json!(60));
     map.insert("ai".into(), json!(false));
+    map.insert("ask_teams".into(), json!(false));
     map.insert("model".into(), json!("haiku"));
     map.insert("effort".into(), json!("low"));
     map.insert("chosen".into(), Value::Null);
@@ -45,7 +46,7 @@ fn check_may(value: &Value) -> Result<Value, ApiError> {
     let wrong = || ApiError::unprocessable("health.may must be a choice for each kind it names.");
     let given = value.as_object().ok_or_else(wrong)?;
     for (kind, choice) in given {
-        let Some(known) = Kind::of(kind) else {
+        let Some(known) = Kind::of(kind).filter(|known| known.is_setting()) else {
             return Err(ApiError::unprocessable(format!("health.may.{kind:.40} is no kind of change.")));
         };
         let choice = choice.as_str().and_then(Choice::of);
@@ -80,6 +81,8 @@ pub struct Config {
     pub every_minutes: i64,
     /// Whether AI may help with the full round.
     pub ai: bool,
+    /// Whether Board AI asks a team that is quiet how it is going.
+    pub ask_teams: bool,
     /// The model of the AI part.
     pub model: String,
     /// The effort of the AI part.
@@ -123,6 +126,7 @@ impl Config {
             weekend: flag("weekend", false),
             every_minutes: number("every_minutes", 60).max(0),
             ai: flag("ai", false),
+            ask_teams: flag("ask_teams", false),
             model: one_of("model", &MODELS),
             effort: one_of("effort", &EFFORTS),
             since: map.get("since").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string),
@@ -256,7 +260,9 @@ pub fn check(given: &Map<String, Value>) -> Result<Map<String, Value>, ApiError>
             continue;
         }
         let (ok, expected) = match key.as_str() {
-            "on" | "return_if_worse" | "weekend" | "badge_toast" | "ai" => (value.is_boolean(), "true or false"),
+            "on" | "return_if_worse" | "weekend" | "badge_toast" | "ai" | "ask_teams" => {
+                (value.is_boolean(), "true or false")
+            }
             "time" => (value.as_str().and_then(clock).is_some(), "a time like 08:00"),
             "days" => (
                 value.as_array().is_some_and(|days| days.iter().all(|d| whole(d, 0, 6))),

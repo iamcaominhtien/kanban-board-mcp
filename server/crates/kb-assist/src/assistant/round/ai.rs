@@ -9,9 +9,9 @@ use std::time::Duration;
 use chrono::Utc;
 use kb_ai::quota;
 use kb_base::secrets::redact;
-use kb_db::database;
-use kb_db::entities::{ai_account, ai_insight, ai_team, ticket};
+use kb_db::entities::{ai_account, ai_insight, ai_run, ai_team, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
+use kb_db::{Session, database};
 use serde_json::{Map, Value, json};
 
 use super::config::Config;
@@ -128,9 +128,24 @@ pub async fn unready(project_id: &str, cfg: &Config, paused: bool) -> Result<Opt
 pub async fn limited(project_id: &str) -> Result<bool, DbErr> {
     let session = database::session();
     let team: Option<ai_team::Model> = svc_settings::first_team(&session, project_id).await?.map(|(_, p)| p);
-    let state = quota::state_or_default(&session, &quota::key_for(team.as_ref(), None)).await?;
+    Ok(limit_of(&session, team.as_ref(), None).await?.is_some())
+}
+
+/// What the person's limit holds on the account of `run`, or without one of `team`: `None` when nothing, else until
+/// when, if that is known.
+///
+/// # Errors
+///
+/// When the database cannot be read.
+pub async fn limit_of(
+    session: &Session,
+    team: Option<&ai_team::Model>,
+    run: Option<&ai_run::Model>,
+) -> Result<Option<Option<String>>, DbErr> {
+    let state = quota::state_or_default(session, &quota::key_for(team, run)).await?;
     let now = kb_base::time::now().with_timezone(&Utc);
-    Ok(quota::held(Some(&state), Some(now)).is_some() || quota::rests(&state, now).is_some())
+    let held = quota::held(Some(&state), Some(now)).map(Some);
+    Ok(held.or_else(|| quota::rests(&state, now).map(|rest| rest.until)))
 }
 
 /// One ticket as the turn reads it.

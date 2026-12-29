@@ -90,6 +90,47 @@ async fn note(row: &board_action::Model, result: &str) -> Result<(), DbErr> {
     Ok(())
 }
 
+/// Puts one suggestion of a check-in beside those of the rounds. `why` is its sentence.
+///
+/// # Errors
+///
+/// When the database fails.
+pub(super) async fn suggest(
+    project_id: &str,
+    kind: Kind,
+    ticket_id: &str,
+    change: &Value,
+    why: &str,
+) -> Result<(), DbErr> {
+    let candidate = Candidate {
+        kind,
+        ticket_id: ticket_id.to_string(),
+        change: change.clone(),
+        reason: json!(why),
+        by_ai: false,
+        finding_id: None,
+        evidence: Vec::new(),
+        checked: Vec::new(),
+        score: 100.0,
+    };
+    let mut row = row_of(project_id, "", &candidate, state::SUGGESTED, change);
+    row.round_id = None;
+    let row = insert(row).await?;
+    tell(project_id, &row.id).await;
+    Ok(())
+}
+
+/// Marks a suggestion that no longer fits, and says so.
+///
+/// # Errors
+///
+/// When the database fails.
+pub(super) async fn gone(row: &board_action::Model) -> Result<(), DbErr> {
+    set_state(row, state::GONE, None).await?;
+    tell(&row.project_id, &row.id).await;
+    Ok(())
+}
+
 // --------------------------------------------------------------------------- the round
 
 fn since(days: i64) -> DateTime<Utc> {
@@ -240,7 +281,9 @@ pub async fn round(project_id: &str, round_id: &str, actions: &[Value], paused: 
     candidates.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.by_ai.cmp(&b.by_ai)));
 
     let mut taken: HashSet<(Kind, (String, String))> = HashSet::new();
-    let mut open = rows.iter().filter(|r| r.state == state::SUGGESTED).count();
+    // what a check-in suggests takes no place of the round's suggestions
+    let of_a_check_in = |r: &board_action::Model| Kind::of(&r.kind).is_some_and(Kind::of_a_check_in);
+    let mut open = rows.iter().filter(|r| r.state == state::SUGGESTED && !of_a_check_in(r)).count();
     let (mut done, mut new) = (0, 0);
     let mut made = Vec::new();
     for candidate in candidates {
@@ -459,7 +502,11 @@ pub fn change_of(row: &board_action::Model) -> Value {
 /// When the database fails.
 pub async fn still_fits(board: &Board, row: &board_action::Model) -> Result<bool, DbErr> {
     let kind = Kind::of(&row.kind);
-    let fits = kind.is_some_and(|kind| plan::fits(board, kind, &row.ticket_id, &change_of(row)));
+    let fits = match kind {
+        Some(kind) if kind.of_a_check_in() => super::checkin::still_fits(row).await?,
+        Some(kind) => plan::fits(board, kind, &row.ticket_id, &change_of(row)),
+        None => false,
+    };
     if !fits {
         set_state(row, state::GONE, None).await?;
     }
@@ -494,8 +541,9 @@ pub async fn would_start_a_team(row: &board_action::Model) -> Result<bool, DbErr
 pub async fn would_stop_a_team(row: &board_action::Model) -> Result<bool, DbErr> {
     let change = change_of(row);
     let ours = change.get("run_id").and_then(Value::as_str);
-    let gives_away = row.state == state::SUGGESTED && Kind::of(&row.kind) == Some(Kind::Assign);
-    let takes_back = row.state == state::DONE && ours.is_some();
+    let kind = Kind::of(&row.kind);
+    let gives_away = row.state == state::SUGGESTED && kind == Some(Kind::Assign);
+    let takes_back = row.state == state::DONE && ours.is_some() && !kind.is_some_and(Kind::of_a_check_in);
     if !gives_away && !takes_back {
         return Ok(false);
     }
@@ -602,6 +650,9 @@ pub async fn undo(id: &str, by: &str) -> Result<(board_action::Model, Option<Kin
         return Err(taken("already", before.decided_by.as_deref()));
     }
     let Some(kind) = Kind::of(&before.kind) else { return Err(taken("already", None)) };
+    if kind.of_a_check_in() {
+        return Err(ApiError::conflict("There is nothing to take back.").into());
+    }
     let _one = UNDO.lock().await;
     if row(id).await?.state != state::DONE {
         return Err(taken("already", None));

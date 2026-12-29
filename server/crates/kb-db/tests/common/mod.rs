@@ -34,7 +34,7 @@ pub async fn scenario() {
     assert_eq!(state.state, "board");
     assert_eq!(state.revision.as_deref(), Some(schema::head_revision()));
     // on SQLite the three FTS tables and their five shadow tables each are counted, as SQLAlchemy listed them
-    assert_eq!(state.tables, if database::is_sqlite() { 92 + 3 * 6 } else { 92 }, "{state:?}");
+    assert_eq!(state.tables, if database::is_sqlite() { 93 + 3 * 6 } else { 93 }, "{state:?}");
     // a second start changes nothing
     database::init_db().await.unwrap();
 

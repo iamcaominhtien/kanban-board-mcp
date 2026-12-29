@@ -3,7 +3,7 @@
  * (design/detail: suggestion.activity.lines).
  */
 import type { ActivityEntry } from '../../types';
-import { PRIORITY_NAMES, STATUS_NAMES, longDate, shortDate, word } from './suggestionText';
+import { PRIORITY_NAMES, STATUS_NAMES, longDate, shortDate, teamName, word } from './suggestionText';
 
 const BOARD_AI = 'Board AI';
 
@@ -84,10 +84,29 @@ export function changeSentence(entry: ActivityEntry, memberName: (id: string) =>
   return `${who} ${deed(entry, memberName)}`;
 }
 
+/** The line of a check-in: who asked, or what the team (`from`) did about it (`to`). */
+function checkinSentence({ from, to }: ActivityEntry, who: string): string {
+  const team = `the ${teamName(String(from))}`;
+  const theTeam = `The ${teamName(String(from))}`;
+  switch (to) {
+    case 'asked':
+      return `${who} asked ${team} how it goes`;
+    case 'answered':
+      return `${theTeam} answered ${BOARD_AI}`;
+    case 'answered_person':
+      return `${theTeam} answered you`;
+    case 'no_answer':
+      return `${theTeam} did not answer for 15 minutes`;
+    default:
+      return `${theTeam} wrote how it goes`;
+  }
+}
+
 /**
  * The sentence for `entry`, or null when the line of its field stays as it is. `who` names whoever acted.
  */
 export function boardSentence(entry: ActivityEntry, who: string, memberName: (id: string) => string): string | null {
+  if (entry.field === 'checkin') return checkinSentence(entry, who);
   const byItself = entry.actor === BOARD_AI;
   const suggested = entry.suggestedBy === BOARD_AI;
   if (!entry.putBack && !(entry.reason && (byItself || suggested))) return null;
