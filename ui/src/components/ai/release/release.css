@@ -732,6 +732,13 @@ textarea.rl-field {
     animation: ck-appear 180ms var(--ck-out);
   }
 
+  /* a line of "Before it goes out" that ticks: its mark grows in */
+  .go-line-done .go-mark {
+    animation:
+      ck-appear 180ms var(--ck-out),
+      ck-settle 180ms var(--ck-settle);
+  }
+
   .rl-menu {
     animation: rl-rise 180ms var(--ck-out);
   }

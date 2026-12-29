@@ -424,6 +424,9 @@ describe('go.notyet: one sentence becomes a ticket', () => {
     press('Make a ticket');
     await shows('KAN-212 is in release 5.12. The release runs again.');
     expect(document.activeElement).toBe(button(WHAT));
+    // the bar stays under it: Go greyed, Not yet ready for the next thing missing
+    expect(isOff(button('Go, release 5.12'))).toBe(true);
+    expect(isOff(button('Not yet'))).toBe(false);
   });
 
   it('failed: keeps the words, and Try again sends the same key', async () => {

@@ -115,21 +115,6 @@ export function GoBar({ data, offline, busy, onGo, onNotYet, onOpenTicket }: Rea
   const { why, line } = goWords(data, offline);
   const back = (to: HTMLDivElement | null) => focusNow(to?.querySelector('button') ?? null);
 
-  // said while the new ticket is not in yet; then the bar is back
-  if (made && !data.lines.some((l) => l.key === 'tickets' && l.ok)) {
-    return (
-      <div className="go-stack">
-        <Note>
-          {made.key} is in release {data.version}. The release runs again.
-        </Note>
-        <div className="go-row">
-          <TextLink focus onClick={() => onOpenTicket(made.key)}>
-            {made.title}
-          </TextLink>
-        </div>
-      </div>
-    );
-  }
   if (writing) {
     return (
       <NotYet
@@ -151,8 +136,22 @@ export function GoBar({ data, offline, busy, onGo, onNotYet, onOpenTicket }: Rea
     setAsking(false);
     window.setTimeout(() => back(goRef.current));
   };
+  // said while the new ticket is not in yet, with the bar under it
+  const fresh = data.lines.some((l) => l.key === 'tickets' && l.ok) ? null : made;
   return (
     <div className="go-bar">
+      {fresh && (
+        <div className="go-stack">
+          <Note>
+            {fresh.key} is in release {data.version}. The release runs again.
+          </Note>
+          <div className="go-row">
+            <TextLink focus onClick={() => onOpenTicket(fresh.key)}>
+              {fresh.title}
+            </TextLink>
+          </div>
+        </div>
+      )}
       <div className="go-row">
         <div className="go-go" ref={goRef}>
           <Button primary busy={busy} why={why} onClick={() => setAsking(true)}>
