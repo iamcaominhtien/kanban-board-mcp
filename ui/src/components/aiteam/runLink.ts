@@ -5,6 +5,13 @@
 
 export const OPEN_RUN_EVENT = 'kanban:open-run';
 
+export const OPEN_NEEDS_YOU_EVENT = 'kanban:open-needs-you';
+
+/** Ask the app to show what waits for the person (AI Team › Now). */
+export function openNeedsYou(): void {
+  window.dispatchEvent(new CustomEvent(OPEN_NEEDS_YOU_EVENT));
+}
+
 let pending: string | null = null;
 
 /** Ask the app to show this run's detail (AI Team › Run history). */

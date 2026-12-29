@@ -329,6 +329,8 @@ export const aiApi = {
   run: async (ticketId: string, body: { teamId?: string; instruction?: string; mode?: 'work' | 'ask' } = {}) =>
     (await client.post<AiRun>(`/tickets/${ticketId}/ai/run`, body)).data,
   cancel: async (runId: string) => (await client.post<AiRun>(`/ai/runs/${runId}/cancel`)).data,
+  /** A run as it is now, with its newest step. */
+  read: async (runId: string) => (await client.get<AiRunFull>(`/ai/runs/${runId}`, { params: { steps: 1 } })).data,
   retry: async (runId: string) => (await client.post<AiRun>(`/ai/runs/${runId}/retry`)).data,
   answer: async (runId: string, text: string) => (await client.post<AiRun>(`/ai/runs/${runId}/answer`, { text })).data,
   message: async (runId: string, text: string) =>

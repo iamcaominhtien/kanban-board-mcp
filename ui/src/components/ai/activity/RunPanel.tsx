@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useStartAnyway } from '../release/useStartAnyway';
 import { aiApi, isActive, useAiMutation, useAiRun, useLoadSteps } from '../../../api/ai';
 import { extractError } from '../../../api/extractError';
 import type { AiRunFull, RunStep } from '../../../types/ai';
@@ -450,6 +451,11 @@ export function RunPanel({ runId }: { runId: string }) {
   const toast = useToast();
   const cancel = useAiMutation(() => aiApi.cancel(runId));
   const retry = useAiMutation(() => aiApi.retry(runId));
+  const restarter = useStartAnyway(
+    q.data?.ticketId ? { id: q.data.ticketId } : null,
+    () => retry.mutateAsync(undefined),
+    (problem) => toast.error("Couldn't start a new run", problem.text),
+  );
   // `opened` is what a click changed; every other row follows `allOpen` ("Expand all")
   const [opened, setOpened] = useState<Record<number, boolean>>({});
   const [allOpen, setAllOpen] = useState(false);
@@ -728,9 +734,9 @@ export function RunPanel({ runId }: { runId: string }) {
             <button
               type="button"
               className="st-btn st-btn-sm"
-              disabled={retry.isPending}
+              disabled={restarter.busy}
               data-testid="run-retry"
-              onClick={() => void act(() => retry.mutateAsync(undefined), "Couldn't start a new run")}
+              onClick={() => void restarter.start()}
             >
               <Svg size={12} stroke="currentColor">
                 <path d="M20 11A8 8 0 1 0 18.3 16.2" />
@@ -739,6 +745,7 @@ export function RunPanel({ runId }: { runId: string }) {
               {run.state === 'failed' || run.state === 'timed_out' ? 'Retry' : 'Run again'}
             </button>
           )}
+          {restarter.window}
         </div>
         {started ? (
           <div

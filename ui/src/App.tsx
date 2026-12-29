@@ -13,7 +13,9 @@ import { ProjectSidebar } from './components/ProjectSidebar';
 import { SettingsPage, type SettingsTarget } from './components/settings/SettingsPage';
 import { isSettingsPageId, type SettingsPageId } from './components/settings/settingsIndex';
 import { TicketModal } from './components/TicketModal';
-import { OPEN_RUN_EVENT } from './components/aiteam/runLink';
+import { USE_GO } from './components/ai/release/releaseLogic';
+import { releaseApi, releaseKeys } from './api/aiReleases';
+import { OPEN_NEEDS_YOU_EVENT, OPEN_RUN_EVENT } from './components/aiteam/runLink';
 import { OPEN_TIMELINE_EVENT } from './components/aiteam/timelineLink';
 import { OPEN_SETTINGS_EVENT } from './components/aiteam/settingsLink';
 import { RecycleBin } from './components/RecycleBin';
@@ -690,7 +692,7 @@ export default function App() {
     closeModal();
   }
 
-  // A link to one run (AI Team › Run history): show the AI Team view, over whatever is open
+  // A link to one run (AI Team › Run history), or to what waits for the person: show the AI Team view, over whatever is open
   useEffect(() => {
     const open = () => {
       setSettingsTarget(null);
@@ -702,11 +704,10 @@ export default function App() {
       url.searchParams.delete('ticket');
       window.history.replaceState({}, '', url.toString());
     };
-    window.addEventListener(OPEN_RUN_EVENT, open);
-    window.addEventListener(OPEN_TIMELINE_EVENT, open);
+    const links = [OPEN_RUN_EVENT, OPEN_TIMELINE_EVENT, OPEN_NEEDS_YOU_EVENT];
+    for (const link of links) window.addEventListener(link, open);
     return () => {
-      window.removeEventListener(OPEN_RUN_EVENT, open);
-      window.removeEventListener(OPEN_TIMELINE_EVENT, open);
+      for (const link of links) window.removeEventListener(link, open);
     };
   }, []);
 
@@ -742,6 +743,11 @@ export default function App() {
       // Not applied until confirmed: the card snaps back and a popover opens under the drop slot of the column it was
       // dropped on (TicketReopen A3, board RO-3); at the drop point when that column cannot be found
       setDropReopen({ ticket: dragged, ...dropSlotPoint(newStatus, lastPointer.current), reason: '' });
+      return;
+    }
+
+    if (dragged?.type === 'release' && newStatus === 'done') {
+      toast.warning(...USE_GO);
       return;
     }
 
@@ -833,6 +839,15 @@ export default function App() {
     }
   }
 
+  // a release that was just made opens: its tickets come next
+  const madeRelease = useRef<string | null>(null);
+  function closeCreateForm() {
+    const made = madeRelease.current;
+    madeRelease.current = null;
+    if (made) openTicketModal(made);
+    else closeModal();
+  }
+
   async function handleCreateTicket(
     data: Omit<
       Ticket,
@@ -853,9 +868,19 @@ export default function App() {
       | 'blockDoneIfTcsIncomplete'
       | 'blockDoneIfTesterIncomplete'
       | 'links'
-    > & { requestKey?: string },
+    > & { requestKey?: string; version?: string },
   ) {
     if (!currentProjectId) return;
+    if (data.type === 'release') {
+      try {
+        const made = await releaseApi.create({ ...data, projectId: currentProjectId, version: data.version ?? '' });
+        madeRelease.current = made.key;
+      } finally {
+        void queryClient.invalidateQueries({ queryKey: ['tickets'] });
+        void queryClient.invalidateQueries({ queryKey: releaseKeys.all });
+      }
+      return;
+    }
     // the form stays up with what was typed when this fails, and closes itself when it works
     await createTicketMutation.mutateAsync(data);
   }
@@ -908,6 +933,7 @@ export default function App() {
   }
 
   function handleOpenCreate() {
+    madeRelease.current = null;
     setModalState({ mode: 'create' });
     const url = new URL(window.location.href);
     url.searchParams.delete('ticket');
@@ -1366,7 +1392,7 @@ export default function App() {
                               key="create"
                               mode="create"
                               onSave={handleCreateTicket}
-                              onClose={closeModal}
+                              onClose={closeCreateForm}
                               allTickets={allAvailableTickets}
                               onOpenTicket={(t) => openTicketModal(t.id)}
                               members={members}

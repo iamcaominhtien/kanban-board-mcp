@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { FlowScopes, FlowTicketNode } from '../../types/aiFlow';
+import { OPEN_DIALOG } from '../../utils/openDialogs';
 
 /** What Flow looks at: every team, one team, or one ticket (a Story is a ticket with children). */
 export interface FlowScope {
@@ -84,7 +85,7 @@ export function FlowScopeBar({
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
       // not behind a ticket (or any other) dialog that is open over the page
-      const behindDialog = !!document.querySelector('[role="dialog"][aria-modal="true"]');
+      const behindDialog = !!document.querySelector(`:is(${OPEN_DIALOG})[aria-modal="true"]`);
       if (e.key === '/' && !typing && !behindDialog && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         setOpen(true);

@@ -226,7 +226,7 @@
       "started_at": "<time>",
       "started_by": "user",
       "state": "cancelled",
-      "stop_code": null,
+      "stop_code": "ai_paused",
       "summary": null,
       "target": null,
       "ticket_id": "KAN-1",

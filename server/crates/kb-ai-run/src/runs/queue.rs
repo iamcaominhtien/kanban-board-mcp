@@ -7,10 +7,13 @@ use chrono::Utc;
 use kb_ai::providers::merged_config;
 use kb_ai::store::{active_runs, get_profile, get_settings, loads, now_iso, parse_iso};
 use kb_ai::{audit, budget, guard, quota, runner_link};
+use kb_ai_work::releases::{self, driving};
 use kb_base::ctx;
+use kb_base::ctx::BoxFuture;
 use kb_db::Session;
 use kb_db::database;
 use kb_db::entities::{ai_account, ai_project_settings, ai_run, ai_team, member, ticket};
+use kb_db::sea_orm::sea_query::Expr;
 use kb_db::sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
 };
@@ -62,6 +65,15 @@ impl Default for NewRun<'_> {
     }
 }
 
+/// Refuses new work on a ticket whose code is on the branch of a release already.
+async fn refuse_joined(session: &Session, ticket_id: Option<&str>) -> Result<(), RunError> {
+    let Some(ticket_id) = ticket_id else { return Ok(()) };
+    match releases::is_joined(session, ticket_id).await? {
+        Some(why) => refuse(why),
+        None => Ok(()),
+    }
+}
+
 /// Queue a run of a team on a ticket; the scheduler starts it when it can.
 ///
 /// Errors: `RunError::Conflict`: the ticket already has a run going (send it a message instead); `RunError::Run`:
@@ -100,6 +112,7 @@ pub async fn create_run(session: &Session, new: NewRun<'_>) -> Result<ai_run::Mo
     if !matches!(new.mode, "work" | "ask") {
         return refuse("mode must be work or ask");
     }
+    refuse_joined(session, ticket_id.filter(|_| new.mode == "work")).await?;
     if let Some(ticket_id) = ticket_id {
         for r in active_runs(session, None, Some(ticket_id)).await? {
             if r.state == "queued" && r.member_id == member_id {
@@ -246,6 +259,21 @@ async fn blocking_reason(
         if kb_ai_work::checks::holds_folder(session, ticket_id).await? {
             return Ok(Some("Waiting for the checks in this ticket's folder to end".to_string()));
         }
+        if run.mode == "work" {
+            // it joined between the request for this run and now
+            if let Some(why) = releases::is_joined(session, ticket_id).await? {
+                return Ok(Some(why));
+            }
+            if let Some(version) = releases::paused_for(session, ticket_id).await? {
+                return Ok(Some(format!("Waiting until release {version} goes on")));
+            }
+        }
+    }
+    // the driver leaves a person the part of a usage window they keep; a run that has begun goes on to its end
+    if run.trigger == driving::STARTS && run.started_at.is_none() {
+        if let Some(rest) = driving::rests(session, profile).await? {
+            return Ok(Some(resting(&rest)));
+        }
     }
     if let Some(own_retry) = parse_iso(run.retry_at.as_deref()) {
         let now = kb_base::time::now();
@@ -295,6 +323,12 @@ async fn blocking_reason(
     Ok(None)
 }
 
+/// Why a run of the driver waits while a person keeps the rest of a usage window.
+fn resting(rest: &quota::Rest) -> String {
+    let window = if rest.window == "five_hour" { "the 5 hours" } else { "the week" };
+    format!("{}% of {window} is used, and you keep {}%", rest.used, rest.keep)
+}
+
 /// Why a run that waits could not start now: what would keep it in the queue (a pause, a limit, a signed-out account,
 /// no free slot). For what goes on without a person saying so.
 pub(crate) async fn held(session: &Session, run: &ai_run::Model) -> Result<Option<String>, DbErr> {
@@ -328,6 +362,14 @@ pub async fn tick() -> Result<(), DbErr> {
             session.commit().await?;
             continue;
         };
+        // the release was closed, or the ticket left it, while the run waited
+        if !driving::still_wanted(&session, &run).await? {
+            let why = "The release does not wait for this ticket any more.";
+            if let Err(err) = cancel(&run.id, "board", Some(why), None, true).await {
+                tracing::error!(target: "kanban.ai.runs", "Run {} was not taken back: {err}", run.id);
+            }
+            continue;
+        }
         let settings = get_settings(&session, &run.project_id).await?;
         let reason = blocking_reason(&session, &run, &profile, &member, &settings).await?;
         if let Some(reason) = reason.filter(|r| !r.is_empty()) {
@@ -424,6 +466,7 @@ pub async fn recover_on_startup() -> Result<(), DbErr> {
     let session = database::session();
     let rows =
         ai_run::Entity::find().filter(ai_run::Column::State.is_in(["starting", "running"])).all(&session).await?;
+    let mut interrupted = Vec::new();
     for run in rows {
         if RT.has_task(&run.id) {
             continue;
@@ -445,27 +488,59 @@ pub async fn recover_on_startup() -> Result<(), DbErr> {
         row.pid = Set(None);
         row.paused = Set(false);
         row.instruction = Set(instruction);
-        row.update(&session).await?;
+        let run = row.update(&session).await?;
+        if let Some(ticket_id) = run.ticket_id.filter(|id| !id.is_empty() && run.mode == "work") {
+            interrupted.push((ticket_id, run.id));
+        }
     }
-    session.commit().await
+    session.commit().await?;
+    for (ticket_id, run_id) in interrupted {
+        if let Err(err) = releases::run_ended(&ticket_id, &run_id, releases::RunEnd::Closed).await {
+            tracing::error!(target: "kanban.ai.runs", "The release of {ticket_id} was not told of a run: {err}");
+        }
+    }
+    Ok(())
 }
 
 /// `_start`: give a queued run its token and its task.
-pub(crate) async fn start(session: &Session, run: ai_run::Model) -> Result<(), DbErr> {
+pub(crate) fn start<'a>(session: &'a Session, run: ai_run::Model) -> BoxFuture<'a, Result<(), DbErr>> {
+    Box::pin(start_inner(session, run))
+}
+
+/// Takes a queued run for this server: it is `starting` with a new token, which is returned. `None` when it does not wait
+/// any more: another server on the same database took it first, or it was cancelled.
+///
+/// # Errors
+/// A database error.
+pub async fn claim(session: &Session, run: &ai_run::Model) -> Result<Option<(ai_run::Model, String)>, DbErr> {
     let token = guard::new_token();
     let started_at = run.started_at.clone().filter(|s| !s.is_empty()).unwrap_or_else(now_iso);
-    let (was_started, last_output) = (run.started_at.clone(), run.last_output_at.clone());
-    let mut row = kb_db::edit(run);
-    row.waiting_reason = Set(None);
-    row.state = Set("starting".to_string());
-    row.started_at = Set(Some(started_at));
-    row.last_output_at = Set(Some(now_iso()));
-    row.token_hash = Set(Some(guard::token_hash(&token)));
-    let run = row.update(session).await?;
+    let taken = ai_run::Entity::update_many()
+        .col_expr(ai_run::Column::WaitingReason, Expr::value(None::<String>))
+        .col_expr(ai_run::Column::State, Expr::value("starting"))
+        .col_expr(ai_run::Column::StartedAt, Expr::value(started_at))
+        .col_expr(ai_run::Column::LastOutputAt, Expr::value(now_iso()))
+        .col_expr(ai_run::Column::TokenHash, Expr::value(guard::token_hash(&token)))
+        .filter(ai_run::Column::Id.eq(run.id.as_str()))
+        .filter(ai_run::Column::State.eq("queued"))
+        .exec(session)
+        .await?;
     session.commit().await?;
+    if taken.rows_affected == 0 {
+        return Ok(None);
+    }
+    let run = ai_run::Entity::find_by_id(run.id.as_str()).one(session).await?;
+    Ok(run.map(|run| (run, token)))
+}
+
+async fn start_inner(session: &Session, run: ai_run::Model) -> Result<(), DbErr> {
+    let (was_started, last_output) = (run.started_at.clone(), run.last_output_at.clone());
+    let Some((run, token)) = claim(session, &run).await? else { return Ok(()) };
     // the run is written first and the checks are looked at second; a check does the same the other way round
     if let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) {
-        if kb_ai_work::checks::holds_folder(session, ticket_id).await? {
+        // the same with the release: a pause that came first holds the run
+        let paused = run.mode == "work" && releases::paused_for(session, ticket_id).await?.is_some();
+        if paused || kb_ai_work::checks::holds_folder(session, ticket_id).await? {
             let mut row = kb_db::edit(run);
             row.state = Set("queued".to_string());
             row.token_hash = Set(None);
@@ -474,6 +549,11 @@ pub(crate) async fn start(session: &Session, run: ai_run::Model) -> Result<(), D
             row.update(session).await?;
             session.commit().await?;
             return Ok(());
+        }
+        if run.mode == "work" {
+            if let Err(err) = releases::run_started(ticket_id, &run.id).await {
+                tracing::error!(target: "kanban.ai.runs", "The release of {ticket_id} was not told of a run: {err}");
+            }
         }
     }
     RT.inner().waiting.remove(&run.id);

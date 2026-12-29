@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { Question, QuestionOption } from '../../../types/questions';
 import css from './questionCard.module.css';
 import { STEADY_MS } from './steady';
+import { useEscape } from './useEscape';
 import { reasonTitle } from './words';
 
 /** The window of an option that needs a reason: nothing is sent before the reason is there. */
@@ -22,10 +23,15 @@ export function ReasonDialog({
   onSend: () => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEscape(dialog, (e) => {
+    e.stopPropagation();
+    onCancel();
+  });
   const why = reason.trim() ? '' : 'Write a reason first';
   const title = reasonTitle(option.label, question.ticketId);
   const missing = question.action?.missing ?? [];
-  const release = question.action?.release;
+  const release = question.action?.version;
   // the second click of a double click on the option was not meant for this window
   const shown = useRef(performance.now());
   const send = (e: MouseEvent) => {
@@ -34,18 +40,7 @@ export function ReasonDialog({
   useEffect(() => field.current?.focus(), []);
   return createPortal(
     <div className={`${css.scope} ${css.scrim}`}>
-      <div
-        className={css.dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            onCancel();
-          }
-        }}
-      >
+      <dialog ref={dialog} open className={css.dialog} aria-modal="true" aria-label={title}>
         <h2>{title}</h2>
         {missing.length > 0 && (
           <div>
@@ -60,7 +55,7 @@ export function ReasonDialog({
           </div>
         )}
         <label className={css.label}>
-          Why is it good enough?
+          Why is it good enough?{' '}
           <textarea
             ref={field}
             className={css.field}
@@ -84,7 +79,7 @@ export function ReasonDialog({
             {option.label}
           </button>
         </div>
-      </div>
+      </dialog>
     </div>,
     document.body,
   );

@@ -320,7 +320,9 @@
         "seven_day_status": "rejected",
         "held_until": "<time>",
         "held_reason": "The weekly window is used up",
-        "updated_at": "<time>"
+        "updated_at": "<time>",
+        "keep_five_hour": 25,
+        "keep_week": 10
       }
     ],
     "notify_event": [

@@ -60,6 +60,14 @@ How to read this page: open `release.html` in a browser, no server or network ne
 - **Names:** “Paused by you” to the person who did it, “Paused by Ha Nguyen” to the others; the same for Stopped, Closed and “you accepted it”.
 - **Usage limit:** “shortly after 16:00”, because the server tries again within a few minutes after the limit ends; “shortly after 28 Dec, 09:00” when it is not today.
 
+- **Nobody at work:** a run is started by a person. A running release whose open tickets all wait says it once, above the list: “No team is at work. Open a ticket and start a run on it: when the run has ended well, the ticket joins by itself.”
+- **A ticket that leaves with code of the release:** the folder of a later ticket begins with what had joined before. When it is moved out, or the release is closed, that code would go along with it, so the board does not push it, opens no pull request and does not merge it. Its work log and the answer to Merge say so, and that its branch has to be made new. The same holds for a ticket that never was in a release, when somebody merged the branch of a release that is not released into its branch. In another release it may come along; its work log says that too.
+- **A branch changed in git:** when the branch of a running release is deleted, or set back so that it does not hold what joined, the board pauses the release and says what is missing and the git command that brings it back. Go on is refused with the same sentence until it is there. The card of a ticket that is handed over to nobody says why in the place of its route. When git cannot read the repository, the release is paused with that sentence, and the other releases go on.
+- **The word of a person** ("Accept anyway") is for the code as it is at that moment: it is refused while a run is at work on the ticket, and in a paused release. A run that starts before the ticket is in takes it back, and so does any commit or file that comes later: the person is asked again. When the first try cannot start (a merge is open in the folder, the board is closed), the word is not kept.
+- **A closed release that is deleted** stays written down for the board alone: a branch that holds its code is still handed over to nobody. The sentence names no git command: a rebase that leaves some of that code gives it new ids, and then the board cannot tell whose it is.
+- **Close and Move out** work without the repository too. Only a ticket that may have been in the middle of a join stays until the repository is back.
+- **Files a run leaves for a person** (pictures, logs, reports) are no code: before a ticket joins they go to the Workspace, or, when that is off, into the folder `<ticket>-outputs` beside its folder. The work log says where.
+
 ## What the page needs from the server beyond the ticket
 
 The ticket does not name these. They add to it and change nothing it says; whoever builds the ticket builds them with it.

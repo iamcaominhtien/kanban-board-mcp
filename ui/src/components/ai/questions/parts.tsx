@@ -1,11 +1,15 @@
 /** The pieces of a question card (design/detail/parts.js): head, lines, options, own words and the last line. */
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import type { Question, QuestionOption } from '../../../types/questions';
+import { OutsideAvatar } from '../../outside/OutsideName';
 import { LineIcon, type LineIconName } from '../../ui/LineIcon';
 import { AiAvatar, useAiBoardState } from '../aiUi';
 import css from './questionCard.module.css';
 import { useFocusOnShow } from './steady';
 import { askerName, whenLine, WENT_ON_ALREADY } from './words';
+
+/** The class names that apply, in one string. */
+const classes = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ');
 
 /** Who asks, about which ticket and since when, and whether the work waits. */
 export function Head({ question, done, justNow }: { question: Question; done?: boolean; justNow?: boolean }) {
@@ -15,7 +19,7 @@ export function Head({ question, done, justNow }: { question: Question; done?: b
   return (
     <div className={css.head}>
       <span aria-hidden="true">
-        <AiAvatar color={member?.color} size={30} />
+        {question.asker.kind === 'outside' ? <OutsideAvatar /> : <AiAvatar color={member?.color} size={30} />}
       </span>
       <div className={css.grow}>
         <div className={css.who}>{askerName(question)}</div>
@@ -49,7 +53,7 @@ export function Note({
       {action}
     </>
   );
-  const className = `${css.note}${tone ? ` ${css[tone]}` : ''}`;
+  const className = classes(css.note, tone && css[tone]);
   if (tone === 'bad')
     return (
       <div className={className} role="alert">
@@ -85,7 +89,7 @@ function OptionButton({
   return (
     <button
       type="button"
-      className={`${css.option}${chosen ? ` ${css.chosen}` : ''}`}
+      className={classes(css.option, chosen && css.chosen)}
       data-option={option.key}
       aria-disabled={why ? true : undefined}
       title={why || undefined}
@@ -120,7 +124,7 @@ export function Options({
 }) {
   if (!options.length) return null;
   return (
-    <div className={`${css.options}${dim ? ` ${css.dim}` : ''}`}>
+    <div className={classes(css.options, dim && css.dim)}>
       {options.map((o) => (
         <OptionButton
           key={o.key}

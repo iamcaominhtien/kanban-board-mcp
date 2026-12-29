@@ -6,6 +6,7 @@
 //!   `validation` checks a call's arguments as FastMCP and Pydantic do, `pydantic` words the refusal.
 //! - `operations`: one function per verb (create a project, add a member, ...), the building blocks.
 //! - `tools`: the tools the agent sees; each routes an `action` to one of the operations (`tools::routing`).
+//! - `outside`: the AI from outside behind a call, and the ticket it last wrote to.
 //! - `common`: what tools and operations share; `hooks`: the calls into the AI team.
 //! - `instructions`: what the server tells the agent on connect; `settings`: switches read from the environment.
 //! - `bridge`: `kanban-mcp-stdio --bridge`, stdio forwarded to the board's HTTP endpoint with a run's token.
@@ -15,6 +16,7 @@ pub mod common;
 pub mod hooks;
 pub mod instructions;
 pub mod operations;
+pub mod outside;
 pub mod protocol;
 pub mod pydantic;
 pub mod registry;

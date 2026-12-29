@@ -6,6 +6,7 @@ import { extractError } from '../../api/extractError';
 import { notificationKeys, notificationsApi } from '../../api/notifications';
 import type { DayCardData, NotificationRow } from '../../types/notifications';
 import { useToast } from '../Toast';
+import { firstOpenBlocker } from '../ai/release/useStartAnyway';
 import { openRun } from '../aiteam/runLink';
 import type { RowActionHandler } from './NotificationRow';
 
@@ -61,12 +62,34 @@ const muteFollow = (c: ActionContext, scope: 'ticket' | 'project' | 'kind') => {
   return undefined;
 };
 
+/** Starts the run again, unless its ticket waits for another one: then nothing starts and that sentence is returned. */
+async function retryUnlessItWaits(runId: string, ticketId: string | null): Promise<string | null> {
+  const blocker = ticketId && (await firstOpenBlocker({ id: ticketId }));
+  if (blocker) return `${ticketId} waits for ${blocker.key}.`;
+  await aiApi.retry(runId);
+  return null;
+}
+
+/** One failed run is started again; when its ticket waits, the ticket opens: "Run again" there asks "Start anyway?". */
+async function retryOne(c: ActionContext) {
+  if (c.row.targetKind !== 'run' || !c.row.targetId) return;
+  const waits = await retryUnlessItWaits(c.row.targetId, c.row.ticketId);
+  if (!waits) return;
+  c.toast.info(waits, 'It was not started. You can start it anyway from the ticket.');
+  c.navigate(c.row, 'open_ticket');
+}
+
 async function retryFailed(c: ActionContext) {
   const ids = (c.row.data as DayCardData).failedRuns ?? [];
-  const results = await Promise.allSettled(ids.map((id) => aiApi.retry(id)));
-  const ok = results.filter((r) => r.status === 'fulfilled').length;
+  const results = await Promise.allSettled(
+    ids.map(async (id) => retryUnlessItWaits(id, (await aiApi.read(id)).ticketId)),
+  );
+  const waits = results.flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : []));
+  const failed = results.filter((r) => r.status === 'rejected').length;
+  const ok = ids.length - waits.length - failed;
   if (ok > 0) c.toast.info(`Retried ${ok} failed run${ok === 1 ? '' : 's'}`);
-  if (ok < ids.length) c.toast.error('Could not retry every run', `${ids.length - ok} did not start.`);
+  if (waits.length) c.toast.info(waits.join(' '), 'Not started. You can start it anyway from the ticket.');
+  if (failed > 0) c.toast.error('Could not retry every run', `${failed} did not start.`);
 }
 
 /** The run a row is about, for the actions that act on a run. */
@@ -86,9 +109,7 @@ const HANDLERS = new Map<string, ActionHandler>(
         requestAnswerFocus(c.row.ticketId);
       }
     },
-    retry: withRefresh(async (c) => {
-      if (c.row.targetKind === 'run' && c.row.targetId) await aiApi.retry(c.row.targetId);
-    }),
+    retry: withRefresh(retryOne),
     retry_failed: withRefresh(retryFailed),
     cancel: withRefresh(async (c) => {
       const id = runIdOf(c);

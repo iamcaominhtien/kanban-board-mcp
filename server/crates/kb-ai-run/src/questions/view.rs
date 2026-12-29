@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use kb_db::Session;
 use kb_db::database;
 use kb_db::entities::{ai_question, ai_run, ticket};
-use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use kb_db::sea_orm::{ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 use serde_json::{Value, json};
 
 use super::{answer_of, choices, iso, object, undo_until, wait_minutes};
@@ -65,6 +65,12 @@ async fn project_of(session: &Session, project_id: &str) -> Result<Project, DbEr
     Ok(Project { waiting, tickets, wait_minutes: wait_minutes(session, project_id).await? })
 }
 
+/// How much of the ten seconds to take the answer back is left, in milliseconds (`answering` only, never below 0). A
+/// window counts from this: its computer's clock may be ahead of the board's or behind it.
+fn undo_left_ms(row: &ai_question::Model) -> Option<i64> {
+    undo_until(row).map(|until| (until - kb_base::time::now()).num_milliseconds().max(0))
+}
+
 fn json_of(row: &ai_question::Model, project: &Project, waits: &Waits) -> Value {
     let ticket_deleted =
         row.state == "withdrawn" && row.ticket_id.as_deref().is_some_and(|t| !project.tickets.contains(t));
@@ -98,8 +104,10 @@ fn json_of(row: &ai_question::Model, project: &Project, waits: &Waits) -> Value 
         "answered_at": row.answered_at,
         "answered_by": row.answered_by.as_deref().map(super::person),
         "undo_until": undo_until(row).map(iso),
+        "undo_left_ms": undo_left_ms(row),
         "waits_for_other": waits.other,
         "waits_for_check": waits.check,
+        "asker_gone": answer_of(row).is_some_and(|a| a.gone),
         "ticket_deleted": ticket_deleted,
     })
 }
@@ -160,8 +168,17 @@ pub async fn list(project: Option<&str>, state: Option<&str>, ticket: Option<&st
     if let Some(ticket) = ticket {
         query = query.filter(ai_question::Column::TicketId.eq(ticket));
     }
-    if let Some(state) = state.or_else(|| ticket.is_none().then_some("open")) {
-        query = query.filter(ai_question::Column::State.eq(state));
+    match state {
+        Some(state) => query = query.filter(ai_question::Column::State.eq(state)),
+        // one with no ticket can be read from nowhere else: it stays listed while it can still be taken back
+        None if ticket.is_none() => {
+            let taking_back = Condition::all()
+                .add(ai_question::Column::State.eq("answering"))
+                .add(ai_question::Column::TicketId.is_null())
+                .add(ai_question::Column::RunId.is_null());
+            query = query.filter(Condition::any().add(ai_question::Column::State.eq("open")).add(taking_back));
+        }
+        None => {}
     }
     let rows = query.all(&session).await?;
     let mut projects: HashMap<String, Project> = HashMap::new();

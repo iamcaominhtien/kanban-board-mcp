@@ -55,6 +55,7 @@ mod m_b5c6d7e8f9a0_docs_edit_policy;
 mod m_b5e7d9f1a3c4_wave5_pinned_wave_and_run_retention;
 mod m_b6d8f0a2c4e7_review_findings_and_board_commits;
 mod m_b7c8d9e0f1a2_ai_auto_trip;
+mod m_b7d9f1a3c5e8_mcp_client;
 mod m_b8c2d4e6f801_ai_run_report_back;
 mod m_b8c9d0e1f2a3_canvas;
 mod m_b8d0f2a4c678_ai_resources;
@@ -81,6 +82,7 @@ mod m_d3e4f5a6b7c8_ai_members_polish;
 mod m_d4a6c8e0b2f4_idea_advice_facts;
 mod m_d4e5f6a7b8c9_add_start_date;
 mod m_d4e6f8a0b123_ai_origin;
+mod m_d4f6b8a0c2e5_release;
 mod m_d5e6f7a8b9c0_add_project_repo_path;
 mod m_d5f7b9c1e3a4_ai_chat_seen_at;
 mod m_d7a9c1e3f5b8_ai_memory_notes;
@@ -97,6 +99,7 @@ mod m_e4f5a6b7c8d9_ai_safety_cost;
 mod m_e5f6a7b8c9d0_add_links;
 mod m_e5f7a9b1c234_ai_team_dismissed;
 mod m_e6611f7871e7_ai_team_v2;
+mod m_e6a8c0b2d4f6_release_goal;
 mod m_e6a8c0d2f4b6_docs_ai_v1_leftovers;
 mod m_e6f7a8b9c0d1_add_ticket_repo_path;
 mod m_e7f1a2b3c4d5_ai_run_context;
@@ -105,6 +108,7 @@ mod m_e8f9a0b1c2d3_ai_run_limit_defaults;
 mod m_f1a2b3c4d5e6_add_idea_ticket_table;
 mod m_f1c3e5a7b9d2_run_hold_index_on_servers;
 mod m_f3a4b5c6d7e8_diagrams;
+mod m_f3b5d7a9c1e6_release_driver;
 mod m_f4a6b8c0d2e4_idea_space_model;
 mod m_f5a6b7c8d9e0_ai_provider_config;
 mod m_f6a8b0c2d345_ai_autopilot;
@@ -340,6 +344,10 @@ async fn apply<C: ConnectionTrait>(conn: &C, id: &str) -> ops::StepResult {
         "b6d8f0a2c4e7" => m_b6d8f0a2c4e7_review_findings_and_board_commits::upgrade(conn).await,
         "a5c8e1f3b7d2" => m_a5c8e1f3b7d2_ticket_check::upgrade(conn).await,
         "e2a4c6f8b0d3" => m_e2a4c6f8b0d3_ai_question::upgrade(conn).await,
+        "b7d9f1a3c5e8" => m_b7d9f1a3c5e8_mcp_client::upgrade(conn).await,
+        "d4f6b8a0c2e5" => m_d4f6b8a0c2e5_release::upgrade(conn).await,
+        "e6a8c0b2d4f6" => m_e6a8c0b2d4f6_release_goal::upgrade(conn).await,
+        "f3b5d7a9c1e6" => m_f3b5d7a9c1e6_release_driver::upgrade(conn).await,
         other => Err(DatabaseError::Other(format!("Migration {other} is not part of this app."))),
     }
 }
@@ -459,7 +467,11 @@ mod tests {
                 "d4a6c8e0b2f4",
                 "b6d8f0a2c4e7",
                 "a5c8e1f3b7d2",
-                "e2a4c6f8b0d3"
+                "e2a4c6f8b0d3",
+                "b7d9f1a3c5e8",
+                "d4f6b8a0c2e5",
+                "e6a8c0b2d4f6",
+                "f3b5d7a9c1e6"
             ]
         );
     }

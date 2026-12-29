@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use futures::future::BoxFuture;
 use serde_json::{Map, Value};
 
-use crate::common::ToolResult;
+use crate::common::{ToolError, ToolResult};
 use kb_board::hooks::NewAssignee;
 
 /// `services.ai.context.RunContext`: who is acting while a run's tool calls are handled.
@@ -36,6 +36,19 @@ pub struct RunContext {
     pub depth: i64,
     /// A Board AI chat answer that acts by risk tier: its board tools only read
     pub acts_by_tier: bool,
+}
+
+impl RunContext {
+    /// Refuses a change for a run that may only read (mode `ask`), for the tools that do not go through the guard.
+    ///
+    /// # Errors
+    /// The run only reads.
+    pub fn may_write(&self) -> Result<(), ToolError> {
+        if self.mode == "ask" && self.trigger != "assistant" {
+            return Err(ToolError::Value(kb_ai::guard::ONLY_READS.to_string()));
+        }
+        Ok(())
+    }
 }
 
 /// The operation a guarded call runs, given the arguments the guard settled on.

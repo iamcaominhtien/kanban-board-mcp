@@ -8,6 +8,8 @@ import type { NotificationRow as Row } from '../../types/notifications';
 const m = vi.hoisted(() => ({
   answer: vi.fn(),
   retry: vi.fn(),
+  read_run: vi.fn(),
+  firstOpenBlocker: vi.fn(),
   dismiss: vi.fn(),
   snooze: vi.fn(),
   clear: vi.fn(),
@@ -16,7 +18,8 @@ const m = vi.hoisted(() => ({
 }));
 const openRun = vi.hoisted(() => vi.fn());
 vi.mock('../aiteam/runLink', () => ({ openRun }));
-vi.mock('../../api/ai', () => ({ aiApi: { answer: m.answer, retry: m.retry, cancel: vi.fn() } }));
+vi.mock('../../api/ai', () => ({ aiApi: { answer: m.answer, retry: m.retry, read: m.read_run, cancel: vi.fn() } }));
+vi.mock('../ai/release/useStartAnyway', () => ({ firstOpenBlocker: m.firstOpenBlocker }));
 vi.mock('../../api/notifications', () => ({
   notificationKeys: { all: ['notifications'] },
   notificationsApi: {
@@ -85,6 +88,7 @@ function setup() {
 beforeEach(() => {
   vi.clearAllMocks();
   for (const k of Object.keys(m) as (keyof typeof m)[]) m[k].mockResolvedValue({});
+  m.firstOpenBlocker.mockResolvedValue(null);
 });
 
 describe('useNotificationActions', () => {
@@ -102,6 +106,29 @@ describe('useNotificationActions', () => {
     expect(m.retry).toHaveBeenCalledWith('run_1');
     await act(row({ targetKind: 'ticket' }), 'retry');
     expect(m.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts no run whose ticket waits for another one, and opens the ticket instead', async () => {
+    const { act, navigate } = setup();
+    m.firstOpenBlocker.mockResolvedValue({ key: 'KAN-9', here: false });
+    await act(row(), 'retry');
+    expect(m.firstOpenBlocker).toHaveBeenCalledWith({ id: 'KAN-1' });
+    expect(m.retry).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith('KAN-1 waits for KAN-9.', expect.stringContaining('start it anyway'));
+    expect(navigate).toHaveBeenCalledWith(expect.anything(), 'open_ticket');
+  });
+
+  it('leaves out the runs of the day card whose ticket waits, and says which', async () => {
+    const { act } = setup();
+    m.read_run.mockImplementation((id: string) => Promise.resolve({ ticketId: id === 'a' ? 'KAN-1' : 'KAN-2' }));
+    m.firstOpenBlocker.mockImplementation(({ id }: { id: string }) =>
+      Promise.resolve(id === 'KAN-2' ? { key: 'KAN-1', here: false } : null),
+    );
+    await act(row({ data: { failedRuns: ['a', 'b'] } }), 'retry_failed');
+    expect(m.retry.mock.calls).toEqual([['a']]);
+    expect(toast.info).toHaveBeenCalledWith('Retried 1 failed run');
+    expect(toast.info).toHaveBeenCalledWith('KAN-2 waits for KAN-1.', expect.stringContaining('start it anyway'));
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('retries the failed runs of the day card and reports what happened', async () => {

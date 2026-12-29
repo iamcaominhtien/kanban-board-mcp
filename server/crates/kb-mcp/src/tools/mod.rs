@@ -1,4 +1,4 @@
-//! The 13 tools the agent sees (12, plus ai_run for runs the board started). Each is a family of related operations
+//! The 14 tools the agent sees (12, plus ai_run for runs the board started and ask_person for the others). Each is a family of related operations
 //! picked with `action`.
 //!
 //! Why so few: an agent pays for every tool description and schema on every session. Grouping by noun keeps all the
@@ -24,6 +24,7 @@ pub mod docs;
 pub mod ideas;
 pub mod items;
 pub mod knowledge;
+pub mod outside;
 pub mod projects;
 pub mod reply;
 pub mod routing;
@@ -68,6 +69,7 @@ pub const CORE_TOOL_TABLE: &[Tool] = &[
     tool!(board_wait, knowledge::board_wait), // wait until the board moves (the notification log)
     // only inside a run the board started: ask a person, message a ticket's team, report
     tool!(ai_run, ai_run::ai_run),
+    tool!(ask_person, outside::ask_person),
 ];
 
 /// The Idea Space tools are hidden from the MCP tool list for now (about a quarter of its size). They are fully

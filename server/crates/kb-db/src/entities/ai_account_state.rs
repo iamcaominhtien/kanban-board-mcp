@@ -6,6 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::float::Float;
 
+/// What a person keeps of the 5 hours unless they say otherwise, whole percent.
+pub const KEEP_FIVE_HOUR: i32 = 25;
+/// What a person keeps of the week unless they say otherwise, whole percent.
+pub const KEEP_WEEK: i32 = 10;
+
 /// The usage window and run limit of one Claude account, or of "local" (members on the person's own login)
 /// (table). Read from the CLI's `rate_limit_event` (services/ai/quota.py).
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
@@ -27,7 +32,12 @@ pub struct Model {
     pub seven_day_status: Option<String>,
     pub held_until: Option<String>,
     pub held_reason: Option<String>,
+    /// When the CLI last said how much is used: the time of the reading.
     pub updated_at: Option<String>,
+    /// How much of the 5 hours the person keeps for themselves, whole percent.
+    pub keep_five_hour: i32,
+    /// How much of the week the person keeps for themselves, whole percent.
+    pub keep_week: i32,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -51,5 +61,7 @@ pub fn new() -> ActiveModel {
         held_until: Set(None),
         held_reason: Set(None),
         updated_at: Set(None),
+        keep_five_hour: Set(KEEP_FIVE_HOUR),
+        keep_week: Set(KEEP_WEEK),
     }
 }

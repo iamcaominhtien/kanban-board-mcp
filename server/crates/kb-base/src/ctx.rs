@@ -9,7 +9,13 @@ use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+
+/// A future on the heap. A function that starts long work returns this and is not `async` itself: its future is built
+/// outside the stack of the one that awaits it. Runs, their ends and the joins of a release call each other many levels
+/// deep, and with their futures inside each other they did not fit in the 2 MB stack of a worker thread.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 type Values = HashMap<TypeId, Arc<dyn Any + Send + Sync>>;
 
@@ -30,7 +36,12 @@ where
     F::Output: Send + 'static,
 {
     let values = snapshot();
-    tokio::spawn(VALUES.scope(RefCell::new(values), fut))
+    tokio::spawn(VALUES.scope(RefCell::new(values), async move {
+        // a task of its own is the board's work: it must not write under the name of the outside AI whose call
+        // started it
+        let _ = crate::activity::set_client(None);
+        fut.await
+    }))
 }
 
 fn snapshot() -> Values {

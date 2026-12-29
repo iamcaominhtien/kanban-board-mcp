@@ -87,6 +87,7 @@ async fn get_worktrees(Path(project_id): Path<String>) -> ApiResult<Json<Value>>
 ///
 /// Like the answer of `PATCH …/handover`, it carries `route`: the hand-over that will be used (the ticket's own
 /// choice, else the project's, else the one guessed from the repository), since only the server can make the guess.
+/// `held_back` says why the board hands the branch over to nobody; it is left out when it does.
 async fn get_ticket_worktree(Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
     let session = kb_db::session();
     let row = ai_worktree::Entity::find_by_id(ticket_id.as_str()).one(&session).await?;
@@ -98,6 +99,10 @@ async fn get_ticket_worktree(Path(ticket_id): Path<String>) -> ApiResult<Json<Va
                 _ => Map::new(),
             };
             out.insert("route".into(), json!(svc_worktrees::route_for(&session, &row).await.map_err(uncaught)?));
+            let held_back = svc_worktrees::not_handed_over(&session, &ticket_id).await.map_err(uncaught)?;
+            if let Some(why) = held_back {
+                out.insert("held_back".into(), json!(why));
+            }
             Ok(Json(Value::Object(out)))
         }
         _ => Ok(Json(Value::Null)),
@@ -190,7 +195,12 @@ async fn post_cleanup(Path(project_id): Path<String>) -> ApiResult<Json<Value>> 
 /// Merge the ticket's branch (a person's action; refused while the main checkout is dirty; a conflict is rolled back
 /// and becomes a Needs you row).
 async fn post_merge(Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
-    Ok(Json(svc_worktrees::merge(&ticket_id, &by()).await.map_err(uncaught)?))
+    let said = svc_worktrees::merge(&ticket_id, &by()).await.map_err(uncaught)?;
+    if said["release"] == true {
+        // the ticket joins a release, or is one: this button is not the way
+        return Err(ApiError::conflict(said["refused"].as_str().unwrap_or_default()));
+    }
+    Ok(Json(said))
 }
 
 /// `Literal["auto", "pr", "local", "branch"]`.

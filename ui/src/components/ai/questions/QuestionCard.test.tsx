@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Question } from '../../../types/questions';
@@ -59,8 +59,9 @@ beforeEach(() => {
     if (url.endsWith('/undo')) return Promise.resolve(put(question({ ...row, state: 'open', answer: null })));
     if (url.endsWith('/later')) return Promise.resolve(put({ ...row, remindAt: '2026-11-05T14:36:00Z' }));
     const label = row.options.find((o) => o.key === body.key)?.label;
-    const { state, answeredBy, answeredAt, undoUntil } = answering();
-    return Promise.resolve(put({ ...row, state, answeredBy, answeredAt, undoUntil, answer: { ...body, label } }));
+    const { state, answeredBy, answeredAt, undoUntil, undoLeftMs } = answering();
+    const given = { state, answeredBy, answeredAt, undoUntil, undoLeftMs, answer: { ...body, label } };
+    return Promise.resolve(put({ ...row, ...given }));
   });
 });
 afterEach(cleanup);
@@ -71,20 +72,48 @@ const noticed = () => {
   vi.spyOn(performance, 'now').mockReturnValueOnce(now);
 };
 
-describe('a computer whose clock is wrong', () => {
-  it.each([
-    ['ahead', -5_000],
-    ['behind', 40_000],
-  ])('gives the ten seconds to undo when it is %s of the board', async (_, end) => {
+/** The board runs on its own clock: this computer's is `ahead` milliseconds before it (or behind it). */
+function boardClock(ahead: number) {
+  const now = () => Date.now() - ahead;
+  const answered = (over: Partial<Question> = {}, at = now()): Question =>
+    answering({
+      ...over,
+      answeredAt: new Date(at).toISOString(),
+      undoUntil: new Date(at + 10_000).toISOString(),
+      undoLeftMs: Math.max(0, at + 10_000 - now()),
+    });
+  return { now, answered };
+}
+
+describe.each([
+  ['60 s ahead of', 60_000],
+  ['60 s behind', -60_000],
+])('a computer whose clock is %s the board', (_, ahead) => {
+  it('gives ten seconds to undo an answer it sent', async () => {
     await open(question());
-    const undoUntil = new Date(Date.now() + end).toISOString();
-    const row = { ...rows[0], ...answering(), undoUntil } as Question;
-    http.post.mockImplementationOnce(() => Promise.resolve(put(row)));
+    http.post.mockImplementationOnce(() => Promise.resolve(put(boardClock(ahead).answered())));
     noticed();
     fireEvent.click(button(OTHER));
     expect(await screen.findByText('Sent in 10 s')).toBeTruthy();
     expect(button('Undo')).toBeTruthy();
     expect(await screen.findByText('Sent in 9 s', {}, { timeout: 2000 })).toBeTruthy();
+  });
+
+  it('shows what is left in another window and after a reload, and takes the answer back there', async () => {
+    const board = boardClock(ahead);
+    await open(board.answered({}, board.now() - 3500));
+    expect(screen.getByText('Sent in 7 s')).toBeTruthy();
+    expect(await screen.findByText('Sent in 6 s', {}, { timeout: 2000 })).toBeTruthy();
+    fireEvent.click(button('Undo'));
+    expect(await screen.findByText('Not sent. The question is open again.')).toBeTruthy();
+    expect(http.post).toHaveBeenCalledWith('/questions/q1/undo');
+  });
+
+  it('offers no Undo once the ten seconds are over', async () => {
+    const board = boardClock(ahead);
+    await open(board.answered({}, board.now() - 12_000));
+    expect(screen.getByText('Sending')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 });
 
@@ -143,6 +172,25 @@ describe('an open question', () => {
     expect(screen.queryByRole('button', { name: /Later/ })).toBeNull();
     fireEvent.click(button(SUGGESTED));
     expect(http.post).not.toHaveBeenCalled();
+  });
+
+  const fromOutside = { asker: { kind: 'outside' as const, label: 'Claude Code' }, runId: null };
+
+  it('offers no "Later" for an AI from outside: nothing would ring', async () => {
+    await open(question(fromOutside));
+    expect(screen.queryByRole('button', { name: /Later/ })).toBeNull();
+  });
+
+  it('does not say an AI from outside went on with a question that can wait', async () => {
+    await open(question({ ...fromOutside, level: 'can_wait', defaultAt: null }));
+    expect(text()).toContain('It waits for your answer.');
+    expect(off(SUGGESTED)).toBe(false);
+  });
+
+  it('says where a changed suggestion went for an AI from outside', async () => {
+    await open(answering({ ...fromOutside, state: 'answered', changed: true }));
+    expect(text()).toContain('It is a comment on KAN-211. Claude Code may have gone on');
+    expect(text()).not.toContain('The team gets it');
   });
 
   it('"Later" sets the reminder and says when both happen', async () => {
@@ -261,7 +309,7 @@ describe('answering', () => {
     fireEvent.click(button(OTHER));
     await screen.findByRole('button', { name: 'Undo' });
     http.post.mockImplementationOnce(() => {
-      put(question({ ...rows[0], state: 'answered', undoUntil: null }));
+      put(question({ ...rows[0], state: 'answered', undoUntil: null, undoLeftMs: null }));
       return refused();
     });
     fireEvent.click(button('Undo'));
@@ -298,7 +346,7 @@ describe('answering', () => {
     await open(answering());
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      await meanwhile(answering({ state: 'answered', undoUntil: null }));
+      await meanwhile(answering({ state: 'answered', undoUntil: null, undoLeftMs: null }));
       expect(await screen.findByText('Sent')).toBeTruthy();
       expect(text()).toContain('The team goes on.');
       await act(() => vi.advanceTimersByTimeAsync(3100));
@@ -315,13 +363,13 @@ describe('answering', () => {
     [{ level: 'can_wait' as const }, 'The team gets it as a message.'],
   ])('says what happens after "Sent": %o', async (over, line) => {
     await open(answering(over));
-    await meanwhile(answering({ ...over, state: 'answered', undoUntil: null }));
+    await meanwhile(answering({ ...over, state: 'answered', undoUntil: null, undoLeftMs: null }));
     expect(await screen.findByText('Sent')).toBeTruthy();
     expect(text()).toContain(line);
   });
 
   it('says "Sending", not "Sent", when the seconds are over and the board has not sent it', async () => {
-    await open(answering({ undoUntil: new Date(Date.now() - 1000).toISOString() }));
+    await open(answering({ undoLeftMs: 0 }));
     expect(screen.getByText('Sending')).toBeTruthy();
     expect(screen.queryByText('Sent')).toBeNull();
     expect(text()).not.toContain('The team goes on.');
@@ -444,7 +492,13 @@ const boards = (over: Partial<Question> = {}) =>
   question({
     asker: { kind: 'board' },
     options: [LEAVE, ACCEPT],
-    action: { kind: 'test', release: '5.12', missing: ['The note does not say which filter hides the ticket'] },
+    action: {
+      kind: 'release_ticket',
+      release: 'KAN-200',
+      version: '5.12',
+      ticket: 'KAN-211',
+      missing: ['The note does not say which filter hides the ticket'],
+    },
     ...over,
   });
 
@@ -506,6 +560,92 @@ describe('the question of the board', () => {
       boards({ state: 'answered', answer: { key: 'accept', label: 'Accept anyway' }, answeredBy: 'Admin' }),
     );
     expect(await screen.findByText('The board tries to put it into release 5.12.')).toBeTruthy();
+  });
+
+  const done = (key: string, label: string, over: Partial<Question>, result: string) =>
+    boards({
+      options: [LEAVE, option('once', 'Try once more', { cost: 'One more try, in the same conversation.' }), ACCEPT],
+      answer: { key, label },
+      action: { kind: 'release_ticket', release: 'KAN-200', version: '5.12', ticket: 'KAN-211', result },
+      ...over,
+    });
+
+  it('names the release, not its ticket, when nothing is left that can start; it waits for the person', async () => {
+    await open(
+      boards({
+        ticketId: 'KAN-200',
+        action: { kind: 'release_blocked', release: 'KAN-200', version: '5.12' },
+        text: 'Every ticket that is left waits for KAN-211, which is set aside.',
+        defaultAt: null,
+      }),
+    );
+    expect(text()).toMatch(/Release 5\.12 · asked at \d\d:\d\d/);
+    expect(text()).toContain('It waits for your answer.');
+  });
+
+  it('says what came of the answer', async () => {
+    await open(
+      done('leave', 'Leave it for later', { state: 'answered', answeredBy: 'Admin' }, 'KAN-211 moved out of 5.12.'),
+    );
+    expect(text()).toContain('You answered');
+    expect(text()).toContain('Leave it for later');
+    expect(text()).toContain('KAN-211 moved out of 5.12.');
+  });
+
+  it('went on with the suggestion: says so, and Change offers the other two, with no field', async () => {
+    const result = 'Nobody answered: KAN-211 moved out of 5.12.';
+    await open(done('leave', 'Leave it for later', { state: 'defaulted' }, result));
+    expect(text()).toContain('Went on with the suggestion');
+    expect(text()).toContain(result);
+    fireEvent.click(button('Change'));
+    expect(text()).toContain('It went on with this.');
+    expect(text()).toContain('It comes back and gets one more try.');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.click(button('Keep it'));
+    expect(text()).toContain(result);
+  });
+
+  it('Change to Accept anyway asks for the reason, and taking it back leaves the suggestion', async () => {
+    const result = 'Nobody answered: KAN-211 moved out of 5.12.';
+    const went = done('leave', 'Leave it for later', { state: 'defaulted' }, result);
+    await open(went);
+    fireEvent.click(button('Change'));
+    fireEvent.click(button(/^Accept anyway/));
+    const window = await screen.findByRole('dialog');
+    fireEvent.change(within(window).getByRole('textbox'), { target: { value: 'Nobody uses it.' } });
+    http.post.mockImplementationOnce(async () => {
+      const row = answering({ ...went, state: 'answering', answer: { key: 'accept', label: 'Accept anyway' } });
+      put(row);
+      return { data: row };
+    });
+    fireEvent.click(within(window).getByRole('button', { name: 'Accept anyway' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'accept', text: 'Nobody uses it.' });
+    http.post.mockImplementationOnce(async () => {
+      put(went);
+      return { data: went };
+    });
+    fireEvent.click(undo);
+    expect(await screen.findByText('Not sent. It goes on with the suggestion, as before.')).toBeTruthy();
+    expect(text()).toContain('Went on with the suggestion');
+    expect(button('Change')).toBeTruthy();
+  });
+
+  it('a changed answer says what came of it, and one of a release that is ready cannot be changed', async () => {
+    const waits = 'KAN-211 waits for its turn, one more try.';
+    await open(done('once', 'Try once more', { state: 'answered', answeredBy: 'Admin', changed: true }, waits));
+    expect(text()).toContain('Changed to');
+    expect(text()).toContain(waits);
+    cleanup();
+    const closed = done('leave', 'Leave it for later', { state: 'defaulted' }, 'Nobody answered: it moved out.');
+    await open({ ...closed, action: { ...closed.action, closed: true } });
+    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+  });
+
+  it('that nobody has to answer any more says only that', async () => {
+    await open(boards({ state: 'withdrawn' }));
+    expect(text()).toContain('No longer needed.');
+    expect(text()).not.toContain('The run was stopped');
   });
 
   it('closes the window when the question was answered meanwhile', async () => {

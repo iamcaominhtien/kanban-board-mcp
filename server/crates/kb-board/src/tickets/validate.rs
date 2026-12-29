@@ -295,6 +295,9 @@ pub(crate) async fn validate_parent(
     if parent.project_id != project_id {
         return value_error("Parent must belong to the same project");
     }
+    if parent.r#type == "release" {
+        return value_error("A release holds no sub-tickets: add the ticket to the release instead.");
+    }
     // A ticket holds sub-tickets one level deep; under a Story there is one more level:
     // Story -> ticket -> sub-ticket.
     let mut parent_depth = 0;

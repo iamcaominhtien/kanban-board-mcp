@@ -587,7 +587,9 @@
         "seven_day_status": null,
         "held_until": null,
         "held_reason": null,
-        "updated_at": null
+        "updated_at": null,
+        "keep_five_hour": 25,
+        "keep_week": 10
       }
     ],
     "notify_event": [

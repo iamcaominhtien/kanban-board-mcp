@@ -27,8 +27,15 @@ macro_rules! literal {
 pub(crate) use literal;
 
 literal! {
-    /// `Literal["bug", "feature", "task", "chore", "story"]`.
-    TicketType { Bug => "bug", Feature => "feature", Task => "task", Chore => "chore", Story => "story" }
+    /// `Literal["bug", "feature", "task", "chore", "story", "release"]`.
+    TicketType {
+        Bug => "bug",
+        Feature => "feature",
+        Task => "task",
+        Chore => "chore",
+        Story => "story",
+        Release => "release",
+    }
 }
 
 literal! {

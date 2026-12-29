@@ -270,11 +270,12 @@ async fn run_now_routes() {
         &c.get(&format!("{list}/history")).await,
         &["run_ids", "note", "results", "review"],
     );
-    rec.check_hiding(
-        "GET schedule: after the run",
-        &c.get(&format!("/ai/schedules/{sid}")).await,
-        &["run_ids", "note", "results", "review"],
-    );
+    // the average of one run is what that run took: measured, so held against the run and not against the recording
+    let schedule = c.get(&format!("/ai/schedules/{sid}")).await;
+    let took = schedule.json()["runs"][0]["duration_s"].clone();
+    assert!(took.as_i64().is_some_and(|seconds| seconds > 0), "{took}");
+    assert_eq!(schedule.json()["stats"]["avg_s"], took);
+    rec.check_hiding("GET schedule: after the run", &schedule, &["run_ids", "note", "results", "review", "avg_s"]);
     rec.check("POST run-now: again", &c.post_empty(&format!("/ai/schedules/{sid}/run-now")).await);
     rec.finish();
 }

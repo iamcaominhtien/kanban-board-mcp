@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use chrono::{DateTime, Duration, Utc};
 use kb_board::tickets as svc_tickets;
@@ -38,12 +38,12 @@ const SLEEP_GAP_SECONDS: i64 = 60;
 
 /// Register what answers to the board's questions of one `action.kind` do. Called once, at startup.
 pub fn register_action(kind: &str, handler: ActionHandler) {
-    HANDLERS.lock().unwrap_or_else(|e| e.into_inner()).insert(kind.to_string(), handler);
+    HANDLERS.lock().unwrap_or_else(PoisonError::into_inner).insert(kind.to_string(), handler);
 }
 
 /// The registered handler; a debug build also knows `test`, which writes what it got on the ticket.
 fn handler_of(kind: &str) -> Option<ActionHandler> {
-    let registered = HANDLERS.lock().unwrap_or_else(|e| e.into_inner()).get(kind).cloned();
+    let registered = HANDLERS.lock().unwrap_or_else(PoisonError::into_inner).get(kind).cloned();
     if registered.is_some() || !cfg!(debug_assertions) || kind != "test" {
         return registered;
     }
@@ -62,7 +62,7 @@ fn handler_of(kind: &str) -> Option<ActionHandler> {
 /// One pass, in the process that owns the runs. A step that fails is logged and does not hold the others back.
 pub async fn tick() -> Result<(), RunError> {
     let slept = {
-        let mut last = LAST_TICK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last = LAST_TICK.lock().unwrap_or_else(PoisonError::into_inner);
         let real = Utc::now(); // real time: how long the computer itself was away, which a test's clock does not say
         let slept = last.is_none_or(|l| (real - l).num_seconds() > SLEEP_GAP_SECONDS);
         *last = Some(real);
@@ -294,6 +294,11 @@ async fn withdraw_gone() -> Result<(), DbErr> {
     Ok(())
 }
 
+/// Mark an answer as read by whoever asked it.
+pub(crate) async fn claim_read(row: &ai_question::Model) -> Result<bool, DbErr> {
+    claim(&database::session(), row).await
+}
+
 /// Mark a row as sent, unless someone else did or its answer changed since it was read. True: the caller sends it.
 async fn claim(session: &Session, row: &ai_question::Model) -> Result<bool, DbErr> {
     let state = if row.state == "answering" { "answered" } else { row.state.as_str() };
@@ -440,6 +445,10 @@ fn says_nothing_new(row: &ai_question::Model) -> bool {
 async fn deliver() -> Result<(), RunError> {
     let mut by_run: BTreeMap<String, Vec<ai_question::Model>> = BTreeMap::new();
     for row in unsent(None).await? {
+        if let Some(client) = crate::outside::asker_client(&row) {
+            logged("answer to an AI from outside", deliver_outside(row, &client).await);
+            continue;
+        }
         if row.state == "answered" && says_nothing_new(&row) {
             claim(&database::session(), &row).await?;
             continue;
@@ -484,6 +493,60 @@ async fn deliver_run(run_id: &str, rows: Vec<ai_question::Model>) -> Result<(), 
             }
         }
     }
+    Ok(())
+}
+
+/// An answer to an AI from outside: it reads it with `ask_person(action='check')`. Once that connection has been silent
+/// for longer than it counts as at work, the answer is written on its ticket instead. A suggestion the board took for
+/// it is nobody's answer, so nothing is written.
+async fn deliver_outside(row: ai_question::Model, client: &str) -> Result<(), RunError> {
+    let session = database::session();
+    // only a change back to what the asker already read says nothing: a first answer is news to an outside AI
+    let change = answer_of(&row).is_some_and(|a| a.change);
+    if row.state != "answered" || (change && says_nothing_new(&row)) {
+        claim(&session, &row).await?;
+        return Ok(());
+    }
+    // a changed suggestion was read already, as `defaulted`: nobody checks for it again, so it is written at once
+    let caller = crate::outside::find(client).await?;
+    let at_work = caller.is_some_and(|c| crate::outside::at_work(&c.last_seen, kb_base::time::now()));
+    if at_work && !change {
+        return Ok(());
+    }
+    let Some(mut answer) = answer_of(&row) else {
+        claim(&session, &row).await?;
+        return Ok(());
+    };
+    if !claim(&session, &row).await? {
+        return Ok(());
+    }
+    if row.ticket_id.is_none() {
+        return Ok(());
+    }
+    let before = serde_json::to_string(&answer).ok();
+    answer.gone = !at_work;
+    ai_question::Entity::update_many()
+        .col_expr(ai_question::Column::Answer, Expr::value(serde_json::to_string(&answer).ok()))
+        .filter(ai_question::Column::Id.eq(row.id.as_str()))
+        .exec(&session)
+        .await?;
+    session.commit().await?;
+    let label = object(Some(&row.asker)).get("label").and_then(Value::as_str).unwrap_or_default().to_string();
+    let by = row.answered_by.clone().unwrap_or_else(|| "board".to_string());
+    let text = format!("**Answer** to {label}, who asked “{}”:\n{}", row.text, answer.words());
+    if let Err(err) = comment(row.ticket_id.as_deref(), &by, &text, &row.id).await {
+        // not written: the card must not say that it is, and it is tried again. One write, so that a busy database
+        // cannot keep half of it
+        ai_question::Entity::update_many()
+            .col_expr(ai_question::Column::Answer, Expr::value(before))
+            .col_expr(ai_question::Column::DeliveredAt, Expr::value(None::<String>))
+            .filter(ai_question::Column::Id.eq(row.id.as_str()))
+            .exec(&session)
+            .await?;
+        session.commit().await?;
+        return Err(err);
+    }
+    publish(&row.id, "answered").await;
     Ok(())
 }
 
@@ -604,7 +667,7 @@ fn message_of(row: &ai_question::Model) -> Option<(String, String)> {
 }
 
 /// A comment on a ticket about a question.
-async fn comment(ticket_id: Option<&str>, by: &str, text: &str, question_id: &str) -> Result<(), RunError> {
+pub(crate) async fn comment(ticket_id: Option<&str>, by: &str, text: &str, question_id: &str) -> Result<(), RunError> {
     let Some(ticket_id) = ticket_id else { return Ok(()) };
     let session = database::session();
     let mut meta = Map::new();

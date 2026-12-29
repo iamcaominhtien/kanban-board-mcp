@@ -1,5 +1,6 @@
 //! Ticket operations: list, read, create, update, delete.
 
+use kb_ai_run::ready;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
@@ -112,8 +113,22 @@ pub async fn create_ticket(args: CreateTicket<'_>) -> ToolResult {
             acceptance_criteria: args.acceptance_criteria.as_deref(),
             ..NewTicket::new(args.title)
         };
+        // a planning run of a release: what it makes goes into the release, and nothing twice
+        let run_id = current_run_id();
+        if let Some(run_id) = &run_id {
+            if let Some(why) =
+                ready::twice(run_id, args.title).await.map_err(|err| ToolError::Value(err.to_string()))?
+            {
+                return Err(ToolError::Value(why));
+            }
+        }
         match svc_tickets::create_ticket(&session, args.project_id, new).await {
-            Ok(ticket) => Ok(Value::Object(ticket_to_dict(ticket, false)?)),
+            Ok(ticket) => {
+                if let Some(run_id) = &run_id {
+                    ready::planned_ticket(run_id, &ticket.id).await;
+                }
+                Ok(Value::Object(ticket_to_dict(ticket, false)?))
+            }
             Err(svc_tickets::Error::NoResult(_)) => Err(ToolError::Value(format!(
                 "Project not found: {}. Use get_projects to see project ids.",
                 args.project_id
@@ -122,6 +137,12 @@ pub async fn create_ticket(args: CreateTicket<'_>) -> ToolResult {
         }
     })
     .await
+}
+
+/// The board run whose tool call this is, `None` outside one.
+fn current_run_id() -> Option<String> {
+    let ai = kb_base::activity::current_ai()?;
+    ai.get("run_id").and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string)
 }
 
 /// `datetime.fromisoformat(text)` of Python 3.12 as a UTC instant (a time without an offset is read as UTC).

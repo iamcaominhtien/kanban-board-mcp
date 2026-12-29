@@ -52,6 +52,8 @@ pub fn defaults() -> Map<String, Value> {
         // After so many minutes a question that stops the work, can be undone and has a suggestion is answered with
         // the suggestion (ai_question). 0: never.
         "question_wait_minutes": 10,
+        // how many tickets of one release the board works on at a time: 1 or 2
+        "max_tickets": 1,
     });
     match value {
         Value::Object(map) => map,
@@ -147,6 +149,25 @@ fn stored_of(ops: Option<&str>) -> Map<String, Value> {
 /// The project's settings over the defaults.
 pub fn get(settings: Option<&ai_project_settings::Model>) -> Map<String, Value> {
     merge(&defaults(), &stored_of(settings.map(|s| s.ops.as_str())))
+}
+
+/// The whole numbers a person sets for a team that works alone: the key, the smallest and the largest value.
+const ALONE: [(&str, i64, i64); 2] = [("question_wait_minutes", 0, 240), ("max_tickets", 1, 2)];
+
+/// Why `patch` cannot be stored: the first of the numbers for a team that works alone that is out of its range or no
+/// whole number. `None`: it can.
+pub fn refused(patch: &Map<String, Value>) -> Option<String> {
+    ALONE.iter().find_map(|(key, least, most)| {
+        let value = patch.get(*key)?;
+        let fits = value.as_i64().is_some_and(|n| (*least..=*most).contains(&n));
+        (!fits).then(|| format!("{key}: type a number from {least} to {most}."))
+    })
+}
+
+/// How many tickets of one release the board works on at a time.
+pub fn max_tickets(settings: &ai_project_settings::Model) -> usize {
+    let raw = get(Some(settings)).get("max_tickets").and_then(Value::as_i64);
+    if raw == Some(2) { 2 } else { 1 }
 }
 
 /// Merge `patch` into the stored settings (only known keys); returns the full result. The caller saves

@@ -41,6 +41,7 @@ export const question = (over: Partial<Question> = {}): Question => ({
   answeredAt: null,
   answeredBy: null,
   undoUntil: null,
+  undoLeftMs: null,
   waitsForOther: false,
   waitsForCheck: false,
   ...over,
@@ -57,5 +58,6 @@ export function answering(over: Partial<Question> = {}): Question {
     answeredBy: row.answeredBy ?? 'Admin',
     answeredAt: row.answeredAt ?? new Date().toISOString(),
     undoUntil: state === 'answering' ? (row.undoUntil ?? new Date(Date.now() + 10_000).toISOString()) : null,
+    undoLeftMs: state === 'answering' ? (row.undoLeftMs ?? 10_000) : null,
   };
 }
