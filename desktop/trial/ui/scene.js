@@ -2,13 +2,11 @@
 // is drawn in `draw`, so the number of its calls is the number of frames painted, and a paused page paints none.
 
 const byId = (id) => document.getElementById(id);
-/** Steps of the characters each second, as in a hand-drawn film. "Smooth" draws at every refresh of the screen. */
-const STEPS_PER_SECOND = 12;
 const COLOURS = ['#d9604c', '#4f86c6', '#6aa84f', '#c79a2e', '#8e6bbf', '#3f9c94'];
 const PIXEL = 6;
 const CELLS = { wide: 12, high: 18 };
 
-const now = { frames: 0, clicks: 0, usage: byId('usage').textContent, paused: false, smooth: false, dirty: true };
+const now = { frames: 0, clicks: 0, usage: byId('usage').textContent, paused: false, steps: 12, dirty: true };
 let characters = [];
 let area = { x: 0, y: 0, width: innerWidth, height: innerHeight };
 let timer = 0;
@@ -57,13 +55,16 @@ function paint() {
   }
 }
 
-/** Draws one character of blocks. `step` 0 and 1 are the two positions of its legs. */
-function drawCharacter(brush, colour, step) {
+/** Returns a picture of one character of blocks. `step` 0 and 1 are the two positions of its legs. */
+function characterPicture(colour, step) {
+  const canvas = document.createElement('canvas');
+  canvas.width = CELLS.wide * PIXEL;
+  canvas.height = CELLS.high * PIXEL;
+  const brush = canvas.getContext('2d');
   const block = (x, y, width, height, fill) => {
     brush.fillStyle = fill;
     brush.fillRect(x * PIXEL, y * PIXEL, width * PIXEL, height * PIXEL);
   };
-  brush.clearRect(0, 0, CELLS.wide * PIXEL, CELLS.high * PIXEL);
   block(3, 0, 6, 2, '#3b2a20');
   block(3, 2, 6, 5, '#f1c9a5');
   block(4, 4, 1, 1, '#22201d');
@@ -73,26 +74,27 @@ function drawCharacter(brush, colour, step) {
   block(10, 8 - step, 1, 5, '#f1c9a5');
   block(3, 13, 2, 5 - step, '#2d3440');
   block(7, 13, 2, 4 + step, '#2d3440');
+  return canvas;
 }
 
 function makeCharacters() {
+  // every picture is drawn once: a step only moves one and puts the other out of sight, which costs less than drawing
   characters = COLOURS.map((colour, index) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = CELLS.wide * PIXEL;
-    canvas.height = CELLS.high * PIXEL;
-    byId('characters').append(canvas);
-    return { canvas, colour, brush: canvas.getContext('2d'), offset: index / COLOURS.length, speed: 40 + index * 9 };
+    const pictures = [0, 1].map((step) => characterPicture(colour, step));
+    byId('characters').append(...pictures);
+    return { pictures, offset: index / COLOURS.length, speed: 40 + index * 9 };
   });
 }
 
 function moveCharacters(time) {
   const width = area.width - CELLS.wide * PIXEL;
-  for (const [index, { canvas, brush, colour, offset, speed }] of characters.entries()) {
+  for (const [index, { pictures, offset, speed }] of characters.entries()) {
     const way = (offset * 2 * width + (time / 1000) * speed) % (2 * width);
     const x = area.x + (way < width ? way : 2 * width - way);
     const y = area.y + area.height - CELLS.high * PIXEL - 12 - (index % 3) * 34;
-    drawCharacter(brush, colour, Math.floor(time / 250 + index) % 2);
-    canvas.style.transform = `translate(${x.toFixed(1)}px, ${y}px)`;
+    const step = Math.floor(time / 250 + index) % 2;
+    pictures[step].style.transform = `translate(${Math.round(x)}px, ${y}px)`;
+    pictures[1 - step].style.transform = `translate(${-CELLS.wide * PIXEL}px, 0)`;
   }
 }
 
@@ -106,7 +108,7 @@ function draw(time) {
     byId('clicks').textContent = now.clicks === 1 ? '1 click' : `${now.clicks} clicks`;
     byId('usage').textContent = now.usage;
   }
-  if (now.smooth) ask();
+  if (now.steps === 0) ask();
 }
 
 function ask() {
@@ -122,7 +124,7 @@ function run() {
     return;
   }
   ask();
-  if (!now.smooth) timer = setInterval(ask, 1000 / STEPS_PER_SECOND);
+  if (now.steps > 0) timer = setInterval(ask, 1000 / now.steps);
 }
 
 function place() {
@@ -137,11 +139,11 @@ byId('count').addEventListener('click', () => {
   now.dirty = true;
 });
 addEventListener('resize', paint);
-trial.on('scene', ({ label, smooth, note, workArea }) => {
+trial.on('scene', ({ label, steps, note, workArea }) => {
   byId('way').textContent = label;
   byId('note').textContent = note;
   byId('note').hidden = !note;
-  now.smooth = Boolean(smooth);
+  now.steps = steps;
   area = workArea;
   place();
   run();

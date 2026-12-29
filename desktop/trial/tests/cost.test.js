@@ -54,7 +54,7 @@ test('all parts are measured, and the display stays awake only meanwhile', async
   await pass(context, 40_000);
   assert.equal(await run, true);
   assert.deepEqual(Object.entries(parts).map(([id, { measured }]) => [id, measured]),
-    [['visible', true], ['visibleSmooth', true], ['covered', true], ['battery', true]]);
+    [['visible', true], ['visibleCalm', true], ['visibleSmooth', true], ['covered', true], ['battery', true]]);
   assert.deepEqual([blocker.on, scenes.opened, cost.missing], [0, null, []]);
   powerMonitor.onBattery = false;
 });
@@ -67,7 +67,7 @@ test('a painting under other windows gives no number', async (context) => {
   await run;
   assert.deepEqual(parts.visible, { measured: false, reason: 'a window covered part of the painting' });
   assert.equal(parts.covered.measured, true, 'the covered part is meant to be covered');
-  assert.equal(cost.missing.length, 3);
+  assert.equal(cost.missing.length, 4);
 });
 
 test('the control window is away while the painting is measured, and back while it is covered', async (context) => {
@@ -78,7 +78,7 @@ test('the control window is away while the painting is measured, and back while 
   await pass(context, 40_000);
   await run;
   powerMonitor.onBattery = false;
-  assert.deepEqual(seen, { visible: false, visibleSmooth: false, covered: true, battery: false });
+  assert.deepEqual(seen, { visible: false, visibleCalm: false, visibleSmooth: false, covered: true, battery: false });
 });
 
 test('a part is measured again from its start after the person opened the control window', async (context) => {

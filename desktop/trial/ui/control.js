@@ -47,8 +47,8 @@ function costText(measured, runs) {
     if (seen?.measured) return `${name} ${seen.cpuPercent}% of one core, ${seen.framesAfterFirstSecond} frames`;
     return `${name} ${runs && !seen ? 'still to come' : 'not measured'}`;
   };
-  return ['visible', 'visibleSmooth', 'covered', 'battery']
-    .map((id, index) => part(['Visible', 'Smoothest', 'Covered', 'On battery'][index], measured[id]))
+  return ['visible', 'visibleCalm', 'visibleSmooth', 'covered', 'battery']
+    .map((id, index) => part(['Visible', 'Half the steps', 'Smoothest', 'Covered', 'On battery'][index], measured[id]))
     .join(' · ');
 }
 

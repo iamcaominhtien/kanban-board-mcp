@@ -255,6 +255,12 @@ class Trial {
     this.measured({ cameBackFromDock: away && !this.control.isMinimized() });
   }
 
+  /** Asks the workflow to put another app in full screen, and waits until the small window hid and came back. */
+  async cornerInFullScreen() {
+    console.log('full screen me');
+    for (let waited = 0; waited < 30_000 && this.corner.seen?.cameBack === 0; waited += 500) await wait(500);
+  }
+
   /** Runs one try for a few seconds, without a person. */
   async runAlone(step, attempt) {
     if (step === 'desktop') this.control.hide(); // leaves the painting free for a picture and a click
@@ -270,6 +276,7 @@ class Trial {
       console.log(`click at ${x} ${y}`);
       if (checkMac && attempt === 'ownBehind') await this.reopened();
     }
+    if (checkMac && step === 'corner') await this.cornerInFullScreen();
     await wait(5000);
     await this.saveCounts();
     this.control.show();

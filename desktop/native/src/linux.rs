@@ -362,6 +362,7 @@ pub fn signs(display: Area) -> Answer<Signs> {
         });
         Ok(Signs {
             full_screen,
+            full_screen_space: None,
             sharing: None,
             locked: None,
         })

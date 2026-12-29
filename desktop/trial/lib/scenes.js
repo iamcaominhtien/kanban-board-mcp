@@ -9,6 +9,8 @@ const LOOK_EVERY_MS = 500;
 const COVERED = 0.98;
 /** Up to this share a painting still counts as seen whole. */
 const IN_VIEW = 0.1;
+/** How often a second the characters move, as in a hand-drawn film. */
+const STEPS_PER_SECOND = 12;
 
 const WAYS = {
   own: { place: 'overIcons', label: 'Our own code, over the icons' },
@@ -62,13 +64,13 @@ class Scenes {
     this.again = this.again.bind(this);
   }
 
-  /** Opens the windows. `onlyMain` leaves out every display but the main one, `note` is one more line on the
-   *  painting. Resolves with what the system did. */
-  async open(way, { onlyMain = false, smooth = false, note = '' } = {}) {
+  /** Opens the windows. `onlyMain` leaves out every display but the main one, `steps` is how often a second the characters
+   *  move (0: at every refresh of the screen), `note` is one more line on the painting. Resolves with what the system did. */
+  async open(way, { onlyMain = false, steps = STEPS_PER_SECOND, note = '' } = {}) {
     this.close();
     this.way = way;
     this.made += 1;
-    this.options = { onlyMain, smooth, note };
+    this.options = { onlyMain, steps, note };
     this.outline = outline();
     const displays = displaysInOrder().slice(0, onlyMain ? 1 : undefined);
     const attached = [];
@@ -103,8 +105,8 @@ class Scenes {
 
   /** Tells a window's page what to draw, and where the panel leaves space for it. */
   tell({ win, display }) {
-    const { smooth, note } = this.options;
-    win.webContents.send('scene', { label: WAYS[this.way].label, smooth, note, workArea: this.inWindow(display) });
+    const { steps, note } = this.options;
+    win.webContents.send('scene', { label: WAYS[this.way].label, steps, note, workArea: this.inWindow(display) });
   }
 
   /** The part of a window that neither the panel nor the menu bar hides, in the window's own coordinates. */

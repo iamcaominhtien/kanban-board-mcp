@@ -18,8 +18,10 @@ function faults({ steps }) {
     else if (typeof shownAfterMs !== 'number') found.push(`lock ${id} never showed the page`);
     else if (!(removedAfterMs <= 10_000)) found.push(`lock ${id} removed the page after ${removedAfterMs} ms`);
   }
+  const { hiddenForFullScreen: hidden, cameBack } = steps.corner.corner.measured;
+  if (hidden !== 1 || cameBack !== 1) found.push(`the corner window hid ${hidden} times for full screen and came back ${cameBack} times, not once each`);
   const { cost } = steps.cost;
-  for (const id of ['visible', 'visibleSmooth', 'covered']) {
+  for (const id of ['visible', 'visibleCalm', 'visibleSmooth', 'covered']) {
     const { measured, reason } = cost.measured[id];
     if (!measured) found.push(`cost ${id} was not measured: ${reason}`);
   }

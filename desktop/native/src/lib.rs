@@ -65,8 +65,10 @@ pub struct Attached {
 /// What an app on this display is doing. `None` where the system gives no sign.
 #[napi(object)]
 pub struct Signs {
-    /// An app fills the whole display.
+    /// An app's window fills the whole display and, on macOS, the menu bar is gone.
     pub full_screen: bool,
+    /// macOS shows the Space of an app in full screen. It holds also where `full_screen` does not see it.
+    pub full_screen_space: Option<bool>,
     /// Someone watches or records the screen.
     pub sharing: Option<bool>,
     /// The screen is locked.

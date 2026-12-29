@@ -1,4 +1,4 @@
-// The cost test, which runs by itself: visible, visible with the smoothest motion, covered, on battery.
+// The cost test, which runs by itself: visible, with half the steps, with the smoothest motion, covered, on battery.
 
 const { powerMonitor, powerSaveBlocker, screen, shell } = require('electron');
 const { Meter } = require('./meter');
@@ -14,7 +14,8 @@ const STALL_MS = 4000;
 
 const PARTS = [
   { id: 'visible', text: 'Visible' },
-  { id: 'visibleSmooth', text: 'Visible, with the smoothest motion', smooth: true, share: 0.5 },
+  { id: 'visibleCalm', text: 'Visible, with half the steps', steps: 6, share: 0.5 },
+  { id: 'visibleSmooth', text: 'Visible, with the smoothest motion', steps: 0, share: 0.5 },
   { id: 'covered', text: 'Covered by another window', cover: true },
   { id: 'battery', text: 'On battery', battery: true },
 ];
@@ -67,7 +68,7 @@ class Cost {
     }
     const seconds = Math.max(2, Math.round(this.seconds * (part.share ?? 1)));
     const note = `${title}: ${seconds} seconds. To stop, open the Home Trial window.`;
-    await this.scenes.open(this.way, { onlyMain: true, smooth: part.smooth, note });
+    await this.scenes.open(this.way, { onlyMain: true, steps: part.steps, note });
     if (part.cover) {
       await this.openCover();
       this.control.show();

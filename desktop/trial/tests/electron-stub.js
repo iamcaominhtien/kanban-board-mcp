@@ -15,12 +15,22 @@ class BrowserWindow {
     this.options = options;
     this.open = true;
     this.sent = [];
+    this.shown = false;
     this.webContents = { on() {}, send: (...message) => this.sent.push(message) };
     windows.push(this);
   }
 
   async loadFile() {}
-  showInactive() {}
+  showInactive() {
+    this.shown = true;
+  }
+
+  hide() {
+    this.shown = false;
+  }
+
+  isVisible = () => this.shown;
+  getBounds = () => this.bounds ?? this.options;
   getNativeWindowHandle = () => Buffer.alloc(8, 1);
   isDestroyed = () => !this.open;
   on() {}
@@ -36,7 +46,7 @@ class BrowserWindow {
 
 const blocker = { on: 0, start: () => (blocker.on += 1), stop: () => (blocker.on -= 1) };
 const display = { id: 1, scaleFactor: 1, bounds: { x: 0, y: 0, width: 1200, height: 800 }, workArea: { x: 0, y: 0, width: 1200, height: 760 } };
-const screen = Object.assign(new EventEmitter(), { getPrimaryDisplay: () => display, getAllDisplays: () => [display] });
+const screen = Object.assign(new EventEmitter(), { getPrimaryDisplay: () => display, getAllDisplays: () => [display], getDisplayMatching: () => display });
 const electron = {
   BrowserWindow,
   powerMonitor,

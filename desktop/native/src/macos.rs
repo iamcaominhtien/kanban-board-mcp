@@ -208,9 +208,43 @@ pub fn signs(display: Area) -> Answer<Signs> {
         .any(|other| other.layer == 0 && other.alpha >= 1.0 && other.area.covers(&below_notch));
     Ok(Signs {
         full_screen: filled && !menu_bar,
+        full_screen_space: full_screen_space(display),
         sharing: screen_watched(),
         locked: Some(locked()),
     })
+}
+
+/// The kind of Space that macOS makes for an app in full screen.
+const FULL_SCREEN_SPACE: i32 = 4;
+
+/// Asks the window server whether the Space that a display shows now belongs to an app in full screen. `None` when this
+/// macOS does not have the private calls.
+fn full_screen_space(display: Area) -> Option<bool> {
+    let connection = private_call(c"SLSMainConnectionID")?;
+    let display_for = private_call(c"SLSCopyBestManagedDisplayForRect")?;
+    let current = private_call(c"SLSManagedDisplayGetCurrentSpace")?;
+    let kind = private_call(c"SLSSpaceGetType")?;
+    // SAFETY: each address is a C function of exactly the shape it is given here (yabai, MIT, calls them so).
+    let (connection, display_for, current, kind) = unsafe {
+        (
+            std::mem::transmute::<Address, extern "C" fn() -> i32>(connection),
+            std::mem::transmute::<Address, extern "C" fn(i32, NSRect) -> *mut CFString>(
+                display_for,
+            ),
+            std::mem::transmute::<Address, extern "C" fn(i32, *const CFString) -> u64>(current),
+            std::mem::transmute::<Address, extern "C" fn(i32, u64) -> i32>(kind),
+        )
+    };
+    let connection = connection();
+    let place = NSRect::new(
+        NSPoint::new(display.x, display.y),
+        NSSize::new(display.width, display.height),
+    );
+    let name = NonNull::new(display_for(connection, place))?;
+    // SAFETY: a "Copy" call gives a string that its caller owns.
+    let name = unsafe { CFRetained::from_raw(name) };
+    let space = current(connection, &*name);
+    (space != 0).then(|| kind(connection, space) == FULL_SCREEN_SPACE)
 }
 
 fn locked() -> bool {
