@@ -49,3 +49,6 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Tests
         run: npm test
+      # the small test app of desktop/trial; its tests need nothing installed
+      - name: Tests of the Home trial
+        run: npm test --prefix trial

@@ -1,0 +1,129 @@
+name: Home trial
+
+# Builds the small test app of desktop/trial for the Mac (README.md there says how to use it). Started by hand: Actions >
+# Home trial > Run workflow. It publishes nothing: the two apps are files of the run, kept for 30 days. The app is signed
+# "ad hoc", by no developer account, so macOS asks before it opens it the first time.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: home-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: '1.94'
+  LIBRARY: '@mbalawi/electron-as-wallpaper-darwin'
+
+defaults:
+  run:
+    working-directory: desktop/trial
+
+jobs:
+  mac:
+    name: macOS ${{ matrix.arch }}
+    runs-on: macos-latest # an Apple silicon Mac; it builds both kinds
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, target: aarch64-apple-darwin, file: arm64 }
+          - { arch: x64, target: x86_64-apple-darwin, file: x86_64 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: desktop
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/trial/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+          components: rustfmt, clippy
+      - run: npm ci
+      # npm installs the library's program only for the Mac it runs on
+      - name: Take the library for the other kind of Mac
+        if: matrix.arch == 'x64'
+        run: |
+          npm install --no-save --force "$LIBRARY-x64@3.0.0"
+          rm -rf "node_modules/$LIBRARY-arm64"
+      - name: Unit tests
+        run: npm test
+      - name: Check our own native code
+        working-directory: desktop/native
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --target ${{ matrix.target }} -- -D warnings
+          cargo test --locked
+      - name: Build our own native code
+        run: npm run build:native -- --arch ${{ matrix.arch }}
+      - name: Build the app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm run dist:mac -- --${{ matrix.arch }}
+      - name: Check what is in the app
+        run: |
+          app=$(find dist -maxdepth 2 -name '*.app')
+          codesign --verify --deep --strict --verbose=2 "$app"
+          find "$app" -name '*.node' -print -exec file {} \;
+          for part in "$app/Contents/MacOS/Home Trial" $(find "$app" -name '*.node' | tr ' ' '?'); do
+            lipo -archs "$part" | grep -qx '${{ matrix.file }}' || { echo "$part is not for ${{ matrix.arch }}"; exit 1; }
+          done
+          test "$(find "$app" -name '*.node' | wc -l | tr -d ' ')" = 2
+      # the runner has a desktop: shows that the app starts, that both ways attach, that a click arrives, that the corner
+      # window goes away for an app in full screen, that the calls of the lock screen (which stays open) do not crash, and
+      # that the result file is written
+      - name: Try it on this Mac
+        if: matrix.arch == 'arm64'
+        timeout-minutes: 5
+        run: |
+          mkdir -p smoke
+          echo "a file on the desktop" > "$HOME/Desktop/notes.txt"
+          swiftc -o smoke-click scripts/click.swift
+          swiftc -o smoke-full-screen scripts/full-screen.swift
+          app=$(find dist -maxdepth 2 -name '*.app')
+          HOME_TRIAL_DIR="$PWD/smoke/app" "$app/Contents/MacOS/Home Trial" --auto --check-mac --cost-seconds=10 > smoke/log.txt 2>&1 &
+          pid=$!
+          clicked=0
+          opened=no
+          filled=no
+          for shot in $(seq 1 170); do
+            kill -0 "$pid" 2>/dev/null || break
+            places=$(grep -c '^click at' smoke/log.txt || true)
+            if [ "$places" -gt "$clicked" ]; then
+              clicked=$places
+              ./smoke-click $(grep '^click at' smoke/log.txt | tail -1 | cut -d' ' -f3-)
+            fi
+            # what a click on the app in the Dock does
+            if [ "$opened" = no ] && grep -q '^open me' smoke/log.txt; then opened=yes; open "$app"; fi
+            # another app goes into full screen and leaves it
+            if [ "$filled" = no ] && grep -q '^full screen me' smoke/log.txt; then filled=yes; ./smoke-full-screen & fi
+            screencapture -x "smoke/$(printf %03d "$shot").png" || true
+            sleep 1
+          done
+          wait "$pid"
+          cat smoke/log.txt smoke/app/trial-result.json
+          node scripts/check-mac.js smoke/app/trial-result.json
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.arch == 'arm64'
+        with:
+          name: tried-on-the-runner
+          path: |
+            desktop/trial/smoke/*.png
+            desktop/trial/smoke/log.txt
+            desktop/trial/smoke/app/trial-result.json
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: home-trial-macos-${{ matrix.arch }}
+          path: desktop/trial/dist/*.zip
+          if-no-files-found: error
+          retention-days: 30
