@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { assistApi, useAssistState, useBoardActions, useHealth } from '../../api/assist';
+import { createBatcher } from '../../hooks/invalidationBatcher';
 import { topicsOf } from '../../hooks/invalidationTopics';
 import { subscribeSSE } from '../../hooks/sseEvents';
 import { extractError } from '../../api/extractError';
@@ -367,12 +368,24 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
         if (!data.includes(projectId)) return;
         if (data.includes('board_ai.round')) void refetch();
         // a round writes its suggestions before it ends, and another window may answer one
-        // and while one is open, a change of a ticket can change what it says
-        const touched = openId && topicsOf(data)?.includes('tickets');
-        if (touched || data.includes('board_ai.round') || data.includes('board_ai.action')) void refetchActions();
+        if (data.includes('board_ai.round') || data.includes('board_ai.action')) void refetchActions();
       }),
-    [projectId, openId, refetch, refetchActions],
+    [projectId, refetch, refetchActions],
   );
+
+  // while a suggestion is open, a change of a ticket can change what it says; such an announcement names no project,
+  // and a run sends many
+  useEffect(() => {
+    if (!openId) return;
+    const burst = createBatcher(() => void refetchActions());
+    const stop = subscribeSSE((data) => {
+      if (topicsOf(data)?.includes('tickets')) burst.push(['tickets']);
+    });
+    return () => {
+      burst.cancel();
+      stop();
+    };
+  }, [openId, refetchActions]);
 
   useEffect(() => {
     if (settings !== 'closing') return;
@@ -397,6 +410,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
   const p = panel.data;
   const running = pressing || isRunning(p?.rounds ?? []);
   const opened = actions.data?.items.find((i) => i.id === openId);
+  const nextUp = actions.data?.items.find((i) => i.id !== openId && i.state === 'suggested');
   const asked = new Set(waiting(actions.data, answers).map((i) => i.ticketId));
 
   const check = async () => {
@@ -509,6 +523,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
           {opened && settings === 'closed' && (
             <SuggestionOpen
               key={opened.id}
+              next={nextUp}
               item={opened}
               canChange={actions.data?.canChange ?? false}
               paused={p?.paused ?? false}

@@ -107,6 +107,15 @@ export function waiting(data: BoardActions | undefined, answers: SuggestionAnswe
   return [...open, ...gone];
 }
 
+/** `rows` with each one somebody else answered in the place it had before, not at the end. */
+function inPlace(rows: BoardAction[], before: string[], answers: SuggestionAnswers): BoardAction[] {
+  const held = (row: BoardAction) => !!answers.problems[row.id]?.still && before.includes(row.id);
+  const placed = rows.filter((row) => !held(row));
+  const still = rows.filter(held).sort((a, b) => before.indexOf(a.id) - before.indexOf(b.id));
+  for (const row of still) placed.splice(before.indexOf(row.id), 0, row);
+  return placed;
+}
+
 const doneLately = (data: BoardActions | undefined) =>
   (data?.items ?? []).filter((i) => i.recent && (i.state === 'done' || i.state === 'undone')).reverse();
 
@@ -127,19 +136,33 @@ function Key({ id, onLeave }: { id: string; onLeave: () => void }) {
   );
 }
 
-/** The words a comment would add. */
-function Written({ item }: { item: BoardAction }) {
-  return <blockquote className="bh-quote">“{item.change.comment}”</blockquote>;
+/** The words a comment would add, after `label` where nothing else says what they are. */
+function Written({ item, label }: { item: BoardAction; label?: string }) {
+  return (
+    <blockquote className="bh-quote">
+      {label}“{item.change.comment}”
+    </blockquote>
+  );
 }
 
 /** Yes (or "Read them") and No of one row. */
-function AskButtons({ item, paused, answers }: { item: BoardAction; paused: boolean; answers: SuggestionAnswers }) {
+function AskButtons({
+  item,
+  leaving,
+  paused,
+  answers,
+}: {
+  item: BoardAction;
+  leaving?: boolean;
+  paused: boolean;
+  answers: SuggestionAnswers;
+}) {
   const busy = answers.busy[item.id];
   const problem = answers.problems[item.id];
   const title = question(item);
   const reads = item.kind === 'criteria';
   const online = useOnline();
-  const held = !!busy || !online;
+  const held = !!busy || !online || !!leaving;
   const noTeam = paused && startsTeam(item);
   const yes = buttonWord('yes', reads ? 'Read them' : 'Yes', busy, problem);
   const no = buttonWord('no', 'No', busy, problem);
@@ -174,6 +197,24 @@ function AskButtons({ item, paused, answers }: { item: BoardAction; paused: bool
   );
 }
 
+/** "Yes, and always do this" of one row: says Yes to this one, and lets Board AI do such a thing by itself. */
+function AlwaysLink({ item, answers }: { item: BoardAction; answers: SuggestionAnswers }) {
+  const online = useOnline();
+  const held = !!answers.busy[item.id] || !online;
+  return (
+    <button
+      type="button"
+      className="bh-why"
+      aria-label={`Yes, and always do this: ${question(item)}`}
+      title={online ? alwaysMeans(item.kind) : 'Not connected'}
+      aria-disabled={held}
+      onClick={() => !held && answers.yes(item, true)}
+    >
+      Yes, and always do this
+    </button>
+  );
+}
+
 /** One row of "Needs your yes". */
 function AskRow({
   item,
@@ -197,7 +238,7 @@ function AskRow({
     <li
       className={leaving ? 'bh-row bh-ask is-leaving' : 'bh-row bh-ask'}
       aria-hidden={leaving || undefined}
-      data-row="ask"
+      data-row={leaving ? undefined : 'ask'}
       data-testid={`suggestion-${item.kind}`}
     >
       <div className="bh-words">
@@ -227,7 +268,7 @@ function AskRow({
               <span className="bh-new">{change.to}</span>
             </span>
           ))}
-          {item.kind === 'comment' && <Written item={item} />}
+          {item.kind === 'comment' && <Written item={item} label="Comment: " />}
           {alwaysAsks(item.kind) && (
             <span className="bh-lock">
               <LineIcon name="lock" size={14} /> Always asks you
@@ -236,6 +277,7 @@ function AskRow({
           {startsTeam(item) && <span className="bh-plan">Uses your Claude plan</span>}
           {stopsWork(item) && <span className="bh-lock">Stops the team at work</span>}
           {paused && startsTeam(item) && <span className="bh-lock">{NO_TEAM}</span>}
+          {canChange && !leaving && !problem?.still && mayAlways(item) && <AlwaysLink item={item} answers={answers} />}
         </div>
         {problem && (
           <p className="bh-problem" role="alert">
@@ -243,7 +285,7 @@ function AskRow({
           </p>
         )}
       </div>
-      {canChange && !problem?.still && <AskButtons item={item} paused={paused} answers={answers} />}
+      {canChange && !problem?.still && <AskButtons item={item} leaving={leaving} paused={paused} answers={answers} />}
     </li>
   );
 }
@@ -368,12 +410,18 @@ export function SuggestionCards({
     (row?.querySelector<HTMLElement>('[data-key="y"]') ?? row?.querySelector('button'))?.focus();
   }, [all]);
   useReturnFocus(answers);
-  const asks = waiting(data, answers);
+  const placed = useRef<string[]>([]);
+  const asks = inPlace(waiting(data, answers), placed.current, answers);
+  useEffect(() => {
+    placed.current = asks.map((row) => row.id);
+  });
   const done = doneLately(data);
   const canChange = data?.canChange ?? false;
   // what was just refused is said once more, with what follows from a No
   const said = answers.answered;
   const refused = said?.doing === 'no' ? data?.items.find((i) => i.id === said.id && i.state === 'refused') : undefined;
+  const always =
+    said?.doing === 'yes' && said.always ? data?.items.find((i) => i.id === said.id && i.state === 'done') : undefined;
   useLineEnds(refused?.id, () => move(answers.quiet));
   const shownAsks = useLeaving(all ? asks : asks.slice(0, SHOWN));
   if (!checked && !asks.length && !done.length && !refused) return null;
@@ -395,6 +443,14 @@ export function SuggestionCards({
             days.
           </output>
         )}
+        {always && (
+          <output className="bh-small-text bh-name bh-line">
+            {fromNowOn(always.kind)}{' '}
+            <button type="button" className="bh-why" onClick={onSettings}>
+              Change this in Settings
+            </button>
+          </output>
+        )}
         {asks.length > 0 && !canChange && <p className="bh-small-text bh-name">{READ_ONLY}</p>}
         {shownAsks.length > 0 && (
           <ul className="bh-rows" ref={list}>
@@ -409,6 +465,11 @@ export function SuggestionCards({
               />
             ))}
           </ul>
+        )}
+        {asks.length > 0 && canChange && (
+          <p className="bh-small-text bh-keys">
+            <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Y</kbd> yes, <kbd>N</kbd> no
+          </p>
         )}
         {asks.length > SHOWN && (
           <p>
@@ -437,6 +498,11 @@ export function SuggestionCards({
               />
             ))}
           </ul>
+          {canChange && (
+            <p className="bh-small-text bh-keys">
+              <kbd>U</kbd> undo
+            </p>
+          )}
         </section>
       )}
     </div>
@@ -449,13 +515,15 @@ export function SuggestionsAbsent({ failed, onRetry }: { failed: boolean; onRetr
     return (
       <section className="bh-card is-need bh-loading" data-testid="needs-yes-loading">
         <h3 className="bh-h">Needs your yes</h3>
+        <span className="bh-skeleton" aria-hidden="true" />
+        <span className="bh-skeleton" aria-hidden="true" />
       </section>
     );
   }
   return (
     <section className="bh-card is-need" data-testid="needs-yes-failed">
       <h3 className="bh-h">Needs your yes</h3>
-      <p className="bh-name" role="alert">
+      <p className="bh-banner is-bad" role="alert">
         Couldn&apos;t load what needs your yes.
       </p>
       <p>
@@ -469,6 +537,8 @@ export function SuggestionsAbsent({ failed, onRetry }: { failed: boolean; onRetr
 
 /** The tickets a reason counts: the ticket itself, and those that make it urgent. */
 function Evidence({ item, onLeave }: { item: BoardAction; onLeave: () => void }) {
+  // only a priority counts tickets that wait for this one; for any other kind they stand side by side
+  const waits = item.kind === 'priority';
   const own = item.evidence.find((e) => e.ticketId === item.ticketId);
   const others = item.evidence.filter((e) => e !== own);
   const card = (ticket: { ticketId: string; title: string; line: string }) => (
@@ -478,6 +548,7 @@ function Evidence({ item, onLeave }: { item: BoardAction; onLeave: () => void })
       {ticket.line && <p className="bh-small-text">{ticket.line}</p>}
     </div>
   );
+  if (!waits && item.evidence.length) return <div className="bh-evidence is-pairs">{item.evidence.map(card)}</div>;
   return (
     <div className={others.length ? 'bh-evidence has-others' : 'bh-evidence'}>
       {card(
@@ -498,6 +569,12 @@ function Evidence({ item, onLeave }: { item: BoardAction; onLeave: () => void })
       )}
     </div>
   );
+}
+
+/** What a field of the white card is called: "Due date of KAN-120"; the link of a duplicate is just "Link". */
+function paperLabel(item: BoardAction, field: string): string {
+  if (item.kind === 'duplicate' && field === 'Link') return field;
+  return `${field === 'Due' ? 'Due date' : field} of ${item.ticketId}`;
 }
 
 /** The white card that shows what a Yes would write; nothing else is touched. */
@@ -523,9 +600,7 @@ function Paper({ item }: { item: BoardAction }) {
   const rows = changes(item);
   return rows.map((change) => (
     <div key={change.field} className="bh-paper">
-      <span className="bh-name">
-        {change.field} of {item.ticketId}
-      </span>
+      <span className="bh-name">{paperLabel(item, change.field)}</span>
       <span className="bh-paper-old">{change.from}</span>
       <span className="bh-sr">becomes</span>
       <LineIcon name="arrow" size={18} />
@@ -533,6 +608,20 @@ function Paper({ item }: { item: BoardAction }) {
       {rows.length === 1 && <span className="bh-small-text bh-paper-only">Nothing else</span>}
     </div>
   ));
+}
+
+/** The answers of somebody who only reads: there, and off, with the reason above the card. */
+function Refused({ item }: { item: BoardAction }) {
+  return (
+    <div className="bh-acts">
+      <button type="button" className="bh-btn bh-btn-main" title={READ_ONLY} aria-disabled="true">
+        {yesText(item)}
+      </button>
+      <button type="button" className="bh-btn" title={READ_ONLY} aria-disabled="true">
+        No
+      </button>
+    </div>
+  );
 }
 
 /** What the change does, and the buttons that answer it. */
@@ -564,7 +653,7 @@ function Ask({
           {problem.text}
         </p>
       )}
-      {!canChange && <p className="bh-name">{READ_ONLY}</p>}
+      {!canChange && <Refused item={item} />}
       {canChange && !problem?.still && (
         <>
           <div className="bh-acts">
@@ -632,7 +721,9 @@ function EndedWords({ item, problem }: { item: BoardAction; problem?: Problem })
   if (item.state === 'undone') return <p>{undoneWords(item)}</p>;
   if (item.state === 'refused') return <p>{notAgain(item)}</p>;
   if (item.state === 'gone') return <p>{goneWords(item)}</p>;
-  if (!item.decidedBy) return null;
+  // an Undo that did not happen says why itself
+  const notUndone = problem?.changedBy || problem?.retry === 'undo';
+  if (!item.decidedBy || (notUndone && !startsTeam(item))) return null;
   const who = personName(item.decidedBy, currentActor());
   const at = item.decidedAt ? clockText(new Date(item.decidedAt)) : '';
   const back = item.kind === 'assign' ? ' and takes the ticket back from it' : '';
@@ -649,10 +740,13 @@ function EndedWords({ item, problem }: { item: BoardAction; problem?: Problem })
 /** How the open suggestion ended. */
 function Ended({
   item,
+  next,
   answers,
   onSettings,
 }: {
   item: BoardAction;
+  /** The next suggestion that waits, if any. */
+  next?: BoardAction;
   answers: SuggestionAnswers;
   onSettings: () => void;
 }) {
@@ -662,7 +756,12 @@ function Ended({
   const online = useOnline();
   const held = !!busy || !online;
   const always = answers.answered?.id === item.id && answers.answered.always;
-  useEffect(() => back.current?.focus(), [item.state]);
+  // the plain card after a Yes is drawn for the panel with the way back and Undo only (suggestion.panel.done); every
+  // other end is the card of the open suggestion, which goes on to the next one
+  const plain = item.state === 'done' && !problem && !always && !startsTeam(item);
+  const goOn = plain ? undefined : next;
+  const onward = useRef<HTMLButtonElement>(null);
+  useEffect(() => (onward.current ?? back.current)?.focus(), [item.state]);
   let heading = {
     done: afterYes(item),
     undone: afterUndo(item),
@@ -671,7 +770,7 @@ function Ended({
     suggested: '',
   }[item.state];
   if (problem?.first) heading = `${problem.first.who} already said ${problem.first.said}`;
-  else if (problem?.changedBy) heading = standsNow(item) ?? heading;
+  else if (problem?.changedBy) heading = standsNow(item) ?? 'This was changed since';
   // what was not done, or was taken back, has another mark than what was done
   const off = item.state !== 'done';
   return (
@@ -685,27 +784,33 @@ function Ended({
         {item.state === 'done' && always && (
           <p>
             {fromNowOn(item.kind)}{' '}
-            <button type="button" className="bh-why" onClick={onSettings}>
+            <button type="button" className="bh-btn" onClick={onSettings}>
               Change this in Settings
             </button>
           </p>
         )}
-        {problem && !problem.first && (
+        {problem && !problem.first && item.state !== 'gone' && (
           <p className="bh-problem" role="alert">
             {problem.text}
           </p>
         )}
         <div className="bh-acts">
-          <button ref={back} type="button" className="bh-btn bh-btn-main" onClick={answers.close}>
+          {goOn && (
+            <button ref={onward} type="button" className="bh-btn bh-btn-main" onClick={() => answers.open(goOn.id)}>
+              Open the next one
+            </button>
+          )}
+          <button ref={back} type="button" className={goOn ? 'bh-btn' : 'bh-btn bh-btn-main'} onClick={answers.close}>
             Back to the list
           </button>
-          {item.state === 'done' && !problem?.kept && (
+          {item.state === 'done' && !problem?.kept && !problem?.first && (
             <button type="button" className="bh-btn" aria-disabled={held} onClick={() => !held && answers.undo(item)}>
               <LineIcon name="undo" size={13} />{' '}
-              {buttonWord('undo', 'Undo', busy, problem, startsTeam(item) && item.runActive ? 'Stopping' : 'Undoing')}
+              {buttonWord('undo', 'Undo', busy, undefined, startsTeam(item) && item.runActive ? 'Stopping' : 'Undoing')}
             </button>
           )}
         </div>
+        {!next && !plain && <p className="bh-small-text">Nothing else waits for you.</p>}
       </div>
     </>
   );
@@ -732,6 +837,7 @@ function JustChanged({ ticketId }: { ticketId: string }) {
 /** One suggestion, opened from "Why?": the reason, what would change, and the answer. */
 export function SuggestionOpen({
   item,
+  next,
   canChange,
   paused,
   updatedAt,
@@ -740,6 +846,8 @@ export function SuggestionOpen({
   onSettings,
 }: {
   item: BoardAction;
+  /** The next suggestion that waits, if any. */
+  next?: BoardAction;
   canChange: boolean;
   /** Everything AI of the project is paused. */
   paused: boolean;
@@ -753,25 +861,28 @@ export function SuggestionOpen({
     const tone = item.state === 'done' || item.state === 'undone' ? 'is-done' : 'is-plain';
     return (
       <section className={`bh-card ${tone} bh-open bh-ended`} data-testid="suggestion-open">
-        <Ended item={item} answers={answers} onSettings={onSettings} />
+        <Ended item={item} next={next} answers={answers} onSettings={onSettings} />
       </section>
     );
   }
   return (
-    <section className="bh-card is-need bh-open" data-testid="suggestion-open">
-      <JustChanged ticketId={item.ticketId} />
-      <div className="bh-top">
-        <h3 className="bh-open-title">{question(item)}</h3>
-        <button type="button" className="bh-btn" onClick={answers.close}>
-          Close
-        </button>
-      </div>
-      <h4 className="bh-part">Why</h4>
-      <p>{item.reason}</p>
-      <Evidence item={item} onLeave={onLeave} />
+    <>
       <Offline since={updatedAt} />
-      <Ask item={item} canChange={canChange} paused={paused} answers={answers} />
-    </section>
+      {!canChange && <p className="bh-banner">{READ_ONLY}</p>}
+      <JustChanged ticketId={item.ticketId} />
+      <section className="bh-card is-need bh-open" data-testid="suggestion-open">
+        <div className="bh-top">
+          <h3 className="bh-open-title">{question(item)}</h3>
+          <button type="button" className="bh-btn" onClick={answers.close}>
+            Close
+          </button>
+        </div>
+        <h4 className="bh-part">Why</h4>
+        <p>{item.reason}</p>
+        <Evidence item={item} onLeave={onLeave} />
+        <Ask item={item} canChange={canChange} paused={paused} answers={answers} />
+      </section>
+    </>
   );
 }
 
@@ -788,9 +899,11 @@ export function AskOnce({ asking, answers }: { asking: Asking; answers: Suggesti
   useEffect(() => {
     const asker = document.activeElement;
     notNow.current?.focus();
-    // closed again, the focus goes back to the button that asked, if it is still there
+    // closed again, the focus goes back to the button that asked, if it is still there: not when something else
+    // has taken the focus meanwhile, nor into a row that is moving out
     return () => {
-      if (asker instanceof HTMLElement && asker.isConnected) asker.focus();
+      const free = !document.activeElement || document.activeElement === document.body;
+      if (free && asker instanceof HTMLElement && asker.isConnected && !asker.closest('.is-leaving')) asker.focus();
     };
   }, []);
   const { item, what } = asking;

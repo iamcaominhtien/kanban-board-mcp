@@ -924,7 +924,7 @@
   background: #e8efea;
 }
 .bh-btn[aria-disabled='true']:active {
-  background: inherit;
+  background: #fff;
 }
 .bh-btn.bh-btn-main[aria-disabled='true']:active {
   background: #e9e1c2;
@@ -932,6 +932,12 @@
 
 .bh-panel {
   view-transition-name: board-health;
+}
+:root {
+  view-transition-name: none;
+}
+::view-transition {
+  pointer-events: none;
 }
 ::view-transition-old(board-health) {
   animation: bh-out 120ms ease-in both;
@@ -961,6 +967,19 @@
   animation:
     bh-collapse 180ms ease-in forwards,
     bh-out 120ms ease-in forwards;
+}
+/* a row that arrives in "Done for you" grows to its height */
+.bh-card.is-done .bh-rows > .bh-row:not(.is-leaving) {
+  animation: bh-grow 240ms ease-out;
+}
+@keyframes bh-grow {
+  from {
+    max-height: 0;
+    opacity: 0;
+  }
+  to {
+    max-height: 240px;
+  }
 }
 @keyframes bh-out {
   to {
@@ -994,8 +1013,50 @@
   .bh-ask-over,
   .bh-rows > .bh-row,
   .bh-rows > .bh-row.is-leaving,
+  .bh-card.is-done .bh-rows > .bh-row:not(.is-leaving),
   .bh-line,
   .bh-problem {
     animation: none;
+  }
+}
+
+/* a single ticket takes half the width; tickets that do not wait for each other stand side by side */
+.bh-evidence:not(.has-others) > .bh-ticket:only-child {
+  width: 50%;
+  min-width: 220px;
+}
+.bh-evidence.is-pairs:not(:has(> :only-child)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.bh-keys kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 251, 238, 0.55);
+  font:
+    600 11px/1.6 ui-monospace,
+    monospace;
+}
+.bh-banner {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fbf3da;
+  color: #0e1a3a;
+  font-weight: 700;
+}
+.bh-banner.is-bad {
+  background: #fbe3e1;
+  color: #8c1d18;
+}
+.bh-skeleton {
+  height: 56px;
+  border-radius: 10px;
+  background: rgba(255, 251, 238, 0.55);
+}
+@media (max-width: 520px) {
+  .bh-evidence:not(.has-others) > .bh-ticket:only-child {
+    width: 100%;
+  }
+  .bh-evidence.is-pairs:not(:has(> :only-child)) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

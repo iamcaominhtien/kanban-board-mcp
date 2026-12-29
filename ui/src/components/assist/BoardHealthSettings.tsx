@@ -207,6 +207,7 @@ function MayRow({
   value,
   off,
   since,
+  failed,
   onChoose,
 }: {
   kind: BoardActionKind;
@@ -216,6 +217,8 @@ function MayRow({
   off: boolean;
   /** When the kind went back to "Asks me" by itself. */
   since?: string;
+  /** The last choice of this row could not be saved. */
+  failed: boolean;
   onChoose: (choice: MayChoice) => void;
 }) {
   const note = mayNote(kind, value);
@@ -225,9 +228,14 @@ function MayRow({
       name={name}
       more={
         <>
-          {note && <p className="bh-muted">{note}</p>}
+          {note && <p className="bh-name">{note}</p>}
+          {failed && (
+            <p className="bh-problem" role="alert">
+              Couldn&apos;t save this. Nothing was changed.
+            </p>
+          )}
           {day && (
-            <p className="bh-muted">
+            <p className="bh-name">
               It asks since {day}: three {MANY[kind]} were undone in 14 days.
             </p>
           )}
@@ -289,20 +297,24 @@ export function RoundSettings({
   const [chosen, setChosen] = useState<Partial<HealthConfig>>({});
   const cfg = { ...saved, ...chosen };
   const [editing, setEditing] = useState(false);
+  const [notSaved, setNotSaved] = useState<BoardActionKind>();
   const roundButton = useRef<HTMLButtonElement>(null);
   const closeRound = () => {
     setEditing(false);
     roundButton.current?.focus();
   };
   // `sent`: what to write, when it is less than what shows
-  const save = async (health: Partial<HealthConfig>, sent: object = health) => {
+  const save = async (health: Partial<HealthConfig>, sent: object = health, kind?: BoardActionKind) => {
     onError(null);
+    setNotSaved(undefined);
     setChosen((before) => ({ ...before, ...health }));
     try {
       await assistApi.updateSettings(projectId, { health: sent });
       await onSaved();
     } catch (e) {
-      onError('may' in health ? "Couldn't save this. Nothing was changed." : extractError(e));
+      // a choice of what it may do says so in its own row
+      if (kind) setNotSaved(kind);
+      else onError(extractError(e));
     } finally {
       setChosen((before) => Object.fromEntries(Object.entries(before).filter(([key]) => !(key in health))));
     }
@@ -330,7 +342,10 @@ export function RoundSettings({
                 value={cfg.may?.[key] ?? 'asks'}
                 off={!canChange}
                 since={saved.learned?.kind === kind ? saved.learned.at : undefined}
-                onChoose={(choice) => void save({ may: { ...cfg.may, [key]: choice } }, { may: { [key]: choice } })}
+                failed={notSaved === kind}
+                onChoose={(choice) =>
+                  void save({ may: { ...cfg.may, [key]: choice } }, { may: { [key]: choice } }, kind)
+                }
               />
             );
           })}
