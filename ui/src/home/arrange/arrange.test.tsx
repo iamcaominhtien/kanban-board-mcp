@@ -794,3 +794,78 @@ describe('what the design draws', () => {
     found.unmount();
   });
 });
+
+describe('a layout that could not be stored', () => {
+  const full = () =>
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+  const elsewhere = () => fireEvent(window, new StorageEvent('storage', { key: SETTINGS_KEY }));
+
+  /** Arranging with a change that did not reach the storage. */
+  const moved = async () => {
+    keep([at('review', '1x1', 0, 0)]);
+    await arrange();
+    const set = full();
+    await key('ArrowRight');
+    set.mockRestore();
+  };
+
+  it('stays when another window changes only something else', async () => {
+    await moved();
+    localStorage.setItem(SETTINGS_KEY, localStorage.getItem(SETTINGS_KEY)!.replace('"days":7', '"days":30'));
+    elsewhere();
+    await wait();
+    expect(squareOf('review')).toEqual([1, 0]);
+    await button('Done');
+    expect(said("Couldn't save Home.")).toBeTruthy();
+  });
+
+  it('gives way when another window changes the layout itself', async () => {
+    await moved();
+    keep([at('review', '1x1', 6, 0)]);
+    elsewhere();
+    await wait();
+    expect(squareOf('review')).toEqual([6, 0]);
+    await button('Done');
+    expect(said("Couldn't save Home.")).toBeNull();
+  });
+
+  it('is stored with the next change, also one of another screen ratio', async () => {
+    await moved();
+    window.innerWidth = 1920;
+    window.innerHeight = 1080;
+    fireEvent(window, new Event('resize'));
+    await wait(500);
+    await press('[data-focus="rm:review"]');
+    expect(storedPlaces('16:9')).toBeTruthy();
+    expect(storedPlaces()?.[0]).toEqual(at('review', '1x1', 1, 0));
+    await button('Done');
+    expect(said("Couldn't save Home.")).toBeNull();
+  });
+
+  const resize = async (wide: number, tall: number) => {
+    window.innerWidth = wide;
+    window.innerHeight = tall;
+    fireEvent(window, new Event('resize'));
+    await wait(500);
+  };
+
+  it('is stored by Try again from another screen ratio, which stores none of its own', async () => {
+    await moved();
+    await resize(1920, 1080);
+    await button('Done');
+    await button('Try again');
+    expect(storedPlaces()?.[0]).toEqual(at('review', '1x1', 1, 0));
+    expect(storedPlaces('16:9')).toBeUndefined();
+  });
+
+  it('gives way to a change of its ratio stored while another ratio is shown', async () => {
+    await moved();
+    await resize(1920, 1080);
+    keep([at('review', '1x1', 6, 0)]);
+    elsewhere();
+    await resize(1600, 1000);
+    expect(squareOf('review')).toEqual([6, 0]);
+  });
+});

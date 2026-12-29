@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { keyOf, type Place, type WidgetSize } from '../layout';
+import { carried, narrowed } from '../places';
 import { add, inside, merged, nudge, overlaps, resize, settle, tidy, without, type Direction, type Grid } from './grid';
 
 const place = (id: string, size: WidgetSize, col: number, row: number): Place => ({ id, size, col, row });
@@ -110,5 +111,69 @@ describe('a change on a narrow shelf', () => {
     const whole = [place('a', '1x1', 0, 0), place('b', '1x1', 1, 0)];
     const after = [place('a', '1x1', 1, 0), place('b', '1x1', 0, 0)];
     expect(merged(grid, whole, whole, after)).toEqual(after);
+  });
+});
+
+describe('what a narrow window shows of a layout', () => {
+  /** A size of the widget: the two the window keeps have their own, as the registry lists them. */
+  const sizeOf = (id: string, next: (n: number) => number): WidgetSize => {
+    if (id === 'new_ticket') return '1x1';
+    return id === 'open_board' ? SIZES[next(2)] : SIZES[next(SIZES.length)];
+  };
+
+  it('has no widget under another, over 2,000 random layouts and every width', () => {
+    const next = random(512);
+    const grid = { cols: 16, rows: 3 };
+    const ids = ['new_ticket', 'open_board', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    for (let i = 0; i < 2000; i++) {
+      let places: Place[] = [];
+      for (const id of ids) {
+        const size = sizeOf(id, next);
+        const one = place(id, size, next(grid.cols), next(grid.rows));
+        if (inside(grid, one) && !places.some((p) => overlaps(p, one))) places = [...places, one];
+      }
+      for (let cols = 6; cols <= grid.cols; cols++) {
+        const drawn = narrowed(places, cols).filter((p) => inside({ cols, rows: 3 }, p));
+        expect(faults({ cols, rows: 3 }, drawn)).toEqual([]);
+      }
+    }
+  });
+
+  const design = { cols: 16, rows: 3 };
+
+  it('keeps a widget put where New ticket was drawn, though Open board would slide onto it', () => {
+    const whole = [place('new_ticket', '1x1', 5, 0), place('open_board', '2x1', 8, 0), place('a', '1x1', 0, 1)];
+    const before = narrowed(whole, 6);
+    const after = [place('new_ticket', '1x1', 0, 0), before[1], place('a', '1x1', 5, 0)];
+    const drawn = narrowed(carried(design, whole, before, after, 6), 6);
+    for (const one of after) expect(drawn).toContainEqual(one);
+  });
+
+  it('draws every widget where a step left it, over 2,000 random steps and every width', () => {
+    const next = random(513);
+    const ids = ['new_ticket', 'open_board', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const ways: Direction[] = ['left', 'right', 'up', 'down'];
+    let whole: Place[] = [];
+    for (let i = 0; i < 2000; i++) {
+      const cols = 6 + next(11);
+      const window = { cols, rows: 3 };
+      const before = narrowed(whole, cols).filter((p) => inside(window, p));
+      const one = before[next(before.length || 1)];
+      const id = ids[next(ids.length)];
+      const fresh = whole.some((p) => p.id === id) ? null : add(window, before, { id, size: sizeOf(id, next) });
+      const after =
+        [
+          fresh,
+          one && nudge(window, before, keyOf(one), ways[next(4)])?.places,
+          one && resize(window, before, keyOf(one), sizeOf(one.id, next)),
+          one && without(before, keyOf(one)),
+        ][next(4)] ?? fresh;
+      if (!after) continue;
+      whole = carried(design, whole, before, after, cols);
+      const drawn = narrowed(whole, cols);
+      for (const p of after) expect(drawn).toContainEqual(p);
+      // a layout that has grown past the rows of the design starts again
+      if (whole.some((p) => !inside(design, p))) whole = [];
+    }
   });
 });

@@ -294,7 +294,7 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
 
   /** "Try again", in the gallery, while arranging, and beside the project once both are closed. */
   const retry = () => {
-    if (!store.restore(store.whole)) return;
+    if (!store.flush()) return;
     say(note?.retry ?? null);
     if (mode === 'closed') setFocus('widgets');
   };
@@ -310,7 +310,7 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
       baseline.current = store.whole;
     }
     // what could not be stored is still to be said
-    say(store.unsaved ? unstored({ text: '' }, to === 'gallery') : null);
+    say(store.unsaved ? unstored({ text: '' }, to === 'gallery' && store.onScreen) : null);
     setMode(to);
     setFocus(to === 'gallery' ? 'find' : takeOffAt(drawn(box, places), 0));
   };

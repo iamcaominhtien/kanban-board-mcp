@@ -328,14 +328,15 @@ interface TopRowProps {
   box: Box;
   /** "Widgets" stands at the right, so the row ends before it. */
   offered: boolean;
-  /** What the project chip and what comes with it show; `null` for the empty place a chip leaves. */
-  header: Omit<Parameters<typeof Header>[0], 'box'> | null;
+  /** There is no project to name, or no board: the chip leaves its place empty. */
+  bare: boolean;
+  header: Omit<Parameters<typeof Header>[0], 'box'>;
   lines: LineProps;
   onWidgets: () => void;
 }
 
 /** The project and, in one row with it, what there is to say: a long name pushes the rest along. Then "Widgets". */
-function TopRow({ box, offered, header, lines, onWidgets }: TopRowProps) {
+function TopRow({ box, offered, bare, header, lines, onWidgets }: TopRowProps) {
   const across = box.right - box.left;
   return (
     <>
@@ -343,13 +344,39 @@ function TopRow({ box, offered, header, lines, onWidgets }: TopRowProps) {
         className="dtop"
         style={{ marginLeft: box.left, maxWidth: offered ? across - HEADER_TAKEN : across, paddingTop: box.head - 62 }}
       >
-        {header ? <Header box={box} {...header} /> : <span className="dtop-chip" />}
+        {bare ? <span className="dtop-chip" /> : <Header box={box} {...header} />}
         <Lines {...lines} />
       </div>
       {offered && <WidgetsButton box={box} onOpen={onWidgets} />}
     </>
   );
 }
+
+interface Facts {
+  data: HomeSnapshot | null;
+  columns: HomeColumn[];
+  box: Box;
+  off: boolean;
+  days: Period;
+}
+
+/** What the header and the ground say about the board as it is on screen. */
+function useBoardFacts({ data, columns, box, off, days }: Facts) {
+  const project = data?.project ?? null;
+  const empty = Boolean(project) && columns.every((c) => c.total === 0);
+  const older = useOlder(project?.id ?? null, empty && data?.days !== 'all', `${project?.id}/${data?.days}`);
+  // the card says why it is empty, so it waits until it knows whether older tickets exist
+  const nothing = empty && (data?.days === 'all' || older !== null);
+  const columnsShown = shownColumns(box, columns);
+  const hidden = columns.filter((c) => c.total > 0 && !columnsShown.includes(c));
+  // what is on screen is the last answer: its period is the one to name
+  const period = off && data ? (data.days as Period) : days;
+  const otherWaits = Boolean(data?.projects.some((p) => p.id !== project?.id && p.waits > 0));
+  return { older, nothing, hidden, period, otherWaits };
+}
+
+/** What the gallery covers and what arranging leaves out of reach. */
+const outOfReach = (covered: boolean) => (covered ? { inert: '' } : {}) as object;
 
 /** The design box as CSS: its size, how much it is scaled, and the one beat of the stars. */
 const deskStyle = (box: Box) =>
@@ -416,17 +443,9 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
   const boardState = boardStateOf(reading);
   const noProject = Boolean(data && !project);
   const offered = !noProject && !asked;
-  // what the gallery covers and what arranging leaves out of reach
-  const covered = (mode === 'closed' ? {} : { inert: '' }) as object;
-  const empty = Boolean(project) && held.columns.every((c) => c.total === 0);
-  const older = useOlder(project?.id ?? null, empty && data?.days !== 'all', question);
-  // the card says why it is empty, so it waits until it knows whether older tickets exist
-  const nothing = empty && (data?.days === 'all' || older !== null);
-  const columnsShown = shownColumns(box, held.columns);
-  const hidden = held.columns.filter((c) => c.total > 0 && !columnsShown.includes(c));
-  // what is on screen is the last answer: its period is the one to name
-  const period = off && data ? (data.days as Period) : settings.days;
-  const otherWaits = Boolean(data?.projects.some((p) => p.id !== project?.id && p.waits > 0));
+  const covered = outOfReach(mode !== 'closed');
+  const facts = useBoardFacts({ data, columns: held.columns, box, off, days: settings.days });
+  const { older, nothing, hidden, period, otherWaits } = facts;
 
   return (
     <CastContext.Provider value={cast}>
@@ -437,21 +456,18 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
             <TopRow
               box={box}
               offered={offered}
-              header={
-                noProject || boardState === 'failed'
-                  ? null
-                  : {
-                      project,
-                      projects: data?.projects ?? [],
-                      days: period,
-                      quiet: off || opening !== null,
-                      off,
-                      hidden,
-                      onColumn: (status) => ask({ command: 'open-column', project: project?.id ?? '', status }),
-                      onProject: (id) => change({ project: id }),
-                      onDays: (days) => change({ days }),
-                    }
-              }
+              bare={noProject || boardState === 'failed'}
+              header={{
+                project,
+                projects: data?.projects ?? [],
+                days: period,
+                quiet: off || opening !== null,
+                off,
+                hidden,
+                onColumn: (status) => ask({ command: 'open-column', project: project?.id ?? '', status }),
+                onProject: (id) => change({ project: id }),
+                onDays: (days) => change({ days }),
+              }}
               lines={{
                 reading,
                 opening,

@@ -1,16 +1,21 @@
 /**
  * The places of this window's ratio, as they are stored: the whole list of the ratio, of which a narrow window shows
- * part. A change is shown at once, also when it could not be stored, and a change another window stored is told apart
- * from one of this window.
+ * part. A change is shown at once, also when it could not be stored: it is then pending until a write stores it. A
+ * change another window stored is told apart from one of this window.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Place } from '../layout';
-import { narrowed } from '../places';
+import { carried, narrowed } from '../places';
 import { loadSettings, SETTINGS_KEY, type HomeSettings, type RatioKey } from '../settings';
-import { merged, tidy, type Grid } from './grid';
+import { tidy, type Grid } from './grid';
 
 const storedIn = (settings: HomeSettings, ratio: RatioKey): Place[] | undefined =>
   settings.own?.['board-shelf']?.[ratio];
+
+const textOf = (places: Place[] | undefined): string => JSON.stringify(places ?? null);
+
+/** The lists that could not be stored, by ratio. */
+type Pending = Partial<Record<RatioKey, Place[]>>;
 
 const readable = (): boolean => {
   try {
@@ -26,8 +31,12 @@ export interface Store {
   places: Place[];
   /** The whole list, as it is stored. */
   whole: Place[];
-  /** What is shown could not be stored: it is gone when Home closes. */
+  /** A change could not be stored: it is gone when Home closes. */
   unsaved: boolean;
+  /** The unstored change is one of this window's ratio, so it is on screen. */
+  onScreen: boolean;
+  /** Stores what could not be; `false` when it still cannot. */
+  flush: () => boolean;
   /** Stores what a change of `places` means for the whole list; `false` when it could not be stored. */
   save: (places: Place[]) => boolean;
   /** Stores a whole list, to go back to one; `false` when it could not be stored. */
@@ -53,16 +62,24 @@ export interface StoreOptions {
 /** The places of one ratio and how they are stored. */
 export function useStoredPlaces(options: StoreOptions): Store {
   const { settings, change, ratio, defaults, design, cols, onOther, sample } = options;
-  // what could not be stored, and what a page of states shows instead of the storage
-  const [kept, setKept] = useState<{ ratio: RatioKey; places: Place[] } | null>(null);
+  // what could not be stored, and what a page of states shows instead of the storage; the ref is ahead of the screen
+  const [pending, setPending] = useState<Pending>({});
+  const held = useRef<Pending>({});
+  const hold = useCallback((next: Pending) => {
+    held.current = next;
+    setPending(next);
+  }, []);
   const stored = sample ? undefined : storedIn(settings, ratio);
-  const whole = kept?.ratio === ratio ? kept.places : tidy(stored ?? defaults);
+  const whole = pending[ratio] ?? tidy(stored ?? defaults);
   const places = narrowed(whole, cols);
 
-  /** What this window last saw in the storage for the ratio. */
-  const seen = useRef({ ratio, text: '' });
-  if (seen.current.ratio !== ratio || seen.current.text === '') {
-    seen.current = { ratio, text: JSON.stringify(stored ?? null) };
+  /** What the storage held for each ratio when this window last read or wrote it. */
+  const seen = useRef<Partial<Record<RatioKey, string>>>({});
+  const shown = useRef<RatioKey>();
+  if (shown.current !== ratio) {
+    shown.current = ratio;
+    // a pending ratio keeps its entry: what another window stored meanwhile is still to be told apart
+    if (!sample && !held.current[ratio]) seen.current[ratio] = textOf(storedIn(loadSettings(), ratio));
   }
   const other = useRef({ onOther, defaults });
   other.current = { onOther, defaults };
@@ -71,39 +88,51 @@ export function useStoredPlaces(options: StoreOptions): Store {
     if (sample) return undefined;
     const changed = (e: StorageEvent) => {
       if (e.key !== SETTINGS_KEY && e.key !== null) return;
-      const theirs = storedIn(loadSettings(), ratio);
-      const text = JSON.stringify(theirs ?? null);
-      if (text === seen.current.text) return;
-      seen.current = { ratio, text };
-      setKept(null);
-      other.current.onOther(tidy(theirs ?? other.current.defaults));
+      const theirs = loadSettings();
+      const left = { ...held.current };
+      for (const one of new Set([ratio, ...(Object.keys(left) as RatioKey[])])) {
+        const list = storedIn(theirs, one);
+        if (textOf(list) === seen.current[one]) continue;
+        seen.current[one] = textOf(list);
+        delete left[one];
+        if (one === ratio) other.current.onOther(tidy(list ?? other.current.defaults));
+      }
+      hold(left);
     };
     window.addEventListener('storage', changed);
     return () => window.removeEventListener('storage', changed);
-  }, [ratio, sample]);
+  }, [hold, ratio, sample]);
 
-  const restore = useCallback(
-    (next: Place[]) => {
+  /** Writes `lists` over what is stored; those that cannot be written stay pending. */
+  const write = useCallback(
+    (lists: Pending) => {
       if (sample) {
-        setKept({ ratio, places: next });
+        hold(lists);
         return sample.saves;
       }
       // from what is stored now, so the layout of another ratio stored by another window stays
       const own = loadSettings().own ?? {};
-      seen.current = { ratio, text: JSON.stringify(next) };
       const done = change({
         layout: 'board-shelf',
-        own: { ...own, 'board-shelf': { ...own['board-shelf'], [ratio]: next } },
+        own: { ...own, 'board-shelf': { ...own['board-shelf'], ...lists } },
       });
-      setKept(done ? null : { ratio, places: next });
+      if (done) {
+        const now = loadSettings();
+        for (const one of Object.keys(lists) as RatioKey[]) seen.current[one] = textOf(storedIn(now, one));
+      }
+      hold(done ? {} : lists);
       return done;
     },
-    [change, ratio, sample],
+    [change, hold, sample],
   );
 
-  const save = (next: Place[]) => restore(merged(design, whole, places, next));
+  const restore = (next: Place[]) => write({ ...held.current, [ratio]: next });
+  const save = (next: Place[]) => restore(carried(design, whole, places, next, cols));
+  const flush = () => write(held.current);
+  const unsaved = !sample && Object.keys(pending).length > 0;
+  const onScreen = unsaved && pending[ratio] !== undefined;
 
-  return { places, whole, unsaved: !sample && kept?.ratio === ratio, save, restore };
+  return { places, whole, unsaved, onScreen, save, restore, flush };
 }
 
 /** Whether the stored layout can be read at all. */

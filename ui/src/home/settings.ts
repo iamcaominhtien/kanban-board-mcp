@@ -124,24 +124,28 @@ function setAside(storage: Storage, text: string) {
   storage.setItem(key, text);
 }
 
+/** Sets `text` aside when not all of it can be read, so that nothing is written over it without a backup. */
+function keepUnread(storage: Storage) {
+  const text = storage.getItem(SETTINGS_KEY);
+  if (text !== null && !parseSettings(text)?.whole) setAside(storage, text);
+}
+
 /** Reads the settings; what cannot be read is set aside under the backup key first, so it is not written over. */
 export function loadSettings(storage: Storage = window.localStorage): HomeSettings {
+  let found: Found | null = null;
   try {
     const text = storage.getItem(SETTINGS_KEY);
     if (text === null) return DEFAULTS;
-    const found = parseSettings(text);
-    if (found?.whole) return found.settings;
-    setAside(storage, text);
-    if (!found) {
-      storage.removeItem(SETTINGS_KEY);
-      return DEFAULTS;
+    found = parseSettings(text);
+    if (!found?.whole) {
+      setAside(storage, text);
+      if (found) storage.setItem(SETTINGS_KEY, JSON.stringify(found.settings));
+      else storage.removeItem(SETTINGS_KEY);
     }
-    storage.setItem(SETTINGS_KEY, JSON.stringify(found.settings));
-    return found.settings;
   } catch {
-    // storage that is off or full: Home works with the defaults and remembers nothing
+    // storage that is off or full: what was read is shown, else the defaults
   }
-  return DEFAULTS;
+  return found?.settings ?? DEFAULTS;
 }
 
 /**
@@ -164,6 +168,7 @@ export function useHomeSettings(): [HomeSettings, (change: Partial<HomeSettings>
     const next = { ...loadSettings(), ...part };
     let stored = true;
     try {
+      keepUnread(window.localStorage);
       window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
     } catch {
       stored = false;
