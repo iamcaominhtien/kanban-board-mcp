@@ -55,6 +55,7 @@
   --late: #ee7f3b;
   --layer-painting: 0;
   --layer-panel: 11;
+  --layer-menu: 30;
   --layer-raised: 1;
   --layer-widget: 2;
   --leading-big: 1.12;
@@ -105,6 +106,7 @@
   --size-32: 32px;
   --size-46: 46px;
   --size-48: 48px;
+  --size-168: 168px;
   --size-63: 63px;
   --size-78: 78px;
   --size-140: 140px;
@@ -120,8 +122,16 @@
   --space-2: 2px;
   --space-3: 3px;
   --space-4: 4px;
+  --size-118: 118px;
+  --space-40: 40px;
+  --space-64: 64px;
   --space-5: 5px;
   --space-6: 6px;
+  --space-7: 7px;
+  --space-32: 32px;
+  /* the words on pointing: how far under the card's top they stand, and where a long name takes a second line */
+  --tip-drop: 51px;
+  --tip-width: 280px;
   --space-8: 8px;
   --space-9: 9px;
   --space-10: 10px;

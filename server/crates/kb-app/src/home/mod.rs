@@ -203,6 +203,7 @@ async fn build(asked: &Asked) -> ApiResult<Answer> {
         "recent": lists::recent(&session, &board).await?,
         "done_today": lists::done_today(&board),
         "people": lists::people(&board),
+        "resting_teams": chosen.map_or_else(Vec::new, |p| lists::resting_teams(&board, &p.id)),
         "day": spend::day(&session, &board).await?,
         "usage": spend::usage(&session, &board).await?,
         "tokens_by_day": spend::tokens_by_day(&session, &board, asked.days.days().max(WEEK)).await?,

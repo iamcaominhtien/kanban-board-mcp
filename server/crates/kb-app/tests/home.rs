@@ -374,6 +374,41 @@ fn shape(value: &Value, path: &str, out: &mut BTreeMap<String, BTreeSet<&'static
 }
 
 #[tokio::test]
+async fn resting_teams_are_the_ai_teams_of_the_project_with_no_run_by_name() {
+    if !skip_unless_available("resting_teams_are_the_ai_teams_of_the_project_with_no_run_by_name") {
+        return;
+    }
+    let h = start().await;
+    h.projects(&[("p1", "Kanban Redesign", "KAN"), ("p2", "Notes", "NOT")]).await;
+    h.members(&[
+        ("busy", "p1", "Frontend team", "ai"),
+        ("done", "p1", "docs team", "ai"),
+        ("new", "p1", "Design team", "ai"),
+        ("me", "p1", "Minh Le", "human"),
+        ("far", "p2", "Data team", "ai"),
+    ])
+    .await;
+    h.add(
+        "ai_run",
+        vec![
+            run("r1", "KAN-1", json!({"member_id": "busy"})),
+            run("r2", "KAN-2", json!({"member_id": "done", "state": "done", "number": 2, "ended_at": minutes(1)})),
+        ],
+    )
+    .await;
+
+    let answer = h.home("", "project=p1&days=7").await;
+
+    assert_eq!(
+        answer["resting_teams"],
+        json!([
+            {"id": "new", "name": "Design team", "color": "#2E6F40"},
+            {"id": "done", "name": "docs team", "color": "#2E6F40"},
+        ])
+    );
+}
+
+#[tokio::test]
 async fn the_answer_has_the_keys_of_the_sample() {
     if !skip_unless_available("the_answer_has_the_keys_of_the_sample") {
         return;
@@ -388,6 +423,11 @@ async fn the_answer_has_the_keys_of_the_sample() {
     }
     let mut answer = BTreeMap::new();
     shape(&body, "", &mut answer);
+    // A second team rests, so that the list of resting teams has a row to compare. Added only now: with two teams
+    // "next up" names none. Another `since`, so that the stored answer is not given again.
+    h.members(&[("team9", "p1", "Docs team", "ai")]).await;
+    let rested = h.home("Minh Le", "project=p1&since=2020-01-02T00:00:00Z").await;
+    shape(&rested, "", &mut answer);
 
     let missing: Vec<&String> = sample.keys().filter(|path| !answer.contains_key(*path)).collect();
     assert!(missing.is_empty(), "in the sample and not in the answer (an empty list?): {missing:#?}\n{body:#}");

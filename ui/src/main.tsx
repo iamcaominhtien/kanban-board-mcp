@@ -19,6 +19,8 @@ import { installClientLogging } from './utils/clientLog';
 
 // Home (View › Home) is a screen of its own, in a file of its own: the app does not load it
 const HomeApp = lazy(() => import('./home/HomeApp'));
+// `?home=1&cast=1`: every character and every state of them, on sample data
+const CastPage = lazy(() => import('./home/characters/CastPage'));
 // `?home=1&kit=1`: every widget and state with sample data, for development; a build leaves it out
 const Kit = import.meta.env.DEV ? lazy(() => import('./home/kit/Kit')) : null;
 
@@ -35,16 +37,19 @@ function AppWindow() {
   return isDocsWindow() ? <DocsWindowApp /> : <App />;
 }
 
+/** Home, or one of its two pages of states. */
+function homeScreen(params: URLSearchParams) {
+  if (params.get('cast') === '1') return <CastPage state={params.get('state')} />;
+  if (Kit && params.get('kit') === '1') return <Kit only={params.get('state')} />;
+  return <HomeApp />;
+}
+
 /** What this address shows. */
 function Screen() {
   if (publicToken) return <PublicPageApp token={publicToken} />;
   if (isHome) {
     const params = new URLSearchParams(window.location.search);
-    return (
-      <Suspense fallback={null}>
-        {Kit && params.get('kit') === '1' ? <Kit only={params.get('state')} /> : <HomeApp />}
-      </Suspense>
-    );
+    return <Suspense fallback={null}>{homeScreen(params)}</Suspense>;
   }
   return (
     <>

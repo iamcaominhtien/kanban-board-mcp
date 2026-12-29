@@ -1,5 +1,7 @@
 /** One ticket on the board, half or whole (`design/detail/desk.js`, `BoardRules`). */
 import { Fragment } from 'react';
+import { nameOf } from './characters/cast';
+import { Character } from './characters/Character';
 import { cardLabel, secondLine, stepLine, type CardView } from './cards';
 
 const STAR = (
@@ -39,17 +41,21 @@ function Whole({ card, now }: { card: CardView; now: number }) {
     <>
       <span className="tk-row">
         <b>{card.team}</b>
-        <span>{stepLine(card, now)}</span>
+        {/* beside a character the design has the team's name alone */}
+        {!card.cast && <span>{stepLine(card, now)}</span>}
       </span>
       <span className="tt">{card.title}</span>
       <span className="tl">{card.line}</span>
-      <Steps done={card.done} total={card.total} />
+      {/* beside a character the design draws no bar of steps */}
+      {!card.cast && <Steps done={card.done} total={card.total} />}
     </>
   );
 }
 
 function Half({ card }: { card: CardView }) {
-  const second = secondLine(card, false);
+  let second = secondLine(card, false);
+  // a face says who runs; what is asked of the person stays
+  if (card.cast && (card.tone === 'running' || card.tone === 'own')) second = '';
   const running = card.tone === 'running' || card.tone === 'own';
   return (
     <>
@@ -57,7 +63,7 @@ function Half({ card }: { card: CardView }) {
         <span className={second ? 'tt' : 'tt tt-two'}>{card.title}</span>
         {second && <span className="ts">{second}</span>}
       </span>
-      {card.who && (
+      {card.who && !card.cast && (
         <span className={`dc dc-${card.who}`} title={card.whoName} aria-hidden="true">
           {card.who === 'CC' ? '>_' : card.who}
         </span>
@@ -82,25 +88,49 @@ export interface CardProps {
   /** No connection: the card opens nothing. */
   off: boolean;
   onOpen: (key: string) => void;
+  /** No room on the right: the words on pointing open to the left. */
+  tipLeft?: boolean;
 }
 
 /** A card at `x`, `y`; a click opens its ticket in the app. */
-export function Card({ card, whole, x, y, now, off, onOpen }: CardProps) {
+export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: CardProps) {
   const tone = card.tone ? ` tk-${card.tone}` : '';
+  const { cast } = card;
+  const who = cast ? nameOf(cast.role, card.team, cast.state) : undefined;
+  const label = cardLabel(card, whole);
+  // the card's own words name the team: it is said once
+  const said = cast && nameOf(cast.role, label.includes(card.team) ? '' : card.team, cast.state);
+  let shape = whole ? ' tk-whole' : '';
+  if (cast) shape += whole ? ' tk-cast' : ' tk-face';
+  if (cast && tipLeft) shape += ' tip-left';
   return (
     <button
       type="button"
-      className={`tk${tone}${whole ? ' tk-whole' : ''}`}
+      className={`tk${tone}${shape}`}
       style={{ left: x, top: y }}
       data-key={card.key}
       data-x={x}
       data-y={y}
       data-whole={whole || undefined}
-      aria-label={cardLabel(card, whole)}
+      aria-label={said ? `${label}. ${said}` : label}
       disabled={off}
       onClick={() => onOpen(card.key)}
     >
       {whole ? <Whole card={card} now={now} /> : <Half card={card} />}
+      {cast && (
+        <Character
+          role={cast.role}
+          team={{ name: card.team, color: cast.color }}
+          state={cast.state}
+          size={whole ? 118 : 48}
+          subject={`ticket:${card.key}`}
+        />
+      )}
+      {who && (
+        <span className="cast-tip" aria-hidden="true">
+          {who}
+        </span>
+      )}
     </button>
   );
 }

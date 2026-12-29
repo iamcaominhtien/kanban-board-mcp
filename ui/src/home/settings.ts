@@ -6,6 +6,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Period } from './types';
 
+/**
+ * How Home moves: `full` as designed, `calm` only the character something happened to, `still` nothing at all.
+ */
+export type Movement = 'full' | 'calm' | 'still';
+
+export const MOVEMENTS: readonly Movement[] = ['full', 'calm', 'still'];
+
 export const SETTINGS_KEY = 'kb.home.v1';
 export const BACKUP_KEY = 'kb.home.v1.bak';
 
@@ -14,8 +21,7 @@ export interface HomeSettings {
   /** The project Home shows; `null` lets the server pick. */
   project: string | null;
   days: Period;
-  /** `calm`: nothing moves by itself. */
-  movement: 'full' | 'calm';
+  movement: Movement;
 }
 
 export const DEFAULTS: HomeSettings = { version: 1, project: null, days: 7, movement: 'full' };
@@ -28,7 +34,7 @@ function isSettings(value: unknown): value is HomeSettings {
     v.version === 1 &&
     (v.project === null || typeof v.project === 'string') &&
     (v.days === 'all' || PERIODS.includes(v.days as Period)) &&
-    (v.movement === 'full' || v.movement === 'calm')
+    MOVEMENTS.includes(v.movement as Movement)
   );
 }
 

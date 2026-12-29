@@ -240,7 +240,12 @@ describe('Day so far', () => {
 
 describe('Ticket', () => {
   it('stands on orange while it waits for an answer', () => {
-    const waiting = { key: 'KAN-1', title: 'a', why: 'waits', worker: { kind: 'team', name: 'Frontend team' } };
+    const waiting = {
+      key: 'KAN-1',
+      title: 'a',
+      why: 'waits',
+      worker: { kind: 'team', name: 'Frontend team', color: '#2458b8', role: 'developer', state: 'ask' },
+    };
     const column = { status: 'in-progress', name: 'In progress', total: 1, tickets: [waiting] };
     show('ticket', snapshot({ columns: [column] } as unknown as Partial<HomeSnapshot>));
     expect(document.querySelector('section')!.className).toContain('t-orange');

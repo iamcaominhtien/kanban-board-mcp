@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { client } from '../api/client';
 import { resolveOrigin } from '../api/resolveOrigin';
+import { Answers } from './characters/answers';
 import type { HomeSnapshot, Period } from './types';
 
 /** How often the page asks when no event says anything changed. */
@@ -25,6 +26,8 @@ export interface Reading {
   /** The time of the last good answer. */
   since: number | null;
   retry: () => void;
+  /** Tells of the answers that changed nothing. */
+  answers: Answers;
 }
 
 interface Question {
@@ -43,7 +46,7 @@ function isBoard(data: unknown): data is HomeSnapshot {
   return Array.isArray(answer?.columns) && Array.isArray(answer?.projects);
 }
 
-type Shown = Omit<Reading, 'retry'>;
+type Shown = Omit<Reading, 'retry' | 'answers'>;
 type Show = (next: (shown: Shown) => Shown) => void;
 
 /** What is shown after an answer said "not changed": only a state that said something else changes. */
@@ -90,9 +93,10 @@ function onEvents(onEvent: () => void): () => void {
  * @param question - The project and the period.
  * @param set - Takes what is now to show.
  * @param gone - Called when the asked project is not there any more.
+ * @param answers - Told of each answer that changed nothing.
  * @returns `ask` reads again at once, forgetting the last answer's tag; `stop` ends it.
  */
-function watch({ project, days, since }: Question, set: Show, gone: () => void) {
+function watch({ project, days, since }: Question, set: Show, gone: () => void, answers: Answers) {
   let live = true;
   let running = false;
   let again = false;
@@ -115,7 +119,10 @@ function watch({ project, days, since }: Question, set: Show, gone: () => void) 
       }
       const at = Date.now();
       good = at;
-      if (response.status !== 200) return set(unchanged(at));
+      if (response.status !== 200) {
+        set(unchanged(at));
+        return answers.unchanged();
+      }
       etag = String(response.headers.etag ?? '');
       set(() => ({ data: response.data, state: 'ready', since: at }));
     } catch (error) {
@@ -180,18 +187,19 @@ export function useSnapshot({ project, days, since }: Question, ready: boolean, 
   const ask = useRef<() => void>(() => undefined);
   const gone = useRef(onGone);
   gone.current = onGone;
+  const [answers] = useState(() => new Answers());
 
   useEffect(() => {
     if (!ready) return undefined;
-    const watching = watch({ project, days, since }, setReading, () => gone.current());
+    const watching = watch({ project, days, since }, setReading, () => gone.current(), answers);
     ask.current = watching.ask;
     return watching.stop;
-  }, [project, days, since, ready]);
+  }, [project, days, since, ready, answers]);
 
   const retry = useCallback(() => {
     setReading((r) => (r.state === 'failed' ? { ...r, state: 'loading' } : r));
     ask.current();
   }, []);
 
-  return { ...reading, retry };
+  return { ...reading, retry, answers };
 }

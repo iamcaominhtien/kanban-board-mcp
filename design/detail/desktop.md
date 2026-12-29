@@ -22,7 +22,7 @@ How to read this page: open `desktop.html` in a browser, no server or network ne
 | Covered by a window, or an app is full screen | Stops drawing; reads go on once a minute. It draws the present state when it shows again |
 | The screen is locked | Stops drawing and reading; the lock screen page says what shows instead |
 | Screen sharing or remote desktop | Only the painting (`desktop.layer.remote`) |
-| On battery | Movement is Calm, whatever is set |
+| On battery | Movement is Still, whatever is set |
 | A file is added to the desktop | The system draws it over Home like the others; with icons gathered in Apps, it appears in the list |
 | Home is turned off, or the app quits | The system’s wallpaper and icons are back as they were, gathered icons included |
 | macOS shows the desktop on a click | The switch page says it and names the system setting (`desktop.switch.click_note`) |
@@ -199,7 +199,7 @@ New: the app is a normal window today.
 
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
-| `on` | Home stands behind the system’s icons; drawing stops while it is covered, locked or full screen, and movement is Calm on battery | the tray icon is clicked → open; remote desktop begins → remote; the system hides its icons → icons_hidden; a second display is connected → other_display; the server’s port or secret changes → reconnecting; the app’s server stops answering → offline | the same as Home; covered, fullscreen, sharing, locked, battery from home-state | the desktop has no focus of its own; a click gives Home the keyboard, then Tab goes as on Home |
+| `on` | Home stands behind the system’s icons; drawing stops while it is covered, locked or full screen, and nothing moves on battery | the tray icon is clicked → open; remote desktop begins → remote; the system hides its icons → icons_hidden; a second display is connected → other_display; the server’s port or secret changes → reconnecting; the app’s server stops answering → offline | the same as Home; covered, fullscreen, sharing, locked, battery from home-state | the desktop has no focus of its own; a click gives Home the keyboard, then Tab goes as on Home |
 | `icons_hidden` | the system shows no desktop icons: Home looks the same and uses no more room | the system shows its icons again → on | the same as Home; covered, fullscreen, sharing, locked, battery from home-state | the desktop has no focus of its own; a click gives Home the keyboard, then Tab goes as on Home |
 | `other_display` | another display than the main one, set to the painting: no board, no widgets | the display is set to show Home → on | the same as Home; covered, fullscreen, sharing, locked, battery from home-state | nothing to focus |
 | `paused` | Pause Home in the tray: nothing moves and nothing is read | click Resume → on | the same as Home; covered, fullscreen, sharing, locked, battery from home-state | the desktop has no focus of its own; a click gives Home the keyboard, then Tab goes as on Home |

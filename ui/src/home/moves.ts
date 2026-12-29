@@ -37,6 +37,8 @@ export function leave(root: HTMLElement, el: HTMLElement, timing: Timing) {
   ghost.setAttribute(GHOST, '');
   ghost.setAttribute('aria-hidden', 'true');
   ghost.setAttribute('inert', '');
+  // a copy that fades away is no character at work
+  ghost.querySelectorAll('.is-moving').forEach((el) => el.classList.remove('is-moving'));
   root.appendChild(ghost);
   const fade = play(ghost, [{ opacity: 1 }, { opacity: 0 }], timing);
   if (!fade) return ghost.remove();

@@ -20,6 +20,11 @@ describe('what Home remembers', () => {
     expect(localStorage.getItem(BACKUP_KEY)).toBeNull();
   });
 
+  it.each(['full', 'calm', 'still'] as const)('keeps the movement "%s"', (movement) => {
+    stored({ version: 1, project: null, days: 7, movement });
+    expect(loadSettings().movement).toBe(movement);
+  });
+
   it.each([
     ['a newer version', JSON.stringify({ version: 2, project: 'p1', days: 7, movement: 'full' })],
     ['a broken text', '{"version":1,'],

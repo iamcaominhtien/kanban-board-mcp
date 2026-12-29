@@ -313,6 +313,23 @@ pub async fn recent(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
     Ok(out.into_iter().take(MOST_RECENT).map(|(_, row)| row).collect())
 }
 
+/// The teams of `project` with no run waiting or going, by name: their leads rest on Home's shelf.
+pub fn resting_teams(board: &Board, project: &str) -> Vec<Value> {
+    let busy: HashSet<&str> = board
+        .runs
+        .iter()
+        .filter(|r| kb_ai_run::runs::ACTIVE.contains(&r.state.as_str()))
+        .map(|r| r.member_id.as_str())
+        .collect();
+    let mut resting: Vec<_> = board
+        .members
+        .values()
+        .filter(|m| m.kind == "ai" && m.project_id == project && !busy.contains(m.id.as_str()))
+        .collect();
+    resting.sort_by_cached_key(|m| (m.name.to_lowercase(), m.id.clone()));
+    resting.into_iter().map(|m| json!({"id": m.id, "name": m.name, "color": m.color})).collect()
+}
+
 /// How full each running team's context is.
 pub fn context(board: &Board) -> Vec<Value> {
     board

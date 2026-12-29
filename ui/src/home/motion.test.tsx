@@ -127,37 +127,40 @@ describe('a board that changes', () => {
   });
 });
 
-describe('standing still', () => {
-  it('is not asked of a page that is shown, on mains, with motion allowed', () => {
-    expect(renderHook(() => useStill(false)).result.current).toBe(false);
+describe('how Home may move now', () => {
+  const useFull = () => useStill('full');
+
+  it('is what was chosen on a page that is shown, on mains, with motion allowed', () => {
+    for (const chosen of ['full', 'calm', 'still'] as const) {
+      expect(renderHook(() => useStill(chosen)).result.current).toBe(chosen);
+    }
   });
 
-  it('holds with "Calm" and on a hidden page', () => {
-    expect(renderHook(() => useStill(true)).result.current).toBe(true);
+  it('is still on a hidden page, whatever is chosen', () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    const { result } = renderHook(() => useStill(false));
-    expect(result.current).toBe(true);
+    const { result } = renderHook(() => useStill('calm'));
+    expect(result.current).toBe('still');
     visibility.mockReturnValue('visible');
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    expect(result.current).toBe(false);
+    expect(result.current).toBe('calm');
   });
 
-  it('holds with reduced motion', () => {
+  it('is still with reduced motion', () => {
     window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
-    expect(renderHook(() => useStill(false)).result.current).toBe(true);
+    expect(renderHook(useFull).result.current).toBe('still');
   });
 
-  it('holds on battery, from the moment the plug is pulled', async () => {
+  it('is still on battery, from the moment the plug is pulled', async () => {
     const battery = Object.assign(new EventTarget(), { charging: true });
     Object.assign(navigator, { getBattery: () => Promise.resolve(battery) });
-    const { result } = renderHook(() => useStill(false));
+    const { result } = renderHook(useFull);
     await act(async () => undefined);
-    expect(result.current).toBe(false);
+    expect(result.current).toBe('full');
     act(() => {
       battery.charging = false;
       battery.dispatchEvent(new Event('chargingchange'));
     });
-    expect(result.current).toBe(true);
+    expect(result.current).toBe('still');
   });
 });
 

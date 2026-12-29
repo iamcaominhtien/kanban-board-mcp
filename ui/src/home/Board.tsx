@@ -1,7 +1,9 @@
 /** The columns of the board: a head and the cards that fit above the shelf. */
 import { useLayoutEffect, useRef } from 'react';
 import { Card } from './Card';
-import { cardOf, fill } from './cards';
+import { MOVERS } from './characters/cast';
+import { changedAt, shownState, useCast, type Cast } from './characters/stage';
+import { cardOf, fill, staying, type CardView } from './cards';
 import { columnAt, floorOf, GAP, HALF, CELL, shownColumns, type Box } from './layout';
 import { endMoves, fadeContent, hasMoved, playMoves, type Spots } from './moves';
 import { reducedMotion } from './motion';
@@ -78,18 +80,46 @@ function useMoves(box: Box, question: string, still: boolean) {
   return root;
 }
 
-interface ColumnProps extends Omit<BoardProps, 'columns' | 'rows' | 'question' | 'still'> {
+/** The card with its character as it is drawn now: one that cheers gets a whole card, like one at work. */
+function dressed(card: CardView, cast: Cast): CardView {
+  if (!card.cast) return card;
+  // the cards can be held under the pointer; the log follows the newest reading
+  const seen = cast.log.get(`ticket:${card.key}`);
+  const state = shownState(seen?.state ?? card.cast.state, seen, cast.now);
+  const role = seen?.role ?? card.cast.role;
+  return { ...card, grows: card.grows || state === 'done', cast: { ...card.cast, role, state } };
+}
+
+/** The columns on screen with the room each has, and which cards keep a whole one. */
+export function laidOut(box: Box, list: HomeColumn[], rows: number, reviews: ReadonlySet<string>, cast: Cast) {
+  const drawn = shownColumns(box, list).map((column, i) => ({
+    column,
+    cards: column.tickets.map((t) => dressed(cardOf(t, reviews), cast)),
+    floor: floorOf(box, i, rows),
+    room: floorOf(box, i, rows) - columnAt(box, i).cards,
+    status: column.status,
+  }));
+  return { drawn, stay: staying(drawn, changedAt(cast.log), MOVERS) };
+}
+
+/** How far the words on pointing reach past a card: the space beside it and their widest (`tokens.css`). */
+const TIP_REACH = 14 + 280;
+
+interface ColumnProps extends Omit<BoardProps, 'columns' | 'rows' | 'question' | 'still' | 'reviews'> {
   column: HomeColumn;
+  cards: CardView[];
+  stay: ReadonlySet<string>;
   /** Where the column stands: its place from the left and the height its cards end at. */
   index: number;
   floor: number;
 }
 
 /** A head and the cards under it. */
-function Column({ box, column, index, floor, state, reviews, now, off, onOpenTicket, onOpenColumn }: ColumnProps) {
+function Column({ box, column, cards, stay, index, floor, state, now, off, onOpenTicket, onOpenColumn }: ColumnProps) {
   const at = columnAt(box, index);
-  const cards = column.tickets.map((t) => cardOf(t, reviews));
-  const shown = fill(cards, floor - at.cards, column.status);
+  // an upright window has two rows of columns, so the side follows the place and not the column's number
+  const tipLeft = at.x + CELL * 2 + GAP + TIP_REACH > box.width;
+  const shown = fill(cards, floor - at.cards, column.status, stay);
   const count = state === 'ready' ? countOf(column.total, shown.length) : '';
   let y = at.cards;
   return (
@@ -111,7 +141,17 @@ function Column({ box, column, index, floor, state, reviews, now, off, onOpenTic
         const top = y;
         y += (whole ? CELL : HALF) + GAP;
         return (
-          <Card key={card.key} card={card} whole={whole} x={at.x} y={top} now={now} off={off} onOpen={onOpenTicket} />
+          <Card
+            key={card.key}
+            card={card}
+            whole={whole}
+            x={at.x}
+            y={top}
+            now={now}
+            off={off}
+            onOpen={onOpenTicket}
+            tipLeft={tipLeft}
+          />
         );
       })}
     </section>
@@ -119,13 +159,24 @@ function Column({ box, column, index, floor, state, reviews, now, off, onOpenTic
 }
 
 /** The board. */
-export function Board({ box, columns, rows, question = '', still = false, ...props }: BoardProps) {
+export function Board({ box, columns, rows, reviews, question = '', still = false, ...props }: BoardProps) {
   const root = useMoves(box, question, still);
+  const cast = useCast();
   const list = props.state === 'ready' ? columns : EMPTY;
+  const { drawn, stay } = laidOut(box, list, rows, reviews, cast);
   return (
     <div ref={root}>
-      {shownColumns(box, list).map((column, i) => (
-        <Column key={column.status} box={box} column={column} index={i} floor={floorOf(box, i, rows)} {...props} />
+      {drawn.map(({ column, cards, floor }, i) => (
+        <Column
+          key={column.status}
+          box={box}
+          column={column}
+          cards={cards}
+          stay={stay}
+          index={i}
+          floor={floor}
+          {...props}
+        />
       ))}
     </div>
   );
