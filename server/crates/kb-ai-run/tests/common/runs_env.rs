@@ -89,14 +89,20 @@ pub async fn last_run(ticket_id: &str) -> Option<Value> {
     run.map(|r| Value::Object(runs::to_dict(&r)))
 }
 
-/// `_wait(c, ticket_id, states, timeout)`: the ticket's newest run once it is in one of the states.
+/// `_wait(c, ticket_id, states, timeout)`: the ticket's newest run once it is in one of the states, and, unless it is
+/// still working, once everything of it is written.
 pub async fn wait(ticket_id: &str, states: &[&str], timeout: f64) -> Value {
     let end = std::time::Instant::now() + std::time::Duration::from_secs_f64(timeout);
     loop {
         let run = last_run(ticket_id).await;
         if let Some(run) = &run {
-            if states.contains(&run["state"].as_str().unwrap_or("")) {
-                return run.clone();
+            let state = run["state"].as_str().unwrap_or("");
+            // A run that stopped working shows its new state before its last steps are written: its task is over once
+            // they are. The row is read again, as the task may have added to it.
+            let busy = !matches!(state, "queued" | "starting" | "running")
+                && run["id"].as_str().is_some_and(|id| runs::RT.has_task(id));
+            if states.contains(&state) && !busy {
+                return last_run(ticket_id).await.expect("the run");
             }
         }
         assert!(
