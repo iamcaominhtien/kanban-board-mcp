@@ -350,20 +350,25 @@ async fn reconcile_inner() -> Result<i64> {
     let firsts: Vec<notification::Model> =
         groups.iter().filter(|g| !closes_by_itself(&g[0])).map(|g| g[0].clone()).collect();
     let alive = alive_targets(&session, &firsts).await?;
+    let mut over = Vec::new();
     for same in groups {
         let why = if closes_by_itself(&same[0]) {
             why_closed(&session, &same[0]).await
         } else {
             Ok(why_gone(&same[0], &alive))
         };
-        let why = match why {
-            Ok(w) => w,
-            Err(e) => {
-                tracing::error!("Could not check notification {}: {e}", same[0].id);
-                continue;
-            }
-        };
-        let Some((reason, by, gone)) = why else { continue };
+        match why {
+            Ok(Some(why)) => over.push((same, why)),
+            Ok(None) => {}
+            Err(e) => tracing::error!("Could not check notification {}: {e}", same[0].id),
+        }
+    }
+    // what closes a row may have come in while the rows were looked at, a reply above all: its own notice is written
+    // first, so the log tells the two in the order they happened
+    if !over.is_empty() {
+        flush_pending().await?;
+    }
+    for (same, (reason, by, gone)) in over {
         if gone {
             // The row says so and offers only Dismiss; it is not closed quietly
             mark_gone(&session, &same, &reason).await?;
