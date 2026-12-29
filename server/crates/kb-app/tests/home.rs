@@ -834,7 +834,17 @@ async fn five_thousand_tickets_and_twenty_runs_answer_in_time() {
         .collect();
     h.add("ticket", rows).await;
     h.add("ai_run", (0..20).map(|n| run(&format!("r{n}"), &format!("BIG-{}", n * 6 + 2), json!({}))).collect()).await;
-    // a board that has worked for months: runs that are long over, with their texts, some ended for the usage limit
+    // the promise is 150 ms of a release build (CI runs it at night); an unoptimised server takes a few times longer,
+    // and there the limit only catches a reading that grows with the square of the board
+    let release = std::env::var("KANBAN_SERVER_BIN")
+        .is_ok_and(|bin| std::path::Path::new(&bin).components().any(|part| part.as_os_str() == "release"));
+    let limit = Duration::from_millis(if release { 150 } else { 1000 });
+    let median = median_time(&h, 90).await;
+    println!("5,000 tickets, 20 running runs: median {median:?}");
+    assert!(median < limit, "median {median:?}");
+
+    // a board that has worked for months: runs that are long over, with their texts, some ended for the usage limit.
+    // Past the promise, so with room to spare: it catches a reading that grows faster than the board
     let long = "What the team reported. ".repeat(250);
     let old_runs = (0..3000usize).map(|n| {
         let stop = if n % 6 == 0 { json!("rate_limited") } else { Value::Null };
@@ -846,23 +856,27 @@ async fn five_thousand_tickets_and_twenty_runs_answer_in_time() {
         )
     });
     h.add("ai_run", old_runs.collect()).await;
+    let median = median_time(&h, 60).await;
+    println!("and 3,000 old runs: median {median:?}");
+    assert!(median < limit * 2, "median {median:?}");
+}
+
+/// The median time of seven answers of the big board, each to a question not asked before, as the server takes it
+/// (the test's own reading of the answer is not counted). `most_days` sets those questions apart.
+async fn median_time(h: &Home, most_days: i64) -> Duration {
     let mut times = Vec::new();
     for round in 0..7 {
-        // a new question each time, so that no stored answer is given
+        let path = format!("/api/home?project=p1&days={}", most_days - round);
         let started = Instant::now();
-        let body = h.home("", &format!("project=p1&days={}", 90 - round)).await;
+        let reply = h.c.get(&path).await;
         times.push(started.elapsed());
+        reply.assert_status(200);
+        let body = reply.json();
         assert!(body["columns"].as_array().unwrap().iter().all(|c| c["tickets"].as_array().unwrap().len() <= 60));
         assert!(column(&body, "todo")["total"].as_u64().unwrap() > 800);
     }
     times.sort();
-    println!("5,000 tickets, 20 running and 3,000 old runs: median {:?}, slowest {:?}", times[3], times[6]);
-    // the promise is 150 ms of a release build (CI runs it at night); an unoptimised server takes a few times longer,
-    // and there the limit only catches a reading that grows with the square of the board
-    let release = std::env::var("KANBAN_SERVER_BIN")
-        .is_ok_and(|bin| std::path::Path::new(&bin).components().any(|part| part.as_os_str() == "release"));
-    let limit = Duration::from_millis(if release { 150 } else { 1000 });
-    assert!(times[3] < limit, "median {:?} of {times:?}", times[3]);
+    times[3]
 }
 
 #[tokio::test]
