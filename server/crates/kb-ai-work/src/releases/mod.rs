@@ -844,7 +844,9 @@ pub enum RunEnd {
     Closed,
     /// It could not work because the CLI is signed out: not counted, and the release is paused.
     SignedOut,
-    /// It was only asked what its ticket does differently: no try.
+    /// The AI service was away: not counted, and tried again a little later.
+    Away,
+    /// It was only asked what its ticket does differently, and had its say: no try.
     Asked,
     /// This person cancelled it.
     Cancelled(String),
@@ -859,7 +861,8 @@ impl RunEnd {
             ("failed", Some("rate_limited")) => RunEnd::Limit,
             ("cancelled", _) => RunEnd::Cancelled(run.ended_by.clone().unwrap_or_default()),
             ("failed", _) if says_signed_out(&reason) => RunEnd::SignedOut,
-            _ if run.trigger == driving::ASKS => RunEnd::Asked,
+            ("failed", _) if says_away(&reason) => RunEnd::Away,
+            ("finished", _) if run.trigger == driving::ASKS => RunEnd::Asked,
             ("finished", _) => {
                 let report: serde_json::Value = serde_json::from_str(&run.report).unwrap_or_default();
                 if report["status"] == "blocked" { RunEnd::Failed(reason) } else { RunEnd::Well }
@@ -873,6 +876,14 @@ impl RunEnd {
 fn says_signed_out(reason: &str) -> bool {
     let reason = reason.to_lowercase();
     ["not logged in", "please run /login", "claude auth login", "oauth token has expired", "authentication_error"]
+        .iter()
+        .any(|words| reason.contains(words))
+}
+
+/// Whether a run's last words say that the AI service did not answer: no fault of the work.
+fn says_away(reason: &str) -> bool {
+    let reason = reason.to_lowercase();
+    ["api error: 5", "api error: connection", "api error: request timed out", "overloaded_error"]
         .iter()
         .any(|words| reason.contains(words))
 }
@@ -953,10 +964,11 @@ async fn run_ended_inner(ticket_id: &str, run_id: &str, end: RunEnd) -> Result<(
         }
         RunEnd::Limit => {
             let at = driving::after_the_limit(run_id).await?;
-            let note = |note| Note { resume_at: Some(at), ..note };
+            let note = |note| Note { resume_at: Some(at), outages: 0, ..note };
             from_run(ticket_id, run_id, TicketEvent::RunRests, note).await?;
         }
-        RunEnd::Asked => from_run(ticket_id, run_id, TicketEvent::RunRests, |note| note).await?,
+        RunEnd::Away => driving::service_away(ticket_id, run_id).await?,
+        RunEnd::Asked => from_run(ticket_id, run_id, TicketEvent::RunRests, |note| Note { outages: 0, ..note }).await?,
         RunEnd::Closed => from_run(ticket_id, run_id, TicketEvent::RunInterrupted, |note| note).await?,
         RunEnd::SignedOut => {
             from_run(ticket_id, run_id, TicketEvent::RunInterrupted, |note| note).await?;

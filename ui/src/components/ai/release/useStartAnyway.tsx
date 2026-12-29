@@ -21,13 +21,17 @@ async function isOpen(key: string): Promise<boolean> {
   }
 }
 
+/** The ticket a run is for; `blockedBy` is read when it is not known here. */
+export type Startable = Pick<Ticket, 'id'> & Partial<Pick<Ticket, 'blockedBy'>>;
+
 /** The first ticket this one waits for, null when it waits for none. */
-export async function firstOpenBlocker(ticket: Ticket): Promise<TicketBlocker | null> {
-  if (!ticket.blockedBy?.length) return null;
+export async function firstOpenBlocker(ticket: Startable): Promise<TicketBlocker | null> {
+  const blockedBy = ticket.blockedBy ?? (await getTicket(ticket.id)).blockedBy;
+  if (!blockedBy?.length) return null;
   const release = await releaseApi.ofTicket(ticket.id);
   // in a release a blocker is over when it has joined, whatever its status says
   if (release?.waitsFor) return release.waitsFor[0] ?? null;
-  for (const key of ticket.blockedBy) {
+  for (const key of blockedBy) {
     if (await isOpen(key)) return { key, here: false };
   }
   return null;
@@ -80,9 +84,9 @@ export interface StartAnyway {
   asking: boolean;
 }
 
-/** `run` starts it. `onProblem` is told of a failure when the button has no room for `problem`. */
+/** `run` starts it; without a ticket nothing is asked. `onProblem` is told of a failure when the button has no room for `problem`. */
 export function useStartAnyway(
-  ticket: Ticket,
+  ticket: Startable | null,
   run: () => Promise<unknown>,
   onProblem?: (problem: StartProblem) => void,
 ): StartAnyway {
@@ -107,14 +111,14 @@ export function useStartAnyway(
   const start = (): Promise<void> =>
     attempt(
       async () => {
-        const found = await firstOpenBlocker(ticket);
+        const found = ticket && (await firstOpenBlocker(ticket));
         if (found) setBlocker(found);
         else await run();
       },
       () => void start(),
     );
   const cancel = useCallback(() => setBlocker(null), []);
-  const window = blocker && (
+  const window = blocker && ticket && (
     <StartAnywayWindow
       ticketKey={ticket.id}
       blocker={blocker}

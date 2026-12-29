@@ -509,6 +509,23 @@ describe('drive.release', () => {
     );
   });
 
+  it('limit_hit in the morning: the hour as the other line about the usage says it', async () => {
+    show(drive({}, { waits: 'limit', working: false, resumeAt: clockAt(0, 5, 7).toISOString() }));
+    await shows('shortly after 5:07.');
+  });
+
+  it('a ticket that cannot join is the reason why nothing goes on', async () => {
+    const reason = { code: 'refused' as const, by: '', text: 'The branch ai/kan-209 is gone. Bring it back.' };
+    show(drive({}, { state: 'checking', working: false, reason }));
+    await shows('KAN-209 cannot join yet: The branch ai/kan-209 is gone. Bring it back.');
+  });
+
+  it('the AI service is away: the row says that it goes on by itself', async () => {
+    show(drive({}, { working: false, queuedWhy: 'The AI service did not answer. It is tried again.' }));
+    await shows('The AI service did not answer. It is tried again.');
+    expect(words()).not.toContain('KAN-209 is at work.');
+  });
+
   it('no_reading: the team goes on', async () => {
     show(drive({ noReading: true }));
     await shows('No reading of your Claude usage. The team goes on.', GOES_ON);

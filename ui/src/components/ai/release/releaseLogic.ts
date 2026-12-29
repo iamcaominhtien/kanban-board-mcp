@@ -162,7 +162,7 @@ function limitWords(t: ReleaseTicket, now: number): string {
   const reached = 'The usage limit is reached.';
   const until = t.limitUntil ?? t.resumeAt;
   if (!until) return `${reached} It goes on by itself when the limit has ended.`;
-  return `${reached} It goes on by itself shortly after ${whenWords(until, now)}.`;
+  return `${reached} It goes on by itself shortly after ${untilWords(until, now)}.`;
 }
 
 /** Why nobody is at a ticket of a release that is on its way. */
@@ -171,8 +171,8 @@ function idleWords(t: ReleaseTicket, paused: boolean): string {
   return t.waitsFor?.length ? `Waits for ${andWords(t.waitsFor)}.` : ITS_TURN;
 }
 
-/** Its run stands in the queue: nobody is at it yet. */
-const isQueued = (t: ReleaseTicket) => t.working && !!t.queuedWhy;
+/** Its next run waits, in the queue or for the AI service: nobody is at it yet. */
+const isQueued = (t: ReleaseTicket) => !!t.queuedWhy;
 
 /** What a row at work says: why it came back, and whether somebody is at it. */
 function atWorkSaid(t: ReleaseTicket, paused: boolean, now: number): Said {
@@ -376,6 +376,13 @@ export function progressWords(release: Release): string {
   return said.join(' ');
 }
 
+/** Why a ticket whose work is done does not join, when nobody works on it and nothing else goes on. */
+function heldUpWords(release: Release): string {
+  const held = release.tickets.find((t) => t.state === 'checking' && t.reason?.code === 'refused' && !t.working);
+  if (!held?.reason?.text || atWork(release).length) return '';
+  return `${held.key} cannot join yet: ${held.reason.text}`;
+}
+
 /** How many questions a person has to answer before anything can start again; 0 when something still can. */
 export function questionsInTheWay(release: Release): number {
   if (release.state !== 'running' || !release.questions) return 0;
@@ -442,7 +449,8 @@ export function standingOf(release: Release, now: number): Standing {
     };
   }
   if (release.rest) return restStanding(release.rest, release, now);
-  return { note: release.noReading ? { text: NO_READING, tone: 'plain' } : null, line: progressWords(release) };
+  const line = [heldUpWords(release), progressWords(release)].filter(Boolean).join(' ');
+  return { note: release.noReading ? { text: NO_READING, tone: 'plain' } : null, line };
 }
 
 /** What the window says that stops a release. */

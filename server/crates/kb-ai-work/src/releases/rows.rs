@@ -93,9 +93,12 @@ pub(crate) struct Note {
     /// The board asked once what this try does differently.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub asked: bool,
-    /// Its run hit the usage limit; the board goes on with it then.
+    /// Its run hit the usage limit, or the AI service was away; the board goes on with it then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resume_at: Option<String>,
+    /// How often in a row its run ended because the AI service was away.
+    #[serde(skip_serializing_if = "is_none_yet")]
+    pub outages: u32,
     /// The run that is at work on it, until the release is told how that ended.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
@@ -105,6 +108,11 @@ pub(crate) struct Note {
     /// A person accepted it as it is, although it was not ready.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anyway: Option<super::plan::Anyway>,
+}
+
+/// serde calls it with a reference.
+fn is_none_yet(times: &u32) -> bool {
+    *times == 0
 }
 
 impl Note {
@@ -129,8 +137,9 @@ impl Note {
         } else {
             self.asked = before.asked;
         }
-        // the board closed before the question could be answered: it is asked again
-        self.asked &= event != TicketEvent::RunInterrupted;
+        // the board closed, or the run could not work, before the question could be answered: it is asked again
+        let not_answered = event == TicketEvent::RunInterrupted || self.resume_at.is_some();
+        self.asked &= !not_answered;
         if to.state == TicketState::AtWork && self.began.is_none() {
             self.began = Some(kb_base::time::now_iso());
         }

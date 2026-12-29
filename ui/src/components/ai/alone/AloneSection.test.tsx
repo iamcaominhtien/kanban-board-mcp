@@ -162,6 +162,13 @@ it('wait_always', async () => {
   expect(words()).toContain('The team always waits for your answer.');
 });
 
+it('an old reading: the week holds until its reset, the 5 hours are not known', async () => {
+  const usage = { fiveHour: { used: 62, resetsAt: null }, sevenDay: { used: 93, resetsAt: null }, readAt: null };
+  const rests = { window: 'seven_day' as const, used: 93, keep: 10, until: null };
+  await show(settings({ accounts: [account({ fresh: false, usage, rests })] }));
+  expect(bars()).toEqual(['No reading', '93% used, the team stops above 90%']);
+});
+
 it('no_reading: an old reading is none', async () => {
   await show(settings({ accounts: [account({ fresh: false })] }));
   expect(words()).toContain('Until there is a reading, the team goes on.');

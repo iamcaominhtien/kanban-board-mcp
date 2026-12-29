@@ -117,21 +117,31 @@ fn keeps(sent: &Value, known: &[quota::Known]) -> ApiResult<Vec<Keep>> {
     Ok(out)
 }
 
-/// Stores the values that were sent, all of them or none: one that cannot be is a 422.
-async fn patch_alone(Path(project_id): Path<String>, Body(body): Body<Map<String, Value>>) -> ApiResult<Json<Value>> {
+/// The two values that belong to the project; they are kept with its other settings (`ops`).
+pub(super) const PROJECT_VALUES: [&str; 2] = ["question_wait_minutes", "max_tickets"];
+
+/// 403 for a run, which may not give itself more, and for a person who only reads the project.
+pub(super) async fn may_change(session: &Session, project_id: &str) -> ApiResult<()> {
     if activity::current_ai().as_ref().is_some_and(pyjson::truthy) {
         return Err(ApiError::forbidden(NOT_FOR_A_RUN));
     }
-    let session = kb_db::session();
-    known_project(&session, &project_id).await?;
-    if releases::may_change(&session, &project_id).await.is_err() {
+    if releases::may_change(session, project_id).await.is_err() {
         return Err(ApiError::forbidden("You can read this project, not change it."));
     }
+    Ok(())
+}
+
+/// Stores the values that were sent, all of them or none: one that cannot be is a 422.
+async fn patch_alone(Path(project_id): Path<String>, Body(body): Body<Map<String, Value>>) -> ApiResult<Json<Value>> {
+    let session = kb_db::session();
+    known_project(&session, &project_id).await?;
+    may_change(&session, &project_id).await?;
     let known = quota::known(&session).await?;
     let keeps = body.get("accounts").map(|sent| keeps(sent, &known)).transpose()?.unwrap_or_default();
-    let numbers = ["question_wait_minutes", "max_tickets"];
-    let patch: Map<String, Value> =
-        numbers.iter().filter_map(|key| body.get(*key).map(|value| ((*key).to_string(), value.clone()))).collect();
+    let patch: Map<String, Value> = PROJECT_VALUES
+        .iter()
+        .filter_map(|key| body.get(*key).map(|value| ((*key).to_string(), value.clone())))
+        .collect();
     if let Some(why) = ops::refused(&patch) {
         return Err(ApiError::unprocessable(why));
     }

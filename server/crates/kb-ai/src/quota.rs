@@ -171,8 +171,8 @@ pub async fn hold_until(key: &str, until: &str, window: Option<&str>) -> Result<
     let session = database::session();
     let read = state(&session, key).await?;
     let mut row = read.clone();
+    // no reading came with it, so the one there is stays as old as it was
     hold(&mut row, until, window);
-    row.updated_at = Some(time::now_iso());
     save_model(&session, &read, row).await?;
     session.commit().await
 }
@@ -293,7 +293,8 @@ pub fn default_state(key: &str) -> ai_account_state::Model {
     }
 }
 
-/// How old a reading may be, in hours. An older one says nothing about now.
+/// How old a reading may be, in hours. An older one says nothing about now, but for a week that is not over yet: what
+/// is used of it only grows.
 pub const FRESH_HOURS: i64 = 5;
 /// The most a person can keep for themselves of a window, whole percent.
 pub const MOST_KEPT: i64 = 90;
@@ -360,19 +361,19 @@ pub fn is_fresh(row: &ai_account_state::Model, now: DateTime<Utc>) -> bool {
 }
 
 /// Why the board starts no more work of its own on this account at `now`: more is used than the person leaves it.
-/// When both windows are over, the one that opens later. `None` also without a reading to go by.
+/// When both windows are over, the one that opens later. `None` also without a reading to go by: the 5 hours need a
+/// fresh one, while the week counts until it is reset, or a team that rests would start again every 5 hours.
 pub fn rests(row: &ai_account_state::Model, now: DateTime<Utc>) -> Option<Rest> {
-    if !is_fresh(row, now) {
-        return None;
-    }
+    let fresh = is_fresh(row, now);
     let usage = usage(row, now);
     let over = |name, window: Option<Window>, keep: i32| {
         let keep = i64::from(keep).clamp(0, MOST_KEPT);
         let window = window.filter(|window| window.used > 100 - keep)?;
         Some(Rest { window: name, used: window.used, keep, until: window.resets_at })
     };
-    let five_hour = over("five_hour", usage.five_hour, row.keep_five_hour);
-    let week = over("seven_day", usage.seven_day, row.keep_week);
+    let five_hour = over("five_hour", usage.five_hour.filter(|_| fresh), row.keep_five_hour);
+    let week = usage.seven_day.filter(|week| fresh || week.resets_at.is_some());
+    let week = over("seven_day", week, row.keep_week);
     // one that does not say when it opens is the longer one
     let opens = |rest: &Rest| moment(rest.until.as_deref()).unwrap_or(DateTime::<Utc>::MAX_UTC);
     five_hour.into_iter().chain(week).max_by_key(opens)

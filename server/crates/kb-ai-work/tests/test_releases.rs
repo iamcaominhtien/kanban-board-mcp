@@ -619,6 +619,30 @@ async fn test_how_a_run_ends_decides_where_its_ticket_goes() {
 }
 
 #[tokio::test]
+async fn test_an_ai_service_that_is_away_is_no_try_and_the_fifth_time_pauses_the_release() {
+    let _g = common::init().await;
+    let b = running("rel_away", 1, "true").await;
+    let ended = async |end: RunEnd| {
+        releases::run_started(b.id(0), "run").await.expect("started");
+        releases::run_ended(b.id(0), "run", end).await.expect("ended");
+        b.at(0).await
+    };
+    assert_eq!(ended(RunEnd::Away).await, at("at_work", 1));
+    let row = b.view().await["tickets"][0].clone();
+    assert!(row["queued_why"].as_str().expect("why").starts_with("The AI service did not answer."), "{row}");
+    // work that came to an end in between starts the count again
+    assert_eq!(ended(RunEnd::Failed("boom".into())).await, at("at_work", 2));
+    for _ in 0..4 {
+        assert_eq!(ended(RunEnd::Away).await, at("at_work", 2));
+        assert_eq!(b.view().await["state"], "running");
+    }
+    assert_eq!(ended(RunEnd::Away).await, at("waiting", 2));
+    let view = b.view().await;
+    assert_eq!((&view["state"], &view["pause_reason"]["code"]), (&json!("paused"), &json!("team_unwell")));
+    assert!(view["tickets"][0]["queued_why"].is_null());
+}
+
+#[tokio::test]
 async fn test_only_a_person_with_a_reason_takes_a_ticket_as_it_is() {
     let _g = common::init().await;
     let b = running("rel_accept", 1, "false").await;

@@ -326,6 +326,59 @@ async fn test_a_run_that_hits_the_limit_goes_on_after_it_and_that_is_no_try() {
 }
 
 #[tokio::test]
+async fn test_an_asking_run_that_hits_the_limit_is_asked_again() {
+    let Some(b) = approved("driver_asks_limit", 1, &[], &[]).await else { return };
+    let t = &b.tickets;
+    let once = b.repo.with_file_name("once");
+    let first = format!(
+        "[ -f '{0}' ] && export FAKE_CLAUDE_MODE=window || {{ touch '{0}' red.txt; git add -A; \
+         git -c user.email=t@t -c user.name=T commit -qm red; }}",
+        once.display()
+    );
+    b.ctl.write(&[], &script(&[(&t[0], Work::And(&first))]));
+    approve(&b).await;
+    until(60, async || b.view().await["tickets"][0]["waits"] == "limit").await;
+    b.ctl.write(&[], &script(&[(&t[0], Work::And("export FAKE_CLAUDE_V2_NOTE_ASKED='I read it from the link now'"))]));
+    b.f.server.clock().set_seconds(3600 + 400);
+    until(60, async || b.state(0).await == "in").await;
+    let asks = "SELECT trigger AS x FROM ai_run ORDER BY number";
+    assert_eq!(column(&b.f.server, asks, &[]).await, ["release", "release_ask", "release_ask", "release"]);
+    assert_eq!(b.view().await["tickets"][0]["attempts"], 2);
+}
+
+#[tokio::test]
+async fn test_an_ai_service_that_is_away_is_tried_again_a_little_later() {
+    let Some(b) = approved("driver_away", 1, &[], &[]).await else { return };
+    let t = &b.tickets;
+    b.ctl.write(&[], &script(&[(&t[0], Work::And("export FAKE_CLAUDE_MODE=network"))]));
+    approve(&b).await;
+    until(40, async || !b.view().await["tickets"][0]["queued_why"].is_null()).await;
+    a_few_looks().await;
+    assert_eq!(starts(&b).await, keys(&b, &[0]), "not at once");
+    b.ctl.write(&[], &script(&[(&t[0], Work::Good)]));
+    b.f.server.clock().set_seconds(90);
+    until(60, async || b.view().await["state"] == "ready").await;
+    assert_eq!((starts(&b).await.len(), &b.view().await["tickets"][0]["attempts"]), (2, &json!(1)));
+}
+
+#[tokio::test]
+async fn test_a_board_without_a_running_release_leaves_its_database_alone() {
+    let Some(b) = approved("driver_idle", 1, &[], &[]).await else { return };
+    let (server, t) = (&b.f.server, &b.tickets);
+    a_few_looks().await;
+    assert_eq!(scalar(server, "SELECT count(*) FROM release_driver", &[]).await, 0);
+    b.ctl.write(&[], &script(&[(&t[0], Work::Good)]));
+    approve(&b).await;
+    until(60, async || b.view().await["state"] == "ready").await;
+    a_few_looks().await;
+    let until = async || scalar(server, "SELECT expires_at FROM release_driver", &[]).await;
+    let last = until().await;
+    assert!(!last.is_null());
+    a_few_looks().await;
+    assert_eq!(until().await, last);
+}
+
+#[tokio::test]
 async fn test_a_pause_lets_the_run_finish_and_starts_nothing() {
     let Some(b) = approved("driver_pause", 2, &[], &[]).await else { return };
     let t = &b.tickets;

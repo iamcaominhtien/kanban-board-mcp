@@ -16,7 +16,7 @@ const team = {
   slotsInUse: 0,
 } as unknown as AiTeam;
 
-const ticket = { id: 'RES-1', title: 'Research the stack' } as Ticket;
+const ticket = { id: 'RES-1', title: 'Research the stack', blockedBy: [] as string[] } as Ticket;
 const members = [{ id: 'h1', name: 'An', kind: 'human', color: '#336699' }] as Member[];
 
 function open(onPickPerson: (id: string | null, start?: boolean) => void) {

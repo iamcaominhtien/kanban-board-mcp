@@ -299,7 +299,15 @@ async fn a_cli_that_crashes_fails_the_run_and_says_what_it_printed() {
     assert_eq!(run["exit_code"], 139);
     assert_eq!(run["ended_reason"], "Claude Code exited with code 139: Segmentation fault (core dumped)");
     assert!(run["pid"].is_null() && run["live"] == false);
-    let comments = list(&ticket_row(&tid).await.comments);
+    // the comment is written after the run has ended
+    let mut comments = list(&ticket_row(&tid).await.comments);
+    for _ in 0..100 {
+        if !comments.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        comments = list(&ticket_row(&tid).await.comments);
+    }
     let text = comments.last().expect("a comment")["text"].as_str().expect("text").to_string();
     assert!(text.starts_with("Run #1 failed: Claude Code exited with code 139"), "{text}");
     assert!(text.contains("Partial work is kept; Retry starts a new run."));

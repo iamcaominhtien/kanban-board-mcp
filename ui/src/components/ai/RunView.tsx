@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useStartAnyway } from './release/useStartAnyway';
 import { aiApi, isActive, useAiMutation, useAiRun, useRunMessages } from '../../api/ai';
 import { extractError } from '../../api/extractError';
 import type { AiRun, AiRunFull, RunReport } from '../../types/ai';
@@ -188,10 +189,16 @@ export function RunMessages({ runId }: { runId: string }) {
 }
 
 /** Cancel while it is going; Retry when it failed, Run again when it ended another way. */
-export function RunButtons({ run }: { run: Pick<AiRun, 'id' | 'state'> }) {
+export function RunButtons({ run }: { run: Pick<AiRun, 'id' | 'state' | 'ticketId'> }) {
   const toast = useToast();
   const cancel = useAiMutation(() => aiApi.cancel(run.id));
   const retry = useAiMutation(() => aiApi.retry(run.id));
+  const ticket = run.ticketId ? { id: run.ticketId } : null;
+  const restarter = useStartAnyway(
+    ticket,
+    () => retry.mutateAsync(undefined),
+    (problem) => toast.error("Couldn't start a new run", problem.text),
+  );
   const act = async (fn: () => Promise<unknown>, fail: string) => {
     try {
       await fn();
@@ -217,13 +224,14 @@ export function RunButtons({ run }: { run: Pick<AiRun, 'id' | 'state'> }) {
         <button
           type="button"
           className={`ai-btn ai-btn-sm ${failed ? 'ai-btn-primary' : ''}`}
-          disabled={retry.isPending}
+          disabled={restarter.busy}
           data-testid="run-retry"
-          onClick={() => void act(() => retry.mutateAsync(undefined), "Couldn't start a new run")}
+          onClick={() => void restarter.start()}
         >
           {failed ? 'Retry' : 'Run again'}
         </button>
       )}
+      {restarter.window}
     </>
   );
 }

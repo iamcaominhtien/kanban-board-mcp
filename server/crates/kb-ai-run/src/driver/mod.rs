@@ -5,7 +5,7 @@
 //!   is decided in `kb_ai_work::releases::driving`; the finished work is checked and joined by `kb_ai_work::releases`.
 //! - `asks` puts the board's two questions: about a ticket that was set aside, and about a release in which every ticket
 //!   that is left waits. `answers` carries out what a person, or the clock, answers.
-//! - Two servers may work on one database: `lock` lets one of them drive.
+//! - Two servers may work on one database: `lock` lets one of them drive. It is taken only while there is something to do.
 //!
 //! Everything goes on from what is stored, so a board that was closed or killed finds its place again.
 
@@ -102,11 +102,15 @@ pub async fn shutdown() {
 
 /// One look at everything. A release that cannot be driven holds no other one up.
 async fn pass(me: &str) -> Result<(), Error> {
-    if !lock::hold(me).await? {
+    // the lock is a write: a board on which no release goes on leaves its database as it is
+    let session = database::session();
+    let idle = driving::running(&session).await?.is_empty() && !asks::waits_for_the_driver(&session).await?;
+    if idle || !lock::hold(me).await? {
         return Ok(());
     }
-    answers::carry_out().await?;
-    let session = database::session();
+    if let Err(err) = answers::carry_out().await {
+        tracing::error!(target: "kanban.ai.releases", "The answers were not read: {err}");
+    }
     for release in driving::running(&session).await? {
         if closing() || !lock::hold(me).await? {
             return Ok(());

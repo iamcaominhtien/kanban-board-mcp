@@ -13,6 +13,7 @@ import { ToastProvider } from '../../Toast';
 import { AiBoardContext } from '../aiUi';
 import { AssignStartPopover } from '../AssigneePicker';
 import { CardAiFooter, RunHeaderButton } from '../RunPanel';
+import { RunButtons } from '../RunView';
 
 const team = { id: 't1', name: 'Frontend team', kind: 'ai', color: 'green', roles: [] } as unknown as AiTeam;
 const ticket = (over: Partial<Ticket> = {}) =>
@@ -174,4 +175,15 @@ it('Assign & start asks too, and Esc closes only the question; Assign only does 
   fireEvent.click(screen.getByTestId('assign-choice-only'));
   fireEvent.click(button('Assign'));
   expect(assigned).toHaveBeenLastCalledWith(false);
+});
+
+it('the button of a run that failed asks too: what its ticket waits for is read first', async () => {
+  const get = http.get.getMockImplementation()!;
+  http.get.mockImplementation(async (url: string) => (url === '/tickets/KAN-207' ? { data: ticket() } : get(url)));
+  show(<RunButtons run={{ id: 'run-1', state: 'failed', ticketId: 'KAN-207' }} />);
+  fireEvent.click(button('Retry'));
+  await screen.findByText(QUESTION);
+  expect(http.post).not.toHaveBeenCalled();
+  fireEvent.click(button('Start anyway'));
+  await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
 });

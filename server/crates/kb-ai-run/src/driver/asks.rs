@@ -90,6 +90,26 @@ fn is_pending(row: &ai_question::Model, action: &Action) -> bool {
     }
 }
 
+/// Whether a question has something left to do for the driver: it is not answered, its answer is not carried out, or its
+/// release is over and nobody has closed it.
+pub(super) async fn waits_for_the_driver(session: &Session) -> Result<bool, DbErr> {
+    for (row, action) in all_in(session, &["open", "answering", "answered", "defaulted"]).await? {
+        if is_pending(&row, &action)
+            || (row.state == "defaulted" && !action.closed && is_over(session, &action).await?)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether the release of a question is not at work any more.
+async fn is_over(session: &Session, action: &Action) -> Result<bool, DbErr> {
+    let release = release::Entity::find_by_id(action.release.as_str()).one(session).await?;
+    let state = release.and_then(|release| ReleaseState::parse(&release.state));
+    Ok(!matches!(state, Some(ReleaseState::Running | ReleaseState::Paused)))
+}
+
 /// "KAN-1", "KAN-1 and KAN-2" or "KAN-1, KAN-2 and KAN-3".
 pub(super) fn names(keys: &[String]) -> String {
     match keys {
@@ -329,12 +349,7 @@ pub(super) async fn tidy() -> Result<(), Error> {
         }
     }
     for (row, mut action) in all_in(&session, &["defaulted"]).await? {
-        if action.closed {
-            continue;
-        }
-        let release = release::Entity::find_by_id(action.release.as_str()).one(&session).await?;
-        let state = release.and_then(|release| ReleaseState::parse(&release.state));
-        if !matches!(state, Some(ReleaseState::Running | ReleaseState::Paused)) {
+        if !action.closed && is_over(&session, &action).await? {
             action.closed = true;
             questions::set_action(&session, &row, &action.json()).await?;
         }

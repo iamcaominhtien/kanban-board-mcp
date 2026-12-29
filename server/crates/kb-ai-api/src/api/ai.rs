@@ -446,7 +446,11 @@ async fn patch_ai_settings(
     if !matches!(text_in(&data, "lessons_mode"), None | Some("auto" | "review")) {
         return Err(ApiError::unprocessable("Lessons are kept auto or after review."));
     }
-    if let Some(why) = data.get("ops").and_then(Value::as_object).and_then(svc_ops::refused) {
+    let ops = data.get("ops").and_then(Value::as_object);
+    if ops.is_some_and(|ops| super::ai_alone::PROJECT_VALUES.iter().any(|key| ops.contains_key(*key))) {
+        super::ai_alone::may_change(&session, &project_id).await?;
+    }
+    if let Some(why) = ops.and_then(svc_ops::refused) {
         return Err(ApiError::unprocessable(why));
     }
     for (key, value) in &data {

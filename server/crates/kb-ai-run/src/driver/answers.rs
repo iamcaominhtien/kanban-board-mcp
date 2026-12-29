@@ -20,28 +20,36 @@ enum Came {
     Later,
 }
 
-/// Carries out every answer that was sent and not carried out yet. One that cannot be is said on its ticket.
+/// Carries out every answer that was sent and not carried out yet. One that cannot be is said on its ticket, and holds
+/// no other one up.
 pub(super) async fn carry_out() -> Result<(), Error> {
     let session = database::session();
     for (row, action) in all_in(&session, &["answered", "defaulted"]).await? {
-        let Some(sent) = row.delivered_at.clone().filter(|at| *at != action.done) else { continue };
-        let Some(answer) = questions::answer_of(&row) else { continue };
-        let done = match act(&session, &row, &action, &answer).await {
-            Ok(Came::Later) => continue,
-            Ok(Came::Of(result)) => Action { done: sent, result, failed: false, ..action },
-            Err(Refused::Db(err)) => return Err(err.into()),
-            Err(err) => {
-                tracing::warn!(target: "kanban.ai.releases", "The answer of question {} was refused: {err}", row.id);
-                Action { done: sent, result: format!("Nothing was changed: {err}"), failed: true, ..action }
-            }
-        };
-        if !questions::set_action(&session, &row, &done.json()).await? {
-            // it was answered again meanwhile
-            continue;
+        if let Err(err) = carry_out_one(&row, action).await {
+            tracing::error!(target: "kanban.ai.releases", "The answer of question {} waits: {err}", row.id);
         }
-        say(&row, &answer, &done.result).await?;
     }
     Ok(())
+}
+
+async fn carry_out_one(row: &ai_question::Model, action: Action) -> Result<(), Error> {
+    let session = database::session();
+    let Some(sent) = row.delivered_at.clone().filter(|at| *at != action.done) else { return Ok(()) };
+    let Some(answer) = questions::answer_of(row) else { return Ok(()) };
+    let done = match act(&session, row, &action, &answer).await {
+        Ok(Came::Later) => return Ok(()),
+        Ok(Came::Of(result)) => Action { done: sent, result, failed: false, ..action },
+        Err(Refused::Db(err)) => return Err(err.into()),
+        Err(err) => {
+            tracing::warn!(target: "kanban.ai.releases", "The answer of question {} was refused: {err}", row.id);
+            Action { done: sent, result: format!("Nothing was changed: {err}"), failed: true, ..action }
+        }
+    };
+    if !questions::set_action(&session, row, &done.json()).await? {
+        // it was answered again meanwhile
+        return Ok(());
+    }
+    say(row, &answer, &done.result).await
 }
 
 /// Writes the answer and what came of it in the comments of the ticket.

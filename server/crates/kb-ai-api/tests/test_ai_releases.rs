@@ -240,6 +240,17 @@ async fn test_what_only_a_person_may_do_is_not_done_by_a_run_or_a_viewer() {
         assert_eq!((r.status, r.said()), (403, "Only a person can do this with a release.".into()), "{what}");
     }
     as_run.post("/releases", release(&b.pid, "6")).await.assert_status(403);
+    // nor does it answer the board's question about its own work, or give itself more on the older route
+    for what in ["answer", "undo", "later"] {
+        let r = as_run.post(&format!("/questions/any/{what}"), json!({"key": "accept", "text": "x"})).await;
+        assert_eq!((r.status, r.said()), (403, "Only a person can answer a question.".into()), "{what}");
+    }
+    let settings = format!("/projects/{}/ai/settings", b.pid);
+    for ops in [json!({"max_tickets": 2}), json!({"question_wait_minutes": 0})] {
+        let r = as_run.patch(&settings, json!({"ops": ops})).await;
+        assert_eq!((r.status, r.said()), (403, "Only a person can do this with a release.".into()));
+    }
+    as_run.patch(&settings, json!({"ops": {"check_minutes": 7}})).await.assert_status(200);
     let plain = as_run.post(&url(&join), json!({})).await;
     assert_eq!((plain.status, plain.said()), (409, "Its team has not worked on it yet.".into()));
     let more = ticket(&b.f.c, &b.pid, "One more", "todo").await;
@@ -248,6 +259,7 @@ async fn test_what_only_a_person_may_do_is_not_done_by_a_run_or_a_viewer() {
     let made = b.f.c.post(&format!("/projects/{}/members", b.pid), json!({"name": "Vi Le", "role": "viewer"})).await;
     made.assert_status(201);
     let viewer = server.client().header("x-actor", "Vi Le");
+    viewer.patch(&settings, json!({"ops": {"max_tickets": 2}})).await.assert_status(403);
     for (what, body) in
         [("pause", json!({})), ("close", json!({})), (join.as_str(), json!({"accept": true, "reason": "x"}))]
     {

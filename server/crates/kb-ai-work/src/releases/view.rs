@@ -13,6 +13,9 @@ use super::states::{ReleaseState, TicketState};
 use super::{ADD_FIRST, Error, NO_FOLDERS, NO_REPOSITORY, driving, may_change, release_row, repository};
 use crate::checks;
 
+/// What a row says while its next run waits for the AI service.
+const AWAY: &str = "The AI service did not answer. It is tried again by itself in a few minutes; this is no try.";
+
 /// How the runs of a ticket stand.
 #[derive(Default)]
 struct Standing {
@@ -242,7 +245,10 @@ async fn ticket_view(
 ) -> Result<Value, DbErr> {
     let note = note_of(row);
     let over = [TicketState::In.name(), TicketState::MovedOut.name()].contains(&row.state.as_str());
-    let now = if over { Standing::default() } else { standing(session, &row.ticket_id).await? };
+    let mut now = if over { Standing::default() } else { standing(session, &row.ticket_id).await? };
+    if now.run_id.is_none() && now.waits.is_none() && seen.is_some_and(|seen| seen.outages > 0) {
+        now.why = Some(AWAY.to_string());
+    }
     let reason = (!note.code.is_empty()).then(|| json!({"code": note.code, "by": note.by, "text": note.text}));
     Ok(json!({
         "key": row.ticket_id,

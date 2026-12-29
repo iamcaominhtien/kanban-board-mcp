@@ -171,8 +171,10 @@ pub struct Seen {
     said: (Option<String>, bool),
     /// Its work log (`ticket.work_log`).
     work_log: String,
-    /// When it goes on after the usage limit.
+    /// When it goes on after the usage limit, or after the AI service was away.
     pub resume_at: Option<String>,
+    /// How often the AI service was away one time after the other.
+    pub outages: u32,
 }
 
 /// Whether a try may start as far as its own words go.
@@ -350,6 +352,7 @@ pub async fn see(session: &Session, release: &release::Model) -> Result<Vec<Seen
             said: (note.last_began.clone(), note.asked),
             work_log: ticket.work_log.clone(),
             resume_at: note.resume_at,
+            outages: note.outages,
         });
     }
     Ok(out)
@@ -430,8 +433,9 @@ pub async fn budget(session: &Session, seen: &[Seen]) -> Result<Budget, DbErr> {
         };
         let state = quota::state_or_default(session, &key).await?;
         accounts += 1;
-        read |= quota::is_fresh(&state, now);
-        match quota::rests(&state, now) {
+        let rests = quota::rests(&state, now);
+        read |= rests.is_some() || quota::is_fresh(&state, now);
+        match rests {
             Some(found) => rest = rest.or(Some(found)),
             None => all = false,
         }
@@ -458,6 +462,27 @@ pub(super) async fn after_the_limit(run_id: &str) -> Result<String, DbErr> {
     let chance = u64::from_str_radix(&kb_base::time::uuid4_hex()[..8], 16).unwrap_or_default();
     let pause = chrono::Duration::seconds(60 + i64::try_from(chance % 241).unwrap_or_default());
     Ok(kb_base::time::iso(&(from + pause)))
+}
+
+/// How often in a row a run may meet an AI service that is away before the release is paused.
+const MOST_OUTAGES: u32 = 5;
+const SERVICE_AWAY: &str = "The AI service was away five times one after the other. Go on when it is back.";
+
+/// A run ended because the AI service was away: no fault of the ticket, so it is no try. The next one waits 1, 2, 4 and
+/// then 8 minutes; after [`MOST_OUTAGES`] the release is paused.
+pub(super) async fn service_away(ticket_id: &str, run_id: &str) -> Result<(), Error> {
+    let session = database::session();
+    let Some((release, row)) = kb_board::tickets::releases::open_release_with(&session, ticket_id).await? else {
+        return Ok(());
+    };
+    let outages = note_of(&row).outages + 1;
+    if outages >= MOST_OUTAGES {
+        super::from_run(ticket_id, run_id, TicketEvent::RunInterrupted, |note| Note { outages: 0, ..note }).await?;
+        return pause_because(&release.ticket_id, "team_unwell", SERVICE_AWAY).await;
+    }
+    let at = kb_base::time::iso(&(kb_base::time::now() + chrono::Duration::minutes(1 << (outages - 1))));
+    let note = |note| Note { resume_at: Some(at), outages, ..note };
+    super::from_run(ticket_id, run_id, TicketEvent::RunRests, note).await
 }
 
 /// Pauses a running release because it cannot go on; `code` and `text` say why. One that does not run stays as it is.

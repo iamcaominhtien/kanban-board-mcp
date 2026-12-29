@@ -103,15 +103,17 @@ function NumberField({
 
 /** What a person keeps of one account, each with how much is used. */
 function AccountLimits({ form, account }: Readonly<{ form: Form; account: AloneAccount }>) {
+  // an old reading says nothing about the 5 hours; what it says of the week holds until that is reset
+  const week = account.fresh || account.rests?.window === 'seven_day' ? account.usage.sevenDay : null;
   const limit = (field: Field, label: string, usage: UsageWindow | null) => (
     <NumberField form={form} field={field} label={label} unit="%">
-      <UsageBar usage={account.fresh ? usage : null} keep={numberIn(field, form.drafts) ?? field.saved} />
+      <UsageBar usage={usage} keep={numberIn(field, form.drafts) ?? field.saved} />
     </NumberField>
   );
   return (
     <>
-      {limit(fiveHourField(account), 'Keep for me, of the 5 hours', account.usage.fiveHour)}
-      {limit(weekField(account), 'Keep for me, of the week', account.usage.sevenDay)}
+      {limit(fiveHourField(account), 'Keep for me, of the 5 hours', account.fresh ? account.usage.fiveHour : null)}
+      {limit(weekField(account), 'Keep for me, of the week', week)}
     </>
   );
 }
