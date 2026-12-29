@@ -10,7 +10,7 @@ use kb_db::entities::ai_insight;
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Map, Value, json};
-use sha1::{Digest, Sha1};
+use sha2::{Digest, Sha256};
 
 use super::rules::Finding;
 
@@ -57,7 +57,7 @@ fn subject_of(row: &ai_insight::Model) -> String {
 }
 
 fn key_of(kind: &str, subject: &str) -> String {
-    let digest = Sha1::digest(format!("{kind}\0{subject}").as_bytes());
+    let digest = Sha256::digest(format!("{kind}\0{subject}").as_bytes());
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
