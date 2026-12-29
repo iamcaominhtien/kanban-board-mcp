@@ -38,13 +38,27 @@ interface Flow {
   said: string;
   /** When the board stops taking it back, on this computer's clock. */
   until: number;
+  /** Found held when Home was opened: nothing was pressed here, so the focus stays where it is. */
+  adopted?: boolean;
   /** The board's row once the answer went: whether the asker still waits for something. */
   row?: Question;
 }
 
+/** Why something did not happen, and to which question. */
+interface Failure {
+  words: string;
+  question: Question;
+}
+
 interface Api {
   flow: Flow | null;
-  why: string | null;
+  why: Failure | null;
+  /** The question whose answer was just taken back: a snapshot may not list it again yet. */
+  restored: Question | null;
+  /** The question whose answer is under way: the board may stop listing it before the reply is here. */
+  posting: Question | null;
+  /** A snapshot has listed the restored question: from here on the snapshot says whether it is open. */
+  forget: () => void;
   send: (question: Question, body: AnswerBody, said: string) => void;
   undo: () => void;
   next: () => void;
@@ -64,7 +78,7 @@ async function rowOf(question: Question): Promise<Question | null> {
 }
 
 /** Once the board stops taking the answer back, asks it until it says what became of the answer. */
-function useWatch(flow: Flow | null, setFlow: Dispatch<SetStateAction<Flow | null>>, gaveUp: (id: string) => void) {
+function useWatch(flow: Flow | null, setFlow: Dispatch<SetStateAction<Flow | null>>, gaveUp: (q: Question) => void) {
   const watched = flow && flow.phase !== 'answered' ? flow : null;
   const question = watched?.question;
   const until = watched?.until;
@@ -82,7 +96,7 @@ function useWatch(flow: Flow | null, setFlow: Dispatch<SetStateAction<Flow | nul
       }
       if (!live) return;
       if (row?.state === 'withdrawn') {
-        gaveUp(question.id);
+        gaveUp(question);
         return;
       }
       if (row?.state === 'open') return setFlow(null);
@@ -103,9 +117,11 @@ function useWatch(flow: Flow | null, setFlow: Dispatch<SetStateAction<Flow | nul
 const saidOf = ({ answer }: Question) => answer?.label ?? 'Your answer';
 
 /** Sends an answer, takes it back, and follows it until it went; also one the board already holds when Home opens. */
-function useAnswer(held: Question | undefined, onUndone: () => void): Api {
+function useAnswer(held: Question | undefined, onUndone: (question: Question) => void): Api {
   const [flow, setFlow] = useState<Flow | null>(null);
-  const [why, setWhy] = useState<string | null>(null);
+  const [why, setWhy] = useState<Failure | null>(null);
+  const [restored, setRestored] = useState<Question | null>(null);
+  const [posting, setPosting] = useState<Question | null>(null);
   const busy = useRef(false);
   const [done, setDone] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -115,9 +131,15 @@ function useAnswer(held: Question | undefined, onUndone: () => void): Api {
     return () => clearTimeout(timer);
   }, [why]);
 
-  const gaveUp = useCallback((id: string) => {
-    setWhy('Not sent: the run ended first.');
-    setDone((ids) => new Set(ids).add(id));
+  useEffect(() => {
+    if (!restored) return undefined;
+    const timer = setTimeout(() => setRestored(null), WHY_MS);
+    return () => clearTimeout(timer);
+  }, [restored]);
+
+  const gaveUp = useCallback((question: Question) => {
+    setWhy({ words: 'Not sent: the run ended first.', question });
+    setDone((ids) => new Set(ids).add(question.id));
     setFlow(null);
   }, []);
   useWatch(flow, setFlow, gaveUp);
@@ -127,22 +149,24 @@ function useAnswer(held: Question | undefined, onUndone: () => void): Api {
     if (!held || followed.current.has(held.id)) return;
     followed.current.add(held.id);
     const until = Date.now() + (held.undoLeftMs ?? 0);
-    setFlow((f) => f ?? { phase: 'sent', question: held, said: saidOf(held), until });
+    setFlow((f) => f ?? { phase: 'sent', question: held, said: saidOf(held), until, adopted: true });
   }, [held]);
 
   const send = useCallback(async (question: Question, body: AnswerBody, said: string) => {
     if (busy.current) return;
     busy.current = true;
     setWhy(null);
+    setPosting(question);
     try {
       followed.current.add(question.id);
       const row = await questionsApi.answer(question.id, body);
       const until = row.undoEndsAt ?? Date.now();
       setFlow({ phase: 'sent', question, said, until });
     } catch (error) {
-      setWhy(`Not sent: ${detailOf(error) ?? 'the board did not answer.'}`);
+      setWhy({ words: `Not sent: ${detailOf(error) ?? 'the board did not answer.'}`, question });
     } finally {
       busy.current = false;
+      setPosting(null);
     }
   }, []);
 
@@ -151,10 +175,11 @@ function useAnswer(held: Question | undefined, onUndone: () => void): Api {
     busy.current = true;
     try {
       await questionsApi.undo(flow.question.id);
-      onUndone();
+      onUndone(flow.question);
+      setRestored({ ...flow.question, state: 'open' });
       setFlow(null);
     } catch (error) {
-      setWhy(`Not undone: ${detailOf(error) ?? 'the board did not answer.'}`);
+      setWhy({ words: `Not undone: ${detailOf(error) ?? 'the board did not answer.'}`, question: flow.question });
     } finally {
       busy.current = false;
     }
@@ -165,8 +190,12 @@ function useAnswer(held: Question | undefined, onUndone: () => void): Api {
     setFlow(null);
   }, [flow]);
 
-  return { flow, why, send, undo, next, done };
+  const forget = useCallback(() => setRestored(null), []);
+  return { flow, why, restored, posting, forget, send, undo, next, done };
 }
+
+/** How long after a question left by itself a click on an answer is taken for one that was meant for it. */
+const SWAP_MS = 500;
 
 /** The open questions, the longest waiting first. */
 const waiting = (questions: readonly Question[]) =>
@@ -176,16 +205,25 @@ const waiting = (questions: readonly Question[]) =>
  * The question to draw. While the pointer or the focus is on the widget, it keeps the one it showed: the next one never
  * slides in under a click.
  */
-function useShown(open: readonly Question[], flow: Flow | null, done: ReadonlySet<string>) {
+function useShown(open: readonly Question[], flow: Flow | null, posting: Question | null) {
   const answering = flow?.question;
   const phase = flow?.phase;
   const [pointer, setPointer] = useState(false);
   const [focus, setFocus] = useState(false);
   const section = useRef<Element | null>(null);
   const last = useRef<Question>();
-  const kept = (pointer || focus) && !done.has(last.current?.id ?? '') ? last.current : undefined;
-  const shown = answering ?? kept ?? open[0];
+  const kept = pointer || focus ? open.find((q) => q.id === last.current?.id) : undefined;
+  const shown = answering ?? posting ?? kept ?? open[0];
+  // one that was answered somewhere else leaves at once: what takes its place must not get a click that was on its way
+  const swappedAt = useRef(0);
+  const acted = useRef(false);
+  const before = last.current;
+  if (before && before.id !== shown?.id && !acted.current && !open.some((q) => q.id === before.id)) {
+    swappedAt.current = Date.now();
+  }
+  acted.current = Boolean(answering ?? posting);
   last.current = shown;
+  const justSwapped = () => Date.now() - swappedAt.current < SWAP_MS;
   // a button that goes away with the focus on it tells nobody: looked for when the widget draws something else
   const drawn = `${shown?.id}/${phase}`;
   useLayoutEffect(() => {
@@ -202,7 +240,7 @@ function useShown(open: readonly Question[], flow: Flow | null, done: ReadonlySe
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocus(false);
     },
   };
-  return { shown, holds };
+  return { shown, holds, justSwapped };
 }
 
 /** Who asked, as the widget names them. */
@@ -239,7 +277,6 @@ function Choice({ label, soft, off, onClick }: { label: string; soft: boolean; o
 /** Two answers. A third and more, and one that needs a reason, are given on the ticket. */
 function Choices({ question, off, send, openTicket }: ChoicesProps) {
   const ordered = [...question.options].sort((a, b) => Number(b.suggested) - Number(a.suggested));
-  // without a ticket there is nowhere to give a third answer, but the board
   const many = ordered.length > 2;
   const choose = (option: QuestionOption) =>
     option.needsReason ? openTicket() : send(question, { key: option.key }, option.label);
@@ -321,8 +358,8 @@ function FieldBody(props: FieldProps & { why: string | null }) {
 function OnItsWay({ flow, why, off, undo }: { flow: Flow; why: string | null; off: boolean; undo: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    button.current?.focus();
-  }, []);
+    if (!flow.adopted) button.current?.focus();
+  }, [flow.adopted]);
   if (flow.phase === 'sending') {
     return (
       <>
@@ -396,13 +433,45 @@ export function YourTurn(props: WidgetProps) {
   const { snapshot, off, ask } = props;
   // F8: the button that was pressed goes away, so the focus goes to what took its place
   const focusBack = useFocusBack('.wg-btns button', '.wg-hit');
-  const answer = useAnswer(snapshot?.answering?.[0], focusBack);
-  // F2: what was typed is kept after "Undo"
+  // only the first answer of the board that Home reads: a later one was given somewhere else, and the next question
+  // is what shows then
+  const [first, setFirst] = useState<{ held?: Question } | null>(null);
+  if (snapshot && !first) setFirst({ held: snapshot.answering?.[0] });
+  // F2: what was typed is kept after "Undo"; after a reload only the board's held answer still has it
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const open = waiting(snapshot?.questions ?? []).filter((q) => !answer.done.has(q.id));
+  const takenBack = useCallback(
+    (question: Question) => {
+      focusBack();
+      const text = question.answer?.text;
+      if (text) setDrafts((all) => (all[question.id] ? all : { ...all, [question.id]: text }));
+    },
+    [focusBack],
+  );
+  const answer = useAnswer(first?.held, takenBack);
+  const listed = snapshot?.questions ?? [];
+  const { restored, forget } = answer;
+  // the snapshot the answer was taken back under is older than "Undo": only a later one is taken at its word
+  const undoneUnder = useRef<typeof snapshot>(null);
+  useEffect(() => {
+    if (!restored) undoneUnder.current = null;
+    else if (!undoneUnder.current) undoneUnder.current = snapshot;
+    else if (snapshot !== undoneUnder.current && snapshot?.questions?.some((q) => q.id === restored.id)) forget();
+  }, [snapshot, restored, forget]);
+  const back = restored && !listed.some((q) => q.id === restored.id) ? [restored] : [];
+  const open = waiting([...listed, ...back]).filter((q) => !answer.done.has(q.id));
   const { flow } = answer;
-  const { shown, holds } = useShown(open, flow, answer.done);
+  const { shown, holds, justSwapped } = useShown(open, flow, answer.posting);
   const more = open.filter((q) => q.id !== shown?.id).length;
+  const { why: failed } = answer;
+  // under another question the reason says which one it is about
+  const why =
+    failed && failed.question.id !== shown?.id
+      ? `${failed.question.ticketId ?? 'The last question'}: ${failed.words}`
+      : (failed?.words ?? null);
+  const send: Api['send'] = async (question, body, said) => {
+    if (!justSwapped()) await answer.send(question, body, said);
+  };
+  const sending = answer.posting !== null;
   const openTicket = () => {
     if (!shown) return;
     if (shown.ticketId) ask({ command: 'open-ticket', project: shown.projectId, ticket: shown.ticketId });
@@ -412,24 +481,24 @@ export function YourTurn(props: WidgetProps) {
   const answered = flow?.phase === 'answered';
 
   let body: ReactNode;
-  if (!shown) body = <NothingToAnswer done={snapshot?.doneToday ?? 0} why={answer.why} />;
+  if (!shown) body = <NothingToAnswer done={snapshot?.doneToday ?? 0} why={why} />;
   else if (flow?.phase === 'answered')
-    body = <Answered question={shown} row={flow.row} why={answer.why} more={more} next={answer.next} />;
+    body = <Answered question={shown} row={flow.row} why={why} more={more} next={answer.next} />;
   else if (flow) {
     body = (
       <QuestionBody question={shown} more={more}>
-        <OnItsWay flow={flow} why={answer.why} off={off} undo={answer.undo} />
+        <OnItsWay flow={flow} why={why} off={off} undo={answer.undo} />
       </QuestionBody>
     );
   } else if (shown.options.length === 0) {
     const setText = (text: string) => setDrafts((all) => ({ ...all, [shown.id]: text }));
-    const field = { question: shown, off, send: answer.send, text: drafts[shown.id] ?? '', setText };
-    body = <FieldBody {...field} why={answer.why} />;
+    const field = { question: shown, off: off || sending, send, text: drafts[shown.id] ?? '', setText };
+    body = <FieldBody {...field} why={why} />;
   } else {
     body = (
       <QuestionBody question={shown} more={more}>
-        {answer.why ? <Why words={answer.why} /> : <Deadline question={shown} now={props.now} />}
-        <Choices question={shown} off={off} send={answer.send} openTicket={openTicket} />
+        {why ? <Why words={why} /> : <Deadline question={shown} now={props.now} />}
+        <Choices question={shown} off={off || sending} send={send} openTicket={openTicket} />
       </QuestionBody>
     );
   }

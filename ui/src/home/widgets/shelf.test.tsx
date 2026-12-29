@@ -3,6 +3,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { question } from '../kit/states';
+import { boxOf } from '../layout';
+import { defaultPlaces } from '../places';
+import { Shelf } from '../Shelf';
 import type { HomeSnapshot, HomeUsage } from '../types';
 import { widgetOf } from '.';
 import { short, sinceDay } from './format';
@@ -230,6 +233,87 @@ describe('Your turn, when things change around it', () => {
     await click('a');
     expect(ask).toHaveBeenCalledWith({ command: 'open-board', project: 'p1' });
   });
+  it('leaves the next question alone when an answer was given somewhere else', async () => {
+    const two = question('q2', { text: 'The second one?', askedAt: '2026-10-14T15:00:00Z' });
+    const update = show('your_turn', snapshot({ questions: [question('q1'), two] }));
+    const held = question('q1', { state: 'answering', answer: { key: 'url', label: 'In the URL' }, undoLeftMs: 7000 });
+    update(snapshot({ questions: [two], answering: [held] }));
+    await wait();
+    expect(said()).toContain('The second one?');
+    expect(said()).not.toContain('sent in');
+  });
+
+  it('lets go of a question under the pointer once it was answered somewhere else', () => {
+    const two = question('q2', { text: 'The second one?', askedAt: '2026-10-14T15:00:00Z' });
+    const update = show('your_turn', snapshot({ questions: [question('q1'), two] }));
+    fireEvent.pointerEnter(widget());
+    update(snapshot({ questions: [two] }));
+    expect(said()).toContain('The second one?');
+  });
+
+  it('names the question a reason is about once another one shows', async () => {
+    const two = question('q2', { text: 'The second one?', askedAt: '2026-10-14T15:00:00Z' });
+    get.mockResolvedValue({ data: [question('q1', { state: 'withdrawn' })] });
+    show('your_turn', snapshot({ questions: [question('q1'), two] }));
+    await click('In the URL');
+    await wait(10_000);
+    await wait();
+    expect(screen.getByRole('alert').textContent).toBe('KAN-q1: Not sent: the run ended first.');
+  });
+  it('drops a question answered elsewhere after "Undo", under the focus too, once the board has listed it', async () => {
+    const update = show('your_turn', snapshot({ questions: [question('q1')] }));
+    await click('In the URL');
+    await click('Undo');
+    update(snapshot({ questions: [] }));
+    update(snapshot({ questions: [question('q1')] }));
+    button('In the URL').focus();
+    update(snapshot({ questions: [] }));
+    expect(screen.queryByRole('button', { name: 'In the URL' })).toBeNull();
+  });
+
+  it('puts the typed text back after "Undo" of an answer found held, as after a reload', async () => {
+    const held = question('q1', { options: [], state: 'answering', answer: { text: 'notes.md' }, undoLeftMs: 7000 });
+    post.mockResolvedValue({ data: question('q1', { options: [] }) });
+    const update = show('your_turn', snapshot({ questions: [], answering: [held] }));
+    await wait();
+    await click('Undo');
+    update(snapshot({ questions: [question('q1', { options: [] })] }));
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('notes.md');
+  });
+});
+
+describe('Your turn, while the board catches up', () => {
+  const two = question('q2', { text: 'The second one?', askedAt: '2026-10-14T15:00:00Z' });
+  const both = () => snapshot({ questions: [question('q1'), two] });
+
+  it('stays on its question while the answer is under way', async () => {
+    post.mockReturnValue(new Promise(() => {}));
+    const update = show('your_turn', both());
+    await click('In the URL');
+    update(snapshot({ questions: [two] }));
+    expect(said()).not.toContain('The second one?');
+    expect((button('In the URL') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('keeps the question taken back until a later snapshot lists it', async () => {
+    const update = show('your_turn', both());
+    await click('In the URL');
+    await click('Undo');
+    update(snapshot({ questions: [two] }));
+    expect(said()).not.toContain('The second one?');
+    update(both());
+    expect(said()).not.toContain('The second one?');
+  });
+
+  it('does not take a click that comes as another question takes the place', async () => {
+    const update = show('your_turn', both());
+    update(snapshot({ questions: [two] }));
+    await click('In the URL');
+    expect(post).not.toHaveBeenCalled();
+    await wait(600);
+    await click('In the URL');
+    expect(post).toHaveBeenCalledWith('/questions/q2/answer', { key: 'url' });
+  });
 });
 
 describe('what a person does not lose', () => {
@@ -264,6 +348,14 @@ describe('what a person does not lose', () => {
     await wait();
     expect(said()).not.toContain('sent in');
     expect(button('In the URL')).toBeTruthy();
+  });
+
+  it('leaves the focus alone for an answer found held when Home opens', async () => {
+    const held = question('q1', { state: 'answering', answer: { key: 'url', label: 'In the URL' }, undoLeftMs: 7000 });
+    show('your_turn', snapshot({ questions: [], answering: [held] }));
+    await wait();
+    expect(button('Undo')).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
   });
 });
 
@@ -317,6 +409,16 @@ describe('Ready to close', () => {
     expect(said()).not.toContain(words);
   });
 
+  it('names the ticket a reason is about once the next one shows', async () => {
+    read(true);
+    const two = { key: 'KAN-6', title: 'Next', criteriaDone: 1, criteriaTotal: 1, testsPass: true };
+    const update = show('ready_to_close', ready);
+    await click('Close the ticket');
+    update(snapshot({ readyToClose: [two] }));
+    await wait();
+    expect(screen.getByRole('alert').textContent).toBe('KAN-5: It is not ready to close any more.');
+  });
+
   it('takes a ticket the board shows as Done for closed, though the reply was lost', async () => {
     get.mockResolvedValueOnce({ data: { status: 'testing', acceptanceCriteria: [{ done: true }] } });
     get.mockResolvedValue({ data: { status: 'done' } });
@@ -325,6 +427,27 @@ describe('Ready to close', () => {
     await click('Close the ticket');
     await click('Close');
     expect(said()).toContain('KAN-5 is closed.');
+  });
+
+  it('puts the focus on the next ticket after "Close", not on the page', async () => {
+    read(true);
+    const two = { key: 'KAN-6', title: 'Next', criteriaDone: 1, criteriaTotal: 1, testsPass: true };
+    const list = snapshot({ readyToClose: [...(ready.readyToClose ?? []), two] });
+    show('ready_to_close', list);
+    await click('Close the ticket');
+    button('Close').focus();
+    await click('Close');
+    await wait(6000);
+    expect(document.activeElement).toBe(button('Close the ticket'));
+  });
+
+  it('puts the focus on the line that says it closed, when nothing else is ready', async () => {
+    read(true);
+    show('ready_to_close', ready);
+    await click('Close the ticket');
+    button('Close').focus();
+    await click('Close');
+    expect(document.activeElement?.textContent).toBe('KAN-5 is closed.');
   });
 
   it("says the server's reason when it refuses", async () => {
@@ -387,6 +510,57 @@ describe('Claude usage', () => {
     expect(said()).toContain('main, week 41%');
     expect(widget().title).toBe('Account spare: 5 hours 8%, week 41%');
     expect(widget().querySelector('button')).toBeNull();
+  });
+});
+
+describe('the content of a widget', () => {
+  it('moves in once: Home standing still and moving again does not play it again', () => {
+    show('checks', snapshot({ pulls: [{ number: 1, key: 'KAN-1', state: 'failed' }] }));
+    const content = () => document.querySelector('.wg-p') as HTMLElement;
+    expect(content().classList.contains('wg-new')).toBe(true);
+    // jsdom has no AnimationEvent, so React listens to the prefixed name
+    const ended = (of: Element) => fireEvent(of, new Event('webkitAnimationEnd', { bubbles: true }));
+    ended(content().firstElementChild!);
+    expect(content().classList.contains('wg-new')).toBe(true);
+    ended(content());
+    expect(content().className).toBe('wg-p');
+  });
+
+  it('shows the widget as failed when one field of the answer is not what it should be', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const props = { state: 'ready' as const, now: NOW, off: false, otherProject: null, ask, retry: vi.fn() };
+    const data = snapshot({ questions: {} as never });
+    const box = boxOf(1600, 1000);
+    render(<Shelf {...props} snapshot={data} box={box} places={defaultPlaces(box.ratio, box.cols)} />);
+    expect(said()).toContain("Couldn't read your questions.");
+    logged.mockRestore();
+  });
+});
+
+describe('a field the server left out or sent wrong', () => {
+  it.each([
+    ['overdue', { overdue: [{ key: 'KAN-1' } as never] }],
+    ['tokens', { tokensByDay: [{ tokens: 1 } as never] }],
+    ['your_turn', { questions: [question('q1', { options: undefined as never })] }],
+    ['review', { reviews: null as never }],
+  ])('does not blank Home (%s)', (id, over) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const props = { state: 'ready' as const, now: NOW, off: false, otherProject: null, ask, retry: vi.fn() };
+    const box = boxOf(1600, 1000);
+    const places = defaultPlaces(box.ratio, box.cols);
+    render(<Shelf {...props} snapshot={snapshot(over as Partial<HomeSnapshot>)} box={box} places={places} />);
+    expect(document.querySelectorAll('section').length).toBeGreaterThan(5);
+    expect(widgetOf(id)).toBeTruthy();
+    logged.mockRestore();
+  });
+});
+
+describe('a long account name', () => {
+  it('is cut by how wide it is drawn: a CJK letter takes two', () => {
+    const account = (name: string) =>
+      ({ account: name, readAt: '2026-10-14T14:00:00Z', fiveHour: { used: 5 } }) as HomeUsage;
+    show('claude_usage', snapshot({ usage: [account('开发团队共享账户名称很长'), account('b')] }));
+    expect(said()).toContain('开发团队共享…');
   });
 });
 

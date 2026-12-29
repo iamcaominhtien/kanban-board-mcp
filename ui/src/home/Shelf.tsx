@@ -22,7 +22,10 @@ export function Shelf({ box, places, ...props }: ShelfProps) {
           const Body = kind.component;
           return (
             <div key={place.id} className="place" style={{ left: x, top: y }}>
-              <Guard answer={props.snapshot} fallback={<Body size={place.size} {...props} state="failed" />}>
+              <Guard
+                answer={props.snapshot}
+                fallback={<Body size={place.size} {...props} snapshot={null} state="failed" />}
+              >
                 <Body size={place.size} {...props} />
               </Guard>
             </div>

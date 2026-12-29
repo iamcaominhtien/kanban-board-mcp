@@ -84,12 +84,21 @@ function useArrival(ready: boolean, empty: boolean): boolean {
   return last.arrived;
 }
 
+/** The classes of the content: what moves it in is there until it has moved. */
+function classOfContent(moved: boolean, arrived: boolean | undefined): string {
+  if (moved) return 'wg-p';
+  return arrived ? 'wg-p wg-new wg-arrives' : 'wg-p wg-new';
+}
+
 /** A widget. `children` is its content once it is read. */
 export function Frame(props: FrameProps) {
   const { id, name, tone, size, state, off, retry, onOpen, onAdd, children, what = 'the project' } = props;
   const ready = state === 'ready' && !onAdd;
   const empty = props.empty ?? false;
   const arrived = useArrival(ready, empty) || props.arrives;
+  // the content moves in once: Home standing still and moving again must not play it again
+  const drawn = `${state}/${empty}/${props.face ?? ''}`;
+  const [moved, setMoved] = useState<string | null>(null);
   return (
     <section
       className={`wg wg-${size} wg-k-${id} t-${groundOf(tone, state, empty)}`}
@@ -103,7 +112,11 @@ export function Frame(props: FrameProps) {
         <button type="button" className="wg-hit" aria-label={props.openLabel ?? name} disabled={off} onClick={onOpen} />
       )}
       {/* drawn anew when its face changes: that is what fades the new content in */}
-      <div key={`${state}/${empty}/${props.face ?? ''}`} className={arrived ? 'wg-p wg-arrives' : 'wg-p'}>
+      <div
+        key={drawn}
+        className={classOfContent(moved === drawn, arrived)}
+        onAnimationEnd={(e) => e.target === e.currentTarget && setMoved(drawn)}
+      >
         {ready && children}
         {state === 'ready' && onAdd && (
           <>

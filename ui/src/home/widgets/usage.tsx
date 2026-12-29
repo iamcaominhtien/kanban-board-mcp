@@ -8,8 +8,24 @@ import { Art, Frame, Head } from './Widget';
 /** A reading older than this says when it was taken. */
 const OLD_MS = 3_600_000;
 
-/** An account's name, cut where it would run over the number. */
-const short = (name: string) => (name.length > 16 ? `${name.slice(0, 15)}…` : name);
+/** How wide a letter is drawn, in Latin letters: CJK and other wide scripts take two. */
+const widthOf = (letter: string) => ((letter.codePointAt(0) ?? 0) >= 0x2e80 ? 2 : 1);
+
+/** A name alone before the week, and one with more to say between them. */
+const NAME_WIDTH = 14;
+const SHORT_NAME_WIDTH = 8;
+
+/** An account's name, cut where its line would run onto the moon. */
+function cutName(name: string, room = NAME_WIDTH): string {
+  const kept: string[] = [];
+  let width = 0;
+  for (const letter of name) {
+    width += widthOf(letter);
+    if (width > room) return `${kept.slice(0, -1).join('')}…`;
+    kept.push(letter);
+  }
+  return name;
+}
 
 /** A percent as the widget can draw it. */
 const percent = (used: number) => Math.min(100, Math.max(0, Math.round(used) || 0));
@@ -21,10 +37,11 @@ const lastUsed = (usage: readonly HomeUsage[]) =>
 /** What stands before "week 41%": when it opens, or opened, or was read; with two accounts, whose it is. */
 function note(shown: HomeUsage, accounts: number, now: number): string | null {
   // with two accounts, whose reading it is stands before what is odd about it
-  const name = short(shown.account);
+  const old = now - Date.parse(shown.readAt) > OLD_MS;
+  const name = cutName(shown.account, shown.openedAt || old ? SHORT_NAME_WIDTH : NAME_WIDTH);
   const whose = accounts > 1 ? `${name}, ` : '';
-  if (shown.openedAt) return `${whose}opened again at ${when(shown.openedAt, now)}`;
-  if (now - Date.parse(shown.readAt) > OLD_MS) return `${whose}read ${age(shown.readAt, now)} ago`;
+  if (shown.openedAt) return `${whose}opened again ${when(shown.openedAt, now)}`;
+  if (old) return `${whose}read ${age(shown.readAt, now)} ago`;
   if (accounts > 1) return name;
   const resets = shown.fiveHour?.resetsAt;
   return resets ? `opens ${when(resets, now)}` : null;
@@ -39,7 +56,10 @@ export function ClaudeUsage(props: WidgetProps) {
   const five = shown?.fiveHour;
   const used = percent(five?.used ?? 0);
   const rest = others.map(sentence).join('. ');
-  const tip = shown && shown.account.length > 16 ? [shown.account, rest].filter(Boolean).join('. ') : rest;
+  const tip =
+    shown && cutName(shown.account, SHORT_NAME_WIDTH) !== shown.account
+      ? [shown.account, rest].filter(Boolean).join('. ')
+      : rest;
   const week = shown?.sevenDay ? `week ${shown.sevenDay.used}%` : null;
   return (
     <Frame
@@ -56,7 +76,7 @@ export function ClaudeUsage(props: WidgetProps) {
           <Art size="2x1">{moon(used)}</Art>
           <Head>Claude, 5 hours</Head>
           <span className="wg-n n-56 up-14">{used}%</span>
-          <span className="wg-s w-180 low">
+          <span className="wg-s wg-note low">
             {[note(shown, others.length + 1, props.now), week].filter(Boolean).join(', ')}
           </span>
           {rest && <span className="sr">{rest}</span>}

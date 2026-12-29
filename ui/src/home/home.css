@@ -871,6 +871,10 @@ body:has(.desk) {
 .desk .up-8 {
   margin-top: var(--space-8);
 }
+/* the moon begins 160px after the words */
+.desk .wg-s.wg-note {
+  max-width: calc(var(--size-180) - var(--space-24) - var(--space-4));
+}
 .desk .w-180 {
   max-width: var(--size-180);
 }
@@ -1068,10 +1072,10 @@ body:has(.desk) {
 }
 
 /* the moves of a widget (`states.json`); their times are in `motion.ts`, and nothing moves when Home stands still */
-.desk.is-live .wg-p {
+.desk.is-live .wg-p.wg-new {
   animation: home-fade var(--fade-ms) var(--ease-out) backwards;
 }
-.desk.is-live .wg-p.wg-arrives {
+.desk.is-live .wg-p.wg-new.wg-arrives {
   animation: home-drop var(--arrive-ms) var(--ease-out) backwards;
 }
 @keyframes home-drop {
@@ -1088,8 +1092,8 @@ body:has(.desk) {
     outline-color var(--tint-ms) var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
-  .desk.is-live .wg-p,
-  .desk.is-live .wg-p.wg-arrives {
+  .desk.is-live .wg-p.wg-new,
+  .desk.is-live .wg-p.wg-new.wg-arrives {
     animation: none;
   }
   .desk.is-live .an,
@@ -1118,4 +1122,11 @@ body:has(.desk) {
 .desk .wg-b,
 .desk .wg-s {
   overflow-wrap: anywhere;
+}
+/*
+ * A fading content is a layer of its own, and would lie under the button over the whole widget: a click on an answer
+ * would open the ticket. The content takes no pointer itself, only its buttons do.
+ */
+.desk .wg-p.wg-new {
+  z-index: var(--layer-widget);
 }

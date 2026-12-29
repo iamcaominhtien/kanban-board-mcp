@@ -1,5 +1,5 @@
 /** "Ready to close": a finished ticket that is still open. A click asks, then sets it to Done. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { client } from '../../api/client';
 import type { ReadyTicket } from '../types';
 import { detailOf } from './detail';
@@ -49,7 +49,7 @@ async function close({ key, criteriaTotal }: ReadyTicket): Promise<string | null
 function useClosing(list: readonly ReadyTicket[]) {
   const [asked, setAsked] = useState<ReadyTicket | null>(null);
   const [closed, setClosed] = useState<string | null>(null);
-  const [why, setWhy] = useState<string | null>(null);
+  const [why, setWhy] = useState<{ words: string; key: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const still = useRef(false);
 
@@ -70,20 +70,22 @@ function useClosing(list: readonly ReadyTicket[]) {
   // a question about a ticket that is not ready any more is not asked further
   const gone = asked && !busy && !list.some((t) => t.key === asked.key);
   useEffect(() => {
-    if (!gone) return;
+    if (!gone || !asked) return;
     setAsked(null);
-    setWhy('Not closed: it is not ready any more.');
-  }, [gone]);
+    setWhy({ words: 'It is not ready to close any more.', key: asked.key });
+  }, [gone, asked]);
 
   const confirm = async (ticket: ReadyTicket) => {
     if (still.current) return;
     still.current = true;
+    // the question goes away with the focus on it
+    focusBack();
     setBusy(true);
     const failed = await close(ticket);
     still.current = false;
     setBusy(false);
     setAsked(null);
-    if (failed) setWhy(`Not closed: ${failed}`);
+    if (failed) setWhy({ words: `Not closed: ${failed}`, key: ticket.key });
     else setClosed(ticket.key);
   };
   const ask = (ticket: ReadyTicket) => {
@@ -112,16 +114,19 @@ function Confirm({ ticket, off, onClose, onKeep }: ConfirmProps) {
   useEffect(() => {
     button.current?.focus();
   }, []);
+  const escape = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') onKeep();
+  };
   return (
     <>
       <Head>Close {ticket.key}?</Head>
       <span className="wg-s">It moves to Done and leaves this widget.</span>
       <span className="wg-grow" />
-      <span className="wg-btns" onKeyDown={(e) => e.key === 'Escape' && onKeep()}>
-        <button ref={button} type="button" className="an" disabled={off} onClick={onClose}>
+      <span className="wg-btns">
+        <button ref={button} type="button" className="an" disabled={off} onClick={onClose} onKeyDown={escape}>
           Close
         </button>
-        <button type="button" className="an an-soft" disabled={off} onClick={onKeep}>
+        <button type="button" className="an an-soft" disabled={off} onClick={onKeep} onKeyDown={escape}>
           Keep
         </button>
       </span>
@@ -132,11 +137,20 @@ function Confirm({ ticket, off, onClose, onKeep }: ConfirmProps) {
 const moreWait = (count: number) => (count === 1 ? '1 more waits.' : `${count} more wait.`);
 
 function Closed({ ticket, others }: { ticket: string; others: number }) {
+  const line = useRef<HTMLOutputElement>(null);
+  // the buttons are gone and there may be nothing else to press: the words that say so take the focus they left
+  useEffect(() => {
+    if (document.activeElement !== document.body) return;
+    line.current?.setAttribute('tabindex', '-1');
+    line.current?.focus();
+  }, []);
   return (
     <>
       <Head>Ready to close</Head>
       <span className="wg-grow" />
-      <output className="wg-b">{ticket} is closed.</output>
+      <output ref={line} className="wg-b">
+        {ticket} is closed.
+      </output>
       <span className="wg-s">{others ? moreWait(others) : 'No other ticket is waiting.'}</span>
     </>
   );
@@ -169,26 +183,34 @@ export function ReadyToClose(props: WidgetProps) {
   const { asked, closed } = closing;
   const next = list.find((t) => t.key !== closed);
   // the ticket after a closed one comes down into its place
-  const afterOne = useRef(false);
-  if (closed) afterOne.current = true;
+  const [after, setAfter] = useState<string | null>(null);
+  if (closed && after !== closed) setAfter(closed);
   const done = closed !== null;
   const empty = !asked && !next && !done;
-  const open = !asked && !done && next ? () => closing.ask(next) : undefined;
+  const ask = (ticket: ReadyTicket) => {
+    setAfter(null);
+    closing.ask(ticket);
+  };
+  const open = !asked && !done && next ? () => ask(next) : undefined;
+
+  // under another ticket the reason says which one it is about
+  const failed = closing.why;
+  const why = failed && failed.key !== next?.key ? `${failed.key}: ${failed.words}` : (failed?.words ?? null);
 
   let body;
   if (asked) {
     const confirm = () => void closing.confirm(asked);
     body = <Confirm ticket={asked} off={props.off || closing.busy} onClose={confirm} onKeep={closing.keep} />;
   } else if (closed) body = <Closed ticket={closed} others={closing.others} />;
-  else if (next) body = <Ready ticket={next} why={closing.why} />;
+  else if (next) body = <Ready ticket={next} why={why} />;
   else {
     body = (
       <>
         <Head>Ready to close</Head>
         <span className="wg-grow" />
-        {closing.why && (
+        {why && (
           <span className="wg-s t-red" role="alert">
-            {closing.why}
+            {why}
           </span>
         )}
         <span className="wg-s">No ticket is finished and still open.</span>
@@ -205,7 +227,7 @@ export function ReadyToClose(props: WidgetProps) {
       what="finished tickets"
       face={`${asked?.key}/${closed}/${next?.key}`}
       title={asked || done ? undefined : next?.title}
-      arrives={!done && afterOne.current}
+      arrives={!done && !asked && after !== null && !closing.why}
       empty={empty}
       onOpen={open}
       openLabel="Close the ticket"

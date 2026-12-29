@@ -188,6 +188,23 @@ export default {
       await home();
       const turn = widget('Your turn');
       await turn.getByText('Take the picture from staging?').waitFor({ timeout: 15000 });
+      // held at its first frame: a button of a content that is still fading in takes the click itself
+      await turn.getByRole('button', { name: 'Yes, staging' }).waitFor();
+      const under = await turn.evaluate((section) => {
+        const button = [...section.querySelectorAll('button')].find((b) => b.textContent === 'Yes, staging');
+        const content = section.querySelector('.wg-p');
+        content.classList.add('wg-new');
+        for (const animation of content.getAnimations()) {
+          animation.pause();
+          animation.currentTime = 0;
+        }
+        const box = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        const moving = content.getAnimations().length;
+        for (const animation of content.getAnimations()) animation.finish();
+        return { moving, onButton: button.contains(hit) };
+      });
+      if (!under.moving || !under.onButton) throw new Error(JSON.stringify(under));
       await turn.getByRole('button', { name: 'Yes, staging' }).click();
       await turn.getByText('Yes, staging: sent in 10 s').waitFor();
       await turn.getByRole('button', { name: 'Undo' }).click();

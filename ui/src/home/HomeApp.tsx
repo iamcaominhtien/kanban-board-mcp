@@ -218,7 +218,7 @@ function BoardArea({ data, held, ask, ...board }: BoardAreaProps) {
       />
       <Board
         {...board}
-        reviews={new Set(data?.reviews.map((r) => r.key))}
+        reviews={new Set(data?.reviews?.map((r) => r.key))}
         onOpenTicket={(ticket) => ask({ command: 'open-ticket', project, ticket })}
         onOpenColumn={(status) => ask({ command: 'open-column', project, status })}
       />

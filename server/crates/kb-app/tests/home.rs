@@ -1518,4 +1518,6 @@ async fn an_answer_the_board_still_holds_is_listed_apart_from_the_open_questions
     assert_eq!(body["questions"].as_array().map(Vec::len), Some(0), "{body:#}");
     assert_eq!(body["answering"][0]["id"], id.as_str(), "{body:#}");
     assert!(body["answering"][0]["undo_left_ms"].as_i64().is_some_and(|left| left > 0), "{body:#}");
+    // "Undo" is the answerer's: nobody else is offered it
+    assert!(h.home("Minh Le", "").await.get("answering").is_none());
 }

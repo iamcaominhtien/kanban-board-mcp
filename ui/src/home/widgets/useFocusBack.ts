@@ -9,7 +9,9 @@ export function useFocusBack(...selectors: string[]): () => void {
   useEffect(() => {
     const target = selectors.map((s) => widget.current?.querySelector<HTMLElement>(s)).find(Boolean);
     if (!target) return;
-    target.focus();
+    // never from where the person has taken the focus since
+    const at = document.activeElement;
+    if (!at || at === document.body || widget.current?.contains(at)) target.focus();
     widget.current = null;
   });
   return useRef(() => {

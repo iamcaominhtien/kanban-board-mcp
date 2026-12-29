@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { cardLabel, cardOf, fill, since, stepLine, type CardView } from './cards';
 import { boxOf, fits, floorOf, rowsAsked, shelfRows, shownColumns, slot, type Place } from './layout';
 import { defaultPlaces } from './places';
-import { defaultPlaces } from './places';
 import type { HomeColumn, HomeTicket } from './types';
 
 const column = (status: HomeColumn['status']): HomeColumn => ({ status, name: status, total: 0, tickets: [] });
