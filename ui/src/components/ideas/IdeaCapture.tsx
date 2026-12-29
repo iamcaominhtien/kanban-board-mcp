@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAppCommand } from '../../utils/appCommands';
+import { ROLE_DIALOG } from '../../utils/openDialogs';
 import { CaptureContext, type CapturePrefill } from './captureContext';
 import { pickedText, prefillFrom } from './ideaSource';
 import { SelectionIdeaButton } from './MakeIdea';
@@ -17,7 +18,7 @@ function isTyping(target: EventTarget | null): boolean {
 function workPlace(): HTMLElement | null {
   const at = window.getSelection()?.anchorNode ?? document.activeElement;
   const el = at instanceof Element ? at : at?.parentElement;
-  return el?.closest<HTMLElement>('[contenteditable="true"], [data-idea-source], [role="dialog"]') ?? null;
+  return el?.closest<HTMLElement>(`[contenteditable="true"], [data-idea-source], ${ROLE_DIALOG}`) ?? null;
 }
 
 /**
@@ -26,7 +27,7 @@ function workPlace(): HTMLElement | null {
  */
 function comeBack(to: HTMLElement | null) {
   if (document.activeElement && document.activeElement !== document.body) return;
-  const el = to?.isConnected ? to : Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).pop();
+  const el = to?.isConnected ? to : Array.from(document.querySelectorAll<HTMLElement>(ROLE_DIALOG)).pop();
   if (!el) return;
   if (!el.hasAttribute('tabindex') && !el.isContentEditable) el.tabIndex = -1;
   el.focus({ preventScroll: true });
