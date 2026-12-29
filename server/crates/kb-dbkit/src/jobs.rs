@@ -87,7 +87,10 @@ fn attachments() -> Value {
 fn replace_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     let written = path.with_extension("tmp");
     std::fs::write(&written, text)?;
-    std::fs::rename(&written, path)
+    // the text may hold the target's password, encrypted: nothing of it stays behind
+    std::fs::rename(&written, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&written);
+    })
 }
 
 fn state_path() -> PathBuf {
@@ -432,7 +435,7 @@ impl Job {
         let fingerprint = m.source_fingerprint().await?;
         self.inner(|i| i.fingerprint = Some(fingerprint));
         if self.inner(|i| i.mode == "empty") {
-            self.inner(|i| {
+            self.settle(|i| {
                 i.state = "verifying";
                 i.verify = Some(json!({
                     "ok": true,
@@ -536,8 +539,7 @@ impl Job {
             mover.close().await;
         }
         drop(guard);
-        self.inner(|i| i.state = "cancelled");
-        self.save();
+        self.settle(|i| i.state = "cancelled");
     }
 
     /// Ask an AI about the stop, in the background.
@@ -601,16 +603,15 @@ impl Job {
         let switched = self.switch_now(force).await;
         let outcome = match switched {
             Ok(()) => {
-                self.inner(|i| i.state = "switched");
+                self.settle(|i| i.state = "switched");
                 Ok(())
             }
             Err(Failure::Job(exc)) => Err(exc),
             Err(exc) => {
-                self.inner(|i| i.state = "verified");
+                self.settle(|i| i.state = "verified");
                 Err(JobError::new("switch", format!("The switch did not happen: {exc}")).status(500))
             }
         };
-        self.save();
         outcome
     }
 
@@ -628,7 +629,7 @@ impl Job {
                 let ok = verify["ok"] == json!(true);
                 self.inner(|i| i.verify = Some(verify));
                 if !ok {
-                    self.inner(|i| i.state = "verified_with_differences");
+                    self.settle(|i| i.state = "verified_with_differences");
                     return Err(JobError::new("verify", "The latest changes did not copy cleanly.").into());
                 }
             }
@@ -766,6 +767,8 @@ pub fn require() -> Result<Arc<Job>, JobError> {
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    // Windows may refuse either side for a moment while a file is renamed over
+    #[cfg(unix)]
     #[test]
     fn a_reader_of_the_state_file_never_sees_half_of_it() {
         let folder = tempfile::tempdir().expect("tmp");

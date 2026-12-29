@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
 use crate::db::save_notification;
+use crate::delivery::mark_dirty;
 use crate::delivery::{announce, head_id};
 use crate::error::Result;
 use crate::helpers::{self, dumps, loads_map, local, now_iso, parse, person_key, plural, utcnow};
@@ -363,12 +364,15 @@ async fn reconcile_inner() -> Result<i64> {
             Err(e) => tracing::error!("Could not check notification {}: {e}", same[0].id),
         }
     }
-    // what closes a row may have come in while the rows were looked at, a reply above all: its own notice is written
-    // first, so the log tells the two in the order they happened
-    if !over.is_empty() {
-        flush_pending().await?;
-    }
+    // a reply that came in while the rows were looked at closes its thread's rows only after its own notice is
+    // written, so the log tells the two in the order they happened. The next pass does both: writing the notice here
+    // could merge it into a row read before, which is about to be closed
+    let replying = !crate::delivery::LATER.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
     for (same, (reason, by, gone)) in over {
+        if replying && same[0].target_kind.as_deref() == Some("thread") {
+            mark_dirty();
+            continue;
+        }
         if gone {
             // The row says so and offers only Dismiss; it is not closed quietly
             mark_gone(&session, &same, &reason).await?;
