@@ -400,7 +400,7 @@ function Tickets({
   };
   return (
     <ol className="pl-list" ref={list}>
-      {tickets.map(row)}
+      {tickets.map((ticket, index) => row(ticket, index))}
     </ol>
   );
 }

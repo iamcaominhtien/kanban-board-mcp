@@ -70,7 +70,7 @@ function Lacking(props: Readonly<PlanRowProps>) {
       {ready.fixing && (
         <output className="gl-working">
           <span className="ck-spin" />
-          BA is answering in the ticket
+          {'BA is answering in the ticket'}
         </output>
       )}
       <Missing items={ready.missing} />
