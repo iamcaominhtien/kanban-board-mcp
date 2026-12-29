@@ -4,10 +4,10 @@ import type { Box } from './layout';
 import type { Period } from './types';
 
 /** The one line beside the project. */
-export function Line({ box, alert, children }: { box: Box; alert?: boolean; children: ReactNode }) {
+export function Line({ alert, children }: { alert?: boolean; children: ReactNode }) {
   const Tag = alert ? 'div' : 'output';
   return (
-    <Tag className="hello hello-top" role={alert ? 'alert' : undefined} style={{ left: box.left + 340 }}>
+    <Tag className="hello hello-top" role={alert ? 'alert' : undefined}>
       {children}
     </Tag>
   );

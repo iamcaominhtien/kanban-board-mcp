@@ -112,7 +112,7 @@ export function secondLine(card: CardView, whole: boolean): string {
 export function cardLabel(card: CardView, whole: boolean): string {
   const rest = whole ? [card.team, card.line] : [card.whoName, secondLine(card, false).replace(card.key, '')];
   const said = rest.map((s) => s.replace(/^, /, '')).filter(Boolean);
-  return `${card.key}, ${card.title}. ${said.join(', ')}`;
+  return [`${card.key}, ${card.title}.`, said.join(', ')].filter(Boolean).join(' ');
 }
 
 /** Done shows at most this many cards. */

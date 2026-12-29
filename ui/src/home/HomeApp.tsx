@@ -83,7 +83,6 @@ function appProject(): string | null {
 }
 
 interface LineProps {
-  box: Box;
   reading: Reading;
   opening: string | null;
   otherWaits: boolean;
@@ -92,13 +91,13 @@ interface LineProps {
 }
 
 /** The one line beside the project, the most pressing first; the orange button of `Header` counts as one. */
-function Lines({ box, reading, opening, otherWaits, waiting, onShowNow }: LineProps) {
+function Lines({ reading, opening, otherWaits, waiting, onShowNow }: LineProps) {
   if (reading.state === 'offline' && reading.since !== null) {
-    return <Line box={box}>Not connected since {clock(reading.since)}</Line>;
+    return <Line>Not connected since {clock(reading.since)}</Line>;
   }
   if (reading.state === 'failed') {
     return (
-      <Line box={box} alert>
+      <Line alert>
         Couldn't read the board.
         <button type="button" onClick={reading.retry}>
           Try again
@@ -106,10 +105,10 @@ function Lines({ box, reading, opening, otherWaits, waiting, onShowNow }: LinePr
       </Line>
     );
   }
-  if (opening) return <Line box={box}>{opening}</Line>;
+  if (opening) return <Line>{opening}</Line>;
   if (otherWaits || !waiting) return null;
   return (
-    <Line box={box}>
+    <Line>
       {waiting === 1 ? '1 change waits' : `${waiting} changes wait`} while the pointer is on the board
       <button type="button" onClick={onShowNow}>
         Show now
@@ -214,25 +213,29 @@ export default function HomeApp() {
   return (
     <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
       <Painting box={box} />
-      {!noProject && boardState !== 'failed' && (
-        <Header
-          box={box}
-          project={project}
-          projects={data?.projects ?? []}
-          days={settings.days}
-          quiet={off || opening !== null}
-          onProject={(id) => change({ project: id })}
-          onDays={(days) => change({ days })}
+      {/* the project and, in one row with it, what there is to say: a long name pushes the rest along */}
+      <div className="dtop" style={{ marginLeft: box.left, paddingTop: box.head - 62 }}>
+        {!noProject && boardState !== 'failed' ? (
+          <Header
+            box={box}
+            project={project}
+            projects={data?.projects ?? []}
+            days={settings.days}
+            quiet={off || opening !== null}
+            onProject={(id) => change({ project: id })}
+            onDays={(days) => change({ days })}
+          />
+        ) : (
+          <span className="dtop-chip" />
+        )}
+        <Lines
+          reading={reading}
+          opening={opening}
+          otherWaits={otherWaits}
+          waiting={held.waiting}
+          onShowNow={held.showNow}
         />
-      )}
-      <Lines
-        box={box}
-        reading={reading}
-        opening={opening}
-        otherWaits={otherWaits}
-        waiting={held.waiting}
-        onShowNow={held.showNow}
-      />
+      </div>
       {noProject && <NoProject box={box} off={off} onAdd={() => ask({ command: 'new-project' })} />}
       {project && empty && (
         <Nothing

@@ -61,7 +61,7 @@ interface Row {
 }
 
 /** A menu under the chip: arrows move, Enter chooses, Escape or a click outside closes it. */
-function Menu({ label, rows, x, onClose }: { label: string; rows: Row[]; x: number; onClose: () => void }) {
+function Menu({ label, rows, box, onClose }: { label: string; rows: Row[]; box: Box; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -97,7 +97,7 @@ function Menu({ label, rows, x, onClose }: { label: string; rows: Row[]; x: numb
       role="menu"
       aria-label={label}
       tabIndex={-1}
-      style={{ left: x, top: 152 }}
+      style={{ left: box.left, top: box.head - 6 }}
       onKeyDown={onKey}
     >
       {rows.map((row) => (
@@ -133,7 +133,6 @@ export interface HeaderProps {
 export function Header({ box, project, projects, days, quiet, onProject, onDays }: HeaderProps) {
   const [menu, setMenu] = useState<'project' | 'days' | null>(null);
   const chip = useRef<HTMLButtonElement>(null);
-  const y = box.head - 62;
   const close = () => {
     setMenu(null);
     chip.current?.focus();
@@ -161,33 +160,28 @@ export function Header({ box, project, projects, days, quiet, onProject, onDays 
 
   return (
     <>
-      <button
-        ref={chip}
-        type="button"
-        className="dchip dchip-proj"
-        style={{ left: box.left, top: y }}
-        aria-haspopup="menu"
-        aria-expanded={menu !== null}
-        disabled={!project}
-        onClick={() => setMenu(menu ? null : 'project')}
-      >
-        {icon('i-18 i-sun', 'M4 4h16v12h-6v-6h-4v10H4z')}
-        <b>{project?.name ?? 'Loading'}</b> <span>{project ? periodWords(days) : ''}</span>
-        {icon('i-16', 'M6 9l6 6 6-6')}
-      </button>
-      {other && (
+      <span className="dtop-chip">
         <button
+          ref={chip}
           type="button"
-          className="dchip dchip-alert"
-          style={{ left: box.left + 340, top: y }}
+          className="dchip dchip-proj"
           aria-haspopup="menu"
-          onClick={() => setMenu('project')}
+          aria-expanded={menu !== null}
+          disabled={!project}
+          onClick={() => setMenu(menu ? null : 'project')}
         >
+          {icon('i-18 i-sun', 'M4 4h16v12h-6v-6h-4v10H4z')}
+          <b>{project?.name ?? 'Loading'}</b> <span>{project ? periodWords(days) : ''}</span>
+          {icon('i-16', 'M6 9l6 6 6-6')}
+        </button>
+      </span>
+      {other && (
+        <button type="button" className="dchip dchip-alert" aria-haspopup="menu" onClick={() => setMenu('project')}>
           {other}
         </button>
       )}
-      {menu === 'project' && <Menu label="Project" rows={projectRows} x={box.left} onClose={close} />}
-      {menu === 'days' && <Menu label="Show changes from" rows={dayRows} x={box.left} onClose={close} />}
+      {menu === 'project' && <Menu label="Project" rows={projectRows} box={box} onClose={close} />}
+      {menu === 'days' && <Menu label="Show changes from" rows={dayRows} box={box} onClose={close} />}
     </>
   );
 }

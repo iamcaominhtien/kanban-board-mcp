@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardOf, fill, since, stepLine, type CardView } from './cards';
+import { cardLabel, cardOf, fill, since, stepLine, type CardView } from './cards';
 import { boxOf, fits, floorOf, rowsAsked, shelfRows, shownColumns, slot, type Place } from './layout';
 import { defaultPlaces } from './places';
 import type { HomeColumn, HomeTicket } from './types';
@@ -99,6 +99,11 @@ describe('a card', () => {
     expect(cardOf(ticket(), none).sub).toBe('KAN-1');
     expect(cardOf(ticket({ title: 'Sổ tay công thức nấu ăn của mẹ' }), none).sub).toBe('');
     expect(cardOf(ticket({ why: 'review' }), new Set(['KAN-1'])).sub).toBe('KAN-1, asks for your review');
+  });
+
+  it('is read without a dangling space when there is nothing more to say', () => {
+    expect(cardLabel(cardOf(ticket({ person: null }), none), false)).toBe('KAN-1, Short title.');
+    expect(cardLabel(cardOf(ticket(), none), false)).toBe('KAN-1, Short title. Ha My');
   });
 
   it('counts the time since a step began in minutes, hours and days', () => {

@@ -86,8 +86,19 @@ body:has(.desk) {
 }
 
 /* ---- the header: the project chip, and the line or button beside it ---- */
+.desk .dtop {
+  display: flex;
+  gap: var(--space-12);
+  align-items: flex-start;
+  width: max-content;
+}
+/* the line and the orange button start where the design puts them, or after a chip that is longer than that */
+.desk .dtop-chip {
+  display: flex;
+  min-width: calc(340px - var(--space-12));
+}
 .desk .dchip {
-  position: absolute;
+  position: relative;
   height: var(--size-48);
   display: inline-flex;
   align-items: center;
@@ -155,7 +166,7 @@ body:has(.desk) {
   z-index: var(--layer-widget);
 }
 .desk .hello.hello-top {
-  top: var(--space-96);
+  position: relative;
 }
 .desk .hello button {
   display: inline-flex;
@@ -331,6 +342,8 @@ body:has(.desk) {
 }
 .desk .tk .tt {
   display: block;
+  /* as the boards set a card's title (`.K .tt`) */
+  letter-spacing: -0.01em;
   font-size: var(--text-15);
   font-weight: var(--weight-700);
   line-height: var(--leading-tight);

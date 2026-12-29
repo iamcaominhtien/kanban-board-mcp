@@ -59,6 +59,22 @@ export default {
         (tab) => tab.getByPlaceholder('Ticket title…').waitFor({ timeout: 20000 }),
       );
     });
+    await s.step('a long project name is cut, and the line beside it does not lie over it', async () => {
+      const [alpha] = (await api('get', '/projects')).filter((x) => x.name === 'Alpha');
+      await api('patch', `/projects/${alpha.id}`, { name: 'Alpha, the shop of the whole family on the old harbour street' });
+      await chip('Alpha, the shop').waitFor();
+      await newTab(
+        () => p.getByRole('button', { name: 'Open Open board' }).click(),
+        (tab) => tab.getByRole('heading', { name: /^Alpha, the shop/, level: 1 }).waitFor({ timeout: 20000 }),
+      );
+      const name = await chip('Alpha, the shop').boundingBox();
+      const line = await p.getByText('The board opens in the app').boundingBox();
+      if (line.x < name.x + name.width) throw new Error(`the line starts at ${line.x}, the chip ends at ${name.x + name.width}`);
+      if (name.width > 560) throw new Error(`the chip is ${name.width} wide`);
+      await s.shot('long');
+      await api('patch', `/projects/${alpha.id}`, { name: 'Alpha' });
+      await chip('Alpha last').waitFor();
+    });
     await s.step('the period and the project are remembered', async () => {
       await chip('Alpha last 7 days').click();
       await p.getByRole('menuitemradio', { name: 'Show changes from: 7 days' }).click();
