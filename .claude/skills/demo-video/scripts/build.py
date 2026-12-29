@@ -3,6 +3,9 @@ spotlight, hand cursor, intro and outro; Playwright drives the app and the brows
 the voice, clicks, typing, whoosh and music are made by code and mixed; ffmpeg muxes it all into an MP4.
 
   python3 build.py scenarios/kanban-tour.json --url http://127.0.0.1:PORT/ --out /tmp/demo-out
+
+A scenario or a scene may say what its board needs (`"needs": ["fake", "clock"]`, both flags of start_board.py). A
+scenario whose board lacks one stops; a scene that lacks one is left out, and the build says so.
 """
 import argparse, asyncio, base64, json, os, re, subprocess, sys, time
 from pathlib import Path
@@ -25,8 +28,21 @@ SCROLL_JS = """([to, ms]) => new Promise(res => {
   const step=(t)=>{ const k=Math.min((t-t0)/ms,1), e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2; best.scrollTop=from+(target-from)*e; k<1?requestAnimationFrame(step):res(max); };
   requestAnimationFrame(step); })"""
 
+def lacking(needs, board) -> str:
+    """The flags of `start_board.py start` that `needs` asks for and the board was not started with, `""` for none."""
+    return " and ".join(f"--{n}" for n in needs or [] if not board.get(n))
+
 async def main(a):
     sc = json.loads(Path(a.scenario).read_text())
+    board = common.board_of(a.url)
+    a.clock = a.clock or board.get("clock")
+    have = {**board, "clock": a.clock}
+    if lacking(sc.get("needs"), have):
+        sys.exit(f"{Path(a.scenario).name} needs a board with {lacking(sc['needs'], have)}: start one with "
+                 f"`start_board.py start --dir <empty folder> {' '.join('--' + n for n in sc['needs'])}`")
+    for s in [s for s in sc["scenes"] if lacking(s.get("needs"), have)]:
+        print(f"leaving out the scene “{s['cap']}”: its board was not started with {lacking(s['needs'], have)}", flush=True)
+    sc["scenes"] = [s for s in sc["scenes"] if not lacking(s.get("needs"), have)]
     out_dir = Path(a.out).resolve(); work = out_dir / "work"; work.mkdir(parents=True, exist_ok=True)
     os.chdir(work)
     ff = common.ffmpeg_exe()
@@ -42,7 +58,8 @@ async def main(a):
     voice_ev, sfx_ev, frames = [], [], []
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path=common.chromium_exe())
-        ctx = await b.new_context(viewport={"width": W, "height": H}, device_scale_factor=1.5)
+        ctx = await b.new_context(viewport={"width": W, "height": H}, device_scale_factor=1.5,
+                                  **({"timezone_id": board["zone"]} if board.get("zone") else {}))
         # a board whose time moves: the browser's clock is installed before any page loads, and runs by itself
         if a.clock:
             await ctx.clock.install()
@@ -50,13 +67,15 @@ async def main(a):
             await ctx.clock.set_system_time(board_clock.forward(a.clock, 0))
         pg = await ctx.new_page()
         cdp = await ctx.new_cdp_session(pg)
+        cut = {"seconds": 0.0, "on": False}   # the time a `skip` step left out of the film
         def on_frame(e):
-            frames.append((e["metadata"]["timestamp"], base64.b64decode(e["data"])))
+            if not cut["on"]: frames.append((e["metadata"]["timestamp"] - cut["seconds"], base64.b64decode(e["data"])))
             asyncio.ensure_future(cdp.send("Page.screencastFrameAck", {"sessionId": e["sessionId"]}))
         cdp.on("Page.screencastFrame", on_frame)
         T0 = time.monotonic(); WALL0 = time.time()
-        await cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 94, "maxWidth": 1920, "maxHeight": 1080, "everyNthFrame": 1})
-        now = lambda: time.monotonic() - T0
+        screencast = {"format": "jpeg", "quality": 94, "maxWidth": 1920, "maxHeight": 1080, "everyNthFrame": 1}
+        await cdp.send("Page.startScreencast", screencast)
+        now = lambda: time.monotonic() - T0 - cut["seconds"]
         await pg.set_content(host)
         fl = pg.frame_locator("#app")
         app = lambda: next(f for f in pg.frames if f != pg.main_frame)
@@ -149,12 +168,31 @@ async def main(a):
                 await vis(st["target"]); await move(await rect(st["target"]))
                 await loc(st["target"]).select_option(st["value"]); await pg.wait_for_timeout(int(st.get("settle", 0.8) * 1000))
             elif do == "key": await pg.keyboard.press(st["key"])
+            elif do == "skip":
+                # the camera stops, the board works (a run of the AI), and the film goes on when the target is there
+                t = time.monotonic(); cut["on"] = True
+                await cdp.send("Page.stopScreencast")
+                await loc(st["target"]).wait_for(state=st.get("state", "visible"), timeout=st.get("timeout", 60) * 1000)
+                await pg.wait_for_timeout(int(st.get("settle", 0.8) * 1000))
+                cut["seconds"] += time.monotonic() - t; cut["on"] = False
+                await cdp.send("Page.startScreencast", screencast)
+                await pg.wait_for_timeout(250)
             elif do == "forward":
-                if not a.clock: raise SystemExit("the step `forward` needs --clock <the board's clock file>")
-                await ctx.clock.set_system_time(board_clock.forward(a.clock, st["hours"]))
+                if not a.clock: raise SystemExit("the step `forward` needs a board started with --clock")
+                hours = st.get("hours")
+                if hours is None:   # "to": the next time of day, on the board's own clock
+                    minute = await app().evaluate("() => new Date().getHours() * 60 + new Date().getMinutes()")
+                    hh, mm = (int(x) for x in st["to"].split(":"))
+                    hours = ((hh * 60 + mm - minute) % 1440) / 60
+                await ctx.clock.set_system_time(board_clock.forward(a.clock, hours))
             elif do == "wait": await pg.wait_for_timeout(int(st["seconds"] * 1000))
             elif do == "until": await until(t_scene + 0.25 + d_scene * st["frac"])
             else: raise SystemExit(f"unknown step {do!r}")
+
+        async def caption(text):
+            """Shows a caption; `{time}` in it is the time the board says it is."""
+            if "{time}" in text: text = text.replace("{time}", await app().evaluate("() => new Date().toTimeString().slice(0, 5)"))
+            await js(f"__cap({json.dumps(text)})")
 
         # ---- intro: the banner shows while the app loads under it
         starts = {}
@@ -168,7 +206,7 @@ async def main(a):
         for i, s in enumerate(scenes):
             if i == 0: continue
             starts[i] = now(); voice_ev.append((i, starts[i] + 0.25))
-            await js(f"__cap({s['cap']!r})"); await js(f"__prog({(i+1)/len(scenes)},{int((dur[i]+0.8)*1000)})")
+            await caption(s["cap"]); await js(f"__prog({(i+1)/len(scenes)},{int((dur[i]+0.8)*1000)})")
             if s["kind"] == "outro":
                 await js("__cam(%s,%s,1,900)" % (W / 2, VH / 2)); await js("__spot()")
                 for st in outro.get("steps", []): await run_step(st, starts[i], dur[i])
@@ -176,7 +214,13 @@ async def main(a):
                 sfx_ev.append(("whoosh", now())); sfx_ev.append(("chime", now() + 0.35)); await js("__outro(800)")
                 await until(starts[i] + 0.25 + dur[i] + 1.6)
                 break
-            for st in s.get("steps", []): await run_step(st, starts[i], dur[i])
+            for n, st in enumerate(s.get("steps", []), 1):
+                try: await run_step(st, starts[i], dur[i])
+                except Exception:
+                    await pg.screenshot(path=str(out_dir / "failed.png"))
+                    print(f"scene {i} “{s['cap']}”, step {n} failed: {json.dumps(st, ensure_ascii=False)} "
+                          f"(what was on screen: {out_dir / 'failed.png'})", file=sys.stderr, flush=True)
+                    raise
             await until(starts[i] + 0.25 + dur[i] + 0.2)
         end = now()
         await cdp.send("Page.stopScreencast"); await ctx.close(); await b.close()
@@ -202,9 +246,18 @@ async def main(a):
     total = end + 0.4
     audio.mix(total, [(t, nar[i]) for i, t in voice_ev], sfx, audio.music(total + 2, sc.get("bpm", 76)), "mix.wav")
     final = out_dir / (sc.get("name", "demo") + ".mp4")
-    subprocess.run([ff, "-y", "-loglevel", "error", "-i", "silent.mp4", "-i", "mix.wav", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac",
-                    "-b:a", "192k", "-movflags", "+faststart", "-shortest", str(final)], check=True)
-    print("wrote", final, f"({round(end, 1)} s)", flush=True)
+    video, rate = ["-c:v", "copy"], "192k"
+    if sc.get("max_mb"):
+        # A file that has to fit: encode again, in two passes, at the bit rate that fills 95% of the limit (1 MB = 1,000,000 bytes).
+        rate = "96k"
+        bits = int(sc["max_mb"] * 8_000_000 * 0.95 / total) - 96_000
+        video = ["-t", f"{total:.3f}", "-c:v", "libx264", "-b:v", str(bits), "-preset", "slow", "-tune", "animation", "-pix_fmt", "yuv420p",
+                 "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+        subprocess.run([ff, "-y", "-loglevel", "error", "-i", "silent.mp4", *video, "-pass", "1", "-an", "-f", "null", os.devnull], check=True)
+        video += ["-pass", "2"]
+    subprocess.run([ff, "-y", "-loglevel", "error", "-i", "silent.mp4", "-i", "mix.wav", "-map", "0:v", "-map", "1:a", *video, "-c:a", "aac",
+                    "-b:a", rate, "-movflags", "+faststart", "-shortest", str(final)], check=True)
+    print("wrote", final, f"({round(end, 1)} s, {final.stat().st_size / 1e6:.1f} MB)", flush=True)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("scenario"); ap.add_argument("--url", required=True); ap.add_argument("--out", required=True)

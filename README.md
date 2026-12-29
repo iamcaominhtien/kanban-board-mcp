@@ -21,6 +21,16 @@
 
 ---
 
+## Watch it: a release that drives itself
+
+One sentence says what should be true after the release. The AI team plans it, does the tickets and asks only when it has
+to, and nothing reaches `main` before you press Go. 98 seconds, narrated and captioned in Vietnamese; the AI answers in the
+video are staged.
+
+[![An AI team working through a release: watch the video](docs/demo/team-drives-itself/team-drives-itself.jpg)](docs/demo/team-drives-itself/team-drives-itself.mp4)
+
+[team-drives-itself.mp4](docs/demo/team-drives-itself/team-drives-itself.mp4)
+
 ## Features
 
 - **Board, List and Timeline** views with drag and drop, filters, search, and Review / Testing statuses.

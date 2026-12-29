@@ -1,0 +1,404 @@
+{
+ "name": "team-drives-itself",
+ "needs": [
+  "fake",
+  "clock"
+ ],
+ "voice": "vi-VN-HoaiMyNeural",
+ "tempo": 1.08,
+ "bpm": 76,
+ "ready": "text:Order ahead",
+ "intro": {
+  "title": "Một đội AI tự lo việc",
+  "subtitle": "Từ một câu nói đến bản phát hành, bạn chỉ bước vào khi cần",
+  "chips": [
+   "Mục tiêu",
+   "Kế hoạch",
+   "Câu hỏi",
+   "Go"
+  ],
+  "caption": "Một đội AI đi từ một câu nói đến bản phát hành",
+  "say": "Một đội AI đi từ một câu nói đến bản phát hành, và chỉ hỏi bạn khi cần."
+ },
+ "scenes": [
+  {
+   "kind": "app",
+   "cap": "Bạn viết mục tiêu bằng một câu, rồi nhờ PM hỏi lại",
+   "say": "Đây là bảng việc của một tiệm bánh. Bạn muốn khách đặt trước. Hãy viết mục tiêu bằng một câu, rồi nhờ PM hỏi lại.",
+   "steps": [
+    {
+     "do": "click",
+     "target": "text:Order ahead",
+     "settle": 1.2
+    },
+    {
+     "do": "type",
+     "target": "css:[data-testid=\"release-page\"] textarea",
+     "text": "Regulars order ahead and pick up without waiting in line.",
+     "delay": 45
+    },
+    {
+     "do": "key",
+     "key": "Enter"
+    },
+    {
+     "do": "wait",
+     "seconds": 0.8
+    },
+    {
+     "do": "click",
+     "target": "exact:Ask the PM",
+     "settle": 0.3
+    },
+    {
+     "do": "skip",
+     "target": "text:2 points are not clear yet"
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Hai điểm còn mơ hồ. Mỗi điểm một cú bấm",
+   "say": "PM hỏi đúng hai điều còn mơ hồ, có kèm gợi ý. Bạn bấm chọn, và mục tiêu đã rõ.",
+   "steps": [
+    {
+     "do": "cam",
+     "target": "text:Until when can a pickup time be changed?",
+     "scale": 1.3
+    },
+    {
+     "do": "until",
+     "frac": 0.35
+    },
+    {
+     "do": "click",
+     "target": "text:30 minutes before",
+     "settle": 0.8
+    },
+    {
+     "do": "click",
+     "target": "text:Offer the next open time",
+     "settle": 1.2
+    },
+    {
+     "do": "cam"
+    },
+    {
+     "do": "spot",
+     "target": "exact:Clear",
+     "pad": 14
+    },
+    {
+     "do": "wait",
+     "seconds": 1.2
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Đội viết kế hoạch thành ticket, rồi kiểm từng cái",
+   "say": "Bấm Plan it. PM và BA viết ra ba ticket. Một người đọc kiểm từng ticket: làm được mà không cần hỏi thêm, rồi mới đưa bạn duyệt.",
+   "steps": [
+    {
+     "do": "spot"
+    },
+    {
+     "do": "click",
+     "target": "exact:Plan it",
+     "settle": 0.3
+    },
+    {
+     "do": "skip",
+     "target": "text:3 tickets, all ready",
+     "timeout": 120
+    },
+    {
+     "do": "until",
+     "frac": 0.45
+    },
+    {
+     "do": "spot",
+     "target": "css:ol.pl-list",
+     "pad": 12
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "{time} · Bạn duyệt một lần, rồi đi làm việc khác",
+   "say": "Bạn duyệt một lần. Từ đây không cần ngồi canh, đội tự bắt đầu, còn bạn cứ làm việc khác.",
+   "steps": [
+    {
+     "do": "spot"
+    },
+    {
+     "do": "cam"
+    },
+    {
+     "do": "click",
+     "target": "exact:Approve",
+     "settle": 0.3
+    },
+    {
+     "do": "skip",
+     "target": "text:1 of 3 in",
+     "timeout": 120,
+     "settle": 0.3
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "{time} · Ticket chạy lần lượt: cái đầu xong, mới tới hai cái sau",
+   "say": "Bảng tự cho ticket chạy theo thứ tự. Ticket chọn giờ lấy bánh đã xong và vào nhánh phát hành. Giờ tới lượt hai ticket còn lại.",
+   "steps": [
+    {
+     "do": "cam",
+     "target": "text:The road to 2.4",
+     "scale": 1.35
+    },
+    {
+     "do": "until",
+     "frac": 0.6
+    },
+    {
+     "do": "cam"
+    },
+    {
+     "do": "spot",
+     "target": "css:[data-testid=\"release-page\"] li[data-row] >> nth=0",
+     "pad": 8
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "{time} · AI cần bạn quyết: một câu hỏi, một cú bấm",
+   "say": "Tới phần trả tiền, đội cần bạn quyết: tiệm chưa quẹt thẻ được, vậy chỉ trả tại quầy nhé? Một cú bấm là xong.",
+   "steps": [
+    {
+     "do": "spot"
+    },
+    {
+     "do": "skip",
+     "target": "exact:Answer",
+     "timeout": 120
+    },
+    {
+     "do": "click",
+     "target": "exact:Answer",
+     "settle": 1.2
+    },
+    {
+     "do": "cam",
+     "target": "css:article[aria-label=\"Order team asks\"]",
+     "scale": 1.15
+    },
+    {
+     "do": "until",
+     "frac": 0.75
+    },
+    {
+     "do": "click",
+     "target": "text:Counter only for now",
+     "settle": 1.6
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "{time} · Thử ba lần chưa đạt: ticket được để sang bên",
+   "say": "Phần nhắn tin cho khách thử ba lần vẫn chưa đạt, vì tiệm chưa có tài khoản gửi tin. Bảng để nó sang một bên và hỏi bạn. Bạn chọn để lần sau.",
+   "steps": [
+    {
+     "do": "cam"
+    },
+    {
+     "do": "click",
+     "target": "exact:Board",
+     "settle": 1.0
+    },
+    {
+     "do": "click",
+     "target": "text:Order ahead",
+     "settle": 1.0
+    },
+    {
+     "do": "skip",
+     "target": "text:Three tries did not do it",
+     "timeout": 120
+    },
+    {
+     "do": "cam",
+     "target": "text:Three tries did not do it",
+     "scale": 1.3
+    },
+    {
+     "do": "until",
+     "frac": 0.8
+    },
+    {
+     "do": "click",
+     "target": "exact:Leave it for later",
+     "settle": 1.2
+    },
+    {
+     "do": "until",
+     "frac": 1.0
+    },
+    {
+     "do": "skip",
+     "target": "text:2 of 3 in, 1 moved out",
+     "timeout": 150,
+     "settle": 1.5
+    },
+    {
+     "do": "forward",
+     "to": "08:02"
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Sáng hôm sau, {time} · Một ghi chú ngắn: đã vào gì, còn chờ gì",
+   "say": "Sáng hôm sau, trong thông báo có một ghi chú ngắn: hai ticket đã vào, không còn gì phải làm, chỉ còn chờ bạn bấm Go.",
+   "steps": [
+    {
+     "do": "cam"
+    },
+    {
+     "do": "wait",
+     "seconds": 1.2
+    },
+    {
+     "do": "key",
+     "key": "Escape"
+    },
+    {
+     "do": "click",
+     "target": "css:button[aria-label^=\"Notifications\"]",
+     "settle": 0.6
+    },
+    {
+     "do": "click",
+     "target": "re:^Updates",
+     "settle": 0.6
+    },
+    {
+     "do": "skip",
+     "target": "text:2 tickets joined 2.4 last night.",
+     "timeout": 30
+    },
+    {
+     "do": "cam",
+     "target": "text:2 tickets joined 2.4 last night.",
+     "scale": 1.6
+    },
+    {
+     "do": "spot",
+     "target": "text:2 tickets joined 2.4 last night.",
+     "grow": {
+      "left": 45,
+      "right": 30,
+      "top": 28,
+      "bottom": 70
+     }
+    },
+    {
+     "do": "wait",
+     "seconds": 2.0
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Đội đã thử cả ứng dụng và chụp ảnh từng phần cho bạn xem",
+   "say": "Bạn mở trang phát hành. Đội đã thử cả ứng dụng, chụp ảnh từng phần, viết ghi chú phát hành. Bạn xem qua, thấy ổn thì bấm Seen.",
+   "steps": [
+    {
+     "do": "spot"
+    },
+    {
+     "do": "cam"
+    },
+    {
+     "do": "key",
+     "key": "Escape"
+    },
+    {
+     "do": "click",
+     "target": "text:Order ahead",
+     "settle": 1.0
+    },
+    {
+     "do": "cam",
+     "target": "exact:Seen",
+     "scale": 1.25
+    },
+    {
+     "do": "until",
+     "frac": 0.7
+    },
+    {
+     "do": "click",
+     "target": "exact:Seen",
+     "settle": 1.0
+    }
+   ]
+  },
+  {
+   "kind": "app",
+   "cap": "Bấm Go. Tới lúc này nhánh main mới thay đổi",
+   "say": "Rồi bấm Go, và xác nhận một lần nữa. Tới lúc này nhánh main mới được đụng tới, và chưa có gì bị đăng ra ngoài.",
+   "steps": [
+    {
+     "do": "cam"
+    },
+    {
+     "do": "click",
+     "target": "text:Go, release 2.4",
+     "settle": 1.0
+    },
+    {
+     "do": "cam",
+     "target": "css:dialog[open]",
+     "scale": 1.25
+    },
+    {
+     "do": "until",
+     "frac": 0.45
+    },
+    {
+     "do": "click",
+     "target": "css:dialog[open] >> role=button[name=\"Go\"s]",
+     "settle": 0.3
+    },
+    {
+     "do": "cam"
+    },
+    {
+     "do": "skip",
+     "target": "text:Release 2.4 is in main. Nothing was published.",
+     "timeout": 60
+    },
+    {
+     "do": "spot",
+     "target": "text:Release 2.4 is in main. Nothing was published.",
+     "pad": 14
+    },
+    {
+     "do": "wait",
+     "seconds": 2.2
+    }
+   ]
+  }
+ ],
+ "outro": {
+  "title": "Một đội AI tự lo việc",
+  "tagline": "AI answers in this video are staged",
+  "say": "Câu trả lời của AI trong video này là dàn dựng.",
+  "caption": "Câu trả lời của AI trong video này là dàn dựng",
+  "steps": []
+ },
+ "max_mb": 8
+}
