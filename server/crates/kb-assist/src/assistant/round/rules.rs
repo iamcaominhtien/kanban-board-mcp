@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use super::config::Config;
 
 /// The actor whose own comments and changes are no activity on a ticket, or it would hide its own finding.
-pub const BOARD_AI: &str = "Board AI";
+pub const BOARD_AI: &str = kb_base::activity::BOARD_AI;
 /// The states of a run that still goes on.
 const ACTIVE_RUNS: [&str; 4] = ["queued", "starting", "running", "needs_input"];
 
@@ -186,7 +186,8 @@ fn is_open(t: &ticket::Model) -> bool {
     !matches!(t.status.as_str(), "done" | "wont_do")
 }
 
-fn rank(priority: &str) -> u8 {
+/// Low is 0, Urgent 3.
+pub(crate) fn rank(priority: &str) -> u8 {
     match priority {
         "low" => 0,
         "high" => 2,
@@ -195,7 +196,7 @@ fn rank(priority: &str) -> u8 {
     }
 }
 
-fn title_case(word: &str) -> String {
+pub(crate) fn title_case(word: &str) -> String {
     let mut chars = word.chars();
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
@@ -222,7 +223,7 @@ fn hours_word(n: i64) -> String {
 }
 
 /// "today", "tomorrow" or the weekday of a date at most a week away.
-fn day_name(date: NaiveDate, today: NaiveDate) -> String {
+pub(crate) fn day_name(date: NaiveDate, today: NaiveDate) -> String {
     match (date - today).num_days() {
         0 => "today".to_string(),
         1 => "tomorrow".to_string(),
@@ -276,12 +277,12 @@ fn longest<'a>(
 
 /// The open tickets that wait for each other: blocker to those behind it, and each one to what it waits for.
 #[derive(Default)]
-struct Waits {
-    behind: HashMap<String, Vec<String>>,
-    blockers: HashMap<String, Vec<String>>,
+pub(crate) struct Waits {
+    pub(crate) behind: HashMap<String, Vec<String>>,
+    pub(crate) blockers: HashMap<String, Vec<String>>,
 }
 
-fn waits(facts: &Facts, by_id: &HashMap<&str, &ticket::Model>) -> Waits {
+pub(crate) fn waits(facts: &Facts, by_id: &HashMap<&str, &ticket::Model>) -> Waits {
     let mut out = Waits::default();
     let open = |id: &str| by_id.get(id).is_some_and(|t| is_open(t));
     for t in facts.tickets.iter().filter(|t| is_open(t)) {

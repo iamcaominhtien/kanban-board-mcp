@@ -214,6 +214,13 @@ pub static SCHEMAS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
                     ),
                 },
                 "summary": s(),
+                "actions": {
+                    "type": "array",
+                    "items": obj(
+                        json!({"kind": s(), "ticket_id": s(), "new": {}, "reason": s()}),
+                        &["kind", "ticket_id", "new"],
+                    ),
+                },
             }),
             &["order", "summary"],
         ),

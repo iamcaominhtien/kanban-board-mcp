@@ -476,6 +476,9 @@ async fn work(project_id: &str, id: &str, by: &str) -> Result<Ended, DbErr> {
         ended.changes = changes;
         ended.found = found.saturating_add(i32::try_from(said.added.len()).unwrap_or(0));
     }
+    // only a full round changes or suggests anything (issue #536)
+    let actions = answer.as_ref().map(|said| said.actions.as_slice()).unwrap_or_default();
+    Box::pin(super::tidy::round(project_id, id, actions, paused)).await?;
     write_digest(project_id, &facts, ended.found, answer.as_ref()).await?;
     Ok(ended)
 }

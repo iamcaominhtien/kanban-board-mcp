@@ -1,0 +1,163 @@
+//! A change as the API shows it, and the sentence of a rule's reason, filled when it is read so that "due on Friday"
+//! is still true a day later.
+
+use chrono::NaiveDate;
+use kb_ai::store::loads;
+use kb_base::time;
+use kb_db::Session;
+use kb_db::entities::board_action;
+use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
+use serde_json::{Value, json};
+
+use super::board::{Board, is_open, when};
+use super::may::Kind;
+use super::state;
+use crate::assistant::round::{self, rules};
+
+/// The most rows one list gives.
+const LIST_MAX: usize = 200;
+
+fn counted(n: usize) -> String {
+    let words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+    words.get(n).map_or_else(|| n.to_string(), |word| (*word).to_string())
+}
+
+fn priority_name(stored: &str) -> String {
+    if stored == "critical" { "Urgent".to_string() } else { rules::title_case(stored) }
+}
+
+/// The sentence of a reason: the words of the AI, or the numbers of a rule filled in.
+pub fn sentence(reason: &Value, board: &Board) -> String {
+    if let Some(words) = reason.as_str() {
+        return words.to_string();
+    }
+    if let Some(words) = reason.get("text").and_then(Value::as_str) {
+        return words.to_string();
+    }
+    let mut parts = Vec::new();
+    let due = reason.get("due").and_then(Value::as_str).and_then(|d| d.parse::<NaiveDate>().ok());
+    if let Some(due) = due {
+        let today = time::local_now().date_naive();
+        let verb = if due < today { "was" } else { "is" };
+        parts.push(format!("it {verb} due {}", rules::day_name(due, today)));
+    }
+    let waiting: Vec<&str> = reason
+        .get("waits")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|id| board.ticket(id).is_some_and(is_open))
+        .collect();
+    let top = reason.get("top").filter(|top| !top.is_null());
+    match waiting.as_slice() {
+        [] => {}
+        [one] => {
+            let higher = top
+                .filter(|top| top.get("id").and_then(Value::as_str) == Some(*one))
+                .and_then(|top| top.get("priority").and_then(Value::as_str))
+                .map(|priority| format!(" and is {}", priority_name(priority)));
+            parts.push(format!("{one} waits for it{}", higher.unwrap_or_default()));
+        }
+        many => parts.push(format!("{} tickets wait for it", counted(many.len()))),
+    }
+    if parts.is_empty() {
+        return "The board counted that it should come first.".to_string();
+    }
+    let joined = parts.join(" and ");
+    // a ticket's key keeps its letters as they are
+    let words = if joined.starts_with("it ") || due.is_none() && waiting.len() > 1 {
+        rules::title_case(&joined)
+    } else {
+        joined
+    };
+    format!("{words}.")
+}
+
+fn name_of(board: &Board, id: Option<&Value>) -> Value {
+    let member = id.and_then(Value::as_str).and_then(|id| board.members.get(id));
+    member.map_or(Value::Null, |m| json!({"id": m.id, "name": m.name, "kind": m.kind}))
+}
+
+/// One row as the page reads it. `recent`: the last full round made it, or it was answered since.
+pub fn item(row: &board_action::Model, board: &Board, recent: bool) -> Value {
+    let change = loads(Some(&row.change), json!({}));
+    let member = matches!(Kind::of(&row.kind), Some(Kind::Assign | Kind::Start));
+    let to = if member { name_of(board, change.get("new")) } else { Value::Null };
+    let from = if member { name_of(board, change.get("old")) } else { Value::Null };
+    json!({
+        "id": row.id,
+        "project_id": row.project_id,
+        "round_id": row.round_id,
+        "finding_id": row.finding_id,
+        "kind": row.kind,
+        "ticket_id": row.ticket_id,
+        "ticket_title": board.ticket(&row.ticket_id).map(|t| t.title.as_str()),
+        "change": change,
+        "reason": sentence(&loads(Some(&row.reason), Value::Null), board),
+        "by": row.by,
+        "evidence": loads(Some(&row.evidence), json!([])),
+        "checked": loads(Some(&row.checked), json!([])),
+        "state": row.state,
+        "decided_by": row.decided_by,
+        "created_at": row.created_at,
+        "decided_at": row.decided_at,
+        "undone_at": row.undone_at,
+        "recent": recent,
+        "to_member": to,
+        "from_member": from,
+        "run_active": board.has_run(&row.ticket_id),
+    })
+}
+
+/// Whether the last full round made the row, or somebody answered or undid it since that round began.
+async fn since_last_round(session: &Session, project_id: &str) -> Result<impl Fn(&board_action::Model) -> bool, DbErr> {
+    let last = round::last_full(session, project_id).await?;
+    let started = last.as_ref().and_then(|r| when(Some(&r.started_at)));
+    let id = last.map(|r| r.id);
+    Ok(move |row: &board_action::Model| {
+        let after =
+            |at: &Option<String>| started.is_some_and(|started| when(at.as_deref()).is_some_and(|at| at >= started));
+        (id.is_some() && row.round_id == id) || after(&row.decided_at) || after(&row.undone_at)
+    })
+}
+
+/// The changes of a project, the oldest first; `wanted`: only those in this state. A suggestion that no longer fits its
+/// ticket is marked `gone` on the way.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn list(session: &Session, project_id: &str, wanted: Option<&str>) -> Result<(usize, Vec<Value>), DbErr> {
+    let board = Board::load(session, project_id).await?;
+    let waiting = board_action::Entity::find()
+        .filter(board_action::Column::ProjectId.eq(project_id))
+        .filter(board_action::Column::State.eq(state::SUGGESTED))
+        .filter(board_action::Column::DecidedAt.is_null())
+        .all(session)
+        .await?;
+    for row in &waiting {
+        super::still_fits(&board, row).await?;
+    }
+    let mut query = board_action::Entity::find().filter(board_action::Column::ProjectId.eq(project_id));
+    if let Some(wanted) = wanted {
+        query = query.filter(board_action::Column::State.eq(wanted));
+    }
+    let rows =
+        query.order_by_asc(board_action::Column::CreatedAt).order_by_asc(board_action::Column::Id).all(session).await?;
+    let recent = since_last_round(session, project_id).await?;
+    let total = rows.len();
+    let skip = total.saturating_sub(LIST_MAX);
+    Ok((total, rows.iter().skip(skip).map(|row| item(row, &board, recent(row))).collect()))
+}
+
+/// One row as [`list`] gives it.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn one(session: &Session, row: &board_action::Model) -> Result<Value, DbErr> {
+    let board = Board::load(session, &row.project_id).await?;
+    let recent = since_last_round(session, &row.project_id).await?;
+    Ok(item(row, &board, recent(row)))
+}

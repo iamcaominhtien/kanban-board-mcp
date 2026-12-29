@@ -1,0 +1,145 @@
+//! The routes of what Board AI changes and suggests (gh-536), through HTTP: the list, Yes, No and Undo, the settings,
+//! and who may not answer.
+
+// Unix only: it starts shell scripts, makes files executable or links them (Windows CI only compiles the tests).
+#![cfg(unix)]
+
+mod http;
+
+use http::{Fixture, start};
+use kb_db::entities::ai_run;
+use kb_db::sea_orm::ActiveValue::Set;
+use kb_db::sea_orm::TryIntoModel;
+use serde_json::{Value, json};
+
+/// A project with AI on for the round, two tickets and one full round: the AI proposes a priority for the first.
+async fn suggested(f: &Fixture) -> (String, String, String) {
+    let pid = f.board().await;
+    let c = &f.c;
+    let patched = c.patch(&format!("/projects/{pid}/ai/assist"), json!({"health": {"ai": true}})).await;
+    patched.assert_status(200);
+    let one = f.ticket(&pid, "Import data").await;
+    c.patch(&format!("/tickets/{one}"), json!({"priority": "critical"})).await.assert_status(200);
+    let answer = json!({
+        "order": [], "insights": [], "summary": "One ticket waits.",
+        "actions": [{"kind": "priority", "ticket_id": one, "new": "low", "reason": "Nobody waits for it."}],
+    });
+    f.answer_json(&answer);
+    c.post(&format!("/projects/{pid}/ai/assist/health/run"), json!({})).await.assert_status(200);
+    let listed = c.get(&format!("/projects/{pid}/board-ai/actions?state=suggested")).await;
+    listed.assert_status(200);
+    let listed = listed.json();
+    let priority = listed["items"].as_array().expect("items").iter().find(|i| i["kind"] == "priority").cloned();
+    let id = priority.unwrap_or_else(|| panic!("no suggestion: {listed}"))["id"].as_str().expect("id").to_string();
+    (pid, one, id)
+}
+
+#[tokio::test]
+async fn a_suggestion_is_listed_answered_once_and_undone() {
+    let Some(f) = start("a_suggestion_is_listed_answered_once_and_undone", &[]).await else { return };
+    let c = &f.c;
+    let (pid, ticket, id) = suggested(&f).await;
+    let listed = c.get(&format!("/projects/{pid}/board-ai/actions")).await.json();
+    assert_eq!(listed["can_change"], true);
+    assert!(listed["total"].as_u64().is_some_and(|n| n >= 1), "{listed}");
+    let item = listed["items"].as_array().expect("items").iter().find(|i| i["id"] == id.as_str()).expect("the row");
+    assert_eq!(item["ticket_title"], "Import data");
+    assert_eq!(item["reason"], "Nobody waits for it.");
+    assert_eq!(item["change"], json!({"field": "priority", "old": "critical", "new": "low"}));
+    assert_eq!(
+        (item["state"].as_str(), item["by"].as_str(), item["recent"].as_bool()),
+        (Some("suggested"), Some("ai"), Some(true))
+    );
+
+    let done = c.post(&format!("/board-ai/actions/{id}/yes"), json!({})).await;
+    done.assert_status(200);
+    assert_eq!((done.json()["state"].clone(), done.json()["decided_by"].clone()), (json!("done"), json!("user")));
+    assert_eq!(c.get(&format!("/tickets/{ticket}")).await.json()["priority"], "low");
+    for answer in ["yes", "no"] {
+        let again = c.post(&format!("/board-ai/actions/{id}/{answer}"), json!({})).await;
+        again.assert_status(409);
+        assert_eq!(again.detail()["state"], "done", "{answer}");
+        assert_eq!(again.detail()["decided_by"], "user", "{answer}");
+    }
+    let undone = c.post_empty(&format!("/board-ai/actions/{id}/undo")).await;
+    undone.assert_status(200);
+    assert_eq!(undone.json()["action"]["state"], "undone");
+    assert_eq!(undone.json()["learned"], Value::Null);
+    assert_eq!(c.get(&format!("/tickets/{ticket}")).await.json()["priority"], "critical");
+    let twice = c.post_empty(&format!("/board-ai/actions/{id}/undo")).await;
+    twice.assert_status(409);
+    assert_eq!(twice.detail()["reason"], "already");
+    c.post("/board-ai/actions/nothing/yes", json!({})).await.assert_status(404);
+    c.get("/projects/nothing/board-ai/actions").await.assert_status(404);
+}
+
+#[tokio::test]
+async fn a_no_leaves_the_ticket_as_it_is() {
+    let Some(f) = start("a_no_leaves_the_ticket_as_it_is", &[]).await else { return };
+    let (_pid, ticket, id) = suggested(&f).await;
+    let refused = f.c.post_empty(&format!("/board-ai/actions/{id}/no")).await;
+    refused.assert_status(200);
+    assert_eq!(refused.json()["state"], "refused");
+    assert_eq!(f.c.get(&format!("/tickets/{ticket}")).await.json()["priority"], "critical");
+}
+
+#[tokio::test]
+async fn somebody_who_only_reads_answers_nothing_and_changes_no_setting() {
+    let name = "somebody_who_only_reads_answers_nothing_and_changes_no_setting";
+    let Some(f) = start(name, &[]).await else { return };
+    let (pid, ticket, id) = suggested(&f).await;
+    let added = f.c.post(&format!("/projects/{pid}/members"), json!({"name": "Vera", "role": "viewer"})).await;
+    added.assert_status(201);
+    let vera = f.server.client().header("X-Actor", "Vera");
+    let listed = vera.get(&format!("/projects/{pid}/board-ai/actions")).await.json();
+    assert_eq!(listed["can_change"], false);
+    let words = "You can read this project, not change it. A member who can change it answers here.";
+    for answer in ["yes", "no", "undo"] {
+        let refused = vera.post(&format!("/board-ai/actions/{id}/{answer}"), json!({})).await;
+        refused.assert_status(403);
+        assert_eq!(refused.detail(), words, "{answer}");
+    }
+    let patch = json!({"health": {"may": {"tag": "does"}}});
+    vera.patch(&format!("/projects/{pid}/ai/assist"), patch.clone()).await.assert_status(403);
+    let kept = f.c.get(&format!("/projects/{pid}/ai/assist")).await.json();
+    assert_eq!(kept["health"]["may"]["tag"], "asks", "{kept}");
+    assert_eq!(f.c.get(&format!("/tickets/{ticket}")).await.json()["priority"], "critical");
+    let saved = f.c.patch(&format!("/projects/{pid}/ai/assist"), patch).await;
+    saved.assert_status(200);
+    assert_eq!(saved.json()["health"]["may"]["tag"], "does", "{}", saved.json());
+    assert!(saved.json()["health"]["chosen"].is_string());
+    let wrong = json!({"health": {"may": {"status": "does"}}});
+    f.c.patch(&format!("/projects/{pid}/ai/assist"), wrong).await.assert_status(422);
+}
+
+/// A run of an AI team that names its token answers no suggestion and does not say what Board AI may do.
+#[tokio::test]
+async fn a_run_of_a_team_answers_nothing() {
+    let Some(f) = start("a_run_of_a_team_answers_nothing", &[]).await else { return };
+    let (pid, ticket, id) = suggested(&f).await;
+    let team = f.runner(&pid, "A second team", json!({})).await;
+    let token = "kbr_a_run_of_this_test";
+    let mut run = ai_run::new();
+    run.project_id = Set(pid.clone());
+    run.member_id = Set(team["id"].as_str().expect("id").to_string());
+    run.ticket_id = Set(Some(ticket.clone()));
+    run.state = Set("running".to_string());
+    run.token_hash = Set(Some(kb_ai::guard::token_hash(token)));
+    let run = run.try_into_model().expect("a run");
+    let mut columns = serde_json::to_value(&run).expect("columns");
+    if let Some(map) = columns.as_object_mut() {
+        if let Some(kind) = map.remove("r#type") {
+            map.insert("type".into(), kind);
+        }
+    }
+    f.insert("ai_run", &columns).await;
+    let as_run = f.server.client().header("Authorization", &format!("Bearer {token}"));
+    for answer in ["yes", "no", "undo"] {
+        let refused = as_run.post(&format!("/board-ai/actions/{id}/{answer}"), json!({})).await;
+        refused.assert_status(403);
+        assert_eq!(refused.detail(), "Only a person can answer Board AI.", "{answer}");
+    }
+    let patch = json!({"health": {"may": {"tag": "does"}}});
+    as_run.patch(&format!("/projects/{pid}/ai/assist"), patch).await.assert_status(403);
+    assert_eq!(f.c.get(&format!("/tickets/{ticket}")).await.json()["priority"], "critical");
+}

@@ -37,6 +37,7 @@ pub mod ai_touch_mark;
 pub mod ai_usage;
 pub mod ai_watched_pr;
 pub mod ai_worktree;
+pub mod board_action;
 pub mod board_commit;
 pub mod board_round;
 pub mod canvas;
@@ -188,6 +189,7 @@ pub const TABLES: &[&str] = &[
     "release_ticket",
     "release_driver",
     "board_round",
+    "board_action",
 ];
 
 /// A column of a table, as the Python metadata described it.
@@ -10128,6 +10130,139 @@ pub const META: &[TableMeta] = &[
             },
             ColumnMeta {
                 name: "beat_at",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+        ],
+    },
+    TableMeta {
+        name: "board_action",
+        columns: &[
+            ColumnMeta {
+                name: "id",
+                kind: "str",
+                nullable: false,
+                primary_key: true,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "project_id",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "round_id",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "finding_id",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "kind",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "ticket_id",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "change",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "reason",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "by",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "evidence",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "checked",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "state",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "decided_by",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "created_at",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "decided_at",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "undone_at",
                 kind: "str",
                 nullable: true,
                 primary_key: false,

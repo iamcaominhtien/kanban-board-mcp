@@ -198,7 +198,7 @@ async fn test_the_server_and_the_rust_copy_write_the_same_on_every_engine() {
     assert_eq!(from_direct["ai_run_fts"], json!([]));
     // Board AI's rounds write these while the server is up, whenever its clock comes round: the two copies of every
     // step are still compared row for row above, but what went in need not be what comes back
-    let written_by_rounds = ["ai_digest", "ai_insight", "ai_project_settings", "board_round"];
+    let written_by_rounds = ["ai_digest", "ai_insight", "ai_project_settings", "board_action", "board_round"];
     let changed: Vec<&str> = filled
         .iter()
         .filter(|(name, _)| !written_by_rounds.contains(&name.as_str()))

@@ -68,7 +68,12 @@ pub async fn add_comment(
     let mut comments = loads(&ticket.comments)?;
     let comment_id = time::uuid4();
     let mentions = mention_ids(&text);
-    let notified = comment_recipients(session, &ticket, &comments, author, &mentions).await?;
+    // what Board AI writes by itself notifies nobody (issue #536)
+    let notified = if author == act::BOARD_AI {
+        Vec::new()
+    } else {
+        comment_recipients(session, &ticket, &comments, author, &mentions).await?
+    };
     let mut comment = Map::new();
     comment.insert("id".into(), json!(comment_id));
     comment.insert("text".into(), json!(text));

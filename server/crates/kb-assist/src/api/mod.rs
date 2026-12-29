@@ -24,6 +24,7 @@ use crate::docs_ai::errors::{DocsAiError, Error as DocsAiFailure};
 pub mod ai_editor;
 pub mod ai_sketch;
 pub mod assist;
+pub mod board_ai;
 pub mod docs_ai;
 pub mod idea_ai;
 
@@ -33,6 +34,7 @@ pub fn routes() -> Routes {
     Routes::new()
         .merge(docs_ai::routes())
         .merge(assist::routes())
+        .merge(board_ai::routes())
         .merge(ai_editor::routes())
         .merge(ai_sketch::routes())
         .merge(idea_ai::routes())

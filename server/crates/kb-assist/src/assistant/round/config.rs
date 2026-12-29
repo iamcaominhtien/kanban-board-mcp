@@ -1,6 +1,8 @@
 //! The settings of a project's round (`ai_project_settings.ops`, key `board_ai`), the values they may take and when
 //! the next full round is due.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Datelike, Days, Duration, NaiveDate, NaiveTime, TimeZone};
 use kb_ai::store::{get_settings, loads};
 use kb_base::{ApiError, pyjson};
@@ -11,6 +13,7 @@ use kb_db::sea_orm::DbErr;
 use serde_json::{Map, Value, json};
 
 use crate::assistant::settings::default_health;
+use crate::assistant::tidy::may::{self, Choice, Kind};
 
 /// The key of the round's settings inside `ai_project_settings.ops`.
 const KEY: &str = "board_ai";
@@ -27,7 +30,31 @@ pub fn defaults() -> Map<String, Value> {
     map.insert("model".into(), json!("haiku"));
     map.insert("effort".into(), json!("low"));
     map.insert("chosen".into(), Value::Null);
+    map.insert("learned".into(), Value::Null);
     map
+}
+
+/// What Board AI may do, kind by kind, as it is in force: nothing is "Does it" until the owner chose.
+pub fn may_of(map: &Map<String, Value>) -> BTreeMap<Kind, Choice> {
+    let chosen = map.get("chosen").is_some_and(pyjson::truthy);
+    may::choices(map.get("may"), chosen)
+}
+
+/// `health.may` of a change: the kinds it names, each with a choice that kind may have.
+fn check_may(value: &Value) -> Result<Value, ApiError> {
+    let wrong = || ApiError::unprocessable("health.may must be a choice for each kind it names.");
+    let given = value.as_object().ok_or_else(wrong)?;
+    for (kind, choice) in given {
+        let Some(known) = Kind::of(kind) else {
+            return Err(ApiError::unprocessable(format!("health.may.{kind:.40} is no kind of change.")));
+        };
+        let choice = choice.as_str().and_then(Choice::of);
+        if choice.is_none() || (choice == Some(Choice::Does) && known.asks_at_most()) {
+            let allowed = if known.asks_at_most() { "asks or leaves" } else { "does, asks or leaves" };
+            return Err(ApiError::unprocessable(format!("health.may.{kind} must be {allowed}.")));
+        }
+    }
+    Ok(value.clone())
 }
 
 /// The settings of one project's round, read from what is stored.
@@ -201,9 +228,14 @@ pub async fn load(session: &Session, project_id: &str) -> Result<Config, DbErr> 
     Ok(Config::from_map(&stored(session, project_id).await?))
 }
 
-/// The settings as the API shows them: the known keys only.
+/// The settings as the API shows them: the known keys only, and `may` as it is in force.
 pub fn shown(map: &Map<String, Value>) -> Map<String, Value> {
-    defaults().into_iter().map(|(key, fallback)| (key.clone(), map.get(&key).cloned().unwrap_or(fallback))).collect()
+    let mut out: Map<String, Value> = defaults()
+        .into_iter()
+        .map(|(key, fallback)| (key.clone(), map.get(&key).cloned().unwrap_or(fallback)))
+        .collect();
+    out.insert("may".into(), may::choices_value(&may_of(map)));
+    out
 }
 
 /// The values of `given` that can be saved; keys that are no setting of a round are dropped.
@@ -214,6 +246,15 @@ pub fn check(given: &Map<String, Value>) -> Result<Map<String, Value>, ApiError>
     let whole = |value: &Value, low: i64, high: i64| value.as_i64().is_some_and(|n| (low..=high).contains(&n));
     let mut out = Map::new();
     for (key, value) in given {
+        if key == "may" {
+            out.insert(key.clone(), check_may(value)?);
+            continue;
+        }
+        // the page has shown what Board AI took back by itself
+        if key == "learned" && value.is_null() {
+            out.insert(key.clone(), Value::Null);
+            continue;
+        }
         let (ok, expected) = match key.as_str() {
             "on" | "return_if_worse" | "weekend" | "badge_toast" | "ai" => (value.is_boolean(), "true or false"),
             "time" => (value.as_str().and_then(clock).is_some(), "a time like 08:00"),
@@ -239,12 +280,30 @@ pub fn check(given: &Map<String, Value>) -> Result<Map<String, Value>, ApiError>
 }
 
 /// Saves checked values over the project's settings and commits.
-pub async fn save(session: &Session, project_id: &str, values: Map<String, Value>) -> Result<(), DbErr> {
+pub async fn save(session: &Session, project_id: &str, mut values: Map<String, Value>) -> Result<(), DbErr> {
     stored(session, project_id).await?;
     let row = get_settings(session, project_id).await?;
     let mut map = merged(&row);
+    if let Some(Value::Object(named)) = values.remove("may") {
+        // the first choice writes every kind as it is shown, so nothing else changes by it
+        let mut all = may::choices_value(&may_of(&map)).as_object().cloned().unwrap_or_default();
+        all.extend(named);
+        map.insert("may".into(), Value::Object(all));
+        map.insert("chosen".into(), json!(kb_base::time::now_iso()));
+    }
     map.extend(values);
     normalise(&mut map);
+    store(session, row, &map).await
+}
+
+/// Takes `kind` back to "Asks me" after it was undone too often, and keeps what to tell the owner once.
+pub async fn learned(session: &Session, project_id: &str, kind: Kind) -> Result<(), DbErr> {
+    let row = get_settings(session, project_id).await?;
+    let mut map = merged(&row);
+    let mut all = may::choices_value(&may_of(&map)).as_object().cloned().unwrap_or_default();
+    all.insert(kind.word().into(), json!(Choice::Asks.word()));
+    map.insert("may".into(), Value::Object(all));
+    map.insert("learned".into(), json!({"kind": kind.word(), "at": kb_base::time::now_iso()}));
     store(session, row, &map).await
 }
 

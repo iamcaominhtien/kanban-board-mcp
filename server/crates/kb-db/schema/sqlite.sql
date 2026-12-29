@@ -1894,3 +1894,27 @@ CREATE TABLE board_round (
 );
 
 CREATE INDEX ix_board_round_project_id ON board_round (project_id, kind, started_at);
+
+CREATE TABLE board_action (
+	id VARCHAR NOT NULL, 
+	project_id VARCHAR NOT NULL, 
+	round_id VARCHAR, 
+	finding_id VARCHAR, 
+	kind VARCHAR NOT NULL, 
+	ticket_id VARCHAR NOT NULL, 
+	"change" VARCHAR NOT NULL, 
+	reason VARCHAR NOT NULL, 
+	"by" VARCHAR NOT NULL, 
+	evidence VARCHAR NOT NULL, 
+	checked VARCHAR NOT NULL, 
+	state VARCHAR NOT NULL, 
+	decided_by VARCHAR, 
+	created_at VARCHAR NOT NULL, 
+	decided_at VARCHAR, 
+	undone_at VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_board_action_project_id ON board_action (project_id, state, created_at);
+
+CREATE INDEX ix_board_action_ticket_id ON board_action (ticket_id, kind);
