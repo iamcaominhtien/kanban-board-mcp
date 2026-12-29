@@ -1145,3 +1145,168 @@ async fn a_new_project_is_seen_by_name_until_it_has_members_and_board_ai_follows
     h.c.post(&format!("/projects/{id}/members"), json!({"name": "Tran Vu"})).await.assert_status(201);
     assert_eq!(h.home("Minh Le", "").await["project"], Value::Null);
 }
+
+/// The spans of the day rows of `name`, one list per row, as `(from, to, kind)`.
+fn rows_of<'a>(body: &'a Value, name: &str) -> Vec<Vec<(&'a str, &'a str, &'a str)>> {
+    let span = |s: &'a Value| (s["from"].as_str().unwrap(), s["to"].as_str().unwrap(), s["kind"].as_str().unwrap());
+    let rows = body["day"]["rows"].as_array().expect("rows");
+    let named = rows.iter().filter(|row| row["name"] == name);
+    named.map(|row| row["spans"].as_array().expect("spans").iter().map(span).collect()).collect()
+}
+
+#[tokio::test]
+async fn each_team_has_its_own_row_and_a_stretch_just_begun_is_on_it() {
+    if !skip_unless_available("each_team_has_its_own_row") {
+        return;
+    }
+    let h = start().await;
+    h.projects(&[("p1", "One", "ONE"), ("p2", "Two", "TWO")]).await;
+    h.members(&[
+        ("team1", "p1", "Backend team", "ai"),
+        ("team2", "p2", "Backend team", "ai"),
+        ("team3", "p1", "New team", "ai"),
+        ("team4", "p1", "Quick team", "ai"),
+    ])
+    .await;
+    h.add(
+        "ticket",
+        vec![ticket("ONE-1", "p1", json!({})), ticket("ONE-2", "p1", json!({})), ticket("TWO-1", "p2", json!({}))],
+    )
+    .await;
+    let quick = Utc::now() - chrono::Duration::minutes(10);
+    let quick = quick - chrono::Duration::nanoseconds(i64::from(quick.timestamp_subsec_nanos()));
+    let finished = |from: String, to: String, team: &str| json!({"state": "finished", "member_id": team, "queued_at": from, "started_at": from, "ended_at": to});
+    h.add(
+        "ai_run",
+        vec![
+            run("r1", "ONE-1", finished(minutes(100), minutes(20), "team1")),
+            run("r2", "TWO-1", with(finished(minutes(70), minutes(50), "team2"), json!({"project_id": "p2"}))),
+            run("r3", "ONE-2", json!({"member_id": "team3", "queued_at": before(chrono::Duration::seconds(3)), "started_at": before(chrono::Duration::seconds(3))})),
+            // over within one second
+            run("r4", "ONE-1", finished(iso(quick + chrono::Duration::milliseconds(100)), iso(quick + chrono::Duration::milliseconds(600)), "team4")),
+        ],
+    )
+    .await;
+    h.add(
+        "ai_question",
+        vec![with(question("q1", json!("TWO-1"), json!("r2"), "p2"), json!({"asked_at": minutes(60)}))],
+    )
+    .await;
+    let body = h.home("", "").await;
+    let backend = rows_of(&body, "Backend team");
+    assert_eq!(backend.len(), 2, "{}", body["day"]);
+    // the other team's wait took nothing from this one's work
+    assert!(backend.iter().any(|row| row.len() == 1 && row[0].2 == "work"), "{}", body["day"]);
+    let new = rows_of(&body, "New team");
+    assert_eq!(new.len(), 1, "{}", body["day"]);
+    assert!(new[0][0].0 < new[0][0].1, "{new:?}");
+    assert!(rows_of(&body, "Quick team").is_empty(), "{}", body["day"]);
+}
+
+#[tokio::test]
+async fn the_admin_a_project_starts_with_is_nobody_else() {
+    if !skip_unless_available("the_admin_a_project_starts_with") {
+        return;
+    }
+    let h = start().await;
+    h.projects(&[("p1", "One", "ONE")]).await;
+    h.add(
+        "member",
+        vec![json!({"id": "admin", "project_id": "p1", "name": "Admin", "color": "#3B82F6", "kind": "human",
+            "created_at": days(30)})],
+    )
+    .await;
+    h.add(
+        "ticket",
+        vec![
+            ticket("ONE-1", "p1", json!({"status": "in-progress", "assignee": "admin", "updated_at": days(3)})),
+            ticket("ONE-2", "p1", json!({"assignee": "admin", "due_date": date(-1)})),
+            ticket(
+                "ONE-3",
+                "p1",
+                json!({"status": "review", "review_requested_from": "admin",
+                "updated_at": days(3)}),
+            ),
+        ],
+    )
+    .await;
+    let body = h.home("", "").await;
+    assert_eq!(body["waiting_on"], json!([]));
+    assert_eq!(body["people"], json!([]));
+    assert_eq!(keys_of(&body["overdue"]), ["ONE-2"]);
+    assert_eq!(keys_of(&body["reviews"]), ["ONE-3"]);
+}
+
+#[tokio::test]
+async fn a_name_is_read_in_any_case_and_an_odd_time_is_refused() {
+    if !skip_unless_available("a_name_is_read_in_any_case") {
+        return;
+    }
+    let h = start().await;
+    h.projects(&[("p1", "One", "ONE")]).await;
+    h.members(&[("me", "p1", "Minh Le", "human")]).await;
+    let asked = moved("review", "user", minutes(5));
+    h.add("ticket", vec![ticket("ONE-1", "p1", json!({"status": "review", "activity_log": asked}))]).await;
+    assert_eq!(h.home("minh le", "").await["project"]["name"], "One");
+    // nobody asks themself for a review
+    let body = h.home("", "").await;
+    assert_eq!(body["recent"][0]["text"], "You moved ONE-1 to Review", "{}", body["recent"]);
+    assert_eq!(body["recent"][0]["kind"], "moved");
+    let reply = h.c.get("/api/home?since=9999-12-31T23:59:59-14:00").await;
+    reply.assert_status(422);
+}
+
+#[tokio::test]
+async fn a_card_does_not_say_stuck_when_done_and_says_why_it_stands_still() {
+    if !skip_unless_available("a_card_does_not_say_stuck_when_done") {
+        return;
+    }
+    let h = start().await;
+    two_teams(&h).await;
+    h.members(&[("gone", "p1", "Old team", "ai_removed")]).await;
+    h.add(
+        "ticket",
+        vec![
+            ticket("ONE-1", "p1", json!({"status": "done", "assignee": "team1"})),
+            ticket("ONE-2", "p1", json!({"status": "in-progress"})),
+            ticket("ONE-3", "p1", json!({"status": "in-progress"})),
+            ticket("ONE-4", "p1", json!({"status": "in-progress", "assignee": "team2"})),
+            ticket("ONE-5", "p1", json!({"blocked_by": "[\"ONE-2\"]"})),
+            ticket("ONE-9", "p1", json!({"type": "release"})),
+        ],
+    )
+    .await;
+    h.add(
+        "release",
+        vec![json!({"ticket_id": "ONE-9", "project_id": "p1", "version": "1.0", "branch": "b", "base_branch": "main",
+            "state": "running", "pause_reason": "", "created_at": days(3)})],
+    )
+    .await;
+    let row = |key: &str, position: i64, state: &str| {
+        json!({"id": key, "release_id": "ONE-9", "ticket_id": key, "position": position, "state": state,
+            "attempts": 1, "reason": "{}"})
+    };
+    h.add("release_ticket", vec![row("ONE-2", 0, "set_aside"), row("ONE-5", 1, "waiting")]).await;
+    h.add(
+        "ai_run",
+        vec![
+            run("r1", "ONE-1", json!({"state": "failed", "ended_at": minutes(5), "ended_reason": "Tests failed."})),
+            run("r3", "ONE-3", json!({"state": "cancelled", "member_id": "gone", "ended_at": minutes(5)})),
+            run(
+                "r4",
+                "ONE-4",
+                json!({"state": "failed", "member_id": "team2", "stop_code": "rate_limited",
+                "ended_at": minutes(5)}),
+            ),
+        ],
+    )
+    .await;
+    let body = h.home("", "").await;
+    let done = card(&body, "ONE-1");
+    assert_eq!((&done["worker"]["state"], &done["note"]), (&json!("rest"), &Value::Null), "{done}");
+    assert_eq!(card(&body, "ONE-2")["note"], "Set aside by its release", "{}", card(&body, "ONE-2"));
+    assert_eq!(card(&body, "ONE-3")["worker"], Value::Null, "{}", card(&body, "ONE-3"));
+    assert_eq!(card(&body, "ONE-4")["note"], "Stopped at the usage limit", "{}", card(&body, "ONE-4"));
+    // what waits for a ticket the release set aside does not start by itself
+    assert_eq!(body["queue"], json!([]));
+}

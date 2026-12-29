@@ -36,7 +36,7 @@ impl Person {
 
     /// Whether a member of this name is the person themselves.
     pub fn is(&self, name: &str) -> bool {
-        matches!(self, Person::Named(own) if own == name)
+        matches!(self, Person::Named(own) if own.to_lowercase() == name.to_lowercase())
     }
 
     /// Whether what `member` is named on (`None`: nobody is) falls to this person.
@@ -44,6 +44,14 @@ impl Person {
         match member {
             Some(member) => member.kind == "human" && self.is(&member.name),
             None => *self == Person::Owner,
+        }
+    }
+
+    /// Whether something done by `actor` was done by the person themselves.
+    pub fn did(&self, actor: &str) -> bool {
+        match self {
+            Person::Owner => actor == kb_base::activity::HUMAN_ACTOR,
+            Person::Named(_) => self.is(actor),
         }
     }
 
@@ -152,6 +160,8 @@ pub struct Board {
     pub from: DateTime<Utc>,
     pub projects: Vec<project::Model>,
     pub members: HashMap<String, member::Model>,
+    /// The members that are no person yet: the untouched `Admin` of a project with nobody else.
+    nobody: HashSet<String>,
     pub tickets: Vec<Ticket>,
     /// The runs of the teams on tickets and schedules (not the assistants' turns), oldest first.
     pub runs: Vec<Run>,
@@ -179,7 +189,13 @@ impl Board {
         let days = Days::new(u64::try_from(asked.days).unwrap_or(1));
         let from = now.checked_sub_days(days).unwrap_or(now);
         let members: Vec<member::Model> = member::Entity::find().all(session).await?;
-        let projects = visible(kb_board::projects::list_projects(session).await?, &members, &person);
+        let nobody = nobody_yet(&members);
+        let all = kb_board::projects::list_projects(session).await?;
+        let projects = visible(all, &members, &nobody, &person);
+        // refused before the rest is read: a request for a project that is not there costs next to nothing
+        if asked.project.as_ref().is_some_and(|wanted| !projects.iter().any(|p| p.id == *wanted)) {
+            return Err(ApiError::not_found("Project not found"));
+        }
         let ids: HashSet<&str> = projects.iter().map(|p| p.id.as_str()).collect();
         let tickets = tickets(session, &ids).await?;
         let mut runs = runs(session).await?;
@@ -205,6 +221,7 @@ impl Board {
             from,
             projects,
             members,
+            nobody,
             tickets,
             runs,
             teams,
@@ -217,27 +234,29 @@ impl Board {
         })
     }
 
-    /// The project whose columns are shown; `None` on a board without one.
-    ///
-    /// # Errors
-    /// 404 when `wanted` names no project the person may see.
-    pub fn chosen(&self, wanted: Option<&str>) -> Result<Option<&project::Model>, ApiError> {
+    /// The project whose columns are shown: `wanted`, else the first with open work; `None` on a board without one.
+    pub fn chosen(&self, wanted: Option<&str>) -> Option<&project::Model> {
         let Some(wanted) = wanted else {
             let has_work = |p: &&project::Model| self.tickets.iter().any(|t| t.project_id == p.id && t.is_open());
-            return Ok(self.projects.iter().find(has_work).or_else(|| self.projects.first()));
+            return self.projects.iter().find(has_work).or_else(|| self.projects.first());
         };
-        let found = self.projects.iter().find(|p| p.id == wanted);
-        found.map(Some).ok_or_else(|| ApiError::not_found("Project not found"))
+        self.projects.iter().find(|p| p.id == wanted)
     }
 
     pub fn member(&self, id: Option<&str>) -> Option<&member::Model> {
         id.and_then(|id| self.members.get(id))
     }
 
+    /// The member a ticket is assigned to or asked of, as ownership counts it: `None` also for the `Admin` that stands
+    /// for nobody yet, unless the person goes by that name.
+    pub fn named_on(&self, id: Option<&str>) -> Option<&member::Model> {
+        self.member(id).filter(|member| !self.nobody.contains(&member.id) || self.person.is(&member.name))
+    }
+
     /// Whether the ticket waits for this person's review.
     pub fn review_is_asked(&self, ticket: &Ticket) -> bool {
         ticket.status == "review" && {
-            let reviewer = self.member(ticket.review_requested_from.as_deref());
+            let reviewer = self.named_on(ticket.review_requested_from.as_deref());
             self.person.owns(reviewer)
         }
     }
@@ -269,28 +288,35 @@ pub fn hit_the_limit(run: &Run) -> bool {
     run.stop_code.as_deref() == Some("rate_limited")
 }
 
-/// Whether the member is the `Admin` every new project starts with, which stands for nobody yet.
-fn stands_for_nobody(member: &member::Model) -> bool {
-    member.name == "Admin" && member.color == "#3B82F6"
+/// The members that stand for nobody yet: the `Admin` every new project starts with, while it is its only person.
+fn nobody_yet(members: &[member::Model]) -> HashSet<String> {
+    let mut humans: HashMap<&str, Vec<&member::Model>> = HashMap::new();
+    for member in members.iter().filter(|m| m.kind == "human") {
+        humans.entry(&member.project_id).or_default().push(member);
+    }
+    let untouched = |members: Vec<&member::Model>| match members.as_slice() {
+        [only] if only.name == "Admin" && only.color == "#3B82F6" => Some(only.id.clone()),
+        _ => None,
+    };
+    humans.into_values().filter_map(untouched).collect()
 }
 
 /// The projects the person may see: the board's own user all of them, somebody named the ones they are a member of and
 /// the ones nobody human is a member of yet.
-fn visible(projects: Vec<project::Model>, members: &[member::Model], person: &Person) -> Vec<project::Model> {
+fn visible(
+    projects: Vec<project::Model>,
+    members: &[member::Model],
+    nobody: &HashSet<String>,
+    person: &Person,
+) -> Vec<project::Model> {
     if *person == Person::Owner {
         return projects;
     }
     projects
         .into_iter()
         .filter(|project| {
-            let humans: Vec<&member::Model> =
-                members.iter().filter(|m| m.project_id == project.id && m.kind == "human").collect();
-            let nobody_yet = match humans.as_slice() {
-                [] => true,
-                [only] => stands_for_nobody(only),
-                _ => false,
-            };
-            nobody_yet || humans.iter().any(|m| person.is(&m.name))
+            let humans = || members.iter().filter(|m| m.project_id == project.id && m.kind == "human");
+            humans().all(|m| nobody.contains(&m.id)) || humans().any(|m| person.is(&m.name))
         })
         .collect()
 }

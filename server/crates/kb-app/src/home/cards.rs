@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 
 use kb_base::ApiResult;
 use kb_db::Session;
-use kb_db::entities::{ai_run_agent, ai_run_step, mcp_client, project};
+use kb_db::entities::{ai_run_agent, ai_run_step, mcp_client, member, project};
 use kb_db::sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
-use super::board::{Board, Run, Ticket, stamp, stamp_of, time};
+use super::board::{Board, Run, Ticket, hit_the_limit, stamp, stamp_of, time};
 
 /// The columns of a board, in order, with the names people read.
 pub const COLUMNS: [(&str, &str); 6] = [
@@ -232,7 +232,9 @@ fn state(board: &Board, ticket: &Ticket, work: Work<'_>) -> State {
     if queued {
         return State::Rest;
     }
-    if board.set_aside.contains(&ticket.id) || work.run.is_some_and(|run| board.has_failed(run)) {
+    // a ticket that is done has nothing left to see to
+    let open = ticket.status != "done";
+    if open && (board.set_aside.contains(&ticket.id) || work.run.is_some_and(|run| board.has_failed(run))) {
         return State::Stuck;
     }
     match work.run {
@@ -324,16 +326,27 @@ fn who(playing: &Playing, board: &Board, ticket: &Ticket, work: Work<'_>, why: &
     let speaks = work.run.is_some_and(|run| !taken || weight(run) > 1 || board.has_failed(run))
         || board.set_aside.contains(&ticket.id);
     let name = match work.run.filter(|_| speaks) {
-        Some(run) => board.member(Some(&run.member_id)).or(team),
+        Some(run) => {
+            // a removed team stays only with what it left: work that is done, or something to see to
+            let left = |m: &&member::Model| m.kind != "ai_removed" || ticket.status == "done" || board.has_failed(run);
+            board.member(Some(&run.member_id)).filter(left).or(team)
+        }
         None => team,
     };
     let note = match state {
         State::Ask => Some("Waits for your answer".to_string()),
         _ if *why == Why::Quiet => Some("No step for 25 min".to_string()),
+        State::Stuck => {
+            let reason = work.run.filter(|_| name.is_some()).and_then(|r| r.ended_reason.as_deref());
+            let aside = || board.set_aside.contains(&ticket.id).then(|| "Set aside by its release".to_string());
+            reason.and_then(first_line).or_else(aside)
+        }
         _ if name.is_none() => None,
         State::Work => step.map(|s| s.title.clone()),
-        State::Rest => work.run.and_then(|r| r.waiting_reason.clone()),
-        State::Stuck => work.run.and_then(|r| r.ended_reason.as_deref()).and_then(first_line),
+        State::Rest => work.run.and_then(|run| {
+            let limit = || hit_the_limit(run).then(|| "Stopped at the usage limit".to_string());
+            run.waiting_reason.clone().or_else(limit)
+        }),
         State::Done => None,
     };
     let Some(member) = name else {

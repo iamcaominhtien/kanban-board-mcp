@@ -75,7 +75,7 @@ pub fn overdue(board: &Board) -> Vec<Value> {
     let mut late: Vec<(&str, &Ticket)> = board
         .tickets
         .iter()
-        .filter(|t| t.is_open() && board.person.owns(board.member(t.assignee.as_deref())))
+        .filter(|t| t.is_open() && board.person.owns(board.named_on(t.assignee.as_deref())))
         .filter_map(|t| Some((t.due_date.as_deref()?.get(..10)?, t)))
         .filter(|(due, _)| *due < today.as_str())
         .collect();
@@ -161,7 +161,7 @@ pub fn waiting_on(board: &Board) -> Vec<Value> {
         .iter()
         .filter(|t| matches!(t.status.as_str(), "in-progress" | "review") && !board.review_is_asked(t))
         .filter_map(|t| {
-            let other = board.member(t.assignee.as_deref())?;
+            let other = board.named_on(t.assignee.as_deref())?;
             (other.kind == "human" && !board.person.is(&other.name)).then_some((t.changed?, t, other))
         })
         .filter(|(at, ..)| *at <= before)
@@ -178,7 +178,7 @@ pub fn waiting_on(board: &Board) -> Vec<Value> {
 pub fn people(board: &Board) -> Vec<Value> {
     let mut at: HashMap<&str, (bool, DateTime<Utc>, &str)> = HashMap::new();
     for ticket in board.tickets.iter().filter(|t| t.is_open()) {
-        let Some(member) = board.member(ticket.assignee.as_deref()) else { continue };
+        let Some(member) = board.named_on(ticket.assignee.as_deref()) else { continue };
         if member.kind != "human" || board.person.is(&member.name) {
             continue;
         }
@@ -238,7 +238,10 @@ pub async fn recent(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
     for (key, moved) in board.moves.iter().flat_map(|(key, moves)| moves.iter().map(move |m| (key, m))) {
         let Some((_, column)) = COLUMNS.iter().find(|(status, _)| *status == moved.to) else { continue };
         let actor = board.person.read_actor(&moved.actor);
-        let asks = asked.contains(key.as_str()) && board.moved_into(key, "review").is_some_and(|m| m.at == moved.at);
+        // nobody asks themself for a review
+        let asks = asked.contains(key.as_str())
+            && !board.person.did(&moved.actor)
+            && board.moved_into(key, "review").is_some_and(|m| m.at == moved.at);
         let (kind, text) = if asks && moved.to == "review" {
             ("ready_to_read", format!("{actor} asks for your review"))
         } else {

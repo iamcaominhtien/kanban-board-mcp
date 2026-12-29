@@ -92,9 +92,13 @@ async fn held_runs(session: &Session, board: &Board) -> ApiResult<Vec<(String, S
 }
 
 /// What a ticket of a running release waits for: its first open blocker, else the ticket that is being worked on.
-fn waits_for<'a>(seen: &'a Seen, at_work: Option<&'a str>) -> Option<&'a str> {
+/// Nothing when a blocker is set aside: then it does not start by itself.
+fn waits_for<'a>(seen: &'a Seen, at_work: Option<&'a str>, set_aside: &HashSet<String>) -> Option<&'a str> {
     let candidate = &seen.candidate;
     if candidate.state != TicketState::Waiting || candidate.at_it != AtIt::Nobody {
+        return None;
+    }
+    if candidate.open_blockers.iter().any(|key| set_aside.contains(key)) {
         return None;
     }
     candidate.open_blockers.first().map(String::as_str).or(at_work)
@@ -126,7 +130,7 @@ pub async fn queue(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
             let row = if one.candidate.rests && one.outages == 0 {
                 json!({"key": key, "title": title, "reason": "limit", "after": null,
                        "at": stamp_of(one.resume_at.as_deref())})
-            } else if let Some(after) = waits_for(one, at_work) {
+            } else if let Some(after) = waits_for(one, at_work, &board.set_aside) {
                 json!({"key": key, "title": title, "reason": "after", "after": after, "at": null})
             } else {
                 continue;

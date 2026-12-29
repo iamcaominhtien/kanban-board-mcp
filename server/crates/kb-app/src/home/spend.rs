@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use kb_base::ApiResult;
 use kb_db::Session;
-use kb_db::entities::{ai_account_state, ai_question, ai_usage};
+use kb_db::entities::{ai_account_state, ai_question, ai_usage, member};
 use kb_db::sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QuerySelect};
 
 use super::board::{Board, Person, Run, hit_the_limit, local_hour, stamp, time};
@@ -112,7 +112,14 @@ struct Team {
     waited: Vec<Span>,
 }
 
-fn spans_of_runs(board: &Board, held: &[ai_account_state::Model], teams: &mut BTreeMap<String, Team>) {
+/// The teams by name, then member: two projects may each have a team of the same name.
+type Teams = BTreeMap<(String, String), Team>;
+
+fn row_of(member: &member::Model) -> (String, String) {
+    (member.name.clone(), member.id.clone())
+}
+
+fn spans_of_runs(board: &Board, held: &[ai_account_state::Model], teams: &mut Teams) {
     // when each team began on each ticket: asked for every run the limit ended
     let mut began: HashMap<(&str, Option<&str>), Vec<DateTime<Utc>>> = HashMap::new();
     for run in &board.runs {
@@ -124,7 +131,7 @@ fn spans_of_runs(board: &Board, held: &[ai_account_state::Model], teams: &mut BT
         starts.sort_unstable();
     }
     for run in &board.runs {
-        let Some(name) = board.member(Some(&run.member_id)).map(|m| m.name.clone()) else { continue };
+        let Some(row) = board.member(Some(&run.member_id)).map(row_of) else { continue };
         let started = run.started_at.as_deref().and_then(time);
         let ended = run.ended_at.as_deref().and_then(time);
         let last_output = run.last_output_at.as_deref().and_then(time);
@@ -132,7 +139,7 @@ fn spans_of_runs(board: &Board, held: &[ai_account_state::Model], teams: &mut BT
             // a run that is back in the queue, or paused, worked only up to its last words
             let until = ended.or_else(|| Some(if at_it(run) { board.now } else { last_output? }));
             if let Some(until) = until {
-                teams.entry(name.clone()).or_default().ran.push((started, until));
+                teams.entry(row.clone()).or_default().ran.push((started, until));
             }
         }
         let on_hold = board.window_of(run).is_some_and(|key| {
@@ -141,7 +148,7 @@ fn spans_of_runs(board: &Board, held: &[ai_account_state::Model], teams: &mut BT
         if run.state == "queued" && on_hold {
             let queued = time(&run.queued_at);
             if let Some(since) = started.and(last_output).max(queued) {
-                teams.entry(name).or_default().waited.push((since, board.now));
+                teams.entry(row).or_default().waited.push((since, board.now));
             }
         } else if hit_the_limit(run) {
             let Some(ended) = ended else { continue };
@@ -150,7 +157,7 @@ fn spans_of_runs(board: &Board, held: &[ai_account_state::Model], teams: &mut BT
             let next = starts.and_then(|starts| starts.get(starts.partition_point(|at| *at < ended)).copied());
             // without a next run it still waits only while the account is held: else nobody knows when it ended
             if let Some(until) = next.or_else(|| on_hold.then_some(board.now)) {
-                teams.entry(name).or_default().waited.push((ended, until));
+                teams.entry(row).or_default().waited.push((ended, until));
             }
         }
     }
@@ -166,7 +173,7 @@ async fn spans_of_questions(
     session: &Session,
     board: &Board,
     today: DateTime<Utc>,
-    teams: &mut BTreeMap<String, Team>,
+    teams: &mut Teams,
 ) -> ApiResult<()> {
     let still_open = ai_question::Column::State.eq("open");
     let answered_today = ai_question::Column::AnsweredAt.gte(today.format("%Y-%m-%d").to_string());
@@ -181,7 +188,7 @@ async fn spans_of_questions(
         let Some(team) = board.member(Some(&run.member_id)) else { continue };
         let Some(asked) = time(&question.asked_at) else { continue };
         let answered = question.answered_at.as_deref().and_then(time).unwrap_or(board.now);
-        teams.entry(team.name.clone()).or_default().waited.push((asked, answered));
+        teams.entry(row_of(team)).or_default().waited.push((asked, answered));
     }
     Ok(())
 }
@@ -190,7 +197,7 @@ async fn spans_of_questions(
 pub async fn day(session: &Session, board: &Board) -> ApiResult<Value> {
     let midnight = local_hour(board.now, 0);
     let held = ai_account_state::Entity::find().all(session).await?;
-    let mut teams: BTreeMap<String, Team> = BTreeMap::new();
+    let mut teams = Teams::new();
     spans_of_runs(board, &held, &mut teams);
     spans_of_questions(session, board, midnight, &mut teams).await?;
     // what began before midnight and went on is today's from midnight on
@@ -204,14 +211,22 @@ pub async fn day(session: &Session, board: &Board) -> ApiResult<Value> {
     // the full hour of the local clock: some zones are half an hour off
     let hour = local_hour(board.now, earliest.with_timezone(&Local).hour());
     let from = local_hour(board.now, DAY_STARTS).min(hour);
-    // a span that goes on ends at the last full minute: the answer, and with it the `ETag`, then changes once a minute
-    // while a team works, not at every asking
+    // a span that goes on (it ends now) is drawn to the last full minute: the answer, and with it the `ETag`, then
+    // changes once a minute while a team works, not at every asking; one begun since that minute is drawn to now
     let until = board.now.duration_trunc(Duration::minutes(1)).unwrap_or(board.now);
+    let end = |start: DateTime<Utc>, end: DateTime<Utc>| match end {
+        end if end < board.now => end,
+        _ if start < until => until,
+        _ => board.now,
+    };
+    // whole seconds, as the answer writes them: no span that starts where it ends
+    let whole = |at: DateTime<Utc>| at.duration_trunc(Duration::seconds(1)).unwrap_or(at);
     let cut = |spans: Vec<Span>| {
-        spans.into_iter().map(|(a, b)| (a.max(from), b.min(until))).filter(|(a, b)| a < b).collect::<Vec<_>>()
+        let cut = spans.into_iter().map(|(a, b)| (whole(a.max(from)), whole(end(a, b))));
+        cut.filter(|(a, b)| a < b).collect::<Vec<_>>()
     };
     let mut rows = Vec::new();
-    for (name, team) in teams {
+    for ((name, _), team) in teams {
         let waited = joined(cut(team.waited));
         let worked = joined(cut(team.ran)).into_iter().flat_map(|span| without(span, &waited));
         let mut spans: Vec<(Span, &str)> = worked.map(|span| (span, "work")).collect();

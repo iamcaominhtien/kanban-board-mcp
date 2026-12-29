@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -78,9 +78,13 @@ fn read(params: Params) -> Result<Asked, ApiError> {
     };
     let since = match params.since.as_deref() {
         None => None,
-        Some(text) => Some(kb_base::time::parse_query_datetime(text).map(|t| t.utc()).ok_or_else(|| {
-            ApiError::validation(&["query", "since"], "Input should be a valid datetime", "datetime_parsing")
-        })?),
+        Some(text) => {
+            // a year the answer cannot write back is no time either
+            let read = kb_base::time::parse_query_datetime(text).map(|t| t.utc());
+            Some(read.filter(|at| (1..=9999).contains(&at.year())).ok_or_else(|| {
+                ApiError::validation(&["query", "since"], "Input should be a valid datetime", "datetime_parsing")
+            })?)
+        }
     };
     let project = params.project.filter(|id| !id.is_empty());
     Ok(Asked { person: Person::current(), project, days, since })
@@ -134,7 +138,7 @@ async fn answer_to(asked: Asked) -> ApiResult<Arc<Answer>> {
 async fn build(asked: &Asked) -> ApiResult<Answer> {
     let session = kb_db::session();
     let board = Board::load(&session, asked).await?;
-    let chosen = board.chosen(asked.project.as_deref())?;
+    let chosen = board.chosen(asked.project.as_deref());
     let columns = cards::columns(&session, &board, chosen).await?;
     let project = chosen.map(|p| json!({"id": p.id, "name": p.name, "prefix": p.prefix}));
     let mut body = json!({
