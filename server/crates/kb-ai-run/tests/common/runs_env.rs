@@ -89,14 +89,27 @@ pub async fn last_run(ticket_id: &str) -> Option<Value> {
     run.map(|r| Value::Object(runs::to_dict(&r)))
 }
 
-/// `_wait(c, ticket_id, states, timeout)`: the ticket's newest run once it is in one of the states.
+async fn by_id(run_id: &str) -> Value {
+    let session = database::session();
+    let run = ai_run::Entity::find_by_id(run_id).one(&session).await.expect("runs").expect("the run");
+    Value::Object(runs::to_dict(&run))
+}
+
+/// `_wait(c, ticket_id, states, timeout)`: the ticket's newest run once it is in one of the states and, unless it is
+/// still working, its task in this process is over, so what that task writes is there (a cancelled run's "end" step is
+/// written by the caller of cancel, and a runner process's tasks are not seen here).
 pub async fn wait(ticket_id: &str, states: &[&str], timeout: f64) -> Value {
     let end = std::time::Instant::now() + std::time::Duration::from_secs_f64(timeout);
     loop {
         let run = last_run(ticket_id).await;
         if let Some(run) = &run {
-            if states.contains(&run["state"].as_str().unwrap_or("")) {
-                return run.clone();
+            // A run that stopped working shows its new state before its last steps are written: its task is over once
+            // they are. The row is read again by its id, as the task may have added to it.
+            let id = run["id"].as_str().expect("id");
+            let state = run["state"].as_str().unwrap_or("");
+            let busy = !matches!(state, "queued" | "starting" | "running") && runs::RT.has_task(id);
+            if states.contains(&state) && !busy {
+                return by_id(id).await;
             }
         }
         assert!(

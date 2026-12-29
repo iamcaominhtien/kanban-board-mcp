@@ -380,7 +380,7 @@ async fn read_stream(
             fields.insert("session_id".into(), parsed.session_id.clone());
         }
         for res in &parsed.results {
-            attach_result(writer, run_id, res).await?;
+            attach_result(writer, res).await?;
         }
         if !parsed.messages_in.is_empty() || !parsed.messages_out.is_empty() {
             record_messages(run_id, &parsed.messages_in, &parsed.messages_out).await?;
@@ -659,7 +659,7 @@ async fn drive_inner(
     Ok(None)
 }
 
-async fn attach_result(writer: &StepWriter, run_id: &str, res: &Value) -> Result<(), DbErr> {
+async fn attach_result(writer: &StepWriter, res: &Value) -> Result<(), DbErr> {
     let mut detail = Map::new();
     detail.insert("exit_code".into(), res.get("exit_code").cloned().unwrap_or(Value::Null));
     detail.insert("is_error".into(), res.get("is_error").cloned().unwrap_or(Value::Null));
@@ -668,14 +668,7 @@ async fn attach_result(writer: &StepWriter, run_id: &str, res: &Value) -> Result
     }
     let tool_id = res.get("tool_id").cloned().unwrap_or(Value::Null);
     let output = res.get("output").cloned().unwrap_or(Value::Null);
-    if writer.attach_pending(&tool_id, &output, &detail) {
-        return Ok(());
-    }
-    // (a result that names no tool call matches no step)
-    if let Some(tool_id) = tool_id.as_str() {
-        steps::attach_result(run_id, tool_id, output.as_str(), &detail).await?;
-    }
-    Ok(())
+    writer.attach(&tool_id, &output, &detail).await
 }
 
 async fn record_messages(run_id: &str, incoming: &[Value], outgoing: &[Value]) -> Result<(), DbErr> {

@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use kb_ai::steps::{Extras, FLUSH_S};
 use kb_base::ctx;
+use kb_db::sea_orm::DbErr;
 use serde_json::{Map, Value};
 use tokio::task::JoinHandle;
 
@@ -22,6 +23,12 @@ struct Pending {
     agents: Vec<Value>,
     files: Vec<Value>,
     fields: Map<String, Value>,
+}
+
+impl Pending {
+    fn is_empty(&self) -> bool {
+        self.rows.is_empty() && self.agents.is_empty() && self.files.is_empty() && self.fields.is_empty()
+    }
 }
 
 struct Inner {
@@ -75,7 +82,7 @@ impl StepWriter {
 
     /// `for row in writer.rows: if row.get("tool_id") == tool_id: ...` of `runs._attach_result`: put a tool's result
     /// onto the step that waits to be written. False when no waiting row is that tool call.
-    pub fn attach_pending(&self, tool_id: &Value, output: &Value, detail: &Map<String, Value>) -> bool {
+    fn attach_pending(&self, tool_id: &Value, output: &Value, detail: &Map<String, Value>) -> bool {
         let mut p = self.inner.pending.lock().unwrap_or_else(|e| e.into_inner());
         for row in &mut p.rows {
             let Value::Object(row) = row else { continue };
@@ -94,9 +101,35 @@ impl StepWriter {
         false
     }
 
+    /// Puts a tool's result onto its step, waiting to be written or already written. A batch the writer has taken and
+    /// not yet stored is in neither place, so the write under way is let finish first. A call without an id names no
+    /// step.
+    ///
+    /// # Errors
+    /// The database call failed.
+    pub async fn attach(&self, tool_id: &Value, output: &Value, detail: &Map<String, Value>) -> Result<(), DbErr> {
+        if self.attach_pending(tool_id, output, detail) {
+            return Ok(());
+        }
+        if let Some(tool_id) = tool_id.as_str() {
+            drop(self.inner.lock.lock().await);
+            kb_ai::steps::attach_result(&self.inner.run_id, tool_id, output.as_str(), detail).await?;
+        }
+        Ok(())
+    }
+
+    /// The timer of the queued batch. What was added while it wrote found it still there and started no other, so it
+    /// goes on until nothing is left, and takes itself out while it holds the lock `add` looks through.
     async fn later(&self) {
-        tokio::time::sleep(Duration::from_secs_f64(FLUSH_S)).await;
-        self.flush().await;
+        loop {
+            tokio::time::sleep(Duration::from_secs_f64(FLUSH_S)).await;
+            self.flush().await;
+            let mut task = self.inner.task.lock().unwrap_or_else(|e| e.into_inner());
+            if self.inner.pending.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+                *task = None;
+                return;
+            }
+        }
     }
 
     /// Write what is queued now.
@@ -107,8 +140,7 @@ impl StepWriter {
 
     async fn write_pending(&self) {
         let pending = std::mem::take(&mut *self.inner.pending.lock().unwrap_or_else(|e| e.into_inner()));
-        if pending.rows.is_empty() && pending.agents.is_empty() && pending.files.is_empty() && pending.fields.is_empty()
-        {
+        if pending.is_empty() {
             return;
         }
         let extras = Extras { agents: pending.agents, fields: pending.fields, files: pending.files, announce: true };
