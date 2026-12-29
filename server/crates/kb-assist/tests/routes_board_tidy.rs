@@ -34,6 +34,16 @@ async fn suggested(f: &Fixture) -> (String, String, String) {
     (pid, one, id)
 }
 
+/// The log's entry of the priority Board AI changed, as `client` reads it.
+async fn logged_entry(client: &testkit::Client, pid: &str) -> Value {
+    let page = client.get(&format!("/projects/{pid}/ai/log?member=board-ai&action=board_ai_priority")).await;
+    page.assert_status(200);
+    let entries = page.json()["entries"].clone();
+    let first = entries.as_array().expect("entries").iter().rfind(|e| e["result"] != "undone");
+    let id = first.and_then(|e| e["id"].as_str()).unwrap_or_else(|| panic!("no entry: {entries}")).to_string();
+    client.get(&format!("/ai/log/{id}")).await.json()["entry"].clone()
+}
+
 #[tokio::test]
 async fn a_suggestion_is_listed_answered_once_and_undone() {
     let Some(f) = start("a_suggestion_is_listed_answered_once_and_undone", &[]).await else { return };
@@ -55,6 +65,10 @@ async fn a_suggestion_is_listed_answered_once_and_undone() {
     done.assert_status(200);
     assert_eq!((done.json()["state"].clone(), done.json()["decided_by"].clone()), (json!("done"), json!("user")));
     assert_eq!(c.get(&format!("/tickets/{ticket}")).await.json()["priority"], "low");
+    let logged = logged_entry(c, &pid).await;
+    assert_eq!((logged["ending"].as_str(), logged["can_undo"].as_bool()), (Some("done"), Some(true)), "{logged}");
+    assert_eq!(logged["action_id"], id.as_str());
+    assert_eq!(logged["detail"]["reason"], "Nobody waits for it.");
     for answer in ["yes", "no"] {
         let again = c.post(&format!("/board-ai/actions/{id}/{answer}"), json!({})).await;
         again.assert_status(409);
@@ -66,6 +80,9 @@ async fn a_suggestion_is_listed_answered_once_and_undone() {
     assert_eq!(undone.json()["action"]["state"], "undone");
     assert_eq!(undone.json()["learned"], Value::Null);
     assert_eq!(c.get(&format!("/tickets/{ticket}")).await.json()["priority"], "critical");
+    let logged = logged_entry(c, &pid).await;
+    assert_eq!((logged["ending"].as_str(), logged["can_undo"].as_bool()), (Some("undone"), Some(false)), "{logged}");
+    assert_eq!(logged["undo_why"], "already_undone");
     let twice = c.post_empty(&format!("/board-ai/actions/{id}/undo")).await;
     twice.assert_status(409);
     assert_eq!(twice.detail()["reason"], "already");
@@ -115,6 +132,10 @@ async fn somebody_who_only_reads_answers_nothing_and_changes_no_setting() {
     assert!(saved.json()["health"]["chosen"].is_string());
     let wrong = json!({"health": {"may": {"status": "does"}}});
     f.c.patch(&format!("/projects/{pid}/ai/assist"), wrong).await.assert_status(422);
+    // and in the log they see why there is no Undo
+    f.c.post(&format!("/board-ai/actions/{id}/yes"), json!({})).await.assert_status(200);
+    let logged = logged_entry(&vera, &pid).await;
+    assert_eq!((logged["can_undo"].as_bool(), logged["undo_why"].as_str()), (Some(false), Some("no_right")));
 }
 
 /// A Yes that starts a team, and an Undo that stops one, say that the person was asked once more.
