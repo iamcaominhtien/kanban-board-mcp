@@ -65,6 +65,24 @@ export function useChange<T>(ref: RefObject<HTMLElement | null>, value: T, pick:
   }, [ref, value]);
 }
 
+/**
+ * Fades `el` out in 120 ms and then calls `then`, which takes the person elsewhere. For a person who asked for less
+ * motion `then` runs at once.
+ */
+export function leave(el: HTMLElement | null, then: () => void) {
+  if (!el || !moves() || typeof el.animate !== 'function') {
+    then();
+    return;
+  }
+  const easing = 'cubic-bezier(0.4, 0, 1, 1)';
+  const fade = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing, fill: 'forwards' });
+  fade.onfinish = () => {
+    then();
+    // what stays on the page after all is seen again
+    requestAnimationFrame(() => fade.cancel());
+  };
+}
+
 /** A part that fades where it stood when it leaves the page. */
 export function Leaves({ children, grows = false }: Readonly<{ children: ReactNode; grows?: boolean }>) {
   const ref = useRef<HTMLDivElement>(null);

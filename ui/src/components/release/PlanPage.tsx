@@ -10,7 +10,7 @@ import { NoChecksWindow } from '../ai/release/ReleaseWindows';
 import { TicketQuestions } from '../ai/questions/TicketQuestions';
 import { NotReadyWindow } from './NotReadyWindow';
 import { PlanRow } from './PlanRow';
-import { FADE_IN, FRESH, Leaves, RISE, useChange } from './moves';
+import { FADE_IN, FRESH, Leaves, RISE, leave, useChange } from './moves';
 import {
   FAILED_NOTE,
   GOAL_CHANGED_NOTE,
@@ -400,7 +400,7 @@ function Tickets({
   };
   return (
     <ol className="pl-list" ref={list}>
-      {tickets.map(row)}
+      {tickets.map((ticket, index) => row(ticket, index))}
     </ol>
   );
 }
@@ -454,7 +454,17 @@ export function PlanPage({
   onApproved,
   onStopped,
 }: Readonly<PlanPageProps>) {
-  const actions = usePlanActions(release.key, onApproved);
+  const page = useRef<HTMLDivElement>(null);
+  const leaving = useRef(false);
+  /** The page fades before another screen takes its place. */
+  const leavePage = (to: () => void) => {
+    leaving.current = true;
+    leave(page.current, () => {
+      leaving.current = false;
+      to();
+    });
+  };
+  const actions = usePlanActions(release.key, () => leavePage(onApproved));
   // the browser may be on the network while the board does not answer
   const online = useOnline() && !lost;
   const [onceMore, setOnceMore] = useState<ReadOnceMore>(null);
@@ -476,13 +486,13 @@ export function PlanPage({
   };
   // while the person is writing a ticket, somebody else's approval does not turn the page
   const approvedBy = useByOther(release.approvedBy, release.approvedAt, false, () => {
-    if (!adding) onApproved();
+    if (!adding) leavePage(onApproved);
   });
   const changedBy = useByOther(release.changed?.by ?? null, release.changed?.at ?? null, true);
 
   const off = online ? null : LOST;
-  const page = useRef<HTMLDivElement>(null);
-  useChange(page, release.planning.state === 'planning', () => FADE_IN);
+  // a page that is on its way out does not come in again
+  useChange(page, release.planning.state === 'planning', () => (leaving.current ? null : FADE_IN));
   const editable = release.canChange && openForPlan(release);
 
   const approve = () => {
@@ -499,7 +509,12 @@ export function PlanPage({
   const stop = async () => {
     // the first planning goes back to the goal; a change of the plan, and a stop of what reads it, stay
     const { again, state } = release.planning;
-    if ((await actions.stop()) && state === 'planning' && !again) onStopped();
+    const leaves = state === 'planning' && !again;
+    // said before the answer is drawn: the page is not to come in while it goes
+    if (leaves) leaving.current = true;
+    const done = await actions.stop();
+    if (leaves && done) leavePage(onStopped);
+    else if (leaves) leaving.current = false;
   };
 
   return (

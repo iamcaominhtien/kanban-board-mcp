@@ -324,6 +324,11 @@ pub struct PictureArgs {
     pub width: Option<i64>,
 }
 
+/// Returns `allowed`, or `false` in a run that only reads: such a run writes nothing beside a file or on the board.
+fn unless_reading(allowed: bool) -> bool {
+    allowed && !kb_ai::guard::current().is_some_and(|run| run.only_reads())
+}
+
 /// A PNG of what you drew, to look at before you hand it in: {path, width, height, drawn_by, markdown}.
 pub async fn picture(args: PictureArgs) -> ToolResult {
     let PictureArgs { mut path, diagram_id, version, canvas_id, board_id, sketch_id, width } = args;
@@ -431,7 +436,7 @@ pub async fn picture(args: PictureArgs) -> ToolResult {
         });
     }
     // safe mode writes nothing beside your files and nothing on the board: only a PNG in the temp folder
-    let may_write = may_write && !kb_ai::guard::current().is_some_and(|run| run.only_reads());
+    let may_write = unless_reading(may_write);
     if may_write && path.as_deref().is_some_and(|p| !p.is_empty()) && given > 0 {
         // inside a run, a PNG is written only in the run's own folder, as its other files are
         check_run(None, path.as_deref().map(Path::new)).await?;
