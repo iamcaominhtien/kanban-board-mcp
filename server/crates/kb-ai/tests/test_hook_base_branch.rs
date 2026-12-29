@@ -59,6 +59,10 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         "bash -c \"git push origin main\"",
         "sh -c 'git push origin main'",
         "echo $(git push origin main)",
+        "eval \"git push origin main\"",
+        "`git push origin main`",
+        "bash -x -ec 'git push origin main'",
+        "sudo -u git git push origin main",
     ];
     for command in refused {
         let out = said(&script, &ticket, Some("main"), command);

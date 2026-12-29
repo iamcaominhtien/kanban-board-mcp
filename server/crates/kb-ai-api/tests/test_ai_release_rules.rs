@@ -170,6 +170,19 @@ async fn test_a_choice_made_for_a_person_is_shown_and_changed_with_a_new_ticket(
     let checked = rewritten["acceptance_criteria"][0]["text"].as_str().expect("a criterion");
     assert!(checked.contains("SQLite"), "{checked}");
     assert_eq!(again.json()["change_ticket"], made, "{}", again.text());
+    // moved out of the release: the next change puts the same ticket back
+    let gone = format!("UPDATE release_ticket SET state = 'moved_out' WHERE ticket_id = '{made}'");
+    exec(&b.f.server, &gone, &[]).await;
+    c.post("/questions/q1/change-joined", json!({"key": "b"})).await.assert_status(200);
+    let state = "SELECT state FROM release_ticket WHERE ticket_id = ?";
+    assert_eq!(scalar(&b.f.server, state, &[json!(made)]).await, "waiting");
+    // being worked on: a new ticket that waits for it
+    exec(&b.f.server, &format!("UPDATE release_ticket SET state = 'at_work' WHERE ticket_id = '{made}'"), &[]).await;
+    let next = c.post("/questions/q1/change-joined", json!({"key": "a"})).await;
+    let next = next.json()["change_ticket"].as_str().expect("a key").to_string();
+    assert_ne!(next, made);
+    let waits = c.get(&format!("/tickets/{next}")).await.json()["blocked_by"].clone();
+    assert_eq!(waits, json!([made]));
 }
 
 #[tokio::test]

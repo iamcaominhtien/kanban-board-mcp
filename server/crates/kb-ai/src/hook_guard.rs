@@ -90,6 +90,8 @@ pushes_base() {
         -c | --git-dir | --work-tree | --namespace) [ $# -gt 0 ] && shift ;;
         -*) ;;
         push) seen=1 ;;
+        # `sudo -u git git push`: the second word is git itself
+        git | */git) ;;
         *) return 1 ;;
       esac
       continue
@@ -127,8 +129,8 @@ check_line() {
   [ "$1" = sudo ] && shift
   if [ -n "$base" ]; then
     # what a shell started with -c runs is looked at as a command of its own
-    inner=$(printf '%s' "$line" | sed -E "s/(^|[[:space:]\/])(ba|da|z)?sh[[:space:]]+-l?c[[:space:]]+[\"']/\1/")
-    if printf '%s' "$inner" | grep -Eq '(^|[[:space:](/])git[[:space:]].*push([[:space:])>"'\'']|$)'; then
+    inner=$(printf '%s' "$line" | sed -E "s/(^|[[:space:]\/])((ba|da|z)?sh([[:space:]]+-[a-zA-Z]+)*[[:space:]]+-[a-zA-Z]*c|eval)[[:space:]]+[\"']/\1/")
+    if printf '%s' "$inner" | grep -Eq '(^|[[:space:](/`])git[[:space:]].*push([[:space:])>`"'\'']|$)'; then
       # shellcheck disable=SC2086
       if (set -- $inner; pushes_base "$@"); then
         echo "git push to $base, the base branch of this release: only a person joins a release into it"
@@ -186,8 +188,8 @@ try {
   foreach ($line in ($joined -split '[;&|\r\n]+')) {
     $line = $line.Trim()
     if (-not $line) { continue }
-    $inner = $line -replace '(^|[\s/\\])(ba|da|z)?sh\s+-l?c\s+["'']', '$1'
-    if ($inner -match '(^|\s|\(|/|\\)git(\.exe)?\s.*push(\s|\)|>|"|''|$)') {
+    $inner = $line -replace '(^|[\s/\\])((ba|da|z)?sh(\s+-[a-zA-Z]+)*\s+-[a-zA-Z]*c|eval)\s+["'']', '$1'
+    if ($inner -match '(^|\s|\(|/|\\|`)git(\.exe)?\s.*push(\s|\)|>|`|"|''|$)') {
       $base = [string]$env:KANBAN_BASE_BRANCH
       if ($base) {
         $seen = $false; $n = 0; $git = $false; $hit = $false; $skip = $false; $dir = ''; $atDir = $false
@@ -200,7 +202,7 @@ try {
             elseif ($t -ceq '-C') { $atDir = $true }
             elseif ($t -cin @('-c', '--git-dir', '--work-tree', '--namespace')) { $skip = $true }
             elseif ($t -eq 'push') { $seen = $true }
-            elseif ($t -notmatch '^-') { break }
+            elseif ($t -notmatch '^-' -and $t -notmatch '(^|[\\/])git(\.exe)?$') { break }
             continue
           }
           if ($t -in @('--all', '--mirror', '--branches', ':', '+:')) { $hit = $true; continue }

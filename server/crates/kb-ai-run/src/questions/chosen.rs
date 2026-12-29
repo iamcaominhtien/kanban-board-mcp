@@ -170,14 +170,32 @@ pub async fn of_ticket(ticket_id: &str) -> Result<Vec<Value>, Error> {
     Ok(out)
 }
 
-/// The change ticket of an earlier change, when nobody has started it: one at work keeps its words, and a new ticket
-/// follows it.
-async fn unstarted(session: &Session, key: Option<&str>) -> Result<Option<ticket::Model>, Error> {
-    let Some(key) = key else { return Ok(None) };
-    let Some(found) = ticket::Entity::find_by_id(key).one(session).await? else { return Ok(None) };
-    let started =
-        standing(session, key).await?.is_some_and(|(_, row)| !["waiting", "set_aside"].contains(&row.state.as_str()));
-    Ok(Some(found).filter(|t| !started && !["done", "wont_do"].contains(&t.status.as_str())))
+/// What became of the ticket an earlier change made.
+enum Earlier {
+    /// Nobody has started it: it takes the new words. `back` says that it has to join the release again.
+    Open {
+        ticket: Box<ticket::Model>,
+        back: bool,
+    },
+    /// A team is at it: it keeps its words, and the new ticket waits for it.
+    Started(String),
+    Gone,
+}
+
+async fn earlier(session: &Session, key: Option<&str>, release_id: &str) -> Result<Earlier, Error> {
+    let Some(key) = key else { return Ok(Earlier::Gone) };
+    let Some(found) = ticket::Entity::find_by_id(key).one(session).await? else { return Ok(Earlier::Gone) };
+    if ["done", "wont_do"].contains(&found.status.as_str()) {
+        return Ok(Earlier::Gone);
+    }
+    let row = standing(session, key).await?.filter(|(release, _)| release.ticket_id == release_id).map(|(_, row)| row);
+    let state = row.as_ref().map(|r| r.state.as_str());
+    Ok(match state {
+        Some("waiting") => Earlier::Open { ticket: Box::new(found), back: false },
+        // set aside, or moved out of the release: it goes back to the queue
+        Some("set_aside") | None => Earlier::Open { ticket: Box::new(found), back: true },
+        Some(_) => Earlier::Started(found.id),
+    })
 }
 
 /// Puts the new choice in an earlier change ticket: its title, its description and what it is checked against.
@@ -245,12 +263,16 @@ pub async fn change_joined(id: &str, by: &str, key: &str) -> Result<Value, Error
     let title = title_of(&row.text, &choice.label);
     let description = format!("Question of {on}: {}\nThe new choice: {}", row.text, choice.label);
     let criterion = format!("“{}” is built in place of what was chosen before.", choice.label);
-    let made = match unstarted(&session, before.as_ref().and_then(|a| a.ticket.as_deref())).await? {
-        Some(open) => {
-            rewrite(&session, &open, &title, &description, &criterion).await?;
-            open.id
+    let previous = before.as_ref().and_then(|a| a.ticket.as_deref());
+    let made = match earlier(&session, previous, &release.ticket_id).await? {
+        Earlier::Open { ticket, back } => {
+            if back {
+                releases::add(&release.ticket_id, &ticket.id, Asker::Person).await.map_err(refused)?;
+            }
+            rewrite(&session, &ticket, &title, &description, &criterion).await?;
+            ticket.id
         }
-        None => {
+        found => {
             let criteria = vec![criterion];
             let new = NewTicket {
                 description: &description,
@@ -259,6 +281,10 @@ pub async fn change_joined(id: &str, by: &str, key: &str) -> Result<Value, Error
                 ..NewTicket::new(&title)
             };
             let ticket = tickets::create_ticket(&session, &row.project_id, new).await.map_err(refused)?;
+            // the two must not be built side by side: the last choice comes last
+            if let Earlier::Started(first) = found {
+                tickets::link_block(&session, &first, &ticket.id).await.map_err(refused)?;
+            }
             if let Err(err) = releases::add(&release.ticket_id, &ticket.id, Asker::Person).await {
                 tickets::delete_ticket(&session, &ticket.id).await.map_err(refused)?;
                 session.commit().await?;

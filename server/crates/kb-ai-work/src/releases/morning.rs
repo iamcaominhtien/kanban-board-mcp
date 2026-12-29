@@ -2,7 +2,7 @@
 //! next, what needs a person and what was chosen for them. The numbers come from the tables; no AI is asked.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset, Timelike, Utc};
@@ -27,9 +27,14 @@ const BOARD: &str = "The board";
 /// When this server started.
 static STARTED: OnceLock<DateTime<Utc>> = OnceLock::new();
 
-/// Whether the note is late because the computer was off at its time, and not because the time was only just set.
-fn late(minutes_past: i64, now: DateTime<Utc>, started: DateTime<Utc>) -> bool {
-    minutes_past > LATE_MINUTES && started > now - chrono::Duration::minutes(minutes_past)
+/// When the time was last looked at, by this server.
+static LOOKED: Mutex<Option<DateTime<Utc>>> = Mutex::new(None);
+
+/// Whether the note is late because the computer was off or asleep at its time, and not because the time was only just
+/// set: nobody looked between the time and now. `looked` is the look before this one, `started` the server's start.
+fn late(minutes_past: i64, now: DateTime<Utc>, looked: Option<DateTime<Utc>>, started: DateTime<Utc>) -> bool {
+    let due = now - chrono::Duration::minutes(minutes_past);
+    minutes_past > LATE_MINUTES && looked.map_or(started > due, |at| at < due)
 }
 
 /// Starts the loop of the server that writes the notes.
@@ -80,6 +85,7 @@ fn mark_key(project_id: &str) -> String {
 pub async fn look() -> Result<(), Error> {
     let session = kb_db::session();
     let now = kb_base::time::now();
+    let looked = LOOKED.lock().unwrap_or_else(PoisonError::into_inner).replace(now);
     let local = kb_notify::local(&now);
     let releases = release::Entity::find()
         .filter(release::Column::State.ne("draft"))
@@ -112,8 +118,8 @@ pub async fn look() -> Result<(), Error> {
             return Ok(());
         }
         let mine: Vec<&release::Model> = releases.iter().filter(|r| r.project_id == project_id).collect();
-        write(project_id, &mine, mark, &local, now, late(minutes_past, now, *STARTED.get_or_init(kb_base::time::now)))
-            .await?;
+        let started = *STARTED.get_or_init(kb_base::time::now);
+        write(project_id, &mine, mark, &local, now, late(minutes_past, now, looked, started)).await?;
     }
     Ok(())
 }
@@ -427,8 +433,10 @@ mod tests {
     fn test_late_only_when_the_computer_started_after_the_time() {
         let now = kb_base::time::now();
         let ago = |minutes| now - chrono::Duration::minutes(minutes);
-        assert!(late(72, now, ago(1)));
-        assert!(!late(72, now, ago(600)), "the time was set after it had passed");
-        assert!(!late(5, now, ago(1)));
+        assert!(late(72, now, None, ago(1)));
+        assert!(!late(72, now, None, ago(600)), "the time was set after it had passed");
+        assert!(!late(5, now, None, ago(1)));
+        assert!(late(72, now, Some(ago(180)), ago(600)), "the computer slept through the time");
+        assert!(!late(72, now, Some(ago(1)), ago(600)));
     }
 }
