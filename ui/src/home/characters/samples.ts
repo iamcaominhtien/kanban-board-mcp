@@ -2,11 +2,9 @@
  * The readings of the page of character states: for each `cast.*` state of `design/detail/states.json`, the answers of
  * the board that lead to it, in the words and tickets of the design page (`cast.html`).
  */
-import camelcaseKeys from 'camelcase-keys';
 import type { Question } from '../../types/questions';
 import type { Movement } from '../settings';
 import type { HomeColumn, HomeRelease, HomeSnapshot, HomeTicket, HomeWorker, Status, Stone } from '../types';
-import design from './board.json';
 
 export interface CastSample {
   /** The answers of the board, one after the other; the last one stays. */
@@ -193,33 +191,11 @@ function crowd(n: number): HomeSnapshot {
 const resting = (...names: [string, string | null][]) =>
   names.map(([name, color], i) => ({ id: `t${i}`, name, color }));
 
-/** A time of the design's board, as long ago by the page's clock as it is there. */
-const since = (at: string) => ago((Date.parse(design.at) - Date.parse(at)) / 60_000);
-
-/** The board of the design pages (`design/home/home-snapshot.json`), with what its widgets show. */
-const BOARD = JSON.parse(JSON.stringify(camelcaseKeys(design, { deep: true })), (_, value: unknown) =>
-  typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value) ? since(value) : value,
-) as HomeSnapshot;
-
-/** A card of the board behind: without its run, and the AI from outside with the mark the design page gives it. */
-const behind = (t: HomeTicket): HomeTicket =>
-  t.worker?.kind === 'outside'
-    ? { ...t, runId: null, worker: null, person: { name: t.worker.name, initials: '>_' } }
-    : { ...t, runId: null };
-
-/** The board behind the shelf and the road: nobody on it has a run, so its cards show their steps. */
-const BEHIND: HomeSnapshot = {
-  ...BOARD,
-  restingTeams: [],
-  release: null,
-  columns: BOARD.columns.map((column) => ({
-    ...column,
-    tickets: column.tickets.map(behind),
-  })),
-};
+/** A ticket nobody works on: a board without one says it is empty and shows nothing else. */
+const QUIET = ticket('KAN-150', 'Guide page for shared filters', { status: 'todo', why: 'changed', runId: null });
 
 const shelf = (teams: ReturnType<typeof resting>): CastSample => ({
-  readings: [{ ...BEHIND, restingTeams: teams }],
+  readings: [reading([QUIET], { restingTeams: teams })],
 });
 
 const DOCS_TEAM: [string, string | null] = ['Docs team', DOCS];
@@ -254,7 +230,7 @@ function release(inside: number, over: Partial<HomeRelease> = {}): HomeRelease {
 }
 
 const road = (...releases: HomeRelease[]): CastSample => ({
-  readings: releases.map((r) => ({ ...BEHIND, release: r })),
+  readings: releases.map((r) => reading([QUIET], { release: r })),
   widgets: 'release:6x1',
 });
 
@@ -284,8 +260,20 @@ const question: Question = {
 const asked = reading([FILTER_BAR, card(), GUIDE, ...AROUND], { questions: [question], reviews: REVIEWS });
 
 /** A column too full for whole cards: a card gives up its character and keeps the face. The newer runs keep their
- * whole cards, so a newer run under KAN-145 leaves it the half one, as on the design page. */
-const faces = reading([FILTER_BAR, card(), { ...GUIDE, startedAt: ago(1) }, ...AROUND], { reviews: REVIEWS });
+ * whole cards, so a second team's run under KAN-145 leaves it the half one, as on the design page. */
+const faces = reading(
+  [
+    FILTER_BAR,
+    card(),
+    ticket('KAN-141', GUIDE.title, {
+      note: GUIDE.note,
+      startedAt: ago(10),
+      worker: worker('Docs team', 'tech_writer', 'work'),
+    }),
+    ...AROUND,
+  ],
+  { reviews: REVIEWS },
+);
 
 const SAMPLES: Record<string, CastSample> = {
   'cast.card.work': single(),
@@ -341,7 +329,7 @@ const SAMPLES: Record<string, CastSample> = {
   'cast.road.ready': road(release(10), release(11)),
   'cast.road.paused': road(release(7, { state: 'paused' })),
   'cast.road.asks': {
-    readings: [{ ...BEHIND, release: release(7), questions: [{ ...question, ticketId: 'KAN-200' }] }],
+    readings: [reading([QUIET], { release: release(7), questions: [{ ...question, ticketId: 'KAN-200' }] })],
     widgets: 'release:6x1',
   },
   'cast.road.many': road(release(61, { total: 140 })),
