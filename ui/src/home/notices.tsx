@@ -69,7 +69,8 @@ export interface NothingProps {
 export function Nothing({ box, days, project, older, off, onShowAll, onNewTicket }: NothingProps) {
   const none = older === 0 || days === 'all';
   const title = none ? 'No ticket yet.' : emptyTitle(days);
-  const line = older ? `${older} older ${older === 1 ? 'ticket' : 'tickets'} in ${project}.` : undefined;
+  const noun = older === 1 ? 'ticket' : 'tickets';
+  const line = older ? `${older} older ${noun} in ${project}.` : undefined;
   return (
     <EmptyCard box={box} title={title} line={line}>
       {!none && (

@@ -99,6 +99,8 @@ describe('a board that changes', () => {
     const ghost = container.querySelector('[data-ghost]') as HTMLElement;
     expect(ghost.getAttribute('aria-hidden')).toBe('true');
     expect(ghost.hasAttribute('inert')).toBe(true);
+    // nothing takes the copy for the card
+    expect(ghost.hasAttribute('data-key')).toBe(false);
   });
 
   it('brings a new card up and lets one that left fade', () => {

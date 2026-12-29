@@ -353,12 +353,12 @@ function refreshMenu() {
 // Set when the app's window is first made: what the Home window needs of it
 let uiIndexFile = '';
 let homeWindowOptions = {};
-let wireHomeWindow = () => undefined;
+let wireHomeWindow = null;
 const home = createHomeWindow({
   BrowserWindow,
   options: () => homeWindowOptions,
   indexFile: () => uiIndexFile,
-  wire: (win) => wireHomeWindow(win),
+  wire: (win) => wireHomeWindow?.(win),
   getMain: () => mainWindow,
   createMain: () => createWindow(),
   send: (message) => sendToPage(message),
