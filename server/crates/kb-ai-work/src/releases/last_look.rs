@@ -837,14 +837,17 @@ struct Seen {
     standing: Option<(String, String, String)>,
 }
 
-/// "1 at work, 2 set aside": the tickets that are not in yet.
+/// "1 at work, 2 set aside": the tickets that are not in yet, in the words and the order of the road. A set-aside
+/// ticket that somebody accepted is being checked in.
 fn count_line(rows: &[release_ticket::Model]) -> Option<String> {
-    let count =
-        |states: &[TicketState]| rows.iter().filter(|row| states.iter().any(|state| row.state == state.name())).count();
+    let count = |test: &dyn Fn(&release_ticket::Model) -> bool| rows.iter().filter(|row| test(row)).count();
+    let is = |row: &release_ticket::Model, state: TicketState| row.state == state.name();
+    let accepted = |row: &release_ticket::Model| is(row, TicketState::SetAside) && rows::note_of(row).accept.is_some();
     let kinds = [
-        (count(&[TicketState::AtWork, TicketState::Checking]), "at work"),
-        (count(&[TicketState::SetAside]), "set aside"),
-        (count(&[TicketState::Waiting]), "waiting"),
+        (count(&|row| is(row, TicketState::AtWork)), "at work"),
+        (count(&|row| is(row, TicketState::Waiting)), "waiting"),
+        (count(&|row| is(row, TicketState::Checking) || accepted(row)), "checking"),
+        (count(&|row| is(row, TicketState::SetAside) && !accepted(row)), "set aside"),
     ];
     let parts: Vec<String> = kinds.iter().filter(|(n, _)| *n > 0).map(|(n, words)| format!("{n} {words}")).collect();
     (!parts.is_empty()).then(|| parts.join(", "))
@@ -1016,20 +1019,20 @@ fn covers(seen: &Seen) -> bool {
 }
 
 /// The bugs of the newest pass that still hold the release: not left for the next one, and their ticket not taken out.
-fn held(seen: &Seen) -> Vec<&Bug> {
-    let Some(pass) = &seen.look.pass else { return Vec::new() };
+fn held<'a>(look: &'a LastLook, rows: &[release_ticket::Model]) -> Vec<&'a Bug> {
+    let Some(pass) = &look.pass else { return Vec::new() };
     let in_release = |id: &String| {
         let out = TicketState::MovedOut.name();
-        seen.rows.iter().any(|row| &row.ticket_id == id && row.state != out)
+        rows.iter().any(|row| &row.ticket_id == id && row.state != out)
     };
-    let holds = |bug: &&Bug| !is_left(&seen.look.left, &bug.title) && bug.ticket.as_ref().is_none_or(in_release);
+    let holds = |bug: &&Bug| !is_left(&look.left, &bug.title) && bug.ticket.as_ref().is_none_or(in_release);
     pass.bugs.iter().filter(holds).collect()
 }
 
 /// Whether the newest pass is over, has looked at everything and left no bug open.
-fn passed(seen: &Seen) -> bool {
-    let done = seen.look.pass.as_ref().is_some_and(|pass| pass.state == PassState::Done);
-    done && covers(seen) && seen.look.ask.is_empty() && held(seen).is_empty()
+fn passed(look: &LastLook, rows: &[release_ticket::Model], keys: &[String]) -> bool {
+    let done = look.pass.as_ref().is_some_and(|pass| pass.state == PassState::Done);
+    done && tried(look, keys) && look.ask.is_empty() && held(look, rows).is_empty()
 }
 
 async fn pass_line(session: &Session, seen: &Seen, tickets_ok: bool, checks_ok: bool) -> Result<Line, Error> {
@@ -1038,7 +1041,7 @@ async fn pass_line(session: &Session, seen: &Seen, tickets_ok: bool, checks_ok: 
     if !look.ask.is_empty() {
         return Ok(Line::with("last_pass", "failed", "Two last runs found bugs."));
     }
-    if let Some(made) = held(seen).into_iter().find_map(|bug| bug.ticket.clone()) {
+    if let Some(made) = held(&seen.look, &seen.rows).into_iter().find_map(|bug| bug.ticket.clone()) {
         // said until a new pass begins
         if !tickets_ok || !covers(seen) {
             let mut line = Line::with("last_pass", "failed", "Found a bug. The release runs again.");
@@ -1051,7 +1054,7 @@ async fn pass_line(session: &Session, seen: &Seen, tickets_ok: bool, checks_ok: 
     if !tickets_ok {
         return Ok(Line::with("last_pass", "open", "Starts when all tickets are in"));
     }
-    if passed(seen) {
+    if passed(&seen.look, &seen.rows, &seen.keys) {
         let mut line = Line::done("last_pass");
         // the ones the owner left, and the ones whose ticket the owner took out
         let left = left_bugs(look, &seen.rows).len();
@@ -1114,7 +1117,7 @@ pub(super) async fn list(key: &str) -> Result<(Value, Option<String>), Error> {
     } else {
         lines(&session, &seen).await?
     };
-    let after = done || passed(&seen);
+    let after = done || passed(&seen.look, &seen.rows, &seen.keys);
     let pictures = pictures(&session, &seen.keys, &seen.look, after).await?;
     let ok = seen.state == ReleaseState::Ready && lines.iter().all(|line| line.ok);
     let route = super::go::route(&session, &seen.release).await?;
@@ -1176,7 +1179,7 @@ async fn lines(session: &Session, seen: &Seen) -> Result<Vec<Line>, Error> {
         None => Line::with("notes", "open", "The writer drafts them as tickets join"),
     };
     let findings = findings_line(session, seen).await?;
-    let pictures = if passed(seen) {
+    let pictures = if passed(&seen.look, &seen.rows, &seen.keys) {
         let shown = pictures(session, &seen.keys, &seen.look, true).await?;
         if shown.iter().all(|picture| picture.url.is_none() || picture.seen) {
             Line::done("pictures")
@@ -1199,9 +1202,11 @@ pub async fn seen(key: &str, urls: Option<Vec<String>>) -> Result<(), Error> {
     let _one = turn.lock().await;
     let session = database::session();
     for_change(&session, key).await?;
-    let keys = joined(&rows::tickets_of(&session, key).await?);
+    let rows = rows::tickets_of(&session, key).await?;
+    let keys = joined(&rows);
     let shown = pictures(&session, &keys, &LastLook::default(), true).await?;
-    let after = of(&release_row(&session, key).await?).pass.is_some_and(|pass| pass.state == PassState::Done);
+    // a look counts where the list would tick the pass: not while a ticket waits for one to be run again
+    let after = count_line(&rows).is_none() && passed(&of(&release_row(&session, key).await?), &rows, &keys);
     let mut add = Vec::new();
     let mut looked = Vec::new();
     for picture in shown {
@@ -1433,7 +1438,14 @@ mod tests {
             row("E", TicketState::In),
             row("F", TicketState::MovedOut),
         ];
-        assert_eq!(count_line(&rows).as_deref(), Some("3 at work, 1 set aside"));
+        assert_eq!(count_line(&rows).as_deref(), Some("2 at work, 1 checking, 1 set aside"));
+        // a ticket somebody accepted is being checked in, and the order is the one of the road
+        let accepted = release_ticket::Model {
+            reason: r#"{"accept":{"by":"Ana","reason":"good"}}"#.to_string(),
+            ..row("G", TicketState::SetAside)
+        };
+        let mixed = [row("A", TicketState::SetAside), accepted, row("B", TicketState::Waiting)];
+        assert_eq!(count_line(&mixed).as_deref(), Some("1 waiting, 1 checking, 1 set aside"));
         assert_eq!(count_line(&[row("A", TicketState::Waiting)]).as_deref(), Some("1 waiting"));
         assert_eq!(count_line(&[row("A", TicketState::In), row("B", TicketState::MovedOut)]), None);
     }

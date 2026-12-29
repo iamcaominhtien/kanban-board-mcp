@@ -152,6 +152,10 @@
   outline-color: var(--rp-head-ink);
 }
 
+.gl .rp-home .rl-btn {
+  font-size: 13px;
+}
+
 /* ---- the road */
 
 .rp-road-box {
@@ -511,24 +515,73 @@ button.rp-group-head:hover {
     grid-column: 2;
     justify-self: start;
   }
+}
 
-  /* the card of a set-aside ticket comes first: it is what needs the person, and below forty rows nobody finds it */
-  .rp-page-cols:has(.rp-aside) {
-    display: flex;
-    flex-direction: column;
+.rp-aside-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rp-road-lead {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* "Chosen for you" is a block of the release screen: here it takes the ink of the page */
+.gl .rp-home .ch {
+  color: inherit;
+  font-size: 13px;
+}
+
+.gl .rp-home .ch h3,
+.gl .rp-home .ch b {
+  color: var(--gl-ink);
+}
+
+.gl .rp-home .ch .rl-muted {
+  color: var(--gl-muted);
+}
+
+/* ---- the moves of design/detail/states.json: only a change moves */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* a card that arrives after the page was opened */
+  .rp-aside {
+    animation: rp-arrive 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
-  .rp-page-cols:has(.rp-aside) > .rp-side {
-    display: contents;
+  .rp-aside.is-done,
+  .rp-head .rp-page-row-acts,
+  .rp-aside > :not(.rp-aside-head) {
+    animation: ck-appear 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
-  .rp-page-cols:has(.rp-aside) > .rp-side > * {
-    margin: 0 14px 16px;
+  /* what opens: the list of questions, the whole goal, a folded group */
+  .rp-asked > :not(button),
+  .rp-goal:not(.is-clamped),
+  button.rp-group-head[aria-expanded='true'] + .rp-rows {
+    animation: rp-grow 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+@keyframes rp-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes rp-grow {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
   }
 
-  .rp-page-cols:has(.rp-aside) > .rp-side > .rp-aside {
-    order: -1;
-    margin-top: 20px;
-    margin-bottom: 0;
+  to {
+    clip-path: inset(0);
   }
 }

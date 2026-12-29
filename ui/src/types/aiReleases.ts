@@ -34,6 +34,14 @@ export interface TicketReason {
 }
 
 /** One ticket of a release. */
+/** One answered question of a release or of one of its tickets. */
+export interface ReleaseAnswer {
+  id: string;
+  question: string;
+  answer: string;
+  ticket: string | null;
+}
+
 export interface ReleaseTicket {
   key: string;
   title: string;
@@ -68,7 +76,7 @@ export interface ReleaseTicket {
   /** When the owner first opened its picture. */
   shownAt?: string | null;
   /** The run at work on it; `role` is null when no run is. */
-  work?: { role: string | null; reviewRound: number; subtasksDone: number; subtasks: number };
+  work?: { role: string | null; glyph?: string | null; reviewRound: number; subtasksDone: number; subtasks: number };
   /** The newest picture among its test cases. */
   picture?: string | null;
   /** How the ticket stands before it starts; only on a ticket that waits. */
@@ -206,10 +214,10 @@ export interface Release {
   noReading?: boolean;
   /** How many questions stop something here and wait for a person. */
   questions?: number;
-  /** The questions a person answered. */
-  asked?: { question: string; answer: string }[];
-  /** The choices taken because nobody answered. */
-  chose?: string[];
+  /** The questions answered by a person since the release was approved. */
+  asked?: ReleaseAnswer[];
+  /** The questions for which the board took a choice because nobody answered. */
+  chose?: ReleaseAnswer[];
 }
 
 /** An open release of a project, with the keys of the tickets that are in it. */

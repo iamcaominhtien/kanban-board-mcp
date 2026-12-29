@@ -197,7 +197,8 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         _ => Vec::new(),
     };
     let teams: Vec<Value> = found.into_iter().map(|team| json!({"id": team.id, "name": team.name})).collect();
-    let (asked, chose) = answered_questions(&session, &rows, key).await?;
+    let (asked, chose) =
+        answered_questions(&session, &rows, key, release.approved_at.as_deref().unwrap_or(&release.created_at)).await?;
     Ok(json!({
         "key": release.ticket_id,
         "goal": page.fields(),
@@ -246,17 +247,19 @@ async fn open_questions(session: &Session, rows: &[release_ticket::Model], key: 
         .await
 }
 
-/// The questions about the release or its tickets that a person answered (`{question, answer}`), and the choices the
-/// board took because nobody did. An open question is in neither.
+/// The questions about the release or its tickets, asked since it was approved, that a person answered, and those for
+/// which the board took a choice because nobody did: each `{id, question, answer, ticket}`. An open one is in neither.
 async fn answered_questions(
     session: &Session,
     rows: &[release_ticket::Model],
     key: &str,
-) -> Result<(Vec<Value>, Vec<String>), DbErr> {
+    since: &str,
+) -> Result<(Vec<Value>, Vec<Value>), DbErr> {
     let keys = rows.iter().map(|row| row.ticket_id.as_str()).chain([key]);
     let found = ai_question::Entity::find()
         .filter(ai_question::Column::TicketId.is_in(keys))
         .filter(ai_question::Column::State.is_in(["answered", "defaulted"]))
+        .filter(ai_question::Column::AskedAt.gte(since))
         .order_by_asc(ai_question::Column::AskedAt)
         .all(session)
         .await?;
@@ -265,10 +268,11 @@ async fn answered_questions(
         let answer: Value = question.answer.as_deref().and_then(|a| serde_json::from_str(a).ok()).unwrap_or_default();
         let words = ["label", "text"].iter().find_map(|field| answer[*field].as_str().filter(|w| !w.is_empty()));
         let words = words.unwrap_or_default().to_string();
+        let one = json!({"id": question.id, "question": question.text, "answer": words, "ticket": question.ticket_id});
         if question.state == "answered" {
-            asked.push(json!({"question": question.text, "answer": words}));
+            asked.push(one);
         } else {
-            chose.push(words);
+            chose.push(one);
         }
     }
     Ok((asked, chose))
@@ -279,7 +283,8 @@ async fn answered_questions(
 async fn work_of(session: &Session, run_id: Option<&str>, ticket: Option<&ticket::Model>) -> Result<Value, DbErr> {
     let subtasks = ticket.and_then(|t| serde_json::from_str::<Vec<Value>>(&t.sub_tasks).ok()).unwrap_or_default();
     let done = subtasks.iter().filter(|s| s["done"].as_bool() == Some(true)).count();
-    let mut out = json!({"role": null, "review_round": 0, "subtasks_done": done, "subtasks": subtasks.len()});
+    let mut out =
+        json!({"role": null, "glyph": null, "review_round": 0, "subtasks_done": done, "subtasks": subtasks.len()});
     let Some(run_id) = run_id else { return Ok(out) };
     let agents = ai_run_agent::Entity::find()
         .filter(ai_run_agent::Column::RunId.eq(run_id))
@@ -290,6 +295,7 @@ async fn work_of(session: &Session, run_id: Option<&str>, ticket: Option<&ticket
     // a subagent of no role of the team ("Explore", "general-purpose") says nothing about the step
     let Some(pack) = kb_ai_know::packs::builtin(&now.agent_type) else { return Ok(out) };
     out["role"] = json!(pack.get("name").and_then(Value::as_str).unwrap_or(&now.agent_type));
+    out["glyph"] = pack.get("glyph").cloned().unwrap_or(Value::Null);
     if now.agent_type == "reviewer" {
         out["review_round"] = json!(agents.iter().filter(|agent| agent.agent_type == "reviewer").count());
     }

@@ -13,9 +13,16 @@ import { openNeedsYou } from '../../aiteam/runLink';
 import { useNow } from '../../ai/aiUi';
 import { ChosenForYou } from '../../ai/rules/ChosenForYou';
 import { BeforeGo, type BeforeGoParts } from '../../ai/release/BeforeGo';
-import { countWords, isEnded, RELEASE_CHIP, standingOf } from '../../ai/release/releaseLogic';
+import { countWords, isEnded, PAUSED_WHY, RELEASE_CHIP, standingOf } from '../../ai/release/releaseLogic';
 import { Button, Note, StateChip, TextLink } from '../../ai/release/releaseParts';
-import { HeadButtons, Notes, ReleaseDialogs, StandingLines, type Asking } from '../../ai/release/ReleaseView';
+import {
+  HeadButtons,
+  Notes,
+  ReleaseDialogs,
+  StandingLines,
+  useKeptFocus,
+  type Asking,
+} from '../../ai/release/ReleaseView';
 import { useReleaseActions, type ReleaseActions } from '../../ai/release/useReleaseActions';
 import { AsideCards } from './AsideCards';
 import { usePictureFocus } from './focusPicture';
@@ -95,7 +102,12 @@ function Head({
           </div>
         )}
       </div>
-      <Road version={release.version} count={countWords(release)} stones={road(release)} />
+      <Road
+        version={release.version}
+        count={countWords(release)}
+        stones={road(release)}
+        glyph={release.tickets.find((t) => t.state === 'at_work' && t.work?.glyph)?.work?.glyph}
+      />
     </header>
   );
 }
@@ -118,6 +130,20 @@ function useJoined(release: Release): string | null {
   return joined;
 }
 
+/** Whether the window is as narrow as a phone, where the card of a set-aside ticket comes before the tickets. */
+function useNarrow(): boolean {
+  const query = () => window.matchMedia?.('(width <= 600px)');
+  const [narrow, setNarrow] = useState(() => !!query()?.matches);
+  useEffect(() => {
+    const media = query();
+    if (!media) return undefined;
+    const listener = () => setNarrow(media.matches);
+    media.addEventListener?.('change', listener);
+    return () => media.removeEventListener?.('change', listener);
+  }, []);
+  return narrow;
+}
+
 /** Brings the person to the picture the note was about, once it is there. */
 function usePicture(release: Release, onOpenTicket: (key: string) => void): ReactNode {
   const [wanted, done] = usePictureFocus(release.key);
@@ -126,7 +152,11 @@ function usePicture(release: Release, onOpenTicket: (key: string) => void): Reac
   useEffect(() => {
     if (!wanted || !ticket?.picture) return;
     const shot = document.querySelector<HTMLElement>(`button[data-shot="${CSS.escape(wanted)}"]`);
-    if (!shot) return;
+    if (!shot) {
+      // the pictures are here and this one is not among them: the page must not jump to it later
+      if (document.querySelector('button[data-shot]')) done();
+      return;
+    }
     shot.scrollIntoView?.({ block: 'center' });
     shot.focus({ preventScroll: true });
     done();
@@ -189,9 +219,25 @@ function Body({ release, since, lost, ticket, allTickets = [], nav, onOpenTicket
   // what goes on is what the road and the rows say: only why nothing new starts is said above them
   const standing = { ...standingOf(release, now), line: undefined };
 
+  const onFocus = useKeptFocus(root);
+  const narrow = useNarrow();
+  const cards = (
+    <AsideCards
+      projectId={ticket.projectId}
+      release={release}
+      viewer={viewer}
+      offline={offline}
+      actions={actions}
+      onAccept={(key) => setAsking({ what: 'accept', ticket: key })}
+    />
+  );
+  let change: 'on' | 'off' | 'none' = offline ? 'off' : 'on';
+  if (!release.canChange || isEnded(release)) change = 'none';
+
   const page = ({ list, pictures, bar }: BeforeGoParts) => (
     <div className="rp-page-cols go-look">
       <div className="rp-main">
+        {narrow && cards}
         <Notes release={release} offline={offline} since={since} me={me} actions={actions} />
         <StandingLines standing={standing} quiet={viewer.quiet} onAnswer={openNeedsYou} ready={false} />
         {joined && <Note>{joined} joined just now.</Note>}
@@ -206,26 +252,23 @@ function Body({ release, since, lost, ticket, allTickets = [], nav, onOpenTicket
         {pictures}
       </div>
       <aside className="rp-side" aria-label="What needs you">
-        <AsideCards
-          projectId={ticket.projectId}
-          release={release}
-          viewer={viewer}
-          offline={offline}
-          actions={actions}
-          onAccept={(key) => setAsking({ what: 'accept', ticket: key })}
-        />
+        {!narrow && cards}
         {list}
         <QuestionsLine release={release} />
-        <ChosenForYou ticketId={release.key} onOpen={onOpenTicket} variant="page" />
+        <ChosenForYou ticketId={release.key} onOpen={onOpenTicket} variant="page" change={change} />
         {bar}
       </aside>
     </div>
   );
 
   return (
-    <div className="gl-home rp-home" ref={root}>
+    <div className="gl-home rp-home" ref={root} onFocus={onFocus}>
       <Head release={release} nav={nav} offline={offline} actions={actions} onAsk={setAsking} />
-      <BeforeGo releaseKey={ticket.id} onOpenTicket={onOpenTicket}>
+      <BeforeGo
+        releaseKey={ticket.id}
+        onOpenTicket={onOpenTicket}
+        holdNotYet={release.state === 'paused' ? PAUSED_WHY : null}
+      >
         {page}
       </BeforeGo>
       <ReleaseDialogs

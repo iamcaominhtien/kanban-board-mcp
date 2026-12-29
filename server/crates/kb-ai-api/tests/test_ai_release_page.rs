@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::releases::running_by_hand;
+use common::releases::{draft, running_by_hand};
 use common::{exec, scalar, until};
 use serde_json::{Value, json};
 
@@ -19,13 +19,21 @@ async fn notes(c: &testkit::Client) -> Vec<Value> {
 
 #[tokio::test]
 async fn test_the_first_joined_part_is_told_once_and_a_look_before_the_last_pass_is_kept() {
-    let Some(b) = running_by_hand("page_first", 2, "true").await else { return };
+    let Some(b) = draft("page_first", 2, "true").await else { return };
     let c = &b.f.c;
+    // set while it is a draft: a change of the goal of a running release pauses it
+    let goal = json!({"field": "goal", "value": "Filters stay.", "was": ""});
+    c.put(&format!("/releases/{}/goal", b.key), goal).await.assert_status(200);
+    b.keep_for_me().await;
+    b.act("approve", json!({})).await.assert_status(200);
     let first = b.tickets[0].clone();
     let view = b.view().await;
     let ticket = &view["tickets"][0];
     assert_eq!((&ticket["picture"], &ticket["shown_at"]), (&Value::Null, &Value::Null), "{view}");
-    assert_eq!(ticket["work"], json!({"role": null, "review_round": 0, "subtasks_done": 0, "subtasks": 0}));
+    assert_eq!(
+        ticket["work"],
+        json!({"role": null, "glyph": null, "review_round": 0, "subtasks_done": 0, "subtasks": 0})
+    );
     assert_eq!((&view["asked"], &view["chose"]), (&json!([]), &json!([])));
 
     let case = json!([{"id": "c1", "code": "TC-1", "title": "Last look", "status": "pass",
@@ -51,6 +59,19 @@ async fn test_the_first_joined_part_is_told_once_and_a_look_before_the_last_pass
     let look = scalar(&b.f.server, sql, &[json!(b.key)]).await;
     let look: Value = serde_json::from_str(look.as_str().expect("JSON")).expect("JSON");
     assert_eq!(look["opened"], json!([]), "the line of the list counts after the pass: {look}");
+}
+
+#[tokio::test]
+async fn test_a_release_without_a_goal_gets_no_note_as_it_opens_as_the_plain_list() {
+    let Some(b) = running_by_hand("page_no_goal", 2, "true").await else { return };
+    let case = json!([{"id": "c1", "code": "TC-1", "title": "Last look", "status": "pass",
+        "proof": format!("![it works]({PICTURE})"), "updated_at": "2026-01-01T00:00:00.000000+00:00"}]);
+    let first = b.tickets[0].clone();
+    exec(&b.f.server, "UPDATE ticket SET test_cases = ? WHERE id = ?", &[json!(case.to_string()), json!(first)]).await;
+    exec(&b.f.server, "UPDATE release_ticket SET state = 'in' WHERE ticket_id = ?", &[json!(first)]).await;
+    // longer than one round of the driver
+    tokio::time::sleep(std::time::Duration::from_secs(13)).await;
+    assert_eq!(notes(&b.f.c).await, Vec::<Value>::new());
 }
 
 #[tokio::test]

@@ -20,9 +20,20 @@ function Rows({ group, release, me, now, onOpenTicket }: Readonly<GroupsProps & 
           <StoneMark stone={stoneOf(t, release)} named />
           <span className="rp-key">{t.key}</span>
           <span className="rp-ticket">
-            <button type="button" className="rp-title-link" data-row-title={t.key} onClick={() => onOpenTicket(t.key)}>
-              {t.title}
-            </button>
+            {t.deleted ? (
+              <span data-row-title={t.key} tabIndex={-1}>
+                {t.state === 'in' ? 'Deleted. Its code is in the release.' : 'Deleted'}
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="rp-title-link"
+                data-row-title={t.key}
+                onClick={() => onOpenTicket(t.key)}
+              >
+                {t.title}
+              </button>
+            )}
           </span>
           <span className="rp-page-state">{stateWords(t, release, me, now)}</span>
         </li>

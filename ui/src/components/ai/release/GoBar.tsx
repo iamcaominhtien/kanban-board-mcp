@@ -106,6 +106,7 @@ interface GoBarProps {
   onGo: () => void;
   onNotYet: NotYetProps['onSend'];
   onOpenTicket: (key: string) => void;
+  holdNotYet?: string | null;
 }
 
 /** Why nothing can be written while Go is on its way. */
@@ -114,7 +115,7 @@ function onItsWay({ handover }: BeforeGo) {
 }
 
 /** The two buttons and the line under them; "Not yet" takes their place with its field. */
-export function GoBar({ data, offline, busy, onGo, onNotYet, onOpenTicket }: Readonly<GoBarProps>) {
+export function GoBar({ data, offline, busy, onGo, onNotYet, onOpenTicket, holdNotYet = null }: Readonly<GoBarProps>) {
   const [asking, setAsking] = useState(false);
   const [writing, setWriting] = useState(false);
   // Esc or Cancel puts the field away, not what was written in it
@@ -144,7 +145,7 @@ export function GoBar({ data, offline, busy, onGo, onNotYet, onOpenTicket }: Rea
     );
   }
   const off = offline ? NOT_CONNECTED : null;
-  const notYetWhy = off ?? (data.canChange ? null : GO_RIGHT) ?? (busy ? onItsWay(data) : null);
+  const notYetWhy = off ?? (data.canChange ? null : GO_RIGHT) ?? (busy ? onItsWay(data) : holdNotYet);
   const close = () => {
     setAsking(false);
     window.setTimeout(() => back(goRef.current));

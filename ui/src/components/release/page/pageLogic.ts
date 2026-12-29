@@ -59,10 +59,28 @@ function workWords(t: ReleaseTicket): string {
   if (t.waits === 'limit') return 'The usage limit is reached';
   const work = t.working && !t.queuedWhy ? t.work : undefined;
   if (work?.role) {
-    if (/review/i.test(work.role)) return `Review, round ${Math.max(work.reviewRound, 1)}`;
-    return work.subtasks ? `${work.role}, ${work.subtasksDone} of ${work.subtasks}` : work.role;
+    // only the reviewer of the code is counted in rounds; "Security reviewer" is said as "Security"
+    if (work.reviewRound > 0) return `Review, round ${work.reviewRound}`;
+    const role = work.role.replace(/ reviewer$/i, '');
+    return work.subtasks ? `${role}, ${work.subtasksDone} of ${work.subtasks}` : role;
   }
   return t.attempts > 3 ? 'At work, one more try' : `At work, try ${Math.max(t.attempts, 1)} of 3`;
+}
+
+function acceptedWords(by: string, paused: boolean): string {
+  if (!paused) return `Joining, ${by} accepted it`;
+  return `${by.charAt(0).toUpperCase()}${by.slice(1)} accepted it`;
+}
+
+/** The sentences of a set-aside ticket as the page says them, where they differ from those of the plain list. */
+export function pageSaid(line: string): string {
+  return line
+    .replace('One more try did not do it.', 'Four tries did not do it.')
+    .replace(
+      'It did not say what it does differently, so it is set aside.',
+      'The team did not say what it does differently.',
+    )
+    .replace(/ The release was not changed\.$/, '');
 }
 
 /** The state of a ticket as the list says it. */
@@ -70,7 +88,7 @@ export function stateWords(t: ReleaseTicket, release: Release, me: string, now: 
   if (t.state === 'in') return inWords(t, me, now);
   if (t.state === 'moved_out') return 'Moved out';
   if (release.state === 'closed') return 'Not in it';
-  if (accepted(t)) return release.state === 'paused' ? 'You accepted it' : 'Joining, you accepted it';
+  if (accepted(t)) return acceptedWords(who(t.accepted?.by ?? me, me), release.state === 'paused');
   switch (t.state) {
     case 'set_aside':
       return 'Set aside, needs you';

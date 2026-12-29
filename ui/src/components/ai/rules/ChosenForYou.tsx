@@ -84,15 +84,18 @@ export function ChosenForYou({
   ticketId,
   onOpen,
   variant = 'mark',
+  change: changeable = 'on',
 }: Readonly<{
   ticketId: string;
   onOpen: (key: string) => void;
   /** `mark`: a link that opens the list; `page`: the list itself, as a part of the release page. */
   variant?: 'mark' | 'page';
+  /** Whether a choice can be changed from here: `off` shows the link without doing anything, `none` leaves it out. */
+  change?: 'on' | 'off' | 'none';
 }>) {
   const paged = variant === 'page';
   const qc = useQueryClient();
-  const { data } = useChosen(ticketId);
+  const { data, isError } = useChosen(ticketId);
   const [folded, setOpen] = useState(false);
   const open = paged || folded;
   const [again, setAgain] = useState<string | null>(null);
@@ -172,6 +175,7 @@ export function ChosenForYou({
         <>
           <h3>Chosen for you, easy to change</h3>
           {paged && data?.length === 0 && <p className="rl-muted">Nothing was chosen for you.</p>}
+          {paged && !data && isError && <p className="rl-muted">Couldn&apos;t load what was chosen.</p>}
           {/* the question takes the list's place */}
           <ul className="ch-list" hidden={again !== null}>
             {(data ?? []).map((choice) => (
@@ -183,8 +187,9 @@ export function ChosenForYou({
                     <span className="rl-muted">{choice.version} is released, so this choice does not change.</span>
                   )}
                 </div>
-                {choice.canChange && (
+                {choice.canChange && changeable !== 'none' && (
                   <TextLink
+                    why={changeable === 'off' ? 'Not connected' : null}
                     onClick={() => {
                       setSaid(null);
                       setAgain(again === choice.questionId ? null : choice.questionId);

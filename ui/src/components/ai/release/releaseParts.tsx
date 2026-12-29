@@ -76,9 +76,17 @@ export function TextLink({
   children,
   onClick,
   focus = false,
-}: Readonly<{ children: ReactNode; onClick: () => void; focus?: boolean }>) {
+  why = null,
+}: Readonly<{ children: ReactNode; onClick: () => void; focus?: boolean; why?: string | null }>) {
   return (
-    <button type="button" className="rl-link" ref={focus ? focusUnlessTyping : undefined} onClick={onClick}>
+    <button
+      type="button"
+      className="rl-link"
+      ref={focus ? focusUnlessTyping : undefined}
+      aria-disabled={why ? true : undefined}
+      title={why ?? undefined}
+      onClick={why ? undefined : onClick}
+    >
       {children}
     </button>
   );

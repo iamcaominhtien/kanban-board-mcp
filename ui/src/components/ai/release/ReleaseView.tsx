@@ -231,7 +231,7 @@ export function Notes({
  * When the control that had the focus leaves the page, the focus goes to the title of its ticket, or to the title of
  * the release: never to the top of the page.
  */
-function useKeptFocus(root: RefObject<HTMLElement | null>) {
+export function useKeptFocus(root: RefObject<HTMLElement | null>) {
   const last = useRef<{ el: HTMLElement; row: string | null } | null>(null);
   useLayoutEffect(() => {
     const was = last.current;

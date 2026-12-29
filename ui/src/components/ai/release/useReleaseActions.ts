@@ -43,6 +43,8 @@ export function useReleaseActions(key: string) {
   const [askTickets, setAskTickets] = useState(false);
   /** What the person said already: the next question does not forget it. */
   const said = useRef({ confirm: false, anyway: false });
+  /** By ticket: why "Accept anyway" did not work, until it is pressed again. */
+  const [acceptProblems, setAcceptProblems] = useState<Record<string, string>>({});
   /** The tickets this window has just done something with: what changes there is no news to the person. */
   const mine = useRef(new Map<string, number>());
 
@@ -174,13 +176,18 @@ export function useReleaseActions(key: string) {
   const accept = (ticket: string, reason: string) => {
     mine.current.set(ticket, Date.now());
     clearRow(ticket);
-    return inWindow('accept it', () => releaseApi.accept(key, ticket, reason));
+    setAcceptProblems(({ [ticket]: _gone, ...rest }) => rest);
+    return inWindow('accept it', () => releaseApi.accept(key, ticket, reason)).then((why) => {
+      if (why) setAcceptProblems((all) => ({ ...all, [ticket]: why }));
+      return why;
+    });
   };
 
   return {
     busy,
     headProblem,
     rowProblems,
+    acceptProblems,
     askChecks,
     setAskChecks,
     askTickets,

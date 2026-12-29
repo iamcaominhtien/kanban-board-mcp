@@ -235,6 +235,8 @@ interface BeforeGoProps {
   onOpenTicket: (key: string) => void;
   /** A page that puts the parts in places of its own; without it they stand in one column. */
   children?: (parts: BeforeGoParts) => ReactNode;
+  /** Why "Not yet" is off for now, beside the reasons the list itself has. */
+  holdNotYet?: string | null;
 }
 
 /** The parts of "Before it goes out": the list with its head, the pictures, and Go or where the release went. */
@@ -245,7 +247,7 @@ export interface BeforeGoParts {
 }
 
 /** The section of one release: its list, its pictures and Go. */
-export function BeforeGo({ releaseKey, onOpenTicket, children }: Readonly<BeforeGoProps>) {
+export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null }: Readonly<BeforeGoProps>) {
   const qc = useQueryClient();
   const query = useBeforeGo(releaseKey);
   const online = useOnline();
@@ -399,6 +401,7 @@ export function BeforeGo({ releaseKey, onOpenTicket, children }: Readonly<Before
         busy={busy}
         onGo={() => void go()}
         onNotYet={notYet}
+        holdNotYet={holdNotYet}
         onOpenTicket={onOpenTicket}
       />
     );

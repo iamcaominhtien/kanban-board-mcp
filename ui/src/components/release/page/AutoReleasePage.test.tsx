@@ -51,7 +51,7 @@ const ASIDE: Partial<ReleaseTicket> = {
 const RUN = () => [
   row(201, { shownAt: new Date().toISOString() }),
   row(202, { reason: { code: 'accepted', by: 'user', text: '' } }),
-  row(203, { state: 'at_work', work: { role: 'Security', reviewRound: 0, subtasksDone: 4, subtasks: 6 } }),
+  row(203, { state: 'at_work', work: { role: 'Security reviewer', reviewRound: 0, subtasksDone: 4, subtasks: 6 } }),
   row(204, { state: 'at_work', work: { role: 'Reviewer', reviewRound: 2, subtasksDone: 0, subtasks: 0 } }),
   row(205, { state: 'waiting', waitsFor: ['KAN-211'] }),
   row(211, ASIDE),
@@ -95,8 +95,11 @@ function release(over: Partial<Release> = {}): Release {
       readFailed: false,
     },
     changed: null,
-    asked: [{ question: 'Per project or one for all?', answer: 'for each project' }],
-    chose: ['The address uses short words', 'Kept for 90 days'],
+    asked: [{ id: 'a1', question: 'Per project or one for all?', answer: 'for each project', ticket: 'KAN-200' }],
+    chose: [
+      { id: 'c1', question: 'KAN-211 is set aside. What now?', answer: 'Leave it for later', ticket: 'KAN-211' },
+      { id: 'c2', question: 'How long is it kept?', answer: 'Leave it for later', ticket: 'KAN-205' },
+    ],
     ...over,
   };
 }
@@ -327,6 +330,8 @@ describe('releasepage.page', () => {
     show(release({ canChange: false }));
     await shows('You can read this project, not change it.', 'The note does not say which filter');
     expect(within(card()).queryAllByRole('button')).toHaveLength(0);
+    await shows('Short words');
+    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add ticket' })).toBeNull();
   });
 
@@ -408,16 +413,164 @@ describe('releasepage.aside', () => {
   });
 });
 
+describe('releasepage.aside, what can go another way', () => {
+  const asked = (over: Partial<Question> = {}) =>
+    question({
+      id: 'q1',
+      projectId: 'kan',
+      ticketId: 'KAN-211',
+      asker: { kind: 'board' },
+      action: { kind: 'release_ticket', release: 'KAN-200', ticket: 'KAN-211' },
+      options: [option('leave', 'Leave it for later', { suggested: true }), option('once', 'Try once more')],
+      defaultAt: null,
+      ...over,
+    });
+  const off = (name: string) => button(name).getAttribute('aria-disabled');
+  const answer = { key: 'once', label: 'Try once more' };
+
+  it('sending: after the ten seconds the choice stays said and nothing else can be pressed', async () => {
+    board.questions = [asked({ state: 'answered', answer })];
+    show(release({ state: 'paused' }));
+    await shows('Try once more. It starts when the release goes on.');
+    expect(off('Leave it for later')).toBe('true');
+    expect(off('Try once more')).toBe('true');
+    expect(off('Accept anyway')).toBe('true');
+  });
+
+  it('failed: an answer the board could not carry out is said, with "Try again"', async () => {
+    const action = { ...asked().action, result: 'Nothing was changed: no', failed: true };
+    board.questions = [asked({ state: 'answered', answer, action })];
+    show();
+    await shows("Couldn't start another try. Nothing was changed.");
+    press('Try again');
+    await waitFor(() => expect(posted('/releases/KAN-200/tickets')).toHaveLength(1));
+  });
+
+  it('failed_accept: said on the card, and "Try again" opens the window', async () => {
+    show();
+    await waitFor(() => expect(button('Accept anyway')).toBeTruthy());
+    http.post.mockRejectedValue(new Error('down'));
+    press('Accept anyway');
+    const window_ = await screen.findByRole('dialog');
+    fireEvent.change(within(window_).getByRole('textbox'), { target: { value: 'good enough' } });
+    fireEvent.click(within(window_).getByRole('button', { name: /Accept/ }));
+    await waitFor(() => expect(card().textContent).toContain("Couldn't accept it. Nothing was changed."));
+  });
+
+  it('card_again, no_note, conflict and stopped: the words of the design', async () => {
+    const cases: [Partial<ReleaseTicket>, string][] = [
+      [{ attempts: 4 }, 'Four tries did not do it.'],
+      [{ reason: { code: 'no_note', by: '', text: '' } }, 'The team did not say what it does differently.'],
+      [{ reason: { code: 'stopped', by: 'user', text: '' } }, 'Stopped by you'],
+      [{ reason: { code: 'accept_conflict', by: 'user', text: '' }, files: ['a.ts'] }, 'both branches change a.ts.'],
+    ];
+    for (const [over, said] of cases) {
+      show(without('KAN-211', over));
+      await shows(said);
+      expect(words()).not.toContain('The release was not changed');
+      cleanup();
+    }
+  });
+
+  it('two: one card for each ticket set aside', async () => {
+    show(without('KAN-205', ASIDE));
+    await shows('Set aside: KAN-205', 'Set aside: KAN-211');
+    expect(document.querySelectorAll('.rp-aside')).toHaveLength(2);
+  });
+
+  it('a retry from a left card that fails is said', async () => {
+    show();
+    await shows('Set aside: KAN-211');
+    news(without('KAN-211', { state: 'moved_out' }));
+    await shows('KAN-211 moved out of 5.12.');
+    http.post.mockRejectedValue(new Error('down'));
+    press('Try once more');
+    await shows("Couldn't start another try. Nothing was changed.");
+    expect(button('Try again')).toBeTruthy();
+  });
+});
+
+describe('releasepage.page, the other states', () => {
+  it('waiting, one and no_story: what the road and the rows say', async () => {
+    show(release({ tickets: [row(205, { state: 'waiting', waitsFor: ['KAN-211'] })], asked: [], chose: [] }));
+    await shows('0 of 1 in, 1 waiting', 'Waiting for KAN-211', 'Asked you 0 times, chose 0 times for you');
+    expect(screen.getByRole('heading', { name: /Other 0 of 1/ })).toBeTruthy();
+  });
+
+  it('rests and handed_over: why nothing starts, and where the release went', async () => {
+    const rest = { window: 'five_hour' as const, used: 78, keep: 25, until: '2026-12-29T18:00:00Z' };
+    show(release({ rest, tickets: [row(205, { state: 'waiting' })] }));
+    await shows('Rests until', '78%');
+    cleanup();
+    board.go = beforeGo({
+      state: 'handed_over',
+      lines: lines({}, true),
+      pr: { number: 7, url: 'https://example.test/7' },
+    });
+    show(release({ state: 'handed_over', tickets: [row(201)] }));
+    await shows('Pull request #7 to main is open.');
+    expect(screen.queryByRole('button', { name: /^Go, release/ })).toBeNull();
+  });
+
+  it('offline: the list stays and nothing can be pressed, "Change" included', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    show();
+    await shows('Not connected.', 'Short words');
+    expect(button('Pause').getAttribute('aria-disabled')).toBe('true');
+    expect(button('Change').getAttribute('aria-disabled')).toBe('true');
+    online.mockRestore();
+  });
+
+  it('paused: "Not yet" is off', async () => {
+    show(release({ state: 'paused' }));
+    await shows('Before it goes out, 0 of 6');
+    expect(button('Not yet').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('the focus stays on the page when the pressed button leaves it', async () => {
+    show();
+    await shows('The road to 5.12');
+    button('Pause').focus();
+    news(release({ state: 'paused' }));
+    await waitFor(() => expect(document.activeElement?.hasAttribute('data-release-title')).toBe(true));
+  });
+
+  it('accepted by somebody else, and a deleted ticket, are said so', async () => {
+    show(
+      release({
+        tickets: [
+          row(201, { state: 'set_aside', accepted: { by: 'Ana', text: '' } }),
+          row(202, { deleted: true, title: '' }),
+          row(203, { title: 'Nhớ bộ lọc gần nhất' }),
+        ],
+      }),
+    );
+    await shows('Joining, Ana accepted it', 'Deleted. Its code is in the release.', 'Nhớ bộ lọc gần nhất');
+  });
+
+  it('phone: the card of a set-aside ticket comes before the tickets, also for the keyboard', async () => {
+    const media = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    vi.stubGlobal('matchMedia', () => media);
+    show();
+    await shows('Set aside: KAN-211', 'Step 201');
+    const first = document.querySelector('.rp-main')!.firstElementChild;
+    expect(first?.className).toBe('rp-aside');
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('releasepage.choices', () => {
   it('open: the two lists; Esc closes them and not the page', async () => {
     show();
     await shows('Asked you 1 time, chose 2 times for you');
     press(/^Asked you/);
-    await shows('Per project or one for all? You said: for each project.', 'Kept for 90 days');
+    await shows('KAN-200: Per project or one for all? You said: for each project.');
+    await shows('KAN-211 is set aside. What now? Chosen: Leave it for later.');
+    expect(screen.getAllByText(/Chosen: Leave it for later/)).toHaveLength(2);
     const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     act(() => void button(/^Asked you/).dispatchEvent(event));
     expect(event.defaultPrevented).toBe(true);
-    expect(words()).not.toContain('Kept for 90 days');
+    expect(words()).not.toContain('How long is it kept?');
   });
 });
 
