@@ -439,6 +439,26 @@ function NothingToAnswer({ done, why }: { done: number; why: string | null }) {
   );
 }
 
+/** The board's questions, with the one just taken back while the snapshot does not list it again. */
+function useListed(snapshot: WidgetProps['snapshot'], restored: Question | null, forget: () => void): Question[] {
+  // the snapshot the answer was taken back under is older than "Undo": only a later one is taken at its word
+  const undoneUnder = useRef<WidgetProps['snapshot']>(null);
+  useEffect(() => {
+    if (!restored) undoneUnder.current = null;
+    else if (!undoneUnder.current) undoneUnder.current = snapshot;
+    else if (snapshot !== undoneUnder.current && snapshot?.questions?.some((q) => q.id === restored.id)) forget();
+  }, [snapshot, restored, forget]);
+  const listed = snapshot?.questions ?? [];
+  return restored && !listed.some((q) => q.id === restored.id) ? [...listed, restored] : listed;
+}
+
+/** Why something did not happen, as said under `shown`: under another question it names the one it is about. */
+function reasonUnder(failed: Failure | null, shown: Question | undefined): string | null {
+  if (!failed) return null;
+  if (failed.question.id === shown?.id) return failed.words;
+  return `${failed.question.ticketId ?? 'The last question'}: ${failed.words}`;
+}
+
 /** The question that has waited longest, answered on Home. */
 export function YourTurn(props: WidgetProps) {
   const { snapshot, off, ask } = props;
@@ -459,28 +479,14 @@ export function YourTurn(props: WidgetProps) {
     [focusBack],
   );
   const answer = useAnswer(first?.held, takenBack);
-  const listed = snapshot?.questions ?? [];
-  const { restored, forget } = answer;
-  // the snapshot the answer was taken back under is older than "Undo": only a later one is taken at its word
-  const undoneUnder = useRef<typeof snapshot>(null);
-  useEffect(() => {
-    if (!restored) undoneUnder.current = null;
-    else if (!undoneUnder.current) undoneUnder.current = snapshot;
-    else if (snapshot !== undoneUnder.current && snapshot?.questions?.some((q) => q.id === restored.id)) forget();
-  }, [snapshot, restored, forget]);
-  const back = restored && !listed.some((q) => q.id === restored.id) ? [restored] : [];
-  const open = waiting([...listed, ...back]).filter((q) => !answer.done.has(q.id));
+  const listed = useListed(snapshot, answer.restored, answer.forget);
+  const open = waiting(listed).filter((q) => !answer.done.has(q.id));
   const { flow } = answer;
   const { shown, holds, justSwapped } = useShown(open, flow, answer.posting);
   const more = open.filter((q) => q.id !== shown?.id).length;
-  const { why: failed } = answer;
-  // under another question the reason says which one it is about
-  const why =
-    failed && failed.question.id !== shown?.id
-      ? `${failed.question.ticketId ?? 'The last question'}: ${failed.words}`
-      : (failed?.words ?? null);
-  const send: Api['send'] = async (question, body, said) => {
-    if (!justSwapped()) await answer.send(question, body, said);
+  const why = reasonUnder(answer.why, shown);
+  const send: Api['send'] = (question, body, said) => {
+    if (!justSwapped()) answer.send(question, body, said);
   };
   const sending = answer.posting !== null;
   const openTicket = () => {
