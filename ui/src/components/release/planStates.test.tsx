@@ -441,10 +441,12 @@ const STATES: Record<string, () => void | Promise<void>> = {
     });
     await waitFor(() => check({ says: ['Not connected'] }), { timeout: 2500 });
     check({
-      says: ['Not connected. This is what the board last said', 'Not connected. Try again when the board answers.'],
-      buttons: ['Approve'],
+      says: ['Not connected. This is what the board last said'],
+      not: ['Try again when the board answers.'],
+      buttons: ['Approve', 'Add a ticket'],
     });
     expect(button('Approve').getAttribute('aria-disabled')).toBe('true');
+    expect(button('Approve').getAttribute('title')).toBe('Not connected. Try again when the board answers.');
   },
   'plan.list.changed': () => {
     show(release({ changed: { by: 'Ha Nguyen', at: new Date().toISOString() } }));

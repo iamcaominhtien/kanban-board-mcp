@@ -225,15 +225,9 @@ function AddTicket({
   if (!open)
     return (
       <div className="gl-row">
-        {off ? (
-          <Button small focus={closed} why={off} onClick={() => show(true)}>
-            Add a ticket
-          </Button>
-        ) : (
-          <TextLink focus={closed} onClick={() => show(true)}>
-            Add a ticket
-          </TextLink>
-        )}
+        <TextLink focus={closed} onClick={() => show(true)}>
+          Add a ticket
+        </TextLink>
       </div>
     );
   return (
@@ -335,7 +329,7 @@ function Acts({
           Approve
         </Button>
       </div>
-      {!busy && why && <p className="gl-muted">{why}</p>}
+      {!busy && !off && why && <p className="gl-muted">{why}</p>}
       {planAgain(false, off ?? BUSY_WITH[state] ?? null)}
       <p className="gl-muted">{busy ? 'The release is being approved.' : 'You approve once. Then the team starts.'}</p>
       {canStopReading(release.planning) && stop}
@@ -426,6 +420,14 @@ function canAddTo(release: Release, editable: boolean): boolean {
   if (!editable || release.state !== 'draft') return false;
   if (state !== 'idle' && state !== 'answering') return false;
   return !planned(release).some((t) => t.ready && !t.ready.accepted && !t.ready.read);
+}
+
+/** Why a form that is already open cannot send now; null when a ticket may be added. */
+function heldAdding(release: Release, editable: boolean): string | null {
+  if (canAddTo(release, editable)) return null;
+  const { state } = release.planning;
+  if (state === 'planning') return 'Wait for the team';
+  return state === 'checking' ? WAIT_FOR_CHECK : 'A ticket cannot be added now.';
 }
 
 interface PlanPageProps {
@@ -537,8 +539,14 @@ export function PlanPage({
           onReadAgain={(key) => void readAgain(key)}
           onOpenTicket={onOpenTicket}
         />
-        {canAddTo(release, editable) && (
-          <AddTicket busy={actions.busy.has('add')} off={off} onAdd={add} onOpen={setAdding} />
+        {/* an open form stays whatever somebody else does: its words are the person's */}
+        {(adding || canAddTo(release, editable)) && (
+          <AddTicket
+            busy={actions.busy.has('add')}
+            off={off ?? heldAdding(release, editable)}
+            onAdd={add}
+            onOpen={setAdding}
+          />
         )}
       </div>
       <div className="gl-side">

@@ -984,6 +984,18 @@ export default {
       await api("PATCH", `/tickets/${last}`, { description: whole.description });
       await api("PATCH", criterion, { check: third.check });
       await page.getByText("4 tickets, all ready").waitFor({ timeout: 30000 });
+
+      // a half-written ticket stays while somebody else adds one and the reader reads it
+      s.server.fake({ FAKE_CLAUDE_MODE: "v2", FAKE_CLAUDE_RELEASE_READ: JSON.stringify({ delay: 5 }) });
+      await page.getByRole("button", { name: "Add a ticket" }).click();
+      const field = page.getByLabel("The ticket in one sentence");
+      await field.fill("My half written ticket");
+      await api("POST", `/releases/${release.key}/tickets`, { title: "Somebody else adds this one" });
+      await page.getByText("The reader is reading the new ticket").waitFor({ timeout: 30000 });
+      if ((await field.inputValue()) !== "My half written ticket") throw new Error("the written words are gone");
+      const send = page.getByRole("button", { name: "Add the ticket" });
+      if ((await send.getAttribute("aria-disabled")) !== "true") throw new Error("a ticket can be added during the read");
+      await page.getByRole("button", { name: "Cancel" }).click();
     });
   },
 };

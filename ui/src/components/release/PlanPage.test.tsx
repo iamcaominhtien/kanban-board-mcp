@@ -378,8 +378,12 @@ describe('plan.list', () => {
   it('offline and no right: nothing can be changed', () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     const view = show(release());
-    says('Not connected. This is what the board last said, at', 'Not connected. Try again when the board answers.');
+    says('Not connected. This is what the board last said, at');
     expect(isOff(button('Approve'))).toBe(true);
+    // the reason is the button's tooltip only, and "Add a ticket" stays the link it was
+    expect(button('Approve').getAttribute('title')).toBe('Not connected. Try again when the board answers.');
+    expect(words()).not.toContain('Try again when the board answers.');
+    expect(button('Add a ticket').className).toBe('rl-link');
     online.mockRestore();
     view.change(release({ canChange: false, tickets: four(NOT_READY) }));
     says('You can read this project, not change it.');
@@ -509,5 +513,42 @@ describe('plan.list', () => {
   it('keeps a question that the BA left open in sight, and lets the person read again', async () => {
     show(release({ tickets: four(NOT_READY) }));
     await waitFor(() => says('Which tag?', 'Accept anyway'));
+  });
+});
+
+describe('a ticket half written while somebody else changes the plan', () => {
+  const field = () => screen.getByLabelText<HTMLInputElement>('The ticket in one sentence');
+
+  it.each([
+    [
+      'another ticket is read',
+      { tickets: four({}, UNREAD), planning: standing({ state: 'checking' }) },
+      'Wait for the check',
+    ],
+    ['the team plans again', { planning: standing({ state: 'planning', again: true }) }, 'Wait for the team'],
+    ['a ticket is not read', { tickets: four(UNREAD) }, 'A ticket cannot be added now.'],
+    ['the release runs', { state: 'running' }, 'A ticket cannot be added now.'],
+  ] as const)('keeps its words when %s', async (_, change, why) => {
+    const view = show(release());
+    await press('Add a ticket');
+    fireEvent.change(field(), { target: { value: 'My half written sentence' } });
+    view.change(release(change));
+    expect(field().value).toBe('My half written sentence');
+    expect(isOff(button('Add the ticket'))).toBe(true);
+    expect(button('Add the ticket').getAttribute('title')).toBe(why);
+    fireEvent.submit(field());
+    expect(http.post).not.toHaveBeenCalled();
+    view.change(release());
+    expect(field().value).toBe('My half written sentence');
+    expect(isOff(button('Add the ticket'))).toBe(false);
+  });
+
+  it('leaves with Cancel, and no form is offered while none can be added', async () => {
+    const view = show(release());
+    await press('Add a ticket');
+    view.change(release({ planning: standing({ state: 'planning', again: true }) }));
+    await press('Cancel');
+    expect(screen.queryByLabelText('The ticket in one sentence')).toBeNull();
+    noButton('Add a ticket');
   });
 });
