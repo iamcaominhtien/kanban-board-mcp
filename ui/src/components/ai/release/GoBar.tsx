@@ -1,0 +1,194 @@
+/** Go and "Not yet": the button, the window before it, and the sentence that becomes a ticket. */
+import { useRef, useState } from 'react';
+import type { BeforeGo } from '../../../types/aiReleases';
+import { composing } from '../../release/composing';
+import { Button, Dialog, Note, TextLink, focusNow } from './releaseParts';
+import { confirmWords, goWords, sendingWords, NOT_CONNECTED, GO_RIGHT } from './goLogic';
+
+interface Made {
+  key: string;
+  title: string;
+}
+
+interface NotYetProps {
+  /** Makes the ticket and reads the release again; rejects when nothing was made. */
+  onSend: (text: string, requestKey: string) => Promise<string>;
+  onMade: (made: Made) => void;
+  onCancel: () => void;
+}
+
+let presses = 0;
+
+function NotYet({ onSend, onMade, onCancel }: Readonly<NotYetProps>) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // one key for one form: sent again after a lost answer, it makes no second ticket
+  const [requestKey] = useState(() => {
+    presses += 1;
+    return `not-yet-${Date.now()}-${presses}`;
+  });
+  const sending = useRef(false);
+  const empty = !text.trim();
+  const send = async () => {
+    if (sending.current || empty) return;
+    sending.current = true;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const key = await onSend(text.trim(), requestKey);
+      onMade({ key, title: text.trim().split('\n')[0] });
+    } catch {
+      setFailed(true);
+      setBusy(false);
+      sending.current = false;
+    }
+  };
+  return (
+    <div className="go-stack">
+      <label className="go-label">
+        <span>What is missing?</span>
+        <textarea
+          className="go-field"
+          ref={focusNow}
+          rows={4}
+          value={text}
+          readOnly={busy}
+          placeholder="Say what you miss"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (composing(e.nativeEvent)) return;
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              if (!busy) onCancel();
+            }
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void send();
+          }}
+        />
+      </label>
+      {failed && (
+        <Note
+          tone="bad"
+          action={
+            <TextLink focus onClick={() => void send()}>
+              Try again
+            </TextLink>
+          }
+        >
+          Couldn&apos;t make the ticket. Your words are kept.
+        </Note>
+      )}
+      <div className="go-row">
+        <Button primary busy={busy} why={empty ? 'Write what is missing first' : null} onClick={() => void send()}>
+          Make a ticket
+        </Button>
+        <Button why={busy ? 'The ticket is being made' : null} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+interface GoBarProps {
+  data: BeforeGo;
+  offline: boolean;
+  /** Go is on its way. */
+  busy: boolean;
+  onGo: () => void;
+  onNotYet: NotYetProps['onSend'];
+  onOpenTicket: (key: string) => void;
+}
+
+/** Why nothing can be written while Go is on its way. */
+function onItsWay({ handover }: BeforeGo) {
+  return handover === 'local' ? 'It is being merged' : 'It is being sent';
+}
+
+/** The two buttons and the line under them; "Not yet" takes their place with its field. */
+export function GoBar({ data, offline, busy, onGo, onNotYet, onOpenTicket }: Readonly<GoBarProps>) {
+  const [asking, setAsking] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const [made, setMade] = useState<Made | null>(null);
+  const goRef = useRef<HTMLDivElement>(null);
+  const notYetRef = useRef<HTMLDivElement>(null);
+  const { why, line } = goWords(data, offline);
+  const back = (to: HTMLDivElement | null) => focusNow(to?.querySelector('button') ?? null);
+
+  if (writing) {
+    return (
+      <NotYet
+        onSend={onNotYet}
+        onMade={(one) => {
+          setWriting(false);
+          setMade(one);
+        }}
+        onCancel={() => {
+          setWriting(false);
+          window.setTimeout(() => back(notYetRef.current));
+        }}
+      />
+    );
+  }
+  const off = offline ? NOT_CONNECTED : null;
+  const notYetWhy = off ?? (data.canChange ? null : GO_RIGHT) ?? (busy ? onItsWay(data) : null);
+  const close = () => {
+    setAsking(false);
+    window.setTimeout(() => back(goRef.current));
+  };
+  // said while the new ticket is not in yet, with the bar under it
+  const fresh = data.lines.some((l) => l.key === 'tickets' && l.ok) ? null : made;
+  return (
+    <div className="go-bar">
+      {fresh && (
+        <div className="go-stack">
+          <Note>
+            {fresh.key} is in release {data.version}. The release runs again.
+          </Note>
+          <div className="go-row">
+            <TextLink focus onClick={() => onOpenTicket(fresh.key)}>
+              {fresh.title}
+            </TextLink>
+          </div>
+        </div>
+      )}
+      <div className="go-row">
+        <div className="go-go" ref={goRef}>
+          <Button primary busy={busy} why={why} onClick={() => setAsking(true)}>
+            Go, release {data.version}
+          </Button>
+        </div>
+        <div className="go-not-yet" ref={notYetRef}>
+          <Button why={notYetWhy} onClick={() => setWriting(true)}>
+            Not yet
+          </Button>
+        </div>
+      </div>
+      <output className="go-why">{busy ? sendingWords(data) : line}</output>
+      {asking && !why && (
+        <Dialog
+          title={`Go, release ${data.version}?`}
+          onClose={close}
+          buttons={
+            <>
+              <Button focus onClick={close}>
+                Cancel
+              </Button>
+              <Button
+                primary
+                onClick={() => {
+                  close();
+                  onGo();
+                }}
+              >
+                Go
+              </Button>
+            </>
+          }
+        >
+          <p>{confirmWords(data)}</p>
+        </Dialog>
+      )}
+    </div>
+  );
+}

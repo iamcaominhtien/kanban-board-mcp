@@ -44,7 +44,7 @@ const SAID_BY_NOW: Duration = Duration::from_secs(60);
 /// How often a try looks again because one of the two branches has moved.
 const MOST_ROUNDS: usize = 10;
 /// Who the checks of a join are asked by.
-const BOARD: &str = "Kanban Board";
+pub(super) const BOARD: &str = "Kanban Board";
 const REASON_FIRST: &str = "Write a reason first";
 
 tokio::task_local! {

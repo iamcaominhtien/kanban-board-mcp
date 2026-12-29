@@ -17,6 +17,7 @@ import { OPEN_SETTINGS_EVENT } from '../../aiteam/settingsLink';
 import { ToastProvider } from '../../Toast';
 import { AiBoardContext } from '../aiUi';
 import { answering, option, question } from '../questions/fixtures';
+import { beforeGo } from './beforeGoFixtures';
 import { ReleasePage } from './ReleasePage';
 
 const TITLES = [
@@ -243,6 +244,7 @@ beforeEach(() => {
   http.get.mockImplementation(async (url: string) => {
     if (board.down) throw new Error('down');
     if (url === '/releases/KAN-200') return { data: board.release };
+    if (url === '/releases/KAN-200/before-go') return { data: beforeGo() };
     if (url === '/projects/kan/questions') return { data: board.questions };
     if (url === '/releases') return { data: board.others };
     return { data: url.includes('members') ? [] : { id: 'kan', name: 'Kanban' } };

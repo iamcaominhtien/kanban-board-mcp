@@ -31,6 +31,8 @@ pub struct Model {
     pub goal: Option<String>,
     /// JSON: what the PM said and the points it cannot decide
     pub points: Option<String>,
+    /// JSON: the last pass over the whole app, the pictures seen and what became of Go; `None` before the first pass
+    pub last_look: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -56,5 +58,6 @@ pub fn new() -> ActiveModel {
         created_at: Set(kb_base::time::now_iso()),
         goal: Set(None),
         points: Set(None),
+        last_look: Set(None),
     }
 }
