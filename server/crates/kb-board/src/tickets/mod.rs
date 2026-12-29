@@ -94,6 +94,8 @@ pub enum Error {
     Value(String),
     /// It cannot be done as things are (a 409 on the REST routes); the text says why.
     Conflict(String),
+    /// A run may not do this (a 403 on the REST routes); the text says why.
+    Forbidden(String),
     /// `sqlalchemy.exc.NoResultFound`: the project of a new ticket does not exist (the MCP tools catch it; on a
     /// REST route it is a 500).
     NoResult(String),
@@ -121,9 +123,11 @@ impl From<GitError> for Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Value(message) | Error::Conflict(message) | Error::NoResult(message) | Error::Other(message) => {
-                f.write_str(message)
-            }
+            Error::Value(message)
+            | Error::Conflict(message)
+            | Error::Forbidden(message)
+            | Error::NoResult(message)
+            | Error::Other(message) => f.write_str(message),
             Error::Db(err) => write!(f, "{err}"),
         }
     }

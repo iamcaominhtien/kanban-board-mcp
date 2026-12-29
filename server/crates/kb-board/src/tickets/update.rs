@@ -201,6 +201,11 @@ pub async fn update_ticket(
     let Some(stored) = for_edit(session, ticket_id).await? else {
         return Ok(None);
     };
+    // the goal of a release is its description
+    let new_goal = text_of(&data.fields, "description").is_some_and(|text| text != stored.description);
+    if stored.r#type == "release" && new_goal {
+        releases::keep_approved(session, ticket_id).await?;
+    }
     let mut ticket = stored.clone();
 
     // `data.model_dump(exclude_unset=True)`
