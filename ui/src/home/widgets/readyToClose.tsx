@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { client } from '../../api/client';
 import type { ReadyTicket } from '../types';
+import { detailOf } from './detail';
 import { TICKS_ART } from './shelfArt';
 import type { WidgetProps } from './types';
 import { Art, Frame, Head } from './Widget';
@@ -12,22 +13,33 @@ interface Read {
   acceptanceCriteria?: { done: boolean }[];
 }
 
-const detailOf = (error: unknown): string | undefined =>
-  (error as { response?: { data?: { detail?: unknown } } } | null)?.response?.data?.detail?.toString();
+/** Whether the board shows the ticket as Done: the reply to a change can be lost after the change was made. */
+async function isDone(key: string): Promise<boolean> {
+  try {
+    const { data } = await client.get<Read>(`/tickets/${key}`);
+    return data.status === 'done';
+  } catch {
+    return false;
+  }
+}
 
 /**
- * Sets `key` to Done, after reading it again: the list is a few seconds old, and a criterion added since keeps it open.
+ * Sets the ticket to Done, after reading it again: the list is a few seconds old, and a criterion added since keeps it
+ * open.
  * @returns Why it stayed open, or `null`.
  */
-async function close(key: string): Promise<string | null> {
+async function close({ key, criteriaTotal }: ReadyTicket): Promise<string | null> {
   try {
     const { data } = await client.get<Read>(`/tickets/${key}`);
     if (data.status === 'done') return 'it is done already.';
     const criteria = data.acceptanceCriteria ?? [];
-    if (criteria.length === 0 || criteria.some((c) => !c.done)) return 'a criterion was added.';
+    if (criteria.length === 0 || criteria.some((c) => !c.done)) {
+      return criteria.length > criteriaTotal ? 'a criterion was added.' : 'not every criterion is ticked.';
+    }
     await client.patch(`/tickets/${key}/status`, { status: 'done' });
     return null;
   } catch (error) {
+    if (await isDone(key)) return null;
     return detailOf(error) ?? 'the board did not answer.';
   }
 }
@@ -60,16 +72,16 @@ function useClosing(list: readonly ReadyTicket[]) {
     if (gone) setAsked(null);
   }, [gone]);
 
-  const confirm = async (key: string) => {
+  const confirm = async (ticket: ReadyTicket) => {
     if (still.current) return;
     still.current = true;
     setBusy(true);
-    const failed = await close(key);
+    const failed = await close(ticket);
     still.current = false;
     setBusy(false);
     setAsked(null);
     if (failed) setWhy(`Not closed: ${failed}`);
-    else setClosed(key);
+    else setClosed(ticket.key);
   };
   const ask = (ticket: ReadyTicket) => {
     setClosed(null);
@@ -109,13 +121,15 @@ function Confirm({ ticket, off, onClose, onKeep }: ConfirmProps) {
   );
 }
 
+const moreWait = (count: number) => (count === 1 ? '1 more waits.' : `${count} more wait.`);
+
 function Closed({ ticket, others }: { ticket: string; others: number }) {
   return (
     <>
       <Head>Ready to close</Head>
       <span className="wg-grow" />
       <output className="wg-b">{ticket} is closed.</output>
-      <span className="wg-s">{others ? `${others} more wait.` : 'No other ticket is waiting.'}</span>
+      <span className="wg-s">{others ? moreWait(others) : 'No other ticket is waiting.'}</span>
     </>
   );
 }
@@ -128,7 +142,7 @@ function Ready({ ticket, why }: { ticket: ReadyTicket; why: string | null }) {
       <Head>Ready to close</Head>
       <span className="wg-b up-8 w-180">{ticket.title}</span>
       {why ? (
-        <span className="wg-s t-red" role="alert">
+        <span className="wg-s t-red w-180" role="alert">
           {why}
         </span>
       ) : (
@@ -152,7 +166,7 @@ export function ReadyToClose(props: WidgetProps) {
 
   let body;
   if (asked) {
-    const confirm = () => void closing.confirm(asked.key);
+    const confirm = () => void closing.confirm(asked);
     body = <Confirm ticket={asked} off={props.off || closing.busy} onClose={confirm} onKeep={closing.keep} />;
   } else if (closed) body = <Closed ticket={closed} others={closing.others} />;
   else if (next) body = <Ready ticket={next} why={closing.why} />;

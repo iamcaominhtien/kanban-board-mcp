@@ -47,11 +47,14 @@ export function WaitingOn(props: WidgetProps) {
 }
 
 const WORDS: Record<PullState, string> = { failed: 'failed', running: 'runs', passed: 'passed' };
+/** The failed ones are seen first: there is room for three. */
+const RANK: Record<PullState, number> = { failed: 0, running: 1, passed: 2 };
 
 /** The pull requests the board watches and what CI says of each. A click opens the ticket of the first that failed. */
 export function Checks(props: WidgetProps) {
-  const pulls = props.snapshot?.pulls ?? [];
-  const first = pulls.find((p) => p.state === 'failed') ?? pulls[0];
+  const pulls = [...(props.snapshot?.pulls ?? [])].sort((a, b) => RANK[a.state] - RANK[b.state]);
+  const first = pulls[0];
+  const hidden = pulls.length - 3;
   return (
     <Frame
       {...props}
@@ -66,10 +69,10 @@ export function Checks(props: WidgetProps) {
       {first ? (
         <>
           <Art size="2x1">{houses(pulls.map((p) => p.state))}</Art>
-          <Head right="PR and CI">Checks</Head>
+          <Head right={hidden > 0 ? `${short(hidden)} more` : 'PR and CI'}>Checks</Head>
           <span className="wg-pulls">
             {pulls.slice(0, 3).map((p) => (
-              <span key={p.number} className="wg-s">
+              <span key={`${p.key} ${p.number}`} className="wg-s">
                 <b>{p.number}</b> {WORDS[p.state]}
               </span>
             ))}

@@ -1,6 +1,6 @@
 /** "Claude usage": how much of the 5 hours and of the week is used, as the last AI run reported it. */
 import type { HomeUsage } from '../types';
-import { age, clock, when } from './format';
+import { age, when } from './format';
 import { moon } from './shelfArt';
 import type { WidgetProps } from './types';
 import { Art, Frame, Head } from './Widget';
@@ -14,8 +14,10 @@ const lastUsed = (usage: readonly HomeUsage[]) =>
 
 /** What stands before "week 41%": when it opens, or opened, or was read; with two accounts, whose it is. */
 function note(shown: HomeUsage, accounts: number, now: number): string | null {
-  if (shown.openedAt) return `opened again at ${clock(shown.openedAt)}`;
-  if (now - Date.parse(shown.readAt) > OLD_MS) return `read ${age(shown.readAt, now)} ago`;
+  // with two accounts, whose reading it is stands before what is odd about it
+  const whose = accounts > 1 ? `${shown.account}, ` : '';
+  if (shown.openedAt) return `${whose}opened again at ${when(shown.openedAt, now)}`;
+  if (now - Date.parse(shown.readAt) > OLD_MS) return `${whose}read ${age(shown.readAt, now)} ago`;
   if (accounts > 1) return shown.account;
   const resets = shown.fiveHour?.resetsAt;
   return resets ? `opens ${when(resets, now)}` : null;

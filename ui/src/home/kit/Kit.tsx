@@ -42,8 +42,10 @@ const sampleServer: AxiosAdapter = (config) => {
     return Promise.resolve(reply(config, [question(id, { state: after })]));
   }
   if (url.startsWith('/tickets/')) {
-    const done = !url.endsWith(UNFINISHED);
-    return Promise.resolve(reply(config, { status: 'testing', acceptanceCriteria: [{ done }] }));
+    // the refused one has a fifth criterion, added after the list was read
+    const criteria = Array.from({ length: 4 }, () => ({ done: true }));
+    if (url.endsWith(UNFINISHED)) criteria.push({ done: false });
+    return Promise.resolve(reply(config, { status: 'testing', acceptanceCriteria: criteria }));
   }
   return Promise.resolve(reply(config, {}));
 };

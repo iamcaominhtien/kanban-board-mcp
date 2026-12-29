@@ -149,6 +149,102 @@ describe('Your turn', () => {
   });
 });
 
+describe('a second click that comes with the first', () => {
+  // the browser counts the clicks of a double click: the second one says 2
+  const again = (name: string) => fireEvent.click(button(name), { detail: 2 });
+
+  it('does not press what the first one drew', async () => {
+    get.mockResolvedValue({ data: { status: 'testing', acceptanceCriteria: [{ done: true }] } });
+    show(
+      'ready_to_close',
+      snapshot({ readyToClose: [{ key: 'KAN-5', title: 't', criteriaDone: 1, criteriaTotal: 1, testsPass: true }] }),
+    );
+    await click('Close the ticket');
+    again('Close');
+    await wait();
+    fireEvent.keyDown(button('Close'), { key: 'Enter', repeat: true });
+    expect(patch).not.toHaveBeenCalled();
+    expect(said()).toContain('Close KAN-5?');
+  });
+
+  it('does not answer the next question', async () => {
+    show('your_turn', snapshot({ questions: [question('q1'), question('q2', { askedAt: '2026-10-14T15:00:00Z' })] }));
+    await click('In the URL');
+    await wait(10_000);
+    await wait();
+    await click('Show the next question');
+    again('In the URL');
+    await wait();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Your turn, when things change around it', () => {
+  it('lets a dead question go when its button had the focus', async () => {
+    const two = question('q2', { text: 'The second one?', askedAt: '2026-10-14T15:00:00Z' });
+    get.mockResolvedValue({ data: [question('q1', { state: 'withdrawn' })] });
+    show('your_turn', snapshot({ questions: [question('q1'), two] }));
+    button('In the URL').focus();
+    await click('In the URL');
+    await wait(10_000);
+    await wait();
+    expect(said()).toContain('The second one?');
+    expect(said()).toContain('Not sent: the run ended first.');
+  });
+
+  it('leaves the focus where the person took it', async () => {
+    const elsewhere = document.body.appendChild(document.createElement('button'));
+    show('your_turn', snapshot({ questions: [question('q1')] }));
+    await click('In the URL');
+    elsewhere.focus();
+    await wait(10_000);
+    await wait();
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
+  it('says when the team still waits for something else', async () => {
+    get.mockResolvedValue({ data: [question('q1', { state: 'answered', waitsForOther: true })] });
+    show('your_turn', snapshot({ questions: [question('q1')] }));
+    await click('In the URL');
+    await wait(10_000);
+    await wait();
+    expect(said()).toContain('Answered. The team goes on when its other question has an answer too.');
+  });
+
+  it('keeps why "Undo" failed while the answer goes', async () => {
+    post.mockResolvedValueOnce({ data: question('q1', { state: 'answering', undoLeftMs: 1000 }) });
+    post.mockRejectedValueOnce(refused('Already sent'));
+    get.mockReturnValue(new Promise(() => undefined));
+    show('your_turn', snapshot({ questions: [question('q1')] }));
+    await click('In the URL');
+    await click('Undo');
+    await wait(1000);
+    expect(said()).toContain('sending');
+    expect(screen.getByRole('alert').textContent).toBe('Not undone: Already sent');
+  });
+
+  it('gives every answer of a question without a ticket, or opens the board for one that needs a reason', async () => {
+    const option = (key: string, needsReason = false) => ({ key, label: key, cost: '', suggested: false, needsReason });
+    show('your_turn', snapshot({ questions: [question('q1', { ticketId: null, options: [option('a', true)] })] }));
+    await click('a');
+    expect(ask).toHaveBeenCalledWith({ command: 'open-board', project: 'p1' });
+  });
+});
+
+describe('Checks', () => {
+  it('draws the failed pull request first, and says how many have no room', () => {
+    const pulls = ['passed', 'passed', 'passed', 'failed'].map((state, i) => ({
+      number: 40 - i,
+      key: `KAN-${i}`,
+      state: state as 'passed' | 'failed',
+    }));
+    show('checks', snapshot({ pulls }));
+    expect(said()).toContain('37 failed');
+    expect(said()).toContain('1 more');
+  });
+});
+
 describe('Ready to close', () => {
   const ready = snapshot({
     readyToClose: [{ key: 'KAN-5', title: 'Filters', criteriaDone: 2, criteriaTotal: 2, testsPass: false }],
@@ -173,7 +269,7 @@ describe('Ready to close', () => {
   });
 
   it.each([
-    [false, 'testing', 'Not closed: a criterion was added.'],
+    [false, 'testing', 'Not closed: not every criterion is ticked.'],
     [true, 'done', 'Not closed: it is done already.'],
   ])('reads the ticket again first (criterion done: %s, status: %s)', async (done, status, words) => {
     read(done, status);
@@ -184,6 +280,16 @@ describe('Ready to close', () => {
     expect(said()).toContain(words);
     await wait(6000);
     expect(said()).not.toContain(words);
+  });
+
+  it('takes a ticket the board shows as Done for closed, though the reply was lost', async () => {
+    get.mockResolvedValueOnce({ data: { status: 'testing', acceptanceCriteria: [{ done: true }] } });
+    get.mockResolvedValue({ data: { status: 'done' } });
+    patch.mockRejectedValueOnce(new Error('lost'));
+    show('ready_to_close', ready);
+    await click('Close the ticket');
+    await click('Close');
+    expect(said()).toContain('KAN-5 is closed.');
   });
 
   it("says the server's reason when it refuses", async () => {

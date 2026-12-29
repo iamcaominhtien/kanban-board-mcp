@@ -2,11 +2,24 @@
  * "Your turn": the oldest open question and its answers. An answer goes to the board at once; the board holds it for ten
  * seconds, in which "Undo" takes it back.
  */
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type FormEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type FocusEvent,
+  type FormEvent,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
 import { client } from '../../api/client';
 import { questionsApi } from '../../api/questions';
 import type { AnswerBody, Question, QuestionOption } from '../../types/questions';
-import { clock, short } from './format';
+import { sentLine } from '../../components/ai/questions/words';
+import { detailOf } from './detail';
+import { short, when } from './format';
 import { SUN_ART } from './shelfArt';
 import type { WidgetProps } from './types';
 import { Art, Frame, Head } from './Widget';
@@ -24,6 +37,8 @@ interface Flow {
   said: string;
   /** When the board stops taking it back, on this computer's clock. */
   until: number;
+  /** The board's row once the answer went: whether the asker still waits for something. */
+  row?: Question;
 }
 
 interface Api {
@@ -36,16 +51,51 @@ interface Api {
   done: ReadonlySet<string>;
 }
 
-const detailOf = (error: unknown): string | undefined =>
-  (error as { response?: { data?: { detail?: string } } } | null)?.response?.data?.detail;
+/**
+ * The board's row of an answered question: it may still hold the answer, have taken it, or have given the question up.
+ * `null` when the board does not list it any more.
+ */
+async function rowOf(question: Question): Promise<Question | null> {
+  // a question without a ticket is listed only while it is open or its answer is on its way
+  const params = question.ticketId ? { ticket: question.ticketId } : {};
+  const { data } = await client.get<Question[]>(`/projects/${question.projectId}/questions`, { params });
+  return data.find((q) => q.id === question.id) ?? null;
+}
 
-/** Whether the board still holds the answer, took it, or gave the question up. */
-async function stateOf(question: Question): Promise<Question['state']> {
-  if (!question.ticketId) return 'answered';
-  const { data } = await client.get<Question[]>(`/projects/${question.projectId}/questions`, {
-    params: { ticket: question.ticketId },
-  });
-  return data.find((q) => q.id === question.id)?.state ?? 'answered';
+/** Once the board stops taking the answer back, asks it until it says what became of the answer. */
+function useWatch(flow: Flow | null, setFlow: Dispatch<SetStateAction<Flow | null>>, gaveUp: (id: string) => void) {
+  const watched = flow && flow.phase !== 'answered' ? flow : null;
+  const question = watched?.question;
+  const until = watched?.until;
+  useEffect(() => {
+    if (!question || until === undefined) return undefined;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const look = async () => {
+      setFlow((f) => f && { ...f, phase: 'sending' });
+      let row: Question | null | undefined;
+      try {
+        row = await rowOf(question);
+      } catch {
+        // no answer: asked again below
+      }
+      if (!live) return;
+      if (row?.state === 'withdrawn') {
+        gaveUp(question.id);
+        return;
+      }
+      if (row?.state === 'open') return setFlow(null);
+      if (row === null || row?.state === 'answered' || row?.state === 'defaulted') {
+        return setFlow((f) => f && { ...f, phase: 'answered', row: row ?? undefined });
+      }
+      timer = setTimeout(() => void look(), AGAIN_MS);
+    };
+    timer = setTimeout(() => void look(), Math.max(0, until - Date.now()));
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [question, until, setFlow, gaveUp]);
 }
 
 /** Sends an answer, takes it back, and follows it until it went. */
@@ -61,35 +111,12 @@ function useAnswer(): Api {
     return () => clearTimeout(timer);
   }, [why]);
 
-  useEffect(() => {
-    if (!flow || flow.phase === 'answered') return undefined;
-    let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const look = async () => {
-      setFlow((f) => f && { ...f, phase: 'sending' });
-      let state: Question['state'] | null = null;
-      try {
-        state = await stateOf(flow.question);
-      } catch {
-        // no answer: asked again below
-      }
-      if (!live) return;
-      if (state === 'withdrawn') {
-        setWhy('Not sent: the run ended first.');
-        return setFlow(null);
-      }
-      if (state === 'open') return setFlow(null);
-      if (state === 'answered' || state === 'defaulted') return setFlow((f) => f && { ...f, phase: 'answered' });
-      timer = setTimeout(() => void look(), AGAIN_MS);
-    };
-    timer = setTimeout(() => void look(), Math.max(0, flow.until - Date.now()));
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-    // one watch for one answer: the phase changing does not start it again
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flow?.question.id, flow?.until, flow?.phase === 'answered']);
+  const gaveUp = useCallback((id: string) => {
+    setWhy('Not sent: the run ended first.');
+    setDone((ids) => new Set(ids).add(id));
+    setFlow(null);
+  }, []);
+  useWatch(flow, setFlow, gaveUp);
 
   const send = useCallback(async (question: Question, body: AnswerBody, said: string) => {
     if (busy.current) return;
@@ -135,18 +162,30 @@ const waiting = (questions: readonly Question[]) =>
  * The question to draw. While the pointer or the focus is on the widget, it keeps the one it showed: the next one never
  * slides in under a click.
  */
-function useShown(open: readonly Question[], answering: Question | undefined, done: ReadonlySet<string>) {
-  const [held, setHeld] = useState(false);
+function useShown(open: readonly Question[], flow: Flow | null, done: ReadonlySet<string>) {
+  const answering = flow?.question;
+  const phase = flow?.phase;
+  const [pointer, setPointer] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const section = useRef<Element | null>(null);
   const last = useRef<Question>();
-  const kept = held && !done.has(last.current?.id ?? '') ? last.current : undefined;
+  const kept = (pointer || focus) && !done.has(last.current?.id ?? '') ? last.current : undefined;
   const shown = answering ?? kept ?? open[0];
   last.current = shown;
+  // a button that goes away with the focus on it tells nobody: looked for when the widget draws something else
+  const drawn = `${shown?.id}/${phase}`;
+  useLayoutEffect(() => {
+    if (focus && !section.current?.contains(document.activeElement)) setFocus(false);
+  }, [focus, drawn]);
   const holds = {
-    onPointerEnter: () => setHeld(true),
-    onPointerLeave: () => setHeld(false),
-    onFocus: () => setHeld(true),
+    onPointerEnter: () => setPointer(true),
+    onPointerLeave: () => setPointer(false),
+    onFocus: (e: FocusEvent) => {
+      section.current = e.currentTarget;
+      setFocus(true);
+    },
     onBlur: (e: FocusEvent) => {
-      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false);
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocus(false);
     },
   };
   return { shown, holds };
@@ -157,12 +196,12 @@ export const askerOf = ({ asker }: Question): string =>
   asker.kind === 'board' ? 'The board' : (asker.team ?? asker.label ?? 'The team');
 
 /** "At 14:40 it goes on with “In the URL”.", for a question that takes its suggestion by itself. */
-function Deadline({ question }: { question: Question }) {
+function Deadline({ question, now }: { question: Question; now: number }) {
   const suggested = question.options.find((o) => o.suggested);
   if (!question.defaultAt || !suggested) return null;
   return (
     <span className="wg-s">
-      At {clock(question.defaultAt)} it goes on with “{suggested.label}”.
+      At {when(question.defaultAt, now)} it goes on with “{suggested.label}”.
     </span>
   );
 }
@@ -186,6 +225,7 @@ function Choice({ label, soft, off, onClick }: { label: string; soft: boolean; o
 /** Two answers. A third and more, and one that needs a reason, are given on the ticket. */
 function Choices({ question, off, send, openTicket }: ChoicesProps) {
   const ordered = [...question.options].sort((a, b) => Number(b.suggested) - Number(a.suggested));
+  // without a ticket there is nowhere to give a third answer, but the board
   const many = ordered.length > 2;
   const choose = (option: QuestionOption) =>
     option.needsReason ? openTicket() : send(question, { key: option.key }, option.label);
@@ -264,7 +304,14 @@ function OnItsWay({ flow, why, off, undo }: { flow: Flow; why: string | null; of
   useEffect(() => {
     button.current?.focus();
   }, []);
-  if (flow.phase === 'sending') return <output className="wg-s">{flow.said}: sending</output>;
+  if (flow.phase === 'sending') {
+    return (
+      <>
+        <output className="wg-s">{flow.said}: sending</output>
+        {why && <Why words={why} />}
+      </>
+    );
+  }
   return (
     <>
       <output className="wg-s">{flow.said}: sent in 10 s</output>
@@ -276,16 +323,34 @@ function OnItsWay({ flow, why, off, undo }: { flow: Flow; why: string | null; of
   );
 }
 
-function Answered({ question, more, next }: { question: Question; more: number; next: () => void }) {
+/** What happens now, as far as the board says: the asker may still wait for something else. */
+function goesOn(question: Question, row: Question | undefined): string {
+  if (row && (row.waitsForOther || row.waitsForCheck)) return `Answered. ${sentLine(row)}`;
+  // without a ticket the board cannot be asked whether the asker is still there
+  return question.ticketId ? `Answered. ${askerOf(question)} goes on.` : 'Answered.';
+}
+
+interface AnsweredProps {
+  question: Question;
+  row?: Question;
+  why: string | null;
+  more: number;
+  next: () => void;
+}
+
+function Answered({ question, row, why, more, next }: AnsweredProps) {
   const button = useRef<HTMLButtonElement>(null);
+  // the focus comes along only when nobody took it elsewhere meanwhile
   useEffect(() => {
-    button.current?.focus();
+    const at = document.activeElement;
+    if (at === document.body || button.current?.closest('section')?.contains(at)) button.current?.focus();
   }, []);
   return (
     <>
       <Head right={more > 0 ? `${short(more)} more` : null}>Your turn</Head>
       <span className="wg-grow" />
-      <span className="wg-b wg-done">Answered. {askerOf(question)} goes on.</span>
+      {why && <Why words={why} />}
+      <span className="wg-b wg-done">{goesOn(question, row)}</span>
       <button ref={button} type="button" className="wg-link wg-over" onClick={next}>
         Show the next question
       </button>
@@ -313,18 +378,20 @@ export function YourTurn(props: WidgetProps) {
   const answer = useAnswer();
   const open = waiting(snapshot?.questions ?? []).filter((q) => !answer.done.has(q.id));
   const { flow } = answer;
-  const { shown, holds } = useShown(open, flow?.question, answer.done);
+  const { shown, holds } = useShown(open, flow, answer.done);
   const more = open.filter((q) => q.id !== shown?.id).length;
   const openTicket = () => {
-    if (!shown?.ticketId) return;
-    ask({ command: 'open-ticket', project: shown.projectId, ticket: shown.ticketId });
+    if (!shown) return;
+    if (shown.ticketId) ask({ command: 'open-ticket', project: shown.projectId, ticket: shown.ticketId });
+    else ask({ command: 'open-board', project: shown.projectId });
   };
   const empty = !shown;
   const answered = flow?.phase === 'answered';
 
   let body: ReactNode;
   if (!shown) body = <NothingToAnswer done={snapshot?.doneToday ?? 0} why={answer.why} />;
-  else if (answered) body = <Answered question={shown} more={more} next={answer.next} />;
+  else if (flow?.phase === 'answered')
+    body = <Answered question={shown} row={flow.row} why={answer.why} more={more} next={answer.next} />;
   else if (flow) {
     body = (
       <QuestionBody question={shown} more={more}>
@@ -336,7 +403,7 @@ export function YourTurn(props: WidgetProps) {
   } else {
     body = (
       <QuestionBody question={shown} more={more}>
-        {answer.why ? <Why words={answer.why} /> : <Deadline question={shown} />}
+        {answer.why ? <Why words={answer.why} /> : <Deadline question={shown} now={props.now} />}
         <Choices question={shown} off={off} send={answer.send} openTicket={openTicket} />
       </QuestionBody>
     );

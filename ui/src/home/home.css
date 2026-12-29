@@ -1062,3 +1062,7 @@ body:has(.desk) {
 .desk .t-deep .wg-skel i {
   background-color: var(--navy-hover);
 }
+/* the ring of the link at a widget's foot stays inside the widget */
+.desk .wg-link:focus-visible {
+  outline-offset: calc(var(--space-3) * -1);
+}

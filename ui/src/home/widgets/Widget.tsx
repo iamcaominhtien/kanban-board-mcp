@@ -1,5 +1,5 @@
 /** The frame every widget shares: its ground, the whole-widget button and the words while it loads or fails. */
-import type { HTMLAttributes, ReactNode } from 'react';
+import type { HTMLAttributes, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import type { WidgetSize } from '../layout';
 import type { WidgetProps } from './types';
 
@@ -55,6 +55,17 @@ function groundOf(tone: Tone, state: WidgetProps['state'], empty: boolean): Tone
   return (state === 'ready' && !empty) || DARK.has(tone) ? tone : 'paper';
 }
 
+/**
+ * What a click or a key press draws stands where the last button stood: the rest of a double click, or a key held down,
+ * must not press it unread.
+ */
+function onlyOnce(event: MouseEvent | KeyboardEvent) {
+  const again = 'key' in event ? event.repeat && (event.key === 'Enter' || event.key === ' ') : event.detail > 1;
+  if (!again) return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 /** A widget. `children` is its content once it is read. */
 export function Frame(props: FrameProps) {
   const { id, name, tone, size, state, off, retry, onOpen, onAdd, children, what = 'the project' } = props;
@@ -65,6 +76,8 @@ export function Frame(props: FrameProps) {
       aria-label={name}
       title={props.title}
       {...props.holds}
+      onClickCapture={onlyOnce}
+      onKeyDownCapture={onlyOnce}
     >
       {ready && onOpen && (
         <button type="button" className="wg-hit" aria-label={props.openLabel ?? name} disabled={off} onClick={onOpen} />
