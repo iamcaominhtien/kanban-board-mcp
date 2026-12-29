@@ -611,3 +611,14 @@ button.rp-group-head:hover {
 .rp-main > .rl-chip + .rl-note {
   margin-top: -12px;
 }
+
+/* on a phone the list at the side stays on the cream of the page, and the gap it hangs in is smaller */
+@media (width <= 600px) {
+  .rp-side {
+    background-color: transparent;
+  }
+
+  .rp-main > .rl-chip + .rl-note {
+    margin-top: -6px;
+  }
+}

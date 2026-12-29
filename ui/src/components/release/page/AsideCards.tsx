@@ -380,7 +380,8 @@ function HeldCard({ ticket, viewer }: Readonly<{ ticket: ReleaseTicket; viewer: 
 function after(ticket: ReleaseTicket, before: Done | null): Done | null {
   if (ticket.state === 'moved_out') return 'left';
   if (ticket.state === 'in' || ticket.accepted) return null;
-  if (before === 'left' || before === 'back') return 'back';
+  const atWork = ticket.state === 'at_work' || ticket.state === 'checking';
+  if (!atWork && (before === 'left' || before === 'back')) return 'back';
   return 'again';
 }
 

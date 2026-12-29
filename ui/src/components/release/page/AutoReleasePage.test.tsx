@@ -403,6 +403,17 @@ describe('releasepage.aside', () => {
     await shows('KAN-211 is in 5.12 again. It waits for its turn.');
   });
 
+  it('back, then its run starts: the card says it is at work', async () => {
+    show();
+    await shows('Set aside: KAN-211');
+    news(without('KAN-211', { state: 'moved_out' }));
+    await shows('KAN-211 moved out of 5.12.');
+    news(without('KAN-211', { state: 'waiting' }));
+    await shows('KAN-211 is in 5.12 again.');
+    news(without('KAN-211', { state: 'at_work' }));
+    await shows('KAN-211 is at work, one more try.');
+  });
+
   it('again, then it joins: the card goes', async () => {
     show();
     await shows('Set aside: KAN-211');

@@ -1240,7 +1240,13 @@ export default {
       await five.waitFor();
       if ((await five.inputValue()) !== "25") throw new Error("the 5 hours do not keep 25%");
       // The unit stands beside its field, not under it.
-      const [box, unit] = [await five.boundingBox(), await five.locator("xpath=following-sibling::span").boundingBox()];
+      // both in one look: the page may still be scrolling to the setting, and two looks then disagree
+      const [box, unit] = await five.evaluate((el) =>
+        [el, el.nextElementSibling].map((one) => {
+          const { x, y, width, height } = one.getBoundingClientRect();
+          return { x, y, width, height };
+        }),
+      );
       if (unit.x < box.x + box.width || unit.y > box.y + box.height) throw new Error("the % is not beside its field");
       await five.fill("95");
       await p.getByText("Type a number from 0 to 90.").waitFor();
