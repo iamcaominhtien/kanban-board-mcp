@@ -345,6 +345,8 @@ async fn work(ticket_id: &str, batch: &str) -> Result<Turn, super::Error> {
     };
     rows.sort_by_key(|row| order_of(&row.kind));
     for row in rows.into_iter().filter(|row| row.state == "queued") {
+        // the command before this one may have outlived the old session, as in `run_row`
+        let session = database::session();
         let Some(stop) = stop_of(ticket_id, &row.id) else { continue };
         if stop.token.is_cancelled() {
             end_queued(&session, &row.id, "cancelled", &stop.reason()).await?;
@@ -771,6 +773,9 @@ async fn run_row(
     publish(&row.ticket_id, "running").await;
     let mut tail = Tail::default();
     let ended = wait_for(&mut child, &mut out, &mut tail, setup.minutes, &stop.token, &row.id).await;
+    // the command may have taken half an hour: an import or another database since then has closed the old session,
+    // and the end has to be written where the rows are now
+    let session = &database::session();
     let mut result = outcome(&ended, setup.minutes, stop);
     if let Err(err) = tidy(session, &row, &dir, &before, &mut result).await {
         // what the command left is not known: it must not read as passed

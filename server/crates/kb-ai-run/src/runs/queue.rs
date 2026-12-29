@@ -7,6 +7,7 @@ use chrono::Utc;
 use kb_ai::providers::merged_config;
 use kb_ai::store::{active_runs, get_profile, get_settings, loads, now_iso, parse_iso};
 use kb_ai::{audit, budget, guard, quota, runner_link};
+use kb_ai_work::releases::last_look::STARTS_PASS;
 use kb_ai_work::releases::{self, driving};
 use kb_base::ctx;
 use kb_base::ctx::BoxFuture;
@@ -293,8 +294,10 @@ async fn blocking_reason(
     if let Some(why) = ticket_reason(session, run).await? {
         return Ok(Some(why));
     }
-    // the driver leaves a person the part of a usage window they keep; a run that has begun goes on to its end
-    if run.trigger == driving::STARTS && run.started_at.is_none() {
+    // what the board starts by itself leaves a person the part of a usage window they keep; a run that has begun goes
+    // on to its end
+    let by_itself = [driving::STARTS, driving::ASKS, STARTS_PASS].contains(&run.trigger.as_str());
+    if by_itself && run.started_at.is_none() {
         if let Some(rest) = driving::rests(session, profile).await? {
             return Ok(Some(resting(&rest)));
         }

@@ -51,6 +51,24 @@ async fn test_the_usage_of_each_account_is_told_in_whole_percent() {
     as_run.get(&url).await.assert_status(200);
     let refused = as_run.patch(&url, json!({"max_tickets": 2})).await;
     assert_eq!((refused.status, &refused.json()["detail"]), (403, &json!("Only a person can change this.")));
+    // nor make its own checks pass, or switch them off
+    let settings = format!("/projects/{pid}/ai/settings");
+    for ops in [
+        json!({"commands": {"test": "true"}}),
+        json!({"checks_off": ["test"]}),
+        json!({"worktrees": {}}),
+        json!({"env_path": ["/tmp/mine"]}),
+    ] {
+        let refused = as_run.patch(&settings, json!({"ops": ops})).await;
+        assert_eq!((refused.status, &refused.json()["detail"]), (403, &json!("Only a person can change this.")));
+    }
+    // the repository scan writes the same settings: a run may not apply one either
+    let folder = tempfile::tempdir().expect("folder");
+    let found = f.c.post(&format!("/projects/{pid}/ai/scan"), json!({"folder": folder.path()})).await;
+    assert!(found.status < 300, "{}", found.text());
+    let scan = found.json()["id"].as_str().expect("scan").to_string();
+    let refused = as_run.post(&format!("/ai/scans/{scan}/apply"), json!({"commands": {"test": "true"}})).await;
+    assert_eq!((refused.status, &refused.json()["detail"]), (403, &json!("Only a person can change this.")));
 }
 
 #[tokio::test]
@@ -126,6 +144,10 @@ async fn test_a_viewer_reads_the_values_and_changes_none() {
     assert_eq!(viewer.get(&url).await.json()["can_change"], false);
     let r = viewer.patch(&url, json!({"max_tickets": 2})).await;
     assert_eq!((r.status, r.detail()), (403, json!("You can read this project, not change it.")));
+    let settings = format!("/projects/{pid}/ai/settings");
+    let r = viewer.patch(&settings, json!({"ops": {"commands": {"test": "true"}}})).await;
+    assert_eq!((r.status, r.detail()), (403, json!("You can read this project, not change it.")));
+    f.c.patch(&settings, json!({"ops": {"commands": {"test": "true"}}})).await.assert_status(200);
     assert_eq!(f.c.get(&url).await.json()["max_tickets"], 1);
     assert_eq!(f.c.get(&url).await.json()["can_change"], true);
 

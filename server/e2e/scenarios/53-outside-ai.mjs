@@ -105,5 +105,35 @@ export default {
       await s.shot('gone');
       await closeTicket(s);
     });
+    // Story journey 3 (issue #484): a team of the board works on another ticket at the same time.
+    await s.step('a team asks on another ticket meanwhile: two cards, each under its own name', async () => {
+      const api = async (method, url, body) => {
+        const res = await fetch(`${s.server.base}${url}`, {
+          method,
+          headers: body ? { 'content-type': 'application/json' } : {},
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        if (!res.ok) throw new Error(`${method} ${url}: ${res.status} ${await res.text()}`);
+        return res.json();
+      };
+      s.server.signIn();
+      s.server.fake({
+        FAKE_CLAUDE_MODE: 'v2',
+        FAKE_CLAUDE_V2_ASKS: JSON.stringify([
+          { text: 'Round the total to the nearest 5 cents?', reversible: false, options: [{ label: 'Yes, round' }, { label: 'No' }] },
+        ]),
+      });
+      const [project] = await api('GET', '/projects');
+      const team = await api('POST', `/projects/${project.id}/ai/teams`, { name: 'Order team', working_dir: s.server.dirs.repo });
+      await createTicket(s, { title: 'Round the total on the receipt' });
+      await api('PATCH', '/tickets/ALP-3', { assignee: team.id });
+      await ask('third', { reversible: false });
+      await openAiTeam();
+      const theirs = p.getByRole('article', { name: 'Order team asks' });
+      const outside = p.getByRole('article').filter({ hasText: 'Claude Code 3' });
+      await theirs.getByText('Round the total to the nearest 5 cents?').waitFor({ timeout: 40000 });
+      await outside.getByRole('button', { name: /Yes, staging/ }).waitFor();
+      await s.shot('both');
+    });
   },
 };
