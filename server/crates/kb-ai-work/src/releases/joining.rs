@@ -21,6 +21,7 @@ use serde_json::Value;
 use tokio::sync::{Notify, watch};
 
 use super::git::{self, Left, Stopped, named};
+use super::lock;
 use super::rows::{self, Accept, Change, Note, Why, Works, active_runs, folder, note_of};
 use super::states::{ReleaseEvent, ReleaseState, TicketEvent, TicketState, next_release, next_ticket};
 use super::{Asker, Error, NOT_FOR_A_RUN, for_change, not_in, refuse, refused, turn_of};
@@ -139,13 +140,11 @@ pub(super) fn look() {
 /// open is taken back when its ticket is tried again, before anything else happens in the folder.
 pub fn start() {
     CLOSING.store(false, Ordering::Relaxed);
+    lock::open();
     tokio::spawn(kb_base::ctx::scope(async {
-        while let Err(err) = recover().await {
-            tracing::error!(target: "kanban.ai.releases", "The releases were not looked at: {err}");
-            tokio::time::sleep(EVERY).await;
-        }
+        let mut put_right = None;
         while !closing() {
-            if let Err(err) = look_once().await {
+            if let Err(err) = pass(&mut put_right).await {
                 tracing::error!(target: "kanban.ai.releases", "The releases were not looked at: {err}");
             }
             let _ = tokio::time::timeout(EVERY, LOOK.notified()).await;
@@ -153,12 +152,56 @@ pub fn start() {
     }));
 }
 
-/// Starts nothing more and waits (at most ten seconds) until no merge is in the middle.
+/// One look, if this server has the lock and there is something to look at. `put_right` is the turn of the lock in
+/// which what another server left was put right: a merge of a server that still works is never touched.
+async fn pass(put_right: &mut Option<u64>) -> Result<(), Error> {
+    if !something_to_do(&database::session(), put_right.is_some()).await? {
+        return Ok(());
+    }
+    let Some(turn) = lock::turn().await? else { return Ok(()) };
+    if *put_right != Some(turn) {
+        // a try of our own from before another server had the lock comes to its end first
+        if !locked(&TRIES).is_empty() {
+            return Ok(());
+        }
+        recover().await?;
+        *put_right = Some(turn);
+    }
+    look_once().await
+}
+
+/// Whether a release runs, or something is left to write down of one that does not. The first time any release
+/// that was approved and is open counts. Without it the lock is not taken: that is a write, and a board without releases leaves its database alone.
+async fn something_to_do(session: &Session, seen_before: bool) -> Result<bool, DbErr> {
+    // nothing has been put in a draft yet
+    let [released, closed] = board::ENDED;
+    let apart = [ReleaseState::Draft.name(), released, closed];
+    let open = release::Entity::find().filter(release::Column::State.is_not_in(apart)).all(session).await?;
+    if open.is_empty() || !seen_before {
+        return Ok(!open.is_empty());
+    }
+    if open.iter().any(|release| release.state == ReleaseState::Running.name()) {
+        return Ok(true);
+    }
+    let noted = |what: &str| release_ticket::Column::Reason.contains(format!("\"{what}\""));
+    let left = release_ticket::Entity::find()
+        .filter(release_ticket::Column::ReleaseId.is_in(open.iter().map(|release| release.ticket_id.as_str())))
+        .filter(release_ticket::Column::State.ne(TicketState::In.name()))
+        .filter(Condition::any().add(noted("puts")).add(noted("run")))
+        .one(session)
+        .await?;
+    Ok(left.is_some())
+}
+
+/// Starts nothing more, waits (at most ten seconds) until no merge is in the middle, and gives the lock back.
 pub async fn shutdown() {
     CLOSING.store(true, Ordering::Relaxed);
     LOOK.notify_one();
     for _ in 0..200 {
         if locked(&TRIES).is_empty() {
+            if let Err(err) = lock::free().await {
+                tracing::warn!(target: "kanban.ai.releases", "Another server goes on in half a minute: {err}");
+            }
             return;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -562,6 +605,10 @@ async fn ask_to_join(
         checks::stop_all(ticket_id, by).await?;
     }
     locked(&RESTS).remove(&(key.to_string(), ticket_id.to_string()));
+    if !lock::hold().await? {
+        // the server that has the lock finds it by itself
+        return Ok(watch::channel(Some(End::Off)).1);
+    }
     Ok(begin(key.to_string(), ticket_id.to_string()))
 }
 
@@ -583,6 +630,10 @@ async fn try_it(release_id: &str, ticket_id: &str) -> End {
                 End::Refused("The board could not join this ticket. It tries again; the log says more.".into())
             }
         };
+        // another server took over while this one stood still: what becomes of the ticket is its business
+        if end == End::Off && !closing() && matches!(lock::hold().await, Ok(false)) {
+            return end;
+        }
         let settled = settle(release_id, ticket_id, &end, word.as_deref()).await;
         if let Err(err) = settled {
             tracing::error!(target: "kanban.ai.releases", "The end of the join of {ticket_id} was not kept: {err}");
@@ -1065,6 +1116,9 @@ impl Try {
         let row = self.release_folder().await?;
         let turn = turn_of(&release.ticket_id);
         let _one = turn.lock().await;
+        if !lock::hold().await? {
+            return end(End::Off);
+        }
         self.still().await?;
         let mut change = Change::open(&release.ticket_id).await?;
         change.note(&self.ticket.id, true, |note| {

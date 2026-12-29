@@ -5,13 +5,13 @@
 //!   is decided in `kb_ai_work::releases::driving`; the finished work is checked and joined by `kb_ai_work::releases`.
 //! - `asks` puts the board's two questions: about a ticket that was set aside, and about a release in which every ticket
 //!   that is left waits. `answers` carries out what a person, or the clock, answers.
-//! - Two servers may work on one database: `lock` lets one of them drive. It is taken only while there is something to do.
+//! - Two servers may work on one database: `kb_ai_work::releases::lock` lets one of them drive. It is taken only while
+//!   there is something to do.
 //!
 //! Everything goes on from what is stored, so a board that was closed or killed finds its place again.
 
 mod answers;
 mod asks;
-mod lock;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use kb_ai::{ops, quota, store};
 use kb_ai_work::releases::driving::{self, ASKS, STARTS, Said, Seen};
+use kb_ai_work::releases::lock;
 use kb_ai_work::releases::states::TicketState;
 use kb_db::entities::{ai_run, release, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
@@ -76,21 +77,18 @@ pub fn start() {
     CLOSING.store(false, Ordering::Relaxed);
     let task = tokio::spawn(kb_base::ctx::scope(async {
         let _token = kb_base::activity::set_actor(Some(BOARD));
-        let me = kb_base::time::uuid4_hex();
         while !closing() {
-            if let Err(err) = pass(&me).await {
+            if let Err(err) = pass().await {
                 tracing::error!(target: "kanban.ai.releases", "The releases were not driven: {err}");
             }
             let _ = tokio::time::timeout(kb_base::time::nap(EVERY), driving::changed()).await;
-        }
-        if let Err(err) = lock::free(&me).await {
-            tracing::warn!(target: "kanban.ai.releases", "Another server drives the releases in half a minute: {err}");
         }
     }));
     *TASK.lock().unwrap_or_else(PoisonError::into_inner) = Some(task);
 }
 
-/// Starts nothing more and waits (at most ten seconds) for the end of the present look.
+/// Starts nothing more and waits (at most ten seconds) for the end of the present look. The lock is given back by
+/// `kb_ai_work::releases::shutdown`, when no merge is in the middle any more.
 pub async fn shutdown() {
     CLOSING.store(true, Ordering::Relaxed);
     driving::look();
@@ -101,21 +99,21 @@ pub async fn shutdown() {
 }
 
 /// One look at everything. A release that cannot be driven holds no other one up.
-async fn pass(me: &str) -> Result<(), Error> {
+async fn pass() -> Result<(), Error> {
     // the lock is a write: a board on which no release goes on leaves its database as it is
     let session = database::session();
     let idle = driving::running(&session).await?.is_empty() && !asks::waits_for_the_driver(&session).await?;
-    if idle || !lock::hold(me).await? {
+    if idle || !lock::hold().await? {
         return Ok(());
     }
     if let Err(err) = answers::carry_out().await {
         tracing::error!(target: "kanban.ai.releases", "The answers were not read: {err}");
     }
     for release in driving::running(&session).await? {
-        if closing() || !lock::hold(me).await? {
+        if closing() || !lock::hold().await? {
             return Ok(());
         }
-        if let Err(err) = drive(me, &release).await {
+        if let Err(err) = drive(&release).await {
             tracing::error!(target: "kanban.ai.releases", "Release {} was not driven: {err}", release.version);
         }
     }
@@ -138,7 +136,7 @@ async fn resting(session: &Session, seen: &[Seen]) -> Result<Vec<String>, DbErr>
 }
 
 /// One look at one release: starts what can start, or says why nothing can.
-async fn drive(me: &str, release: &release::Model) -> Result<(), Error> {
+async fn drive(release: &release::Model) -> Result<(), Error> {
     let session = database::session();
     let seen = driving::see(&session, release).await?;
     let settings = store::get_settings(&session, &release.project_id).await?;
@@ -157,7 +155,7 @@ async fn drive(me: &str, release: &release::Model) -> Result<(), Error> {
     let next = driving::next(&list, ops::max_tickets(&settings));
     for key in &next.start {
         // a look can take a while: another server may drive by now
-        if closing() || !lock::hold(me).await? {
+        if closing() || !lock::hold().await? {
             return Ok(());
         }
         let Some(ticket) = seen.iter().find(|ticket| ticket.candidate.key == *key) else { continue };

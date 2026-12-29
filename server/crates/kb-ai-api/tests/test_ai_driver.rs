@@ -337,7 +337,8 @@ async fn test_an_asking_run_that_hits_the_limit_is_asked_again() {
     );
     b.ctl.write(&[], &script(&[(&t[0], Work::And(&first))]));
     approve(&b).await;
-    until(60, async || b.view().await["tickets"][0]["waits"] == "limit").await;
+    // the time it goes on is counted from the limit: the clock is moved only once it is stored
+    until(60, async || !b.view().await["tickets"][0]["resume_at"].is_null()).await;
     b.ctl.write(&[], &script(&[(&t[0], Work::And("export FAKE_CLAUDE_V2_NOTE_ASKED='I read it from the link now'"))]));
     b.f.server.clock().set_seconds(3600 + 400);
     until(60, async || b.state(0).await == "in").await;
@@ -365,6 +366,8 @@ async fn test_an_ai_service_that_is_away_is_tried_again_a_little_later() {
 async fn test_a_board_without_a_running_release_leaves_its_database_alone() {
     let Some(b) = approved("driver_idle", 1, &[], &[]).await else { return };
     let (server, t) = (&b.f.server, &b.tickets);
+    // the database is a copy of one an earlier server may have driven
+    exec(server, "DELETE FROM release_driver", &[]).await;
     a_few_looks().await;
     assert_eq!(scalar(server, "SELECT count(*) FROM release_driver", &[]).await, 0);
     b.ctl.write(&[], &script(&[(&t[0], Work::Good)]));
@@ -443,8 +446,33 @@ async fn test_two_servers_on_one_database_start_each_ticket_once() {
     let second = another(&b.f).await;
     approve(&b).await;
     until(90, async || b.view().await["state"] == "ready").await;
-    assert_eq!(starts(&b).await, keys(&b, &[0, 1, 2]));
+    let runs = "SELECT ticket_id || ' #' || number || ' ' || state || ' ' || instruction AS x FROM ai_run";
+    assert_eq!(starts(&b).await, keys(&b, &[0, 1, 2]), "{:?}", column(&b.f.server, runs, &[]).await);
     drop(second);
+}
+
+#[tokio::test]
+async fn test_a_server_without_the_lock_joins_nothing_until_it_has_run_out() {
+    let Some(b) = approved("driver_lock", 1, &[], &[]).await else { return };
+    let (server, t) = (&b.f.server, &b.tickets);
+    let lock =
+        |expires: &str| format!("INSERT OR REPLACE INTO release_driver VALUES ('driver', 'another', '{expires}')");
+    exec(server, &lock("2999-01-01T00:00:00+00:00"), &[]).await;
+    server.clock().set_seconds(40);
+    b.ctl.write(&[], &script(&[(&t[0], Work::Good)]));
+    approve(&b).await;
+    let run = json!({"assignee": b.team["id"]});
+    b.f.c.patch(&format!("/tickets/{}", t[0]), run).await.assert_status(200);
+    wait_run(&b.f.c, &t[0], &["finished"]).await;
+    a_few_looks().await;
+    assert_eq!(b.state(0).await, "checking", "the other server joins it");
+    let asked = b.act(&format!("tickets/{}/join", t[0]), json!({})).await;
+    assert!(asked.status < 300, "{}", asked.text());
+    assert_eq!(b.state(0).await, "checking");
+
+    // the other server was killed
+    exec(server, &lock("2000-01-01T00:00:00+00:00"), &[]).await;
+    until(40, async || b.state(0).await == "in").await;
 }
 
 #[tokio::test]

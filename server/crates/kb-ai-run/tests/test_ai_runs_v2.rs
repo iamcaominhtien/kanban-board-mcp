@@ -422,3 +422,22 @@ async fn a_restart_of_the_board_puts_a_run_in_flight_back_in_the_queue_with_its_
     assert_eq!(done["number"], 1);
     env.stop().await;
 }
+
+#[tokio::test]
+async fn two_servers_that_read_the_same_queue_take_a_run_once() {
+    let _guard = common::init().await;
+    let (pid, _) = common::project().await;
+    let team = common::team_of(&pid, "Claude Code · Backend", json!({})).await;
+    let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
+    let session = database::session();
+    let new =
+        runs::NewRun { ticket_id: Some(&tid), member_id: team["id"].as_str().expect("id"), ..runs::NewRun::default() };
+    // both servers read it while it was queued
+    let read = runs::create_run(&session, new).await.expect("run");
+    let (taken, token) = runs::claim(&session, &read).await.expect("claim").expect("the first one takes it");
+    assert!(taken.state == "starting" && taken.started_at.is_some() && taken.token_hash.is_some());
+    assert!(!token.is_empty());
+    assert!(runs::claim(&session, &read).await.expect("claim").is_none(), "it was taken already");
+    let now = ai_run::Entity::find_by_id(read.id.as_str()).one(&session).await.expect("query").expect("the run");
+    assert_eq!(now.token_hash, taken.token_hash, "the token of the first one still counts");
+}

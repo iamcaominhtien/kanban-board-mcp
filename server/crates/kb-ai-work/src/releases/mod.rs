@@ -11,11 +11,13 @@
 //! - Nothing here merges into the base branch, pushes or deletes a branch, or starts a run.
 //!
 //! The runs tell what happens to them with [`run_started`] and [`run_ended`], from whichever process they run in; the
-//! joins happen in the process that has [`start`]ed them.
+//! joins happen in the process that has [`start`]ed them, and of several servers on one database in the one that has the
+//! [`lock`].
 
 pub mod driving;
 mod git;
 mod joining;
+pub mod lock;
 pub mod plan;
 mod rows;
 pub mod states;

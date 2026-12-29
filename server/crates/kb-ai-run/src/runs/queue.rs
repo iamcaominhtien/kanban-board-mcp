@@ -13,6 +13,7 @@ use kb_base::ctx::BoxFuture;
 use kb_db::Session;
 use kb_db::database;
 use kb_db::entities::{ai_account, ai_project_settings, ai_run, ai_team, member, ticket};
+use kb_db::sea_orm::sea_query::Expr;
 use kb_db::sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
 };
@@ -506,18 +507,35 @@ pub(crate) fn start<'a>(session: &'a Session, run: ai_run::Model) -> BoxFuture<'
     Box::pin(start_inner(session, run))
 }
 
-async fn start_inner(session: &Session, run: ai_run::Model) -> Result<(), DbErr> {
+/// Takes a queued run for this server: it is `starting` with a new token, which is returned. `None` when it does not wait
+/// any more: another server on the same database took it first, or it was cancelled.
+///
+/// # Errors
+/// A database error.
+pub async fn claim(session: &Session, run: &ai_run::Model) -> Result<Option<(ai_run::Model, String)>, DbErr> {
     let token = guard::new_token();
     let started_at = run.started_at.clone().filter(|s| !s.is_empty()).unwrap_or_else(now_iso);
-    let (was_started, last_output) = (run.started_at.clone(), run.last_output_at.clone());
-    let mut row = kb_db::edit(run);
-    row.waiting_reason = Set(None);
-    row.state = Set("starting".to_string());
-    row.started_at = Set(Some(started_at));
-    row.last_output_at = Set(Some(now_iso()));
-    row.token_hash = Set(Some(guard::token_hash(&token)));
-    let run = row.update(session).await?;
+    let taken = ai_run::Entity::update_many()
+        .col_expr(ai_run::Column::WaitingReason, Expr::value(None::<String>))
+        .col_expr(ai_run::Column::State, Expr::value("starting"))
+        .col_expr(ai_run::Column::StartedAt, Expr::value(started_at))
+        .col_expr(ai_run::Column::LastOutputAt, Expr::value(now_iso()))
+        .col_expr(ai_run::Column::TokenHash, Expr::value(guard::token_hash(&token)))
+        .filter(ai_run::Column::Id.eq(run.id.as_str()))
+        .filter(ai_run::Column::State.eq("queued"))
+        .exec(session)
+        .await?;
     session.commit().await?;
+    if taken.rows_affected == 0 {
+        return Ok(None);
+    }
+    let run = ai_run::Entity::find_by_id(run.id.as_str()).one(session).await?;
+    Ok(run.map(|run| (run, token)))
+}
+
+async fn start_inner(session: &Session, run: ai_run::Model) -> Result<(), DbErr> {
+    let (was_started, last_output) = (run.started_at.clone(), run.last_output_at.clone());
+    let Some((run, token)) = claim(session, &run).await? else { return Ok(()) };
     // the run is written first and the checks are looked at second; a check does the same the other way round
     if let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) {
         // the same with the release: a pause that came first holds the run
