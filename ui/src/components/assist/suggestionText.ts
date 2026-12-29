@@ -57,7 +57,8 @@ function dateOf(stored: string): Date {
   return new Date(y, m - 1, d);
 }
 
-const shortDate = (stored: string | null | undefined) =>
+/** A stored date as "16 Oct"; "None" for none. */
+export const shortDate = (stored: string | null | undefined) =>
   stored ? dateOf(stored).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'None';
 
 /** A stored date as "16 October". */
@@ -415,24 +416,73 @@ export function yesMeans(item: BoardAction): string {
 
 function yesDoes(item: BoardAction): string {
   const key = item.ticketId;
+  if (startsTeam(item)) return 'I ask once more, because the team starts to work at once.';
   switch (item.kind) {
+    case 'tag':
+      return 'it changes at once and you can undo it.';
     case 'link':
       return 'both tickets show the link at once and you can undo it.';
     case 'comment':
+      // the comment is the person's, as the activity of the ticket says (the design names Board AI as its writer)
       return 'the comment is written by you, as suggested by Board AI. You can undo it until somebody answers.';
+    case 'due_date':
+      return 'the date changes at once and you can undo it.';
     case 'assign':
-      return toTeam(item)
-        ? 'the team starts to work at once. You can stop it on the ticket.'
-        : `${memberName(item)} gets it and a notification. You can undo it.`;
+      return `${memberName(item)} gets it and a notification. You can undo it.`;
+    case 'status': {
+      const keeps = item.holder ? ` ${item.holder} keeps it.` : '';
+      return `it moves at once and you can undo it.${keeps}`;
+    }
     case 'criteria':
       return 'they go to the end of the ticket. You can change or delete each one there.';
     case 'duplicate':
       return `${key} closes and links to ${item.change.duplicateOf}. Its text stays. You can undo both together.`;
-    case 'start':
-      return 'the team starts to work at once. You can stop it on the ticket.';
     default:
       return 'it changes at once and you can undo it. The activity of the ticket says you did it, suggested by Board AI.';
   }
+}
+
+/** How a ticket that moved on is told, by the status that made a suggestion about it stop fitting. */
+const MOVED_ON: Record<string, string> = {
+  done: 'it is done',
+  testing: 'it is in Testing',
+  review: 'it is in Review',
+  wont_do: 'it is closed',
+};
+
+/** What stands under "This no longer fits": what became of the ticket, where that is what happened. */
+export function goneWords(item: BoardAction): string {
+  const what = item.ticketStatus === null ? 'it is deleted' : MOVED_ON[item.ticketStatus ?? ''];
+  return `${item.ticketId} changed meanwhile${what ? `: ${what}` : ''}. Nothing was changed.`;
+}
+
+/** The value of the field now, as words; null when the kind has no such field or it holds nothing. */
+function nowWords(item: BoardAction): string | null {
+  if (!item.now) return null;
+  if (item.kind === 'priority') return word(PRIORITY_NAMES, item.now);
+  if (item.kind === 'due_date') return longDate(item.now);
+  return item.kind === 'status' ? word(STATUS_NAMES, item.now) : null;
+}
+
+const STANDS: Partial<Record<BoardActionKind, [string, string]>> = {
+  priority: ['is', 'made it'],
+  due_date: ['is due on', 'moved it to'],
+  status: ['is', 'moved it to'],
+};
+
+/** "KAN-162 is Low now", for a change somebody else has since written over; null when that cannot be said. */
+export function standsNow(item: BoardAction): string | null {
+  const now = nowWords(item);
+  const verb = STANDS[item.kind]?.[0];
+  return now && verb ? `${item.ticketId} ${verb} ${now} now` : null;
+}
+
+/** Why an Undo after a Yes changed nothing: what `by` made of the field since. */
+export function changedSince(item: BoardAction, by: string): string {
+  const now = item.decidedBy ? nowWords(item) : null;
+  const verb = STANDS[item.kind]?.[1];
+  if (now && verb) return `${by} ${verb} ${now} since. Nothing was changed.`;
+  return `Changed by ${by} since. Nothing was changed.`;
 }
 
 /** What a No leaves, before the words about next time; empty where those say it all. */

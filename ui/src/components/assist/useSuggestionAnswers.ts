@@ -4,6 +4,7 @@ import { isAxiosError } from 'axios';
 import { assistApi } from '../../api/assist';
 import { extractError } from '../../api/extractError';
 import type { BoardAction, BoardActionKind } from '../../types/assist';
+import { move } from './motion';
 import { clockText } from './roundText';
 import { startsTeam, stopsWork } from './suggestionText';
 
@@ -28,6 +29,8 @@ export interface Problem {
   retry?: Doing;
   /** The change stays: an Undo of it is not offered again. */
   kept?: boolean;
+  /** Who wrote over the field, when that is why the change stays. */
+  changedBy?: string;
 }
 
 /** What the 409 of a second Yes or No says. */
@@ -60,9 +63,11 @@ function takenProblem(item: BoardAction, taken: Taken): Problem {
   };
 }
 
+const whoWrote = (taken: Taken) => (!taken.by || taken.by === 'user' ? 'somebody' : taken.by);
+
 /** The words for an Undo that is not possible. */
 function keptText(taken: Taken): string {
-  const by = !taken.by || taken.by === 'user' ? 'somebody' : taken.by;
+  const by = whoWrote(taken);
   switch (taken.reason) {
     case 'answered':
       return 'Somebody answered this comment, so it stays.';
@@ -92,7 +97,10 @@ function problemOf(item: BoardAction, doing: Doing, error: unknown): Problem {
   const detail = detailOf(error);
   if (detail && typeof detail === 'object') {
     const taken = detail as Taken;
-    if (taken.reason) return { text: keptText(taken), kept: true };
+    if (taken.reason) {
+      const changedBy = taken.reason === 'changed' ? whoWrote(taken) : undefined;
+      return { text: keptText(taken), kept: true, changedBy };
+    }
     if (taken.state) return takenProblem(item, taken);
   }
   const status = isAxiosError(error) ? (error.response?.status ?? 0) : 0;
@@ -121,11 +129,16 @@ export function useSuggestionAnswers(refetch: () => Promise<unknown>) {
   const [answered, setAnswered] = useState<Answered | null>(null);
   const [learned, setLearned] = useState<{ id: string; kind: BoardActionKind } | null>(null);
 
+  const forget = useCallback((id: string) => {
+    setProblems((before) => Object.fromEntries(Object.entries(before).filter(([key]) => key !== id)));
+  }, []);
+  const quiet = useCallback(() => setAnswered(null), []);
+
   const send = useCallback(
     async (item: BoardAction, doing: Doing, always = false, confirmed = false) => {
       const { id } = item;
       setBusy((before) => ({ ...before, [id]: doing }));
-      setProblems((before) => Object.fromEntries(Object.entries(before).filter(([key]) => key !== id)));
+      forget(id);
       try {
         // a Yes that stops a team is confirmed by itself: the row and the open suggestion both say so beforehand
         if (doing === 'yes') await assistApi.boardYes(id, always, confirmed || stopsWork(item));
@@ -143,7 +156,7 @@ export function useSuggestionAnswers(refetch: () => Promise<unknown>) {
         setBusy((before) => Object.fromEntries(Object.entries(before).filter(([key]) => key !== id)));
       }
     },
-    [refetch],
+    [refetch, forget],
   );
 
   return {
@@ -153,14 +166,16 @@ export function useSuggestionAnswers(refetch: () => Promise<unknown>) {
     asking,
     answered,
     learned,
-    open: (id: string) => {
-      setAnswered(null);
-      setOpenId(id);
-    },
-    close: () => {
-      setReturnTo(openId);
-      setOpenId(null);
-    },
+    open: (id: string) =>
+      move(() => {
+        setAnswered(null);
+        setOpenId(id);
+      }),
+    close: () =>
+      move(() => {
+        setReturnTo(openId);
+        setOpenId(null);
+      }),
     /** The suggestion that was just closed, whose "Why?" takes the focus back. */
     returnTo,
     returned,
@@ -175,13 +190,17 @@ export function useSuggestionAnswers(refetch: () => Promise<unknown>) {
       if (startsTeam(item) && item.runActive) setAsking({ item, what: 'stop', always: false });
       else void send(item, 'undo');
     },
-    cancelAsk: () => setAsking((now) => (now?.sending ? now : null)),
+    /** Takes away the line of one row, which stands for a short while only. */
+    forget,
+    /** Takes away the line about the last answer. */
+    quiet,
+    cancelAsk: () => move(() => setAsking((now) => (now?.sending ? now : null))),
     /** The question stays up, saying that it starts or stops, until the board answered. */
     confirmAsk: () => {
       if (!asking || asking.sending) return;
       setAsking({ ...asking, sending: true });
       const doing = asking.what === 'start' ? 'yes' : 'undo';
-      void send(asking.item, doing, asking.always, true).finally(() => setAsking(null));
+      void send(asking.item, doing, asking.always, true).finally(() => move(() => setAsking(null)));
     },
   };
 }

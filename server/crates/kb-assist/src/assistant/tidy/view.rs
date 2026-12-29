@@ -7,7 +7,7 @@ use chrono::NaiveDate;
 use kb_ai::store::loads;
 use kb_base::time;
 use kb_db::Session;
-use kb_db::entities::{ai_insight, board_action};
+use kb_db::entities::{ai_insight, board_action, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 
@@ -90,6 +90,16 @@ fn had(kind: Option<Kind>, board: &Board, ticket_id: &str) -> Vec<String> {
     }
 }
 
+/// The value the ticket has now in the one field the kind changes; `None` for a kind without such a field.
+fn now_of(kind: Option<Kind>, ticket: &ticket::Model) -> Option<&str> {
+    match kind? {
+        Kind::Priority => Some(ticket.priority.as_str()),
+        Kind::DueDate => ticket.due_date.as_deref(),
+        Kind::Status => Some(ticket.status.as_str()),
+        _ => None,
+    }
+}
+
 /// One row as the page reads it. `recent`: the last full round made it, or it was answered since.
 pub fn item(row: &board_action::Model, board: &Board, recent: bool) -> Value {
     let change = loads(Some(&row.change), json!({}));
@@ -100,6 +110,9 @@ pub fn item(row: &board_action::Model, board: &Board, recent: bool) -> Value {
     // a change that started a team speaks of that run only; any other row, of whatever works on the ticket
     let started = change.get("run_id").and_then(Value::as_str);
     let run_active = started.map_or_else(|| board.has_run(&row.ticket_id), |run| board.goes_on(run));
+    let ticket = board.ticket(&row.ticket_id);
+    let holder =
+        ticket.and_then(|t| t.assignee.as_deref()).and_then(|id| board.members.get(id)).map(|m| m.name.as_str());
     json!({
         "id": row.id,
         "project_id": row.project_id,
@@ -124,6 +137,10 @@ pub fn item(row: &board_action::Model, board: &Board, recent: bool) -> Value {
         "run_active": run_active,
         "run_since": board.run_since(&row.ticket_id),
         "had": had(kind, board, &row.ticket_id),
+        // what the ticket is now: why a suggestion no longer fits, and what stands where an Undo was not made
+        "ticket_status": ticket.map(|t| t.status.as_str()),
+        "now": ticket.and_then(|t| now_of(kind, t)),
+        "holder": holder,
     })
 }
 

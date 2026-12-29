@@ -1410,3 +1410,23 @@ async fn a_row_whose_run_is_over_offers_no_team_to_stop() {
     assert_eq!(shown["run_active"], false, "{shown}");
     assert!(!tidy::would_stop_a_team(&done).await.expect("over"));
 }
+
+#[tokio::test]
+async fn an_item_says_what_the_ticket_is_now() {
+    let _guard = init().await;
+    let b = board().await;
+    let ticket = plain(&b.pid, &b.person, "Export with files").await;
+    plant(&b.pid, "priority", &ticket, json!({"field": "priority", "old": "medium", "new": "high"})).await;
+    change(&ticket, |t| {
+        t.priority = Set("low".into());
+        t.status = Set("done".into());
+    })
+    .await;
+
+    let (_, items) = view::list(&database::session(), &b.pid, None).await.expect("list");
+    let shown = items.iter().find(|i| i["ticket_id"] == ticket.as_str()).expect("the row");
+    assert_eq!(shown["state"], "gone", "{shown}");
+    assert_eq!(shown["ticket_status"], "done", "{shown}");
+    assert_eq!(shown["now"], "low", "{shown}");
+    assert!(shown["holder"].is_string(), "{shown}");
+}

@@ -16,6 +16,7 @@ import { AiBoardContext, type AiBoardState } from '../ai/aiUi';
 import { BoardHealthPanel, BoardHealthToast } from './BoardHealth';
 import { dayText, everyText, fullRoundText, modelText, sidebarUnseen, whenText } from './roundText';
 import { afterUndo, afterYes } from './suggestionText';
+import { currentActor } from '../notifications/notificationUi';
 
 const api = vi.hoisted(() => ({
   runHealth: vi.fn(async () => ({})),
@@ -37,6 +38,8 @@ const shown = vi.hoisted(() => ({
   actionsPending: false,
   refetchActions: vi.fn(async () => ({})),
   event: undefined as ((data: string) => void) | undefined,
+  ticket: undefined as unknown,
+  members: [] as { id: string; name: string }[],
 }));
 const openTicket = vi.hoisted(() => vi.fn());
 
@@ -52,6 +55,14 @@ vi.mock('../../api/assist', () => ({
     dataUpdatedAt: NOW.getTime(),
     refetch: shown.refetchActions,
   }),
+}));
+vi.mock('../../api/tickets', async (original) => ({
+  ...(await original<typeof import('../../api/tickets')>()),
+  useTicket: () => ({ data: shown.ticket }),
+}));
+vi.mock('../../api/members', async (original) => ({
+  ...(await original<typeof import('../../api/members')>()),
+  useMembers: () => ({ data: shown.members }),
 }));
 vi.mock('../../hooks/sseEvents', () => ({
   subscribeSSE: (listener: (data: string) => void) => {
@@ -164,14 +175,18 @@ const panel = (over: Partial<HealthPanel> = {}): HealthPanel => ({
 const openAiTab = vi.fn();
 const close = vi.fn();
 
-function open(over: Partial<HealthPanel> = {}) {
-  shown.panel = panel(over);
+function tree() {
   const board = { projectId: 'p1', members: new Map(), settings: null, runsByTicket: new Map(), openAiTab };
-  return render(
+  return (
     <AiBoardContext.Provider value={board as unknown as AiBoardState}>
       <BoardHealthPanel onClose={close} />
-    </AiBoardContext.Provider>,
+    </AiBoardContext.Provider>
   );
+}
+
+function open(over: Partial<HealthPanel> = {}) {
+  shown.panel = panel(over);
+  return render(tree());
 }
 
 const text = () => screen.getByRole('dialog', { name: 'Board health' }).textContent ?? '';
@@ -1091,7 +1106,7 @@ describe('what Board AI did and asks', () => {
     withActions([priority]);
     await press('No: Give KAN-162 a higher priority?');
     expect(screen.getByTestId('needs-yes').textContent).toContain(
-      'KAN-162 stays Medium. I do not ask this about it again for 30 days.',
+      'KAN-162 stays as it is, and I do not ask this about it again for 30 days.',
     );
     cleanup();
     api.boardYes.mockRejectedValueOnce(refused({ state: 'gone' }));
@@ -1361,5 +1376,165 @@ describe('what Board AI did and asks', () => {
       name: 'Add a tag',
     });
     expect(group.disabled).toBe(true);
+  });
+});
+
+describe('the states of the design', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.clearAllMocks();
+    shown.actions = undefined;
+    shown.ticket = undefined;
+    shown.members = [];
+  });
+
+  const bot = { id: 'team-1', name: 'Frontend team', kind: 'ai' };
+  const opened = async (item: BoardAction) => {
+    withActions([item]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Why: / }));
+    });
+    return screen.getByTestId('suggestion-open');
+  };
+
+  it.each([
+    ['due_date', {}, 'Yes: the date changes at once and you can undo it.No:'],
+    ['tag', { change: { tag: 'import' } }, 'Yes: it changes at once and you can undo it.No:'],
+    ['status', { holder: 'Tran Vu' }, 'Yes: it moves at once and you can undo it. Tran Vu keeps it.No:'],
+    ['status', {}, 'Yes: it moves at once and you can undo it.No:'],
+    ['start', { toMember: bot }, 'Yes: I ask once more, because the team starts to work at once.No:'],
+    ['assign', { toMember: bot }, 'Yes: I ask once more, because the team starts to work at once.No:'],
+  ] as const)('says what a Yes to %s does (suggestion.open.%s)', async (kind, over, words) => {
+    const card = await opened(action({ kind, ...over }));
+    expect(card.textContent).toContain(words);
+    const startsTeam = 'toMember' in over;
+    expect(card.textContent?.includes('Uses your Claude plan')).toBe(startsTeam);
+  });
+
+  it.each([
+    ['done', 'KAN-162 changed meanwhile: it is done. Nothing was changed.'],
+    ['review', 'KAN-162 changed meanwhile: it is in Review. Nothing was changed.'],
+    ['todo', 'KAN-162 changed meanwhile. Nothing was changed.'],
+    [null, 'KAN-162 changed meanwhile: it is deleted. Nothing was changed.'],
+  ])('says what became of a ticket whose suggestion is gone: %s (suggestion.open.gone)', async (status, words) => {
+    api.boardYes.mockRejectedValueOnce(refused({ state: 'gone' }));
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...priority, state: 'gone', ticketStatus: status }], canChange: true };
+      return {};
+    });
+    await opened(priority);
+    await press('Yes, make it high');
+    expect(screen.getByTestId('suggestion-open').textContent).toContain(words);
+  });
+
+  const raised = action({ state: 'done', decidedBy: 'user', decidedAt: at(14, 8, 14), now: 'low' });
+  const kept = () => api.boardUndo.mockRejectedValueOnce(refused({ reason: 'changed', by: 'Ha My' }));
+
+  it('says on the row of a Yes what somebody made of it since (desk.done.changed_since_yes)', async () => {
+    kept();
+    withActions([raised]);
+    await press(/^Undo: /);
+    expect(screen.getByRole('alert').textContent).toBe('Ha My made it Low since. Nothing was changed.');
+  });
+
+  it('says on a row done by itself only who changed it (desk.done.changed_since)', async () => {
+    kept();
+    withActions([{ ...raised, decidedBy: null, decidedAt: null }]);
+    await press(/^Undo: /);
+    expect(screen.getByRole('alert').textContent).toBe('Changed by Ha My since. Nothing was changed.');
+  });
+
+  it('heads the open card with what stands now (suggestion.open.changed_since)', async () => {
+    kept();
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...raised, now: 'high' }], canChange: true };
+      return {};
+    });
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [raised], canChange: true };
+      return {};
+    });
+    await opened(priority);
+    await press('Yes, make it high');
+    await press('Undo');
+    const card = screen.getByTestId('suggestion-open');
+    expect(within(card).getByRole('heading').textContent).toBe('KAN-162 is Low now');
+    expect(card.textContent).toContain('Changed by Ha My since. Nothing was changed.');
+  });
+
+  it('takes the line about a No away after ten seconds (desk.ask.refused)', async () => {
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 2, items: [{ ...priority, state: 'refused' }, date], canChange: true };
+      return {};
+    });
+    withActions([priority, date]);
+    await press('No: Give KAN-162 a higher priority?');
+    const card = () => screen.getByTestId('needs-yes').textContent;
+    const line = 'KAN-162 stays as it is. I do not ask this about it again for 30 days.';
+    expect(card()).toContain(line);
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(card()).not.toContain(line);
+  });
+
+  it('lets a row somebody else answered leave after ten seconds (desk.ask.taken)', async () => {
+    api.boardYes.mockRejectedValueOnce(refused({ state: 'done', decided_by: 'An Nguyen', decided_at: at(14, 8, 13) }));
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [date], canChange: true };
+      return {};
+    });
+    withActions([priority, date]);
+    await press('Yes: Give KAN-162 a higher priority?');
+    expect(screen.getByRole('alert').textContent).toContain('An Nguyen already said yes to KAN-162');
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getAllByTestId(/^suggestion-/)).toHaveLength(1);
+  });
+
+  it.each([
+    ['due_date', '2026-10-15', 'moved the date to 15 Oct'],
+    ['due_date', null, 'removed the date'],
+    ['priority', 'high', 'made the priority High'],
+    ['status', 'in-progress', 'moved it to In progress'],
+    ['assignee', 'm-1', 'gave it to Ha My'],
+    ['acceptance_criterion', 'x', 'changed the acceptance criterion'],
+  ])('says for a short while what somebody just did: %s (suggestion.open.changed)', async (field, to, deed) => {
+    shown.members = [{ id: 'm-1', name: 'Ha My' }];
+    const entry = (actor: string, after: number) => ({
+      field,
+      from: null,
+      to,
+      actor,
+      at: new Date(NOW.getTime() + after).toISOString(),
+    });
+    // what was there when it opened is not news, and neither is what the person looking does
+    shown.ticket = { activityLog: [entry('An Nguyen', -60_000), entry(currentActor(), 2000)] };
+    const view = withActions([priority]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Why: / }));
+    });
+    expect(screen.getByTestId('suggestion-open').textContent).not.toContain('Changed just now');
+    shown.ticket = { activityLog: [entry('An Nguyen', 1000), entry(currentActor(), 2000)] };
+    view.rerender(tree());
+    const line = `An Nguyen ${deed} · Changed just now`;
+    expect(screen.getByTestId('suggestion-open').textContent).toContain(line);
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(screen.getByTestId('suggestion-open').textContent).not.toContain(line);
+  });
+
+  it('reads the list again when a ticket changes while a suggestion is open, and not otherwise', async () => {
+    const tickets = JSON.stringify({ type: 'invalidate', topics: ['tickets'], project_id: 'p1' });
+    withActions([priority]);
+    await act(async () => void shown.event?.(tickets));
+    expect(shown.refetchActions).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Why: / }));
+    });
+    await act(async () => void shown.event?.(tickets));
+    expect(shown.refetchActions).toHaveBeenCalledOnce();
   });
 });

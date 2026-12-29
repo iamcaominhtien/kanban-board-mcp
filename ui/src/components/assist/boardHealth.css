@@ -911,3 +911,91 @@
     opacity: 0;
   }
 }
+
+/* pressed looks, and the moves of the design (desk.*, suggestion.*) */
+.bh-btn:active {
+  background: #e8efea;
+}
+.bh-btn-main:active {
+  border-color: #45598f;
+  background: #45598f;
+}
+.bh-why:active {
+  background: #e8efea;
+}
+.bh-btn[aria-disabled='true']:active {
+  background: inherit;
+}
+.bh-btn.bh-btn-main[aria-disabled='true']:active {
+  background: #e9e1c2;
+}
+
+.bh-panel {
+  view-transition-name: board-health;
+}
+::view-transition-old(board-health) {
+  animation: bh-out 120ms ease-in both;
+}
+::view-transition-new(board-health) {
+  animation: bh-fade 180ms ease-out both;
+}
+.bh-lists > *,
+.bh-card.bh-ended {
+  animation: bh-fade 180ms ease-out;
+}
+.bh-card.bh-open:not(.bh-ended),
+.bh-ask-box {
+  animation: bh-rise 240ms ease-out;
+}
+.bh-ask-over {
+  animation: bh-fade 180ms ease-out;
+}
+.bh-rows > .bh-row,
+.bh-line,
+.bh-problem {
+  animation: bh-fade 240ms ease-out;
+}
+.bh-rows > .bh-row.is-leaving {
+  overflow: hidden;
+  pointer-events: none;
+  animation:
+    bh-collapse 180ms ease-in forwards,
+    bh-out 120ms ease-in forwards;
+}
+@keyframes bh-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes bh-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes bh-collapse {
+  from {
+    max-height: 240px;
+  }
+  to {
+    max-height: 0;
+    margin: 0;
+    padding-block: 0;
+    border-block-width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(board-health),
+  ::view-transition-new(board-health),
+  .bh-lists > *,
+  .bh-card.bh-ended,
+  .bh-card.bh-open:not(.bh-ended),
+  .bh-ask-box,
+  .bh-ask-over,
+  .bh-rows > .bh-row,
+  .bh-rows > .bh-row.is-leaving,
+  .bh-line,
+  .bh-problem {
+    animation: none;
+  }
+}

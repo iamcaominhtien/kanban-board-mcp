@@ -7,6 +7,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { onlineManager } from '@tanstack/react-query';
 import { currentActor } from '../notifications/notificationUi';
 import { LineIcon } from '../ui/LineIcon';
+import { useTicket } from '../../api/tickets';
+import { useMembers } from '../../api/members';
 import { useAssist } from './AssistContext';
 import type { BoardAction, BoardActionKind, BoardActions } from '../../types/assist';
 import { clockText } from './roundText';
@@ -16,15 +18,18 @@ import {
   afterYes,
   alwaysAsks,
   alwaysMeans,
+  changedSince,
   changes,
   doneText,
   doneWhy,
   fromNowOn,
+  goneWords,
   mayAlways,
   noMeans,
   notAgain,
   personName,
   question,
+  standsNow,
   startsTeam,
   stopsWork,
   undoneRow,
@@ -33,11 +38,27 @@ import {
   yesMeans,
   yesText,
 } from './suggestionText';
+import { changeSentence } from './boardActivity';
+import { move, useLeaving } from './motion';
 import { useListFocus } from './useListFocus';
 import type { Asking, Doing, Problem, SuggestionAnswers } from './useSuggestionAnswers';
 
 /** How many suggestions show before "Show all". */
 const SHOWN = 5;
+
+/** How long a line about an answer, or about a change somebody else made, stands. */
+const LINE_MS = 10_000;
+
+/** Calls `end` once `key` has stood for {@link LINE_MS}; nothing while there is no key. */
+function useLineEnds(key: string | undefined, end: () => void) {
+  const latest = useRef(end);
+  latest.current = end;
+  useEffect(() => {
+    if (!key) return;
+    const timer = setTimeout(() => latest.current(), LINE_MS);
+    return () => clearTimeout(timer);
+  }, [key]);
+}
 
 export const READ_ONLY = 'You can read this project, not change it. A member who can change it answers here.';
 
@@ -156,19 +177,29 @@ function AskButtons({ item, paused, answers }: { item: BoardAction; paused: bool
 /** One row of "Needs your yes". */
 function AskRow({
   item,
+  leaving,
   canChange,
   paused,
   answers,
 }: {
   item: BoardAction;
+  /** It has just left the list and only moves out: it takes no press and is not read out. */
+  leaving?: boolean;
   canChange: boolean;
   paused: boolean;
   answers: SuggestionAnswers;
 }) {
   const problem = answers.problems[item.id];
   const title = question(item);
+  // somebody else was first: the row says so, and then leaves
+  useLineEnds(problem?.still && problem.text, () => move(() => answers.forget(item.id)));
   return (
-    <li className="bh-row bh-ask" data-row="ask" data-testid={`suggestion-${item.kind}`}>
+    <li
+      className={leaving ? 'bh-row bh-ask is-leaving' : 'bh-row bh-ask'}
+      aria-hidden={leaving || undefined}
+      data-row="ask"
+      data-testid={`suggestion-${item.kind}`}
+    >
       <div className="bh-words">
         <h4 className="bh-question">{title}</h4>
         <p className="bh-small-text bh-name">{item.ticketTitle}</p>
@@ -273,7 +304,7 @@ function DoneRow({
         )}
         {problem && (
           <p className="bh-problem" role="alert">
-            {problem.text}
+            {problem.changedBy ? changedSince(item, problem.changedBy) : problem.text}
           </p>
         )}
       </div>
@@ -343,6 +374,8 @@ export function SuggestionCards({
   // what was just refused is said once more, with what follows from a No
   const said = answers.answered;
   const refused = said?.doing === 'no' ? data?.items.find((i) => i.id === said.id && i.state === 'refused') : undefined;
+  useLineEnds(refused?.id, () => move(answers.quiet));
+  const shownAsks = useLeaving(all ? asks : asks.slice(0, SHOWN));
   if (!checked && !asks.length && !done.length && !refused) return null;
   const open = asks.filter((i) => i.state === 'suggested').length;
   return (
@@ -358,14 +391,22 @@ export function SuggestionCards({
         <Offline since={updatedAt} />
         {refused && (
           <output className="bh-small-text bh-name bh-line">
-            {afterNo(refused)}. I do not ask this about it again for 30 days.
+            {refused.ticketId} stays as it is{asks.length ? '. I' : ', and I'} do not ask this about it again for 30
+            days.
           </output>
         )}
         {asks.length > 0 && !canChange && <p className="bh-small-text bh-name">{READ_ONLY}</p>}
-        {asks.length > 0 && (
+        {shownAsks.length > 0 && (
           <ul className="bh-rows" ref={list}>
-            {(all ? asks : asks.slice(0, SHOWN)).map((item) => (
-              <AskRow key={item.id} item={item} canChange={canChange} paused={paused} answers={answers} />
+            {shownAsks.map((item) => (
+              <AskRow
+                key={item.id}
+                item={item}
+                leaving={item.leaving}
+                canChange={canChange}
+                paused={paused}
+                answers={answers}
+              />
             ))}
           </ul>
         )}
@@ -540,6 +581,7 @@ function Ask({
             <button type="button" className="bh-btn" aria-disabled={held} onClick={() => !held && answers.no(item)}>
               {buttonWord('no', 'No', busy, problem)}
             </button>
+            {startsTeam(item) && <span className="bh-plan">Uses your Claude plan</span>}
           </div>
           {noTeam && <p className="bh-small-text bh-name">{NO_TEAM}</p>}
           <div className="bh-means">
@@ -589,7 +631,7 @@ function EndedWords({ item, problem }: { item: BoardAction; problem?: Problem })
   }
   if (item.state === 'undone') return <p>{undoneWords(item)}</p>;
   if (item.state === 'refused') return <p>{notAgain(item)}</p>;
-  if (item.state === 'gone') return <p>{item.ticketId} changed meanwhile. Nothing was changed.</p>;
+  if (item.state === 'gone') return <p>{goneWords(item)}</p>;
   if (!item.decidedBy) return null;
   const who = personName(item.decidedBy, currentActor());
   const at = item.decidedAt ? clockText(new Date(item.decidedAt)) : '';
@@ -621,15 +663,15 @@ function Ended({
   const held = !!busy || !online;
   const always = answers.answered?.id === item.id && answers.answered.always;
   useEffect(() => back.current?.focus(), [item.state]);
-  const heading = problem?.first
-    ? `${problem.first.who} already said ${problem.first.said}`
-    : {
-        done: afterYes(item),
-        undone: afterUndo(item),
-        refused: afterNo(item),
-        gone: 'This no longer fits',
-        suggested: '',
-      }[item.state];
+  let heading = {
+    done: afterYes(item),
+    undone: afterUndo(item),
+    refused: afterNo(item),
+    gone: 'This no longer fits',
+    suggested: '',
+  }[item.state];
+  if (problem?.first) heading = `${problem.first.who} already said ${problem.first.said}`;
+  else if (problem?.changedBy) heading = standsNow(item) ?? heading;
   // what was not done, or was taken back, has another mark than what was done
   const off = item.state !== 'done';
   return (
@@ -669,6 +711,24 @@ function Ended({
   );
 }
 
+/**
+ * That somebody changed the ticket while its suggestion is open: who and what, for a short while. What was there when
+ * it opened is not news, and neither is what the person looking did.
+ */
+function JustChanged({ ticketId }: { ticketId: string }) {
+  const { data } = useTicket(ticketId);
+  const { data: members } = useMembers(useAssist()?.projectId ?? '');
+  const [opened] = useState(() => Date.now());
+  const [over, setOver] = useState<string>();
+  const last = [...(data?.activityLog ?? [])]
+    .reverse()
+    .find((e) => e.actor !== currentActor() && Date.parse(e.at) > opened);
+  useLineEnds(last?.at, () => setOver(last?.at));
+  if (!last || last.at === over) return null;
+  const name = (id: string) => members?.find((m) => m.id === id)?.name ?? id;
+  return <output className="bh-small-text bh-name bh-line">{changeSentence(last, name)} · Changed just now</output>;
+}
+
 /** One suggestion, opened from "Why?": the reason, what would change, and the answer. */
 export function SuggestionOpen({
   item,
@@ -699,6 +759,7 @@ export function SuggestionOpen({
   }
   return (
     <section className="bh-card is-need bh-open" data-testid="suggestion-open">
+      <JustChanged ticketId={item.ticketId} />
       <div className="bh-top">
         <h3 className="bh-open-title">{question(item)}</h3>
         <button type="button" className="bh-btn" onClick={answers.close}>

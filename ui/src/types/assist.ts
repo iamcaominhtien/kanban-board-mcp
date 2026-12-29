@@ -80,6 +80,12 @@ export interface BoardAction {
   runSince: string | null;
   /** The tags, or the linked tickets, the ticket has now; only for those two kinds. */
   had: string[];
+  /** The ticket's status now; null once it is deleted. */
+  ticketStatus?: string | null;
+  /** The value the ticket has now in the field the kind changes: a priority, a date or a status. */
+  now?: string | null;
+  /** Who has the ticket now. */
+  holder?: string | null;
 }
 
 export interface BoardActions {

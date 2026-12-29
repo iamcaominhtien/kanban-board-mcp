@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { assistApi, useAssistState, useBoardActions, useHealth } from '../../api/assist';
+import { topicsOf } from '../../hooks/invalidationTopics';
 import { subscribeSSE } from '../../hooks/sseEvents';
 import { extractError } from '../../api/extractError';
 import type { BoardRound, HealthPanel, Insight, InsightChip } from '../../types/assist';
@@ -366,9 +367,11 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
         if (!data.includes(projectId)) return;
         if (data.includes('board_ai.round')) void refetch();
         // a round writes its suggestions before it ends, and another window may answer one
-        if (data.includes('board_ai.round') || data.includes('board_ai.action')) void refetchActions();
+        // and while one is open, a change of a ticket can change what it says
+        const touched = openId && topicsOf(data)?.includes('tickets');
+        if (touched || data.includes('board_ai.round') || data.includes('board_ai.action')) void refetchActions();
       }),
-    [projectId, refetch, refetchActions],
+    [projectId, openId, refetch, refetchActions],
   );
 
   useEffect(() => {

@@ -3,7 +3,7 @@
  * (design/detail: suggestion.activity.lines).
  */
 import type { ActivityEntry } from '../../types';
-import { PRIORITY_NAMES, STATUS_NAMES, longDate, word } from './suggestionText';
+import { PRIORITY_NAMES, STATUS_NAMES, longDate, shortDate, word } from './suggestionText';
 
 const BOARD_AI = 'Board AI';
 
@@ -59,6 +59,29 @@ function fact(entry: ActivityEntry, memberName: (id: string) => string): string 
     default:
       return putBack ? `it is with ${is} again, not ${was}` : `it is with ${is}, it was with ${was}`;
   }
+}
+
+/** What a person did to one field, as "moved the date to 15 Oct". */
+function deed({ field, to }: ActivityEntry, memberName: (id: string) => string): string {
+  const is = words(field, to, memberName);
+  switch (field) {
+    case 'due_date':
+      return is ? `moved the date to ${shortDate(String(to))}` : 'removed the date';
+    case 'priority':
+      return `made the priority ${is}`;
+    case 'status':
+      return `moved it to ${is}`;
+    case 'assignee':
+      return `gave it to ${is}`;
+    default:
+      return `changed the ${field.split('_').join(' ')}`;
+  }
+}
+
+/** Who did what to a ticket just now, as the open suggestion says it. */
+export function changeSentence(entry: ActivityEntry, memberName: (id: string) => string): string {
+  const who = !entry.actor || entry.actor === 'user' ? 'Somebody' : entry.actor;
+  return `${who} ${deed(entry, memberName)}`;
 }
 
 /**
