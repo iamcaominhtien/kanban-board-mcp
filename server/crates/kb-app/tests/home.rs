@@ -524,6 +524,9 @@ async fn a_column_holds_what_changed_runs_or_waits_and_counts_all_before_the_cut
         return;
     }
     let h = seeded().await;
+    // the server moves the seeded release out of To do a few seconds after it starts: done here, so that the count of
+    // that column does not depend on how fast the test runs
+    h.run("UPDATE ticket SET status = 'in-progress' WHERE id = 'KAN-40'").await;
     let body = h.home("Minh Le", "project=p1").await;
     // KAN-2 has not changed for ten days
     assert_eq!(keys_of(&column(&body, "backlog")["tickets"]), ["KAN-1"]);
@@ -542,8 +545,8 @@ async fn a_column_holds_what_changed_runs_or_waits_and_counts_all_before_the_cut
     h.add("ai_question", vec![question("q2", json!("KAN-200"), Value::Null, "p1")]).await;
     let body = h.home("Minh Le", "project=p1&days=8").await;
     let todo = column(&body, "todo");
-    // 75 new, the one that waits, KAN-3, KAN-4, KAN-5 and KAN-40
-    assert_eq!(todo["total"], 80);
+    // 75 new, the one that waits, KAN-3, KAN-4 and KAN-5
+    assert_eq!(todo["total"], 79);
     assert_eq!(todo["tickets"].as_array().unwrap().len(), 60);
     assert_eq!(todo["tickets"][0]["key"], "KAN-200", "what waits comes first however old");
 }
