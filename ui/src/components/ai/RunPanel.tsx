@@ -63,21 +63,29 @@ function HeaderProblem({ problem }: Readonly<{ problem: StartProblem }>) {
   );
 }
 
-/** The menu beside Run. `onRun` is left out when no run can start now; `count` is the ticket's schedules. */
+/** The menu beside Run. `canRun` is false when no run can start now; `count` is the ticket's schedules. */
 function RunMenu({
   count,
+  canRun,
   onRun,
   onSchedule,
   onView,
   onClose,
-}: Readonly<{ count: number; onRun?: () => void; onSchedule: () => void; onView: () => void; onClose: () => void }>) {
+}: Readonly<{
+  count: number;
+  canRun: boolean;
+  onRun: () => void;
+  onSchedule: () => void;
+  onView: () => void;
+  onClose: () => void;
+}>) {
   const pick = (action: () => void) => () => {
     onClose();
     action();
   };
   return (
     <div className="sc-menu ai-root" role="menu" data-testid="run-menu">
-      {onRun && (
+      {canRun && (
         <button type="button" role="menuitem" className="ai-mi" data-testid="menu-run-now" onClick={pick(onRun)}>
           <PlayIcon size={14} /> Run now
         </button>
@@ -209,7 +217,8 @@ export function RunHeaderButton({ ticket, active, onClick }: { ticket: Ticket; a
       {menu && (
         <RunMenu
           count={count}
-          onRun={canRun && !readOnly ? () => void starter.start() : undefined}
+          canRun={canRun && !readOnly}
+          onRun={() => void starter.start()}
           onSchedule={() => openEditor({ ticketId: ticket.id, memberId: assignee?.id })}
           onView={() => viewForTicket(ticket.id)}
           onClose={() => setMenu(false)}

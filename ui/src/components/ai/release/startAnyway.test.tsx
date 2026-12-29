@@ -9,6 +9,9 @@ import type { AiTeam, BoardRun } from '../../../types/ai';
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../../api/client', () => ({ client: http }));
 
+const schedules = vi.hoisted(() => ({ openEditor: vi.fn(), viewForTicket: vi.fn() }));
+vi.mock('../../schedules/SchedulesContext', () => ({ useSchedules: () => schedules }));
+
 import { ToastProvider } from '../../Toast';
 import { AiBoardContext } from '../aiUi';
 import { AssignStartPopover } from '../AssigneePicker';
@@ -178,6 +181,21 @@ it('the menu beside Run asks too, closes, and offers no start to a person who ma
   fireEvent.click(button('Run options'));
   const items = screen.getAllByRole('menuitem').map((item) => item.textContent);
   expect(items).toEqual([' Schedule a run…', ' View schedules for this ticket']);
+});
+
+it('the menu beside Run schedules a run of this ticket with its team, and shows its schedules', () => {
+  const pick = (name: RegExp) => {
+    fireEvent.click(button('Run options'));
+    fireEvent.click(screen.getByRole('menuitem', { name }));
+    expect(screen.queryByRole('menu')).toBeNull();
+  };
+  showHead();
+  pick(/Schedule a run/);
+  expect(schedules.openEditor).toHaveBeenCalledWith({ ticketId: 'KAN-207', memberId: 't1' });
+  expect(schedules.viewForTicket).not.toHaveBeenCalled();
+  pick(/View schedules/);
+  expect(schedules.viewForTicket).toHaveBeenCalledWith('KAN-207');
+  expect(schedules.openEditor).toHaveBeenCalledTimes(1);
 });
 
 it('the dot on Run pulses while the AI works, rests while it waits for you, and is not there in the queue', () => {
