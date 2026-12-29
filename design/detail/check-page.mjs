@@ -106,7 +106,7 @@ export function audit({ width, words, touch, typed }) {
   if (document.documentElement.scrollWidth > width) faults.push(`the page is ${document.documentElement.scrollWidth} px wide, more than the window`);
 
   // ---- what stands in front of Home: each control takes the click on itself, and nobody who waits covers a number
-  const FRONT = '.ask, .take-all, .waiter, .more-tile, .toast-call, .calm-row, .panel, .call-tab';
+  const FRONT = '.ask, .take-all, .waiter, .more-tile, .toast-call, .calm-row, .panel, .call-tab, .sys-note';
   const usable = (el) => el.closest(FRONT) && !el.closest('[inert]') && !hidden(el) && el.getAttribute('aria-disabled') !== 'true' && !el.disabled;
   const scroller = (el) => { let node = el.parentElement; while (node && node !== stage && !/auto|scroll/.test(style(node).overflowY)) node = node.parentElement; return node === stage ? null : node; };
   for (const el of stage.querySelectorAll('.desk button, .desk input')) {
@@ -116,8 +116,21 @@ export function audit({ width, words, touch, typed }) {
     const port = scroller(el)?.getBoundingClientRect() ?? all;
     const points = [0.5, 0.12, 0.88].flatMap((x) => [0.5, 0.2, 0.8].map((y) => [box.left + box.width * x, box.top + box.height * y]))
       .filter(([x, y]) => x > port.left && x < port.right && y > port.top && y < port.bottom && x >= 0 && y >= 0 && x < innerWidth && y < innerHeight);
-    const cover = points.map(([x, y]) => document.elementFromPoint(x, y)).find((top) => top && !el.contains(top) && !top.contains(el));
+    const cover = points.map(([x, y]) => document.elementFromPoint(x, y)).find((top) => top && !el.contains(top) && !top.contains(el) && !top.closest('[role="listbox"], [role="menu"]')); // an open list lies over what is under it
     if (cover) faults.push(`the control ${name(el)} is partly under ${name(cover.closest('[data-v]') ?? cover)}: a click there does something else`);
+  }
+  // the figure of one who waits lets a click through to what lies under it, which then cannot be seen: measured, not clicked
+  for (const figure of stage.querySelectorAll('.waiter > .cast')) for (const el of stage.querySelectorAll('.ask button, .ask input, .take-all')) {
+    if (!usable(el)) continue;
+    const [p, q] = [figure.getBoundingClientRect(), el.getBoundingClientRect()];
+    const shared = Math.max(0, Math.min(p.right, q.right) - Math.max(p.left, q.left)) * Math.max(0, Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top));
+    if (shared > 0.12 * q.width * q.height) faults.push(`${name(figure)} stands on the control ${name(el)}: nobody sees what it says`);
+  }
+  // a line that says what just happened, scrolled out of sight
+  for (const el of stage.querySelectorAll('.panel .line')) {
+    const port = scroller(el)?.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    if (port && !hidden(el) && (box.bottom > port.bottom + 1 || box.top < port.top - 1)) faults.push(`${name(el)} is below what can be seen: the person has to scroll to it`);
   }
   const waiting = [...stage.querySelectorAll('.lock-asks, .lock-face')].filter((el) => !el.closest('.lock-mini'));
   const behindThem = [...stage.querySelectorAll('.wg, .tk, .lock-time, .lock-pass')].filter((el) => !el.closest('.lock-mini'));
@@ -251,6 +264,18 @@ export async function play({ part = 0, of = 1 } = {}) {
   return wrong;
 }
 
+/** The moves of a clock that fade in, a second time, a part that is already there with the same words: it would blink. */
+export function twice() {
+  const { KB, STATES } = window;
+  const stage = document.querySelector('.stage');
+  const ids = new Set(KB.ids());
+  const words = (id, part) => { KB.show(id); return [...stage.querySelectorAll(`[data-el="${part}"]`)].map((n) => n.textContent).join('|'); };
+  return STATES.filter((r) => ids.has(r.id)).flatMap((r) => r.moves.filter((m) => ids.has(m.to) && /\bpass(?:es)?\b|\bends\b/.test(m.start)).flatMap((m) => m.changes
+    .filter((c) => c.on === 'to' && c.property === 'opacity' && Number(c.from) === 0 && !m.changes.some((x) => x.on === 'from' && x.part === c.part))
+    .filter((c) => { const now = words(r.id, c.part); return now !== '' && now === words(m.to, c.part); })
+    .map((c) => `${r.id} → ${m.to}: “${c.part}”`)));
+}
+
 /** Plays each move that a click or a key on a control starts, with the focus on that control. Returns the ones after which nothing on the page has the focus. */
 export async function focused() {
   const { KB, STATES } = window;
@@ -304,7 +329,7 @@ export async function feet(url) {
  */
 export async function onCall({ press = null, clock = false } = {}) {
   const stage = document.querySelector('.stage');
-  const FRONT = '.ask, .take-all, .waiter, .more-tile, .toast-call, .calm-row, .panel, .call-tab, .lock-face';
+  const FRONT = '.ask, .take-all, .waiter, .more-tile, .toast-call, .calm-row, .panel, .call-tab, .sys-note, .lock-face';
   const usable = () => [...stage.querySelectorAll('button')].filter((b) => b.closest(FRONT) && !b.closest('[inert], .is-busy') && b.getAttribute('aria-disabled') !== 'true');
   if (press !== null) usable()[press].click();
   if (clock) await window.KB.over();

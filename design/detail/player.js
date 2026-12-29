@@ -35,6 +35,9 @@ const KB = (() => {
       outline: (v) => ({ outlineColor: value(v) }),
       shadow: (v) => ({ boxShadow: value(v) }),
       ring: (v) => ({ strokeDashoffset: value(v) }),
+      // nothing to see: how long a part takes no click, or how long a state stands before it goes on
+      clicks: () => ({}),
+      time: () => ({}),
       height: (v) => ({ height: v === 'auto' ? `${node.offsetHeight}px` : value(v), overflow: 'hidden' }),
     }[c.property];
     return [make(c.from), make(c.to)];
@@ -64,7 +67,7 @@ const KB = (() => {
     const nodes = c.part === 'content' && was ? pick(c.part).flatMap((n) => changed(n, was)) : pick(c.part);
     return nodes.map((node) => {
       if (c.property === 'count') return count(node, c, mine, done);
-      const a = node.animate(frames(node, c), { duration: c.ms, delay: c.delay ?? 0, easing: token(`--curve-${c.curve}`, node), fill: 'both', iterations: repeat ? Infinity : 1 });
+      const a = node.animate(frames(node, c), { duration: c.ms, delay: c.delay ?? 0, easing: token(`--curve-${c.curve}`, node), fill: 'both', iterations: repeat ? Infinity : 1, id: c.property });
       a.playbackRate = S.rate;
       if (done) a.currentTime = done;
       running.push(a);
@@ -154,7 +157,9 @@ const KB = (() => {
     const auto = stage.querySelector('[data-then]');
     const to = auto?.dataset.then ?? byId.get(S.id).runs?.find((c) => c.then)?.then;
     if (!to) return undefined;
-    S.picked = auto?.dataset.pick;
+    const pick = auto?.dataset.pick;
+    if (busy) show(busy, true, false); // with what it was drawn from, before the new moment counts
+    S.picked = pick;
     return go(to, false);
   }
   /** A state opened by itself, from the bar, the address or the check: nothing chosen before counts. */

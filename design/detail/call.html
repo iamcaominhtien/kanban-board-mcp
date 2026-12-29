@@ -51,8 +51,9 @@ function home(box, m, o = {}) {
   const cards = (list) => new Set(list.map((q) => CARD_OF[q]).filter(Boolean));
   const later = cards(m.later);
   const asks = cards([m.front, ...m.row, ...m.later]);
-  const states = Object.fromEntries(['KAN-211', 'KAN-208', 'KAN-207'].map((key) => [key, asks.has(key) ? (later.has(key) ? 'rest' : 'ask') : 'work']));
-  const board = CAST.castOn(D.board(box, { columns: o.columns ?? boardOf(asks), focus: o.focus }), { states: { ...states, 'KAN-161': 'work', ...o.states } });
+  const waits = (key) => (later.has(key) ? 'rest' : 'ask');
+  const states = Object.fromEntries(['KAN-211', 'KAN-208', 'KAN-207'].map((key) => [key, asks.has(key) ? waits(key) : 'work']));
+  const board = CAST.castOn(D.board(box, { columns: o.columns ?? boardOf(asks), focus: o.focus }), { states: { ...states, 'KAN-161': 'work', ...o.states }, once: o.once });
   return D.header(box) + board + D.shelf(box, o.shelf ?? yourTurn(FLOW.waiting(m))) + [...later].map((key) => tag(board, key, 'Waits for later', `later-tag-${key}`)).join('');
 }
 
@@ -106,7 +107,7 @@ function card(box, id, m, given = {}) {
   const field = call.options === null && !o.off ? textField(id, o) : undefined;
   let html = CAST.ask({ call, x, y, bottom: tall ? places(box).foot : undefined, max: tall ? room : undefined, side: upright(box) ? 'top' : 'left', long: call.long, field, ...o });
   if (o.off || o.busy) return html;
-  (call.options ?? []).forEach((_, i) => { html = lead(html, id, ['opt-yes', 'opt-no'][i] ?? `opt-${i}`, o.sending ? [m, [K('sending')]] : DO.answer(m, i)); });
+  (call.options ?? []).forEach((_, i) => { html = lead(html, id, ['opt-yes', 'opt-no'][i] ?? `opt-${i}`, o.sending ? [{ ...m, say: i }, [K('sending')]] : DO.answer(m, i)); });
   if (field && !o.typing) html = lead(html, id, 'field', [m, [K('typing')]]);
   if (o.typing && o.typed) html = lead(html, id, 'send', DO.answer(m, o.typed));
   return lead(html, id, 'later', DO.later(m));
@@ -115,7 +116,7 @@ function card(box, id, m, given = {}) {
 function row(box, id, m, o = {}) {
   const [x, y] = places(box).row;
   const shown = m.row.length > 3 ? m.row.slice(0, 2) : m.row;
-  const people = shown.map((q, i) => lead(CAST.waiter(PEOPLE[q], { x: x + i * 136, y, look: q === 'sec' ? o.look : undefined, focus: q === 'sec' && o.focus }), id, `waiter-${PEOPLE[q].id}`, DO.bring(m, q)));
+  const people = shown.map((q, i) => lead(CAST.waiter(PEOPLE[q], { x: x + i * 136, y, look: q === 'sec' ? o.look : undefined, focus: q === 'sec' && o.focus, off: o.off }), id, `waiter-${PEOPLE[q].id}`, DO.bring(m, q)));
   if (m.row.length > 3) people.push(lead(CAST.more(m.row.length - 2, { x: x + 2 * 136, y: y + 110 }), id, 'more', [m, [W('all')]]));
   return people.join('');
 }
@@ -160,7 +161,7 @@ const scene = (usual, o = {}) => (id) => D.screen((box) => {
   now = m;
   const caller = o.cheer ? m.lines[0]?.q : m.front;
   const still = o.over ? FLOW.over(m, m.front) : m; // who is still open when the one in front is over already
-  return home(box, m, o) + (o.dim ? dim : '')
+  return home(box, still, o) + (o.dim ? dim : '')
     + (caller ? front(box, caller, { state: o.cheer ? 'done' : undefined, up: upright(box) && !o.cheer ? TALL_UP[caller] : 0 }) : '')
     + (m.front && o.ask !== false ? card(box, id, m, o.ask) : '')
     + (o.row === false ? '' : row(box, id, still, o.row))
@@ -181,6 +182,8 @@ const cheered = (box, m, id) => { const n = FLOW.next(m); return then(id, [n, n.
 const sentOver = (box, m, id) => { const n = FLOW.next(FLOW.moment({ ...m, lines: [] })); return then(id, [n, [m.lines.length > 3 && !n.front && !n.later.length && T('gone'), ...settled(n)]]); };
 const note = (text, o = {}) => ({ note: text, ...o });
 const off = (why, o = {}) => ({ off: why, note: why, ...o });
+/** The question in front is over without your answer: its card says why for 3 s, with its buttons off. */
+const ended = (usual, why) => scene(usual, { over: true, ask: off(why), extra: (box, m, id) => { const n = FLOW.next(FLOW.over(m, m.front)); return then(id, [n, [n.front ? K('turn') : K('all_done')]]); } });
 const EIGHT = { front: 'pm', row: ['sec', 'rev', 'q0', 'q1', 'q2', 'q3', 'q4'] };
 /** Back from a list: the state it was opened from, at the same moment. */
 function back(m) {
@@ -221,7 +224,8 @@ const SPEC = {
   'caller.hover': scene(ASKED, { ask: { look: { yes: 'hover' } } }),
   'caller.pressed': scene(ASKED, { ask: { look: { yes: 'pressed' } } }),
   'caller.focus': scene(ASKED, { ask: { look: { yes: 'focus' }, focus: 'yes' } }),
-  'caller.sending': scene(ASKED, { take: false, ask: off('Sending your answer…', { focus: 'yes' }), extra: (box, m, id) => then(id, DO.answer(m, 0)) }),
+  // the row waits for this too: nobody comes in front of an answer that is not sent yet
+  'caller.sending': scene(ASKED, { take: false, row: { off: true }, ask: off('Sending your answer…', { focus: 'yes' }), extra: (box, m, id) => then(id, DO.answer(m, m.say ?? 0)) }),
   'caller.failed': scene(ASKED, { ask: note("Couldn't send your answer. Nothing was sent. Choose again.", { bad: true, focus: 'yes', sending: true }) }),
   'caller.offline': scene(ASKED, { take: false, ask: off('Not connected. Trying again. You can answer when the board is back.') }),
   'caller.no_right': scene(ASKED, { take: false, ask: off('Only the owner of this project can answer.') }),
@@ -234,7 +238,7 @@ const SPEC = {
   'caller.put_off': scene(USUAL[K('put_off')]),
   'caller.later_two': scene(USUAL[K('later_two')]),
   'caller.third_later': scene(USUAL[K('third_later')]),
-  'caller.reminded': (id) => lead(calm({ later: ['pm', 'sec', 'rev'] }, null, { states: { 'KAN-211': 'ask' } })(id), id, 'card-KAN-211', [FLOW.moment({ front: 'pm', later: ['sec', 'rev'] }), [K('turn')]]),
+  'caller.reminded': (id) => lead(calm({ later: ['pm', 'sec', 'rev'] }, null, { states: { 'KAN-211': 'ask' }, once: 'KAN-211' })(id), id, 'card-KAN-211', [FLOW.moment({ front: 'pm', later: ['sec', 'rev'] }), [K('turn')]]),
   'caller.calm': calm({ later: ['pm', 'sec', 'rev'] }),
   'caller.calm_two': calm({ later: ['pm', 'rev'] }),
   'caller.calm_one': calm({ later: ['pm'] }),
@@ -243,15 +247,16 @@ const SPEC = {
   'caller.news': scene({ front: 'cc', lines: [{ q: 'rev', a: 0, s: 9 }, { q: 'sec', a: 0, s: 6 }] }),
   'caller.news_alone': scene({ front: 'cc' }),
   'caller.all_done': calm({}, 'Nothing waits for you', { focus: 'KAN-207' }),
-  'caller.elsewhere': scene(ASKED, { over: true, ask: off('Answered by Ha My.'), extra: (box, m, id) => then(id, [FLOW.next(FLOW.over(m, m.front)), [K('turn')]]) }),
-  'caller.withdrawn': scene({ row: ASKED.row }, { extra: (box, m, id) => foot(box, chip('The question was withdrawn.'), 'calm', m) + then(id, [FLOW.next(m), [K('turn')]]) }),
-  'caller.withdrawn_last': calm({}, 'The question was withdrawn.'),
+  'caller.elsewhere': ended(ASKED, 'Answered by Ha My.'),
+  'caller.by_clock': ended(ASKED, 'Answered by the clock.'),
+  'caller.withdrawn': ended(ASKED, 'The question was withdrawn.'),
+  'caller.withdrawn_last': ended({ front: 'pm' }, 'The question was withdrawn.'),
   'caller.long': scene({ ...ASKED, front: 'pm_long' }),
   'caller.vi': scene({ ...ASKED, front: 'pm_vi' }),
   'caller.options': scene({ ...ASKED, front: 'pm_four' }),
   'caller.no_options': scene({ ...ASKED, front: 'pm_type' }),
   'caller.typing': scene({ ...ASKED, front: 'pm_type' }, { ask: { typing: true, typed: 'Filter bar' }, extra: (box, m, id) => lead('<i hidden data-el="leave"></i>', id, 'leave', [m, [K('no_options')]]) }),
-  'caller.held_typing': scene({ row: ASKED.row.concat('pm') }, { row: false, take: false, extra: (box) => D.veil() + D.panel({ x: Math.round((box.W - 560) / 2), y: 220, w: 560, title: 'New ticket' }, '<input class="field is-focus" data-v="Field of an answer" aria-label="New ticket title" placeholder="New ticket title" value="Fix the export of" data-focus><p class="ask-line">New ticket title</p>') + foot(box, note0('The call comes when you finish typing'), 'held-note') }),
+  'caller.held_typing': scene({ row: ASKED.row.concat('pm') }, { row: false, take: false, extra: (box) => D.veil() + D.panel({ x: Math.round((box.W - 560) / 2), y: Math.max(220, box.head + 24), w: 560, title: 'New ticket' }, '<input class="field is-focus" data-v="Field of an answer" aria-label="New ticket title" placeholder="New ticket title" value="Fix the export of" data-focus><p class="ask-line">New ticket title</p>') + foot(box, note0('The call comes when you finish typing'), 'held-note') }),
   'caller.held_drag': scene({ row: ASKED.row.concat('pm') }, { row: false, take: false, shelf: { opts: { ...yourTurn(3).opts, checks: { moving: true } } }, extra: (box) => foot(box, note0('The call comes when you drop the widget'), 'held-note') }),
   'caller.silent': scene({ row: ASKED.row.concat('pm') }, { row: false, take: false, extra: (box) => foot(box, note0('No scene and no sound: Your turn counts it'), 'held-note') }),
 
@@ -278,7 +283,7 @@ const SPEC = {
   'take_all.changed': list(without('rev'), { note: 'One was answered elsewhere. These two go out.' }),
   'take_all.sent': scene({ row: ['cc'], lines: every('pm', 'sec', 'rev') }, { extra: sentOver }),
   'take_all.undo_one': scene({ front: 'sec', row: ['cc'], lines: [{ q: 'pm', a: 0, s: 7 }, { q: 'rev', a: 0, s: 7 }] }),
-  'take_all.partly': scene({ front: 'rev', row: ['cc'] }, { ask: false, take: false, extra: (box) => `<output class="toast-call" data-el="toast" data-v="Line after an answer" style="left:${places(box).line[0]}px;top:${places(box).line[1]}px"><span data-v="Words of the line">2 sent. Couldn't send the answer about KAN-207.</span>${D.bt('Try again', { el: 'retry', to: K('news_alone'), focus: true })}</output>` }),
+  'take_all.partly': scene({ front: 'rev', row: ['cc'] }, { take: false, ask: note("Couldn't send your answer. Choose again.", { bad: true, sending: true }), extra: (box) => `<output class="toast-call" data-el="toast" data-v="Line after an answer" style="left:${places(box).line[0]}px;top:${places(box).line[1]}px"><span data-v="Words of the line">2 sent. Couldn't send the answer about KAN-207.</span>${D.bt('Try again', { el: 'retry', to: K('news_alone'), focus: true })}</output>` }),
   'take_all.list_two': list(USUAL[K('put_off')]),
   'take_all.sent_two': scene({ row: ['cc'], lines: every('sec', 'rev'), later: ['pm'] }, { wait: true, extra: sentOver }),
   'take_all.one_later': scene({ front: 'cc', later: ['pm'] }),

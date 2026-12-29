@@ -12,6 +12,28 @@ export function blinks(row) {
     .map((c) => `${m.start} → ${m.to}: “${c.part}” fades; ${WHOLE.has(c.part) ? 'the screen itself never fades' : 'the pointer and the keyboard change colours and rings only'}`));
 }
 
+/**
+ * What a state runs once and that blinks: it fades in what the move that led here has just brought, or it fades out what
+ * the move it goes on with shows whole again. A move to the page of another screen is not looked at: that page draws anew.
+ */
+export function again(row) {
+  const fades = (row.runs ?? []).filter((c) => !c.repeat && c.property === 'opacity');
+  const whole = (run) => (row.moves ?? []).filter((m) => m.to === run.then && m.to.startsWith(`${row.screen}.`)).flatMap((m) => m.changes ?? []).some((c) => c.on === 'from' && c.part === run.part && c.property === 'opacity' && Number(c.from) > Number(run.to));
+  return [
+    ...fades.filter((c) => Number(c.from) < Number(c.to)).map((c) => `“${c.part}” fades in once more after it has come`),
+    ...fades.filter(whole).map((c) => `“${c.part}” has faded out and is there again when ${c.then} comes`),
+  ];
+}
+
+/** What comes waits for what goes already: the moves whose new part waits as long once more, so that nothing is seen meanwhile. */
+export function late(row) {
+  return (row.moves ?? []).flatMap((m) => {
+    const goes = (m.changes ?? []).filter((c) => c.on === 'from').map((c) => c.ms + c.delay);
+    const comes = (m.changes ?? []).filter((c) => c.on === 'to').map((c) => c.delay);
+    return goes.length && comes.length && Math.min(...comes) >= Math.max(...goes) ? [`${m.start} → ${m.to}: nothing moves for ${Math.min(...comes)} ms after the old part has gone`] : [];
+  });
+}
+
 /** What a page calls by another name than the data does. */
 const ALIAS = { ticket: 'columns[].tickets[]', questions: 'questions[]', pulls: 'pulls[]', reviews: 'reviews[]' };
 /** Names the data of Home does not hold: they come from the computer (Electron), not from the server. */

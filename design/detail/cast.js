@@ -40,7 +40,8 @@ const CAST = (() => {
     const label = o.label ?? nameOf({ ...o, role, state });
     if (size < 60) return face({ ...o, role, state, size, label });
     const place = o.x === undefined ? '' : ` style="left:${o.x}px;top:${o.y}px"`;
-    const run = o.still || !moving() ? ' is-still' : '';
+    const once = o.once ? ' is-once' : ''; // one loop, then its first frame
+    const run = o.still || !moving() ? ' is-still' : once;
     const shadow = o.shadow ? '<i class="cast-shadow" aria-hidden="true"></i>' : '';
     return `<span class="cast cast-${size} is-${state}${run}${o.cls ? ` ${o.cls}` : ''}" role="img" aria-label="${esc(label)}" title="${esc(label)}"${place}${at({ v: `Character, ${size} px`, el: o.el ?? 'cast', f: 'columns[].tickets[].worker.role' })}>${shadow}<svg class="cast-body" viewBox="0 0 320 320" aria-hidden="true">${drawing(role, state, tone(o))}</svg></span>`;
   }
@@ -63,7 +64,7 @@ const CAST = (() => {
   const LONG_TEXT = 'Người dùng đã đổi tên dự án trong lúc liên kết cũ vẫn còn trong hộp thư, trong ghi chú của nhóm khác và trong các trang hướng dẫn đã in ra từ tháng trước. Nếu giữ liên kết cũ chạy thêm một phiên bản, mọi người mở đúng dự án như trước, nhưng bảng phải nhớ cả hai tên, phần lọc phải đọc được cả hai dạng địa chỉ và bài kiểm thử cần thêm sáu trường hợp mới. Nếu đổi hướng ngay sang tên mới, mã gọn hơn và không còn hai đường song song, nhưng ai bấm vào liên kết cũ sẽ thấy một trang trống cho đến khi có người gửi lại địa chỉ mới. Còn một cách nữa: mở liên kết cũ, hiện một dòng nhắc ở đầu trang nói rằng địa chỉ đã đổi, kèm nút chép địa chỉ mới, rồi bỏ hẳn liên kết cũ ở phiên bản sau. Cách này mất thêm khoảng nửa ngày và một lượt xem lại giao diện. Trong ba cách đó, bạn muốn nhóm làm theo cách nào, và có cần báo trước cho những người đang dùng liên kết cũ hay không? Nếu bạn chưa chắc, nhóm sẽ giữ cả hai địa chỉ thêm một phiên bản và hỏi lại bạn trước khi bản sau đó được phát hành. Cảm ơn bạn rất nhiều.';
 
   /**
-   * The question card of a caller. o: {call, x, y (or bottom), w, side ('left' or 'right'), later (false hides it), laterWhy, options,
+   * The question card of a caller. o: {call, x, y (or bottom), side ('left' or 'right'), later (false hides it), laterWhy, options,
    * to, laterTo, look, focus (which option), field, note (a line under the question), busy, off, extra (HTML at the end)}
    */
   function ask(o) {
@@ -81,7 +82,7 @@ const CAST = (() => {
     const body = o.field ?? (options ? `<div class="ask-options${many ? ' ask-stack' : ''}" data-v="Answers of a call">${options.map(option).join('')}</div>` : '');
     const note = o.note ? `<p class="ask-note${o.bad ? ' ask-bad' : ''}" role="${o.bad ? 'alert' : 'status'}" data-v="Line under a question" data-el="note">${esc(o.note)}</p>` : '';
     // bottom instead of y: a card that hangs from the foot of its window, whatever its height.
-    const place = `left:${o.x}px;${o.bottom === undefined ? `top:${o.y}px` : `bottom:${o.bottom}px`};width:${o.w ?? 620}px${o.max ? `;max-height:${o.max}px` : ''}`;
+    const place = `left:${o.x}px;${o.bottom === undefined ? `top:${o.y}px` : `bottom:${o.bottom}px`}${o.max ? `;max-height:${o.max}px` : ''}`;
     return `<section class="ask ask-${o.side ?? 'left'}${o.busy ? ' is-busy' : ''}" style="${place}" aria-label="${esc(`${c.who} asks`)}" data-v="Question card of a call" data-el="ask">`
       + `<i class="ask-point" aria-hidden="true"></i><div class="ask-head"><b data-v="Who asks" data-f="questions[].asker">${esc(c.who)}</b>${later}</div>`
       + `<p class="ask-sub" data-v="Which ticket" data-f="questions[].ticket_id">${esc(o.sub ?? c.sub)}</p>`
@@ -90,7 +91,7 @@ const CAST = (() => {
   /** One of those who wait, at the lower right. o: {x, y, to, look, focus, state, tag} */
   function waiter(c, o) {
     const tag = o.tag ?? c.tag;
-    return `<button type="button" class="waiter${o.look ? ` is-${o.look}` : ''}" style="left:${o.x}px;top:${o.y}px"${at({ v: 'One who waits', el: `waiter-${c.id}`, f: 'questions[]', to: o.to, focus: o.focus, label: `${c.who}, ${tag}` })}>${figure({ role: c.role, team: c.team, state: o.state ?? (c.news ? 'done' : 'ask'), size: 176, el: `wait-${c.id}`, label: c.who })}<span class="waiter-tag${c.news ? ' tag-news' : ''}" data-v="Words under one who waits">${esc(tag)}</span></button>`;
+    return `<button type="button" class="waiter${o.look ? ` is-${o.look}` : ''}" style="left:${o.x}px;top:${o.y}px"${at({ v: 'One who waits', el: `waiter-${c.id}`, f: 'questions[]', to: o.to, focus: o.focus, label: `${c.who}, ${tag}` })}${o.off ? ' aria-disabled="true"' : ''}>${figure({ role: c.role, team: c.team, state: o.state ?? (c.news ? 'done' : 'ask'), size: 176, el: `wait-${c.id}`, label: c.who })}<span class="waiter-tag${c.news ? ' tag-news' : ''}" data-v="Words under one who waits">${esc(tag)}</span></button>`;
   }
   /** The tile for those the row has no room for. */
   const more = (n, o) => `<button type="button" class="more-tile${o.look ? ` is-${o.look}` : ''}" style="left:${o.x}px;top:${o.y}px"${at({ v: 'More who wait', el: 'more', to: o.to, focus: o.focus })}>+${n} more</button>`;
@@ -134,7 +135,7 @@ const CAST = (() => {
   const HALF_CAST = { 'KAN-161': ['dev', 'Backend team', 'ask'], 'KAN-158': ['mcp', null, 'done'] };
   const TICK = '<svg class="lock-tick" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7 12.5l3.4 3.4L17 9"/></svg>';
   /**
-   * The cards of `html` (D.board, still buttons) with their characters. o: {still, states (key to another state)}
+   * The cards of `html` (D.board, still buttons) with their characters. o: {still, states (key to another state), once (the key whose character plays one loop only)}
    */
   function castOn(html, o = {}) {
     let out = html;
@@ -143,7 +144,7 @@ const CAST = (() => {
     for (const [key, [role, team, state]] of Object.entries(WHOLE_CAST)) {
       const who = { role, team, state: o.states?.[key] ?? state };
       const said = nameOf(who);
-      out = tall(key) ? onCard(out, key, figure({ ...who, size: 118, still: o.still, el: `card-cast-${key}` }), 'tk-cast', said) : onCard(out, key, face({ ...who, size: 48, el: `card-cast-${key}` }), 'tk-face', said);
+      out = tall(key) ? onCard(out, key, figure({ ...who, size: 118, still: o.still, once: o.once === key, el: `card-cast-${key}` }), 'tk-cast', said) : onCard(out, key, face({ ...who, size: 48, el: `card-cast-${key}` }), 'tk-face', said);
     }
     for (const [key, [role, team, state]] of Object.entries(HALF_CAST)) {
       const who = { role, team, state: o.states?.[key] ?? state };

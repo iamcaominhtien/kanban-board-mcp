@@ -3867,11 +3867,13 @@
    "cast.shelf.focus"
   ],
   "disabled with its reason": "none: a team on the shelf is always open to a click",
-  "at work": "none: a team with a run is not on the widgets: its character is on its card",
+  "at work": "none: a team with a run is not on the shelf: its character is on its card",
   "done": "none: the shelf holds the teams with no run: an end is seen on the card",
   "failed": "none: a run that failed is shown on its card, set aside",
   "not connected": "none: the shelf keeps the last reading; card.offline says the board is not connected",
-  "changed by somebody else meanwhile": ["cast.shelf.empty"],
+  "changed by somebody else meanwhile": [
+   "cast.shelf.empty"
+  ],
   "no right to change": "none: the shelf only shows who rests"
  },
  "cast.road": {
@@ -3959,6 +3961,7 @@
   ],
   "changed by somebody else meanwhile": [
    "call.caller.elsewhere",
+   "call.caller.by_clock",
    "call.caller.withdrawn",
    "call.caller.locked"
   ],
@@ -3995,7 +3998,7 @@
   "keyboard focus": [
    "call.row.focus"
   ],
-  "disabled with its reason": "none: one who waits can always be asked to step forward",
+  "disabled with its reason": "none: one who waits can always be asked to step forward, except while an answer is on its way: the card in front says so",
   "at work": [
    "call.row.switched"
   ],

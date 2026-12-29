@@ -40,6 +40,7 @@
 .strip-rest, .strip-stuck { animation: cast-8 var(--ms-1840) steps(8, jump-none) infinite; }
 .strip-stuck { animation-duration: var(--ms-1360); }
 .is-still .cast-strip, .face .cast-strip { animation: none; }
+.is-once .cast-strip { animation-iteration-count: 1; }
 @keyframes cast-16 { to { transform: translateX(var(--strip-16)); } }
 @keyframes cast-8 { to { transform: translateX(var(--strip-8)); } }
 @media (prefers-reduced-motion: reduce) { .cast-strip { animation: none; } }
@@ -69,6 +70,7 @@
   position: absolute;
   display: flex;
   flex-direction: column;
+  width: var(--size-620);
   padding: var(--space-26) var(--space-30) var(--space-24);
   border-radius: var(--radius-30);
   background-color: var(--paper);
@@ -146,7 +148,7 @@
 .appwin-lines i:nth-child(3n) { background-color: var(--app-accent); width: 30%; }
 .appwin-lines i:nth-child(3n+1) { width: 55%; }
 .appwin-lines i:nth-child(3n+2) { width: 42%; }
-.corner-win { position: absolute; z-index: var(--layer-panel); }
+.corner-win { position: absolute; width: var(--size-860); height: var(--size-460); z-index: var(--layer-panel); }
 /* the window is dragged by the card's ground or by the character; its buttons keep their own cursor */
 .corner-win > .ask, .corner-win > .caller { cursor: grab; }
 .corner-win.is-dragged > .ask, .corner-win.is-dragged > .caller { cursor: grabbing; }
@@ -158,7 +160,8 @@
 .mini-call { position: absolute; right: var(--space-14); bottom: var(--space-14); display: flex; flex-direction: column; align-items: center; gap: var(--space-4); }
 .mini-call span { padding: var(--space-4) var(--space-10); border-radius: var(--radius-12); background-color: var(--paper); color: var(--night); font-size: var(--text-13); font-weight: var(--weight-700); }
 .corner-win .caller { position: absolute; }
-.corner-win .ask-offer { left: var(--space-8); bottom: var(--space-48); width: var(--size-560); }
+.corner-win .ask { width: var(--size-560); }
+.corner-win .ask-offer { left: var(--space-8); bottom: var(--space-48); }
 .appwin-task { position: absolute; right: var(--space-0); bottom: var(--space-0); left: var(--space-0); height: var(--size-48); background-color: var(--app-line); }
 .sys-note { position: absolute; display: flex; flex-direction: column; gap: var(--space-10); width: var(--size-360); padding: var(--space-14) var(--space-18); border-radius: var(--radius-14); background-color: var(--paper); box-shadow: var(--shadow-panel); z-index: var(--layer-panel); }
 .sys-note p { font-size: var(--text-13); color: var(--quiet); }
@@ -174,7 +177,10 @@
 /* ---- the lock screen: design/source/LkNames, CallLock and LkEdit ---- */
 .lock-time { position: absolute; display: flex; flex-direction: column; align-items: center; width: var(--size-340); color: var(--cream); text-shadow: var(--shadow-clock); z-index: var(--layer-widget); }
 .lock-clock { font-size: var(--text-104); font-weight: var(--weight-700); letter-spacing: var(--tracking-num); line-height: var(--leading-tight); }
-.lock-date { font-size: var(--text-20); font-weight: var(--weight-700); }
+.is-wide > .lock-clock { font-size: var(--text-116); }
+.is-wide > .lock-date, .is-upright > .lock-date { margin-top: calc(var(--space-7) * -1); }
+.is-upright > .lock-clock { font-size: var(--text-136); }
+.lock-date { margin-top: calc(var(--space-4) * -1); font-size: var(--text-20); font-weight: var(--weight-700); }
 .lock-board { position: absolute; top: var(--space-0); }
 .lock-board .tk, .lock-board .col-head { cursor: default; }
 .desk .tk.tk-face { overflow: visible; padding-right: var(--space-64); }

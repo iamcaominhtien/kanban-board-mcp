@@ -11,8 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { measure, audit, play, focused, feet, onCall } from './check-page.mjs';
-import { blinks, flashes, soundFaults, groundFaults, knownField } from './rules.mjs';
+import { measure, audit, play, twice, focused, feet, onCall } from './check-page.mjs';
+import { blinks, again, late, flashes, soundFaults, groundFaults, knownField } from './rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -162,7 +162,7 @@ function checkRows(rows, names) {
       for (const c of m.changes ?? []) checkChange(where, c, names);
     }
     for (const c of r.runs ?? []) checkChange(`${at}, goes on`, c, names);
-    if (HOME.includes(r.screen)) for (const f of [...blinks(r), ...flashes(r)]) fault(at, f);
+    if (HOME.includes(r.screen)) for (const f of [...blinks(r), ...again(r), ...late(r), ...flashes(r)]) fault(at, f);
     if (r.motion !== motionOf(r)) fault(at, 'the field motion is not the text of its moves: run check.mjs --write');
   }
   for (const [id, f] of soundFaults(rows)) fault(id, f);
@@ -287,7 +287,7 @@ async function ground(chromium, names) {
 }
 
 /** The screens on which one click leads to a moment that no list names: they are clicked through, `walks` times. */
-const WALKED = { call: ['call.caller.asking', 'call.row.eight', 'call.take_all.two', 'call.take_all.sent'], corner: ['corner.window.shown', 'corner.tab.three'] };
+const WALKED = { call: ['call.caller.asking', 'call.row.eight', 'call.take_all.two', 'call.take_all.sent'], corner: ['corner.window.shown', 'corner.tab.three', 'corner.tab.nine'] };
 /** Numbers from 0 to 1 that look random and are the same in every run. */
 function dice(seed) {
   let at = seed;
@@ -397,6 +397,7 @@ async function drive(chromium, screen, rows, shots) {
   const keyboard = () => open(async (page, name) => {
     name(`${screen}.html, focus`);
     for (const f of await page.evaluate(focused)) fault(f, 'nothing on the page has the focus: the keyboard starts again at the top');
+    if (HOME.includes(screen)) for (const f of await page.evaluate(twice)) fault(f, 'fades in although it stands there already');
   });
   const walks = WALKED[screen] ? views.filter((x) => x.main || x.height > x.width) : [];
   const walk = (v) => open(async (page, name) => { name(`${screen}.html, clicked through`); await wander(page, screen, v); });

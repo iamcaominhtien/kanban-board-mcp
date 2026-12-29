@@ -90,26 +90,62 @@ const FLOW = (() => {
   }
   /** Where the clock of the state `id` leads: read by player.js. */
   const then = (id, [n, states]) => `<i hidden data-then="${first(id, states) ?? ''}" data-pick="${P.esc(write(n))}"></i>`;
-  /** The moment a click led to, or `usual` when the state is opened by itself. Lines whose 10 s are over are gone. */
+  // ---- nobody answers a question that has only just come
+  let caller = null; // who is in front in the moment that was read last
+  let stood = null; // whose card stood on the stage when it was looked at last; null before the first look
+  let opens = 0; // from when on that card takes a click
+  /** Whether the card on the stage takes a click: not while it moves, nor for 400 ms after another question came in front. */
+  function takes() {
+    const now = performance.now();
+    const card = document.querySelector('.stage .ask');
+    const who = card ? caller ?? 'offer' : '';
+    if (stood !== null && who !== stood) opens = Infinity;
+    stood = who;
+    const parts = card ? [card, card.closest('.corner-win')].filter(Boolean) : [];
+    // it comes, it goes, or it has gone and the next one is not drawn yet
+    if (parts.some((part) => Number(getComputedStyle(part).opacity) < 1 || part.getAnimations().some((a) => a.playState === 'running' && a.id !== 'clicks'))) return false;
+    if (opens === Infinity) opens = now + 400 / KB.state.rate;
+    return now >= opens;
+  }
+  /** Drops a click on the card that comes too early, by pointer or key. Undo, the row, Take all and the tab take every click. */
+  function guard() {
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.stage .ask') || takes()) return;
+      e.stopPropagation();
+      e.preventDefault();
+    }, true);
+  }
+  /**
+   * The moment a click led to, or `usual` when the state is opened by itself. Lines whose 10 s are over are gone. While an
+   * answer is on its way to the board the moment also has `say`, the one that was chosen.
+   */
   function read(usual) {
+    const m = seen(usual);
+    caller = m.front;
+    return m;
+  }
+  function seen(usual) {
     const pick = KB.picked();
     if (!pick) { left.clear(); return moment(usual); }
     const m = JSON.parse(pick);
     for (const q of [...left.keys()]) if (!m.lines.some((l) => l.q === q)) left.delete(q);
     for (const l of m.lines) if (!left.has(l.q)) left.set(l.q, l.s * 1000);
-    return moment({ ...m, lines: m.lines.map((l) => ({ ...l, s: Math.ceil(left.get(l.q) / 1000) })).filter((l) => l.s > 0) });
+    return { ...moment({ ...m, lines: m.lines.map((l) => ({ ...l, s: Math.ceil(left.get(l.q) / 1000) })).filter((l) => l.s > 0) }), say: m.say };
   }
   /**
-   * Counts the lines on the stage down, at the speed of the bar, and calls `gone` with each line that is over.
-   * Only while the page is played: a state opened by itself stands still.
+   * Counts the lines on the stage down, at the speed of the bar, and calls `gone` with each line that is over. A state
+   * whose last line ended before it was drawn says so with `data-over`, and is over too.
+   * Only while the page is played: a state opened by itself stands still. The guard of the card starts with it.
    */
   function clock(gone) {
     if (new URLSearchParams(location.search).get('still') === '1') return;
+    guard();
     let before = performance.now();
     const tick = () => {
       const now = performance.now();
       const passed = (now - before) * KB.state.rate;
       before = now;
+      takes();
       for (const [q, ms] of left) {
         left.set(q, Math.max(0, ms - passed));
         const line = document.querySelector(`.stage [data-line="${q}"]`);
@@ -118,6 +154,8 @@ const FLOW = (() => {
         if (count) count.textContent = String(Math.ceil(left.get(q) / 1000));
         if (left.get(q) === 0) gone(line, q);
       }
+      const ended = document.querySelector('.stage [data-over]');
+      if (ended) { ended.removeAttribute('data-over'); KB.over(); }
       requestAnimationFrame(tick);
     };
     tick();

@@ -128,7 +128,7 @@ const D = (() => {
     const who = c.who ? `<span class="dc dc-${c.who}" data-v="Who works on it" title="${WHO[c.who] ?? c.who}" aria-hidden="true">${c.who === 'CC' ? '&gt;_' : c.who}</span>` : '';
     const bar = c.why === 'running' || c.why === 'own' ? (c.total ? `<span class="tk-progress" data-v="Progress of a half card" data-f="ticket.tasks_done, ticket.tasks_total" aria-hidden="true" style="width:${Math.round((100 * c.done) / c.total)}%"></span>` : '') : '';
     const body = c.whole
-      ? `<span class="tk-row"><b data-f="ticket.worker.name">${esc(c.team)}</b><span data-f="ticket.tasks_done, ticket.tasks_total, ticket.started_at">${esc(c.step)}</span></span><span class="tt" data-v="Title on a card" data-f="ticket.title">${esc(c.title)}</span><span class="tl" data-v="Line on a whole card" data-f="ticket.note">${esc(c.line)}</span>${dashes(c)}`
+      ? `<span class="tk-row"><b data-f="ticket.worker.name">${esc(c.team)}</b><span data-f="ticket.tasks_done, ticket.tasks_total, ticket.started_at">${esc(c.step)}</span></span><span class="tt" data-v="Title on a whole card" data-f="ticket.title">${esc(c.title)}</span><span class="tl" data-v="Line on a whole card" data-f="ticket.note">${esc(c.line)}</span>${dashes(c)}`
       : `<span class="tk-words"><span class="tt${sub ? '' : ' tt-two'}" data-v="Title on a card" data-f="ticket.title">${esc(c.title)}</span>${sub}</span>${who}${bar}`;
     return `<button type="button" class="${cls}" ${xy(x, y)}${at({ v: c.whole ? 'Card, whole' : 'Card, half', el: o.el ?? `card-${c.key}`, f: 'ticket.key, ticket.why', to: o.to, focus: o.focus, label: `${c.key}, ${c.title}. ${[c.whole ? c.team : WHO[c.who], c.whole ? c.line : second.replace(c.key, '')].filter(Boolean).join(', ')}` })}>${body}</button>`;
   }

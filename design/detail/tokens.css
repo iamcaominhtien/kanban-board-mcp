@@ -261,6 +261,44 @@
   --layer-menu: 30;
   --layer-dialog: 1000;
   --layer-bar: 2000; /* the bar of these pages, not part of the app */
+
+  /* ---- where things stand, B0b: only places, the pages count them for each window ---- */
+  /* a call on Home at 1600 × 1000: call.md, “Where things stand” */
+  --at-caller-x: 70px;
+  --at-caller-y: 330px;
+  --at-card-x: 520px;
+  --at-card-y: 420px;
+  --at-row-x: 1172px;
+  --at-row-y: 664px;
+  --at-row-step: 136px;
+  --at-take-y: 806px;
+  --at-line-y: 60px;
+  --at-line-step: 68px;
+  --at-list-y: 300px;
+  --at-tall-foot: 210px;
+  /* a call over another app: corner.md */
+  --at-window-foot: 48px;
+  --at-window-caller-x: 568px;
+  --at-window-caller-y: 186px;
+  --at-window-card-x: 8px;
+  --at-window-card-foot: 60px;
+  --at-window-line-y: 330px;
+  --at-window-line-next: 28px;
+  --at-tab-foot: 132px;
+  --at-badge-out: 14px;
+  --at-badge-up: 16px;
+  --at-note-right: 24px;
+  --at-note-foot: 238px;
+  /* the lock screen, the clock from the top, the others above the foot: lock.md */
+  --at-clock-y: 40px;
+  --at-clock-y-wide: 44px;
+  --at-clock-y-upright: 166px;
+  --at-lock-columns: 722px;
+  --at-lock-columns-asks: 778px;
+  --at-lock-columns-upright: 1184px;
+  --at-lock-widgets: 260px;
+  --at-lock-banner: 252px;
+  --at-lock-password: 88px;
 }
 
 /* The look of the team's own pages (goal, plan, rules, release page), taken from the boards. Only the names change
@@ -461,6 +499,8 @@
   --mask-fade: linear-gradient(to bottom, #000 78%, transparent); /* a long question fades where it goes on */
   --scale-mini: 0.45; /* the lock screen and its widgets drawn small inside Settings */
   --space-64: 64px;
+  --text-136: 136px; /* Lk916, the same on an upright screen */
+  --text-116: 116px; /* Lk169 and Lk219, the same on a wide screen */
   --text-104: 104px; /* LkNames, the clock of the lock screen */
   --shadow-clock: 0 2px 16px rgba(4, 10, 30, 0.9); /* the halo that keeps the bare clock readable on the painting */
   --ms-2000: 2000ms; /* one loop of a star: 16 frames of 125 ms (starry-night.json) */
@@ -618,6 +658,7 @@
   --size-560: 560px;
   --size-620: 620px;
   --size-640: 640px;
+  --size-860: 860px; /* the window of a call over another app (#520) */
   --size-756: 756px;
   --size-1040: 1040px;
   --size-pop-call: 30px; /* the square that points from a card to its speaker */

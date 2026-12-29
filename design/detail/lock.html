@@ -35,20 +35,24 @@ const pictureOf = (html) => html.replaceAll('<button type="button"', '<div').rep
 const inert = (html) => pictureOf(html).replace(/ data-(el|v|f|to|why|focus)="[^"]*"/g, '').replace(/ data-(focus|halo)(?=[ >])/g, '');
 
 // ---- where things stand
+/** An upright screen: Lk916 starts its two bands 1184 above the foot; with a question they start where Home starts them. */
+const uprightHead = (box, asks) => (asks ? box.head : Math.max(box.head, box.H - 1184));
 /** The columns of the lock screen stand in the middle, whatever the window's width (LkNames, Lk219). */
 function boardOf(box, o) {
   const count = o.columns?.length ?? (box.cols >= 12 ? 6 : 5);
   const upright = box.ratio === '9x16';
   const dx = upright ? 0 : Math.round((box.W - (count * 308 - 14)) / 2) - box.left;
   // LkNames starts its columns 722 above the foot of a 1000 high screen; CallLock, with a question, 778
-  const head = upright ? box.head : Math.max(200, box.H - (o.asks ? 778 : 722));
+  const head = upright ? uprightHead(box, o.asks) : Math.max(200, box.H - (o.asks ? 778 : 722));
   // the look Board says what happens in the lock screen's words; a question keeps the words of CallLock
   const columns = o.asks ? o.columns : (o.columns ?? homeColumns(box, (c) => c)).map(([name, list, total]) => [name, list.map(lockWords), total]);
   const html = D.board({ ...box, head }, { columns, shelfRows: 1 });
   // the characters go onto the cards while these are still buttons; then the whole board becomes a picture
   return `<div class="lock-board" data-el="lock-board" style="left:${dx}px">${pictureOf(o.cast ? CAST.castOn(html, { still: true }) : html)}</div>`;
 }
-const clock = (box, time = '14:32', asOf) => `<div class="lock-time" data-halo data-el="clock" data-v="Clock of the lock screen" style="left:${Math.round(box.W / 2) - 170}px;top:${box.ratio === '9x16' ? box.head - 240 : 54}px"><span class="lock-clock" data-el="digits">${time}</span><span class="lock-date">Tuesday 14 October${asOf ? ` <span data-el="asof">· as of ${asOf}</span>` : ''}</span></div>`;
+/** The clock: its look for the shape of the screen, and where its box starts. The boards (LkNames, Lk169 and Lk219, Lk916) say 58, 64 and 190 for lines of 0.9; these are lines of 1.25, whose digits stand at the same place. */
+const CLOCKS = { '16x10': ['', 40], '16x9': [' is-wide', 44], '21x9': [' is-wide', 44], '9x16': [' is-upright', 166] };
+const clock = (box, time = '14:32', asOf) => `<div class="lock-time${CLOCKS[box.ratio][0]}" data-halo data-el="clock" data-v="Clock of the lock screen" style="left:${Math.round(box.W / 2) - 170}px;top:${box.ratio === '9x16' ? Math.min(CLOCKS[box.ratio][1], box.head - 240) : CLOCKS[box.ratio][1]}px"><span class="lock-clock" data-el="digits">${time}</span><span class="lock-date">Tuesday 14 October${asOf ? ` <span data-el="asof">· as of ${asOf}</span>` : ''}</span></div>`;
 const pass = (box) => `<div class="lock-pass" data-v="Where the system draws its password field" style="left:${Math.round(box.W / 2) - 162}px;top:${box.H - 88}px">Password, drawn by the system</div>`;
 const line = (box, text, el = 'asof', top) => `<div class="lock-line" data-el="${el}" data-v="Line on the lock screen" style="left:${Math.round(box.W / 2)}px;top:${top ?? box.H - 160}px;translate:-50% 0;width:max-content;max-width:${box.W - 40}px">${esc(text)}</div>`;
 
@@ -69,13 +73,16 @@ function place(box, widths, y, gap = 14) {
 }
 const WIDE = { '1x1': 140, '2x1': 294, '4x1': 602 };
 const BOARD_WIDGETS = [['your_turn', '1x1'], ['review', '1x1'], ['overdue', '1x1'], ['claude_usage', '2x1'], ['done_today', '1x1']];
+/** Lk219, and Lk169 without its Checks: a wide screen has room for the day too. */
+const WIDE_WIDGETS = [...BOARD_WIDGETS.slice(0, 4), ['day_so_far', '4x1'], BOARD_WIDGETS[4]];
+const boardWidgets = (box) => (box.W >= 1900 ? WIDE_WIDGETS : BOARD_WIDGETS);
 const NUMBER_WIDGETS = [['at_work', '2x1'], ['your_turn', '1x1'], ['review', '1x1'], ['overdue', '1x1'], ['done_today', '1x1'], ['claude_usage', '1x1']];
 const widgetPlaces = (box, list, lift = 0) => place(box, list.map(([, sz]) => WIDE[sz]), box.H - 260 - lift);
 /** The widgets of Home (B7a), as pictures. o: {answers (how many wait for an answer), lift (px above their usual row)} */
 function widgets(box, list, o = {}) {
   const places = widgetPlaces(box, list, o.lift);
   const drawn = list.map(([kind, sz], i) => {
-    const html = pictureOf(D.widget(kind, sz, 'normal', places[i].x, places[i].y, { hit: false }));
+    const html = pictureOf(D.widget(kind, sz, 'normal', places[i].x, places[i].y, { hit: false, ...(kind === 'day_so_far' ? { body: THUMBS.day_so_far } : {}) }));
     if (!o.answers) return html;
     if (kind === 'at_work') return html.replace('1 waits for you', `${o.answers} wait for you`);
     return kind === 'your_turn' ? html.replace(/(<span class="wg-n[^>]*>)1</, `$1${o.answers}<`) : html;
@@ -142,7 +149,7 @@ function asks(box, o = {}) {
 const scene = (o = {}) => (box) => {
   const look = o.look ?? 'board';
   let body = '';
-  if (look === 'board') body = boardOf(box, { columns: typeof o.columns === 'function' ? o.columns(box) : o.columns, cast: Boolean(o.asks), asks: Boolean(o.asks) }) + (o.asks ? '' : widgets(box, BOARD_WIDGETS, o));
+  if (look === 'board') body = boardOf(box, { columns: typeof o.columns === 'function' ? o.columns(box) : o.columns, cast: Boolean(o.asks), asks: Boolean(o.asks) }) + (o.asks ? '' : widgets(box, boardWidgets(box), o));
   // while somebody waits, the counts stand above the question
   if (look === 'numbers') body = widgets(box, NUMBER_WIDGETS, { ...o, answers: o.asks ? 3 : o.answers, lift: o.asks ? liftOver(box, o.asks) : 0 });
   if (look === 'rest') body = rest(box);
@@ -213,7 +220,7 @@ function picks(o) {
   return `<div class="lock-head"><p class="set-name">Widgets</p><p class="lock-help">Tap to show or hide. ${used} of 10 squares used. ${room}</p></div><div class="lock-picks">${tiles}</div>`;
 }
 /**
- * Settings, Lock screen. o: {show, hidden, full, look and focus (of the Numbers choice), line (HTML under the choices),
+ * Settings, Lock screen. o: {show, hidden, full, look and focus (of the Numbers choice), line (HTML above the choices, which scroll),
  * screens (two screens), off (reason the choices are off)}
  */
 function settings(o = {}) {
@@ -224,12 +231,12 @@ function settings(o = {}) {
   const said = o.hidden ? 'Cards keep the ticket number, who works on it and how far it is.' : 'Anyone who passes your screen can read them.';
   return D.screen((box) => D.header(box) + D.board(box) + D.shelf(box) + D.veil()
     + D.panel({ x: Math.max(16, Math.round((box.W - 1480) / 2)), y: Math.max(16, Math.round((box.H - 920) / 2)), w: Math.min(box.W - 32, 1480), h: Math.min(box.H - 32, 920), title: 'Lock screen', head: D.bt('Done', { el: 'done', to: 'layouts.settings.open' }) },
-      `<div class="lock-scroll"><div class="lock-cols">${preview(show, o.hidden)}<div class="lock-side">`
+      `${o.line ?? ''}<div class="lock-scroll"><div class="lock-cols">${preview(show, o.hidden)}<div class="lock-side">`
       + `<div><p class="set-name">What it shows</p>${seg('What it shows', [choice('Numbers', 'numbers'), choice('Board', 'board'), choice('Picture', 'picture')])}<p class="lock-help">${SHOW[show]}</p></div>`
       // titles are a choice of the board alone (LkEdit)
       + (show === 'board' ? `<div><p class="set-name">Ticket titles</p>${seg('Ticket titles', titles)}<p class="lock-help">${said}</p></div>` : '') + which
       + '<div><p class="set-name">On this screen</p><p class="lock-help">You can look, but not click. To answer a question, unlock first: Home opens on it.</p></div>'
-      + `${o.line ?? ''}</div></div>${picks(o)}</div>`));
+      + `</div></div>${picks(o)}</div>`));
 }
 const failedSave = () => settings({ line: D.line("Couldn't save the lock screen settings.", { bad: true, after: D.bt('Try again', { el: 'retry', to: E('saving'), focus: true }) }) });
 

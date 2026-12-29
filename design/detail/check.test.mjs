@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { audit } from './check-page.mjs';
+import { audit, twice } from './check-page.mjs';
 import { faults, lost, wander } from './check.mjs';
 import { groundFaults } from './rules.mjs';
 
@@ -195,6 +195,9 @@ finds('a call that arrives without a sound', LISTS, ({ rows }) => rows((_, r) =>
 finds('a screen of calls that never sounds', LISTS, ({ rows }) => rows((l) => { for (const r of l.filter((x) => x.screen === 'corner')) for (const m of r.moves) delete m.sound; }), /corner: no move of this screen has a sound/);
 finds('a sound that keeps running', LISTS, ({ rows }) => rows((_, r) => { r('call.caller.answered').runs[0].sound = 'one soft sound'; }), /call\.caller\.answered: something that keeps running has a sound/);
 finds('a part of Home that flashes', LISTS, ({ rows }) => rows((_, r) => { r('call.caller.asking').runs = [run_]; }), /call\.caller\.asking: “dim” repeats its opacity every 200 ms: more than three times a second/);
+finds('a card that fades in once more after it has come', LISTS, ({ rows }) => rows((_, r) => { Object.assign(r('call.caller.locked').runs[0], { property: 'opacity', from: 0, to: 1 }); }), /call\.caller\.locked: “ask” fades in once more/);
+finds('a character that has gone and is back to run off', LISTS, ({ rows }) => rows((_, r) => { Object.assign(r('call.caller.answered').runs[1], { property: 'opacity', from: 1, to: 0 }); }), /call\.caller\.answered: “caller” has faded out and is there again/);
+finds('a next question that waits twice', LISTS, ({ rows }) => rows((_, r) => { for (const c of r('call.caller.asking').moves.find((m) => m.to === 'call.caller.put_off').changes) if (c.on === 'to') c.delay += 420; }), /call\.caller\.asking: click Later → call\.caller\.put_off: nothing moves for 420 ms/);
 finds('a character that stands off its ground point', ['--screen', 'cast'], ({ edit }) => edit('tokens.css', '--foot-sit: -1.5625% -2.5%;', '--foot-sit: 0% 0%;'), /pm_rest: the ground point is 2\.5 px across and 7 px down from that of pm_work/);
 
 finds('sitting characters that no page moves to the ground point', ['--screen', 'cast'], ({ edit }) => edit('cast.css', 'translate: var(--foot-sit)', 'translate: none'), /cast\.css does not move the sitting sheets by --foot-sit/);
@@ -233,9 +236,9 @@ describe('what stands in front of Home', () => {
     await page.evaluate(() => document.fonts.ready);
     return page;
   }
-  const audited = async (page, css) => {
+  const audited = async (page, css, width = 1080) => {
     if (css) await page.addStyleTag({ content: css });
-    return (await page.evaluate(audit, { width: 1080, words: [], touch: false })).faults.join('\n');
+    return (await page.evaluate(audit, { width, words: [], touch: false })).faults.join('\n');
   };
   /** What clicking about finds on the call page once `change` was run in it. */
   async function walked(change) {
@@ -249,6 +252,29 @@ describe('what stands in front of Home', () => {
     const page = await open('call.caller.options');
     assert.equal(await audited(page, ''), '');
     assert.match(await audited(page, '.stage .ask { translate: 0 176px; }'), /the control “Answer, the other one” .* is partly under/);
+  });
+  it('finds an answer under the figure of one who waits, which lets clicks through', async () => {
+    const page = await open('call.caller.options', 1600, 1000);
+    assert.equal(await audited(page, '', 1600), '');
+    assert.match(await audited(page, '.stage .waiter > .cast { translate: -300px -120px; }', 1600), /stands on the control “Answer/);
+  });
+  it('finds a line of a panel that is scrolled out of sight', async () => {
+    const page = await open('lock.settings.failed');
+    assert.equal(await audited(page, ''), '');
+    await page.evaluate(() => { document.querySelector('.stage .lock-scroll').append(document.querySelector('.stage .panel .line')); });
+    assert.match(await audited(page, ''), /“Line, failed”.* is below what can be seen/);
+  });
+  it('lets an open list lie over what is under it, and nothing else', async () => {
+    const page = await open('layouts.settings.choosing', 1600, 1000);
+    assert.equal(await audited(page, '', 1600), '');
+    await page.evaluate(() => document.querySelector('.stage [role="listbox"]').removeAttribute('role'));
+    assert.match(await audited(page, '', 1600), /is partly under “Entry of a list”/);
+  });
+  it('finds a card that a clock fades in although it stands there', async () => {
+    const page = await open('call.caller.locked', 1600, 1000);
+    assert.deepEqual(await page.evaluate(twice), []);
+    await page.evaluate(() => { Object.assign(window.STATES.find((r) => r.id === 'call.caller.locked').moves[0].changes[0], { property: 'opacity', from: 0, to: 1 }); });
+    assert.deepEqual(await page.evaluate(twice), ['call.caller.locked → call.caller.next: “ask”']);
   });
   it('finds a question that covers a widget of the lock screen', async () => {
     const page = await open('lock.page.asks_numbers');

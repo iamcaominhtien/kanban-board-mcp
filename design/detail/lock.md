@@ -18,6 +18,8 @@ How to read this page: open `lock.html` in a browser, no server or network neede
 | The look a new install has | Board with titles shown (`design/home/README.md`: follow `LkNames` and `LkEdit`) | “Numbers only”, as one board of Settings has it: a person who wants that picks it |
 | The line under the widgets | “Tap to show or hide. 6 of 10 squares used. Room for 4 more squares.” (`LkEdit` with the count of #515) | Only one of the two sentences |
 | How many widgets | Six at most, and no more than 10 squares (#515). At six the others say “No room” | The squares alone: ten small widgets do not fit the row |
+| Which widgets a new install shows | The five of `LkNames`. A screen from 1900 px at the design size has room for “Day so far” too, as `Lk219` draws it (six widgets, ten squares). `Lk169` also has “Checks”; it is left out | All seven of `Lk169`: twelve squares, over the limits of six and ten |
+| Where the panel says what happened | Under its title, above what scrolls: “Saving…”, “Couldn't save the lock screen settings.”, “Not connected…” are seen on every window | Under the choices: on an upright screen they are below the fold |
 | The clock on the painting | A soft halo in the colour of the ground (`data-halo`); the contrast check reads that halo as what is behind the digits | A panel behind the clock: it hides the painting |
 | A question while the look is Numbers | The counts stay above the banner and say how many wait, the one in the banner included, news not. They stand higher when the faces take a second row. Picture stays a picture, with the banner | The banner alone: the person chose to see the numbers |
 | Nobody works | With Board or Numbers, two widgets take their place. Picture stays a picture | An empty board: it reads as a fault |
@@ -43,6 +45,19 @@ How to read this page: open `lock.html` in a browser, no server or network neede
 | Somebody waits while the quiet screen is up | The same row, with “It waits on Home: close this to answer.” | “Unlock to answer”: nothing is locked |
 | No way to draw on the Mac’s lock screen works (B18) | No switch; Settings says so and that the quiet screen works | A switch that is off: it looks as if it could be turned on |
 | Frame of the lock screen’s Settings | The Settings panel these pages share, with the order, the groups and the thumbnails of `LkEdit` | The frame of `LkEdit`: a second look for Settings |
+
+## Where things stand
+
+Names of `tokens.css`, at the design size of each shape: for the clock how far its top is from the top of the screen, for the others how far their top is above its foot.
+
+| Part | 16:10 (`LkNames`) | 16:9 and 21:9 (`Lk169`, `Lk219`) | Upright (`Lk916`) |
+|---|---|---|---|
+| The clock, in the middle | `--at-clock-y` from the top, `--text-104` | `--at-clock-y-wide` from the top, `--text-116` | `--at-clock-y-upright` from the top, `--text-136` |
+| The columns, 294 wide, one every 308, in the middle | `--at-lock-columns` | `--at-lock-columns` | `--at-lock-columns-upright`, three in a band, the second band 462 lower |
+| The columns while somebody waits (`CallLock`) | `--at-lock-columns-asks` | `--at-lock-columns-asks` | where Home starts them |
+| The widgets, `--size-140` high, one every 154, in the middle | `--at-lock-widgets` | `--at-lock-widgets` | `--at-lock-widgets` |
+| The banner, `--size-756` × `--size-140`, and the faces, `--size-140`, 14 apart, in the middle together | `--at-lock-banner` | `--at-lock-banner` | `--at-lock-banner`, the rows that do not fit one above the other |
+| The password field, `--size-324` × `--size-56`, in the middle | `--at-lock-password` | `--at-lock-password` | `--at-lock-password` |
 
 <!-- made by check.mjs --write: do not edit below -->
 
@@ -106,6 +121,7 @@ How to read this page: open `lock.html` in a browser, no server or network neede
 | Title on a card | – | 0 | – | – | text --night | --text-15, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | ticket.title | none |
 | Who works on it | width --size-32; height --size-32 | 0 | – | --radius-round | text --white; ground --blue | --text-12, --weight-800, --leading-body | – | default | not clickable | not reached | nothing | fixed words | none |
 | Card, whole | width --size-294; height --size-140 | --space-14 --space-18 --space-15 | 0 | --radius-18 | text --night; ground --orange; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | ticket.key, ticket.why | none |
+| Title on a whole card | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-tight | – | default | not clickable | not reached | its words | ticket.title | none |
 | Line on a whole card | – | 0 | – | – | text --night | --text-13, --weight-600, --leading-body | – | default | not clickable | not reached | its words | ticket.note | none |
 | Steps on a whole card | height --size-22 | 0 | --space-6 | – | text --night | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
 | Progress of a half card | height --size-4 | 0 | – | – | text --night; ground --blue | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
@@ -133,7 +149,7 @@ How to read this page: open `lock.html` in a browser, no server or network neede
 | Folded apps | height 100% | 0 | --space-6 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | apps[] | none |
 | Home behind a caller | – | 0 | – | – | text --night; ground --dim-call | --text-14, --weight-400, --leading-body | --layer-shade | default | not clickable | not reached | its words | fixed words | none |
 | Character, 460 px | width --size-460; height --size-460 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | --layer-panel | default | not clickable | not reached | “PM, Frontend team” (img) | columns[].tickets[].worker.role | none |
-| Question card of a call | – | --space-26 --space-30 --space-24 | – | --radius-30 | text --night; ground --paper; shadow --shadow-call | --text-14, --weight-400, --leading-body | --layer-panel | default | not clickable | not reached | “PM, Frontend team asks” | fixed words | none |
+| Question card of a call | width --size-620 | --space-26 --space-30 --space-24 | – | --radius-30 | text --night; ground --paper; shadow --shadow-call | --text-14, --weight-400, --leading-body | --layer-panel | default | not clickable | not reached | “PM, Frontend team asks” | fixed words | none |
 | Who asks | – | 0 | – | – | text --night | --text-16, --weight-700, --leading-body | – | default | not clickable | not reached | its words | questions[].asker | none |
 | Later | min-height --size-touch | 0 | – | – | text --blue; ground transparent; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: underline: underline. pressed: colours: text --night; ground transparent; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: colours: text --quiet; ground transparent; edge 0 solid transparent, cursor: default, underline: none |
 | Which ticket | – | 0 | – | – | text --quiet | --text-15, --weight-400, --leading-body | – | default | not clickable | not reached | its words | questions[].ticket_id | none |
@@ -204,6 +220,7 @@ How to read this page: open `lock.html` in a browser, no server or network neede
 | Title on a card | – | 0 | – | – | text --night | --text-15, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Who works on it | width --size-32; height --size-32 | 0 | – | --radius-round | text --white; ground --blue | --text-12, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | fixed words | none |
 | Card, whole | width --size-294; height --size-140 | --space-14 --space-18 --space-15 | 0 | --radius-18 | text --night; ground --orange; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-140, Filter bar keeps its state. Frontend team, Waits fo” | ticket.key, ticket.why | pointer over: colours: text --night; ground --orange; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --orange; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Title on a whole card | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Line on a whole card | – | 0 | – | – | text --night | --text-13, --weight-600, --leading-body | – | pointer | not clickable | not reached | its words | ticket.note | none |
 | Steps on a whole card | height --size-22 | 0 | --space-6 | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
 | Progress of a half card | height --size-4 | 0 | – | – | text --night; ground --blue | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
@@ -286,6 +303,7 @@ How to read this page: open `lock.html` in a browser, no server or network neede
 | Title on a card | – | 0 | – | – | text --night | --text-15, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Who works on it | width --size-32; height --size-32 | 0 | – | --radius-round | text --white; ground --blue | --text-12, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | fixed words | none |
 | Card, whole | width --size-294; height --size-140 | --space-14 --space-18 --space-15 | 0 | --radius-18 | text --night; ground --orange; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-140, Filter bar keeps its state. Frontend team, Waits fo” | ticket.key, ticket.why | pointer over: colours: text --night; ground --orange; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --orange; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Title on a whole card | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Line on a whole card | – | 0 | – | – | text --night | --text-13, --weight-600, --leading-body | – | pointer | not clickable | not reached | its words | ticket.note | none |
 | Steps on a whole card | height --size-22 | 0 | --space-6 | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
 | Progress of a half card | height --size-4 | 0 | – | – | text --night; ground --blue | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
@@ -381,6 +399,7 @@ How to read this page: open `lock.html` in a browser, no server or network neede
 | Title on a card | – | 0 | – | – | text --night | --text-15, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Who works on it | width --size-32; height --size-32 | 0 | – | --radius-round | text --white; ground --blue | --text-12, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | fixed words | none |
 | Card, whole | width --size-294; height --size-140 | --space-14 --space-18 --space-15 | 0 | --radius-18 | text --night; ground --orange; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-140, Filter bar keeps its state. Frontend team, Waits fo” | ticket.key, ticket.why | pointer over: colours: text --night; ground --orange; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --orange; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Title on a whole card | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Line on a whole card | – | 0 | – | – | text --night | --text-13, --weight-600, --leading-body | – | pointer | not clickable | not reached | its words | ticket.note | none |
 | Steps on a whole card | height --size-22 | 0 | --space-6 | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |
 | Progress of a half card | height --size-4 | 0 | – | – | text --night; ground --blue | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | ticket.tasks_done, ticket.tasks_total | none |

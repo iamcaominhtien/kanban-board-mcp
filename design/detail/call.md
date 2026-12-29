@@ -16,11 +16,11 @@ How to read this page: open `call.html` in a browser, no server or network neede
 | Nobody left | “Nothing waits for you” (#517) | “Nobody is waiting” of `CallTry` |
 | No options in the question | A text field on the card | Only “Open the ticket”: a detour for one line of text |
 | Undo | Each answer has its own, for 10 s; the newest stands on top | One Undo for the last: an earlier slip cannot be taken back |
-| A click meant for the card before | For 400 ms after an answer or “Later” changed the caller in front, the card takes no click; its colours stay, so it does not look disabled. Undo, the row and Take all work at once | Take clicks at once: the second of two quick clicks answers a question nobody read |
+| A click meant for the card before | Whenever another question comes in front (after an answer, “Later”, Undo, a click in the row, one that was answered elsewhere), its card takes no click while it moves in nor for the next 400 ms, by pointer or key; its colours stay, so it does not look disabled. `call.caller.locked` is that moment after an answer. A click made on the old card never counts for the new one. Undo, the row and Take all work at once | Take clicks at once: the second of two quick clicks answers a question nobody read |
 | Later | The caller goes back toward its card, which gets “Waits for later”. A line counts them; when nobody is in front, “Show again” brings them back. Take all does not answer them | Hide them: nobody remembers a question they cannot see |
 | News (something ready, nothing stops) | A tag on its ticket card for 6 s (`call.levels.news`). While a call stands it also waits in the row, and comes forward only when no question is in front or in the row; those put off do not hold it back, and “Show again” is there once the news is read. “Later” counts do not include it | In its turn by time: a note would stand before a run that is stopped |
 | The words under one who waits | “5.12 waits” when it holds up that release, else “KAN-208 waits” with the number of its ticket; news says “ready to read” | The age: it changes while it is read |
-| Answered somewhere else | “Answered by Ha My.” on the card, whose buttons are off; when a time limit answered, “Answered by the clock.” in the same place | “Gone”: the person cannot tell whether it was answered |
+| Over without your answer | The card stays 3 s with its buttons off and says why: “Answered by Ha My.”, “Answered by the clock.” when a time limit answered, “The question was withdrawn.” when the run took it back. Then the next one comes | “Gone”: the person cannot tell whether it was answered |
 | More than three options | They stack, one under the other, the suggested one first and orange; its line begins “Suggested.”, also when it has no cost. With none suggested all are sand, and Take all does not count that question | A list to open: the choices are hidden |
 | Where the sound comes from | The sound chosen in the app (B13), once. A hidden page stays silent, as for typing or dragging | A sound of its own: a second setting |
 | A reminder for a ticket that Home does not show | The line under the header alone | Move the board to the ticket: Home moves under the person’s hands |
@@ -39,6 +39,30 @@ How to read this page: open `call.html` in a browser, no server or network neede
 | After an answer | The next one comes by itself 1.2 s later | Wait for a click: the person would not know that others wait |
 | A role of your own, or a team with no colour | The same sheet on the card, in the row, in the call and in the tab: the letters on the chest say the role, and the name for the pointer and a screen reader spells it | States of their own for each place: the same picture three more times |
 
+## Where things stand
+
+Places from the left and the top of Home at 1600 × 1000, as names of `tokens.css`, the design size. The middle of the window is at x = 800. On another window x moves with the middle and y with the foot, except where the table says so. `call.test.mjs` compares this table with the page.
+
+| Part | x, y | Size | How it moves with the window |
+|---|---|---|---|
+| The one in front | `--at-caller-x`, `--at-caller-y` | `--size-460` | with the middle and the foot |
+| Its card | `--at-card-x`, `--at-card-y` | `--size-620` wide, as high as its words | with the middle and the foot; a tall card ends `--at-tall-foot` above the foot |
+| Those who wait | `--at-row-x`, `--at-row-y` | `--size-176` each, one every `--at-row-step` | with the middle and the foot |
+| Take all | `--at-card-x`, `--at-take-y` | as wide as its words | with the middle and the foot |
+| The first line with Undo | `--at-card-x`, `--at-line-y` | the next one `--at-line-step` below | with the middle; stays that far below the top |
+| The lists | `--at-card-x`, `--at-list-y` | `--size-640` wide | with the middle; at most 200 up with the foot |
+
+An upright window (narrower than 1340) stacks them, W wide and H high:
+
+| Part | x, y |
+|---|---|
+| The one in front | 20, H − 1240 |
+| Its card | (W − 620) / 2, H − 780; a tall card ends 386 above the foot |
+| Those who wait | (W − 544) / 2, H − 370 |
+| Take all | (W − 544) / 2, H − 150 |
+| The first line with Undo | (W − 560) / 2, 126 above the columns; the next one 68 above it |
+| The lists | (W − 640) / 2, H − 1140 |
+
 ## What a click does to each question
 
 A question is in one of these places, never in two. `flow.js` is this table as code: the pages, `states.json` and the window over other apps (`corner.md`) follow it.
@@ -47,12 +71,12 @@ A question is in one of these places, never in two. `flow.js` is this table as c
 |---|---|---|---|
 | in front | the large character and its card | an option, or Send: being sent, then answered. “Later”: put off | one of the row is clicked: it goes to the row. “Send all”: answered |
 | in the row | a small character with its number, or a line of the list of all | it comes in front; the one in front goes to the row | nobody is in front any more: the first of the row comes in front 1.2 s after an answer, at once after “Later”. “Send all”: answered |
-| being sent | its card, off: “Sending your answer…” | nothing | the board has it: answered. It failed: in front again, with the reason |
+| being sent | its card, off: “Sending your answer…”; the row is off too for this moment | nothing | the board has it: answered. It failed: in front again, with the reason |
 | answered | a line with Undo and its seconds | Undo: in front when nobody is there, else in the row | its 10 s are over: gone |
 | put off | “Waits for later” on its ticket card, and in the count of the line | “Show again”: all of them are back in the row and the first comes in front | 10 min: it waves from its ticket card, and a click there brings it in front; while somebody is in front, it joins the row |
 | answered elsewhere, by the clock, or withdrawn | in front: its card, off, says so; elsewhere it is gone | nothing | the next one comes in front |
 
-Every click changes only the question it names; the others keep their places, and the server’s order holds in the row. News follows the table too, but it comes in front only when no question waits, “Open the page” and “Not now” end it without a line, and nothing counts it. After “Send all” nobody comes in front until the 10 s are over.
+Every click changes only the question it names; the others keep their places, and the server’s order holds in the row. News follows the table too, but it comes in front only when no question waits, “Open the page” and “Not now” end it without a line, and nothing counts it. After “Send all” nobody comes in front until the 10 s are over; a question without a suggestion that was in front stays there.
 
 ## When two things happen together
 
@@ -65,7 +89,7 @@ Every click changes only the question it names; the others keep their places, an
 | Several lines, and the 10 s of one are over | That line goes in 180 ms and those under it move up; the others keep their own seconds |
 | The list of Take all is open and questions go away | With two or more left the list says what changed. With one left the list closes and that card stands in front. With none, “Nothing waits for you” |
 | 10 min after Later, while another is in front | No wave over the card: it takes its place in the row and comes forward in its turn |
-| “Send all”, and one answer does not reach the board | Its line goes and it is back like after Undo: in front when nobody is there, else in the row. Its card says why, as in `call.caller.failed`. The other answers stay sent |
+| “Send all”, and one answer does not reach the board | Its line goes and it is back like after Undo: in front when nobody is there, else in the row. Its card says why, as in `call.caller.failed`, and the line at the top counts those that went out and has “Try again” (`call.take_all.partly`): the button sends the suggestion once more, an answer on the card sends that one. The other answers stay sent |
 | A call while the computer is locked | The lock screen shows it; unlocking opens Home with it in front, with no sound then |
 
 <!-- made by check.mjs --write: do not edit below -->
@@ -77,8 +101,8 @@ Every click changes only the question it names; the others keep their places, an
 | State | Enters by | Leaves by | Data | Keyboard |
 |---|---|---|---|---|
 | `quiet` | no question that stops work is open | a question that stops the work arrives → coming; a question arrives while you type in Home → held_typing; a question arrives while you drag a widget → held_drag; a question arrives in full screen, screen sharing, Focus mode or while the page is hidden → silent | questions[] none that stops | Tab goes through Home as without a call |
-| `coming` | a question that stops work, nobody in front: it runs in from the left | 700 ms pass → asking; the question is withdrawn → withdrawn_last | questions[0] | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
-| `asking` | the card has popped out; Home stays dimmed for 8 s, once for this scene | click Take all 3 suggestions → list; click another one who waits → switched; 8 s pass → standing; click Leave it for 5.13 or Try once more → answered; click Later → put_off; the pointer is over the suggested answer → hover; Tab reaches the suggested answer → focus; somebody else answers it → elsewhere; the question is withdrawn and others wait → withdrawn; the answer is on its way → sending; the board cannot be reached → offline; you may not answer this one → no_right; the question is very long → long; the question is in Vietnamese → vi; the question has no options → no_options; the question has four options → options; the question is read again → loading | questions[0] | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
+| `coming` | a question that stops work, nobody in front: it runs in from the left | 700 ms pass → asking; the question is withdrawn → withdrawn | questions[0] | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
+| `asking` | the card has popped out; Home stays dimmed for 8 s, once for this scene | click Take all 3 suggestions → list; click another one who waits → switched; 8 s pass → standing; click Leave it for 5.13 or Try once more → answered; click Later → put_off; the pointer is over the suggested answer → hover; Tab reaches the suggested answer → focus; somebody else answers it → elsewhere; its time limit answers it → by_clock; the question is withdrawn and others wait → withdrawn; the answer is on its way → sending; the board cannot be reached → offline; you may not answer this one → no_right; the question is very long → long; the question is in Vietnamese → vi; the question has no options → no_options; the question has four options → options; the question is read again → loading | questions[0] | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
 | `standing` | the dimming ended; the character stays with its question and Home can be used | click Take all 3 suggestions → list; click another one who waits → switched; click an answer → answered; click Later → put_off | questions[0] | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
 | `hover` | the pointer is over an answer | the pointer leaves → asking; the answer is pressed → pressed | questions[0].options | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
 | `pressed` | the pointer button is down on an answer | the button is released → answered | questions[0].options | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
@@ -104,9 +128,10 @@ Every click changes only the question it names; the others keep their places, an
 | `news` | only something to read is left: it comes forward, with no Later | click Not now or Open the page → all_done; click Not now or Open the page with one put off → calm_one; click Not now or Open the page with two put off → calm_two; click Not now or Open the page with more put off → calm; click Undo on a line → joined | news | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
 | `news_alone` | only something to read is left and no line is up | click Not now or Open the page → all_done; click Not now or Open the page with some put off → calm | news | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
 | `all_done` | the last question was answered; a line whose 10 s still run keeps its Undo | a new question arrives → coming; 2 s pass → quiet; click Undo on a line → undo_one | questions[] none | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
-| `elsewhere` | somebody else answered it while it stood in front | 3 s pass → turn; click another one who waits → switched; click Take all 2 suggestions → list | questions[0].answer by Ha My | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
-| `withdrawn` | the run ended or took the question back, and others wait | 3 s pass → turn; click another one who waits → switched; click Take all 2 suggestions → list | questions[0].state | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
-| `withdrawn_last` | the question was taken back and nobody else waits | 3 s pass → all_done | questions[] none | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
+| `elsewhere` | somebody else answered it while it stood in front | 3 s pass → turn; click another one who waits → switched; click Take all 2 suggestions → list | questions[0].answer by Ha My | the buttons are off for these 3 s; Tab reaches those who wait, then Take all |
+| `by_clock` | its time limit ran out while it stood in front, and the clock gave the suggested answer | 3 s pass → turn; click another one who waits → switched; click Take all 2 suggestions → list | questions[0].answer by the clock | the buttons are off for these 3 s; Tab reaches those who wait, then Take all |
+| `withdrawn` | the run ended or took the question back, and others wait | 3 s pass → turn; click another one who waits → switched; click Take all 2 suggestions → list | questions[0].state | the buttons are off for these 3 s; Tab reaches those who wait, then Take all |
+| `withdrawn_last` | the question was taken back and nobody else waits | 3 s pass → all_done | questions[0].state, nobody else | the buttons are off for these 3 s; Tab reaches those who wait, then Take all |
 | `long` | a text of 1,000 letters scrolls inside the card, fading where it goes on | a shorter question comes → asking; click an answer → answered; click Later → turn; click another one who waits → switched; click Take all → list | questions[0].text | the text of the question takes focus to be scrolled with the arrows |
 | `vi` | Vietnamese words from the board | a question in English comes → asking; click an answer → answered; click Later → turn; click another one who waits → switched; click Take all → list | questions[0].text, options | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
 | `options` | more than three options: they stack, the suggested one first and orange | click an option → answered; click Later → turn; click another one who waits → switched; click Take all → list | questions[0].options | a call never takes the focus. Tab reaches Later, the two answers, those who wait, then Take all; Esc does nothing |
@@ -135,7 +160,7 @@ Every click changes only the question it names; the others keep their places, an
 | done | `call.caller.answered` |
 | failed | `call.caller.failed`, `call.caller.read_failed` |
 | not connected | `call.caller.offline` |
-| changed by somebody else meanwhile | `call.caller.elsewhere`, `call.caller.withdrawn`, `call.caller.locked` |
+| changed by somebody else meanwhile | `call.caller.elsewhere`, `call.caller.by_clock`, `call.caller.withdrawn`, `call.caller.locked` |
 | no right to change | `call.caller.no_right` |
 
 ### Values
@@ -151,6 +176,7 @@ Every click changes only the question it names; the others keep their places, an
 | Title on a card | – | 0 | – | – | text --night | --text-15, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Who works on it | width --size-32; height --size-32 | 0 | – | --radius-round | text --white; ground --blue | --text-12, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | fixed words | none |
 | Card, whole | width --size-294; height --size-140 | --space-14 --space-18 --space-15 | 0 | --radius-18 | text --night; ground --work; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-208, Old links still open. Backend team, Step 4 of 6. Se” | ticket.key, ticket.why | pointer over: colours: text --night; ground --work; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --work; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Title on a whole card | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Line on a whole card | – | 0 | – | – | text --night | --text-13, --weight-600, --leading-body | – | pointer | not clickable | not reached | its words | ticket.note | none |
 | Character, 118 px | width --size-118; height --size-118 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | columns[].tickets[].worker.role | none |
 | Face, 48 px | width --size-48; height --size-48 | 0 | – | 50% | text --night; ground --sky | --text-14, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | columns[].tickets[].worker.role | none |
@@ -168,7 +194,7 @@ Every click changes only the question it names; the others keep their places, an
 | Dock of the system, a mock | width --size-420; height --size-52 | 0 | – | --radius-14 | text --label; ground --navy | --text-13, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | its words | fixed words | none |
 | Home behind a caller | – | 0 | – | – | text --night; ground --dim-call | --text-14, --weight-400, --leading-body | --layer-shade | default | not clickable | not reached | its words | fixed words | none |
 | Character, 460 px | width --size-460; height --size-460 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | --layer-panel | default | not clickable | not reached | “PM, Frontend team” (img) | columns[].tickets[].worker.role | none |
-| Question card of a call | – | --space-26 --space-30 --space-24 | – | --radius-30 | text --night; ground --paper; shadow --shadow-call | --text-14, --weight-400, --leading-body | --layer-panel | default | not clickable | not reached | “PM, Frontend team asks” | fixed words | none |
+| Question card of a call | width --size-620 | --space-26 --space-30 --space-24 | – | --radius-30 | text --night; ground --paper; shadow --shadow-call | --text-14, --weight-400, --leading-body | --layer-panel | default | not clickable | not reached | “PM, Frontend team asks” | fixed words | none |
 | Who asks | – | 0 | – | – | text --night | --text-16, --weight-700, --leading-body | – | default | not clickable | not reached | its words | questions[].asker | none |
 | Later | min-height --size-touch | 0 | – | – | text --blue; ground transparent; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: underline: underline. pressed: colours: text --night; ground transparent; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: colours: text --quiet; ground transparent; edge 0 solid transparent, cursor: default, underline: none |
 | Which ticket | – | 0 | – | – | text --quiet | --text-15, --weight-400, --leading-body | – | default | not clickable | not reached | its words | questions[].ticket_id | none |
@@ -222,7 +248,7 @@ Every click changes only the question it names; the others keep their places, an
 | pointer over | `call.row.hover` |
 | pressed | `call.row.pressed` |
 | keyboard focus | `call.row.focus` |
-| disabled with its reason | none: one who waits can always be asked to step forward |
+| disabled with its reason | none: one who waits can always be asked to step forward, except while an answer is on its way: the card in front says so |
 | at work | `call.row.switched` |
 | done | `call.row.empty` |
 | failed | none: choosing who steps forward saves nothing, so it cannot fail |
@@ -243,6 +269,7 @@ Every click changes only the question it names; the others keep their places, an
 | Title on a card | – | 0 | – | – | text --night | --text-15, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Who works on it | width --size-32; height --size-32 | 0 | – | --radius-round | text --white; ground --blue | --text-12, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | fixed words | none |
 | Card, whole | width --size-294; height --size-140 | --space-14 --space-18 --space-15 | 0 | --radius-18 | text --night; ground --orange; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-208, Old links still open. Backend team, Waits for you. ” | ticket.key, ticket.why | pointer over: colours: text --night; ground --orange; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --orange; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Title on a whole card | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Line on a whole card | – | 0 | – | – | text --night | --text-13, --weight-600, --leading-body | – | pointer | not clickable | not reached | its words | ticket.note | none |
 | Character, 118 px | width --size-118; height --size-118 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | columns[].tickets[].worker.role | none |
 | Face, 48 px | width --size-48; height --size-48 | 0 | – | 50% | text --night; ground --sky | --text-14, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | columns[].tickets[].worker.role | none |
@@ -258,7 +285,7 @@ Every click changes only the question it names; the others keep their places, an
 | Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --night; ground --yellow; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Review” | fixed words | none |
 | Folded apps | height 100% | 0 | --space-6 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | apps[] | none |
 | Character, 460 px | width --size-460; height --size-460 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | --layer-panel | default | not clickable | not reached | “PM, Frontend team” (img) | columns[].tickets[].worker.role | none |
-| Question card of a call | – | --space-26 --space-30 --space-24 | – | --radius-30 | text --night; ground --paper; shadow --shadow-call | --text-14, --weight-400, --leading-body | --layer-panel | default | not clickable | not reached | “PM, Frontend team asks” | fixed words | none |
+| Question card of a call | width --size-620 | --space-26 --space-30 --space-24 | – | --radius-30 | text --night; ground --paper; shadow --shadow-call | --text-14, --weight-400, --leading-body | --layer-panel | default | not clickable | not reached | “PM, Frontend team asks” | fixed words | none |
 | Who asks | – | 0 | – | – | text --night | --text-16, --weight-700, --leading-body | – | default | not clickable | not reached | its words | questions[].asker | none |
 | Later | min-height --size-touch | 0 | – | – | text --blue; ground transparent; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: underline: underline. pressed: colours: text --night; ground transparent; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: colours: text --quiet; ground transparent; edge 0 solid transparent, cursor: default, underline: none |
 | Which ticket | – | 0 | – | – | text --quiet | --text-15, --weight-400, --leading-body | – | default | not clickable | not reached | its words | questions[].ticket_id | none |
@@ -295,7 +322,7 @@ Every click changes only the question it names; the others keep their places, an
 | `changed` | one question was withdrawn or answered while the list was open | click Send all 2 → sent; click Back or press Esc → turn | questions[] one gone | as the list |
 | `sent` | all were taken: one line for each answer, each with its own Undo for 10 s; the news waits in the row | click Undo on one line → undo_one; 10 s pass → news_alone; one of the three is refused by the board → partly; 10 s pass with a question left that had no suggestion → turn; 10 s pass with nobody left → all_done; click another one who waits → switched | questions[].undo_until | Tab reaches each Undo |
 | `undo_one` | Undo with nobody in front: that question is in front again, every other answer stays sent and keeps its own Undo | click another one who waits → switched; click an answer → answered; click Later, or put news away, while a question waits → turn; click Later with only news left → news; click Later, or put news away, with nobody left but those put off → calm; put news away with nobody left → all_done; click Undo → joined; click Take all → list; click Take all with somebody put off → list_two; click Take all with four or more → list_many; click the tile of those who do not fit → all; click the text field → typing | questions[].undo_until | as one call |
-| `partly` | two went out and one did not; the line stays until it is sent | click Try again → news_alone | error of one answer | Try again takes Enter |
+| `partly` | two went out and one did not: it is in front again, and its card says why; the line stays until it is sent | click Try again → news_alone; click an answer again → sending; click Later → one_later; click another one who waits → switched | error of one answer | Try again takes Enter; Tab goes on to the card and to the one who waits |
 | `list_two` | the two that are left are listed before they go out | click Send all 2 → sent_two; click Back or press Esc → put_off; click Send all while one without a suggestion is in front, or Back or Esc at another moment → turn; click Send all with four or more answers on their way → sent_many | questions[] not put off | focus is on Send all 2; Tab stays in the list; Esc goes back |
 | `sent_two` | two were taken and one still waits for later | click Undo on one line → undo_one; 10 s pass → one_later; 10 s pass with only news left → news_alone; 10 s pass with nobody left but those put off → calm; 10 s pass with a question left that had no suggestion → turn; click another one who waits → switched | questions[].undo_until, remind_at | Tab reaches each Undo |
 | `one_later` | the 10 s passed: only news and one that was put off are left | click Not now or Open the page → calm_one | questions[].remind_at | Show again is reached after Home |
@@ -336,6 +363,7 @@ Every click changes only the question it names; the others keep their places, an
 | Title on a card | – | 0 | – | – | text --night | --text-15, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Who works on it | width --size-32; height --size-32 | 0 | – | --radius-round | text --white; ground --blue | --text-12, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | fixed words | none |
 | Card, whole | width --size-294; height --size-140 | --space-14 --space-18 --space-15 | 0 | --radius-18 | text --night; ground --orange; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-208, Old links still open. Backend team, Waits for you. ” | ticket.key, ticket.why | pointer over: colours: text --night; ground --orange; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --orange; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Title on a whole card | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Line on a whole card | – | 0 | – | – | text --night | --text-13, --weight-600, --leading-body | – | pointer | not clickable | not reached | its words | ticket.note | none |
 | Character, 118 px | width --size-118; height --size-118 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | columns[].tickets[].worker.role | none |
 | Face, 48 px | width --size-48; height --size-48 | 0 | – | 50% | text --night; ground --sky | --text-14, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | columns[].tickets[].worker.role | none |
@@ -351,7 +379,7 @@ Every click changes only the question it names; the others keep their places, an
 | Widget, 1x1 | width --size-140; height --size-140 | 0 | – | --radius-24 | text --night; ground --yellow; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | default | not clickable | not reached | “Review” | fixed words | none |
 | Folded apps | height 100% | 0 | --space-6 | – | text --cream | --text-14, --weight-400, --leading-body | – | default | not clickable | not reached | nothing | apps[] | none |
 | Character, 460 px | width --size-460; height --size-460 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | --layer-panel | default | not clickable | not reached | “PM, Frontend team” (img) | columns[].tickets[].worker.role | none |
-| Question card of a call | – | --space-26 --space-30 --space-24 | – | --radius-30 | text --night; ground --paper; shadow --shadow-call | --text-14, --weight-400, --leading-body | --layer-panel | default | not clickable | not reached | “PM, Frontend team asks” | fixed words | none |
+| Question card of a call | width --size-620 | --space-26 --space-30 --space-24 | – | --radius-30 | text --night; ground --paper; shadow --shadow-call | --text-14, --weight-400, --leading-body | --layer-panel | default | not clickable | not reached | “PM, Frontend team asks” | fixed words | none |
 | Who asks | – | 0 | – | – | text --night | --text-16, --weight-700, --leading-body | – | default | not clickable | not reached | its words | questions[].asker | none |
 | Later | min-height --size-touch | 0 | – | – | text --blue; ground transparent; edge 0 solid transparent | --text-15, --weight-700, --leading-body | – | pointer | at least 44 × 44 px, 44 px high | in reading order | its words | fixed words | pointer over: underline: underline. pressed: colours: text --night; ground transparent; edge 0 solid transparent. keyboard focus: outline: --space-3 solid --yellow. off: colours: text --quiet; ground transparent; edge 0 solid transparent, cursor: default, underline: none |
 | Which ticket | – | 0 | – | – | text --quiet | --text-15, --weight-400, --leading-body | – | default | not clickable | not reached | its words | questions[].ticket_id | none |
@@ -421,6 +449,7 @@ Every click changes only the question it names; the others keep their places, an
 | Title on a card | – | 0 | – | – | text --night | --text-15, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Who works on it | width --size-32; height --size-32 | 0 | – | --radius-round | text --white; ground --blue | --text-12, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | fixed words | none |
 | Card, whole | width --size-294; height --size-140 | --space-14 --space-18 --space-15 | 0 | --radius-18 | text --night; ground --work; edge 0 solid transparent; shadow --shadow-widget | --text-14, --weight-400, --leading-body | --layer-widget | pointer | at least 44 × 44 px, grows with its text | in reading order | “KAN-208, Old links still open. Backend team, Step 4 of 6. Se” | ticket.key, ticket.why | pointer over: colours: text --night; ground --work; edge 0 solid transparent; shadow --shadow-panel. pressed: colours: text --night; ground --work; edge 0 solid transparent; shadow none. keyboard focus: outline: --space-3 solid --yellow. off: cursor: default |
+| Title on a whole card | – | 0 | – | – | text --night | --text-17, --weight-700, --leading-tight | – | pointer | not clickable | not reached | its words | ticket.title | none |
 | Line on a whole card | – | 0 | – | – | text --night | --text-13, --weight-600, --leading-body | – | pointer | not clickable | not reached | its words | ticket.note | none |
 | Character, 118 px | width --size-118; height --size-118 | 0 | – | – | text --night | --text-14, --weight-400, --leading-body | – | pointer | not clickable | not reached | nothing | columns[].tickets[].worker.role | none |
 | Face, 48 px | width --size-48; height --size-48 | 0 | – | 50% | text --night; ground --sky | --text-14, --weight-800, --leading-body | – | pointer | not clickable | not reached | nothing | columns[].tickets[].worker.role | none |

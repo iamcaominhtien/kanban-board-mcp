@@ -69,13 +69,13 @@ function win(box, o = {}) {
   const call = FLOW.PEOPLE[m.front ?? m.lines[0]?.q ?? 'sec'];
   const card = o.card === false ? '' : ask(o.id, m, call, o.card);
   const figure = o.figure === false ? '' : CAST.figure({ role: call.role, team: call.team, state: o.figure ?? 'ask', still: o.still, size: 300, el: 'caller', cls: 'caller', x: SIZE.w - 300 + 8, y: SIZE.h - 300 + 26, label: call.who });
-  return `<div class="corner-win${o.lift ? ' is-dragged' : ''}" data-el="win" data-v="Window of a call" style="left:${left}px;top:${top}px;width:${SIZE.w}px;height:${SIZE.h}px">${card}${figure}${o.inside ?? ''}</div>`;
+  return `<div class="corner-win${o.lift ? ' is-dragged' : ''}" data-el="win" data-v="Window of a call" style="left:${left}px;top:${top}px">${card}${figure}${o.inside ?? ''}</div>`;
 }
 /** The card in the window. Its answers and Later lead where the moment says, unless it is off. o.again: it could not be sent, so an answer is sent again. */
 function ask(id, m, call, o = {}) {
-  const html = CAST.ask({ call, x: 8, bottom: 60, w: 560, side: 'right', ...o });
+  const html = CAST.ask({ call, x: 8, bottom: 60, side: 'right', ...o });
   if (o.off || !m.front) return html;
-  const goes = (a) => (o.again ? [m, [W('sending')]] : DO.answer(m, a));
+  const goes = (a) => (o.again ? [{ ...m, say: a }, [W('sending')]] : DO.answer(m, a));
   return [['opt-yes', goes(0)], ['opt-no', goes(1)], ['later', DO.later(m)]].reduce((all, [el, goal]) => lead(all, id, el, goal), html);
 }
 const SUFFIX = ['', '-b', '-c'];
@@ -84,14 +84,15 @@ const lines = (id, m, y) => m.lines.slice(0, 3).map((l, i) => lead(CAST.toast(FL
 /** The window with the one in front at the moment a click led to, or `usual` when the state is opened by itself. */
 const shown = (card, o = {}, usual = SHOWN) => (id) => over((box) => {
   const m = FLOW.read(usual);
-  const goes = m.lines.length ? DO.shut(m) : DO.aside(m);
+  const goes = [o.sent && DO.answer(m, m.say ?? 0), m.lines.length && DO.shut(m), DO.aside(m)].find(Boolean);
   return win(box, { card, m, id, ...o, inside: lines(id, m, 28) }) + said(m) + then(id, goes);
 });
 /** Nobody is in front: what stands there while an answer can be undone. o: {cheer (the one who asked is still there)} */
 const answered = (usual, o = {}) => (id) => over((box) => {
   const m = FLOW.read(usual);
   return win(box, { card: false, m, figure: o.cheer ? 'done' : false, inside: lines(id, m, SIZE.h - 130) }) + said(m)
-    + (m.row.length && !o.cheer ? tab(box, { m, id }) : '') + then(id, o.cheer ? [m, closed(m)] : DO.shut(m));
+    + (m.row.length && !o.cheer ? tab(box, { m, id }) : '') + then(id, o.cheer ? [m, closed(m)] : DO.shut(m))
+    + (m.lines.length || o.cheer ? '' : '<i hidden data-over></i>'); // its 10 s ended while it was coming
 });
 /** A note of this design page, not a part of the app: it says what the picture cannot show. */
 const chip = (box, text, el, y) => `<div class="calm-row" data-el="${el}" data-v="Line about calls" style="left:${box.W - 520}px;top:${y}px"><output class="calm-note">${esc(text)}</output></div>`;
@@ -111,7 +112,7 @@ function tab(box, o = {}) {
   // CallTab: the whole figure with its letters, still until a reminder is due
   const n = o.m.row.length;
   const next = FLOW.PEOPLE[o.m.row[0]];
-  const face = CAST.figure({ role: next.role, team: next.team, state: 'ask', size: 118, still: !o.waving, el: 'tab-cast', label: next.who });
+  const face = CAST.figure({ role: next.role, team: next.team, state: 'ask', size: 118, still: !o.waving, once: o.waving, el: 'tab-cast', label: next.who });
   return lead(`<button type="button" class="call-tab${o.look ? ` is-${o.look}` : ''}${o.waving ? ' is-waving' : ''}" style="left:${x}px;top:${y}px"${at({ v: 'Tab of calls', el: 'tab', focus: o.focus, label: `${n} waiting: open the call` })}>${face}</button>`, o.id, 'tab', DO.open(o.m))
     + `<span class="call-badge" data-el="badge" data-v="Number that waits" data-f="questions[]" style="left:${x - 14}px;top:${y - 16}px">${n}</span>`;
 }
@@ -139,7 +140,7 @@ function settings(o = {}) {
     + D.settings(box, D.section('Calls over other apps') + D.setRow('Calls over other apps', help, flip) + quiet + keys + (o.line ?? ''), { h: 560 }));
 }
 /** The system's own notification: two answers at most, none for a question that needs typing. */
-const notice = (plain) => over((box) => `<div class="sys-note" data-el="notice" data-v="Notification of the system" role="alert" style="left:${box.W - 384}px;top:${box.H - SIZE.foot - 190}px"><button type="button" data-to="${W('away')}" data-v="Words of a notification" data-focus>An AI needs you</button><p>Security, Backend team: ${esc(plain ? 'What should the guide call the filter bar?' : SEC.text)}</p>${plain ? '' : `<div class="btns">${D.bt('Only known ones', {})}${D.bt('Keep everything', { sand: true })}</div>`}</div>`);
+const notice = (plain) => over((box) => `<div class="sys-note" data-el="notice" data-v="Notification of the system" role="alert" style="left:${box.W - 384}px;top:${box.H - SIZE.foot - 190}px"><button type="button" data-to="${W('away')}" data-v="Words of a notification" data-focus>An AI needs you</button><p>Security, Backend team: ${esc(plain ? 'What should the guide call the filter bar?' : SEC.text)}</p>${plain ? '' : `<div class="btns">${D.bt('Only known ones', { to: W('away') })}${D.bt('Keep everything', { sand: true, to: W('away') })}</div>`}</div>`);
 
 const RENDER = {
   'window.away': () => over(() => ''),
@@ -157,7 +158,7 @@ const RENDER = {
   'window.long': shown({ text: CAST.LONG_TEXT, long: true }),
   'window.vi': shown({ text: 'Giữ liên kết cũ thêm một phiên bản?', options: [['Giữ thêm một bản', 'Gợi ý. Người dùng cũ không bị đứt liên kết.'], ['Đổi ngay', 'Ai có liên kết cũ sẽ thấy trang trống.']] }),
   'window.no_options': shown({ text: 'What should the guide call the filter bar?', field: field(D.bt('Answer in the app', { el: 'open', to: W('leaving'), focus: true })) }),
-  'window.sending': shown({ ...why('Sending your answer…'), focus: 'yes' }),
+  'window.sending': shown({ ...why('Sending your answer…'), focus: 'yes' }, { sent: true }),
   'window.failed': shown({ note: "Couldn't send your answer. Nothing was sent. Choose again.", bad: true, focus: 'yes', again: true }),
   'window.offline': shown(why('Not connected. Trying again. You can answer when the board is back.')),
   'window.loading': shown({ text: '', options: null, note: 'Reading the question…' }),
