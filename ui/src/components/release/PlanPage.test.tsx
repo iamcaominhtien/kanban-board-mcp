@@ -654,3 +654,9 @@ describe('what leaves the plan page fades first', () => {
     expect(approved).toHaveBeenCalledOnce();
   });
 });
+
+it('with no folder per ticket: Approve is off and the setting is one click away', () => {
+  show(release({ blocked: { code: 'no_folder', text: 'Turn on a folder per ticket first' } }));
+  says('Turn on a folder per ticket first');
+  expect(button('Open the setting')).toBeTruthy();
+});

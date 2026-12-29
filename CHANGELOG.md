@@ -17,6 +17,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 - **macOS 13 (Ventura) or later is now needed. On macOS 12 (Monterey) do not install this version**: it will not open. Stay on [5.12.2](https://github.com/iamcaominhtien/kanban-board-mcp/releases/tag/v5.12.2).
 - **The desktop app runs on Electron 45.** Electron 39 has had no security fixes since May 2026. macOS may ask again to allow notifications.
 
+## [5.13.0] - 2026-12-29
+
+### Upgrading from 5.12
+
+- The database is updated when 5.13.0 first starts. Back it up first if you may want to go back.
+- No AI run starts because of the update. Work starts by itself only in a release that you approve.
+- A run of the mode **Ask** only reads now: it writes no file and runs no command.
+- From now on, a question that stops an AI's work, can be undone and has a suggested answer is answered with the suggestion after 10 minutes, also at night. The answer can be changed; the wait is set in Settings.
+- The ready-made AI roles get their new guides. A project's own team pack keeps its text.
+- A backup that you import brings a release that was running, or ready for **Go**, back paused.
+- A project viewer can no longer change the check commands, the switched-off checks or where the AIs work.
+
+### Added
+
+- **Releases.** A new ticket type, Release, holds the tickets of one version and has its own branch, `release/<version>`. A finished ticket joins that branch once its checks pass, so the next ticket builds on its code. Nothing goes into your main branch before you press **Go**.
+- **A goal before the work.** Write one goal and a few short lines, or **Ask the PM** to write them and to ask only what it cannot decide. **Plan it** makes the tickets; each one is checked before it starts, and you approve the plan once.
+- **A team that goes on by itself.** After **Approve** the board starts the next ticket, sends unfinished work back with what is missing, sets a ticket aside after three tries and asks you. It keeps 25% of the 5-hour and 10% of the weekly usage of your AI account for you. Pause, Stop and Go on are on the release page.
+- **The last look, and Go.** When every ticket is in, the team tries the whole app, writes the release notes and takes a picture for each ticket. You look, then press **Go**, or **Not yet** with what is wrong.
+- **Checks the board runs itself.** "Run the checks" on a ticket runs the project's test, lint and build commands on the commit that is there and keeps what came out. A criterion keeps the way to check it and what the check showed.
+- **Questions with one click.** An AI's question is a card with its choices, on the ticket, in the chat and under "Needs you", and an answer can be taken back for 10 seconds.
+- **An AI from outside can ask you.** An AI connected over MCP gets a name on the board and can ask a person with the new tool `ask_person`.
+- **Settings → AI → What AI may do without you**, one morning note about what the team did, and a mark on a ticket where a choice was made for you.
+- The guides the AI team reads ask for a ticket anyone can build from.
+
 ## [5.12.2] - 2026-12-27
 
 ### Fixed

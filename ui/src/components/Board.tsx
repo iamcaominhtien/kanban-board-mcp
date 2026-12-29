@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useHasOutsideAi } from '../api/outsideAis';
-import { useOpenQuestions } from '../api/questions';
+import { useAskedWithoutRun } from '../api/questions';
 import {
   DndContext,
   DragOverlay,
@@ -295,12 +295,10 @@ export function Board({
   const teamOverview = useAiOverview(hasAiTeam ? (projectId ?? '') : '');
   // a project with no team still has the page once an AI from outside has called: it lists it
   const hasOutsideAi = useHasOutsideAi(projectId ?? '');
-  // its open questions have no run, so they are counted here; the page stays reachable while one is open
-  const openQuestions = useOpenQuestions(projectId ?? '').data;
-  const askedFromOutside = Array.isArray(openQuestions)
-    ? openQuestions.filter((q) => q.asker.kind === 'outside' && q.state === 'open').length
-    : 0;
-  const waitingForYou = (teamOverview.data?.runs.needsInput ?? 0) + askedFromOutside;
+  // the board's questions and those from outside have no run, so they are counted here; the page stays reachable while
+  // one is open
+  const askedWithoutRun = useAskedWithoutRun(projectId ?? '');
+  const waitingForYou = (teamOverview.data?.runs.needsInput ?? 0) + askedWithoutRun;
 
   function handleDragStart(event: DragStartEvent) {
     setSelectedParentId(null);
@@ -363,7 +361,7 @@ export function Board({
       >
         Canvases
       </button>
-      {(hasAiTeam || hasOutsideAi || askedFromOutside > 0) && (
+      {(hasAiTeam || hasOutsideAi || askedWithoutRun > 0) && (
         <button
           type="button"
           className={`${styles.viewBtn} ${viewMode === 'ai_team' ? styles.viewBtnActive : ''}`}

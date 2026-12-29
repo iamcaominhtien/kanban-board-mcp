@@ -28,6 +28,8 @@ interface DeletedLine {
   id: string;
   text: string;
   at: number;
+  /** Words typed in the line and not saved when it was deleted. */
+  typed?: string;
   /** Putting it back did not work: the server's sentence, or that nothing came through. */
   trouble?: string;
 }
@@ -124,7 +126,10 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
     const saved = await actions.writeLine(one.id, { text: '', was: text });
     if (saved.ok) {
       close(one.id);
-      setDeleted({ id: one.id, text, at });
+      // words typed in the line before “Delete” are nowhere else: “Undo” gives them back too
+      const words = one.text.trim();
+      const mine = words !== '' && one.text !== one.was && words !== text;
+      setDeleted({ id: one.id, text, at, typed: mine ? one.text : undefined });
     } else {
       const { said, conflict } = saved;
       change(one.id, (now) => ({
@@ -157,6 +162,15 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
     setOpen((all) => all.filter((one) => one.id !== lost.id));
     setDeleted({ id: lost.id, text: lost.text, at: lost.at });
   }, [lost, setOpen]);
+  /** The line is back: the focus goes to it, or into its editor when typed words come back with it, unsaved. */
+  const reopen = ({ id, text, at, typed }: DeletedLine) => {
+    if (typed === undefined) {
+      restored.current = id;
+      return;
+    }
+    opened.current = id;
+    setOpen((all) => [...all.filter((one) => one.id !== id), { id, was: text, at, text: typed, trouble: null }]);
+  };
   const undo = async () => {
     if (!deleted) return;
     const saved = await actions.writeLine(deleted.id, {
@@ -166,7 +180,7 @@ export function DoneWhen({ lines, read, actions, releaseKey, warn, untouched }: 
       back: true,
     });
     // when it did not work the words are only here: another ten seconds to try again
-    if (saved.ok) restored.current = deleted.id;
+    if (saved.ok) reopen(deleted);
     const trouble = saved.ok ? '' : (saved.said ?? COULD_NOT_PUT_BACK);
     setDeleted((now) => {
       if (now?.id !== deleted.id) return now;

@@ -644,3 +644,77 @@ async fn test_the_first_ticket_that_joins_ticks_the_checks_and_notes_stay_writte
     let line = o.line("notes").await;
     assert_eq!(line["ok"], true, "{line}");
 }
+
+#[tokio::test]
+async fn test_a_commit_made_while_the_pass_ran_is_named_and_holds_go_until_it_is_tried_or_gone() {
+    let Some(mut o) = Out::start("go_own_commit", 1, "pr", "{}").await else { return };
+    // the pass commits to the release branch, though it is told not to
+    let marker = o.gh.with_file_name("committed");
+    let marker = marker.to_str().expect("path");
+    o.work.push_str(&format!(
+        "case \"$(git branch --show-current 2>/dev/null)\" in\nrelease/5.12) [ -f '{marker}' ] || {{ \
+         echo x > nobody.txt; git add nobody.txt; git -c user.email=t@t -c user.name=T commit -qm 'fix by the pass'; \
+         touch '{marker}'; }}\n:;;\nesac\n"
+    ));
+    o.script("{}");
+    let b = &o.b;
+    until(90, async || o.line("last_pass").await["ok"] == false && o.line("last_pass").await["retry"] == true).await;
+    let line = o.line("last_pass").await;
+    assert!(line["text"].as_str().is_some_and(|text| text.contains("“fix by the pass”")), "{line}");
+    b.act("seen", json!({})).await.assert_status(200);
+    assert_eq!(o.before().await["ok"], false);
+    b.act("go", json!({})).await.assert_status(409);
+    assert!(!o.remote_has("release/5.12"), "nothing leaves");
+
+    // taken off the branch it holds nothing; put back, it does again
+    let (folder, with_it) = (o.folder(), b.tip("release/5.12"));
+    git(&folder, &["reset", "-q", "--hard", "HEAD~1"]);
+    until(30, async || o.line("last_pass").await["ok"] == true).await;
+    git(&folder, &["reset", "-q", "--hard", &with_it]);
+    assert_eq!(o.line("last_pass").await["ok"], false);
+
+    // tried again with it in: it is checked now
+    b.act("last-pass", json!({})).await.assert_status(200);
+    until(90, async || o.passes().await == 2 && o.line("last_pass").await["ok"] == true).await;
+
+    // one made by hand after a pass runs the checks again, not the pass
+    std::fs::write(folder.join("hand.txt"), "x").expect("file");
+    git(&folder, &["add", "hand.txt"]);
+    git(&folder, &["-c", "user.email=t@t", "-c", "user.name=T", "commit", "-qm", "by hand"]);
+    until(90, async || o.before().await["ok"] == true).await;
+    assert_eq!(o.passes().await, 2);
+}
+
+#[tokio::test]
+async fn test_the_last_pass_waits_for_the_part_of_a_usage_window_the_owner_keeps() {
+    let Some(mut o) = Out::start("go_keep", 1, "pr", "{}").await else { return };
+    o.work = o.work.replace("echo done", "sleep 8; echo done");
+    o.script("{}");
+    let b = &o.b;
+    until(60, async || b.state(0).await == "at_work").await;
+    // the ticket's run has begun and goes on to its end; the pass has not
+    common::releases::reading(&b.f.server, 0.80, 0.1).await;
+    until(60, async || o.passes().await == 1).await;
+    until(20, async || o.line("last_pass").await["text"].as_str().is_some_and(|text| text.contains("you keep 25%")))
+        .await;
+    let sql = "SELECT count(*) FROM ai_run WHERE trigger = 'last_pass' AND started_at IS NOT NULL";
+    assert_eq!(scalar(&b.f.server, sql, &[]).await, json!(0));
+    common::releases::reading(&b.f.server, 0.10, 0.1).await;
+    until(60, async || o.line("last_pass").await["ok"] == true).await;
+}
+
+#[tokio::test]
+async fn test_a_bug_ticket_goes_to_the_team_that_worked_so_that_a_second_team_does_not_stop_the_release() {
+    let bug = r#"{"bugs": [{"title": "The filter is lost on a phone"}]}"#;
+    let Some(mut o) = Out::start("go_two_teams", 1, "pr", bug).await else { return };
+    // the run on the ticket the pass makes commits something too
+    let commit = "date +%s%N > bug.txt; git add -A; git -c user.email=t@t -c user.name=T commit -qm bug || true";
+    o.work = o.work.replace("esac", &format!("ai/*) {commit}\n:;;\nesac"));
+    o.script(bug);
+    let b = &o.b;
+    until(60, async || b.state(0).await == "in").await;
+    common::runner_in(&b.f, &b.pid, &b.repo, "Second team", json!({})).await;
+    until(90, async || b.view().await["tickets"].as_array().map_or(0, Vec::len) == 2).await;
+    until(90, async || b.state(1).await == "in").await;
+    assert_ne!(b.view().await["state"], "paused");
+}
