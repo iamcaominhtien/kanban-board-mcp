@@ -4,7 +4,7 @@
 //! message, a hook event. `StepWriter` gathers the steps a stream yields and flushes them every `FLUSH_S` seconds (or on
 //! demand), so a run streaming ten tool calls a second costs one commit and one event per batch, not ten.
 
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::Duration;
 
 use kb_base::{ctx, events, pyjson};
@@ -415,8 +415,8 @@ impl StepWriter {
         loop {
             tokio::time::sleep(Duration::from_secs_f64(FLUSH_S)).await;
             self.flush().await;
-            let mut task = self.inner.task.lock().unwrap_or_else(|e| e.into_inner());
-            if self.inner.pending.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+            let mut task = self.inner.task.lock().unwrap_or_else(PoisonError::into_inner);
+            if self.inner.pending.lock().unwrap_or_else(PoisonError::into_inner).is_empty() {
                 *task = None;
                 return;
             }
