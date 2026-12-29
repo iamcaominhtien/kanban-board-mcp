@@ -20,6 +20,8 @@ export const MOVE = {
   /** Many changes at once: the board fades out, and the new one fades in. */
   fadeOut: { ms: 120, easing: 'cubic-bezier(0.4, 0, 1, 1)' },
   fadeIn: { ms: 180, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+  /** A button takes its colour, its ring or its shadow. */
+  tint: { ms: 120, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
 } as const;
 
 /** This many changes at once cross-fade instead of travelling. */

@@ -19,6 +19,7 @@ import { questionsApi } from '../../api/questions';
 import type { AnswerBody, Question, QuestionOption } from '../../types/questions';
 import { sentLine } from '../../components/ai/questions/words';
 import { detailOf } from './detail';
+import { useFocusBack } from './useFocusBack';
 import { short, when } from './format';
 import { SUN_ART } from './shelfArt';
 import type { WidgetProps } from './types';
@@ -98,8 +99,11 @@ function useWatch(flow: Flow | null, setFlow: Dispatch<SetStateAction<Flow | nul
   }, [question, until, setFlow, gaveUp]);
 }
 
-/** Sends an answer, takes it back, and follows it until it went. */
-function useAnswer(): Api {
+/** What an answer says in the line under its question. */
+const saidOf = ({ answer }: Question) => answer?.label ?? 'Your answer';
+
+/** Sends an answer, takes it back, and follows it until it went; also one the board already holds when Home opens. */
+function useAnswer(held: Question | undefined, onUndone: () => void): Api {
   const [flow, setFlow] = useState<Flow | null>(null);
   const [why, setWhy] = useState<string | null>(null);
   const busy = useRef(false);
@@ -117,12 +121,21 @@ function useAnswer(): Api {
     setFlow(null);
   }, []);
   useWatch(flow, setFlow, gaveUp);
+  // answers this widget has followed: a snapshot a few seconds old still holds one that was taken back
+  const followed = useRef(new Set<string>());
+  useEffect(() => {
+    if (!held || followed.current.has(held.id)) return;
+    followed.current.add(held.id);
+    const until = Date.now() + (held.undoLeftMs ?? 0);
+    setFlow((f) => f ?? { phase: 'sent', question: held, said: saidOf(held), until });
+  }, [held]);
 
   const send = useCallback(async (question: Question, body: AnswerBody, said: string) => {
     if (busy.current) return;
     busy.current = true;
     setWhy(null);
     try {
+      followed.current.add(question.id);
       const row = await questionsApi.answer(question.id, body);
       const until = row.undoEndsAt ?? Date.now();
       setFlow({ phase: 'sent', question, said, until });
@@ -138,13 +151,14 @@ function useAnswer(): Api {
     busy.current = true;
     try {
       await questionsApi.undo(flow.question.id);
+      onUndone();
       setFlow(null);
     } catch (error) {
       setWhy(`Not undone: ${detailOf(error) ?? 'the board did not answer.'}`);
     } finally {
       busy.current = false;
     }
-  }, [flow]);
+  }, [flow, onUndone]);
 
   const next = useCallback(() => {
     if (flow) setDone((ids) => new Set(ids).add(flow.question.id));
@@ -193,14 +207,14 @@ function useShown(open: readonly Question[], flow: Flow | null, done: ReadonlySe
 
 /** Who asked, as the widget names them. */
 export const askerOf = ({ asker }: Question): string =>
-  asker.kind === 'board' ? 'The board' : (asker.team ?? asker.label ?? 'The team');
+  asker?.kind === 'board' ? 'The board' : (asker?.team ?? asker?.label ?? 'The team');
 
 /** "At 14:40 it goes on with “In the URL”.", for a question that takes its suggestion by itself. */
 function Deadline({ question, now }: { question: Question; now: number }) {
   const suggested = question.options.find((o) => o.suggested);
   if (!question.defaultAt || !suggested) return null;
   return (
-    <span className="wg-s">
+    <span className="wg-s wg-one" title={suggested.label}>
       At {when(question.defaultAt, now)} it goes on with “{suggested.label}”.
     </span>
   );
@@ -239,9 +253,14 @@ function Choices({ question, off, send, openTicket }: ChoicesProps) {
   );
 }
 
+interface FieldProps extends Omit<ChoicesProps, 'openTicket'> {
+  /** What was typed so far. */
+  text: string;
+  setText: (text: string) => void;
+}
+
 /** A question without options: a field that takes the focus only when clicked, and "Send". */
-function TextAnswer({ question, off, send }: Omit<ChoicesProps, 'openTicket'>) {
-  const [text, setText] = useState('');
+function TextAnswer({ question, off, send, text, setText }: FieldProps) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const words = text.trim();
@@ -285,7 +304,7 @@ function QuestionBody({ question, more, children }: { question: Question; more: 
 }
 
 /** The field and its button for a question without options. */
-function FieldBody(props: Omit<ChoicesProps, 'openTicket'> & { why: string | null }) {
+function FieldBody(props: FieldProps & { why: string | null }) {
   const { question, why } = props;
   return (
     <>
@@ -375,7 +394,11 @@ function NothingToAnswer({ done, why }: { done: number; why: string | null }) {
 /** The question that has waited longest, answered on Home. */
 export function YourTurn(props: WidgetProps) {
   const { snapshot, off, ask } = props;
-  const answer = useAnswer();
+  // F8: the button that was pressed goes away, so the focus goes to what took its place
+  const focusBack = useFocusBack('.wg-btns button', '.wg-hit');
+  const answer = useAnswer(snapshot?.answering?.[0], focusBack);
+  // F2: what was typed is kept after "Undo"
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const open = waiting(snapshot?.questions ?? []).filter((q) => !answer.done.has(q.id));
   const { flow } = answer;
   const { shown, holds } = useShown(open, flow, answer.done);
@@ -399,7 +422,9 @@ export function YourTurn(props: WidgetProps) {
       </QuestionBody>
     );
   } else if (shown.options.length === 0) {
-    body = <FieldBody question={shown} why={answer.why} off={off} send={answer.send} />;
+    const setText = (text: string) => setDrafts((all) => ({ ...all, [shown.id]: text }));
+    const field = { question: shown, off, send: answer.send, text: drafts[shown.id] ?? '', setText };
+    body = <FieldBody {...field} why={answer.why} />;
   } else {
     body = (
       <QuestionBody question={shown} more={more}>
@@ -416,6 +441,8 @@ export function YourTurn(props: WidgetProps) {
       name="Your turn"
       tone={answered ? 'paper' : 'orange'}
       what="your questions"
+      face={`${shown?.id}/${flow?.phase}`}
+      title={shown?.text}
       empty={empty}
       holds={holds}
       onOpen={shown?.ticketId && !flow ? openTicket : undefined}

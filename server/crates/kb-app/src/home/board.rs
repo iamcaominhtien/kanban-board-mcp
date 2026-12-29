@@ -173,6 +173,8 @@ pub struct Board {
     pub outside: Vec<mcp_client::Model>,
     /// The open questions, as `GET /questions?state=open` gives them.
     pub questions: Vec<Value>,
+    /// The questions whose answer the board still holds, and may give back.
+    pub answering: Vec<Value>,
     /// Tickets their release set aside.
     pub set_aside: HashSet<String>,
     /// The tickets a release moves: each release's own, and those on its list, also once it is over.
@@ -212,6 +214,8 @@ impl Board {
         });
         let mut questions = kb_ai_run::questions::list(None, Some("open"), None).await?;
         questions.retain(|q| q["project_id"].as_str().is_some_and(|id| ids.contains(id)));
+        let mut answering = kb_ai_run::questions::list(None, Some("answering"), None).await?;
+        answering.retain(|q| q["project_id"].as_str().is_some_and(|id| ids.contains(id)));
         let waits = waiting(&questions, &runs);
         let Released { tickets: released, set_aside, retried } = releases(session).await?;
         let moves = moves(session, &tickets, now, asked.since).await?;
@@ -229,6 +233,7 @@ impl Board {
             retried,
             outside,
             questions,
+            answering,
             set_aside,
             released,
             waits,

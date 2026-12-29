@@ -8,6 +8,12 @@ import { Art, Frame, Head } from './Widget';
 /** A reading older than this says when it was taken. */
 const OLD_MS = 3_600_000;
 
+/** An account's name, cut where it would run over the number. */
+const short = (name: string) => (name.length > 16 ? `${name.slice(0, 15)}…` : name);
+
+/** A percent as the widget can draw it. */
+const percent = (used: number) => Math.min(100, Math.max(0, Math.round(used) || 0));
+
 /** The account used last first. */
 const lastUsed = (usage: readonly HomeUsage[]) =>
   [...usage].sort((a, b) => Date.parse(b.readAt) - Date.parse(a.readAt));
@@ -15,10 +21,11 @@ const lastUsed = (usage: readonly HomeUsage[]) =>
 /** What stands before "week 41%": when it opens, or opened, or was read; with two accounts, whose it is. */
 function note(shown: HomeUsage, accounts: number, now: number): string | null {
   // with two accounts, whose reading it is stands before what is odd about it
-  const whose = accounts > 1 ? `${shown.account}, ` : '';
+  const name = short(shown.account);
+  const whose = accounts > 1 ? `${name}, ` : '';
   if (shown.openedAt) return `${whose}opened again at ${when(shown.openedAt, now)}`;
   if (now - Date.parse(shown.readAt) > OLD_MS) return `${whose}read ${age(shown.readAt, now)} ago`;
-  if (accounts > 1) return shown.account;
+  if (accounts > 1) return name;
   const resets = shown.fiveHour?.resetsAt;
   return resets ? `opens ${when(resets, now)}` : null;
 }
@@ -30,7 +37,9 @@ const sentence = (u: HomeUsage) =>
 export function ClaudeUsage(props: WidgetProps) {
   const [shown, ...others] = lastUsed(props.snapshot?.usage ?? []);
   const five = shown?.fiveHour;
+  const used = percent(five?.used ?? 0);
   const rest = others.map(sentence).join('. ');
+  const tip = shown && shown.account.length > 16 ? [shown.account, rest].filter(Boolean).join('. ') : rest;
   const week = shown?.sevenDay ? `week ${shown.sevenDay.used}%` : null;
   return (
     <Frame
@@ -40,13 +49,13 @@ export function ClaudeUsage(props: WidgetProps) {
       tone="navy"
       what="the usage"
       empty={!five}
-      title={rest || undefined}
+      title={tip || undefined}
     >
       {shown && five ? (
         <>
-          <Art size="2x1">{moon(five.used)}</Art>
+          <Art size="2x1">{moon(used)}</Art>
           <Head>Claude, 5 hours</Head>
-          <span className="wg-n n-56 up-14">{five.used}%</span>
+          <span className="wg-n n-56 up-14">{used}%</span>
           <span className="wg-s w-180 low">
             {[note(shown, others.length + 1, props.now), week].filter(Boolean).join(', ')}
           </span>

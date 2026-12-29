@@ -16,6 +16,12 @@ export function WaitingOn(props: WidgetProps) {
       name="Waiting on someone"
       tone="sky"
       what="who you wait for"
+      title={
+        list
+          .slice(0, 2)
+          .map((w) => `${w.title}, ${w.person}`)
+          .join('\n') || undefined
+      }
       empty={!first}
       onOpen={first && opener(props, first.key)}
       openLabel="Open Waiting on someone"

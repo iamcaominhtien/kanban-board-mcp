@@ -211,6 +211,12 @@ async fn build(asked: &Asked) -> ApiResult<Answer> {
         "away": asked.since.map(|since| lists::away(&board, since)),
         "board_ai": release::board_ai(&session, chosen.map(|p| p.id.as_str())).await?,
     });
+    // only while there is one: Home loaded during the ten seconds of "Undo" still offers it
+    if let Value::Object(fields) = &mut body
+        && !board.answering.is_empty()
+    {
+        fields.insert("answering".into(), json!(board.answering));
+    }
     // only when the list is cut, so that an answer without more to say keeps the keys of the sample
     if let Value::Object(fields) = &mut body
         && waited > fields["waiting_on"].as_array().map_or(0, Vec::len)

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { client } from '../../api/client';
 import type { ReadyTicket } from '../types';
 import { detailOf } from './detail';
+import { useFocusBack } from './useFocusBack';
 import { TICKS_ART } from './shelfArt';
 import type { WidgetProps } from './types';
 import { Art, Frame, Head } from './Widget';
@@ -69,7 +70,9 @@ function useClosing(list: readonly ReadyTicket[]) {
   // a question about a ticket that is not ready any more is not asked further
   const gone = asked && !busy && !list.some((t) => t.key === asked.key);
   useEffect(() => {
-    if (gone) setAsked(null);
+    if (!gone) return;
+    setAsked(null);
+    setWhy('Not closed: it is not ready any more.');
   }, [gone]);
 
   const confirm = async (ticket: ReadyTicket) => {
@@ -89,7 +92,12 @@ function useClosing(list: readonly ReadyTicket[]) {
     setAsked(ticket);
   };
 
-  return { asked, closed, why, busy, others, ask, keep: () => setAsked(null), confirm };
+  const focusBack = useFocusBack('.wg-hit');
+  const keep = () => {
+    focusBack();
+    setAsked(null);
+  };
+  return { asked, closed, why, busy, others, ask, keep, confirm };
 }
 
 interface ConfirmProps {
@@ -109,7 +117,7 @@ function Confirm({ ticket, off, onClose, onKeep }: ConfirmProps) {
       <Head>Close {ticket.key}?</Head>
       <span className="wg-s">It moves to Done and leaves this widget.</span>
       <span className="wg-grow" />
-      <span className="wg-btns">
+      <span className="wg-btns" onKeyDown={(e) => e.key === 'Escape' && onKeep()}>
         <button ref={button} type="button" className="an" disabled={off} onClick={onClose}>
           Close
         </button>
@@ -160,6 +168,9 @@ export function ReadyToClose(props: WidgetProps) {
   const closing = useClosing(list);
   const { asked, closed } = closing;
   const next = list.find((t) => t.key !== closed);
+  // the ticket after a closed one comes down into its place
+  const afterOne = useRef(false);
+  if (closed) afterOne.current = true;
   const done = closed !== null;
   const empty = !asked && !next && !done;
   const open = !asked && !done && next ? () => closing.ask(next) : undefined;
@@ -192,6 +203,9 @@ export function ReadyToClose(props: WidgetProps) {
       name="Ready to close"
       tone="green"
       what="finished tickets"
+      face={`${asked?.key}/${closed}/${next?.key}`}
+      title={asked || done ? undefined : next?.title}
+      arrives={!done && afterOne.current}
       empty={empty}
       onOpen={open}
       openLabel="Close the ticket"

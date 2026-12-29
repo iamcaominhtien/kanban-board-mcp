@@ -16,7 +16,7 @@ import { Board, type BoardProps } from './Board';
 import './home.css';
 import { Header } from './Header';
 import { floorOf, rowsAsked, shelfRows, shownColumns, type Box } from './layout';
-import { OPENING_MS, STAR_LOOP, useStill } from './motion';
+import { MOVE, OPENING_MS, STAR_LOOP, useStill } from './motion';
 import { Line, NoProject, Nothing } from './notices';
 import { Painting } from './Painting';
 import { defaultPlaces } from './places';
@@ -235,6 +235,11 @@ const deskStyle = (box: Box) =>
     '--desk-z': box.zoom,
     '--star-ms': `${STAR_LOOP.ms}ms`,
     '--star-frames': STAR_LOOP.frames,
+    // the moves of a widget, as the styles read their times
+    '--fade-ms': `${MOVE.fadeIn.ms}ms`,
+    '--arrive-ms': `${MOVE.enter.ms}ms`,
+    '--tint-ms': `${MOVE.tint.ms}ms`,
+    '--ease-out': MOVE.fadeIn.easing,
   }) as CSSProperties;
 
 /** The Home screen. */

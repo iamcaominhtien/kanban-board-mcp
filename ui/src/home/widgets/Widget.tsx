@@ -1,5 +1,5 @@
 /** The frame every widget shares: its ground, the whole-widget button and the words while it loads or fails. */
-import type { HTMLAttributes, KeyboardEvent, MouseEvent, ReactNode } from 'react';
+import { useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { WidgetSize } from '../layout';
 import type { WidgetProps } from './types';
 
@@ -41,6 +41,10 @@ export interface FrameProps extends Pick<WidgetProps, 'size' | 'state' | 'off' |
   onOpen?: () => void;
   /** What that button is called when not "Open …" or the widget's name. */
   openLabel?: string;
+  /** What the content is about: a change of it fades the new content in. */
+  face?: string;
+  /** The content takes the place of something that just left: it comes down into it. */
+  arrives?: boolean;
   /** Says what the widget has no room for. */
   title?: string;
   /** Set when the widget's project is gone: it says so, and offers to add one. */
@@ -66,13 +70,29 @@ function onlyOnce(event: MouseEvent | KeyboardEvent) {
   event.stopPropagation();
 }
 
+/**
+ * Whether content arrives where there was nothing, so that it comes down into its place (`states.json`, "something
+ * arrives").
+ */
+function useArrival(ready: boolean, empty: boolean): boolean {
+  const [last, setLast] = useState({ ready, empty, arrived: false });
+  if (last.ready !== ready || last.empty !== empty) {
+    const arrived = ready && !empty && last.ready && last.empty;
+    setLast({ ready, empty, arrived });
+    return arrived;
+  }
+  return last.arrived;
+}
+
 /** A widget. `children` is its content once it is read. */
 export function Frame(props: FrameProps) {
   const { id, name, tone, size, state, off, retry, onOpen, onAdd, children, what = 'the project' } = props;
   const ready = state === 'ready' && !onAdd;
+  const empty = props.empty ?? false;
+  const arrived = useArrival(ready, empty) || props.arrives;
   return (
     <section
-      className={`wg wg-${size} wg-k-${id} t-${groundOf(tone, state, props.empty ?? false)}`}
+      className={`wg wg-${size} wg-k-${id} t-${groundOf(tone, state, empty)}`}
       aria-label={name}
       title={props.title}
       {...props.holds}
@@ -82,7 +102,8 @@ export function Frame(props: FrameProps) {
       {ready && onOpen && (
         <button type="button" className="wg-hit" aria-label={props.openLabel ?? name} disabled={off} onClick={onOpen} />
       )}
-      <div className="wg-p">
+      {/* drawn anew when its face changes: that is what fades the new content in */}
+      <div key={`${state}/${empty}/${props.face ?? ''}`} className={arrived ? 'wg-p wg-arrives' : 'wg-p'}>
         {ready && children}
         {state === 'ready' && onAdd && (
           <>

@@ -1483,3 +1483,39 @@ async fn the_widgets_get_a_week_of_tokens_the_time_a_limit_opened_and_how_many_a
     assert_eq!(body["waiting_on"].as_array().unwrap().len(), 5);
     assert_eq!(body["waiting_on_total"], 6);
 }
+
+/// Home loaded while an answer is held still offers "Undo".
+#[tokio::test]
+async fn an_answer_the_board_still_holds_is_listed_apart_from_the_open_questions() {
+    if !skip_unless_available("an_answer_the_board_still_holds_is_listed_apart_from_the_open_questions") {
+        return;
+    }
+    let h = start().await;
+    h.projects(&[("p1", "One", "ONE")]).await;
+    h.add("ticket", vec![ticket("ONE-1", "p1", json!({}))]).await;
+    let outside = h
+        .server
+        .client()
+        .header("accept", "application/json, text/event-stream")
+        .header("x-kanban-client", "home-test")
+        .header("x-kanban-client-name", "claude-code");
+    let asked = outside
+        .post(
+            "/mcp/",
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ask_person",
+                "arguments": {"question": "Which one?", "ticket_id": "ONE-1",
+                    "options": [{"key": "a", "label": "A", "suggested": true}, {"key": "b", "label": "B"}]}}}),
+        )
+        .await;
+    assert!(asked.status == 200, "{}", asked.text());
+    let body = h.home("", "").await;
+    assert!(body.get("answering").is_none(), "{body:#}");
+    let id = body["questions"][0]["id"].as_str().expect("the question").to_string();
+
+    let answered = h.c.post(&format!("/questions/{id}/answer"), json!({"key": "a"})).await;
+    assert!(answered.status == 200, "{}", answered.text());
+    let body = h.home("", "").await;
+    assert_eq!(body["questions"].as_array().map(Vec::len), Some(0), "{body:#}");
+    assert_eq!(body["answering"][0]["id"], id.as_str(), "{body:#}");
+    assert!(body["answering"][0]["undo_left_ms"].as_i64().is_some_and(|left| left > 0), "{body:#}");
+}

@@ -63,6 +63,8 @@ export interface HomeSnapshot {
   reviews: { key: string; title: string; by: string; since: string | null }[];
   /** The open questions, as `GET /questions` gives them. */
   questions?: Question[];
+  /** Set while the board holds an answer it may still give back. */
+  answering?: Question[];
   /** The person's open tickets whose due date has passed, the oldest date first. */
   overdue?: { key: string; title: string; due: string }[];
   readyToClose?: ReadyTicket[];

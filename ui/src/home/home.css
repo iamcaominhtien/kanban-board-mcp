@@ -1066,3 +1066,56 @@ body:has(.desk) {
 .desk .wg-link:focus-visible {
   outline-offset: calc(var(--space-3) * -1);
 }
+
+/* the moves of a widget (`states.json`); their times are in `motion.ts`, and nothing moves when Home stands still */
+.desk.is-live .wg-p {
+  animation: home-fade var(--fade-ms) var(--ease-out) backwards;
+}
+.desk.is-live .wg-p.wg-arrives {
+  animation: home-drop var(--arrive-ms) var(--ease-out) backwards;
+}
+@keyframes home-drop {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--space-24) * -1));
+  }
+}
+.desk.is-live .an,
+.desk.is-live .wg-hit {
+  transition:
+    background-color var(--tint-ms) var(--ease-out),
+    box-shadow var(--tint-ms) var(--ease-out),
+    outline-color var(--tint-ms) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk.is-live .wg-p,
+  .desk.is-live .wg-p.wg-arrives {
+    animation: none;
+  }
+  .desk.is-live .an,
+  .desk.is-live .wg-hit {
+    transition: none;
+  }
+}
+/* a yellow ring is lost on a light ground */
+.desk .wg.t-yellow :focus-visible,
+.desk .wg.t-orange :focus-visible,
+.desk .wg.t-late :focus-visible,
+.desk .wg.t-sky :focus-visible,
+.desk .wg.t-green :focus-visible,
+.desk .wg.t-paper :focus-visible {
+  outline-color: var(--night);
+}
+/* room for the ring of a link beside its letters */
+.desk .wg-link {
+  margin-inline: calc(var(--space-6) * -1);
+  padding-inline: var(--space-6);
+}
+.desk .wg-h span + span {
+  font-weight: var(--weight-500);
+}
+/* a word longer than a line breaks, so that the clamp can cut it with … */
+.desk .wg-b,
+.desk .wg-s {
+  overflow-wrap: anywhere;
+}

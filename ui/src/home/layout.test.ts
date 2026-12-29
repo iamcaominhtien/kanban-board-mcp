@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cardLabel, cardOf, fill, since, stepLine, type CardView } from './cards';
 import { boxOf, fits, floorOf, rowsAsked, shelfRows, shownColumns, slot, type Place } from './layout';
 import { defaultPlaces } from './places';
+import { defaultPlaces } from './places';
 import type { HomeColumn, HomeTicket } from './types';
 
 const column = (status: HomeColumn['status']): HomeColumn => ({ status, name: status, total: 0, tickets: [] });
@@ -136,5 +137,19 @@ describe('a window too narrow for the whole shelf', () => {
     expect(of('open_board')).toMatchObject({ col: 5, row: 0 });
     // a wide window leaves them where the design puts them
     expect(defaultPlaces('16x10', 10).find((p) => p.id === 'open_board')).toMatchObject({ col: 8, row: 0 });
+  });
+});
+
+describe('a window with fewer squares than the layout', () => {
+  it('draws no widget over another', () => {
+    for (const ratio of ['16x10', '16x9', '21x9', '9x16'] as const) {
+      for (let cols = 6; cols <= 16; cols += 1) {
+        const taken = defaultPlaces(ratio, cols).flatMap(({ col, row, size }) => {
+          const [wide, tall] = size.split('x').map(Number);
+          return Array.from({ length: wide * tall }, (_, i) => `${col + (i % wide)}/${row + Math.floor(i / wide)}`);
+        });
+        expect(new Set(taken).size, `${ratio} with ${cols}`).toBe(taken.length);
+      }
+    }
   });
 });

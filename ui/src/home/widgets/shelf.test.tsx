@@ -232,6 +232,41 @@ describe('Your turn, when things change around it', () => {
   });
 });
 
+describe('what a person does not lose', () => {
+  it('keeps what was typed after "Undo", and gives the focus to what took the button\'s place', async () => {
+    show('your_turn', snapshot({ questions: [question('q1', { options: [] })] }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'notes.md' } });
+    await click('Send');
+    await click('Undo');
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('notes.md');
+    expect(document.activeElement).toBe(button('Send'));
+  });
+
+  it('gives the focus back to the widget after "Keep", and "Escape" keeps too', async () => {
+    const list = [{ key: 'KAN-5', title: 't', criteriaDone: 1, criteriaTotal: 1, testsPass: true }];
+    show('ready_to_close', snapshot({ readyToClose: list }));
+    await click('Close the ticket');
+    await click('Keep');
+    expect(document.activeElement).toBe(button('Close the ticket'));
+    await click('Close the ticket');
+    fireEvent.keyDown(button('Close'), { key: 'Escape' });
+    expect(said()).not.toContain('Close KAN-5?');
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('offers "Undo" for an answer the board still holds when Home opens, once', async () => {
+    const held = question('q1', { state: 'answering', answer: { key: 'url', label: 'In the URL' }, undoLeftMs: 7000 });
+    const update = show('your_turn', snapshot({ questions: [], answering: [held] }));
+    await wait();
+    expect(said()).toContain('In the URL: sent in 10 s');
+    await click('Undo');
+    update(snapshot({ questions: [question('q1')], answering: [{ ...held }] }));
+    await wait();
+    expect(said()).not.toContain('sent in');
+    expect(button('In the URL')).toBeTruthy();
+  });
+});
+
 describe('Checks', () => {
   it('draws the failed pull request first, and says how many have no room', () => {
     const pulls = ['passed', 'passed', 'passed', 'failed'].map((state, i) => ({
