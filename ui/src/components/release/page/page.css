@@ -524,8 +524,11 @@ button.rp-group-head:hover {
   gap: 8px;
 }
 
+/* its own white tile, so that it shows on the navy head */
 .rp-road-lead {
   position: absolute;
+  border-radius: 6px;
+  background-color: #fff;
   bottom: 100%;
   left: 50%;
   transform: translateX(-50%);
@@ -583,5 +586,18 @@ button.rp-group-head:hover {
 
   to {
     clip-path: inset(0);
+  }
+}
+
+.rp-answers {
+  display: contents;
+}
+
+/* "Go, release 5.12" stays on one line on a phone */
+@media (width <= 600px) {
+  .gl .rp-home .go-go > .rl-btn {
+    padding: 10px 12px;
+    font-size: 16px;
+    white-space: nowrap;
   }
 }

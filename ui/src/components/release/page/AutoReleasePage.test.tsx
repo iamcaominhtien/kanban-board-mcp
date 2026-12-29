@@ -454,7 +454,12 @@ describe('releasepage.aside, what can go another way', () => {
     const window_ = await screen.findByRole('dialog');
     fireEvent.change(within(window_).getByRole('textbox'), { target: { value: 'good enough' } });
     fireEvent.click(within(window_).getByRole('button', { name: /Accept/ }));
+    await waitFor(() => expect(window_.textContent).toContain("Couldn't accept it."));
+    // the window says it while it is open: the card only after it
+    expect(card().textContent).not.toContain("Couldn't accept it.");
+    fireEvent.click(within(window_).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(card().textContent).toContain("Couldn't accept it. Nothing was changed."));
+    expect(document.activeElement).toBe(within(card()).getByRole('button', { name: 'Try again' }));
   });
 
   it('card_again, no_note, conflict and stopped: the words of the design', async () => {
@@ -559,6 +564,30 @@ describe('releasepage.page, the other states', () => {
   });
 });
 
+describe('releasepage.page, waiting and resting', () => {
+  const chip = (text: string) => [...document.querySelectorAll('.rl-chip')].find((el) => el.textContent === text);
+  const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it('waiting: the chip first, then the line with "Answer" in it', async () => {
+    const ask = question({ id: 'w1', projectId: 'kan', ticketId: 'KAN-201', state: 'open', level: 'stops' });
+    board.questions = [ask];
+    show(release({ questions: 1, tickets: [row(201, { state: 'at_work', waits: 'answer' })] }));
+    await shows('Nothing else can start until you answer');
+    const line = [...document.querySelectorAll('.rl-note')].find((el) => el.textContent?.includes('Nothing else'))!;
+    expect(before(chip('Waits for your answer')!, line)).toBe(true);
+    expect(within(line as HTMLElement).getByRole('button', { name: 'Answer' })).toBeTruthy();
+  });
+
+  it('rests: "Rests until" is a chip above the line', async () => {
+    const rest = { window: 'five_hour' as const, used: 78, keep: 25, until: '2026-12-29T18:00:00Z' };
+    show(release({ rest, tickets: [row(205, { state: 'waiting' })] }));
+    await shows('You keep 25%');
+    expect([...document.querySelectorAll('.rl-chip')].some((el) => el.textContent?.startsWith('Rests until'))).toBe(
+      true,
+    );
+  });
+});
+
 describe('releasepage.choices', () => {
   it('open: the two lists; Esc closes them and not the page', async () => {
     show();
@@ -576,10 +605,14 @@ describe('releasepage.choices', () => {
 
 describe('releasepage.first', () => {
   it('picture: the note brings the picture into focus', async () => {
+    // it would move the frame of the app, not only the page
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = into;
     board.go = beforeGo({ pictures: [{ ticket: 'KAN-201', title: 'Step 201', url: '/uploads/a.png', seen: false }] });
     requestPictureFocus('KAN-200', 'KAN-201');
     show(without('KAN-201', { picture: '/uploads/a.png' }));
     await waitFor(() => expect(document.activeElement?.getAttribute('data-shot')).toBe('KAN-201'));
+    expect(into).not.toHaveBeenCalled();
   });
 
   it('no_picture: says so and opens the ticket', async () => {

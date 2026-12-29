@@ -153,19 +153,32 @@ export function StandingLines({
   quiet,
   onAnswer,
   ready,
-}: Readonly<{ standing: Standing; quiet: boolean; onAnswer: () => void; ready: boolean }>) {
+  page = false,
+}: Readonly<{
+  standing: Standing;
+  quiet: boolean;
+  onAnswer: () => void;
+  ready: boolean;
+  /** As the release page draws it: the chip first, and "Answer" as a link in the line. */
+  page?: boolean;
+}>) {
   const { note, strong, line, asks } = standing;
   const keep = (
     <TextLink onClick={() => openSettingsAt({ page: 'ai', setting: 'ai-alone' })}>Change what you keep</TextLink>
   );
+  const answer = page && asks && !quiet ? <TextLink onClick={onAnswer}>Answer</TextLink> : undefined;
+  let action = note?.link === 'keep' ? keep : undefined;
+  action ??= answer;
   return (
     <>
+      {page && asks && <StateChip chip={{ text: 'Waits for your answer', tone: 'warn' }} mark="asks" />}
+      {page && strong && <StateChip chip={{ text: strong, tone: 'work', icon: 'pause' }} mark="rests" />}
       {note && (
-        <Note tone={note.tone} icon={note.icon} action={note.link === 'keep' ? keep : undefined}>
+        <Note tone={note.tone} icon={note.icon} action={action}>
           {note.text}
         </Note>
       )}
-      {asks && (
+      {!page && asks && (
         <div className="rl-line">
           <StateChip chip={{ text: 'Waits for your answer', tone: 'warn' }} mark="asks" />
           {!quiet && (
@@ -175,7 +188,7 @@ export function StandingLines({
           )}
         </div>
       )}
-      {strong && (
+      {!page && strong && (
         <p>
           <b>{strong}</b>
         </p>

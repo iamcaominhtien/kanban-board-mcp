@@ -144,6 +144,14 @@ function useNarrow(): boolean {
   return narrow;
 }
 
+/** Scrolls the page only: `scrollIntoView` also moves the frame of the app, which then stays shifted. */
+function bringIntoView(el: HTMLElement) {
+  const scroller = el.closest<HTMLElement>('.rl-scroll');
+  if (!scroller) return;
+  const at = el.getBoundingClientRect();
+  scroller.scrollTop += at.top - scroller.getBoundingClientRect().top - (scroller.clientHeight - at.height) / 2;
+}
+
 /** Brings the person to the picture the note was about, once it is there. */
 function usePicture(release: Release, onOpenTicket: (key: string) => void): ReactNode {
   const [wanted, done] = usePictureFocus(release.key);
@@ -157,7 +165,7 @@ function usePicture(release: Release, onOpenTicket: (key: string) => void): Reac
       if (document.querySelector('button[data-shot]')) done();
       return;
     }
-    shot.scrollIntoView?.({ block: 'center' });
+    bringIntoView(shot);
     shot.focus({ preventScroll: true });
     done();
   });
@@ -229,6 +237,7 @@ function Body({ release, since, lost, ticket, allTickets = [], nav, onOpenTicket
       offline={offline}
       actions={actions}
       onAccept={(key) => setAsking({ what: 'accept', ticket: key })}
+      accepting={asking?.what === 'accept'}
     />
   );
   let change: 'on' | 'off' | 'none' = offline ? 'off' : 'on';
@@ -239,7 +248,7 @@ function Body({ release, since, lost, ticket, allTickets = [], nav, onOpenTicket
       <div className="rp-main">
         {narrow && cards}
         <Notes release={release} offline={offline} since={since} me={me} actions={actions} />
-        <StandingLines standing={standing} quiet={viewer.quiet} onAnswer={openNeedsYou} ready={false} />
+        <StandingLines standing={standing} quiet={viewer.quiet} onAnswer={openNeedsYou} ready={false} page />
         {joined && <Note>{joined} joined just now.</Note>}
         <TicketGroups
           release={release}
@@ -255,7 +264,13 @@ function Body({ release, since, lost, ticket, allTickets = [], nav, onOpenTicket
         {!narrow && cards}
         {list}
         <QuestionsLine release={release} />
-        <ChosenForYou ticketId={release.key} onOpen={onOpenTicket} variant="page" change={change} />
+        <ChosenForYou
+          ticketId={release.key}
+          onOpen={onOpenTicket}
+          variant="page"
+          change={change}
+          empty={release.chose?.length ? 'Nothing left to change.' : undefined}
+        />
         {bar}
       </aside>
     </div>

@@ -34,6 +34,8 @@ interface CardProps {
   offline: boolean;
   actions: ReleaseActions;
   onAccept: () => void;
+  /** The window of "Accept anyway" is open: it says itself why it failed. */
+  accepting?: boolean;
 }
 
 /** The buttons of a card, and why one of them is off. */
@@ -113,6 +115,11 @@ function AskedCard({ question, release, ticket, viewer, offline, onAccept }: Rea
   const actions = useCardActions(question);
   const left = useSecondsLeft(question);
   const paused = release.state === 'paused';
+  const buttons = useRef<HTMLDivElement>(null);
+  const undone = actions.notice === 'undone' && question.state === 'open';
+  useEffect(() => {
+    if (undone) buttons.current?.querySelector('button')?.focus();
+  }, [undone]);
   const failure = actions.failure?.kind === 'send' ? actions.failure : null;
   const failed = failure?.body.key as Choice | undefined;
   const picked = actions.pending?.key ?? question.answer?.key;
@@ -162,14 +169,16 @@ function AskedCard({ question, release, ticket, viewer, offline, onAccept }: Rea
       <Why release={release} ticket={ticket} viewer={viewer} />
       {goesOn && <p>{goesOn}</p>}
       {release.canChange && (
-        <Answers
-          ticket={ticket}
-          paused={paused}
-          off={offline ? 'Not connected' : null}
-          busy={(actions.pending?.key as Choice | undefined) ?? null}
-          onPick={(key) => void actions.send({ key })}
-          onAccept={onAccept}
-        />
+        <div className="rp-answers" ref={buttons}>
+          <Answers
+            ticket={ticket}
+            paused={paused}
+            off={offline ? 'Not connected' : null}
+            busy={(actions.pending?.key as Choice | undefined) ?? null}
+            onPick={(key) => void actions.send({ key })}
+            onAccept={onAccept}
+          />
+        </div>
       )}
     </>
   );
@@ -234,10 +243,19 @@ function AsideCard(props: Readonly<CardProps>) {
   const { data, isLoading } = useTicketQuestions(projectId, ticket.key);
   const question = questionOf(data, release, ticket);
   const failed = failedAnswer(data, release, ticket);
-  const notAccepted = actions.acceptProblems[ticket.key];
+  const notAccepted = props.accepting ? undefined : actions.acceptProblems[ticket.key];
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!notAccepted) return undefined;
+    // after the closing window has handed the focus back to the button that opened it
+    const timer = window.setTimeout(() =>
+      section.current?.querySelector<HTMLButtonElement>('.rl-note button')?.focus(),
+    );
+    return () => window.clearTimeout(timer);
+  }, [notAccepted]);
   const again = () => void (failed === 'once' ? actions.tryAgain(ticket.key) : actions.moveOut(ticket.key));
   return (
-    <section className="rp-aside" data-ticket={ticket.key} aria-label={`Set aside: ${ticket.key}`}>
+    <section className="rp-aside" data-ticket={ticket.key} aria-label={`Set aside: ${ticket.key}`} ref={section}>
       <div className="rp-aside-head">
         <h2 className="rp-h3">Set aside: {ticket.key}</h2>
         <span aria-hidden="true">
@@ -288,8 +306,11 @@ function DoneCard({
 }>) {
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    // the button that was pressed is gone: the card says what came of it
-    if (done !== 'left' && document.activeElement === document.body) head.current?.focus();
+    // the button that was pressed is gone: the focus goes to what can be done next, else to what came of it
+    const now = document.activeElement;
+    if (now !== document.body && !now?.hasAttribute('data-release-title')) return;
+    const next = done === 'left' ? head.current?.parentElement?.querySelector('button') : head.current;
+    next?.focus();
   }, [done]);
   const [busy, setBusy] = useState(false);
   const problem = actions.rowProblems[ticket.key];

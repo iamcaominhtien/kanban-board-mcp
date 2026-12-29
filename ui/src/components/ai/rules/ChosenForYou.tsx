@@ -85,6 +85,7 @@ export function ChosenForYou({
   onOpen,
   variant = 'mark',
   change: changeable = 'on',
+  empty = 'Nothing was chosen for you.',
 }: Readonly<{
   ticketId: string;
   onOpen: (key: string) => void;
@@ -92,6 +93,8 @@ export function ChosenForYou({
   variant?: 'mark' | 'page';
   /** Whether a choice can be changed from here: `off` shows the link without doing anything, `none` leaves it out. */
   change?: 'on' | 'off' | 'none';
+  /** What the page variant says with no choice in its list. */
+  empty?: string;
 }>) {
   const paged = variant === 'page';
   const qc = useQueryClient();
@@ -174,7 +177,7 @@ export function ChosenForYou({
       {open && (
         <>
           <h3>Chosen for you, easy to change</h3>
-          {paged && data?.length === 0 && <p className="rl-muted">Nothing was chosen for you.</p>}
+          {paged && data?.length === 0 && <p className="rl-muted">{empty}</p>}
           {paged && !data && isError && <p className="rl-muted">Couldn&apos;t load what was chosen.</p>}
           {/* the question takes the list's place */}
           <ul className="ch-list" hidden={again !== null}>
