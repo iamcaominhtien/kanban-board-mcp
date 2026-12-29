@@ -40,9 +40,12 @@ impl Out {
         let ops = json!({"worktrees": {"on": true, "handover": handover},
             "commands": {"test": TEST, "lint": "", "build": ""}});
         b.f.c.patch(&format!("/projects/{}/ai/settings", b.pid), json!({"ops": ops})).await.assert_status(200);
+        // in a release named `.._slow` the last ticket stays at work for a while
+        let slow = name.ends_with("_slow").then(|| b.tickets.last().cloned()).flatten();
         let cases = b.tickets.iter().map(|key| {
+            let wait = if slow.as_ref() == Some(key) { "sleep 45; " } else { "" };
             format!(
-                "ai/{key}-*) echo done > {key}.txt; git add -A; \
+                "ai/{key}-*) {wait}echo done > {key}.txt; git add -A; \
                  git -c user.email=t@t -c user.name=T commit -qm '{key}' || true\n;;\n"
             )
         });
@@ -425,6 +428,18 @@ async fn test_a_base_branch_that_moved_is_brought_in_and_a_conflict_is_one_ticke
 
     // that ticket joins without bringing the two sides together: the line offers one more, and it is another one
     until(60, async || o.line("checks").await["fix"] == true).await;
+    // a merge somebody left open in the release's folder: no ticket can be made, and the press says why
+    let folder = o.folder();
+    let merge = std::process::Command::new("git")
+        .args(["-c", "user.email=t@t", "-c", "user.name=T", "merge", "--no-commit", "--no-ff", "main"])
+        .current_dir(&folder)
+        .output()
+        .expect("git runs");
+    assert!(!merge.status.success(), "it clashes");
+    let refused = b.act("fix", json!({"line": "checks"})).await;
+    refused.assert_status(409);
+    assert!(refused.text().contains("The folder is"), "{}", refused.text());
+    git(&folder, &["merge", "--abort"]);
     let second = b.act("fix", json!({"line": "checks"})).await;
     second.assert_status(201);
     assert_ne!(second.json()["ticket"], first.as_str());
@@ -561,4 +576,54 @@ async fn test_a_red_check_a_pass_that_did_not_finish_and_a_gone_branch_are_said(
     git(&b.repo, &["branch", "release/5.12", from]);
     until(40, async || o.line("checks").await["ok"] == true).await;
     assert!(folder.join(".git").exists(), "the folder is made again");
+}
+
+#[tokio::test]
+async fn test_a_finding_names_its_ticket_and_a_second_press_makes_no_other() {
+    let Some(o) = Out::start("go_finding", 1, "pr", "{}").await else { return };
+    let (b, t) = (&o.b, &o.b.tickets[0]);
+    o.ticked().await;
+    let find = async |id: &str| {
+        let sql = "INSERT INTO review_finding (id, ticket_id, text, must_fix, state, by_name, at) \
+                   VALUES (?, ?, 'The filter is lost', 1, 'open', 'Reviewer', '2026-01-01T00:00:00Z')";
+        common::exec(&b.f.server, sql, &[json!(id), json!(t)]).await;
+    };
+    find("one").await;
+    let press = async || b.act("fix", json!({"line": "findings"})).await;
+    let made = press().await;
+    made.assert_status(201);
+    let made = made.json()["ticket"].as_str().expect("key").to_string();
+    let held = async || b.view().await["tickets"].as_array().map_or(0, Vec::len);
+    // the ticket made for it is in, and the finding is still open: the line names it and offers no other
+    until(90, async || o.line("tickets").await["ok"] == true).await;
+    let line = o.line("findings").await;
+    assert_eq!(line["ticket"]["key"], made.as_str(), "{line}");
+    assert_eq!(line["fix"], Value::Null, "{line}");
+    let words = line["ticket"]["title"].as_str().unwrap_or_default();
+    assert!(words.contains("still open") && words.contains(t.as_str()), "{words}");
+    let again = press().await;
+    again.assert_status(201);
+    assert_eq!((again.json()["ticket"].as_str(), held().await), (Some(made.as_str()), 2));
+    // another finding has no ticket yet, so it gets its own
+    find("two").await;
+    assert_eq!(o.line("findings").await["fix"], true);
+    let other = press().await;
+    other.assert_status(201);
+    assert_ne!(other.json()["ticket"], made.as_str());
+    assert_eq!(held().await, 3);
+}
+
+#[tokio::test]
+async fn test_the_first_ticket_that_joins_ticks_the_checks_and_notes_stay_written() {
+    let Some(o) = Out::start("go_first_slow", 2, "pr", "{}").await else { return };
+    let b = &o.b;
+    until(60, async || o.line("tickets").await["text"] == "1 at work").await;
+    until(20, async || o.line("checks").await["ok"] == true).await;
+    assert_eq!(o.line("notes").await["ok"], false, "no notes are written yet");
+
+    // once they are written, a ticket added later does not unwrite them
+    o.ticked().await;
+    b.act("not-yet", json!({"text": "One more thing.", "request_key": "one"})).await.assert_status(201);
+    let line = o.line("notes").await;
+    assert_eq!(line["ok"], true, "{line}");
 }

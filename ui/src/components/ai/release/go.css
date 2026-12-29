@@ -43,6 +43,11 @@
   font-size: 19px;
 }
 
+/* the ring of the design, on everything of the section; a window keeps the app's own */
+.rl .go :is(button, a, textarea, [tabindex='-1']):focus-visible {
+  outline-color: #2f55b0;
+}
+
 .go-stack {
   display: flex;
   flex-direction: column;

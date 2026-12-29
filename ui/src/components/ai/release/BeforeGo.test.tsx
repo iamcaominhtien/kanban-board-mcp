@@ -336,6 +336,37 @@ describe('go.send: Go and what follows', () => {
     expect(words()).not.toContain('Not sent:');
   });
 
+  const UNKNOWN = 'No answer from the board, so it is not known whether that was done. The list was read again.';
+
+  it('no answer: says it is not known, reads the list again, and leaves when it turns out sent', async () => {
+    http.post.mockRejectedValue(new Error('timeout'));
+    show(ready());
+    await shows('6 of 6');
+    press(GO);
+    press('Go');
+    await shows(UNKNOWN);
+    expect(words()).not.toContain('Nothing was changed');
+    expect(http.get.mock.calls.length).toBeGreaterThan(1);
+    board.now = ready({ state: 'handed_over', pr: PR });
+    await act(() => client.invalidateQueries({ queryKey: releaseKeys.all }));
+    await shows('does not have 5.12 yet');
+    expect(words()).not.toContain(UNKNOWN);
+  });
+
+  it('no answer, and the list shows it sent: nothing more is said', async () => {
+    http.post.mockImplementation(async () => {
+      board.now = ready({ state: 'handed_over', pr: PR });
+      throw { response: { status: 502 } };
+    });
+    show(ready());
+    await shows('6 of 6');
+    press(GO);
+    press('Go');
+    await shows('does not have 5.12 yet');
+    expect(words()).not.toContain('No answer from the board');
+    expect(words()).not.toContain("Couldn't send");
+  });
+
   it.each([
     ['push_failed', 'push_failed', "Couldn't push. The release is still ready.", 'remote: Permission denied'],
     ['pr_failed', 'pr_failed', 'release/5.12 is pushed, but the pull request could not be opened.', 'gh: HTTP 502'],

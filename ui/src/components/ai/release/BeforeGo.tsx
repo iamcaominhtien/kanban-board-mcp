@@ -25,15 +25,24 @@ interface Said {
   second?: boolean;
   /** Said of a list that was not ticked: it leaves once the list is ticked again. */
   untilTicked?: boolean;
+  /** Said when no answer came back: how the release stood then. It leaves once that changes. */
+  stood?: string;
 }
+
+const NO_ANSWER = 'No answer from the board, so it is not known whether that was done.';
 
 /** The server's own words when it refused, null when nothing came back. */
 function refusal(error: unknown): string | null {
   const status = (error as { response?: { status?: number } }).response?.status ?? 0;
-  return [400, 403, 404, 409].includes(status) ? extractError(error) : null;
+  return [400, 401, 403, 404, 409, 422].includes(status) ? extractError(error) : null;
 }
 
 const linesOf = (data: Data) => data.lines.map((l) => `${l.state}:${l.text ?? ''}`).join('|');
+
+const isSent = (data: Data) => data.state === 'handed_over' || data.state === 'released';
+
+/** What tells that something became of what was pressed. */
+const standing = (data: Data) => `${data.state}|${linesOf(data)}|${data.failed?.detail ?? ''}`;
 
 /**
  * Whether the list changed by itself a moment ago: not at the first look, and not by what was just pressed. `press`
@@ -67,14 +76,17 @@ function useChangedByItself(data: Data | undefined) {
 }
 
 /** What the last press said. It goes by itself when it no longer holds. */
-function useSaid(ticked: boolean) {
+function useSaid(data: Data | undefined) {
   const [said, setSaid] = useState<Said | null>(null);
+  const ticked = !!data?.ok;
+  const now = data ? standing(data) : '';
   useEffect(() => {
     if (said?.untilTicked && ticked) setSaid(null);
+    if (said?.stood !== undefined && said.stood !== now) setSaid(null);
     if (!said?.second) return;
     const timer = window.setTimeout(() => setSaid(null), CHANGED_MS);
     return () => window.clearTimeout(timer);
-  }, [said, ticked]);
+  }, [said, ticked, now]);
   return [said, setSaid] as const;
 }
 
@@ -230,7 +242,7 @@ export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) 
   const online = useOnline();
   const [busy, setBusy] = useState(false);
   const data = query.data;
-  const [said, setSaid] = useSaid(!!data?.ok);
+  const [said, setSaid] = useSaid(data);
   const { changed, press, pressed } = useChangedByItself(data);
 
   if (!data) {
@@ -269,20 +281,30 @@ export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) 
     await qc.invalidateQueries({ queryKey: releaseKeys.all });
     void qc.invalidateQueries({ queryKey: ['tickets'] });
   };
-  const refused = (error: unknown, nothing: string) => {
+  const reads = () => qc.getQueryState(releaseKeys.beforeGo(releaseKey))?.dataUpdateCount ?? 0;
+  /** Says why a press did nothing: in the server's words, or that nothing came back and so nothing is known. */
+  const say = (error: unknown, readBefore: number) => {
     const words = refusal(error);
-    setSaid({ tone: 'warn', text: words ?? nothing, untilTicked: !!words?.startsWith('Not sent:') });
+    if (words) {
+      setSaid({ tone: 'warn', text: words, untilTicked: words.startsWith('Not sent:') });
+      return;
+    }
+    const seen = cached();
+    if (!seen || isSent(seen)) return;
+    const text = reads() > readBefore ? `${NO_ANSWER} The list was read again.` : NO_ANSWER;
+    setSaid({ tone: 'warn', text, stood: standing(seen) });
   };
   /** Sends what a person pressed; a refusal is said in the server's words, and the list is read again. */
-  const send = async (what: () => Promise<unknown>, nothing: string) => {
+  const send = async (what: () => Promise<unknown>) => {
     setSaid(null);
     press();
     try {
       await what();
       await look();
     } catch (error) {
+      const before = reads();
       await look();
-      refused(error, nothing);
+      say(error, before);
     } finally {
       pressed(cached());
     }
@@ -296,9 +318,10 @@ export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) 
       keep(now);
       if (now.already) setSaid({ tone: 'plain', text: `${now.already} pressed Go just now.`, second: true });
     } catch (error) {
+      const before = reads();
       await look();
-      // a push or a merge that failed is said by the list itself
-      if (!cached()?.failed) refused(error, "Couldn't send. Nothing was changed.");
+      // a push or a merge the server says has failed is said by the list itself
+      if (!(refusal(error) && cached()?.failed)) say(error, before);
     } finally {
       pressed(cached());
       setBusy(false);
@@ -314,7 +337,7 @@ export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) 
       pressed(cached());
     }
   };
-  const sent = data.state === 'handed_over' || data.state === 'released';
+  const sent = isSent(data);
 
   return (
     <section className="go" id="before-go" aria-labelledby="before-go-head">
@@ -329,29 +352,15 @@ export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) 
             line={line}
             off={off}
             onOpenTicket={onOpenTicket}
-            onFix={() =>
-              void send(
-                () => releaseApi.fixLine(releaseKey, line.key),
-                "Couldn't make the ticket. Nothing was changed.",
-              )
-            }
-            onRetry={() => void send(() => releaseApi.lastPass(releaseKey), "Couldn't start it. Nothing was changed.")}
+            onFix={() => void send(() => releaseApi.fixLine(releaseKey, line.key))}
+            onRetry={() => void send(() => releaseApi.lastPass(releaseKey))}
           />
         ))}
       </ul>
       {!off && data.bugs.length > 0 && (
-        <Bugs
-          bugs={data.bugs}
-          onAnswer={(choice) =>
-            void send(() => releaseApi.bugs(releaseKey, choice), "Couldn't send. Nothing was changed.")
-          }
-        />
+        <Bugs bugs={data.bugs} onAnswer={(choice) => void send(() => releaseApi.bugs(releaseKey, choice))} />
       )}
-      <GoPictures
-        data={data}
-        off={off}
-        onSeen={(urls) => void send(() => releaseApi.seen(releaseKey, urls), "Couldn't note it. Nothing was changed.")}
-      />
+      <GoPictures data={data} off={off} onSeen={(urls) => void send(() => releaseApi.seen(releaseKey, urls))} />
       {sent ? (
         <Sent data={data} second={!!said?.second} />
       ) : (

@@ -218,6 +218,15 @@ async fn merge(session: &Session, release: &release::Model, head: &str) -> Resul
         Ok(()) => Ok((None, None)),
         Err(git::NotMerged::Dirty(files)) => Err(Failed { kind: "dirty".into(), detail: git::named(&files) }),
         Err(git::NotMerged::Failed(why)) => Err(Failed { kind: "merge_failed".into(), detail: why }),
+        // nothing failed: the list was about an older base branch, as when it moved before the press
+        Err(git::NotMerged::Moved(commits)) => {
+            let base = &release.base_branch;
+            let moved = match commits {
+                0 => format!("{base} has new commits"),
+                _ => last_look::new_commits(base, commits),
+            };
+            return Err(Error::Refused(format!("Not sent: {moved}. The list was read again.")));
+        }
     })
 }
 

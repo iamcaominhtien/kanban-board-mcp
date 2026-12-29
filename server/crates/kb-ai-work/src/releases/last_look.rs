@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use kb_board::tickets::{self as board_tickets, CreatedOnce, NewTicket};
 use kb_db::entities::{ai_run, ai_worktree, release, release_ticket, review_finding, ticket};
-use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use kb_db::{Session, database};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -61,6 +61,8 @@ pub(crate) struct LastLook {
     pub blocked: Option<String>,
     /// The tickets made for an open line, by the line's key.
     pub fixes: BTreeMap<String, String>,
+    /// The ticket made for each `must fix` finding, by the finding's id.
+    pub found: BTreeMap<String, String>,
     /// Who pressed Go last.
     pub sent: Option<Sent>,
     /// Why the last Go did not work.
@@ -570,9 +572,21 @@ async fn make(
     Ok(id)
 }
 
+/// What came of bringing the base branch in.
+enum Brought {
+    /// It is in the release branch now.
+    In,
+    /// It clashes, and this new ticket says so.
+    Ticket(String),
+    /// It could not be tried: why.
+    Blocked(String),
+    /// It clashes, and the ticket made for that stands.
+    Nothing,
+}
+
 /// Brings the base branch into the release's folder. A conflict leaves both branches as they are and becomes a ticket
 /// of the release: one by itself for each time the two clash, and another one only when the owner asks (`again`).
-async fn bring_in(release: &release::Model, look: &LastLook, folder: &str, again: bool) -> Result<(), Error> {
+async fn bring_in(release: &release::Model, look: &LastLook, folder: &str, again: bool) -> Result<Brought, Error> {
     let key = release.ticket_id.clone();
     let base = &release.base_branch;
     // a merge this server was stopped in the middle of is taken back first
@@ -584,7 +598,9 @@ async fn bring_in(release: &release::Model, look: &LastLook, folder: &str, again
     };
     if let Err(why) = ready {
         let why = kb_base::secrets::redact(&format!("{why} The folder is {folder}."));
-        return change(&key, |look| look.blocked = Some(why)).await;
+        let said = why.clone();
+        change(&key, |look| look.blocked = Some(said)).await?;
+        return Ok(Brought::Blocked(why));
     }
     let message = format!("Bring {base} into release {}", release.version);
     match git::bring_base_in(folder, base, &message).await {
@@ -594,12 +610,17 @@ async fn bring_in(release: &release::Model, look: &LastLook, folder: &str, again
                 look.blocked = None;
                 look.conflict = None;
             })
-            .await
+            .await?;
+            Ok(Brought::In)
         }
         Err(git::Stopped::Conflict(files)) => {
             let session = database::session();
             if look.conflict.is_some() && !again {
-                return Ok(());
+                // the folder is all right again: what was in the way is not said any more
+                if look.blocked.is_some() {
+                    change(&key, |look| look.blocked = None).await?;
+                }
+                return Ok(Brought::Nothing);
             }
             let tip = git::tip(folder, base).await.map_err(other)?.unwrap_or_default();
             let title = format!("Bring in {base}: conflict in {}", files.join(", "));
@@ -612,26 +633,89 @@ async fn bring_in(release: &release::Model, look: &LastLook, folder: &str, again
             let before = look.conflict.as_deref().unwrap_or_default();
             let request = format!("{key}:conflict:{tip}:{before}");
             let made = make(&session, release, &title, &steps, &request, true).await?;
+            let kept = made.clone();
             change(&key, |look| {
-                look.conflict = Some(made);
+                look.conflict = Some(kept);
                 look.blocked = None;
             })
-            .await
+            .await?;
+            Ok(Brought::Ticket(made))
         }
-        Err(git::Stopped::Refused(why)) => change(&key, |look| look.blocked = Some(why)).await,
+        Err(git::Stopped::Refused(why)) => {
+            let said = why.clone();
+            change(&key, |look| look.blocked = Some(said)).await?;
+            Ok(Brought::Blocked(why))
+        }
     }
 }
 
-/// The open `must fix` findings of the release and its tickets: how many, and on which tickets.
-async fn findings(session: &Session, keys: &[String]) -> Result<(usize, Vec<String>), Error> {
-    let open = review_finding::Entity::find()
+/// The open `must fix` findings of the release and its tickets.
+async fn findings(session: &Session, keys: &[String]) -> Result<Vec<review_finding::Model>, Error> {
+    Ok(review_finding::Entity::find()
         .filter(review_finding::Column::TicketId.is_in(keys.iter().map(String::as_str)))
         .filter(review_finding::Column::MustFix.eq(true))
         .filter(review_finding::Column::State.eq("open"))
+        .order_by_asc(review_finding::Column::Id)
         .all(session)
-        .await?;
-    let on: BTreeSet<String> = open.iter().map(|finding| finding.ticket_id.clone()).collect();
-    Ok((open.len(), on.into_iter().collect()))
+        .await?)
+}
+
+/// The tickets whose findings count: the release's own, and those in it that were not taken out.
+fn counted(release: &str, rows: &[release_ticket::Model]) -> Vec<String> {
+    let out = TicketState::MovedOut.name();
+    let mut all: Vec<String> = rows.iter().filter(|row| row.state != out).map(|row| row.ticket_id.clone()).collect();
+    all.push(release.to_string());
+    all
+}
+
+/// The findings that have no ticket: none was made, or the one made was taken out of the release.
+fn uncovered<'a>(
+    open: &'a [review_finding::Model],
+    look: &LastLook,
+    rows: &[release_ticket::Model],
+) -> Vec<&'a review_finding::Model> {
+    let out = TicketState::MovedOut.name();
+    let covered = |finding: &&review_finding::Model| {
+        let made = look.found.get(&finding.id);
+        made.is_some_and(|id| rows.iter().any(|row| &row.ticket_id == id && row.state != out))
+    };
+    open.iter().filter(|finding| !covered(finding)).collect()
+}
+
+/// The ids of the tickets the findings of `on` are on, each once.
+fn holders(on: &[&review_finding::Model]) -> String {
+    let ids: BTreeSet<&str> = on.iter().map(|finding| finding.ticket_id.as_str()).collect();
+    ids.into_iter().collect::<Vec<_>>().join(", ")
+}
+
+/// The line of the findings: the ticket made for them is named, and one is offered for those that have none.
+async fn findings_line(session: &Session, seen: &Seen) -> Result<Line, Error> {
+    let open = findings(session, &counted(&seen.release.ticket_id, &seen.rows)).await?;
+    if open.is_empty() {
+        return Ok(if seen.keys.is_empty() {
+            Line::with("findings", "open", "Looked at once a ticket is in")
+        } else {
+            Line::done("findings")
+        });
+    }
+    let on = holders(&open.iter().collect::<Vec<_>>());
+    let many = if open.len() == 1 { "finding" } else { "findings" };
+    let mut line = Line::with("findings", "failed", format!("{} open must-fix {many} on {on}", open.len()));
+    let without = uncovered(&open, &seen.look, &seen.rows);
+    line.fix = !without.is_empty();
+    let with: Vec<&review_finding::Model> =
+        open.iter().filter(|finding| !without.iter().any(|one| one.id == finding.id)).collect();
+    // one that is still on its way says more than one that is in already
+    let made: Vec<&String> = with.iter().filter_map(|finding| seen.look.found.get(&finding.id)).collect();
+    if let Some(made) = made.iter().find(|made| on_its_way(&seen.rows, made)).or_else(|| made.first()) {
+        let after = if on_its_way(&seen.rows, made) {
+            format!("is in {} to fix it", seen.release.version)
+        } else {
+            format!("is in, and the finding is still open. Mark it fixed or declined on {}.", holders(&with))
+        };
+        line.ticket = named(session, made, Some(&after)).await?;
+    }
+    Ok(line)
 }
 
 /// Whether the release ticket holds release notes written at or after `after`.
@@ -814,6 +898,7 @@ async fn checks_line(session: &Session, seen: &Seen) -> Result<Line, Error> {
         if on_its_way(&seen.rows, made) {
             line.ticket = named(session, made, None).await?;
         } else {
+            line.text = look.blocked.clone().or(line.text);
             line.fix = true;
         }
         return Ok(line);
@@ -833,19 +918,12 @@ async fn checks_line(session: &Session, seen: &Seen) -> Result<Line, Error> {
     let short = checks::short(&head);
     let failed = match verdict {
         Verdict::Passed => {
-            let skipped: Vec<String> = checks::latest(session, &release.ticket_id)
-                .await?
-                .into_iter()
-                .filter(|row| row.state == "skipped")
-                .map(|row| row.kind)
-                .collect();
-            let mut line = Line::done("checks");
-            if !skipped.is_empty() {
-                line.text = Some(format!("No check set for {}, so it was not checked.", skipped.join(" and ")));
-            }
-            return Ok(line);
+            return passed_line(session, &release.ticket_id).await;
         }
-        Verdict::Unknown => return Ok(Line::with("checks", "open", "No check has run yet")),
+        Verdict::Unknown => {
+            let joined = passed_at_the_join(session, seen, &repo, &head).await?;
+            return Ok(joined.unwrap_or_else(|| Line::with("checks", "open", "No check has run yet")));
+        }
         Verdict::Going => return Ok(Line::with("checks", "work", "The checks are running")),
         Verdict::Failed(kinds) if look.brought.as_deref() == Some(head.as_str()) => {
             let names: Vec<&str> = kinds.iter().map(|kind| kind_name(kind)).collect();
@@ -864,7 +942,37 @@ async fn checks_line(session: &Session, seen: &Seen) -> Result<Line, Error> {
     Ok(line)
 }
 
-fn new_commits(base: &str, behind: u32) -> String {
+/// The checks line that is ticked, naming the kinds `ticket` had no command for.
+async fn passed_line(session: &Session, ticket: &str) -> Result<Line, Error> {
+    let rows = checks::latest(session, ticket).await?;
+    let skipped: Vec<String> = rows.into_iter().filter(|row| row.state == "skipped").map(|row| row.kind).collect();
+    let mut line = Line::done("checks");
+    if !skipped.is_empty() {
+        line.text = Some(format!("No check set for {}, so it was not checked.", skipped.join(" and ")));
+    }
+    Ok(line)
+}
+
+/// While the release runs, its branch holds the very files the newest ticket was checked with when it joined: the
+/// line is ticked by that check. A ready release is checked on its own branch.
+async fn passed_at_the_join(session: &Session, seen: &Seen, repo: &str, head: &str) -> Result<Option<Line>, Error> {
+    if !matches!(seen.state, ReleaseState::Running | ReleaseState::Paused) {
+        return Ok(None);
+    }
+    let in_it = seen.rows.iter().filter(|row| row.state == TicketState::In.name());
+    let Some(newest) = in_it.max_by(|a, b| a.joined_at.cmp(&b.joined_at)) else { return Ok(None) };
+    let ticket = newest.ticket_id.as_str();
+    let Some(commit) = checks::latest(session, ticket).await?.into_iter().find_map(|row| row.commit) else {
+        return Ok(None);
+    };
+    let verdict = checks::verdict(session, ticket, &commit).await.map_err(|err| Error::Other(err.to_string()))?;
+    if verdict != Verdict::Passed || !git::same_tree(repo, &commit, head).await.map_err(other)? {
+        return Ok(None);
+    }
+    Ok(Some(passed_line(session, ticket).await?))
+}
+
+pub(super) fn new_commits(base: &str, behind: u32) -> String {
     let commits = if behind == 1 { "commit" } else { "commits" };
     format!("{base} has {behind} new {commits}")
 }
@@ -1041,25 +1149,11 @@ async fn lines(session: &Session, seen: &Seen) -> Result<Vec<Line>, Error> {
             line.retry = true;
             line
         }
+        // written is written until a pass over everything asks for newer ones
+        None if notes_of(&seen.ticket.comments).is_some() => Line::done("notes"),
         None => Line::with("notes", "open", "The writer drafts them as tickets join"),
     };
-    let mut all: Vec<String> = seen.keys.clone();
-    all.extend(
-        seen.rows.iter().filter(|row| row.state != "in" && row.state != "moved_out").map(|r| r.ticket_id.clone()),
-    );
-    all.push(seen.release.ticket_id.clone());
-    let (open, on) = findings(session, &all).await?;
-    let findings = if open > 0 {
-        let many = if open == 1 { "finding" } else { "findings" };
-        let text = format!("{open} open must-fix {many} on {}", on.join(", "));
-        let mut line = Line::with("findings", "failed", text);
-        fix_or_ticket(session, seen, &mut line).await?;
-        line
-    } else if seen.keys.is_empty() {
-        Line::with("findings", "open", "Looked at once a ticket is in")
-    } else {
-        Line::done("findings")
-    };
+    let findings = findings_line(session, seen).await?;
     let pictures = if passed(seen) {
         let shown = pictures(session, &seen.keys, &seen.look, true).await?;
         if shown.iter().all(|picture| picture.url.is_none() || picture.seen) {
@@ -1210,40 +1304,66 @@ pub async fn fix(key: &str, line: &str) -> Result<String, Error> {
     let Some(found) = lines.iter().find(|one| one["key"] == line) else {
         return Err(Error::NotFound(format!("The list before Go has no line {line}")));
     };
+    let nothing = || Error::Refused("There is nothing to make a ticket for.".into());
+    if !matches!(line, "checks" | "findings") {
+        return Err(nothing());
+    }
     // a second press finds the ticket the first one made
-    let look = of(&release);
-    let conflict = look.conflict.clone().filter(|_| line == "checks");
-    if let Some(made) = conflict.as_ref().or_else(|| look.fixes.get(line)).filter(|_| !found["ticket"].is_null()) {
-        return Ok(made.clone());
-    }
     if found["fix"] != true {
-        return Err(Error::Refused("There is nothing to make a ticket for.".into()));
+        return found["ticket"]["key"].as_str().map(str::to_string).ok_or_else(nothing);
     }
-    if conflict.is_some() {
+    let look = of(&release);
+    if line == "checks" && look.conflict.is_some() {
         // the clash with the base branch has its own ticket, told what to merge
-        let Some((folder, _, _)) = standing(&session, &release).await? else {
-            return Err(Error::Refused("There is nothing to make a ticket for.".into()));
+        let Some((folder, _, _)) = standing(&session, &release).await? else { return Err(nothing()) };
+        return match Box::pin(bring_in(&release, &look, &folder, true)).await? {
+            Brought::Ticket(made) => {
+                change(key, |look| look.bug_passes = 0).await?;
+                Ok(made)
+            }
+            Brought::Blocked(why) => Err(Error::Refused(why)),
+            Brought::In => Err(Error::Refused(format!(
+                "{} is in {} now, so no ticket is needed. The checks run again.",
+                release.base_branch, release.branch
+            ))),
+            Brought::Nothing => Err(nothing()),
         };
-        Box::pin(bring_in(&release, &look, &folder, true)).await?;
-        change(key, |look| look.bug_passes = 0).await?;
-        let made = of(&release_row(&database::session(), key).await?).conflict;
-        return made.ok_or_else(|| Error::Refused("There is nothing to make a ticket for.".into()));
     }
     let text = found["text"].as_str().unwrap_or_default();
     let head = standing(&session, &release).await?.map(|(_, _, head)| head).unwrap_or_default();
     let title = format!("Release {}: {}", release.version, text.trim_end_matches('.'));
     let mut steps = format!("Release {} cannot go out: {text}\n", release.version);
+    let mut request = format!("{key}:fix:{line}:{head}:{text}");
+    // the findings this ticket is for, read once: one recorded meanwhile gets a ticket of its own
+    let mut for_findings = Vec::new();
     if line == "checks" {
         for row in checks::latest(&session, key).await?.into_iter().filter(|row| row.state == "failed") {
             let fence = fence_for(&row.tail);
             steps.push_str(&format!("\n`{}` ended with:\n\n{fence}\n{}\n{fence}\n", row.command, row.tail));
         }
+    } else {
+        let rows = rows::tickets_of(&session, key).await?;
+        let open = findings(&session, &counted(key, &rows)).await?;
+        for finding in uncovered(&open, &look, &rows) {
+            steps.push_str(&format!("\n- On {}: {}", finding.ticket_id, finding.text));
+            // with the ticket there was before: one that was closed does not come back
+            let before = look.found.get(&finding.id).map_or("", String::as_str);
+            request.push_str(&format!(":{}:{before}", finding.id));
+            for_findings.push(finding.id.clone());
+        }
+        // settled since the list was read
+        if for_findings.is_empty() {
+            return Err(nothing());
+        }
     }
-    let request = format!("{key}:fix:{line}:{head}:{text}");
     let made = make(&session, &release, &title, &steps, &request, true).await?;
     let (line, fixed) = (line.to_string(), made.clone());
     change(key, |look| {
-        look.fixes.insert(line, fixed);
+        if line == "checks" {
+            look.fixes.insert(line, fixed);
+        } else {
+            look.found.extend(for_findings.into_iter().map(|id| (id, fixed.clone())));
+        }
         look.bug_passes = 0;
     })
     .await?;
@@ -1329,6 +1449,13 @@ mod tests {
         let mut left = vec![one("first", "A"), one("again", "B")];
         also_left(&mut left, vec![one("again", "C"), one("second", "D")]);
         assert_eq!(left, [one("first", "A"), one("again", "C"), one("second", "D")]);
+    }
+
+    #[test]
+    fn the_findings_of_a_ticket_taken_out_do_not_count() {
+        let rows =
+            [row("KAN-1", TicketState::MovedOut), row("KAN-2", TicketState::In), row("KAN-3", TicketState::Waiting)];
+        assert_eq!(counted("KAN-9", &rows), ["KAN-2", "KAN-3", "KAN-9"]);
     }
 
     #[test]

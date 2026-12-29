@@ -373,6 +373,8 @@ pub(crate) enum NotMerged {
     Dirty(Vec<String>),
     /// Git would not; its words.
     Failed(String),
+    /// The base branch has commits the release has not seen: how many, 0 when git cannot say.
+    Moved(u32),
 }
 
 impl From<worktrees::Error> for NotMerged {
@@ -399,6 +401,10 @@ pub(crate) async fn merge_into_base(repo: &str, from: &str, base: &str, message:
     }
     if let Err(Stopped::Refused(why)) = spare_ignored(repo, from).await {
         return Err(NotMerged::Failed(why));
+    }
+    // the last look before the merge: what was checked has to hold everything the base branch has
+    if !holds(repo, from, &format!("refs/heads/{base}")).await? {
+        return Err(NotMerged::Moved(behind(repo, from, base).await?));
     }
     let mut args = QUIET.to_vec();
     args.extend(["merge", "--no-ff", "--no-verify", "-m", message, from]);
@@ -485,6 +491,15 @@ mod tests {
         assert_eq!(by_hand(dir.path(), &["rev-parse", "HEAD"]), before);
         assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).expect("a.txt"), "ours\n");
         assert!(!dir.path().join(".git/MERGE_HEAD").exists());
+    }
+
+    #[tokio::test]
+    async fn a_base_branch_that_moved_is_not_merged_into() {
+        let (dir, other) = repo();
+        let moved = commit_file(dir.path(), "newer.txt", "newer\n");
+        let why = merge_into_base(&text(&dir), &other, "main", "Merge").await.expect_err("main has moved");
+        assert!(matches!(why, NotMerged::Moved(1)), "{why:?}");
+        assert_eq!(by_hand(dir.path(), &["rev-parse", "HEAD"]), moved);
     }
 
     #[tokio::test]
