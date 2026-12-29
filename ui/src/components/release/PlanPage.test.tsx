@@ -543,6 +543,47 @@ describe('a ticket half written while somebody else changes the plan', () => {
     expect(isOff(button('Add the ticket'))).toBe(false);
   });
 
+  const another = { state: 'running' as const, approvedBy: 'Ha Nguyen' };
+
+  it('is not left by itself after somebody else approves', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-28T10:00:00Z'));
+    const view = show(release());
+    await press('Add a ticket');
+    fireEvent.change(field(), { target: { value: 'My half written sentence' } });
+    view.change(release({ ...another, approvedAt: '2026-12-28T10:00:00Z' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(approved).not.toHaveBeenCalled();
+    expect(field().value).toBe('My half written sentence');
+  });
+
+  it('keeps the focus when a ticket arrives after one the person added before', async () => {
+    const view = show(release());
+    http.post.mockResolvedValue({ data: release({ tickets: [...four(), ticket(5)] }) });
+    await press('Add a ticket');
+    fireEvent.change(field(), { target: { value: 'Say when' } });
+    await press('Add the ticket');
+    view.change(release({ tickets: [...four(), ticket(5)] }));
+    await press('Add a ticket');
+    fireEvent.change(field(), { target: { value: 'My half' } });
+    view.change(release({ tickets: [...four(), ticket(5), ticket(6)] }));
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('a failed add is sent again by the form only, so that no ticket is made twice', async () => {
+    show(release());
+    await press('Add a ticket');
+    fireEvent.change(field(), { target: { value: 'Sent once' } });
+    http.post.mockRejectedValueOnce(new Error('network'));
+    await press('Add the ticket');
+    says("Couldn't add the ticket. Nothing was changed.");
+    noButton('Try again');
+    expect(field().value).toBe('Sent once');
+    expect(isOff(button('Add the ticket'))).toBe(false);
+  });
+
   it('leaves with Cancel, and no form is offered while none can be added', async () => {
     const view = show(release());
     await press('Add a ticket');

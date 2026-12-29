@@ -64,14 +64,12 @@ export function usePlanActions(key: string, onApproved: () => void) {
     return done;
   };
 
-  const send = (name: string, words: string, call: () => Promise<Release>): Promise<boolean> =>
+  /** `retry` is false where the page keeps a button of its own for the same request. */
+  const send = (name: string, words: string, call: () => Promise<Release>, retry = true): Promise<boolean> =>
     once(name, call, (error) => {
       const said = refusal(error);
-      setProblem(
-        said
-          ? { text: said }
-          : { text: `Couldn't ${words}. Nothing was changed.`, again: () => void send(name, words, call) },
-      );
+      const again = retry ? () => void send(name, words, call) : undefined;
+      setProblem(said ? { text: said } : { text: `Couldn't ${words}. Nothing was changed.`, again });
     });
 
   const approve = async (confirm: boolean, taken = anyway.current): Promise<void> => {
@@ -104,7 +102,8 @@ export function usePlanActions(key: string, onApproved: () => void) {
       });
       return done && started;
     },
-    add: (title: string) => send('add', 'add the ticket', () => releaseApi.addByTitle(key, title)),
+    // the form keeps the words and its own button: a link would send them a second time, form or no form
+    add: (title: string) => send('add', 'add the ticket', () => releaseApi.addByTitle(key, title), false),
     accept: (ticket: string) => send(`accept-${ticket}`, 'accept it', () => releaseApi.acceptAnyway(key, ticket)),
   };
 }

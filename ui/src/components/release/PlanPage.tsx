@@ -469,7 +469,15 @@ export function PlanPage({
   };
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
-  const approvedBy = useByOther(release.approvedBy, release.approvedAt, false, onApproved);
+  /** A form that opens takes the focus: no ticket that arrives later is to take it from there. */
+  const openForm = (open: boolean) => {
+    setAdding(open);
+    if (open) setAdded(false);
+  };
+  // while the person is writing a ticket, somebody else's approval does not turn the page
+  const approvedBy = useByOther(release.approvedBy, release.approvedAt, false, () => {
+    if (!adding) onApproved();
+  });
   const changedBy = useByOther(release.changed?.by ?? null, release.changed?.at ?? null, true);
 
   const off = online ? null : LOST;
@@ -545,7 +553,7 @@ export function PlanPage({
             busy={actions.busy.has('add')}
             off={off ?? heldAdding(release, editable)}
             onAdd={add}
-            onOpen={setAdding}
+            onOpen={openForm}
           />
         )}
       </div>
