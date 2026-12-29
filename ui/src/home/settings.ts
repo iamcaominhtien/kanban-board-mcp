@@ -45,7 +45,11 @@ export function parseSettings(text: string): HomeSettings | null {
 /** Keeps `text` aside without writing over another one kept before. */
 function setAside(storage: Storage, text: string) {
   let key = BACKUP_KEY;
-  for (let n = 2; ![null, text].includes(storage.getItem(key)); n++) key = `${BACKUP_KEY}.${n}`;
+  let n = 1;
+  while (![null, text].includes(storage.getItem(key))) {
+    n += 1;
+    key = `${BACKUP_KEY}.${n}`;
+  }
   storage.setItem(key, text);
 }
 

@@ -33,7 +33,7 @@ function play(el: HTMLElement, frames: Keyframe[], timing: Timing, delay = 0, du
 /** A copy of `el` as it was, over `root`, fading out: nothing reads it or clicks it. */
 export function leave(root: HTMLElement, el: HTMLElement, timing: Timing) {
   const ghost = el.cloneNode(true) as HTMLElement;
-  ghost.removeAttribute('data-key');
+  delete ghost.dataset.key;
   ghost.setAttribute(GHOST, '');
   ghost.setAttribute('aria-hidden', 'true');
   ghost.setAttribute('inert', '');
@@ -63,7 +63,7 @@ export function endMoves(root: HTMLElement): void {
 export function changedKeys(before: Spots, after: Spots): string[] {
   const changed = [...after].filter(([key, now]) => {
     const old = before.get(key);
-    return !old || old.x !== now.x || old.whole !== now.whole;
+    return old?.x !== now.x || old.whole !== now.whole;
   });
   return [...changed.map(([key]) => key), ...[...before.keys()].filter((key) => !after.has(key))];
 }
@@ -73,7 +73,7 @@ export function hasMoved(before: Spots, after: Spots): boolean {
   if (before.size !== after.size) return true;
   return [...after].some(([key, now]) => {
     const old = before.get(key);
-    return !old || old.x !== now.x || old.y !== now.y || old.whole !== now.whole;
+    return old?.x !== now.x || old.y !== now.y || old.whole !== now.whole;
   });
 }
 

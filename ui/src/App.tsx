@@ -197,13 +197,12 @@ export default function App() {
   );
   // The project the board shows. Nothing asks for a project's data before the list is loaded, and an id from the URL
   // or localStorage that is not in the list (the project was deleted) gives way to the first project, or to none:
-  // otherwise every query of the board would ask for a project that no longer exists.
+  // otherwise every query of the board would ask for a project that no longer exists. The id is the list's own, so
+  // nothing the URL holds is stored or asked for.
   const projectsLoaded = projectsQuery.data !== undefined;
   const currentProjectId = !projectsLoaded
     ? ''
-    : apiProjects.some((p) => p.id === selectedProjectId)
-      ? selectedProjectId
-      : (apiProjects[0]?.id ?? '');
+    : (apiProjects.find((p) => p.id === selectedProjectId)?.id ?? apiProjects[0]?.id ?? '');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeType, setActiveType] = useState<IssueType | 'all'>('all');
   const [activePriority, setActivePriority] = useState<Priority | 'all'>('all');

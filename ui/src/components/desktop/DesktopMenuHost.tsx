@@ -27,6 +27,12 @@ const SCREEN_FOR: Record<string, MenuView | 'current'> = {
   'find-board': 'current',
 };
 
+/** The view a screen's command is answered on. Search tickets is not on Docs or Schedules: Find in Board goes on to the Board. */
+function viewFor(target: MenuView | 'current', view: MenuView, key: string): MenuView {
+  if (target !== 'current') return target;
+  return key === 'find-board' && ['docs', 'schedules'].includes(view) ? 'board' : view;
+}
+
 /**
  * Receives the commands of the desktop menu (Electron's `app-command` message) and runs them with the app's own
  * routes: Settings pages, New Ticket, view switches, the four small windows, toasts. Anything a single screen owns
@@ -75,16 +81,10 @@ export function DesktopMenuHost({ view, onSettings, onNewTicket, onHome, onView 
           const key = String(msg.command);
           if (WINDOWS.includes(key as Window)) return setOpen(key as Window);
           // These live on one screen: show it (closing Settings or the AI members page on top) and send the command
-          // on once it is on screen. Search tickets is not on Docs or Schedules, so Find in Board goes to the Board.
+          // on once it is on screen.
           const target = SCREEN_FOR[key];
           if (target) {
-            l.onView(
-              target === 'current'
-                ? ['docs', 'schedules'].includes(l.view) && key === 'find-board'
-                  ? 'board'
-                  : l.view
-                : target,
-            );
+            l.onView(viewFor(target, l.view, key));
             return void setTimeout(() => emitAppCommand(msg), 80);
           }
           return emitAppCommand(msg);
