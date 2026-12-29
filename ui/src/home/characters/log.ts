@@ -57,7 +57,7 @@ function cheerOf(before: Seen | undefined, subject: Subject, { now, beat, quiet 
 }
 
 function seenOf(before: Seen | undefined, subject: Subject, when: When): Seen {
-  const changed = !before || before.state !== subject.state || before.role !== subject.role;
+  const changed = before?.state !== subject.state || before.role !== subject.role;
   const event = !when.quiet && happened(before, subject);
   let changedAt = before?.changedAt ?? subject.since;
   // a finished step is something happening, not a change of who works

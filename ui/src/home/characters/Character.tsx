@@ -12,7 +12,17 @@ import {
   type CSSProperties,
   type RefObject,
 } from 'react';
-import { boardColor, calmLoops, FACE_UNDER, FRAMES, loopMs, nameOf, roleOf, type CastState } from './cast';
+import {
+  boardColor,
+  calmLoops,
+  FACE_UNDER,
+  FRAMES,
+  loopMs,
+  nameOf,
+  roleOf,
+  type CastState,
+  trailingNumber,
+} from './cast';
 import './characters.css';
 import { calmUntil } from './log';
 import { useSheet } from './sheets';
@@ -34,10 +44,8 @@ export interface CharacterProps {
 }
 
 /** The ticket's number in a subject, for ties; what has none goes after every ticket. */
-const orderOf = (subject: string | undefined): number => {
-  const digits = /^ticket:.*?(\d+)$/.exec(subject ?? '');
-  return digits ? Number(digits[1]) : Number.MAX_SAFE_INTEGER;
-};
+const orderOf = (subject: string | undefined): number =>
+  subject?.startsWith('ticket:') ? trailingNumber(subject) : Number.MAX_SAFE_INTEGER;
 
 /** The old figure walks off before the next role takes the card. */
 const LEAVE_MS = 180;
@@ -159,6 +167,13 @@ function Strip({ url, state, face, moving, held, calm, onEnd }: FigureProps) {
   );
 }
 
+/** Whether the cheer of a run has played: it plays once, and its last picture then stands without taking a place. */
+function useCheered(state: CastState) {
+  const [cheered, setCheered] = useState(false);
+  if (state !== 'done' && cheered) setCheered(false);
+  return [cheered, setCheered] as const;
+}
+
 /** What moves a character and which picture it has now. */
 function useFigure({ role, team, state, size, subject }: CharacterProps) {
   const { movement, log, now, reading, answers } = useCast();
@@ -167,9 +182,7 @@ function useFigure({ role, team, state, size, subject }: CharacterProps) {
   const face = size < FACE_UNDER;
   const calm = movement === 'calm';
   const stirred = calm && seen !== undefined && calmUntil(seen) > now;
-  // a cheer plays once; its last picture then stands without taking one of the six places
-  const [cheered, setCheered] = useState(false);
-  if (state !== 'done' && cheered) setCheered(false);
+  const [cheered, setCheered] = useCheered(state);
   const wants = !face && (stirred || (movement === 'full' && !(state === 'done' && cheered)));
   const [running, setRunning] = useState(false);
   const shown = useShown(role, state, running, movement === 'still');

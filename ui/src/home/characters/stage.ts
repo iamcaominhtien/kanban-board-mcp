@@ -1,5 +1,5 @@
 /** What every character of one Home shares: how it may move, the log of readings and who of them moves. */
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useReducer, useState } from 'react';
 import type { Movement } from '../settings';
 import type { HomeRelease, HomeSnapshot, HomeTicket } from '../types';
 import { Answers } from './answers';
@@ -86,7 +86,8 @@ export const changedAt = (log: Log) => (key: string) => log.get(`ticket:${key}`)
 /** The log of one Home: each new answer of the board is followed once. */
 export function useCastLog(snapshot: HomeSnapshot | null, movement: Movement, answers: Answers): Cast {
   const [followed, setFollowed] = useState<Followed>({ snapshot: null, log: new Map(), reading: 0, stood: false });
-  const [, setEnded] = useState(0);
+  // drawn again when a cheer or a stir ends
+  const [, redraw] = useReducer((ended: number) => ended + 1, 0);
   const [movers] = useState(() => new Movers());
   const still = movement === 'still';
   if (snapshot && snapshot !== followed.snapshot) {
@@ -109,7 +110,7 @@ export function useCastLog(snapshot: HomeSnapshot | null, movement: Movement, an
   const end = nextEnd(followed.log, now);
   useEffect(() => {
     if (end === null) return undefined;
-    const timer = setTimeout(() => setEnded((n) => n + 1), Math.max(0, end - Date.now()) + 1);
+    const timer = setTimeout(redraw, Math.max(0, end - Date.now()) + 1);
     return () => clearTimeout(timer);
   }, [end]);
 

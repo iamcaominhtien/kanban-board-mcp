@@ -101,6 +101,13 @@ export const calmLoops = (state: CastState): number => Math.max(1, Math.round(CA
 /** How long a run that ended cheers before the card is as the others. */
 export const CHEER_MS = 5000;
 
+/** The number `text` ends in, for ties: what ends in none goes after every number. */
+export function trailingNumber(text: string): number {
+  let start = text.length;
+  while (start > 0 && text[start - 1] >= '0' && text[start - 1] <= '9') start -= 1;
+  return start === text.length ? Number.MAX_SAFE_INTEGER : Number(text.slice(start));
+}
+
 /** At most this many characters move at the same time. */
 export const MOVERS = 6;
 

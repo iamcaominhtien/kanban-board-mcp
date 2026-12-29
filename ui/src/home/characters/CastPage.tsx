@@ -2,7 +2,7 @@
  * `?home=1&cast=1`: every character in every state, and with `&state=cast.…` Home itself on the sample readings that
  * lead to that state. Nothing is read from or written to the board; what its header chooses is kept as on Home.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { AxiosAdapter, AxiosResponse } from 'axios';
 import { client } from '../../api/client';
 import '../assets/fonts/fonts.css';
@@ -14,7 +14,7 @@ import type { CastState } from './cast';
 import { Character } from './Character';
 import { CAST_SAMPLES, type CastSample } from './samples';
 import { blockSheets } from './sheets';
-import { CastContext } from './stage';
+import { CastContext, type Cast } from './stage';
 import { Movers } from './movers';
 
 /** Answers the board's reading with the sample's answers in turn; the health of the server is asked as usual. */
@@ -67,8 +67,12 @@ function Sheet() {
   const [movers] = useState(() => new Movers());
   const [answers] = useState(() => new Answers());
   useNoSplash();
+  const still = useMemo<Cast>(
+    () => ({ movement: 'still', reading: '', answers, log: new Map(), now: 0, movers }),
+    [answers, movers],
+  );
   return (
-    <CastContext.Provider value={{ movement: 'still', reading: '', answers, log: new Map(), now: 0, movers }}>
+    <CastContext.Provider value={still}>
       <main className="desk cast-page">
         <ul>
           {Object.keys(CAST_SAMPLES).map((id) => (

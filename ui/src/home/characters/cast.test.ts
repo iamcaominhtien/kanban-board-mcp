@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boardColor, contrastWithWhite, nameOf, NO_TEAM, roleOf } from './cast';
+import { boardColor, contrastWithWhite, nameOf, NO_TEAM, roleOf, trailingNumber } from './cast';
 
 const rgbOf = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
 
@@ -28,5 +28,19 @@ describe("a team's colour", () => {
       expect(contrastWithWhite(rgbOf(boardColor(light)))).toBeGreaterThanOrEqual(4.5);
     }
     expect(boardColor('#4A48B8').toLowerCase()).toBe('#4a48b8');
+  });
+});
+
+describe('the number a ticket key ends in', () => {
+  it.each([
+    ['KAN-145', 145],
+    ['ticket:ALP-7', 7],
+    ['A2-30', 30],
+    ['007', 7],
+    ['KAN-', Number.MAX_SAFE_INTEGER],
+    ['', Number.MAX_SAFE_INTEGER],
+    ['12a', Number.MAX_SAFE_INTEGER],
+  ])('reads %s', (text, number) => {
+    expect(trailingNumber(text)).toBe(number);
   });
 });
