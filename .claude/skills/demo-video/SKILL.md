@@ -40,7 +40,7 @@ The same scenario always gives the same video, so changing a sentence or a step 
    A few minutes. The video is `<out>/<name>.mp4`. The build finds the board's clock and time zone from the URL
    (`start_board.py` records each running board under `~/.cache/kanban-demo-video/boards`); `--clock <file>` only overrides it.
 5. **Look before you hand it over**: cut a contact sheet and read it, one frame every 3 seconds:
-   `ffmpeg -i video.mp4 -vf "fps=1/3,scale=640:-1,tile=4x4" -frames:v 1 sheet.png`
+   `ffmpeg -i video.mp4 -vf "fps=1/3,scale=640:-1,tile=5x10" -frames:v 1 sheet.png`
    (use the ffmpeg in `~/.cache/kanban-demo-video/pylib/imageio_ffmpeg/binaries/`). Check that each caption matches what is on
    screen, the spotlight sits on its target, and the zoom shows what the voice talks about. You cannot hear the video, so say so.
    To show that time passes: start the board with `--clock`, put a `forward` step in a scene and `{time}` in the captions. By hand: `start_board.py forward --dir <folder> --hours 8`. A release server has no
@@ -98,7 +98,7 @@ caption is the time on the board when the scene starts.
 | `wait` | `seconds` | pauses |
 | `key` | `key` | presses a key (`Escape` closes a ticket) |
 | `forward` | `hours`, or `to` ("08:02", the next time it is) | lets time pass for the board and its browser (needs `--clock`, step 5) |
-| `skip` | `target`, `state`, `timeout` (s, default 60), `settle`, `first` | stops filming, waits for the target, then films again: for the time the AI works. `first` is a list of `click` and `key` steps done while not filming (the camera goes back to the whole app), so the next scene starts where it happens |
+| `skip` | `target`, `state`, `timeout` (s, default 60), `settle`, `first` | stops filming, waits for the target, then films again: for the time the AI works. `first` is a list of `click` and `key` steps done while not filming (the camera goes back to the whole app), so the next scene starts where it happens. `next_caption: true` puts the next scene's caption up before filming goes on, so the new screen never shows the old words |
 | `drag` | `target`, `dx`, `dy` (px), `ms` | presses on the target and moves by dx, dy (turns a 3D view) |
 | `select` | `target`, `value` | picks an option of a `<select>` |
 

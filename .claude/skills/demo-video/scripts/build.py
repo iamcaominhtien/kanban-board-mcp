@@ -8,6 +8,7 @@ A scenario or a scene may say what its board needs (`"needs": ["fake", "clock"]`
 scenario whose board lacks one stops; a scene that lacks one is left out, and the build says so.
 """
 import argparse, asyncio, base64, json, os, re, subprocess, sys, time
+import urllib.error, urllib.request
 from pathlib import Path
 import common
 import board_clock
@@ -37,6 +38,9 @@ async def main(a):
     board = common.board_of(a.url)
     a.clock = a.clock or board.get("clock")
     have = {**board, "clock": a.clock}
+    try: urllib.request.urlopen(a.url, timeout=10).close()
+    except urllib.error.HTTPError: pass   # something answers; the app itself says what is wrong
+    except (OSError, ValueError) as e: sys.exit(f"nothing answers at {a.url} ({getattr(e, 'reason', e)}): start a board with `start_board.py start` and use the URL it prints")
     if lacking(sc.get("needs"), have):
         sys.exit(f"{Path(a.scenario).name} needs a board with {lacking(sc['needs'], have)}: start one with "
                  f"`start_board.py start --dir <empty folder> {' '.join('--' + n for n in sc['needs'])}`")
@@ -201,6 +205,8 @@ async def main(a):
                 await loc(st["target"]).wait_for(state=st.get("state", "visible"), timeout=st.get("timeout", 60) * 1000)
                 await pg.wait_for_timeout(int(st.get("settle", 0.8) * 1000))
                 cut["seconds"] += time.monotonic() - t; cut["on"] = False
+                if st.get("next_caption"):   # the new screen comes with its own caption, not with the one of the scene that ends
+                    await caption(upcoming["cap"]); await pg.wait_for_timeout(700)
                 await cdp.send("Page.startScreencast", screencast)
                 await pg.wait_for_timeout(250)
             elif do == "forward":
@@ -220,6 +226,7 @@ async def main(a):
             if "{time}" in text: text = text.replace("{time}", await app().evaluate("() => new Date().toTimeString().slice(0, 5)"))
             await js(f"__cap({json.dumps(text)})")
 
+        upcoming = {}   # the scene after the one being filmed
         # ---- intro: the banner shows while the app loads under it
         starts = {}
         starts[0] = now(); voice_ev.append((0, starts[0] + 0.25)); sfx_ev.append(("chime", 0.3))
@@ -240,6 +247,7 @@ async def main(a):
                 sfx_ev.append(("whoosh", now())); sfx_ev.append(("chime", now() + 0.35)); await js("__outro(800)")
                 await until(starts[i] + 0.25 + dur[i] + 1.6 + outro.get("hold", 0))
                 break
+            upcoming.update(scenes[i + 1])
             for n, st in enumerate(s.get("steps", []), 1):
                 try: await run_step(st, starts[i], dur[i])
                 except Exception:
@@ -285,7 +293,8 @@ async def main(a):
     subprocess.run([ff, "-y", "-loglevel", "error", "-i", "silent.mp4", "-i", "mix.wav", "-map", "0:v", "-map", "1:a", *video, "-c:a", "aac",
                     "-b:a", rate, "-movflags", "+faststart", "-shortest", str(final)], check=True)
     size = final.stat().st_size / 1e6
-    print("wrote", final, f"({round(end, 1)} s, {size:.1f} MB)", flush=True)
+    voice = "no voice, captions only: the voice service was not reached" if audio.TTS_OFF else "with narration"
+    print("wrote", final, f"({round(end, 1)} s, {size:.1f} MB, {voice})", flush=True)
     if sc.get("max_mb") and size > sc["max_mb"]: print(f"warning: it is over max_mb {sc['max_mb']}", file=sys.stderr)
 
 ap = argparse.ArgumentParser()

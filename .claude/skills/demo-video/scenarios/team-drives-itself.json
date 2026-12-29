@@ -246,7 +246,8 @@
       }
      ],
      "target": "text:Three tries did not do it",
-     "timeout": 180
+     "timeout": 180,
+     "next_caption": true
     }
    ]
   },
@@ -257,8 +258,8 @@
    "steps": [
     {
      "do": "cam",
-     "target": "text:Three tries did not do it",
-     "scale": 1.3
+     "target": "exact:Accept anyway",
+     "scale": 1.2
     },
     {
      "do": "until",
@@ -291,14 +292,15 @@
        "key": "Escape"
       }
      ],
-     "target": "css:button[aria-label^=\"Notifications\"]"
+     "target": "css:button[aria-label^=\"Notifications\"]",
+     "next_caption": true
     }
    ]
   },
   {
    "kind": "app",
    "cap": "Sáng hôm sau, {time} · Ghi chú ngắn: đã vào mấy ticket, còn chờ gì",
-   "say": "Sáng hôm sau, trong thông báo có một ghi chú ngắn: hai ticket đã vào, không còn gì phải làm, chỉ còn chờ bạn bấm Go.",
+   "say": "Sáng hôm sau, trong thông báo có một ghi chú ngắn: hai ticket đã vào, việc còn lại của bạn là xem qua rồi bấm Go.",
    "steps": [
     {
      "do": "click",
@@ -333,6 +335,22 @@
     {
      "do": "wait",
      "seconds": 2.0
+    },
+    {
+     "do": "skip",
+     "first": [
+      {
+       "do": "key",
+       "key": "Escape"
+      },
+      {
+       "do": "click",
+       "target": "text:Order ahead",
+       "settle": 1.0
+      }
+     ],
+     "target": "css:.go-shots",
+     "next_caption": true
     }
    ]
   },
@@ -341,21 +359,6 @@
    "cap": "Đội đã thử cả ứng dụng và chụp ảnh từng phần cho bạn xem",
    "say": "Bạn mở trang phát hành. Đội đã thử cả ứng dụng, chụp ảnh từng phần, viết ghi chú phát hành. Bạn mở ảnh ra xem, từng cái một.",
    "steps": [
-    {
-     "do": "spot"
-    },
-    {
-     "do": "cam"
-    },
-    {
-     "do": "key",
-     "key": "Escape"
-    },
-    {
-     "do": "click",
-     "target": "text:Order ahead",
-     "settle": 1.0
-    },
     {
      "do": "cam",
      "target": "css:.go-shots",

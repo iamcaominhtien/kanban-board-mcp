@@ -215,6 +215,7 @@ def serve(a, T, srv, env):
 
 def stop(a):
     T = Path(a.dir).expanduser().resolve()
+    if not T.is_dir(): sys.exit(f"no board to stop: {T} is not a folder")
     try: os.killpg(int((T / "pid").read_text()), signal.SIGTERM)
     except (FileNotFoundError, ProcessLookupError, ValueError): pass
     (T / "pid").unlink(missing_ok=True)   # a second `stop` must not signal whatever has that number by then
