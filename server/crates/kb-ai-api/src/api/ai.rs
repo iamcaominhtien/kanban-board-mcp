@@ -448,7 +448,10 @@ async fn patch_ai_settings(
         return Err(ApiError::unprocessable("Lessons are kept auto or after review."));
     }
     let ops = data.get("ops").and_then(Value::as_object);
-    if ops.is_some_and(|ops| super::ai_alone::PROJECT_VALUES.iter().any(|key| ops.contains_key(*key))) {
+    // the values of `ai/alone`, and what decides whether a ticket's checks pass, so that it joins a release by itself
+    const DECIDES_A_JOIN: [&str; 3] = ["commands", "checks_off", "worktrees"];
+    let theirs = super::ai_alone::PROJECT_VALUES.iter().chain(&DECIDES_A_JOIN);
+    if ops.is_some_and(|ops| theirs.into_iter().any(|key| ops.contains_key(*key))) {
         super::ai_alone::may_change(&session, &project_id).await?;
     }
     if let Some(why) = ops.and_then(svc_ops::refused) {

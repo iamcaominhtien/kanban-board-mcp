@@ -375,6 +375,22 @@ describe('Plan it', () => {
     expect(words()).toContain('You can close the page.');
   });
 
+  it('an “Undo” that does not arrive says that the team still plans, and can be tried again', async () => {
+    show(asked({ points: [] }));
+    await shows('Plan it');
+    http.post.mockImplementation(answers(planning()));
+    await press('Plan it');
+    http.post.mockRejectedValue(new Error('down'));
+    await press('Undo');
+    await shows('stop it. The team is still planning.');
+    expect(words()).not.toContain('Nothing was changed');
+    http.post.mockImplementation(answers(asked({ points: [] })));
+    await press('Try again');
+    expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/plan/stop');
+    expect(words()).not.toContain('The team is still planning');
+    expect(button('Plan it')).toBeTruthy();
+  });
+
   it('a refusal is said and nothing is planned', async () => {
     show(asked({ points: [] }));
     await shows('Plan it');
@@ -580,8 +596,29 @@ describe('goal.page keeps what was typed', () => {
     await shows("Couldn't put the line back. It is still deleted.");
     http.put.mockImplementation(answers(asked(named(...BOTH))));
     await press('Undo');
-    await shows(RELOAD);
+    // the line is back, open, with the words that were typed in it
+    await waitFor(() => expect(value(LINE)).toBe('Half typed'));
     expect(words()).not.toContain("Couldn't");
+  });
+
+  it('“Undo” after “Delete” gives back the words that were typed in the line, unsaved', async () => {
+    show(asked());
+    await shows(RELOAD);
+    await press(RELOAD);
+    type(LINE, 'Half typed');
+    http.put.mockImplementation(answers(asked(named(['link', OLD_LINK]))));
+    await press('Delete');
+    await shows('Line deleted');
+    http.put.mockImplementation(answers(asked(named(...BOTH))));
+    http.put.mockClear();
+    await press('Undo');
+    await waitFor(() => expect(value(LINE)).toBe('Half typed'));
+    // only the line went back: the typed words wait for “Save”
+    expect(http.put).toHaveBeenCalledTimes(1);
+    expect(sent()).toEqual({ text: RELOAD, was: null, at: 0, back: true });
+    expect(document.activeElement).toBe(screen.getByLabelText(LINE));
+    await press('Save');
+    expect(sent()).toEqual({ text: 'Half typed', was: RELOAD });
   });
 
   it('typing after a delete that failed keeps the line: no “Try again” deletes the new words', async () => {

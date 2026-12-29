@@ -15,7 +15,7 @@ use kb_base::{ApiError, ApiResult, Routes, time};
 use kb_db::database::{self as db, DatabaseError};
 use kb_db::sea_orm::sqlx::sqlite::SqliteConnectOptions;
 use kb_db::sea_orm::sqlx::{ConnectOptions, Connection, Error as SqlxError, Row};
-use kb_db::sea_orm::{ConnectionTrait, TransactionTrait};
+use kb_db::sea_orm::{self, ConnectionTrait, DbBackend, Statement, TransactionTrait};
 use kb_db::targets::{self, Target};
 use kb_files::{pathlib, uploads};
 use serde_json::{Value, json};
@@ -154,6 +154,51 @@ async fn upgrade_file(path: &Path) -> Result<(), String> {
     upgraded
 }
 
+/// What a backup had under way does not go on by itself once it is restored: a release that ran comes back paused, a
+/// suggestion whose time has passed waits five more minutes (as after the computer slept), and a check is over. Done
+/// in the imported file, before the board can see its rows. A file without these tables has nothing under way.
+async fn rest_restored(path: &Path) -> Result<(), String> {
+    const PAUSED: &str = r#"{"code":"restored","by":"","text":"These data were restored from a backup. Go on when the board may start work."}"#;
+    let now = kb_base::time::now();
+    let later = kb_base::time::iso(&(now + chrono::Duration::minutes(5)));
+    let now = kb_base::time::iso(&now);
+    let changes: [(&str, &str, Vec<String>); 3] = [
+        (
+            "release",
+            "UPDATE \"release\" SET state = 'paused', pause_reason = ? WHERE state = 'running'",
+            vec![PAUSED.to_string()],
+        ),
+        (
+            "ai_question",
+            "UPDATE ai_question SET default_at = ? WHERE state = 'open' AND default_at <= ?",
+            vec![later, now.clone()],
+        ),
+        (
+            "ticket_check",
+            "UPDATE ticket_check SET state = 'cancelled', reason = '{\"code\":\"closed\"}', pid = NULL, \
+             pid_started_at = NULL, ended_at = ? WHERE state IN ('queued', 'running')",
+            vec![now],
+        ),
+    ];
+    let target = Target::sqlite(path.to_string_lossy().into_owned());
+    let conn = targets::make_engine(&target, None).await.map_err(|err| err.to_string())?;
+    let rested = async {
+        for (table, sql, values) in changes {
+            let there = "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?";
+            let found = Statement::from_sql_and_values(DbBackend::Sqlite, there, [table.into()]);
+            if conn.query_one_raw(found).await?.is_none() {
+                continue;
+            }
+            let values = values.into_iter().map(Into::into).collect::<Vec<sea_orm::Value>>();
+            conn.execute_raw(Statement::from_sql_and_values(DbBackend::Sqlite, sql, values)).await?;
+        }
+        Ok::<(), sea_orm::DbErr>(())
+    }
+    .await;
+    let _ = conn.close().await;
+    rested.map_err(|err| err.to_string())
+}
+
 /// A clock that a test moved is not for the rows of a backup. Said before they are there: the AI runner sees them as
 /// soon as they are, and starts what waits for a time.
 fn end_moved_clock() {
@@ -167,6 +212,7 @@ async fn import_into_server(incoming: &Path) -> Result<(), String> {
     let hook = hooks::db_move().ok_or_else(|| "the database kit is not available".to_string())?;
     let current = db::current_target();
     upgrade_file(incoming).await?;
+    rest_restored(incoming).await?;
     let backup = scratch_db("before-import").map_err(|err| err.to_string())?;
     hook.copy_current_to_sqlite(&backup).await?;
     end_moved_clock();
@@ -425,6 +471,14 @@ async fn import_data(multipart: Result<Multipart, MultipartRejection>) -> ApiRes
     if let Some(problem) = problem {
         let _ = std::fs::remove_file(&incoming_db);
         return Err(ApiError::bad_request(format!("kanban.db in the ZIP is not a valid database: {problem}")));
+    }
+    // on the server databases it is done after the file was brought up to date (`import_into_server`)
+    if db::is_sqlite() {
+        if let Err(problem) = rest_restored(&incoming_db).await {
+            let _ = std::fs::remove_file(&incoming_db);
+            return Err(ApiError::code(500, format!("Import failed: {problem}. Previous data restored.")));
+        }
+        remove_wal_files(&incoming_db);
     }
 
     if !db::is_sqlite() {

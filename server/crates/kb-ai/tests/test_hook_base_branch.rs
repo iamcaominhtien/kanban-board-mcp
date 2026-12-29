@@ -81,6 +81,11 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         // a `cd` through a variable nobody knows leaves the folder as it was
         "cd ../base && cd \"$PWD/sub\" && git push",
         "cd ../base && git pull && cd $PWD && git push",
+        // the pull request Go opens into the base branch is merged by a person
+        "gh pr merge 12 --merge",
+        "cd . && gh pr merge 12 --squash --delete-branch",
+        "bash -c \"gh pr merge 12\"",
+        "GH_TOKEN=x /usr/bin/gh -R o/r pr merge 12",
     ];
     for command in refused {
         let out = said(&script, &ticket, Some("main"), command);
@@ -101,6 +106,9 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         "git push origin main-fix",
         "git push origin feature/main",
         "git commit -m \"push to main\"",
+        "git commit -m \"then run gh pr merge\"",
+        "gh pr view 12",
+        "gh pr create --base main --head release/5.12",
         "git stash push -m main",
         "git push 2>errors.log",
         "git push origin ai/x > main",

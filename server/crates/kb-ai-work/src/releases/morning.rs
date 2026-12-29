@@ -83,6 +83,9 @@ struct Seen {
     tickets: BTreeMap<String, String>,
     questions: BTreeSet<String>,
     chosen: BTreeMap<String, String>,
+    /// no note has told about this release yet: kept only to see what was taken out of it since
+    #[serde(default)]
+    untold: bool,
 }
 
 fn mark_key(project_id: &str) -> String {
@@ -180,8 +183,9 @@ async fn facts(
         if row.state == "set_aside" && was.is_none_or(|was| was != "set_aside") {
             newly_aside.push(row.ticket_id.clone());
         }
-        // set aside and left for later before a note could say so: it was in the release at the last one
-        if row.state == "moved_out" && was.is_some_and(|was| !["moved_out", "set_aside"].contains(&was.as_str())) {
+        // left out without a note having said so: it was in the release at the last one, or was added since
+        let told = was.is_some_and(|was| ["moved_out", "set_aside"].contains(&was.as_str()));
+        if row.state == "moved_out" && before.is_some() && !told {
             taken_out.push(row.ticket_id.clone());
         }
     }
@@ -340,18 +344,27 @@ async fn write(
         }
         let found = facts(&session, release, before, &since).await?;
         let moved = match before {
-            Some(before) => *before != found.seen,
-            None => {
-                found.joined > 0 || !found.newly_aside.is_empty() || !found.asked.is_empty() || !found.chosen.is_empty()
+            Some(before) if !before.untold => *before != found.seen,
+            _ => {
+                found.joined > 0
+                    || !found.newly_aside.is_empty()
+                    || !found.taken_out.is_empty()
+                    || !found.asked.is_empty()
+                    || !found.chosen.is_empty()
             }
         };
-        seen.insert(release.ticket_id.clone(), found.seen.clone());
+        seen.insert(
+            release.ticket_id.clone(),
+            Seen { untold: !moved && before.is_none_or(|b| b.untold), ..found.seen.clone() },
+        );
         if moved {
             changed.push(found);
         }
     }
     mark.day = local.date_naive().to_string();
-    if !changed.is_empty() {
+    if changed.is_empty() {
+        mark.seen.extend(seen.into_iter().filter(|(_, s)| s.untold));
+    } else {
         mark.at = kb_base::time::iso(&now);
         mark.seen = seen;
     }

@@ -383,6 +383,19 @@ describe('releasepage.aside', () => {
     expect(document.activeElement).toBe(button('Undo'));
   });
 
+  it('no "Undo" for a viewer, nor on another person’s answer: it would fail without a word', async () => {
+    const sent = { answer: { key: 'leave', label: 'Leave it for later' } };
+    board.questions = [answering(asked({ ...sent, answeredBy: 'Ha' }))];
+    show();
+    await shows('Leave it for later. It is being done.');
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    cleanup();
+    board.questions = [answering(asked(sent))];
+    show(release({ canChange: false }));
+    await shows('Leave it for later. It is being done.');
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
   it('a send that fails is said, with "Try again"', async () => {
     board.questions = [asked()];
     show();

@@ -214,6 +214,37 @@ async fn test_nobody_answers_so_it_moves_out_and_a_later_change_accepts_it() {
     assert_eq!(scalar(&b.f.server, mine, &[json!(t[0])]).await, 3);
 }
 
+/// F19 of #497: the release must not get ready around an answer that is still on its way.
+#[tokio::test]
+async fn test_a_change_on_its_way_when_the_release_gets_ready_is_still_carried_out() {
+    let Some(b) = approved("driver_late_change", 2, &[], &[]).await else { return };
+    let t = &b.tickets;
+    let go = b.repo.with_file_name("go");
+    let held = format!("while [ ! -e '{}' ]; do sleep 0.2; done", go.display());
+    b.ctl.write(&[], &script(&[(&t[0], Work::Red), (&t[1], Work::And(&held))]));
+    approve(&b).await;
+    let q = asked(&b).await;
+    let clock = b.f.server.clock();
+    clock.set_seconds(clock.seconds() + 11 * 60);
+    until(30, async || b.state(0).await == "moved_out").await;
+
+    // changed within the ten seconds in which the last other ticket joins
+    let url = format!("/questions/{}", q["id"].as_str().expect("id"));
+    let changed = json!({"key": "accept", "text": "Only the old browsers fail"});
+    b.f.c.post(&format!("{url}/answer"), changed).await.assert_status(200);
+    std::fs::write(&go, "").expect("go file");
+    until(40, async || b.view().await["state"] == "ready").await;
+    let state = "SELECT state FROM ai_question WHERE id = ?";
+    assert_eq!(scalar(&b.f.server, state, &[q["id"].clone()]).await, json!("answering"), "still to be sent");
+
+    clock.set_seconds(clock.seconds() + 25);
+    until(40, async || b.state(0).await == "in").await;
+    let result = "SELECT json_extract(action, '$.result') FROM ai_question WHERE id = ?";
+    let said = format!("{} joins 5.12 with what is missing.", t[0]);
+    until(10, async || scalar(&b.f.server, result, &[q["id"].clone()]).await == json!(said)).await;
+    until(20, async || b.view().await["state"] == "ready").await;
+}
+
 #[tokio::test]
 async fn test_a_try_that_does_not_say_what_is_different_is_asked_once() {
     let Some(b) = approved("driver_asks_why", 3, &[], &[]).await else { return };

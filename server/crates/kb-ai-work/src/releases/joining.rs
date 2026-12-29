@@ -1015,6 +1015,9 @@ impl Try {
                 missing.push(format!("Criterion {number} has no fresh result{text}"));
             } else if criterion["result"]["status"].as_str() != Some("pass") {
                 missing.push(format!("Criterion {number} did not pass{text}"));
+            } else if criterion["done"] != true {
+                // the pass stays beside it, but somebody took the tick away: they do not agree with it
+                missing.push(format!("Criterion {number} is not ticked{text}"));
             }
         }
         for kind in failed {

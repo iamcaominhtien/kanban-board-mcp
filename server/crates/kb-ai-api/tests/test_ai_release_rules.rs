@@ -238,3 +238,34 @@ async fn test_the_morning_note_is_written_once_a_day_and_only_when_something_cha
     b.f.server.clock().set_seconds(2 * 86_400);
     until(30, async || scalar(&b.f.server, notes, &[]).await == 2).await;
 }
+
+#[tokio::test]
+async fn test_a_ticket_left_out_before_the_first_note_is_named_in_it() {
+    let Some(b) = draft_on("rules_left_out", 2, "true", &[], true).await else { return };
+    let c = &b.f.c;
+    let url = format!("/projects/{}/ai/alone", b.pid);
+    c.patch(&url, json!({"morning_note": ""})).await.assert_status(200);
+    b.keep_for_me().await;
+    b.act("approve", json!({})).await.assert_status(200);
+    b.act("pause", json!({})).await.assert_status(200);
+    let notes = "SELECT COUNT(*) FROM notification WHERE kind = 'morning_note'";
+    // the first look of the day has nothing to tell
+    c.patch(&url, json!({"morning_note": "00:00"})).await.assert_status(200);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(scalar(&b.f.server, notes, &[]).await, 0);
+
+    // one that was in the release at that look, and one added and left out since
+    let late = ticket(c, &b.pid, "Added since", "todo").await;
+    c.post(&format!("/releases/{}/tickets", b.key), json!({"key": late})).await.assert_status(200);
+    let out = &b.tickets[1];
+    for gone in [out, &late] {
+        c.post(&format!("/releases/{}/tickets/{gone}/move-out", b.key), json!({})).await.assert_status(200);
+    }
+    b.f.server.clock().set_seconds(86_400);
+    until(30, async || scalar(&b.f.server, notes, &[]).await == 1).await;
+    let body = scalar(&b.f.server, "SELECT body FROM notification WHERE kind = 'morning_note'", &[]).await;
+    let body = body.as_str().expect("body");
+    for gone in [out, &late] {
+        assert!(body.contains(&format!("{gone} was taken out of the release.")), "{body}");
+    }
+}

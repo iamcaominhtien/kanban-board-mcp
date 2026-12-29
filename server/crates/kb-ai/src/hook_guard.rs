@@ -130,6 +130,20 @@ pushes_base() {
   return 1
 }
 
+# whether the words are a `gh pr merge`: the pull request that Go opens is for a person to merge
+merges_pr() {
+  while [ $# -gt 0 ]; do
+    case "$1" in sudo | *=*) shift ;; *) break ;; esac
+  done
+  case "${1:-}" in gh | */gh) ;; *) return 1 ;; esac
+  before=""
+  for w in "$@"; do
+    [ "$before" = pr ] && [ "$w" = merge ] && return 0
+    before="$w"
+  done
+  return 1
+}
+
 # one command line (split at ; & |): prints why it must be refused, or nothing
 check_line() {
   line="$1"
@@ -147,6 +161,11 @@ check_line() {
         return 0
       fi
     fi
+  fi
+  # shellcheck disable=SC2086
+  if [ -n "$base" ] && merges_pr $line; then
+    echo "gh pr merge: only a person joins a release into $base"
+    return 0
   fi
   if printf '%s' "$line" | grep -Eq '(^|[[:space:](])git[[:space:]].*push([[:space:])]|$)'; then
     if printf '%s' "$line" | grep -Eq '(^|[[:space:]])(--force([[:space:]=]|$)|--force-with-lease|-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|$)|\+[^[:space:]])'; then
@@ -253,6 +272,10 @@ check_words() {
         continue
         ;;
     esac
+    if merges_pr "$@"; then
+      echo "gh pr merge: only a person joins a release into $base"
+      break
+    fi
     case "$one" in
       *git*push*)
         if pushes_base "$@"; then
@@ -273,7 +296,7 @@ reason=$(printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | while IFS= read -r one; do
 done 2>/dev/null)
 if [ -z "$reason" ] && [ -n "$base" ]; then
   case "$cmd" in
-    *git*push*)
+    *git*push* | *gh*merge*)
       # line breaks stay line breaks here, so that a comment ends where it ends
       reason=$(printf '%s' "$input" | sed -nE 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n 1 \
         | awk '{ gsub(/\\\\/, "\001"); gsub(/\\n/, "\n"); gsub(/\\t/, " "); gsub(/\\"/, "\""); gsub(/\001/, "\\"); print }' \
@@ -343,6 +366,9 @@ try {
         if (-not $here -and -not $dir) { $here = $branch }
         if ($seen -and $n -le 1 -and $here -ceq $base) { $hit = $true }
         if ($hit) { $reason = "git push to $base, the base branch of this release: only a person joins a release into it"; break }
+      }
+      if ($env:KANBAN_BASE_BRANCH -and $line -match '^\s*(\S*[/\\])?gh(\.exe)?\s+(.*\s)?pr\s+merge(\s|$)') {
+        $reason = "gh pr merge: only a person joins a release into $($env:KANBAN_BASE_BRANCH)"; break
       }
       $forced = $line -match '(^|\s)(--force(\s|=|$)|--force-with-lease|-[a-zA-Z]*f[a-zA-Z]*(\s|$)|\+\S)'
       $main = ($line -match '(^|[\s:/+])(main|master)(\s|$)') -or ($branch -in @('main', 'master'))
