@@ -9,6 +9,9 @@ import type { AiTeam, BoardRun } from '../../../types/ai';
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../../api/client', () => ({ client: http }));
 
+const schedules = vi.hoisted(() => ({ openEditor: vi.fn(), viewForTicket: vi.fn() }));
+vi.mock('../../schedules/SchedulesContext', () => ({ useSchedules: () => schedules }));
+
 import { ToastProvider } from '../../Toast';
 import { AiBoardContext } from '../aiUi';
 import { AssignStartPopover } from '../AssigneePicker';
@@ -161,6 +164,55 @@ it('no_right: Run says why it is off', async () => {
   expect(button(RUN).title).toBe('You can read this project, not change it.');
   fireEvent.click(button(RUN));
   expect(starts()).toBe(0);
+});
+
+it('the menu beside Run asks too, closes, and offers no start to a person who may only read', async () => {
+  showHead();
+  fireEvent.click(button('Run options'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Run now' }));
+  expect(screen.queryByRole('menu')).toBeNull();
+  await screen.findByRole('dialog', { name: QUESTION });
+  expect(starts()).toBe(0);
+  cleanup();
+  localStorage.setItem('kanbanActor', 'Vy Tran');
+  board.members = [{ id: 'm1', name: 'Vy Tran', role: 'viewer', kind: 'human' }];
+  showHead();
+  await screen.findByText(/You can read this project/);
+  fireEvent.click(button('Run options'));
+  const items = screen.getAllByRole('menuitem').map((item) => item.textContent);
+  expect(items).toEqual([' Schedule a run…', ' View schedules for this ticket']);
+});
+
+it('the menu beside Run schedules a run of this ticket with its team, and shows its schedules', () => {
+  const pick = (name: RegExp) => {
+    fireEvent.click(button('Run options'));
+    fireEvent.click(screen.getByRole('menuitem', { name }));
+    expect(screen.queryByRole('menu')).toBeNull();
+  };
+  showHead();
+  pick(/Schedule a run/);
+  expect(schedules.openEditor).toHaveBeenCalledWith({ ticketId: 'KAN-207', memberId: 't1' });
+  expect(schedules.viewForTicket).not.toHaveBeenCalled();
+  pick(/View schedules/);
+  expect(schedules.viewForTicket).toHaveBeenCalledWith('KAN-207');
+  expect(schedules.openEditor).toHaveBeenCalledTimes(1);
+});
+
+it('the dot on Run pulses while the AI works, rests while it waits for you, and is not there in the queue', () => {
+  const dot = (state: string) => {
+    cleanup();
+    show(
+      <RunHeaderButton ticket={ticket()} active={false} onClick={opened} />,
+      new Map([['KAN-207', { id: 'r1', ticketId: 'KAN-207', state } as unknown as BoardRun]]),
+    );
+    const last = button('Run options').nextElementSibling;
+    return last && { pulses: last.classList.contains('ai-pulse') };
+  };
+  expect(dot('running')).toEqual({ pulses: true });
+  expect(dot('starting')).toEqual({ pulses: true });
+  expect(dot('needs_input')).toEqual({ pulses: false });
+  expect(dot('queued')).toBeNull();
+  expect(dot('done')).toBeNull();
 });
 
 it('the button on the card asks too', async () => {
