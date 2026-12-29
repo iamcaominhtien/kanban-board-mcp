@@ -190,6 +190,7 @@ fn unassigned_is_urgent_work_nobody_has() {
     assert_eq!(found(&one("medium", "todo", None)), []);
     assert_eq!(found(&one("high", "backlog", None)), []);
     assert_eq!(found(&one("high", "todo", Some("ha"))), []);
+    assert_eq!(of_kind(&one("high", "todo", None), "unassigned")[0].detail, "High priority, and nobody has it.");
 }
 
 #[test]
@@ -235,6 +236,10 @@ fn ended_is_a_run_that_stopped_an_hour_ago_and_nothing_followed() {
     };
     assert_eq!(found(&board(ago(0, 59), "finished")), []);
     assert_eq!(found(&board(ago(1, 1), "failed")), [("ended", "T-1".to_string(), 65)]);
+    // the sentence says how long ago, in whole hours
+    let said = |ended_ago: String| of_kind(&board(ended_ago, "finished"), "ended")[0].detail.clone();
+    assert_eq!(said(ago(1, 1)), "The Docs team’s last run ended 1 hour ago, and it is still in progress.");
+    assert_eq!(said(ago(3, 20)), "The Docs team’s last run ended 3 hours ago, and it is still in progress.");
     // a run that goes on, a question of the run, and somebody's later comment
     assert_eq!(found(&board(ago(1, 1), "needs_input")), []);
     let mut asked = board(ago(1, 1), "finished");

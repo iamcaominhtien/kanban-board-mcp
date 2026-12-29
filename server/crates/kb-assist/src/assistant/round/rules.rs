@@ -217,6 +217,10 @@ fn days_word(n: i64) -> String {
     if n == 1 { "1 day".to_string() } else { format!("{n} days") }
 }
 
+fn hours_word(n: i64) -> String {
+    if n == 1 { "1 hour".to_string() } else { format!("{n} hours") }
+}
+
 /// "today", "tomorrow" or the weekday of a date at most a week away.
 fn day_name(date: NaiveDate, today: NaiveDate) -> String {
     match (date - today).num_days() {
@@ -344,9 +348,12 @@ impl Look<'_> {
         let ended = self.runs_of(t).iter().filter_map(|r| r.ended).max()?;
         // what the run wrote as it ended is its own; anything later means somebody looked
         let silent = written_at(t).is_none_or(|at| at <= ended + Duration::seconds(60));
-        let waited = self.moment - ended > Duration::hours(1);
+        let ago = self.moment - ended;
+        let waited = ago > Duration::hours(1);
         (silent && waited && !self.asked.contains(t.id.as_str())).then(|| {
-            let detail = format!("The last run of {} ended and nothing followed.", team_phrase(&member.name));
+            let team = team_phrase(&member.name).replacen("the ", "The ", 1);
+            let ago = hours_word(ago.num_hours());
+            let detail = format!("{team}’s last run ended {ago} ago, and it is still in progress.");
             finding("ended", t, detail, 65.0)
         })
     }
@@ -355,7 +362,7 @@ impl Look<'_> {
         let urgent = matches!(t.priority.as_str(), "critical" | "high");
         let waiting = matches!(t.status.as_str(), "todo" | "in-progress");
         (self.assignee(t).is_none() && urgent && waiting).then(|| {
-            let detail = format!("It is {} and nobody has it.", title_case(&t.priority));
+            let detail = format!("{} priority, and nobody has it.", title_case(&t.priority));
             finding("unassigned", t, detail, 55.0)
         })
     }

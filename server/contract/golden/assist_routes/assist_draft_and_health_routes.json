@@ -170,9 +170,9 @@
           "created_at": "<time>",
           "data": {
             "by": "rules",
-            "why": "It is Critical and nobody has it."
+            "why": "Critical priority, and nobody has it."
           },
-          "detail": "It is Critical and nobody has it.",
+          "detail": "Critical priority, and nobody has it.",
           "draft_id": null,
           "id": "<uuid:4>",
           "kind": "unassigned",
@@ -274,9 +274,9 @@
           "created_at": "<time>",
           "data": {
             "by": "rules",
-            "why": "It is Critical and nobody has it."
+            "why": "Critical priority, and nobody has it."
           },
-          "detail": "It is Critical and nobody has it.",
+          "detail": "Critical priority, and nobody has it.",
           "draft_id": null,
           "id": "<uuid:4>",
           "kind": "unassigned",

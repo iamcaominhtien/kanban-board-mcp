@@ -11334,7 +11334,7 @@
        "args": [
         "<ROOT>/tools/recorder",
         "-p",
-        "An Nguyen is asking.\n\nTask: `kanban-assistant:board-health` (its instructions are in your system prompt).\n\nproject_id: p-health\nfindings:\n[\n {\n  \"id\": \"<UUID>\",\n  \"kind\": \"unassigned\",\n  \"ticket_id\": \"KAN-1\",\n  \"title\": \"Ship it\",\n  \"detail\": \"It is Critical and nobody has it.\",\n  \"score\": 55\n }\n]\ntickets:\n[\n {\n  \"id\": \"KAN-1\",\n  \"title\": \"Ship it\",\n  \"status\": \"todo\",\n  \"priority\": \"critical\",\n  \"due_date\": null,\n  \"assignee\": null\n }\n]",
+        "An Nguyen is asking.\n\nTask: `kanban-assistant:board-health` (its instructions are in your system prompt).\n\nproject_id: p-health\nfindings:\n[\n {\n  \"id\": \"<UUID>\",\n  \"kind\": \"unassigned\",\n  \"ticket_id\": \"KAN-1\",\n  \"title\": \"Ship it\",\n  \"detail\": \"Critical priority, and nobody has it.\",\n  \"score\": 55\n }\n]\ntickets:\n[\n {\n  \"id\": \"KAN-1\",\n  \"title\": \"Ship it\",\n  \"status\": \"todo\",\n  \"priority\": \"critical\",\n  \"due_date\": null,\n  \"assignee\": null\n }\n]",
         "--output-format",
         "stream-json",
         "--verbose",
@@ -11502,10 +11502,10 @@
          "kind": "unassigned",
          "ticket_id": "KAN-1",
          "title": "Ship it",
-         "detail": "It is Critical and nobody has it.",
+         "detail": "Critical priority, and nobody has it.",
          "data": {
           "by": "rules",
-          "why": "It is Critical and nobody has it."
+          "why": "Critical priority, and nobody has it."
          },
          "score": 55.0,
          "state": "open",
@@ -11665,10 +11665,10 @@
          "kind": "unassigned",
          "ticket_id": "KAN-1",
          "title": "Ship it",
-         "detail": "It is Critical and nobody has it.",
+         "detail": "Critical priority, and nobody has it.",
          "data": {
           "by": "rules",
-          "why": "It is Critical and nobody has it."
+          "why": "Critical priority, and nobody has it."
          },
          "score": 55.0,
          "state": "open",
