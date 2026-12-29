@@ -99,8 +99,8 @@ export function ChosenForYou({
   const paged = variant === 'page';
   const qc = useQueryClient();
   const { data, isError } = useChosen(ticketId);
-  const [folded, setOpen] = useState(false);
-  const open = paged || folded;
+  const [unfolded, setUnfolded] = useState(false);
+  const open = paged || unfolded;
   const [again, setAgain] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ choice: Choice; key: string } | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
@@ -116,12 +116,12 @@ export function ChosenForYou({
       setAgain(null);
       // the list comes back: the focus with it
       requestAnimationFrame(() => ref.current?.querySelector<HTMLButtonElement>('.ch-list button')?.focus());
-    } else setOpen(false);
+    } else setUnfolded(false);
     setAsked(null);
   });
   useEffect(() => {
-    if (folded) ref.current?.querySelector<HTMLButtonElement>('.ch-list button')?.focus();
-  }, [folded]);
+    if (unfolded) ref.current?.querySelector<HTMLButtonElement>('.ch-list button')?.focus();
+  }, [unfolded]);
   useEffect(
     () =>
       subscribeSSE((message) => {
@@ -169,7 +169,7 @@ export function ChosenForYou({
     <div className="rl rl-stack ch" ref={ref}>
       {!paged && (
         <div>
-          <button type="button" className="rl-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <button type="button" className="rl-link" aria-expanded={open} onClick={() => setUnfolded(!open)}>
             Chosen for you
           </button>
         </div>
