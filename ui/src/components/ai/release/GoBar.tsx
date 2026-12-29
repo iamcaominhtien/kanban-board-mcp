@@ -47,7 +47,7 @@ function NotYet({ onSend, onMade, onCancel }: Readonly<NotYetProps>) {
   return (
     <div className="go-stack">
       <label className="go-label">
-        What is missing?
+        <span>What is missing?</span>
         <textarea
           className="go-field"
           ref={focusNow}
