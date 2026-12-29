@@ -45,6 +45,14 @@ function outline() {
 }
 
 class Scenes {
+  list = [];
+  way = null;
+  /** Reasons why nobody can see any window, whatever covers it: locked, asleep. */
+  away = new Set();
+  usage = null;
+  /** Counts up each time the windows are made. */
+  made = 0;
+
   /**
    * @param {{native: object, kwin?: object, onGone: (reason: string) => void, onDisplays: () => void}} parts `onGone` is told when a
    *   window's page crashed, `onDisplays` when the windows were made again for other displays; `kwin` is there in a
@@ -55,13 +63,6 @@ class Scenes {
     this.native = native;
     this.onGone = onGone;
     this.onDisplays = onDisplays;
-    this.list = [];
-    this.way = null;
-    /** Reasons why nobody can see any window, whatever covers it: locked, asleep. */
-    this.away = new Set();
-    this.usage = null;
-    /** Counts up each time the windows are made. */
-    this.made = 0;
     this.again = this.again.bind(this);
   }
 

@@ -63,7 +63,7 @@ test('the text about the time left changes only every 10 seconds, so that it is 
   const { cost, texts } = setUp(context, { seconds: 25 });
   const run = cost.run();
   await pass(context, 28_000);
-  assert.deepEqual(texts.filter((text) => text.startsWith('Part 1')).map((text) => /(\d+) seconds? left/.exec(text)[1]), ['24', '20', '10']);
+  assert.deepEqual(texts.filter((text) => text.startsWith('Part 1')).map((text) => text.split(' seconds left')[0].split(' ').at(-1)), ['24', '20', '10']);
   cost.stop();
   await pass(context, 1000);
   await run;

@@ -19,7 +19,7 @@ function doNotDisturb() {
     'string:org.freedesktop.Notifications', 'string:Inhibited',
   ];
   return new Promise((resolve) => {
-    execFile('dbus-send', args, { timeout: 2000 }, (error, out) => {
+    execFile('/usr/bin/dbus-send', args, { timeout: 2000 }, (error, out) => {
       const answer = error ? null : /boolean (true|false)/.exec(out);
       resolve(answer ? answer[1] === 'true' : null);
     });

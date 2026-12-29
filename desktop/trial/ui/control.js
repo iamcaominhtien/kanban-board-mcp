@@ -122,4 +122,4 @@ byId('copy').addEventListener('click', async () => {
   await trial.copy();
   byId('copy').textContent = 'Copied';
 });
-open();
+open().catch((error) => console.error(error));

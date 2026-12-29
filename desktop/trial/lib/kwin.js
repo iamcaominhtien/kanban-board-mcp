@@ -63,24 +63,25 @@ function windowsOf(line) {
 function call(method, ...args) {
   return new Promise((resolve) => {
     const all = ['--session', '--print-reply', '--reply-timeout=2000', '--dest=org.kde.KWin', '/Scripting', `org.kde.kwin.Scripting.${method}`];
-    execFile('dbus-send', [...all, ...args], { timeout: 3000 }, (error) => resolve(!error));
+    execFile('/usr/bin/dbus-send', [...all, ...args], { timeout: 3000 }, (error) => resolve(!error));
   });
 }
 
 class KWin {
+  /** The windows on this workspace, or null as long as KWin has not said. */
+  windows = null;
+  /** True when Plasma's desktop lies over one of our paintings. */
+  under = false;
+
   /** `folder` is where the script file goes: KWin reads it from there. */
   constructor(folder) {
     this.file = path.join(folder, 'kwin-windows.js');
-    /** The windows on this workspace, or null as long as KWin has not said. */
-    this.windows = null;
-    /** True when Plasma's desktop lies over one of our paintings. */
-    this.under = false;
   }
 
   /** Starts to listen. Does nothing where there is no KWin. */
   async start() {
     fs.writeFileSync(this.file, `(${insideKWin.toString().replaceAll('INTERFACE', INTERFACE).replace('PAINTING', PAINTING)})();\n`);
-    this.monitor = spawn('dbus-monitor', ['--session', `interface='${INTERFACE}'`], { stdio: ['ignore', 'pipe', 'ignore'] });
+    this.monitor = spawn('/usr/bin/dbus-monitor', ['--session', `interface='${INTERFACE}'`], { stdio: ['ignore', 'pipe', 'ignore'] });
     this.monitor.on('error', () => {}); // no such program: the X11 list stays the only one
     let rest = '';
     this.monitor.stdout.on('data', (text) => {

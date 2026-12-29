@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
 const test = require('node:test');
 const { faults } = require('../scripts/check-mac');
 
@@ -36,4 +38,21 @@ test('each thing that can go wrong is named', () => {
     'cost visible was not measured: a display came or went meanwhile',
     'painted 3 frames while covered',
   ]);
+});
+
+test('a page of the lock screen that never told when it went is a fault', () => {
+  for (const missing of [undefined, null]) {
+    const run = good();
+    run.steps.lock.public.measured = { error: null, shownAfterMs: 110, removedAfterMs: missing };
+    assert.deepEqual(faults(run), [`lock public removed the page after ${missing} ms`]);
+  }
+});
+
+test('the workflow gives the file on standard input and gets the faults as the exit code', () => {
+  const check = (run) => spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'check-mac.js')], { input: JSON.stringify(run), encoding: 'utf8' });
+  assert.deepEqual([check(good()).status, check(good()).stdout], [0, 'all of it works on this Mac\n']);
+  const run = good();
+  run.steps.corner.corner.measured.cameBack = 0;
+  assert.equal(check(run).status, 1);
+  assert.match(check(run).stderr, /the corner window hid 1 times/);
 });

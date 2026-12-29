@@ -16,7 +16,7 @@ function distribution(file = '/etc/os-release') {
 /** Returns the version of KDE Plasma, for example "5.27.11", or an empty text. */
 function plasma() {
   try {
-    return /[\d.]+/.exec(execFileSync('plasmashell', ['--version'], { encoding: 'utf8', timeout: 3000, stdio: 'pipe' }))?.[0] ?? '';
+    return /[\d.]+/.exec(execFileSync('/usr/bin/plasmashell', ['--version'], { encoding: 'utf8', timeout: 3000, stdio: 'pipe' }))?.[0] ?? '';
   } catch {
     return '';
   }

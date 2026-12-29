@@ -32,11 +32,12 @@ function read(file) {
 
 /** The result file in `folder`. An earlier one of the same system is continued; any other is put aside, never lost. */
 class Result {
+  /** A sentence for the person when an earlier file was put aside. */
+  notice = '';
+
   constructor(folder, about) {
     fs.mkdirSync(folder, { recursive: true });
     this.file = path.join(folder, NAME);
-    /** A sentence for the person when an earlier file was put aside. */
-    this.notice = '';
     const before = read(this.file);
     const other = before.data && before.data.system?.id !== about.system.id;
     if (before.broken || other) {
