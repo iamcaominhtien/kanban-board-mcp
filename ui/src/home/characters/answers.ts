@@ -13,6 +13,6 @@ export class Answers {
 
   /** An answer said "not changed". */
   unchanged(): void {
-    for (const tell of [...this.waiting]) tell();
+    for (const tell of new Set(this.waiting)) tell();
   }
 }
