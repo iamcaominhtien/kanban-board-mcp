@@ -21,11 +21,12 @@ vi.mock('../api/client', () => ({ client: { get } }));
 vi.mock('../hooks/useBackendStatus', () => ({ useBackendStatus: () => ({ status: 'ready' }) }));
 
 const PART = /^(widgets\.(open_board_2x1|new_ticket_1x1)|home\.(board|menu|card|head|day))\./;
-const STATES: string[] = (
-  JSON.parse(readFileSync(join(process.cwd(), '../design/detail/states.json'), 'utf8')) as { id: string }[]
-)
-  .map((s) => s.id)
-  .filter((id) => PART.test(id));
+// the UI's own CI job checks out ui/ alone: there the design folder is absent and only the check against it cannot run
+const found = import.meta.glob<{ id: string }[]>('../../../design/detail/states.json', {
+  eager: true,
+  import: 'default',
+});
+const design = Object.values(found)[0];
 const CSS = readFileSync(join(process.cwd(), 'src/home/home.css'), 'utf8');
 
 const ticket = (key: string, title: string, over: Partial<HomeTicket> = {}): HomeTicket => ({
@@ -414,12 +415,13 @@ const OPEN: Record<string, () => Promise<void>> = {
 };
 
 describe('the states the design names for Home', () => {
-  it('each have a way to open them here', () => {
-    expect(STATES.length).toBeGreaterThan(40);
-    expect(STATES.filter((id) => !(id in OPEN))).toEqual([]);
+  it.skipIf(!design)('each have a way to open them here', () => {
+    const drawn = (design ?? []).map((s) => s.id).filter((id) => PART.test(id));
+    expect(drawn.length).toBeGreaterThan(40);
+    expect(drawn.filter((id) => !(id in OPEN))).toEqual([]);
   });
 
-  it.each(STATES)('%s', async (id) => {
+  it.each(Object.keys(OPEN))('%s', async (id) => {
     await OPEN[id]();
   });
 });
