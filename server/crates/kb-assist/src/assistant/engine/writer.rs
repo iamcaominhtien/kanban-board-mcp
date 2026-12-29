@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use kb_ai::steps::{self, Extras, FLUSH_S};
 use kb_base::ctx;
+use kb_db::sea_orm::DbErr;
 use serde_json::{Map, Value};
 use tokio::task::JoinHandle;
 
@@ -90,7 +91,7 @@ impl StepWriter {
 
     /// A tool's result for a step that waits to be written: its output and detail go onto that row. False when no
     /// waiting row is that tool call (the step is already in the database).
-    pub(crate) fn attach_pending(&self, tool_id: &Value, output: &Value, detail: &Map<String, Value>) -> bool {
+    fn attach_pending(&self, tool_id: &Value, output: &Value, detail: &Map<String, Value>) -> bool {
         let mut pending = self.pending();
         let hit = pending
             .rows
@@ -107,6 +108,28 @@ impl StepWriter {
         merged.extend(detail.clone());
         row.insert("detail".into(), Value::Object(merged));
         true
+    }
+
+    /// Puts a tool's result onto its step, waiting to be written or already written. A batch the writer has taken and
+    /// not yet stored is in neither place, so the write under way is let finish first. A call without an id names no
+    /// step.
+    ///
+    /// # Errors
+    /// The database call failed.
+    pub(crate) async fn attach(
+        &self,
+        tool_id: &Value,
+        output: &Value,
+        detail: &Map<String, Value>,
+    ) -> Result<(), DbErr> {
+        if self.attach_pending(tool_id, output, detail) {
+            return Ok(());
+        }
+        if let Some(tool_id) = tool_id.as_str() {
+            drop(self.inner.writing.lock().await);
+            kb_ai::steps::attach_result(&self.inner.run_id, tool_id, output.as_str(), detail).await?;
+        }
+        Ok(())
     }
 
     async fn write_pending(&self) {

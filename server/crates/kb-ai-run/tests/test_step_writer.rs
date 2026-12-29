@@ -46,3 +46,29 @@ async fn steps_added_while_a_batch_is_being_written_are_written_without_more_out
     }
     assert_eq!(titles, ["first", "second"]);
 }
+
+#[tokio::test]
+async fn a_result_that_arrives_while_its_step_is_being_written_is_kept() {
+    let _guard = common::init().await;
+    let (pid, _) = common::project().await;
+    let team = common::team_of(&pid, "Claude Code · Backend", json!({})).await;
+    let tid = common::ticket(&pid, "Fix add()", "todo").await.id;
+    let run = common::run(&pid, team["id"].as_str().expect("id"), Some(&tid), "running", |_| {}).await;
+
+    let busy = database::conn().begin().await.expect("begin");
+    busy.execute_unprepared("UPDATE idea_counter SET counter = counter").await.expect("write lock");
+    let writer = StepWriter::new(&run.id);
+    let command = vec![json!({"kind": "command", "title": "Ran pytest -q", "tool_id": "t1"})];
+    writer.add(command, Vec::new(), Vec::new(), Map::new());
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let result = tokio::spawn({
+        let writer = writer.clone();
+        async move { writer.attach(&json!("t1"), &json!("4 passed"), &Map::new()).await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    busy.commit().await.expect("commit");
+
+    result.await.expect("the task").expect("attached");
+    writer.close().await;
+    assert_eq!(steps_of(&run.id).await[0]["has_output"], true);
+}

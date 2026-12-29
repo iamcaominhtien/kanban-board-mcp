@@ -426,6 +426,10 @@ impl StepWriter {
     /// Write what is queued now.
     pub async fn flush(&self) {
         let _guard = self.inner.lock.lock().await;
+        self.write_pending().await;
+    }
+
+    async fn write_pending(&self) {
         let pending = std::mem::take(&mut *self.inner.pending.lock().unwrap_or_else(|e| e.into_inner()));
         if pending.is_empty() {
             return;
@@ -442,13 +446,14 @@ impl StepWriter {
 
     /// Write what is left and stop the timer.
     pub async fn close(&self) {
+        let _guard = self.inner.lock.lock().await;
         let task = self.inner.task.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(task) = task {
             if !task.is_finished() {
                 task.abort();
             }
         }
-        self.flush().await;
+        self.write_pending().await;
     }
 }
 
