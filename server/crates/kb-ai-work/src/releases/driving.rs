@@ -566,6 +566,7 @@ pub async fn try_once_more(key: &str, ticket_id: &str, why: &Aside) -> Result<()
         Note { text: why.text.clone(), missing: why.missing.clone(), files: why.files.clone(), ..Note::code(code) };
     let note = if code == "missing" && why.missing.is_empty() { Note::default() } else { note };
     change.move_ticket(ticket_id, TicketEvent::TryOnce, note)?;
+    at_work_again(&mut change)?;
     if change.state()? != ReleaseState::Running {
         return refuse("The release is not running.");
     }
@@ -588,8 +589,17 @@ pub async fn put_back(key: &str, ticket_id: &str, why: &Aside) -> Result<(), Err
             ..Note::code(&why.code)
         };
         change.move_ticket(ticket_id, TicketEvent::PutBack, note)?;
+        at_work_again(&mut change)?;
         change.save().await?;
         compare(key, ticket_id).await?;
+    }
+    Ok(())
+}
+
+/// A release that got ready while the answer about one of its tickets was on its way is running again.
+fn at_work_again(change: &mut Change) -> Result<(), Error> {
+    if change.state()? == ReleaseState::Ready {
+        change.fire(ReleaseEvent::TicketAdded, None)?;
     }
     Ok(())
 }

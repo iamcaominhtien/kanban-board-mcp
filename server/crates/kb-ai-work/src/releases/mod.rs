@@ -17,6 +17,7 @@
 //! [`lock`].
 
 pub mod driving;
+pub mod first_part;
 mod git;
 pub mod go;
 mod joining;
@@ -552,7 +553,7 @@ async fn leave(session: &Session, release: &release::Model, tickets: &[String]) 
                 free.push(ticket_id.clone());
                 continue;
             }
-            Ok(true) => Ok(foreign_code(ticket_id, release)),
+            Ok(true) => foreign_code(session, ticket_id, release).await,
             Err(err) => Err(err),
         };
         let text = match said {
@@ -695,17 +696,29 @@ async fn why_held_back_inner(session: &Session, ticket_id: &str) -> Result<Optio
             release.version, release.branch
         )));
     }
-    Ok(Some(foreign_code(ticket_id, &release)))
+    Ok(Some(foreign_code(session, ticket_id, &release).await?))
 }
 
 /// Says that the ticket's branch holds code of the release. No command is named: a rebase that leaves some of that code
 /// gives it new ids, and then nobody can tell whose it was.
-fn foreign_code(ticket_id: &str, release: &release::Model) -> String {
+async fn foreign_code(session: &Session, ticket_id: &str, release: &release::Model) -> Result<String, Error> {
     let (version, base) = (&release.version, &release.base_branch);
-    format!(
+    let from = own_base(session, release, ticket_id).await?;
+    Ok(format!(
         "The branch of {ticket_id} also holds code of release {version} that is not in {base}. First make its branch new \
-         from {base}, with only the commits of {ticket_id}."
-    )
+         from {from}, with only the commits of {ticket_id}."
+    ))
+}
+
+/// The branch the ticket's own work started from: the one its folder was made from, or the base branch of `release`
+/// when it has no folder or started from a release.
+async fn own_base(session: &Session, release: &release::Model, ticket_id: &str) -> Result<String, Error> {
+    let tree = ai_worktree::Entity::find_by_id(ticket_id).one(session).await?;
+    let Some(base) = tree.map(|tree| tree.base).filter(|base| !base.is_empty()) else {
+        return Ok(release.base_branch.clone());
+    };
+    let of_a_release = release::Entity::find().filter(release::Column::Branch.eq(base.as_str())).one(session).await?;
+    Ok(if of_a_release.is_some() { release.base_branch.clone() } else { base })
 }
 
 /// Who asks for something.

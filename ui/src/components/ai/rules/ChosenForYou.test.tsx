@@ -101,3 +101,14 @@ it('final: a released choice does not change', async () => {
   expect(words()).toContain('5.12 is released, so this choice does not change.');
   expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
 });
+
+it('the choice being changed leaves the list: the others show again', async () => {
+  await open();
+  fireEvent.click(button('Change'));
+  // somebody else changed it first: the refusal, then a list without it
+  http.get.mockResolvedValue({ data: { choices: [choice({ questionId: 'q2', choice: 'One page' })] } });
+  http.post.mockRejectedValue(new Error('down'));
+  fireEvent.click(button('Codes'));
+  await waitFor(() => expect(words()).toContain('One page'));
+  expect(screen.getByRole('button', { name: 'Change' })).toBeTruthy();
+});

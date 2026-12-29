@@ -40,6 +40,8 @@ export interface BoardAction {
   result?: string;
   /** The board could not do it. */
   failed?: boolean;
+  /** The answer to the question before this one that could not be carried out. */
+  unmet?: string;
   /** The release is ready: the answer cannot be changed any more. */
   closed?: boolean;
 }

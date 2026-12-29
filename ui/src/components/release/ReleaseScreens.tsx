@@ -7,6 +7,7 @@ import { ReleaseFrame, ReleasePage } from '../ai/release/ReleasePage';
 import { Note, TextLink } from '../ai/release/releaseParts';
 import { GoalPage } from './GoalPage';
 import { PlanPage } from './PlanPage';
+import { AutoReleasePage } from './page/AutoReleasePage';
 import { hasPlan } from './planLogic';
 import { ReleaseNav, type ReleaseTab } from './ReleaseNav';
 import './goal.css';
@@ -47,6 +48,22 @@ function firstTab(state: string, plan: boolean): ReleaseTab {
   return plan ? 'plan' : 'goal';
 }
 
+/** The tab before the release has answered, from what the list of the project says of it. */
+function tabFromList(listed: { planned?: boolean } | undefined, past: boolean): ReleaseTab | null {
+  if (listed?.planned) return 'plan';
+  // one that is past its draft opens on itself
+  return past ? 'release' : null;
+}
+
+/**
+ * Whether the page of the board is the one to show: for a release that is on its way, has tickets and was made with a
+ * goal. While it is not here yet, `past` says whether it is past its draft.
+ */
+function isOnItsWay(release: ReturnType<typeof useRelease>['data'], past: boolean): boolean {
+  if (!release) return past;
+  return release.state !== 'draft' && release.tickets.length > 0 && !!release.goal?.goal?.trim();
+}
+
 /** The goal, the plan or the release page of one release, whichever is chosen. */
 export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
   const { ticket, onClose, onOpenAsTicket, onOpenTicket } = props;
@@ -62,7 +79,8 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
   if (chosen === null && release) setChosen(firstTab(release.state, plan));
 
   // a draft with a plan opens on it: its links and title are there while the release is on its way, or does not come
-  const tab: ReleaseTab | null = chosen ?? (listed?.planned ? 'plan' : null);
+  const past = !!listed && listed.state !== 'draft';
+  const tab = chosen ?? tabFromList(listed, past);
   const nav = tab && <ReleaseNav tab={tab} plan={plan} onTab={setChosen} />;
   const onPlan = tab === 'plan';
   const heading = onPlan && listed ? `The plan of release ${listed.version}` : title;
@@ -77,6 +95,20 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
       .catch(() => undefined);
   };
 
+  if (tab === 'release' && isOnItsWay(release, past)) {
+    return (
+      <ReleaseFrame ticket={ticket} onClose={onClose} onOpenAsTicket={onOpenAsTicket}>
+        <AutoReleasePage {...props} nav={nav} version={listed?.version} />
+      </ReleaseFrame>
+    );
+  }
+  if (!release && !query.isError && !listed) {
+    return (
+      <ReleaseFrame ticket={ticket} onClose={onClose} onOpenAsTicket={onOpenAsTicket}>
+        <div className="rl-scroll rl gl">{skeleton(heading, nav)}</div>
+      </ReleaseFrame>
+    );
+  }
   if (chosen === 'release') {
     return <ReleasePage {...props} nav={<div className="rl gl gl-above">{nav}</div>} />;
   }

@@ -16,6 +16,7 @@ import {
 export default {
   name: "AI release: its tickets join a branch of its own",
   group: "ai",
+  clock: true,
   async run(s) {
     const p = s.page;
     const TEAM = "Backend team";
@@ -271,12 +272,14 @@ export default {
       },
     );
 
+    let leftOut = "";
     await s.step(
       "a ticket that is set aside is answered in its row, and the answer can be taken back",
       async () => {
         const title = "Add e";
         const { version, project_id: projectId } = await call("GET", `/releases/${release}`);
         const made = await call("POST", `/projects/${projectId}/tickets`, { title });
+        leftOut = made.id;
         // it fails its check and never says what it would do differently
         work({ [made.id]: ["echo e >> e.txt"] });
         await openRelease();
@@ -302,6 +305,18 @@ export default {
         if (files().includes("e.txt")) throw new Error("work that was left out is in the release");
       },
     );
+
+    // Story journey 2 (issue #484): the rest went on while one ticket failed, and the morning note says so.
+    await s.step("the next morning's note says what joined and which ticket was left out", async () => {
+      // a little under a day: what joined is counted over the last 24 hours
+      await s.clock.forward(23);
+      const told = `3 tickets joined 5.12 last night. ${leftOut} was taken out of the release.`;
+      await until(async () => {
+        const { items } = await call("GET", "/notifications?view=panel&tab=updates");
+        return items.some((n) => n.kind === "morning_note" && JSON.stringify(n).includes(told));
+      }, `the note that says: ${told}`);
+      await s.shot("release-morning-note");
+    });
 
     await s.step(
       "on a phone nothing leaves the page, and closing asks first and keeps the branch",

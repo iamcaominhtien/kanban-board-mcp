@@ -29,6 +29,15 @@ export function useOpenQuestions(projectId: string) {
   });
 }
 
+/**
+ * How many open questions wait without a run behind them: the board's own and those of an AI from outside. The count of
+ * runs that wait for an answer does not hold them.
+ */
+export function useAskedWithoutRun(projectId: string): number {
+  const { data } = useOpenQuestions(projectId);
+  return Array.isArray(data) ? data.filter((q) => !q.runId && q.state === 'open').length : 0;
+}
+
 /** Every question of a ticket, in any state: for its comments, its chat and its runs. */
 export function useTicketQuestions(projectId: string | null | undefined, ticketId: string | null | undefined) {
   return useQuery({

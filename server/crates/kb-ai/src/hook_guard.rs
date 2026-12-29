@@ -130,6 +130,44 @@ pushes_base() {
   return 1
 }
 
+# whether `gh api` is asked to merge a pull request: that route merges on a PUT and only answers on a GET
+merges_by_api() {
+  put=0
+  route=0
+  for w in "$@"; do
+    case "$w" in
+      [Pp][Uu][Tt] | -X[Pp][Uu][Tt] | --method=[Pp][Uu][Tt]) put=1 ;;
+      *pulls/*/merge) route=1 ;;
+    esac
+  done
+  [ "$put" = 1 ] && [ "$route" = 1 ]
+}
+
+# whether the words are a `gh pr merge`: the pull request that Go opens is for a person to merge
+merges_pr() {
+  # what only leads to the command: shell words, `sudo`, `env`, `timeout 60` and settings of variables
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      sudo | env | command | exec | nohup | time | timeout | then | do | else | elif | if | while | until | '!' | '{' | -* | *=* | [0-9]*) shift ;;
+      *) break ;;
+    esac
+  done
+  case "${1:-}" in gh | */gh) shift ;; *) return 1 ;; esac
+  pr=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -R | --repo) shift ;;
+      -*) ;;
+      api) [ "$pr" = 0 ] && { merges_by_api "$@"; return; }; return 1 ;;
+      pr) [ "$pr" = 1 ] && return 1; pr=1 ;;
+      merge) [ "$pr" = 1 ]; return ;;
+      *) return 1 ;;
+    esac
+    [ $# -gt 0 ] && shift
+  done
+  return 1
+}
+
 # one command line (split at ; & |): prints why it must be refused, or nothing
 check_line() {
   line="$1"
@@ -253,6 +291,10 @@ check_words() {
         continue
         ;;
     esac
+    if merges_pr "$@"; then
+      echo "gh pr merge: only a person joins a release into $base"
+      break
+    fi
     case "$one" in
       *git*push*)
         if pushes_base "$@"; then
@@ -273,7 +315,7 @@ reason=$(printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | while IFS= read -r one; do
 done 2>/dev/null)
 if [ -z "$reason" ] && [ -n "$base" ]; then
   case "$cmd" in
-    *git*push*)
+    *git*push* | *gh*merge*)
       # line breaks stay line breaks here, so that a comment ends where it ends
       reason=$(printf '%s' "$input" | sed -nE 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n 1 \
         | awk '{ gsub(/\\\\/, "\001"); gsub(/\\n/, "\n"); gsub(/\\t/, " "); gsub(/\\"/, "\""); gsub(/\001/, "\\"); print }' \
@@ -347,6 +389,13 @@ try {
       $forced = $line -match '(^|\s)(--force(\s|=|$)|--force-with-lease|-[a-zA-Z]*f[a-zA-Z]*(\s|$)|\+\S)'
       $main = ($line -match '(^|[\s:/+])(main|master)(\s|$)') -or ($branch -in @('main', 'master'))
       if ($forced -and $main) { $reason = 'git push --force to the main branch'; break }
+    }
+    if ($env:KANBAN_BASE_BRANCH) {
+      # the pull request that Go opens is for a person to merge
+      $gh = '(^|[{(])\s*((sudo|env|timeout\s+\S+)\s+|\w+=\S*\s+)*(\S*[/\\])?gh(\.exe)?\s+((-R|--repo)\s+\S+\s+)?'
+      $byPr = $line -match ($gh + 'pr\s+((-R|--repo)\s+\S+\s+|-\S+\s+)*merge(\s|$)')
+      $byApi = $line -match ($gh + 'api\s') -and $line -match 'pulls/[^/\s]+/merge' -and $line -match '(-X\s*|--method[=\s]\s*)PUT'
+      if ($byPr -or $byApi) { $reason = "gh pr merge: only a person joins a release into $($env:KANBAN_BASE_BRANCH)"; break }
     }
     $tokens = $line -split '\s+'
     if ($tokens[0] -eq 'sudo' -and $tokens.Count -gt 1) { $tokens = $tokens[1..($tokens.Count - 1)] }

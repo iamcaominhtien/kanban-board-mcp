@@ -21,6 +21,7 @@ export const WRITE_FIRST = 'Write the goal first';
 export const WAIT_FOR_PM = 'Wait for the PM, or stop it';
 export const COULD_NOT_PLAN = 'Couldn’t start the planning. Nothing was changed.';
 export const NO_PM_TEAM = 'This project has no team with a PM. Write the goal by hand, or make a team.';
+export const COULD_NOT_STOP = "Couldn't stop it. The team is still planning.";
 export const COULD_NOT_SAVE = "Couldn't save. Nothing was changed.";
 export const COULD_NOT_DELETE = "Couldn't delete the line.";
 export const COULD_NOT_PUT_BACK = "Couldn't put the line back. It is still deleted.";

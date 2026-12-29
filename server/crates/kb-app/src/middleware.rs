@@ -119,6 +119,8 @@ pub async fn record_activity_actor(request: Request, next: Next) -> Response {
             || path.starts_with("/questions/")
             // a run answers none of Board AI's suggestions, and does not say what Board AI may do by itself
             || path.starts_with("/board-ai/")
+            // applying a repository scan writes what decides whether a ticket's checks pass
+            || (path.starts_with("/ai/scans/") && path.ends_with("/apply"))
             || (path.starts_with("/projects/")
                 && ["/ai/alone", "/ai/settings", "/ai/assist"].iter().any(|end| path.ends_with(end)));
         let run_token = guard::request_token_of(&header("authorization")).filter(|_| of_a_run);

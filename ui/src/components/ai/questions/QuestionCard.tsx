@@ -39,7 +39,7 @@ function changeLine(q: Question): string | undefined {
 }
 
 /** What to do once an answer can no longer be taken back. The ticket chat would start a team of the board. */
-function lateLine(q: Question): string {
+export function lateLine(q: Question): string {
   if (q.asker.kind !== 'outside') return 'Already sent. To change it, write in the ticket chat.';
   return `Already sent. To change it, tell ${askerName(q)} itself.`;
 }
@@ -66,7 +66,7 @@ function useOff(noRight: boolean) {
 }
 
 /** Seconds left to take an answer back, from what the board said is left: its clock and this computer's may differ. */
-function useSecondsLeft(question: Question): number {
+export function useSecondsLeft(question: Question): number {
   const counting = question.state === 'answering';
   const now = useNow(250, counting);
   if (!counting || question.undoEndsAt === undefined) return 0;

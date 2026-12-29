@@ -70,6 +70,8 @@ async fn act(session: &Session, row: &ai_question::Model, action: &Action, answe
     let version = &action.version;
     match state {
         Some(ReleaseState::Running | ReleaseState::Paused) => {}
+        // changed within the ten seconds in which the last other ticket joined: the release goes back to work for it
+        Some(ReleaseState::Ready) if answer.change && action.kind != ABOUT_THE_RELEASE => {}
         _ => return Err(Refused::Refused(format!("Release {version} is not at work any more."))),
     }
     let by = row.answered_by.as_deref().unwrap_or(BOARD);

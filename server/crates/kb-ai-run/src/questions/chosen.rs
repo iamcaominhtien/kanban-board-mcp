@@ -142,7 +142,16 @@ pub async fn of_ticket(ticket_id: &str) -> Result<Vec<Value>, Error> {
         return Ok(Vec::new());
     }
     let blockers = blockers(&session, &ticket.project_id).await?;
-    let mine = itself_and_blockers(ticket_id, &blockers);
+    let mut mine = itself_and_blockers(ticket_id, &blockers);
+    // a release holds the choices of all its tickets
+    let rows = release_ticket::Entity::find()
+        .filter(release_ticket::Column::ReleaseId.eq(ticket_id))
+        .filter(release_ticket::Column::State.ne("moved_out"))
+        .all(&session)
+        .await?;
+    for row in rows {
+        mine.extend(itself_and_blockers(&row.ticket_id, &blockers));
+    }
     let mut out = Vec::new();
     for row in questions {
         let Some(on) = row.ticket_id.clone().filter(|on| mine.contains(on)) else { continue };
