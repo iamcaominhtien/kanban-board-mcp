@@ -1,0 +1,323 @@
+//! The rows one answer is worked out from, read once, and what several parts of it ask of them.
+
+use std::collections::{HashMap, HashSet};
+
+use chrono::{DateTime, Days, Local, NaiveTime, TimeZone, Utc};
+use sea_orm::{FromQueryResult, QueryOrder};
+use serde_json::Value;
+
+use kb_base::{ApiError, ApiResult};
+use kb_db::Session;
+use kb_db::entities::{ai_run, mcp_client, member, project, release_ticket, ticket};
+use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
+
+use super::Asked;
+
+/// Who the answer is for.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Person {
+    /// The board's own user (no `X-Actor`): sees every project, and owns what nobody else is named on.
+    Owner,
+    /// Somebody who says their name: owns what a member of that name is assigned to or asked to review.
+    Named(String),
+}
+
+impl Person {
+    /// The person of the request that is being answered.
+    pub fn current() -> Self {
+        let actor = kb_base::activity::current_actor();
+        if actor == kb_base::activity::HUMAN_ACTOR || actor.trim().is_empty() {
+            Person::Owner
+        } else {
+            Person::Named(actor)
+        }
+    }
+
+    /// Whether a member of this name is the person themselves.
+    pub fn is(&self, name: &str) -> bool {
+        matches!(self, Person::Named(own) if own == name)
+    }
+
+    /// Whether what `member` is named on (`None`: nobody is) falls to this person.
+    pub fn owns(&self, member: Option<&member::Model>) -> bool {
+        match member {
+            Some(member) => member.kind == "human" && self.is(&member.name),
+            None => *self == Person::Owner,
+        }
+    }
+
+    /// How the person reads the name of whoever did something.
+    pub fn read_actor(&self, actor: &str) -> String {
+        if *self == Person::Owner && actor == kb_base::activity::HUMAN_ACTOR {
+            "You".to_string()
+        } else {
+            actor.to_string()
+        }
+    }
+}
+
+/// The columns of a ticket Home reads: never its description or comments, so that a big board stays quick.
+#[derive(Debug, Clone, FromQueryResult)]
+pub struct Ticket {
+    pub id: String,
+    pub project_id: String,
+    pub title: String,
+    pub status: String,
+    pub priority: String,
+    pub due_date: Option<String>,
+    pub parent_id: Option<String>,
+    pub sub_tasks: String,
+    pub acceptance_criteria: String,
+    pub assignee: Option<String>,
+    pub blocked_by: String,
+    pub pending: bool,
+    pub review_requested_from: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    /// `updated_at` read once: a big board asks for it many times.
+    #[sea_orm(skip)]
+    pub changed: Option<DateTime<Utc>>,
+}
+
+impl Ticket {
+    /// Not done yet (given-up tickets are not loaded at all).
+    pub fn is_open(&self) -> bool {
+        self.status != "done"
+    }
+}
+
+/// One entry of a ticket's activity log that moved it to another column.
+#[derive(Debug, Clone)]
+pub struct Move {
+    pub to: String,
+    pub actor: String,
+    pub at: DateTime<Utc>,
+}
+
+/// A time as the answer writes it.
+pub fn stamp(at: DateTime<Utc>) -> String {
+    at.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// A stored time; one without a zone is UTC.
+pub fn time(text: &str) -> Option<DateTime<Utc>> {
+    kb_base::time::parse_iso(text).map(|parsed| parsed.utc())
+}
+
+/// A stored time as the answer writes it, `null` when there is none.
+pub fn stamp_of(text: Option<&str>) -> Value {
+    text.and_then(time).map_or(Value::Null, |at| Value::String(stamp(at)))
+}
+
+/// `hour` o'clock of the local day `now` is in (the hour may be 0).
+pub fn local_hour(now: DateTime<Utc>, hour: u32) -> DateTime<Utc> {
+    let day = now.with_timezone(&Local).date_naive();
+    let wall = day.and_time(NaiveTime::from_hms_opt(hour, 0, 0).unwrap_or(NaiveTime::MIN));
+    // a clock change can skip that hour: the moment itself, read as UTC, is close enough then
+    Local.from_local_datetime(&wall).earliest().map_or_else(|| wall.and_utc(), |at| at.with_timezone(&Utc))
+}
+
+/// The rows of one answer. Every list holds only what belongs to a project the person may see.
+pub struct Board {
+    pub person: Person,
+    pub now: DateTime<Utc>,
+    /// The start of the period the columns show.
+    pub from: DateTime<Utc>,
+    pub projects: Vec<project::Model>,
+    pub members: HashMap<String, member::Model>,
+    pub tickets: Vec<Ticket>,
+    /// The runs of the teams on tickets and schedules (not the assistants' turns), oldest first.
+    pub runs: Vec<ai_run::Model>,
+    /// The sessions from outside that last wrote to a ticket and are still at work.
+    pub outside: Vec<mcp_client::Model>,
+    /// The open questions, as `GET /questions?state=open` gives them.
+    pub questions: Vec<Value>,
+    /// Tickets their release set aside.
+    pub set_aside: HashSet<String>,
+    /// Tickets with something that waits for the person.
+    pub waits: HashSet<String>,
+    /// The moves between columns of the tickets whose log was read (those changed last, in review or done today),
+    /// by ticket.
+    pub moves: HashMap<String, Vec<Move>>,
+}
+
+impl Board {
+    pub async fn load(session: &Session, asked: &Asked) -> ApiResult<Self> {
+        let person = asked.person.clone();
+        let now = kb_base::time::now();
+        let days = Days::new(u64::try_from(asked.days).unwrap_or(1));
+        let from = now.checked_sub_days(days).unwrap_or(now);
+        let members: Vec<member::Model> = member::Entity::find().all(session).await?;
+        let projects = visible(kb_board::projects::list_projects(session).await?, &members, &person);
+        let ids: HashSet<&str> = projects.iter().map(|p| p.id.as_str()).collect();
+        let tickets = tickets(session, &ids).await?;
+        let mut runs = ai_run::Entity::find()
+            .filter(ai_run::Column::Kind.ne("assistant"))
+            .order_by_asc(ai_run::Column::QueuedAt)
+            .all(session)
+            .await?;
+        runs.retain(|run| ids.contains(run.project_id.as_str()));
+        let mut outside = mcp_client::Entity::find().all(session).await?;
+        outside.retain(|row| {
+            row.ticket_id.is_some()
+                && row.project_id.as_deref().is_some_and(|id| ids.contains(id))
+                && kb_ai_run::outside::at_work(&row.last_seen, now)
+        });
+        let mut questions = kb_ai_run::questions::list(None, Some("open"), None).await?;
+        questions.retain(|q| q["project_id"].as_str().is_some_and(|id| ids.contains(id)));
+        let waits = waiting(&questions, &runs);
+        let set_aside = release_ticket::Entity::find()
+            .filter(release_ticket::Column::State.eq("set_aside"))
+            .all(session)
+            .await?
+            .into_iter()
+            .map(|row| row.ticket_id)
+            .collect();
+        let moves = moves(session, &tickets, now, asked.since).await?;
+        let members = members.into_iter().map(|m| (m.id.clone(), m)).collect();
+        Ok(Self { person, now, from, projects, members, tickets, runs, outside, questions, set_aside, waits, moves })
+    }
+
+    /// The project whose columns are shown; `None` on a board without one.
+    ///
+    /// # Errors
+    /// 404 when `wanted` names no project the person may see.
+    pub fn chosen(&self, wanted: Option<&str>) -> Result<Option<&project::Model>, ApiError> {
+        let Some(wanted) = wanted else {
+            let has_work = |p: &&project::Model| self.tickets.iter().any(|t| t.project_id == p.id && t.is_open());
+            return Ok(self.projects.iter().find(has_work).or_else(|| self.projects.first()));
+        };
+        let found = self.projects.iter().find(|p| p.id == wanted);
+        found.map(Some).ok_or_else(|| ApiError::not_found("Project not found"))
+    }
+
+    pub fn member(&self, id: Option<&str>) -> Option<&member::Model> {
+        id.and_then(|id| self.members.get(id))
+    }
+
+    /// Whether the ticket waits for this person's review.
+    pub fn review_is_asked(&self, ticket: &Ticket) -> bool {
+        ticket.status == "review" && {
+            let reviewer = self.member(ticket.review_requested_from.as_deref());
+            self.person.owns(reviewer)
+        }
+    }
+
+    /// The last move of a ticket into `status`.
+    pub fn moved_into(&self, key: &str, status: &str) -> Option<&Move> {
+        self.moves.get(key)?.iter().filter(|m| m.to == status).max_by_key(|m| m.at)
+    }
+}
+
+/// The projects the person may see: the board's own user all of them, somebody named the ones they are a member of and
+/// the ones nobody human is a member of.
+fn visible(projects: Vec<project::Model>, members: &[member::Model], person: &Person) -> Vec<project::Model> {
+    if *person == Person::Owner {
+        return projects;
+    }
+    projects
+        .into_iter()
+        .filter(|project| {
+            let mut humans = members.iter().filter(|m| m.project_id == project.id && m.kind == "human").peekable();
+            humans.peek().is_none() || humans.any(|m| person.is(&m.name))
+        })
+        .collect()
+}
+
+async fn tickets(session: &Session, projects: &HashSet<&str>) -> ApiResult<Vec<Ticket>> {
+    use ticket::Column as C;
+    let mut rows = ticket::Entity::find()
+        .select_only()
+        .columns([
+            C::Id,
+            C::ProjectId,
+            C::Title,
+            C::Status,
+            C::Priority,
+            C::DueDate,
+            C::ParentId,
+            C::SubTasks,
+            C::AcceptanceCriteria,
+            C::Assignee,
+            C::BlockedBy,
+            C::Pending,
+            C::ReviewRequestedFrom,
+            C::CreatedAt,
+            C::UpdatedAt,
+        ])
+        // a given-up ticket is on no list and in no count
+        .filter(C::Status.ne("wont_do"))
+        .into_model::<Ticket>()
+        .all(session)
+        .await?;
+    rows.retain(|t| projects.contains(t.project_id.as_str()));
+    for row in &mut rows {
+        row.changed = time(&row.updated_at);
+    }
+    Ok(rows)
+}
+
+/// The tickets something waits for the person on: a question that stops work, or a run that needs input.
+fn waiting(questions: &[Value], runs: &[ai_run::Model]) -> HashSet<String> {
+    let asked = questions.iter().filter(|q| q["level"] == "stops").filter_map(|q| q["ticket_id"].as_str());
+    let needs = runs.iter().filter(|r| r.state == "needs_input").filter_map(|r| r.ticket_id.as_deref());
+    asked.chain(needs).map(str::to_string).collect()
+}
+
+/// How many of the tickets changed last have their log read, for the list of what happened.
+const LOGS_READ: usize = 50;
+
+/// The moves between columns written in the logs of the tickets changed last, in review, done today or changed since
+/// the person was last here. Reading every log would make a big board slow.
+async fn moves(
+    session: &Session,
+    tickets: &[Ticket],
+    now: DateTime<Utc>,
+    since: Option<DateTime<Utc>>,
+) -> ApiResult<HashMap<String, Vec<Move>>> {
+    let midnight = local_hour(now, 0);
+    let mut latest: Vec<&Ticket> = tickets.iter().collect();
+    latest.sort_by_key(|t| std::cmp::Reverse(t.changed));
+    let wanted: Vec<&str> = latest
+        .iter()
+        .enumerate()
+        .filter(|(place, ticket)| {
+            *place < LOGS_READ
+                || ticket.status == "review"
+                || (ticket.status == "done" && ticket.changed.is_some_and(|at| at >= midnight))
+                || since.is_some_and(|since| ticket.changed.is_some_and(|at| at > since))
+        })
+        .map(|(_, ticket)| ticket.id.as_str())
+        .collect();
+    let mut out = HashMap::new();
+    // a database takes only so many values in one `IN`
+    for keys in wanted.chunks(500) {
+        let logs: Vec<(String, String)> = ticket::Entity::find()
+            .select_only()
+            .columns([ticket::Column::Id, ticket::Column::ActivityLog])
+            .filter(ticket::Column::Id.is_in(keys.iter().copied()))
+            .into_tuple()
+            .all(session)
+            .await?;
+        for (key, log) in logs {
+            let moves = moves_in(&log);
+            out.insert(key, moves);
+        }
+    }
+    Ok(out)
+}
+
+fn moves_in(log: &str) -> Vec<Move> {
+    let entries: Vec<Value> = serde_json::from_str(log).unwrap_or_default();
+    entries
+        .iter()
+        .filter(|entry| entry["field"] == "status")
+        .filter_map(|entry| {
+            Some(Move {
+                to: entry["to"].as_str()?.to_string(),
+                actor: entry["actor"].as_str()?.to_string(),
+                at: time(entry["at"].as_str()?)?,
+            })
+        })
+        .collect()
+}

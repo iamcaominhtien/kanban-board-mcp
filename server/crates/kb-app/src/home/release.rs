@@ -1,0 +1,139 @@
+//! The release that goes on, what waits in the queue, and whether Board AI can answer.
+
+use std::collections::{HashMap, HashSet};
+
+use serde_json::{Value, json};
+
+use kb_ai_work::releases::driving::{self, AtIt, Seen};
+use kb_ai_work::releases::states::{ReleaseState, TicketState};
+use kb_base::ApiResult;
+use kb_db::Session;
+use kb_db::entities::{ai_account, ai_account_state, ai_team, release, release_ticket};
+use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+
+use super::board::{Board, Ticket, stamp_of};
+
+/// The releases that have not ended, of the projects the person may see, the one changed last first.
+async fn open_releases<'a>(session: &Session, board: &'a Board) -> ApiResult<Vec<(release::Model, &'a Ticket)>> {
+    let tickets: HashMap<&str, &Ticket> = board.tickets.iter().map(|t| (t.id.as_str(), t)).collect();
+    let rows = release::Entity::find()
+        .filter(release::Column::State.is_not_in(kb_board::tickets::releases::ENDED))
+        .all(session)
+        .await?;
+    let mut out: Vec<(release::Model, &Ticket)> =
+        rows.into_iter().filter_map(|row| tickets.get(row.ticket_id.as_str()).map(|ticket| (row, *ticket))).collect();
+    out.sort_by_cached_key(|(row, ticket)| (std::cmp::Reverse(ticket.changed), row.ticket_id.clone()));
+    Ok(out)
+}
+
+/// Where a ticket of a release stands, as a stone of the progress bar; `None` for one moved out.
+fn stone(state: &str) -> Option<&'static str> {
+    match state {
+        "in" => Some("in"),
+        "at_work" | "checking" => Some("at_work"),
+        "waiting" => Some("waiting"),
+        "set_aside" => Some("set_aside"),
+        _ => None,
+    }
+}
+
+/// The release that is not over and was changed last, with how far it is; `null` without one.
+pub async fn current(session: &Session, board: &Board) -> ApiResult<Value> {
+    let Some((release, ticket)) = open_releases(session, board).await?.into_iter().next() else {
+        return Ok(Value::Null);
+    };
+    let stones: Vec<&str> = release_ticket::Entity::find()
+        .filter(release_ticket::Column::ReleaseId.eq(&release.ticket_id))
+        .order_by_asc(release_ticket::Column::Position)
+        .all(session)
+        .await?
+        .iter()
+        .filter_map(|row| stone(&row.state))
+        .collect();
+    let count = |wanted: &str| stones.iter().filter(|s| **s == wanted).count();
+    let team = driving::see(session, &release).await?.into_iter().find_map(|seen| seen.team).map(|(member, _)| member);
+    Ok(json!({
+        "key": release.ticket_id,
+        "version": release.version,
+        "name": ticket.title,
+        "state": release.state,
+        "in": count("in"),
+        "at_work": count("at_work"),
+        "set_aside": count("set_aside"),
+        "waiting": count("waiting"),
+        "total": stones.len(),
+        "stones": stones,
+        "team": team.as_ref().map(|m| &m.name),
+        "team_color": team.as_ref().map(|m| &m.color),
+    }))
+}
+
+/// Queued runs whose account is held until the usage limit opens again, the run waiting longest first.
+async fn held_runs(session: &Session, board: &Board) -> ApiResult<Vec<(String, String)>> {
+    let states = ai_account_state::Entity::find().all(session).await?;
+    let profiles: HashMap<String, ai_team::Model> =
+        ai_team::Entity::find().all(session).await?.into_iter().map(|p| (p.id.clone(), p)).collect();
+    let held = board.runs.iter().filter(|r| r.state == "queued").filter_map(|run| {
+        let key = kb_ai::quota::key_for(profiles.get(&run.member_id), Some(run));
+        let until = kb_ai::quota::held(states.iter().find(|s| s.key == key), None)?;
+        Some((run.ticket_id.clone()?, until))
+    });
+    Ok(held.collect())
+}
+
+/// What a ticket of a running release waits for: its first open blocker, else the ticket that is being worked on.
+fn waits_for<'a>(seen: &'a Seen, at_work: Option<&'a str>) -> Option<&'a str> {
+    let candidate = &seen.candidate;
+    if candidate.state != TicketState::Waiting || candidate.at_it != AtIt::Nobody {
+        return None;
+    }
+    candidate.open_blockers.first().map(String::as_str).or(at_work)
+}
+
+/// The work that starts by itself later: after the usage limit, or after another ticket of its release.
+pub async fn queue(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
+    let titles: HashMap<&str, &str> = board.tickets.iter().map(|t| (t.id.as_str(), t.title.as_str())).collect();
+    let mut out = Vec::new();
+    let mut listed = HashSet::new();
+    for (key, until) in held_runs(session, board).await? {
+        let Some(title) = titles.get(key.as_str()) else { continue };
+        if listed.insert(key.clone()) {
+            out.push(json!({"key": key, "title": title, "reason": "limit", "after": null,
+                            "at": stamp_of(Some(&until))}));
+        }
+    }
+    for (release, _) in open_releases(session, board).await? {
+        if release.state != ReleaseState::Running.name() {
+            continue;
+        }
+        let seen = driving::see(session, &release).await?;
+        let working = |s: &&Seen| matches!(s.candidate.state, TicketState::AtWork | TicketState::Checking);
+        let at_work = seen.iter().find(working).map(|s| s.candidate.key.as_str());
+        for one in &seen {
+            let Some(after) = waits_for(one, at_work) else { continue };
+            let key = &one.candidate.key;
+            let Some(title) = titles.get(key.as_str()) else { continue };
+            if listed.insert(key.clone()) {
+                out.push(json!({"key": key, "title": title, "reason": "after", "after": after, "at": null}));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Whether Board AI can answer in the chosen project now, and on which account.
+pub async fn board_ai(session: &Session, project_id: Option<&str>) -> ApiResult<Value> {
+    let no = json!({"ready": false, "account": null});
+    let Some(project_id) = project_id else { return Ok(no) };
+    let state = kb_assist::assistant::engine::ready(project_id, "chat").await?;
+    if state.get("state").and_then(Value::as_str) != Some("ready") {
+        return Ok(no);
+    }
+    let team = kb_assist::assistant::settings::answering_team(session, project_id, "chat").await;
+    let account_id = team.ok().flatten().and_then(|(_, profile)| profile.account_id).filter(|id| !id.is_empty());
+    let account = match account_id {
+        Some(id) => ai_account::Entity::find_by_id(id).one(session).await?.map(|a| a.name),
+        None => None,
+    };
+    Ok(json!({"ready": true, "account": account.unwrap_or_else(|| kb_ai::quota::LOCAL_NAME.to_string())}))
+}
