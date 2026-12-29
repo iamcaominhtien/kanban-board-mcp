@@ -71,6 +71,10 @@ pub(crate) struct LastLook {
     pub closed_pr: Option<i32>,
     /// The checks of the pull request that fail.
     pub ci: Vec<String>,
+    /// When the owner first opened the picture of a ticket, by the ticket's key.
+    pub shown: BTreeMap<String, String>,
+    /// The ticket of the note "First part is ready to look at"; `None` until it is sent.
+    pub first_part: Option<String>,
 }
 
 /// How far a pass is.
@@ -743,7 +747,7 @@ fn picture_in(text: &str) -> Option<&str> {
 }
 
 /// The newest picture among the proofs of a ticket's test cases.
-fn picture_of(ticket: &ticket::Model) -> Option<String> {
+pub(super) fn picture_of(ticket: &ticket::Model) -> Option<String> {
     let mut cases = cases_of(ticket);
     cases.sort_by_key(|case| kb_ai::store::parse_iso(case["updated_at"].as_str()));
     cases.iter().rev().find_map(|case| picture_in(case["proof"].as_str()?).map(str::to_string))
@@ -1105,6 +1109,8 @@ pub(super) async fn list(key: &str) -> Result<(Value, Option<String>), Error> {
     let seen = Seen { release, state, look, rows, keys, ticket, standing };
     let lines = if done {
         ["checks", "tickets", "last_pass", "notes", "findings", "pictures"].map(Line::done).to_vec()
+    } else if state == ReleaseState::Closed {
+        closed(lines(&session, &seen).await?, &seen.rows)
     } else {
         lines(&session, &seen).await?
     };
@@ -1134,6 +1140,22 @@ pub(super) async fn list(key: &str) -> Result<(Value, Option<String>), Error> {
         "can_change": can_change,
     });
     Ok((data, head))
+}
+
+/// The list of a closed release: a line that was not ticked says that it stays open, and offers nothing to press.
+fn closed(lines: Vec<Line>, rows: &[release_ticket::Model]) -> Vec<Line> {
+    const CLOSED: &str = "The release is closed";
+    let not_in =
+        |row: &&release_ticket::Model| row.state != TicketState::In.name() && row.state != TicketState::MovedOut.name();
+    let left = rows.iter().filter(not_in).count();
+    lines
+        .into_iter()
+        .map(|line| match line.key {
+            _ if line.ok => line,
+            "tickets" if left > 0 => Line::with(line.key, "open", format!("{left} not in it")),
+            _ => Line::with(line.key, "open", CLOSED),
+        })
+        .collect()
 }
 
 async fn lines(session: &Session, seen: &Seen) -> Result<Vec<Line>, Error> {
@@ -1167,7 +1189,8 @@ async fn lines(session: &Session, seen: &Seen) -> Result<Vec<Line>, Error> {
     Ok(vec![checks, tickets, pass, notes, findings, pictures])
 }
 
-/// Notes pictures the owner has opened; without `urls` every picture there is now.
+/// Notes pictures the owner has opened; without `urls` every picture there is now. A look before the last pass is kept
+/// for "shown to you" only: the line of the list counts after the pass.
 ///
 /// # Errors
 /// An unknown release, a person who may only read, or a database error.
@@ -1178,15 +1201,27 @@ pub async fn seen(key: &str, urls: Option<Vec<String>>) -> Result<(), Error> {
     for_change(&session, key).await?;
     let keys = joined(&rows::tickets_of(&session, key).await?);
     let shown = pictures(&session, &keys, &LastLook::default(), true).await?;
+    let after = of(&release_row(&session, key).await?).pass.is_some_and(|pass| pass.state == PassState::Done);
     let mut add = Vec::new();
+    let mut looked = Vec::new();
     for picture in shown {
         let Some(url) = picture.url else { continue };
         if urls.as_ref().is_none_or(|urls| urls.contains(&url)) {
-            add.extend(content_mark(&picture.ticket, &url).await);
-            add.push(url);
+            if after {
+                add.extend(content_mark(&picture.ticket, &url).await);
+                add.push(url);
+            }
+            looked.push(picture.ticket);
         }
     }
-    change(key, |look| look.opened.extend(add)).await
+    let now = kb_base::time::now_iso();
+    change(key, |look| {
+        look.opened.extend(add);
+        for ticket in looked {
+            look.shown.entry(ticket).or_insert_with(|| now.clone());
+        }
+    })
+    .await
 }
 
 /// Asks for a new pass after one that did not finish.

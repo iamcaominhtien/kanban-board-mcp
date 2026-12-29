@@ -3,14 +3,16 @@
 use std::collections::HashMap;
 
 use kb_board::tickets::goal;
-use kb_db::entities::{ai_account_state, ai_question, ai_run, ai_team, member, release, release_ticket, ticket};
+use kb_db::entities::{
+    ai_account_state, ai_question, ai_run, ai_run_agent, ai_team, member, release, release_ticket, ticket,
+};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder};
 use kb_db::{Session, database};
 use serde_json::{Value, json};
 
 use super::rows::{self, Works, note_of, why_of};
 use super::states::{ReleaseState, TicketState};
-use super::{ADD_FIRST, Error, NO_FOLDERS, NO_REPOSITORY, driving, may_change, release_row, repository};
+use super::{ADD_FIRST, Error, NO_FOLDERS, NO_REPOSITORY, driving, last_look, may_change, release_row, repository};
 use crate::checks;
 
 /// What a row says while its next run waits for the AI service.
@@ -170,6 +172,7 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         .collect();
     let at_work = matches!(rows::release_state(&release)?, ReleaseState::Running | ReleaseState::Paused);
     let seen = if at_work { driving::see(&session, &release).await? } else { Vec::new() };
+    let shown = last_look::of(&release).shown;
     let budget = if release.state == ReleaseState::Running.name() {
         driving::budget(&session, &seen).await?
     } else {
@@ -178,7 +181,9 @@ pub async fn view(key: &str) -> Result<Value, Error> {
     let mut tickets = Vec::new();
     for row in &rows {
         let seen = seen.iter().find(|seen| seen.candidate.key == row.ticket_id);
-        tickets.push(ticket_view(&session, row, known.get(&row.ticket_id), seen).await?);
+        let mut ticket = ticket_view(&session, row, known.get(&row.ticket_id), seen).await?;
+        ticket["shown_at"] = json!(shown.get(&row.ticket_id));
+        tickets.push(ticket);
     }
     let questions = if at_work { open_questions(&session, &rows, key).await? } else { 0 };
     let left = rows.iter().filter(|row| row.state != TicketState::MovedOut.name()).count();
@@ -192,6 +197,7 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         _ => Vec::new(),
     };
     let teams: Vec<Value> = found.into_iter().map(|team| json!({"id": team.id, "name": team.name})).collect();
+    let (asked, chose) = answered_questions(&session, &rows, key).await?;
     Ok(json!({
         "key": release.ticket_id,
         "goal": page.fields(),
@@ -219,6 +225,9 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         "no_reading": budget.no_reading,
         // the questions that stop something and wait for a person
         "questions": questions,
+        // how often the team asked a person, and how often the board answered for them
+        "asked": asked,
+        "chose": chose,
         // what the buttons need to know before they are pressed
         "blocked": if approves { blocked(&session, &release, left).await? } else { Value::Null },
         "no_checks": checks::nothing_to_run(&settings),
@@ -235,6 +244,56 @@ async fn open_questions(session: &Session, rows: &[release_ticket::Model], key: 
         .filter(ai_question::Column::Level.eq("stops"))
         .count(session)
         .await
+}
+
+/// The questions about the release or its tickets that a person answered (`{question, answer}`), and the choices the
+/// board took because nobody did. An open question is in neither.
+async fn answered_questions(
+    session: &Session,
+    rows: &[release_ticket::Model],
+    key: &str,
+) -> Result<(Vec<Value>, Vec<String>), DbErr> {
+    let keys = rows.iter().map(|row| row.ticket_id.as_str()).chain([key]);
+    let found = ai_question::Entity::find()
+        .filter(ai_question::Column::TicketId.is_in(keys))
+        .filter(ai_question::Column::State.is_in(["answered", "defaulted"]))
+        .order_by_asc(ai_question::Column::AskedAt)
+        .all(session)
+        .await?;
+    let (mut asked, mut chose) = (Vec::new(), Vec::new());
+    for question in found {
+        let answer: Value = question.answer.as_deref().and_then(|a| serde_json::from_str(a).ok()).unwrap_or_default();
+        let words = ["label", "text"].iter().find_map(|field| answer[*field].as_str().filter(|w| !w.is_empty()));
+        let words = words.unwrap_or_default().to_string();
+        if question.state == "answered" {
+            asked.push(json!({"question": question.text, "answer": words}));
+        } else {
+            chose.push(words);
+        }
+    }
+    Ok((asked, chose))
+}
+
+/// What the run at work on a ticket is doing: the role of the subagent that has not ended, how often a reviewer has
+/// looked, and how many sub-tasks are ticked.
+async fn work_of(session: &Session, run_id: Option<&str>, ticket: Option<&ticket::Model>) -> Result<Value, DbErr> {
+    let subtasks = ticket.and_then(|t| serde_json::from_str::<Vec<Value>>(&t.sub_tasks).ok()).unwrap_or_default();
+    let done = subtasks.iter().filter(|s| s["done"].as_bool() == Some(true)).count();
+    let mut out = json!({"role": null, "review_round": 0, "subtasks_done": done, "subtasks": subtasks.len()});
+    let Some(run_id) = run_id else { return Ok(out) };
+    let agents = ai_run_agent::Entity::find()
+        .filter(ai_run_agent::Column::RunId.eq(run_id))
+        .order_by_asc(ai_run_agent::Column::StartedAt)
+        .all(session)
+        .await?;
+    let Some(now) = agents.iter().rev().find(|agent| agent.ended_at.is_none()) else { return Ok(out) };
+    // a subagent of no role of the team ("Explore", "general-purpose") says nothing about the step
+    let Some(pack) = kb_ai_know::packs::builtin(&now.agent_type) else { return Ok(out) };
+    out["role"] = json!(pack.get("name").and_then(Value::as_str).unwrap_or(&now.agent_type));
+    if now.agent_type == "reviewer" {
+        out["review_round"] = json!(agents.iter().filter(|agent| agent.agent_type == "reviewer").count());
+    }
+    Ok(out)
 }
 
 async fn ticket_view(
@@ -275,6 +334,8 @@ async fn ticket_view(
         "queued_why": now.why,
         "working": now.run_id.is_some(),
         "run_id": now.run_id,
+        "work": work_of(session, now.run_id.as_deref(), ticket).await?,
+        "picture": ticket.and_then(last_look::picture_of),
         "joining": note.works == Some(Works::Release),
         "joined_commit": row.joined_commit,
         "joined_at": row.joined_at,

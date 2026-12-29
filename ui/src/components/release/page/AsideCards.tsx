@@ -1,0 +1,302 @@
+/**
+ * The card of a set-aside ticket (design/detail/releasepage.md, `releasepage.aside.*`): why it is set aside and what can
+ * be done. Where the board asks about it, the answer is its question, with ten seconds to take it back. A card stays and
+ * says what happened until the page is loaded again.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { useTicketQuestions } from '../../../api/questions';
+import type { Release, ReleaseTicket } from '../../../types/aiReleases';
+import type { Question } from '../../../types/questions';
+import { useSecondsLeft } from '../../ai/questions/QuestionCard';
+import { TenSeconds } from '../../ai/questions/parts';
+import { useCardActions } from '../../ai/questions/useCardActions';
+import { questionOf } from '../../ai/release/AskedRow';
+import { PAUSED_WHY, rowView, type Viewer } from '../../ai/release/releaseLogic';
+import { Button, Note, TextLink } from '../../ai/release/releaseParts';
+import type { ReleaseActions } from '../../ai/release/useReleaseActions';
+import { hourWords } from '../../ai/code/checksLogic';
+import { isAside } from './pageLogic';
+
+type Choice = 'leave' | 'once';
+
+const WORDS: Record<Choice, string> = { leave: 'Leave it for later', once: 'Try once more' };
+const FAILED: Record<Choice, string> = {
+  leave: "Couldn't move it out. Nothing was changed.",
+  once: "Couldn't start another try. Nothing was changed.",
+};
+
+interface CardProps {
+  projectId: string;
+  release: Release;
+  ticket: ReleaseTicket;
+  viewer: Viewer;
+  offline: boolean;
+  actions: ReleaseActions;
+  onAccept: () => void;
+}
+
+/** The buttons of a card, and why one of them is off. */
+function Answers({
+  ticket,
+  paused,
+  off,
+  busy,
+  onPick,
+  onAccept,
+}: Readonly<{
+  ticket: ReleaseTicket;
+  paused: boolean;
+  off: string | null;
+  /** The answer on its way. */
+  busy: Choice | null;
+  onPick: (choice: Choice) => void;
+  onAccept: () => void;
+}>) {
+  const moving = busy === 'leave' ? 'It is being moved out' : null;
+  const starting = busy === 'once' ? 'Another try is being started' : null;
+  const sending = moving ?? starting;
+  const held = off ?? sending ?? (paused ? PAUSED_WHY : null);
+  return (
+    <>
+      <div className="rp-page-row-acts">
+        <Button primary why={off ?? starting} busy={busy === 'leave'} onClick={() => onPick('leave')}>
+          {WORDS.leave}
+        </Button>
+        <Button why={held} busy={busy === 'once'} onClick={() => onPick('once')}>
+          {WORDS.once}
+        </Button>
+        {/* what cannot join is not accepted: the two branches have to come together first */}
+        {ticket.reason?.code !== 'accept_conflict' && (
+          <Button why={held} onClick={onAccept}>
+            Accept anyway
+          </Button>
+        )}
+      </div>
+      {paused && <p className="rp-aside-why">{PAUSED_WHY}</p>}
+    </>
+  );
+}
+
+function Why({ release, ticket, viewer }: Readonly<Pick<CardProps, 'release' | 'ticket' | 'viewer'>>) {
+  const view = rowView(ticket, release, viewer);
+  return (
+    <>
+      {view.say.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+      {view.list.length > 0 && (
+        <ul className="rp-missing">
+          {view.list.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** When the board answers for the person; not while the clock stands. */
+function goesOnWords(q: Question, paused: boolean): string | null {
+  const suggested = q.options.find((o) => o.suggested)?.label;
+  if (paused || q.state !== 'open' || !q.defaultAt || !suggested) return null;
+  const words = suggested.charAt(0).toLowerCase() + suggested.slice(1);
+  return `At ${hourWords(Date.parse(q.defaultAt))} it goes on with the suggestion: ${words}.`;
+}
+
+interface AskedProps extends CardProps {
+  question: Question;
+}
+
+/** A card whose buttons answer the board's question. */
+function AskedCard({ question, release, ticket, viewer, offline, onAccept }: Readonly<AskedProps>) {
+  const actions = useCardActions(question);
+  const left = useSecondsLeft(question);
+  const paused = release.state === 'paused';
+  const failure = actions.failure?.kind === 'send' ? actions.failure : null;
+  const failed = failure?.body.key as Choice | undefined;
+  const picked = actions.pending?.key ?? question.answer?.key;
+  if (question.state === 'answering') {
+    return (
+      <>
+        <Why release={release} ticket={ticket} viewer={viewer} />
+        <TenSeconds
+          words={question.options.find((o) => o.key === picked)?.label ?? ''}
+          left={left}
+          undoing={actions.undoing}
+          onItsWay
+          onUndo={() => void actions.undo()}
+          focus={actions.answeredHere}
+        />
+        {actions.failure?.kind === 'undo' && <Note tone="bad">Couldn&apos;t take it back.</Note>}
+      </>
+    );
+  }
+  const goesOn = goesOnWords(question, paused);
+  return (
+    <>
+      {failed && (
+        <Note
+          tone="bad"
+          action={
+            <TextLink focus onClick={() => void actions.send({ key: failed })}>
+              Try again
+            </TextLink>
+          }
+        >
+          {FAILED[failed]}
+        </Note>
+      )}
+      <Why release={release} ticket={ticket} viewer={viewer} />
+      {goesOn && <p>{goesOn}</p>}
+      {release.canChange && (
+        <Answers
+          ticket={ticket}
+          paused={paused}
+          off={offline ? 'Not connected' : null}
+          busy={(actions.pending?.key as Choice | undefined) ?? null}
+          onPick={(key) => void actions.send({ key })}
+          onAccept={onAccept}
+        />
+      )}
+    </>
+  );
+}
+
+/** A card of a ticket the board asks nothing about: its buttons act at once. */
+function PlainCard({ release, ticket, viewer, offline, actions, onAccept }: Readonly<CardProps>) {
+  const problem = actions.rowProblems[ticket.key];
+  return (
+    <>
+      {problem && (
+        <Note
+          tone="bad"
+          action={
+            problem.again && (
+              <TextLink focus onClick={problem.again}>
+                Try again
+              </TextLink>
+            )
+          }
+        >
+          {problem.text.replace('try it once more', 'start another try')}
+        </Note>
+      )}
+      <Why release={release} ticket={ticket} viewer={viewer} />
+      {release.canChange && (
+        <Answers
+          ticket={ticket}
+          paused={release.state === 'paused'}
+          off={offline ? 'Not connected' : null}
+          busy={null}
+          onPick={(key) => void (key === 'leave' ? actions.moveOut(ticket.key) : actions.tryAgain(ticket.key))}
+          onAccept={onAccept}
+        />
+      )}
+    </>
+  );
+}
+
+function AsideCard(props: Readonly<CardProps>) {
+  const { projectId, release, ticket } = props;
+  const { data, isLoading } = useTicketQuestions(projectId, ticket.key);
+  const question = questionOf(data, release, ticket);
+  return (
+    <section className="rp-aside" data-ticket={ticket.key} aria-label={`Set aside: ${ticket.key}`}>
+      <h2 className="rp-h3">Set aside: {ticket.key}</h2>
+      {question && <AskedCard key={question.id} {...props} question={question} />}
+      {/* no button that acts at once while it is not known whether the board asks */}
+      {!question && !isLoading && <PlainCard {...props} />}
+    </section>
+  );
+}
+
+/** What became of a ticket that had a card on this page. */
+type Done = 'left' | 'back' | 'again';
+
+function DoneCard({
+  version,
+  ticket,
+  done,
+  offline,
+  canChange,
+  actions,
+}: Readonly<{
+  version: string;
+  ticket: ReleaseTicket;
+  done: Done;
+  offline: boolean;
+  canChange: boolean;
+  actions: ReleaseActions;
+}>) {
+  const head = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    // the button that was pressed is gone: the card says what came of it
+    if (done !== 'left' && document.activeElement === document.body) head.current?.focus();
+  }, [done]);
+  const said = {
+    left: `${ticket.key} moved out of ${version}. Its branch stays.`,
+    back: `${ticket.key} is in ${version} again. It waits for its turn.`,
+    again: `${ticket.key} is at work, one more try.`,
+  }[done];
+  return (
+    <section className="rp-aside is-done" data-ticket={ticket.key} aria-label={ticket.key}>
+      <h2 className="rp-h3" ref={head} tabIndex={-1}>
+        {ticket.key}
+      </h2>
+      <p>{said}</p>
+      {done === 'left' && canChange && (
+        <div className="rp-page-row-acts">
+          <Button why={offline ? 'Not connected' : null} onClick={() => void actions.tryAgain(ticket.key)}>
+            Try once more
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What a card says once its ticket is not set aside any more; null when the card goes. */
+function after(ticket: ReleaseTicket, before: Done | null): Done | null {
+  if (ticket.state === 'moved_out') return 'left';
+  if (ticket.state === 'in' || ticket.accepted) return null;
+  if (before === 'left' || before === 'back') return 'back';
+  return 'again';
+}
+
+/** One card for each ticket set aside, and those of this visit that say what happened. */
+export function AsideCards(
+  props: Readonly<Omit<CardProps, 'ticket' | 'onAccept'> & { onAccept: (key: string) => void }>,
+) {
+  const { release, offline, actions, onAccept } = props;
+  const [seen, setSeen] = useState<ReadonlyMap<string, Done | null>>(new Map());
+  const next = new Map(seen);
+  for (const t of release.tickets) {
+    if (isAside(t)) next.set(t.key, null);
+    else if (seen.has(t.key)) next.set(t.key, after(t, seen.get(t.key) ?? null));
+  }
+  if (next.size !== seen.size || [...next].some(([key, done]) => seen.get(key) !== done)) setSeen(next);
+  // a closed release takes no answer
+  if (release.state === 'closed') return null;
+  return (
+    <>
+      {release.tickets.map((ticket) => {
+        if (isAside(ticket))
+          return <AsideCard key={ticket.key} {...props} ticket={ticket} onAccept={() => onAccept(ticket.key)} />;
+        const done = next.get(ticket.key);
+        return (
+          done && (
+            <DoneCard
+              key={ticket.key}
+              version={release.version}
+              ticket={ticket}
+              done={done}
+              offline={offline}
+              canChange={release.canChange}
+              actions={actions}
+            />
+          )
+        );
+      })}
+    </>
+  );
+}

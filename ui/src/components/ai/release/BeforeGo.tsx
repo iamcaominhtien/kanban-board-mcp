@@ -2,7 +2,7 @@
  * "Before it goes out" (design/detail/go.md), under the tickets of a release: the six lines, the pictures, and Go. The
  * board computes all of it (`GET /releases/{key}/before-go`); a person looks, answers, and presses Go.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { releaseApi, releaseKeys, useBeforeGo } from '../../../api/aiReleases';
 import { extractError } from '../../../api/extractError';
@@ -233,10 +233,19 @@ interface BeforeGoProps {
   /** The key of the ticket of the release. */
   releaseKey: string;
   onOpenTicket: (key: string) => void;
+  /** A page that puts the parts in places of its own; without it they stand in one column. */
+  children?: (parts: BeforeGoParts) => ReactNode;
+}
+
+/** The parts of "Before it goes out": the list with its head, the pictures, and Go or where the release went. */
+export interface BeforeGoParts {
+  list: ReactNode;
+  pictures: ReactNode;
+  bar: ReactNode;
 }
 
 /** The section of one release: its list, its pictures and Go. */
-export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) {
+export function BeforeGo({ releaseKey, onOpenTicket, children }: Readonly<BeforeGoProps>) {
   const qc = useQueryClient();
   const query = useBeforeGo(releaseKey);
   const online = useOnline();
@@ -246,8 +255,8 @@ export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) 
   const { changed, press, pressed } = useChangedByItself(data);
 
   if (!data) {
-    return (
-      <section className="go" id="before-go" aria-labelledby="before-go-head">
+    const list = (
+      <section className="go-stack" aria-labelledby="before-go-head">
         <h2 className="go-h2" id="before-go-head" tabIndex={-1}>
           Before it goes out
         </h2>
@@ -266,6 +275,12 @@ export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) 
           <Skeleton />
         )}
       </section>
+    );
+    if (children) return children({ list, pictures: null, bar: null });
+    return (
+      <div className="go" id="before-go">
+        {list}
+      </div>
     );
   }
 
@@ -337,10 +352,14 @@ export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) 
       pressed(cached());
     }
   };
-  const sent = isSent(data);
-
-  return (
-    <section className="go" id="before-go" aria-labelledby="before-go-head">
+  // before the last pass an opened picture counts only as "shown to you": it is noted without a word
+  const shown = (url: string) =>
+    void releaseApi
+      .seen(releaseKey, [url])
+      .then(look)
+      .catch(() => undefined);
+  const list = (
+    <>
       <Told data={data} said={said} changed={changed} />
       <h2 className="go-h2" id="before-go-head" tabIndex={-1}>
         {countLine(data)}
@@ -360,19 +379,36 @@ export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) 
       {!off && data.bugs.length > 0 && (
         <Bugs bugs={data.bugs} onAnswer={(choice) => void send(() => releaseApi.bugs(releaseKey, choice))} />
       )}
-      <GoPictures data={data} off={off} onSeen={(urls) => void send(() => releaseApi.seen(releaseKey, urls))} />
-      {sent ? (
-        <Sent data={data} second={!!said?.second} />
-      ) : (
-        <GoBar
-          data={data}
-          offline={offline}
-          busy={busy}
-          onGo={() => void go()}
-          onNotYet={notYet}
-          onOpenTicket={onOpenTicket}
-        />
-      )}
+    </>
+  );
+  const pictures = (
+    <GoPictures
+      data={data}
+      off={off}
+      onShown={shown}
+      onSeen={(urls) => void send(() => releaseApi.seen(releaseKey, urls))}
+    />
+  );
+  let bar: ReactNode = null;
+  if (isSent(data)) bar = <Sent data={data} second={!!said?.second} />;
+  else if (data.state !== 'closed')
+    bar = (
+      <GoBar
+        data={data}
+        offline={offline}
+        busy={busy}
+        onGo={() => void go()}
+        onNotYet={notYet}
+        onOpenTicket={onOpenTicket}
+      />
+    );
+  if (children) return children({ list, pictures, bar });
+
+  return (
+    <section className="go" id="before-go" aria-labelledby="before-go-head">
+      {list}
+      {pictures}
+      {bar}
     </section>
   );
 }

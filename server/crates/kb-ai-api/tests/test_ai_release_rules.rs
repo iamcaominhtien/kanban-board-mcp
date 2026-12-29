@@ -153,6 +153,14 @@ async fn test_a_choice_made_for_a_person_is_shown_and_changed_with_a_new_ticket(
         (&choice["choice"], &choice["builders"], &choice["can_change"]),
         (&json!("SQLite"), &json!([second]), &json!(true))
     );
+    // the release lists what its tickets have, and says how many were chosen and how many asked
+    let all = c.get(&format!("/tickets/{}/chosen", b.key)).await.json();
+    assert_eq!(all["choices"][0]["choice"], "SQLite", "{all}");
+    let answered = json!({"key": "b", "label": "PostgreSQL", "text": null, "change": false});
+    question(&b.f.server, "q0", &b.pid, &b.key, "answered", Some(answered)).await;
+    let view = b.view().await;
+    assert_eq!(view["chose"], json!(["SQLite"]), "{view}");
+    assert_eq!(view["asked"], json!([{"question": "Which database?", "answer": "PostgreSQL"}]), "{view}");
 
     // nothing of it is in the release yet, so the answer changes; once it is in, a new ticket does
     exec(&b.f.server, "UPDATE release_ticket SET state = 'in' WHERE ticket_id = ?", &[json!(first)]).await;

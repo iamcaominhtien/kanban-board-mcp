@@ -65,6 +65,12 @@ export interface ReleaseTicket {
   joining: boolean;
   joinedCommit: string | null;
   joinedAt: string | null;
+  /** When the owner first opened its picture. */
+  shownAt?: string | null;
+  /** The run at work on it; `role` is null when no run is. */
+  work?: { role: string | null; reviewRound: number; subtasksDone: number; subtasks: number };
+  /** The newest picture among its test cases. */
+  picture?: string | null;
   /** How the ticket stands before it starts; only on a ticket that waits. */
   ready?: Readiness;
 }
@@ -200,6 +206,10 @@ export interface Release {
   noReading?: boolean;
   /** How many questions stop something here and wait for a person. */
   questions?: number;
+  /** The questions a person answered. */
+  asked?: { question: string; answer: string }[];
+  /** The choices taken because nobody answered. */
+  chose?: string[];
 }
 
 /** An open release of a project, with the keys of the tickets that are in it. */

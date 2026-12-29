@@ -58,9 +58,9 @@ fn recipient_keys_are_lower_case_names_and_the_board_user() {
 
 #[test]
 fn the_kinds_are_the_table_of_the_python_module() {
-    assert_eq!(KINDS.len(), 27);
+    assert_eq!(KINDS.len(), 28);
     assert_eq!(needs_kinds().count(), 15);
-    assert_eq!(info_kinds().count(), 12);
+    assert_eq!(info_kinds().count(), 13);
     assert_eq!(needs_kinds().next().map(|k| k.name), Some("question"));
     assert_eq!(needs_kinds().last().map(|k| k.name), Some("workflow_blocked"));
     assert_eq!(info_kinds().next().map(|k| k.name), Some("ai_finished"));

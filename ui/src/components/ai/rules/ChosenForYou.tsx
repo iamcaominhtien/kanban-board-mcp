@@ -80,17 +80,29 @@ function Again({
 }
 
 /** The mark on a ticket; nothing when no choice was taken for it. */
-export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; onOpen: (key: string) => void }>) {
+export function ChosenForYou({
+  ticketId,
+  onOpen,
+  variant = 'mark',
+}: Readonly<{
+  ticketId: string;
+  onOpen: (key: string) => void;
+  /** `mark`: a link that opens the list; `page`: the list itself, as a part of the release page. */
+  variant?: 'mark' | 'page';
+}>) {
+  const paged = variant === 'page';
   const qc = useQueryClient();
   const { data } = useChosen(ticketId);
-  const [open, setOpen] = useState(false);
+  const [folded, setOpen] = useState(false);
+  const open = paged || folded;
   const [again, setAgain] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ choice: Choice; key: string } | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEscape(ref, (e) => {
-    if (!open) return;
+    // on the page the list itself cannot be closed: Esc then leaves the page
+    if (!open || (paged && !again)) return;
     // one step back: the question, then the list; the ticket stays open
     e.preventDefault();
     e.stopPropagation();
@@ -102,8 +114,8 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
     setAsked(null);
   });
   useEffect(() => {
-    if (open) ref.current?.querySelector<HTMLButtonElement>('.ch-list button')?.focus();
-  }, [open]);
+    if (folded) ref.current?.querySelector<HTMLButtonElement>('.ch-list button')?.focus();
+  }, [folded]);
   useEffect(
     () =>
       subscribeSSE((message) => {
@@ -118,7 +130,7 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
   }, [said]);
 
   // the line of what a change came to stays when the choice has left the list
-  if (!data?.length && !said) return null;
+  if (!paged && !data?.length && !said) return null;
 
   const change = async (choice: Choice, key: string) => {
     const label = choice.options.find((o) => o.key === key)?.label ?? key;
@@ -149,14 +161,17 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
 
   return (
     <div className="rl rl-stack ch" ref={ref}>
-      <div>
-        <button type="button" className="rl-link" aria-expanded={open} onClick={() => setOpen(!open)}>
-          Chosen for you
-        </button>
-      </div>
+      {!paged && (
+        <div>
+          <button type="button" className="rl-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+            Chosen for you
+          </button>
+        </div>
+      )}
       {open && (
         <>
           <h3>Chosen for you, easy to change</h3>
+          {paged && data?.length === 0 && <p className="rl-muted">Nothing was chosen for you.</p>}
           {/* the question takes the list's place */}
           <ul className="ch-list" hidden={again !== null}>
             {(data ?? []).map((choice) => (

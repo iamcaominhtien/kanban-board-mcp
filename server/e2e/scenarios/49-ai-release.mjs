@@ -1006,6 +1006,43 @@ export default {
       if (started.length) throw new Error("a run started on a ticket");
     });
 
+    // Issue #500: the page of a release that is on its way, here one that paused, in a wide and a phone window.
+    await s.step("release page: the head, the road, the list at the side, the choices, and a phone", async () => {
+      await openRelease(goalRelease);
+      const page = releasePage();
+      await page.getByText("Release 7.0, branch release/7.0").waitFor();
+      await page.getByRole("heading", { name: "The road to 7.0" }).waitFor();
+      await page.getByText("0 of 3 in, 3 waiting").waitFor();
+      await page.getByRole("heading", { name: /Other\s*0 of 3/ }).waitFor();
+      await page.getByRole("heading", { name: /Before it goes out, \d of 6/ }).waitFor();
+      await page.getByRole("heading", { name: "Chosen for you, easy to change" }).waitFor();
+      // the list keeps its look where the page puts it at the side: each open line has its ring
+      const ring = await page
+        .locator(".go-line .go-mark")
+        .first()
+        .evaluate((el) => getComputedStyle(el).borderTopStyle);
+      if (ring !== "solid") throw new Error(`an open line of the list has no ring: ${ring}`);
+      // a row says its state in plain words: no other screen's chip style reaches it
+      const boxed = await page
+        .locator("[data-row] > :last-child")
+        .first()
+        .evaluate((el) => getComputedStyle(el).borderTopStyle);
+      if (boxed !== "none") throw new Error(`the state of a row is drawn as a box: ${boxed}`);
+      const asked = page.getByRole("button", { name: /^Asked you \d+ times?, chose \d+ times? for you$/ });
+      await asked.click();
+      await p.keyboard.press("Escape");
+      if ((await asked.getAttribute("aria-expanded")) !== "false") throw new Error("Esc left the list open");
+      await s.shot("page-paused");
+      await p.setViewportSize({ width: 390, height: 844 });
+      const wide = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      const cut = await page.locator(".rp-home").evaluate((el) => el.scrollWidth - el.clientWidth);
+      if (wide > 0 || cut > 0) throw new Error(`the phone window scrolls sideways: ${wide}, ${cut}`);
+      await s.shot("page-paused-phone");
+      await p.setViewportSize({ width: 1440, height: 900 });
+      await p.keyboard.press("Escape");
+      await releasePage().waitFor({ state: "detached" });
+    });
+
     // Journey 2: a ticket is spoiled, the page says what is missing, and it turns ready once it is fixed.
     await s.step("plan: a spoiled ticket says what is missing, asks on Approve, and turns ready when fixed", async () => {
       const made = await api("GET", "/projects");
@@ -1075,6 +1112,8 @@ export default {
     await s.step("journey 1: approve three tickets, leave, and all three are in without a click", async () => {
       const release = await api("POST", "/releases", { project_id: project, title: "It goes by itself", version: "7.2" });
       const url = `/releases/${release.key}`;
+      // with a goal it gets the page of issue #500 once it runs
+      await api("PUT", `${url}/goal`, { field: "goal", value: "Each ticket leaves one file behind.", was: "" });
       const keys = [];
       for (const title of ["Alone one", "Alone two", "Alone three"]) {
         const { id } = await api("POST", `/projects/${project}/tickets`, { title, status: "todo" });
@@ -1104,7 +1143,12 @@ export default {
       await page.getByRole("button", { name: "Release", exact: true }).click();
       await page.getByText("3 tickets", { exact: true }).waitFor();
       await api("POST", `${url}/approve`);
-      await page.getByText(`${two} is at work. ${one} waits for ${two}.`).waitFor({ timeout: 30000 });
+      // the road, and each ticket with its state in words
+      const stateOf = (key) => page.locator(`[data-row="${key}"] .rp-page-state`);
+      await page.getByRole("heading", { name: "The road to 7.2" }).waitFor({ timeout: 30000 });
+      await page.locator(`[data-row="${one}"]`).getByText(`Waiting for ${two}`).waitFor({ timeout: 30000 });
+      await stateOf(two).filter({ hasText: /At work|,/ }).waitFor({ timeout: 30000 });
+      await page.getByRole("button", { name: "Pause" }).waitFor();
       await s.shot("alone-at-work");
       // the person leaves
       await home(s);
@@ -1116,7 +1160,8 @@ export default {
       }
       await openRelease(release.key);
       await page.getByText("3 of 3 in").waitFor();
-      await page.getByText("Every ticket is in.").waitFor();
+      await stateOf(one).filter({ hasText: /^In/ }).waitFor();
+      await page.getByRole("button", { name: "Go, release 7.2" }).waitFor();
       await s.shot("alone-all-in");
       const starts = [];
       for (const key of keys) {
@@ -1161,7 +1206,6 @@ export default {
       s.server.fake({ FAKE_CLAUDE_MODE: "v2" });
       await openRelease(aloneRelease);
       const page = releasePage();
-      await page.getByRole("button", { name: "Before it goes out" }).click();
       await page.getByRole("heading", { name: "Before it goes out, 5 of 6" }).waitFor({ timeout: 120000 });
       await page.getByText("Open each picture, or press “Seen”.").waitFor();
       await s.shot("go-pictures");

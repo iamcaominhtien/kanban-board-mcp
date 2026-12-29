@@ -17,6 +17,7 @@
 //! [`lock`].
 
 pub mod driving;
+pub mod first_part;
 mod git;
 pub mod go;
 mod joining;

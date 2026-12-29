@@ -163,6 +163,7 @@ const VISUALS: Record<string, Visual> = {
   schedule_started: { icon: 'calendar', ...GREEN },
   day_card: { icon: 'sun', ...AMBER },
   morning_note: { icon: 'sun', ...BLUE },
+  first_part: { icon: 'flag', ...BLUE },
   run_stuck: { icon: 'clock', ...AMBER },
   board_fault: { icon: 'triangle', ...RED },
   merge_conflict: { icon: 'triangle', ...RED },

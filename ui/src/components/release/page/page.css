@@ -1,0 +1,534 @@
+/* The release page, with the values of design/detail/tokens.css and parts.css (`.home`, `.rp-*`, `.aside-card`).
+   Buttons, links, notes and chips take the board's colours from ../goal.css. */
+
+.gl .gl-home.rp-home {
+  --rp-head-bg: #13224a;
+  --rp-head-ink: #fff6dc;
+  --rp-head-sub: #c4d2f0;
+  --rp-in: #a5cba0;
+  --rp-work: #8fb0ea;
+  --rp-aside: #f4a02c;
+  --rp-todo: #5a688f;
+  --rp-stone-ink: #0e1a3a;
+  --rp-band: #22366e;
+  --rp-tick-bg: #1f7a46;
+  --rp-picture-ink: #5a5338;
+  --rp-dashed: #a89c72;
+
+  display: block;
+}
+
+.gl .rp-home :is(h1, h2, h3, p, ul) {
+  margin: 0;
+}
+
+.gl .rp-home ul {
+  padding: 0;
+  list-style: none;
+}
+
+.gl .rp-home ul.rp-missing {
+  padding-left: 20px;
+  list-style: disc;
+}
+
+.gl .rp-home.rp-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 34px 40px;
+}
+
+.gl .rp-home .rp-small {
+  font-family: var(--gl-head);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.gl .rp-home .rp-h3 {
+  font-family: var(--gl-head);
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.rp-stack,
+.rp-asked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.rp-page-row-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ---- the head */
+
+.rp-head {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  align-items: start;
+  gap: 24px;
+  padding: 28px 40px;
+  background-color: var(--rp-head-bg);
+  color: var(--rp-head-ink);
+}
+
+.rp-head-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rp-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: var(--rp-head-sub);
+  font-size: 16px;
+}
+
+.gl .rp-home .rp-title {
+  font-family: var(--gl-head);
+  font-size: 42px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.gl .rp-home .rp-goal {
+  max-width: 720px;
+  font-size: 17px;
+  white-space: pre-line;
+}
+
+.gl .rp-home .rp-goal.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.rp-head-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rp-head-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.gl .rp-head .gl-nav :is(button, button[aria-disabled='true']) {
+  color: var(--rp-head-ink);
+}
+
+.gl .rp-head .gl-nav-here {
+  border-color: var(--rp-head-ink);
+}
+
+.gl .rp-head .gl-muted {
+  color: var(--rp-head-sub);
+}
+
+.gl .rp-home .rp-head .rl-btn-primary {
+  border-color: var(--rp-head-ink);
+  background-color: var(--rp-head-ink);
+  color: var(--rp-head-bg);
+}
+
+.gl .rp-home .rp-head :focus-visible {
+  outline-color: var(--rp-head-ink);
+}
+
+/* ---- the road */
+
+.rp-road-box {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
+  padding: 16px 20px;
+  border-radius: 22px;
+}
+
+.rp-road-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.gl .rp-home .rp-road {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 28px 6px;
+  padding-top: 10px;
+}
+
+.rp-road > li {
+  position: relative;
+}
+
+.rp-road > li:not(.rp-flag) {
+  display: flex;
+  justify-content: center;
+}
+
+.rp-road:not(.is-long) > li:not(.rp-flag) {
+  flex: 1 1 0;
+  min-width: 28px;
+}
+
+.rp-road > li:not(.rp-flag)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-inline: -6px;
+  top: calc(50% - 12px);
+  height: 24px;
+  border-radius: 999px;
+  background-color: var(--rp-band);
+}
+
+.rp-road > li:nth-child(6n + 2),
+.rp-road > li:nth-child(6n + 5) {
+  transform: translateY(-4px);
+}
+
+.rp-road > li:nth-child(6n + 3),
+.rp-road > li:nth-child(6n + 4) {
+  transform: translateY(-8px);
+}
+
+.rp-road > li.rp-flag {
+  display: inline-flex;
+  margin-inline-start: 8px;
+  color: var(--rp-aside);
+  transform: translateY(-10px);
+}
+
+.rp-stone {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background-color: var(--rp-todo);
+  color: var(--rp-head-ink);
+}
+
+.rp-road .rp-stone {
+  height: 20px;
+}
+
+.rp-stone-in {
+  background-color: var(--rp-in);
+  color: var(--rp-stone-ink);
+}
+
+.rp-stone-work {
+  background-color: var(--rp-work);
+  color: var(--rp-stone-ink);
+}
+
+.rp-stone-aside {
+  background-color: var(--rp-aside);
+  color: var(--rp-stone-ink);
+}
+
+.rp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: currentcolor;
+}
+
+/* ---- the two columns */
+
+.rp-page-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+}
+
+.rp-main,
+.rp-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rp-main {
+  gap: 24px;
+  padding: 34px 40px;
+}
+
+.rp-side {
+  gap: 20px;
+  padding: 32px 34px;
+  background-color: var(--gl-side);
+}
+
+.rp-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.gl .rp-home .rp-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: var(--gl-head);
+  font-size: 19px;
+  font-weight: 800;
+  text-align: left;
+}
+
+button.rp-group-head {
+  cursor: pointer;
+}
+
+button.rp-group-head:hover {
+  text-decoration: underline;
+}
+
+.rp-page-row {
+  display: grid;
+  grid-template-columns: 26px 72px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 40px;
+  padding: 4px 0;
+  border-top: 1px solid var(--gl-line);
+}
+
+.rp-page-row > .rp-stone {
+  width: 22px;
+  height: 22px;
+}
+
+.rp-page-row > .rp-stone-in {
+  background-color: var(--rp-tick-bg);
+  color: #fff;
+}
+
+.rp-key {
+  color: var(--gl-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.gl .rp-home .rp-title-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rp-title-link:hover {
+  text-decoration: underline;
+}
+
+.rp-page-state {
+  color: var(--gl-muted);
+  font-size: 13px;
+}
+
+/* ---- the card of a set-aside ticket */
+
+.rp-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  border-radius: 24px;
+  background-color: var(--rp-aside);
+  color: var(--rp-stone-ink);
+}
+
+.rp-aside.is-done {
+  border: 1px solid var(--gl-line);
+  background-color: var(--gl-surface);
+}
+
+.gl .rp-home .rp-aside .rl-btn {
+  border-color: var(--rp-head-ink);
+  background-color: var(--rp-head-ink);
+  color: var(--rp-stone-ink);
+}
+
+.gl .rp-home .rp-aside .rl-btn-primary {
+  border-color: var(--rp-stone-ink);
+  background-color: var(--rp-stone-ink);
+  color: var(--rp-head-ink);
+}
+
+.gl .rp-home .rp-aside .rl-btn[aria-disabled='true'] {
+  border-color: var(--gl-line);
+  background-color: var(--gl-off-bg);
+  color: var(--gl-off-ink);
+}
+
+.rp-aside-why {
+  font-weight: 700;
+}
+
+/* ---- the list before Go, the pictures and Go, in the page's colours */
+
+/* the text of the list, which its own section would set */
+.rp-home .go-stack {
+  color: var(--go-ink);
+  font-size: 15px;
+}
+
+.rp-home .go-h2 {
+  font-family: var(--gl-head);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.rp-home .go-h3 {
+  font-family: var(--gl-head);
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.gl .rp-home .ch h3 {
+  font-family: var(--gl-head);
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.gl .rp-home .go-shot {
+  min-height: 128px;
+  border: 2px dashed var(--rp-dashed);
+  border-radius: 16px;
+  background-color: transparent;
+  color: var(--rp-picture-ink);
+  font-size: 13px;
+}
+
+.gl .rp-home .go-shot.is-seen {
+  border-style: solid;
+}
+
+.gl .rp-home .go-go {
+  display: flex;
+  flex: 1;
+}
+
+.gl .rp-home .go-go > .rl-btn,
+.gl .rp-home .go-not-yet > .rl-btn {
+  flex: 1;
+  min-height: 56px;
+  justify-content: center;
+  padding: 10px 24px;
+  border-radius: 16px;
+  font-family: var(--gl-head);
+  font-size: 19px;
+  font-weight: 800;
+}
+
+/* ---- narrow windows */
+
+@media (width <= 1100px) {
+  .rp-head,
+  .rp-page-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width <= 820px) {
+  .gl .gl-home.rp-home {
+    border-radius: 22px;
+  }
+
+  .rp-main,
+  .rp-side {
+    padding: 24px 28px;
+  }
+
+  .gl .rp-home :is(.rl-btn, .rl-link, .rp-title-link, .rp-group-head, .rp-head-link) {
+    min-height: 44px;
+  }
+}
+
+@media (width <= 600px) {
+  .rp-head {
+    padding: 20px 14px;
+  }
+
+  .gl .rp-home .rp-title {
+    font-size: 27px;
+  }
+
+  .rp-main,
+  .rp-side {
+    gap: 16px;
+    padding: 20px 14px;
+  }
+
+  .rp-road:not(.is-long) > li:not(.rp-flag) {
+    flex: 0 0 auto;
+  }
+
+  .rp-page-row {
+    grid-template-columns: 26px minmax(0, 1fr);
+  }
+
+  .rp-page-row > :nth-child(n + 3) {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  /* the card of a set-aside ticket comes first: it is what needs the person, and below forty rows nobody finds it */
+  .rp-page-cols:has(.rp-aside) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .rp-page-cols:has(.rp-aside) > .rp-side {
+    display: contents;
+  }
+
+  .rp-page-cols:has(.rp-aside) > .rp-side > * {
+    margin: 0 14px 16px;
+  }
+
+  .rp-page-cols:has(.rp-aside) > .rp-side > .rp-aside {
+    order: -1;
+    margin-top: 20px;
+    margin-bottom: 0;
+  }
+}
