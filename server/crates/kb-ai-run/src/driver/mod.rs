@@ -19,9 +19,9 @@ use std::time::Duration;
 
 use kb_ai::{ops, quota, store};
 use kb_ai_work::releases::driving::{self, ASKS, STARTS, Said, Seen};
-use kb_ai_work::releases::last_look;
 use kb_ai_work::releases::lock;
 use kb_ai_work::releases::states::TicketState;
+use kb_ai_work::releases::{first_part, last_look};
 use kb_db::entities::{ai_run, release, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use kb_db::{Session, database};
@@ -112,6 +112,9 @@ async fn pass() -> Result<(), Error> {
     }
     if let Err(err) = Box::pin(answers::carry_out()).await {
         tracing::error!(target: "kanban.ai.releases", "The answers were not read: {err}");
+    }
+    if let Err(err) = Box::pin(first_part::look()).await {
+        tracing::error!(target: "kanban.ai.releases", "The first parts were not looked at: {err}");
     }
     for release in driving::running(&session).await? {
         if closing() || !lock::hold().await? {

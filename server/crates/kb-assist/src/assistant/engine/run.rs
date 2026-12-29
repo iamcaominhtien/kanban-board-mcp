@@ -228,14 +228,7 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
             let mut detail = Map::new();
             detail.insert("exit_code".into(), res["exit_code"].clone());
             detail.insert("is_error".into(), res["is_error"].clone());
-            if !writer.attach_pending(&res["tool_id"], &res["output"], &detail) {
-                // a tool call without an id names no step
-                if let Some(tool_id) = res["tool_id"].as_str() {
-                    kb_ai::steps::attach_result(&run.id, tool_id, res["output"].as_str(), &detail)
-                        .await
-                        .map_err(said)?;
-                }
-            }
+            writer.attach(&res["tool_id"], &res["output"], &detail).await.map_err(said)?;
         }
         if let Some(found) = parsed.result.filter(pyjson::truthy) {
             result = Some(found);

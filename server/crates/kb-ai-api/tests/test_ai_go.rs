@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use common::releases::{Board, Said, draft_on, git};
-use common::until;
+use common::{scalar, until};
 use serde_json::{Value, json};
 
 const TEST: &str = "if [ -f red.txt ]; then echo 'filters.test.ts: red'; exit 1; fi; echo ok";
@@ -283,6 +283,23 @@ async fn test_a_press_is_finished_without_its_page_and_a_ticket_added_meanwhile_
     let all = o.before().await;
     assert_ne!(all["state"], "handed_over", "{all:#}");
     assert_eq!(all["pr"]["number"], 812);
+}
+
+#[tokio::test]
+async fn test_a_look_while_a_ticket_waits_for_a_new_pass_does_not_count_for_it() {
+    let Some(o) = Out::start("go_look", 1, "pr", "{}").await else { return };
+    let b = &o.b;
+    until(90, async || o.line("last_pass").await["ok"] == true).await;
+    // nothing new starts, so the added ticket stays out and the pass is one to be run again
+    b.keep_for_me().await;
+    let project = format!("/projects/{}/tickets", b.pid);
+    let late = b.f.c.post(&project, json!({"title": "Late", "status": "todo"})).await.json()["id"].clone();
+    b.act("tickets", json!({"key": late})).await.assert_status(200);
+    b.act("seen", json!({})).await.assert_status(200);
+    let sql = "SELECT last_look FROM release WHERE ticket_id = ?";
+    let look = scalar(&b.f.server, sql, &[json!(b.key)]).await;
+    let look: Value = serde_json::from_str(look.as_str().expect("JSON")).expect("JSON");
+    assert_eq!(look["opened"], json!([]), "{look}");
 }
 
 #[tokio::test]

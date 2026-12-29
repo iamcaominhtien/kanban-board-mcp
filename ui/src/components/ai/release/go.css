@@ -9,7 +9,9 @@
   unicode-range: U+0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212;
 }
 
-.go {
+/* `.go-look` is for a page that puts the parts in places of its own, without the section around them */
+.go,
+.go-look {
   --go-ink: #0e1a3a;
   --go-muted: #45506b;
   --go-line: #eadfbc;
@@ -17,7 +19,9 @@
   --go-dashed: #a89c72;
   --go-tint: #fbf3da;
   --go-pressed: #efe3bc;
+}
 
+.go {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -44,7 +48,7 @@
 }
 
 /* the ring of the design, on everything of the section; a window keeps the app's own */
-.rl .go :is(button, a, textarea, [tabindex='-1']):focus-visible {
+.rl :is(.go, .go-look) :is(button, a, textarea, [tabindex='-1']):focus-visible {
   outline-color: #2f55b0;
 }
 

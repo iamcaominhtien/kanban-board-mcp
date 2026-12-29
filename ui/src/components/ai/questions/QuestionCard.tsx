@@ -66,7 +66,7 @@ function useOff(noRight: boolean) {
 }
 
 /** Seconds left to take an answer back, from what the board said is left: its clock and this computer's may differ. */
-function useSecondsLeft(question: Question): number {
+export function useSecondsLeft(question: Question): number {
   const counting = question.state === 'answering';
   const now = useNow(250, counting);
   if (!counting || question.undoEndsAt === undefined) return 0;

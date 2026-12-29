@@ -30,6 +30,12 @@ pub(super) struct Action {
     /// The ticket that was set aside.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub ticket: String,
+    /// The work attempts of the ticket when it was asked about.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub attempts: i32,
+    /// The answer to the question before this one that could not be carried out, when no try has begun since.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub unmet: String,
     /// What was missing, one line each, for the window that asks for a reason.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
@@ -57,6 +63,11 @@ pub(super) struct Action {
     /// The release is over: the answer cannot be changed any more.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub closed: bool,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+fn is_zero(n: &i32) -> bool {
+    *n == 0
 }
 
 impl Action {
@@ -164,6 +175,15 @@ fn aside_text(key: &str, attempts: i32, why: &Aside) -> String {
     if list.is_empty() { format!("{lead} What now?") } else { format!("{lead} Still missing: {list}. What now?") }
 }
 
+/// The answer the next question about a ticket keeps: the one that failed to be carried out, while the ticket stands
+/// where it stood (`attempts` is the same). Empty otherwise.
+fn unmet(before: Option<(&Action, Option<String>)>, attempts: i32) -> String {
+    match before {
+        Some((action, Some(key))) if action.failed && action.attempts == attempts => key,
+        _ => String::new(),
+    }
+}
+
 /// Asks about each ticket that is set aside, once.
 pub(super) async fn about_tickets(session: &Session, release: &release::Model, seen: &[Seen]) -> Result<(), Error> {
     let aside: Vec<&Seen> = seen.iter().filter(|t| t.aside.is_some() && t.candidate.at_it == AtIt::Nobody).collect();
@@ -188,7 +208,14 @@ pub(super) async fn about_tickets(session: &Session, release: &release::Model, s
             // what a person stopped themselves waits for them
             reversible: why.code != "stopped",
         };
+        let before = asked
+            .iter()
+            .filter(|(_, action)| action.release == release.ticket_id && action.ticket == *key)
+            .max_by(|(a, _), (b, _)| a.asked_at.cmp(&b.asked_at))
+            .map(|(row, action)| (action, questions::answer_of(row).and_then(|answer| answer.key)));
         let action = Action {
+            attempts: ticket.attempts,
+            unmet: unmet(before, ticket.attempts),
             kind: ABOUT_A_TICKET.into(),
             release: release.ticket_id.clone(),
             version: version.clone(),
@@ -377,6 +404,17 @@ mod tests {
         assert_eq!(aside_text("KAN-211", 2, &silent), text);
         let conflict = Aside { code: "conflict".into(), files: keys(&["a.rs", "b.rs"]), ..Aside::default() };
         assert_eq!(missing(&conflict), ["Both branches change a.rs and b.rs"]);
+    }
+
+    #[test]
+    fn the_next_question_keeps_the_answer_that_failed_until_a_try_begins() {
+        let failed = Action { failed: true, attempts: 3, ..Action::default() };
+        let once = || Some("once".to_string());
+        assert_eq!(unmet(Some((&failed, once())), 3), "once");
+        assert_eq!(unmet(Some((&failed, once())), 4), "");
+        let done = Action { failed: false, ..failed.clone() };
+        assert_eq!(unmet(Some((&done, once())), 3), "");
+        assert_eq!(unmet(None, 3), "");
     }
 
     #[test]

@@ -46,6 +46,12 @@ pub fn group_key(
         // nothing to point at: one row per project, never across projects
         return format!("{kind}:project:{}", project());
     }
+    // each release has its own note: its name and its picture are lost when two are merged
+    if kind == "first_part" {
+        if let Some(release) = target_id.filter(|t| !t.is_empty()) {
+            return format!("{kind}:release:{release}");
+        }
+    }
     format!("{kind}:{}", project())
 }
 
