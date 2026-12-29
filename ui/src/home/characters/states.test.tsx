@@ -3,21 +3,16 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { client } from '../../api/client';
-import states from '../../../../design/detail/states.json';
 import CastPage from './CastPage';
 import { CAST_SAMPLES } from './samples';
 import { blockSheets, forgetSheets } from './sheets';
+// a copy of the design's words, as a build or a test may have `ui/` alone; `design/detail/castwords.test.mjs` compares them
+import words from './states.words.json';
 
 vi.mock('../../hooks/useBackendStatus', () => ({ useBackendStatus: () => ({ status: 'ready' }) }));
 vi.mock('./compose', () => ({ compose: () => Promise.resolve('blob:sheet') }));
 
-interface State {
-  id: string;
-  screen: string;
-  words: string;
-}
-
-const list = (states as State[]).filter((state) => state.id.startsWith('cast.'));
+const list = Object.entries(words);
 
 const adapter = client.defaults.adapter;
 
@@ -64,15 +59,15 @@ const said = () =>
 describe('the states of the characters', () => {
   it('has a sample for every state of the design, and no other', () => {
     expect(list.length).toBe(38);
-    expect(Object.keys(CAST_SAMPLES).sort()).toEqual(list.map((state) => state.id).sort());
+    expect(Object.keys(CAST_SAMPLES).sort()).toEqual(Object.keys(words).sort());
   });
 
-  it.each(list.map((state) => [state.id, state.words]))('%s says its words', async (id, words) => {
+  it.each(list)('%s says its words', async (id, wording) => {
     render(<CastPage state={id} />);
     // the first answer, then the one after it, a poll later
     for (let i = 0; i < 4; i += 1) await act(() => vi.advanceTimersByTimeAsync(2000));
     const text = said();
-    for (const word of (NOTES[id] ?? words).split(' | ')) expect(text).toContain(word);
+    for (const word of (NOTES[id] ?? wording).split(' | ')) expect(text).toContain(word);
   });
 
   const moving = () => document.querySelectorAll('.cast-strip.is-moving').length;
