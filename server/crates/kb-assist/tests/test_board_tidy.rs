@@ -472,6 +472,12 @@ async fn every_item_of_both_lists_as_an_answer_of_the_ai() {
     let (_, items) = view::list(&database::session(), &b.pid, Some("suggested")).await.expect("list");
     let written = items.iter().find(|i| i["kind"] == "criteria").expect("the criteria suggestion");
     assert_eq!(written["evidence"][0]["line"], "To do, no criteria", "{written}");
+    // a duplicate shows both tickets, the one that would close first
+    let twins = items.iter().find(|i| i["kind"] == "duplicate").expect("the duplicate suggestion");
+    let cards = twins["evidence"].as_array().expect("evidence");
+    let shown: Vec<&str> = cards.iter().filter_map(|c| c["ticket_id"].as_str()).collect();
+    assert_eq!(shown, [twin.as_str(), victim.as_str()], "{twins}");
+    assert!(cards.iter().all(|c| !c["line"].as_str().unwrap_or_default().is_empty()), "{twins}");
 }
 
 // Step 4: each entry of the two lists has a test of its own that tries it three ways: through the rule, as an answer

@@ -413,6 +413,25 @@ fn left_out(item: &Value, why: &str) {
     tracing::info!(target: "kanban.ai.tidy", "Left out what the AI proposed ({kind:.40} on {ticket:.40}): {why}");
 }
 
+/// The tickets the open suggestion shows for one of the AI's: the ticket with why criteria can be written at all, or
+/// both tickets of a duplicate or a link, each with where it stands. No card for any other kind.
+fn ai_evidence(board: &Board, kind: Kind, t: &ticket::Model, change: &Value) -> Vec<Value> {
+    let stands = |t: &ticket::Model| match t.status.as_str() {
+        "backlog" => "Backlog",
+        "todo" => "To do",
+        "in-progress" => "In progress",
+        "review" => "In review",
+        "done" => "Done",
+        _ => "Closed",
+    };
+    let card = |t: &ticket::Model, line: &str| json!({"ticket_id": t.id, "title": t.title, "line": line});
+    if kind == Kind::Criteria {
+        return vec![card(t, &format!("{}, no criteria", stands(t)))];
+    }
+    let other = other_ticket(kind, change).and_then(|id| board.ticket(id));
+    other.map(|o| vec![card(t, stands(t)), card(o, stands(o))]).unwrap_or_default()
+}
+
 /// What the AI proposed (`actions` of its answer), as far as the server can use it. Everything else is left out, with
 /// a line in the log.
 pub fn from_ai(board: &Board, actions: &[Value]) -> Vec<Candidate> {
@@ -439,10 +458,7 @@ pub fn from_ai(board: &Board, actions: &[Value]) -> Vec<Candidate> {
         }
         let said: String = text(item, "reason").trim().chars().take(REASON_MAX).collect();
         let reason = if said.is_empty() { "The AI suggests it.".to_string() } else { said };
-        // the small card of the ticket says why criteria can be written at all
-        let status = if t.status == "todo" { "To do" } else { "Backlog" };
-        let evidence = (kind == Kind::Criteria)
-            .then(|| json!({"ticket_id": t.id, "title": t.title, "line": format!("{status}, no criteria")}));
+        let evidence = ai_evidence(board, kind, t, &change);
         out.push(Candidate {
             kind,
             ticket_id: t.id.clone(),
@@ -450,7 +466,7 @@ pub fn from_ai(board: &Board, actions: &[Value]) -> Vec<Candidate> {
             reason: Value::String(reason),
             by_ai: true,
             finding_id: None,
-            evidence: evidence.into_iter().collect(),
+            evidence,
             checked,
             score: AI_SCORE,
         });
