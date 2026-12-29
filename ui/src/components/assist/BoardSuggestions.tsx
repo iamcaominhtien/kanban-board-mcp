@@ -610,20 +610,6 @@ function Paper({ item }: { item: BoardAction }) {
   ));
 }
 
-/** The answers of somebody who only reads: there, and off, with the reason above the card. */
-function Refused({ item }: { item: BoardAction }) {
-  return (
-    <div className="bh-acts">
-      <button type="button" className="bh-btn bh-btn-main" title={READ_ONLY} aria-disabled="true">
-        {yesText(item)}
-      </button>
-      <button type="button" className="bh-btn" title={READ_ONLY} aria-disabled="true">
-        No
-      </button>
-    </div>
-  );
-}
-
 /** What the change does, and the buttons that answer it. */
 function Ask({
   item,
@@ -640,8 +626,10 @@ function Ask({
   const busy = answers.busy[item.id];
   const problem = answers.problems[item.id];
   const online = useOnline();
-  const held = !!busy || !online;
+  // somebody who only reads sees the same answers, all of them off; the reason stands above the card
+  const held = !!busy || !online || !canChange;
   const noTeam = paused && startsTeam(item);
+  const why = canChange ? whyNot(online, noTeam) : READ_ONLY;
   useEffect(() => main.current?.focus(), []);
   return (
     <>
@@ -653,15 +641,14 @@ function Ask({
           {problem.text}
         </p>
       )}
-      {!canChange && <Refused item={item} />}
-      {canChange && !problem?.still && (
+      {!problem?.still && (
         <>
           <div className="bh-acts">
             <button
               ref={main}
               type="button"
               className="bh-btn bh-btn-main"
-              title={whyNot(online, noTeam)}
+              title={why}
               aria-disabled={held || noTeam}
               onClick={() => !held && !noTeam && answers.yes(item)}
             >

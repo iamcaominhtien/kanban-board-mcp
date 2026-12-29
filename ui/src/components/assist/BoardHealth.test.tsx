@@ -1637,7 +1637,13 @@ describe('the states of the design', () => {
     const yes = within(card).getByRole('button', { name: 'Yes, make it high' });
     expect(yes.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(yes);
+    const always = within(card).getByRole('button', { name: 'Always do this' });
+    expect(always.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(always);
+    fireEvent.click(within(card).getByRole('button', { name: 'No' }));
     expect(api.boardYes).not.toHaveBeenCalled();
+    expect(api.boardNo).not.toHaveBeenCalled();
+    expect(card.textContent).toContain('No: I do not ask this about KAN-162 again');
     expect(text()).toContain('You can read this project, not change it. A member who can change it answers here.');
   });
 
