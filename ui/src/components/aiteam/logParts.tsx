@@ -23,6 +23,17 @@ export function dayName(iso: string, now = new Date()): string {
   return `${weekday} ${d.getDate()} ${month}${year}`;
 }
 
+/** Grey bars where lines will come. */
+export function Skeleton() {
+  return (
+    <div className="lg-skel" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+    </div>
+  );
+}
+
 /** Whose entry it is: the team, Board AI or a person. */
 export function LogFace({ face, who }: { face: Words['face']; who: string }) {
   if (face === 'team') return <AiAvatar size={40} />;

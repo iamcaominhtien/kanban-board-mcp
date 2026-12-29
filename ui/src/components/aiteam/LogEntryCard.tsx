@@ -4,9 +4,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLogEntry, type LogEntry, type OneEntry } from '../../api/aiLog';
 import { assistApi } from '../../api/assist';
 import { extractError } from '../../api/extractError';
+import { FocusButton } from './FocusButton';
 import { openRun } from './runLink';
 import { ENDING_WORDS, changeOf, fieldWords, sentenceOf } from './logWords';
-import { clockTime, dayName, LogFace } from './logParts';
+import { clockTime, dayName, LogFace, Skeleton } from './logParts';
 
 const RIGHT = 'You can read this project, not change it.';
 /** What the server answers when an Undo would stop a team and the person was not asked. */
@@ -21,6 +22,7 @@ const ARROWS: Record<string, string> = {
 interface Props {
   entry: LogEntry;
   you: string;
+  offline: boolean;
   onClose: () => void;
   onOpenTicket: (ticketId: string) => void;
   /** After an Undo, so that the list shows how the entry ended. */
@@ -200,7 +202,7 @@ function Answer({ text, bad }: { text: string; bad: boolean }) {
 }
 
 /** The open entry, in the place of its line. */
-export function LogEntryCard({ entry, you, onClose, onOpenTicket, onChanged }: Props) {
+export function LogEntryCard({ entry, you, offline, onClose, onOpenTicket, onChanged }: Props) {
   const query = useLogEntry(entry.id);
   const full: OneEntry = query.data?.entry ?? entry;
   const { ask, setAsk, line, run } = useUndo(full.actionId, entry.id, onChanged);
@@ -216,6 +218,19 @@ export function LogEntryCard({ entry, you, onClose, onOpenTicket, onChanged }: P
   }, [onClose]);
   const { who, did, face } = sentenceOf(full, you);
   const undoable = full.actionId && full.undoWhy !== 'already_undone';
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  // once the answer is there the focus goes to "Undo" when it can be pressed, else to "Close"
+  const loaded = query.isSuccess;
+  const canUndo = !!full.canUndo;
+  useEffect(() => {
+    if (!loaded) return;
+    (canUndo ? undoRef : closeRef).current?.focus({ preventScroll: true });
+  }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  const blocked = !full.canUndo || run.isPending || offline;
+  let why: string | undefined;
+  if (full.undoWhy === 'no_right') why = RIGHT;
+  else if (offline) why = 'Not connected';
   return (
     <section className="lg-card" ref={ref} tabIndex={-1} aria-label={`${who} ${did}`} data-testid="log-entry">
       <div className="lg-card-head">
@@ -227,16 +242,17 @@ export function LogEntryCard({ entry, you, onClose, onOpenTicket, onChanged }: P
         <span className="lg-row">
           {undoable ? (
             <button
+              ref={undoRef}
               type="button"
               className="lg-btn"
-              aria-disabled={!full.canUndo || run.isPending}
-              title={full.undoWhy === 'no_right' ? RIGHT : undefined}
-              onClick={() => full.canUndo && !run.isPending && run.mutate(false)}
+              aria-disabled={blocked}
+              title={why}
+              onClick={() => !blocked && run.mutate(false)}
             >
               {run.isPending ? 'Undoing' : 'Undo'}
             </button>
           ) : null}
-          <button type="button" className="lg-btn" onClick={onClose}>
+          <button ref={closeRef} type="button" className="lg-btn" onClick={onClose}>
             Close
           </button>
         </span>
@@ -266,15 +282,20 @@ export function LogEntryCard({ entry, you, onClose, onOpenTicket, onChanged }: P
           </span>
         </fieldset>
       ) : null}
-      {query.isLoading ? <p className="lg-muted">Loading what was around it…</p> : null}
+      {query.isLoading ? (
+        <div aria-busy="true">
+          <p className="lg-muted">Loading what was around it…</p>
+          <Skeleton />
+        </div>
+      ) : null}
       {query.isError ? (
         <div>
           <p className="lg-line" role="alert">
             Couldn’t load what was around it.
           </p>
-          <button type="button" className="lg-btn" onClick={() => void query.refetch()}>
+          <FocusButton className="lg-btn" onClick={() => void query.refetch()}>
             Try again
-          </button>
+          </FocusButton>
         </div>
       ) : null}
       <AroundIt entry={full} around={query.data?.around ?? []} you={you} />

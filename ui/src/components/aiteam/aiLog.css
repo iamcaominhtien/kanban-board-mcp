@@ -262,6 +262,29 @@
   padding: 0 4px;
   font-weight: 800;
 }
+.lg-skel {
+  display: grid;
+  gap: 12px;
+}
+.lg-skel > span {
+  height: 36px;
+  border-radius: 8px;
+  background: #e8efea;
+}
+.lg-card {
+  animation: lg-open 240ms ease-out;
+}
+@keyframes lg-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lg-card {
+    animation: none;
+  }
+}
 @container (max-width: 820px) {
   .lg-cols {
     grid-template-columns: minmax(0, 1fr);

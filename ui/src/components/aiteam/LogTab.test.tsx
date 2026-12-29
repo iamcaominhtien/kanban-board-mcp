@@ -214,4 +214,31 @@ describe('the Log tab', () => {
     expect(http.post).not.toHaveBeenCalled();
     expect(screen.getByText('You can read this project, not change it.')).toBeTruthy();
   });
+
+  it('gives the focus to Undo when an entry opens, and back to its line when it closes', async () => {
+    mount({ entries: [priority], full: priority });
+    fireEvent.click((await screen.findAllByTestId('log-line'))[0]);
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    await waitFor(() => expect(document.activeElement).toBe(undo));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('log-line')));
+  });
+
+  it('moves the focus to the first older entry that came in', async () => {
+    mount({ entries: [entry(3), entry(2)], nextBefore: 2 });
+    fireEvent.click(await screen.findByRole('button', { name: 'Show older' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getAllByTestId('log-line')[2]));
+  });
+
+  it('says that it is not connected, keeps the lines and turns off what cannot be done', async () => {
+    mount({ entries: [entry(3)], nextBefore: 3 });
+    await screen.findAllByTestId('log-line');
+    fireEvent(window, new Event('offline'));
+    expect(screen.getByText('This is what the board last said, at', { exact: false })).toBeTruthy();
+    expect(lines()).toHaveLength(1);
+    expect((screen.getByLabelText('Who') as HTMLSelectElement).disabled).toBe(true);
+    const older = screen.getByRole('button', { name: 'Show older' });
+    expect([older.getAttribute('aria-disabled'), older.title]).toEqual(['true', 'Not connected']);
+    fireEvent(window, new Event('online'));
+  });
 });
