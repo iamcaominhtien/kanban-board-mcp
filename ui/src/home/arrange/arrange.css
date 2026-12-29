@@ -1,0 +1,351 @@
+/* ---- the gallery and arranging (`design/detail/gallery.md`) ---- */
+.desk .panel.gallery {
+  top: var(--space-24);
+  flex-direction: row;
+  gap: var(--space-0);
+  max-height: none;
+  padding: var(--space-0);
+  overflow: hidden;
+}
+.desk .gallery h2,
+.desk .gallery h3,
+.desk .gallery p,
+.desk .arrange-bar p {
+  margin: var(--space-0);
+}
+.desk .gal-side {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--space-6);
+  width: var(--size-232);
+  padding: var(--space-22) var(--space-16) var(--space-18) var(--space-20);
+  background-color: var(--sand-soft);
+  overflow: auto;
+}
+.desk .gal-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-22);
+  overflow: auto;
+}
+.desk .panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-12);
+}
+.desk .panel-title {
+  font-size: var(--text-27);
+  font-weight: var(--weight-800);
+  letter-spacing: var(--tracking-head);
+  line-height: var(--leading-tight);
+}
+.desk .gal-side .field {
+  flex-shrink: 0;
+}
+.desk .cat {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: space-between;
+  align-items: center;
+  width: var(--size-196);
+  min-height: var(--size-touch);
+  padding: var(--space-0) var(--space-14);
+  border-radius: var(--radius-14);
+  font-size: var(--text-16);
+  font-weight: var(--weight-600);
+}
+.desk .cat:hover,
+.desk .cat.is-hover {
+  background-color: var(--sand);
+}
+.desk .cat:active,
+.desk .cat.is-pressed {
+  background-color: var(--line-paper);
+}
+.desk .cat[aria-pressed='true'] {
+  background-color: var(--navy);
+  color: var(--cream);
+}
+.desk .panel .cat.is-focus {
+  outline: var(--space-3) solid var(--ring);
+  outline-offset: var(--space-3);
+}
+.desk .gal-title {
+  font-size: var(--text-22);
+  font-weight: var(--weight-700);
+  line-height: var(--leading-tight);
+}
+.desk .btns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+.desk .gal-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-18);
+  margin-top: var(--space-15);
+}
+.desk .gal-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: var(--size-360);
+}
+.desk .gal-stage {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-end;
+  height: var(--size-150);
+}
+.desk .gal-live {
+  position: absolute;
+  bottom: var(--space-0);
+  left: var(--space-0);
+  transform-origin: bottom left;
+  pointer-events: none;
+}
+.desk .gal-live > .wg {
+  left: var(--space-0);
+  top: var(--space-0);
+}
+.desk .gal-prev {
+  position: absolute;
+  bottom: var(--space-0);
+  left: var(--space-0);
+  z-index: var(--layer-widget);
+  border-radius: var(--radius-18);
+  cursor: grab;
+  touch-action: none;
+}
+.desk .gal-name {
+  font-size: var(--text-17);
+  font-weight: var(--weight-700);
+  line-height: var(--leading-tight);
+}
+.desk .gal-why {
+  color: var(--quiet);
+  font-size: var(--text-14);
+  line-height: var(--leading-note);
+}
+.desk .size {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: var(--size-touch);
+  min-width: var(--size-52);
+  padding: var(--space-0) var(--space-11);
+  border: var(--space-4) solid var(--paper);
+  border-radius: var(--radius-14);
+  font-size: var(--text-13);
+  font-weight: var(--weight-700);
+  white-space: nowrap;
+}
+.desk .size:hover {
+  background-color: var(--sand-soft);
+}
+.desk .size:active {
+  background-color: var(--line-paper);
+}
+.desk .size[aria-pressed='true'] {
+  background-color: var(--sand);
+}
+.desk .line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  margin-top: var(--space-10);
+  padding: var(--space-10) var(--space-14);
+  border-radius: var(--radius-14);
+  background-color: var(--sand-soft);
+  font-size: var(--text-14);
+  font-weight: var(--weight-600);
+}
+.desk .line-bad {
+  color: var(--red-ink);
+}
+.desk .line .grow {
+  flex: 1;
+}
+.desk .line-wrap {
+  flex-wrap: wrap;
+}
+.desk .line-wrap .grow {
+  flex-basis: 100%;
+}
+.desk .gal-none {
+  width: 100%;
+  padding: var(--space-40) var(--space-0);
+  font-size: var(--text-20);
+}
+.desk .ask-line {
+  font-size: var(--text-16);
+}
+.desk .gal-none .ask-line {
+  margin: var(--space-10) var(--space-0) var(--space-14);
+}
+.desk .gal-loading {
+  display: block;
+  width: var(--size-360);
+}
+
+/* over the shelf while arranging */
+.desk .shelf-arranged .wg-btns,
+.desk .shelf-arranged .an,
+.desk .shelf-arranged .wg-1x1.wg-k-claude_usage .wg-s {
+  visibility: hidden;
+}
+.desk .shelf-arranged .wg-h {
+  padding-left: var(--space-24);
+}
+.desk .dimmed {
+  opacity: var(--opacity-dim);
+  pointer-events: none;
+}
+.desk .place.is-carried {
+  z-index: var(--layer-moving);
+}
+/* lifted off the shelf */
+.desk .place.is-carried > .wg {
+  z-index: var(--layer-moving);
+  box-shadow: var(--shadow-panel);
+  transform: translate(var(--lift), var(--lift)) rotate(var(--lift-tilt));
+}
+.desk .place.is-seen > .wg {
+  outline: var(--space-3) solid var(--yellow);
+  outline-offset: var(--space-3);
+}
+.desk .grab {
+  position: absolute;
+  z-index: var(--layer-widget);
+  border-radius: var(--radius-24);
+  cursor: grab;
+  touch-action: none;
+}
+.desk .rm,
+.desk .rz {
+  position: absolute;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: var(--space-44);
+  height: var(--space-44);
+  border: var(--space-3) solid var(--paper);
+  border-radius: var(--radius-22);
+  background-color: var(--navy);
+  color: var(--cream);
+  font-size: var(--text-20);
+  font-weight: var(--weight-700);
+  box-shadow: var(--shadow-widget);
+  z-index: var(--layer-moving);
+}
+.desk .rz {
+  width: auto;
+  min-width: var(--size-78);
+  padding: var(--space-0) var(--space-12);
+  font-size: var(--text-14);
+  white-space: nowrap;
+}
+.desk .rm:hover,
+.desk .rz:hover {
+  background-color: var(--navy-hover);
+}
+.desk .rm:active,
+.desk .rz:active {
+  background-color: var(--night);
+}
+.desk .free {
+  position: absolute;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: var(--size-140);
+  height: var(--size-140);
+  border: var(--space-3) dashed var(--cream);
+  border-radius: var(--radius-24);
+}
+.desk .free b {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: var(--size-42);
+  height: var(--size-42);
+  border-radius: 50%;
+  background-color: var(--navy);
+  color: var(--cream);
+  font-size: var(--text-22);
+}
+.desk .drop {
+  position: absolute;
+  border: var(--space-3) dashed var(--yellow);
+  border-radius: var(--radius-24);
+  background-color: var(--drop);
+  z-index: var(--layer-widget);
+}
+.desk .panel.arrange-bar {
+  top: var(--space-44);
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-10);
+  width: var(--size-820);
+  padding: var(--space-14) var(--space-16) var(--space-14) var(--space-24);
+  border-radius: var(--radius-24);
+}
+.desk .arrange-bar p {
+  flex: 1;
+  font-size: var(--text-15);
+  line-height: var(--leading-note);
+}
+.desk .arrange-bar p b {
+  display: block;
+  font-size: var(--text-18);
+}
+.desk .arrange-note {
+  position: absolute;
+  bottom: var(--space-24);
+  display: flex;
+  z-index: var(--layer-panel);
+}
+.desk .arrange-note .hello {
+  position: relative;
+}
+.desk .arrange-note .hello-ask {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+.desk .hello.hello-ask .bt {
+  margin-right: var(--space-0);
+}
+
+/* what comes in comes down from above; the times are those of `motion.ts` */
+.desk.is-live .panel.gallery:not([data-ghost]),
+.desk.is-live .panel.arrange-bar:not([data-ghost]),
+.desk.is-live .arrange-note:not([data-ghost]),
+.desk.is-live .gallery .line {
+  animation: home-drop 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.desk.is-live .gal-grid {
+  animation: home-fade 180ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk.is-live .panel.gallery,
+  .desk.is-live .panel.arrange-bar,
+  .desk.is-live .arrange-note,
+  .desk.is-live .gallery .line,
+  .desk.is-live .gal-grid {
+    animation: none;
+  }
+}
+
+.desk .dchip.dchip-widgets {
+  position: absolute;
+  width: var(--size-134);
+  padding: var(--space-0);
+  gap: var(--space-8);
+}

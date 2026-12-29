@@ -1,0 +1,476 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import HomeApp from '../HomeApp';
+import { boxOf, slot, type Place, type WidgetSize } from '../layout';
+import { SETTINGS_KEY } from '../settings';
+import type { HomeSnapshot } from '../types';
+
+const get = vi.hoisted(() => vi.fn());
+vi.mock('../../api/client', () => ({ client: { get } }));
+vi.mock('../../hooks/useBackendStatus', () => ({ useBackendStatus: () => ({ status: 'ready' }) }));
+
+const ticket = (key: string) => ({
+  key,
+  title: `Title of ${key}`,
+  status: 'in-progress' as const,
+  priority: 'medium' as const,
+  parent: null,
+  why: 'changed' as const,
+  updatedAt: null,
+  tasksDone: 0,
+  tasksTotal: 0,
+  person: null,
+  worker: null,
+  note: null,
+  runId: null,
+  startedAt: null,
+  lastStepAt: null,
+});
+
+const snapshot = (): HomeSnapshot => ({
+  at: '2026-10-14T14:32:00Z',
+  project: { id: 'p1', name: 'KAN', prefix: 'KAN' },
+  projects: [{ id: 'p1', name: 'KAN', prefix: 'KAN', open: 2, waits: 0 }],
+  days: 7,
+  columns: (['todo', 'in-progress', 'review', 'testing', 'done'] as const).map((status) => {
+    const tickets = status === 'in-progress' ? [ticket('KAN-1'), ticket('KAN-2')] : [];
+    return { status, name: status, total: tickets.length, tickets };
+  }),
+  reviews: [],
+});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  window.innerWidth = 1600;
+  window.innerHeight = 1000;
+  window.history.replaceState(null, '', '/');
+  get.mockImplementation(() => Promise.resolve({ status: 200, data: snapshot(), headers: { etag: 'W/"1"' } }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  localStorage.clear();
+});
+
+const BOX = boxOf(1600, 1000);
+const wait = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+let root: HTMLElement;
+async function open() {
+  root = render(<HomeApp />).container;
+  await wait();
+}
+
+const find = (selector: string) => root.querySelector<HTMLElement>(selector);
+const get$ = (selector: string) => {
+  const found = find(selector);
+  if (!found) throw new Error(`nothing is drawn for ${selector}`);
+  return found;
+};
+const press = async (selector: string) => {
+  fireEvent.click(get$(selector));
+  await wait();
+};
+const button = async (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name }));
+  await wait();
+};
+const key = async (name: string, over: Record<string, boolean> = {}, on?: Element) => {
+  fireEvent.keyDown(on ?? document.activeElement ?? document.body, { key: name, ...over });
+  await wait();
+};
+const focused = () => (document.activeElement as HTMLElement | null)?.dataset.focus;
+const said = (words: string) => screen.queryByText(words);
+
+/** The square a widget stands on, as it is drawn. */
+const squareOf = (id: string): [number, number] => {
+  const el = get$(`.place[data-key="${id}"]`);
+  const size = el.querySelector('.wg')!.className.match(/wg-(\dx\d)/)![1] as WidgetSize;
+  const col = Math.round((Number(el.dataset.x) - BOX.left) / 154);
+  const bottom = slot(BOX, { id, size, col, row: 0 })[1];
+  return [col, Math.round((bottom - Number(el.dataset.y)) / 154)];
+};
+
+const storedPlaces = (ratio = '16:10'): Place[] | undefined =>
+  JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null')?.own?.['board-shelf']?.[ratio];
+const storedAt = (id: string) => {
+  const found = storedPlaces()?.find((p) => p.id === id);
+  return found ? [found.col, found.row, found.size] : null;
+};
+
+/** Writes a layout as if Home had stored it before. */
+const keep = (places: Place[]) =>
+  localStorage.setItem(
+    SETTINGS_KEY,
+    JSON.stringify({
+      version: 1,
+      project: 'p1',
+      days: 7,
+      movement: 'still',
+      layout: 'board-shelf',
+      own: { 'board-shelf': { '16:10': places } },
+    }),
+  );
+const at = (id: string, size: WidgetSize, col: number, row: number): Place => ({ id, size, col, row });
+
+const gallery = async () => {
+  await open();
+  await press('[data-focus="widgets"]');
+};
+const arrange = async () => {
+  await gallery();
+  await button('Arrange');
+};
+
+describe('the gallery', () => {
+  it('opens with the focus in its field, and Done or Escape give it back to "Widgets"', async () => {
+    await gallery();
+    expect(screen.getByRole('dialog', { name: 'Widgets' })).toBeTruthy();
+    expect(focused()).toBe('find');
+    await button('Done');
+    expect(find('.gallery')).toBeNull();
+    expect(focused()).toBe('widgets');
+    await press('[data-focus="widgets"]');
+    await key('Escape');
+    expect(find('.gallery')).toBeNull();
+    expect(focused()).toBe('widgets');
+  });
+
+  it('adds a widget on the first free place, gives a row, stores it, and takes it off again', async () => {
+    await gallery();
+    await press('.cat:nth-of-type(3)');
+    await press('[data-focus="add:at_work"]');
+    expect(said('At work is on Home. The board gave it a row.')).toBeTruthy();
+    expect(storedAt('at_work')).toEqual([0, 2, '2x1']);
+    expect(find('.place[data-key="at_work"]')).toBeTruthy();
+    await press('[data-focus="add:at_work"]');
+    expect(said('At work is off Home. Its data stays on the board.')).toBeTruthy();
+    expect(find('.place[data-key="at_work"]')).toBeNull();
+    expect(storedAt('at_work')).toBeNull();
+  });
+
+  it('says that there is no room, and adds nothing', async () => {
+    const full = [0, 1, 2].flatMap((row) =>
+      [0, 2, 4, 6, 8].map((col) => ({ ...at('ticket', '2x1', col, row), ticket: `KAN-${row}${col}` })),
+    );
+    keep(full);
+    await gallery();
+    await press('.cat:nth-of-type(3)');
+    await press('[data-focus="add:at_work"]');
+    expect(said('No room. Take one off or choose a smaller size.')).toBeTruthy();
+    expect(storedPlaces()).toHaveLength(15);
+  });
+
+  it('offers a widget "For you now" only while its sentence is true', async () => {
+    await gallery();
+    expect(find('[data-focus="add:review"]')).toBeNull();
+    cleanup();
+    get.mockImplementation(() =>
+      Promise.resolve({ status: 200, data: { ...snapshot(), reviews: [{ key: 'KAN-1', title: 'x' }] }, headers: {} }),
+    );
+    await gallery();
+    expect(find('[data-focus="add:review"]')).toBeTruthy();
+    expect(said('1 review is asked of you.')).toBeTruthy();
+  });
+
+  it('changes the size of a widget that is on Home at once', async () => {
+    await gallery();
+    await press('.cat:nth-of-type(4)');
+    await button('Claude usage, 1 × 1');
+    expect(storedAt('claude_usage')).toEqual([4, 0, '1x1']);
+    expect(screen.getByRole('button', { name: 'Claude usage, 1 × 1' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('rings the widget that is added again, for one second', async () => {
+    await gallery();
+    await press('.cat:nth-of-type(4)');
+    await button('Drag Tokens this week, 2 × 1, to its place');
+    expect(said('Tokens this week is already on Home.')).toBeTruthy();
+    expect(find('.place.is-seen')?.dataset.key).toBe('tokens');
+    await wait(1000);
+    expect(find('.place.is-seen')).toBeNull();
+    expect(storedPlaces()).toBeUndefined();
+  });
+
+  it('asks which ticket; Escape adds nothing, a choice adds it', async () => {
+    await gallery();
+    await press('.cat:nth-of-type(3)');
+    await press('[data-focus="add:ticket"]');
+    expect(said('Which ticket?')).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe('KAN-1 Title of KAN-1');
+    await key('Escape');
+    expect(said('Which ticket?')).toBeNull();
+    expect(focused()).toBe('add:ticket');
+    expect(find('.gallery')).toBeTruthy();
+    await press('[data-focus="add:ticket"]');
+    await button('KAN-2 Title of KAN-2');
+    expect(said('KAN-2 is on Home. The board gave it a row.')).toBeTruthy();
+    expect(storedPlaces()?.find((p) => p.id === 'ticket')?.ticket).toBe('KAN-2');
+    expect(find('.place[data-key="ticket:KAN-2"]')?.textContent).toContain('KAN-2');
+  });
+
+  it('says so when the chosen ticket is not on the board, and keeps its place', async () => {
+    keep([{ ...at('ticket', '2x1', 0, 0), ticket: 'KAN-99' }]);
+    await open();
+    expect(get$('.place[data-key="ticket:KAN-99"]').textContent).toBe('TicketKAN-99 is not on the board here.');
+  });
+
+  it('asks which column, and the widget shows that one', async () => {
+    keep([at('review', '1x1', 9, 0)]);
+    await gallery();
+    await press('.cat:nth-of-type(5)');
+    await press('[data-focus="add:one_column"]');
+    expect(document.activeElement?.textContent).toBe('To do');
+    await button('Testing');
+    expect(said('Testing is on Home.')).toBeTruthy();
+    expect(storedPlaces()?.find((p) => p.id === 'one_column')?.column).toBe('testing');
+    expect(get$('.place[data-key="one_column:testing"]').textContent).toBe('testingNo ticket is in this column.');
+  });
+
+  it('finds a widget by its name or its line, and says when none matches', async () => {
+    await gallery();
+    const field = screen.getByRole('textbox', { name: 'Find a widget' });
+    fireEvent.change(field, { target: { value: 'cypress' } });
+    expect(said('Found 1')).toBeTruthy();
+    expect(find('[data-focus="add:tokens"]')).toBeTruthy();
+    fireEvent.change(field, { target: { value: 'calendar' } });
+    expect(said('No widget matches “calendar”')).toBeTruthy();
+    await button('Show all again');
+    expect((field as HTMLInputElement).value).toBe('');
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: 'cypress' } });
+    await press('.cat:nth-of-type(2)');
+    expect((field as HTMLInputElement).value).toBe('');
+  });
+
+  it('keeps a change on screen when it cannot be stored, and stores it on "Try again"', async () => {
+    await gallery();
+    await press('.cat:nth-of-type(3)');
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    await press('[data-focus="add:at_work"]');
+    expect(said("Couldn't save Home. Your change is still here.")).toBeTruthy();
+    expect(find('.place[data-key="at_work"]')).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe('Try again');
+    set.mockRestore();
+    await button('Try again');
+    expect(said('At work is on Home. The board gave it a row.')).toBeTruthy();
+    expect(storedAt('at_work')).toEqual([0, 2, '2x1']);
+  });
+
+  it('says when the layout cannot be read, and reads it again', async () => {
+    const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('no storage');
+    });
+    await gallery();
+    expect(said("Couldn't read your layout.")).toBeTruthy();
+    read.mockRestore();
+    await button('Try again');
+    expect(said("Couldn't read your layout.")).toBeNull();
+    expect(find('.gal-item')).toBeTruthy();
+  });
+
+  it('is not offered on the preview shelf of the address', async () => {
+    window.history.replaceState(null, '', '/?widgets=next_up:2x1');
+    await open();
+    expect(find('[data-focus="widgets"]')).toBeNull();
+    fireEvent.contextMenu(get$('.place .wg'));
+    await wait();
+    expect(find('.arrange-bar')).toBeNull();
+  });
+});
+
+describe('arranging', () => {
+  it('hides the header, dims the board and gives the focus to the first take-off button', async () => {
+    await arrange();
+    expect(find('.dtop')).toBeNull();
+    expect(find('[data-focus="widgets"]')).toBeNull();
+    expect(find('.dimmed')?.hasAttribute('inert')).toBe(true);
+    expect(find('.shelf-arranged')?.hasAttribute('inert')).toBe(true);
+    expect(focused()).toBe('rm:your_turn');
+    const about = document.getElementById(document.activeElement!.getAttribute('aria-describedby')!)!.textContent;
+    expect(about).toBe('Your turn, 2 × 2, column 1, row 1. Arrows move, Shift and arrows size, Delete takes off');
+  });
+
+  it('moves, sizes and takes off with the keys, and takes each step back', async () => {
+    keep([at('review', '1x1', 0, 0), at('claude_usage', '1x1', 4, 0), at('overdue', '1x1', 9, 0)]);
+    await arrange();
+    await key('ArrowRight');
+    expect(said('Moved Review to column 2, row 1.')).toBeTruthy();
+    expect(storedAt('review')).toEqual([1, 0, '1x1']);
+    await key('ArrowDown');
+    expect(storedAt('review')).toEqual([1, 0, '1x1']);
+    get$('[data-focus="rm:claude_usage"]').focus();
+    await key('ArrowRight', { shiftKey: true });
+    expect(said('Claude usage is now 2 × 1.')).toBeTruthy();
+    expect(storedAt('claude_usage')).toEqual([4, 0, '2x1']);
+    await key('Delete');
+    expect(said('Claude usage is off Home. Its data stays on the board.')).toBeTruthy();
+    expect(focused()).toBe('rm:overdue');
+    await key('Delete');
+    expect(focused()).toBe('add-widgets');
+    await key('z', { ctrlKey: true });
+    await key('z', { metaKey: true });
+    expect(said('Undone.')).toBeTruthy();
+    expect(storedAt('claude_usage')).toEqual([4, 0, '2x1']);
+    await key('z', { ctrlKey: true });
+    await key('z', { ctrlKey: true });
+    expect(storedAt('review')).toEqual([0, 0, '1x1']);
+    expect(storedAt('claude_usage')).toEqual([4, 0, '1x1']);
+  });
+
+  it('takes back 20 steps and no more', async () => {
+    keep([at('review', '1x1', 0, 0)]);
+    await arrange();
+    for (let i = 0; i < 9; i++) await key('ArrowRight');
+    for (let i = 0; i < 9; i++) await key('ArrowLeft');
+    for (let i = 0; i < 4; i++) await key('ArrowRight');
+    for (let i = 0; i < 25; i++) await key('z', { ctrlKey: true });
+    // 22 steps: the two oldest stay
+    expect(storedAt('review')).toEqual([2, 0, '1x1']);
+  });
+
+  it('puts back what stood when arranging began, and that can be taken back', async () => {
+    keep([at('review', '1x1', 0, 0)]);
+    await arrange();
+    await key('ArrowRight');
+    await key('ArrowRight');
+    await button('Put back');
+    expect(said('Put back as it was before arranging.')).toBeTruthy();
+    expect(storedAt('review')).toEqual([0, 0, '1x1']);
+    await button('Undo');
+    expect(storedAt('review')).toEqual([2, 0, '1x1']);
+  });
+
+  it('steps through the sizes of a widget with its size button', async () => {
+    keep([at('claude_usage', '2x1', 0, 0)]);
+    await arrange();
+    await button('Claude usage, 2 × 1. Change to 1 × 1');
+    expect(storedAt('claude_usage')).toEqual([0, 0, '1x1']);
+    await button('Claude usage, 1 × 1. Change to 2 × 1');
+    expect(storedAt('claude_usage')).toEqual([0, 0, '2x1']);
+  });
+
+  it('lets a line go after five seconds, and Escape is Done', async () => {
+    await arrange();
+    await key('ArrowRight');
+    expect(find('.arrange-note')).toBeTruthy();
+    await wait(5000);
+    expect(find('.arrange-note')).toBeNull();
+    await key('Escape');
+    expect(find('.arrange-bar')).toBeNull();
+    expect(focused()).toBe('widgets');
+  });
+
+  it('starts with a right click or a long press on a widget, not with a click', async () => {
+    await open();
+    const widget = () => get$('.place[data-key="tokens"] .wg');
+    fireEvent(widget(), new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 5, clientY: 5 }));
+    await wait(300);
+    fireEvent(window, new MouseEvent('pointerup'));
+    await wait(600);
+    expect(find('.arrange-bar')).toBeNull();
+    fireEvent(widget(), new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 5, clientY: 5 }));
+    await wait(550);
+    expect(find('.arrange-bar')).toBeTruthy();
+    await key('Escape');
+    fireEvent.contextMenu(widget());
+    await wait();
+    expect(find('.arrange-bar')).toBeTruthy();
+  });
+
+  it('draws what another window stored, says so, and has nothing to take back', async () => {
+    keep([at('review', '1x1', 0, 0)]);
+    await arrange();
+    await key('ArrowRight');
+    keep([at('review', '1x1', 6, 0)]);
+    fireEvent(window, new StorageEvent('storage', { key: SETTINGS_KEY }));
+    await wait();
+    expect(said('Home was changed in another window. That change wins.')).toBeTruthy();
+    expect(squareOf('review')).toEqual([6, 0]);
+    await key('z', { ctrlKey: true });
+    expect(storedAt('review')).toEqual([6, 0, '1x1']);
+  });
+});
+
+/** The pointer goes down on `on`, moves by `move` and, with `drop`, is let go. */
+async function carry(on: Element, from: [number, number], move: [number, number], drop = true) {
+  const [clientX, clientY] = from;
+  fireEvent(on, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX, clientY }));
+  const to = { clientX: clientX + move[0], clientY: clientY + move[1] };
+  fireEvent(window, new MouseEvent('pointermove', to));
+  await wait();
+  if (drop) fireEvent(window, new MouseEvent('pointerup'));
+  await wait();
+}
+
+/** How far the pointer goes for `cols` to the right and `rows` up. */
+const by = (cols: number, rows: number): [number, number] => [cols * 154, -rows * 154];
+
+describe('carrying a widget', () => {
+  const grab = (id: string, move: [number, number], drop = true) => {
+    const [x, y] = slot(
+      BOX,
+      storedPlaces()!.find((p) => p.id === id)!,
+    );
+    return carry(get$(`[data-grab="${id}"]`), [x + 10, y + 10], move, drop);
+  };
+
+  beforeEach(() => keep([at('review', '1x1', 0, 0), at('overdue', '1x1', 3, 0)]));
+
+  it('moves it to the square under the hand, with a mark while it is carried', async () => {
+    await arrange();
+    await grab('review', by(5, 0), false);
+    expect(find('.drop')).toBeTruthy();
+    expect(find('.place.is-carried')?.dataset.key).toBe('review');
+    fireEvent(window, new MouseEvent('pointerup'));
+    await wait();
+    expect(said('Review moved.')).toBeTruthy();
+    expect(storedAt('review')).toEqual([5, 0, '1x1']);
+  });
+
+  it('selects no text while a widget is carried, so the next drag is not the text of the page', async () => {
+    await arrange();
+    const down = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 });
+    fireEvent(get$('[data-grab="review"]'), down);
+    expect(down.defaultPrevented).toBe(true);
+    fireEvent(window, new MouseEvent('pointerup'));
+  });
+
+  it('lets two change places', async () => {
+    await arrange();
+    await grab('review', by(3, 0));
+    expect(said('Review and Overdue changed places.')).toBeTruthy();
+    expect(storedAt('review')).toEqual([3, 0, '1x1']);
+    expect(storedAt('overdue')).toEqual([0, 0, '1x1']);
+  });
+
+  it('does nothing under 6 px, with Escape, or when it is let go above the shelf', async () => {
+    await arrange();
+    await grab('review', [4, 4]);
+    expect(find('.drop')).toBeNull();
+    await grab('review', by(5, 0), false);
+    await key('Escape');
+    expect(find('.drop')).toBeNull();
+    expect(find('.arrange-bar')).toBeTruthy();
+    fireEvent(window, new MouseEvent('pointerup'));
+    await grab('review', [0, -700]);
+    expect(storedAt('review')).toEqual([0, 0, '1x1']);
+  });
+
+  it('brings a widget out of the gallery, and ends in arranging', async () => {
+    await gallery();
+    await press('.cat:nth-of-type(3)');
+    const [x, y] = slot(BOX, at('at_work', '2x1', 6, 0));
+    const picture = get$('[data-focus="add:at_work"]').closest('.gal-item')!.querySelector('.gal-prev')!;
+    // the picture is carried by its middle
+    await carry(picture, [700, 300], [x + 140 - 700, y + 70 - 300]);
+    expect(find('.arrange-bar')).toBeTruthy();
+    expect(find('.gallery')).toBeNull();
+    expect(storedAt('at_work')).toEqual([6, 0, '2x1']);
+  });
+});

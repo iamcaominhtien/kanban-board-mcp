@@ -20,6 +20,23 @@ describe('what Home remembers', () => {
     expect(localStorage.getItem(BACKUP_KEY)).toBeNull();
   });
 
+  it('opens a file written before widgets could be arranged, unchanged', () => {
+    const today = '{"version":1,"project":"p1","days":7,"movement":"full"}';
+    localStorage.setItem(SETTINGS_KEY, today);
+    expect(loadSettings()).toEqual(JSON.parse(today));
+    expect(localStorage.getItem(SETTINGS_KEY)).toBe(today);
+    expect(localStorage.getItem(BACKUP_KEY)).toBeNull();
+  });
+
+  it('keeps arranged places beside the rest, and sets aside places it cannot read', () => {
+    const own = { 'board-shelf': { '16:10': [{ id: 'review', size: '1x1', col: 0, row: 0 }] } };
+    stored({ ...DEFAULTS, layout: 'board-shelf', own });
+    expect(loadSettings()).toEqual({ ...DEFAULTS, layout: 'board-shelf', own });
+    stored({ ...DEFAULTS, own: { 'board-shelf': { '16:10': [{ id: 'review', size: '1x1', col: 'left', row: 0 }] } } });
+    expect(loadSettings()).toEqual(DEFAULTS);
+    expect(localStorage.getItem(BACKUP_KEY)).toContain('"left"');
+  });
+
   it.each(['full', 'calm', 'still'] as const)('keeps the movement "%s"', (movement) => {
     stored({ version: 1, project: null, days: 7, movement });
     expect(loadSettings().movement).toBe(movement);

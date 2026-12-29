@@ -1,14 +1,24 @@
-/** "One column": In progress, its first three tickets and who is on each. */
+/** "One column": In progress or the column it was asked for, its first three tickets and who is on each. */
+import type { Status } from '../types';
 import { listed } from './cardsOf';
 import { short } from './format';
 import type { WidgetProps } from './types';
 import { Empty, Frame, Head } from './Widget';
 
-/** The tickets of In progress. */
+const NAMES: Record<string, string> = {
+  todo: 'To do',
+  'in-progress': 'In progress',
+  review: 'Review',
+  testing: 'Testing',
+  done: 'Done',
+};
+
+/** The tickets of the column. */
 export function OneColumn(props: WidgetProps) {
   const project = props.snapshot?.project;
-  const column = props.snapshot?.columns.find((c) => c.status === 'in-progress');
-  const cards = listed(props.snapshot, 'in-progress').slice(0, 3);
+  const status = (props.column ?? 'in-progress') as Status;
+  const column = props.snapshot?.columns.find((c) => c.status === status);
+  const cards = listed(props.snapshot, status).slice(0, 3);
   const some = Boolean(column?.total);
   return (
     <Frame
@@ -18,15 +28,13 @@ export function OneColumn(props: WidgetProps) {
       tone="cream"
       what="the column"
       empty={!some}
-      onOpen={
-        project ? () => props.ask({ command: 'open-column', project: project.id, status: 'in-progress' }) : undefined
-      }
+      onOpen={project ? () => props.ask({ command: 'open-column', project: project.id, status }) : undefined}
       openLabel="Open One column"
     >
       {column && some ? (
         <>
           <Head right={short(column.total)}>{column.name}</Head>
-          <i className="wg-col-bar bar-in-progress" />
+          <i className={`wg-col-bar bar-${status}`} />
           <span className="wg-list">
             {cards.map(({ card }) => (
               <span key={card.key} className="wg-card" title={card.title}>
@@ -37,7 +45,7 @@ export function OneColumn(props: WidgetProps) {
           </span>
         </>
       ) : (
-        <Empty title="In progress" words="No ticket is in this column." />
+        <Empty title={column?.name ?? NAMES[status] ?? 'One column'} words="No ticket is in this column." />
       )}
     </Frame>
   );

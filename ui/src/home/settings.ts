@@ -4,6 +4,7 @@
  * so on), and the defaults are used.
  */
 import { useCallback, useEffect, useState } from 'react';
+import type { Place, Ratio, WidgetSize } from './layout';
 import type { Period } from './types';
 
 /**
@@ -16,8 +17,24 @@ export const MOVEMENTS: readonly Movement[] = ['full', 'calm', 'still'];
 export const SETTINGS_KEY = 'kb.home.v1';
 export const BACKUP_KEY = 'kb.home.v1.bak';
 
+/** The layout the widgets stand in. More of them come with the ready layouts. */
+export type Layout = 'board-shelf';
+
+/** The ratio as the file names it. */
+export type RatioKey = '16:10' | '16:9' | '21:9' | '9:16';
+
+/** The name a ratio has in the file. */
+export const ratioKey = (ratio: Ratio): RatioKey => ratio.replace('x', ':') as RatioKey;
+
+/** The places the person chose, for each layout and each screen ratio. */
+export type Own = Partial<Record<Layout, Partial<Record<RatioKey, Place[]>>>>;
+
 export interface HomeSettings {
   version: 1;
+  /** Missing until a widget was arranged: "Board and shelf". */
+  layout?: Layout;
+  /** Missing until a widget was arranged: the ratio without an entry has the default places. */
+  own?: Own;
   /** The project Home shows; `null` lets the server pick. */
   project: string | null;
   days: Period;
@@ -27,6 +44,34 @@ export interface HomeSettings {
 export const DEFAULTS: HomeSettings = { version: 1, project: null, days: 7, movement: 'full' };
 export const PERIODS: readonly Period[] = [1, 7, 14, 30];
 
+const SIZES: ReadonlySet<string> = new Set<WidgetSize>(['1x1', '2x1', '3x1', '2x2', '4x1', '6x1', '6x2']);
+
+const isCount = (n: unknown): boolean => Number.isInteger(n) && (n as number) >= 0;
+
+const isText = (value: unknown): boolean => value === undefined || typeof value === 'string';
+
+function isPlace(value: unknown): value is Place {
+  if (typeof value !== 'object' || value === null) return false;
+  const p = value as Partial<Place>;
+  return (
+    typeof p.id === 'string' &&
+    SIZES.has(p.size as string) &&
+    isCount(p.col) &&
+    isCount(p.row) &&
+    isText(p.ticket) &&
+    isText(p.column) &&
+    isText(p.columnName)
+  );
+}
+
+/** Whether every entry of an object passes `test`. */
+const eachIs = (value: unknown, test: (entry: unknown) => boolean): boolean =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every(test);
+
+const isPlaces = (value: unknown): boolean => Array.isArray(value) && value.every(isPlace);
+
+const isOwn = (value: unknown): boolean => value === undefined || eachIs(value, (layout) => eachIs(layout, isPlaces));
+
 function isSettings(value: unknown): value is HomeSettings {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Partial<HomeSettings>;
@@ -34,7 +79,9 @@ function isSettings(value: unknown): value is HomeSettings {
     v.version === 1 &&
     (v.project === null || typeof v.project === 'string') &&
     (v.days === 'all' || PERIODS.includes(v.days as Period)) &&
-    MOVEMENTS.includes(v.movement as Movement)
+    MOVEMENTS.includes(v.movement as Movement) &&
+    (v.layout === undefined || v.layout === 'board-shelf') &&
+    isOwn(v.own)
   );
 }
 
@@ -74,8 +121,11 @@ export function loadSettings(storage: Storage = window.localStorage): HomeSettin
   return DEFAULTS;
 }
 
-/** The settings and a way to change some of them; a change in another window of Home arrives here too. */
-export function useHomeSettings(): [HomeSettings, (change: Partial<HomeSettings>) => void] {
+/**
+ * The settings and a way to change some of them; a change in another window of Home arrives here too. The change
+ * returns whether it was stored.
+ */
+export function useHomeSettings(): [HomeSettings, (change: Partial<HomeSettings>) => boolean] {
   const [settings, setSettings] = useState(() => loadSettings());
 
   useEffect(() => {
@@ -89,12 +139,15 @@ export function useHomeSettings(): [HomeSettings, (change: Partial<HomeSettings>
   const change = useCallback((part: Partial<HomeSettings>) => {
     // from what is stored now, so a change made in another window is not undone
     const next = { ...loadSettings(), ...part };
+    let stored = true;
     try {
       window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
     } catch {
-      // not remembered, still shown
+      stored = false;
     }
+    // shown also when it could not be remembered
     setSettings(next);
+    return stored;
   }, []);
 
   return [settings, change];

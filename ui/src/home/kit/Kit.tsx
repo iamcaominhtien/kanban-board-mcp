@@ -10,6 +10,7 @@ import '../home.css';
 import '../tokens.css';
 import { Apps } from '../widgets/countWidgets';
 import { widgetOf } from '../widgets';
+import { GalleryScene } from './GalleryScene';
 import './kit.css';
 import { ANSWERS, NOW, question, STATES, UNFINISHED, type KitState } from './states';
 import { MORE_STATES, UNSTARTED } from './statesMore';
@@ -112,8 +113,13 @@ const BOARD_SAMPLES: readonly KitState[] = (['open_board', 'new_ticket'] as cons
   }));
 });
 
-/** The page. */
+/** The page: a state of the gallery or of arranging is Home itself, everything else the widgets alone. */
 export default function Kit({ only }: { only: string | null }) {
+  return only?.startsWith('gallery.') ? <GalleryScene id={only} /> : <Widgets only={only} />;
+}
+
+/** The widgets, each size and state alone. */
+function Widgets({ only }: { only: string | null }) {
   // set before the first widget can ask; put back when the page goes
   const before = useRef(client.defaults.adapter);
   client.defaults.adapter = sampleServer;

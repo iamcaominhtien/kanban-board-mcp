@@ -1,6 +1,6 @@
 /**
- * "Ticket": one ticket an AI is at, with its steps as a brush stroke. It takes the first of In progress, then of
- * Review, that a team or an outside AI has to do with.
+ * "Ticket": one ticket an AI is at, with its steps as a brush stroke. It shows the ticket it was asked for; without one
+ * it takes the first of In progress, then of Review, that a team or an outside AI has to do with.
  */
 import { stepLine } from '../cards';
 import { AtTicket } from '../characters/standing';
@@ -28,11 +28,29 @@ export function strokeOf({ ticket }: Listed): Stroke {
   return ticket.worker?.kind === 'outside' ? 'own' : 'working';
 }
 
+const NAMES: Record<string, string> = {
+  backlog: 'Backlog',
+  todo: 'To do',
+  'in-progress': 'In progress',
+  review: 'In Review',
+  testing: 'In Testing',
+  done: 'Done',
+};
+
+/** The ticket asked for, wherever it stands on the board; else the first an AI is at. */
+function chosen(props: WidgetProps): Listed | undefined {
+  if (!props.ticket) return listed(props.snapshot, 'in-progress', 'review').find(({ ticket }) => ticket.worker);
+  const all = listed(props.snapshot, 'in-progress', 'review', 'testing', 'todo', 'done', 'backlog');
+  return all.find(({ ticket }) => ticket.key === props.ticket);
+}
+
 const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 
 /** The line under the title: what the team does now, or what stopped it. */
 function lineOf({ ticket }: Listed, stroke: Stroke): string {
   const note = ticket.note ?? '';
+  // one that was asked for and nobody is at
+  if (!ticket.worker && stroke === 'working') return note || (NAMES[ticket.status] ?? '');
   switch (stroke) {
     case 'waits':
       return 'Waits for your answer';
@@ -51,7 +69,7 @@ function lineOf({ ticket }: Listed, stroke: Stroke): string {
 
 /** One ticket an AI is at, with how far it is. */
 export function Ticket(props: WidgetProps) {
-  const found = listed(props.snapshot, 'in-progress', 'review').find(({ ticket }) => ticket.worker);
+  const found = chosen(props);
   const stroke = found ? strokeOf(found) : 'working';
   let part = 0;
   if (found) part = stroke === 'finished' ? 1 : found.card.done / (found.card.total || 1);
@@ -81,7 +99,10 @@ export function Ticket(props: WidgetProps) {
             </span>
           </>
         ) : (
-          <Empty title="Ticket" words="No ticket is chosen." />
+          <Empty
+            title="Ticket"
+            words={props.ticket ? `${props.ticket} is not on the board here.` : 'No ticket is chosen.'}
+          />
         )}
       </Frame>
       <AtTicket

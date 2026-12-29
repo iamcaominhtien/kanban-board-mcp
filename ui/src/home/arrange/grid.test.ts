@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { keyOf, type Place, type WidgetSize } from '../layout';
+import { add, inside, nudge, overlaps, resize, settle, tidy, without, type Direction, type Grid } from './grid';
+
+const place = (id: string, size: WidgetSize, col: number, row: number): Place => ({ id, size, col, row });
+
+/** The same numbers on every run. */
+function random(seed: number) {
+  let state = seed;
+  return (below: number) => {
+    state = (state * 48271) % 2147483647;
+    return state % below;
+  };
+}
+
+const SIZES: WidgetSize[] = ['1x1', '2x1', '2x2', '4x1'];
+const WAYS: Direction[] = ['left', 'right', 'up', 'down'];
+
+function faults(grid: Grid, places: Place[]): string[] {
+  const found = places.filter((p) => !inside(grid, p)).map((p) => `${keyOf(p)} is outside`);
+  places.forEach((a, i) => {
+    places.slice(i + 1).forEach((b) => {
+      if (overlaps(a, b)) found.push(`${keyOf(a)} lies under ${keyOf(b)}`);
+    });
+  });
+  return found;
+}
+
+describe('the squares of the shelf', () => {
+  it('keep every widget inside and none under another, over 1,000 random steps', () => {
+    for (const grid of [
+      { cols: 10, rows: 3 },
+      { cols: 6, rows: 4 },
+    ]) {
+      const next = random(511);
+      let places: Place[] = [];
+      let changed = 0;
+      for (let i = 0; i < 1000; i++) {
+        const one = places.length ? places[next(places.length)] : null;
+        const size = SIZES[next(SIZES.length)];
+        const step = one ? next(5) : 0;
+        let after: Place[] | null = null;
+        if (step === 0) after = add(grid, places, { id: `w${i}`, size });
+        else if (step === 1)
+          after = settle(grid, places, { ...one!, col: next(12), row: next(5) }, one)?.places ?? null;
+        else if (step === 2) after = nudge(grid, places, keyOf(one!), WAYS[next(4)])?.places ?? null;
+        else if (step === 3) after = resize(grid, places, keyOf(one!), size);
+        else after = without(places, keyOf(one!));
+        if (after) changed += 1;
+        places = after ?? places;
+        expect(faults(grid, places), `step ${i}`).toEqual([]);
+      }
+      // the steps did something: a test of nothing but refusals would pass too
+      expect(changed).toBeGreaterThan(500);
+    }
+  });
+
+  it('adds row by row from the bottom left, and says when there is no room', () => {
+    const grid = { cols: 4, rows: 2 };
+    const one = add(grid, [place('a', '2x1', 0, 0)], { id: 'b', size: '2x1' })!;
+    expect(one[1]).toMatchObject({ col: 2, row: 0 });
+    expect(add(grid, one, { id: 'c', size: '1x1' })![2]).toMatchObject({ col: 0, row: 1 });
+    expect(add(grid, one, { id: 'c', size: '4x1' })![2]).toMatchObject({ col: 0, row: 1 });
+    expect(add(grid, [place('a', '2x2', 0, 0), place('b', '2x2', 2, 0)], { id: 'c', size: '1x1' })).toBeNull();
+  });
+
+  it('lets two widgets change places, by a drop and by an arrow', () => {
+    const grid = { cols: 4, rows: 2 };
+    const places = [place('a', '2x1', 0, 0), place('b', '1x1', 2, 0)];
+    const dropped = settle(grid, places, { ...places[0], col: 2 }, places[0])!;
+    expect(dropped.swapped).toEqual(['b']);
+    expect(dropped.places.map((p) => [p.id, p.col, p.row])).toEqual([
+      ['a', 2, 0],
+      ['b', 0, 0],
+    ]);
+    const nudged = nudge(grid, places, 'a', 'right')!;
+    expect(nudged.places.map((p) => [p.id, p.col])).toEqual([
+      ['a', 1],
+      ['b', 0],
+    ]);
+  });
+
+  it('keeps the bottom left corner of a widget that changes its size, else takes the first free place', () => {
+    const grid = { cols: 4, rows: 2 };
+    expect(resize(grid, [place('a', '1x1', 1, 0)], 'a', '2x1')![0]).toMatchObject({ col: 1, row: 0, size: '2x1' });
+    const full = [place('a', '1x1', 3, 0), place('b', '1x1', 2, 0)];
+    expect(resize(grid, full, 'a', '2x1')![0]).toMatchObject({ col: 0, row: 0 });
+    expect(resize(grid, full, 'a', '4x1')![0]).toMatchObject({ col: 0, row: 1 });
+  });
+
+  it('drops a second of the same widget and one that lies under another', () => {
+    const places = [place('a', '2x1', 0, 0), place('a', '1x1', 3, 0), place('b', '1x1', 1, 0), place('c', '1x1', 2, 0)];
+    expect(tidy(places).map((p) => p.id)).toEqual(['a', 'c']);
+  });
+});

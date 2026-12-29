@@ -8,6 +8,10 @@ export interface WidgetProps {
   /** `null` while nothing has been read. */
   snapshot: HomeSnapshot | null;
   size: WidgetSize;
+  /** The ticket Ticket was asked to show; without one it picks. */
+  ticket?: string;
+  /** The status of the column One column was asked to show; In progress without one. */
+  column?: string;
   state: 'loading' | 'failed' | 'ready';
   /** The minute it is now, in milliseconds: ages are counted from it. */
   now: number;

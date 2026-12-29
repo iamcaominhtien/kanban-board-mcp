@@ -9,6 +9,13 @@ import {
   type CSSProperties,
 } from 'react';
 import { client } from '../api/client';
+import './arrange/arrange.css';
+import { ArrangeLayer } from './arrange/ArrangeLayer';
+import { Gallery, type GalleryProps } from './arrange/Gallery';
+import { useArrange, type Arrangement, type Scene } from './arrange/useArrange';
+import { useHands } from './arrange/useHands';
+import { canReadLayout } from './arrange/useStoredPlaces';
+import { HEADER_TAKEN, WidgetsButton } from './arrange/WidgetsButton';
 import { useBackendStatus } from '../hooks/useBackendStatus';
 import { askApp, type HomeAction } from './actions';
 import './assets/fonts/fonts.css';
@@ -17,11 +24,11 @@ import { RestingTeams } from './characters/RestingTeams';
 import { CastContext, useCastLog } from './characters/stage';
 import './home.css';
 import { Header } from './Header';
-import { floorOf, rowsAsked, shelfRows, shownColumns, type Box } from './layout';
+import { floorOf, keyOf, rowsAsked, shelfRows, shownColumns, slot, type Box } from './layout';
 import { MOVE, OPENING_MS, STAR_LOOP, useStill } from './motion';
 import { Line, NoProject, Nothing } from './notices';
 import { Painting } from './Painting';
-import { defaultPlaces, placesAsked } from './places';
+import { placesAsked } from './places';
 import { useHomeSettings, type Movement } from './settings';
 import { Shelf } from './Shelf';
 import './tokens.css';
@@ -231,6 +238,80 @@ function BoardArea({ data, held, ask, ...board }: BoardAreaProps) {
   );
 }
 
+/** Whether the gallery can show the layout: it is read from this computer, and the pictures wait for the board. */
+function useLayoutRead(reading: Reading, scene: Scene | undefined) {
+  const [readable, setReadable] = useState(canReadLayout);
+  const read = () => setReadable(canReadLayout());
+  let layout: GalleryProps['layout'] = !reading.data && reading.state === 'loading' ? 'loading' : 'ready';
+  if (!readable) layout = 'failed';
+  return { layout: scene?.layout ?? layout, read };
+}
+
+/** What a widget shows apart from its place. */
+type Shown = Omit<Parameters<typeof Shelf>[0], 'box' | 'places' | 'size'>;
+
+interface WidgetsAreaProps {
+  box: Box;
+  arranging: Arrangement;
+  hands: ReturnType<typeof useHands>;
+  places: Parameters<typeof Shelf>[0]['places'];
+  shown: Shown;
+  layout: ReturnType<typeof useLayoutRead>;
+  live: boolean;
+  scene: Scene | undefined;
+}
+
+/** The widget a page of design states draws as carried. */
+function heldOf(box: Box, places: WidgetsAreaProps['places'], held: Scene['held']) {
+  const place = held && places.find((p) => keyOf(p) === held.key);
+  if (!held || !place) return null;
+  const [left, top] = slot(box, { ...place, col: held.col, row: held.row });
+  return { key: held.key, place, size: place.size, left, top, square: held };
+}
+
+/** The gallery, the shelf and what arranging draws over it, in the order Tab takes them. */
+function WidgetsArea({ box, arranging, hands, places, shown, layout, live, scene }: WidgetsAreaProps) {
+  const { mode, ring } = arranging;
+  const carried = hands.carried ?? heldOf(box, places, scene?.held);
+  return (
+    <>
+      {mode === 'gallery' && (
+        <Gallery
+          box={box}
+          arranging={arranging}
+          shown={shown}
+          times={{ now: shown.now, backAt: shown.backAt }}
+          layout={layout.layout}
+          onRead={layout.read}
+          onPress={(event, place, grab) => hands.start(event, place, true, grab)}
+          wasDragged={hands.wasDragged}
+          start={scene?.start}
+        />
+      )}
+      <div {...hands.press}>
+        <Shelf
+          {...shown}
+          box={box}
+          places={places}
+          live={live}
+          arranged={mode === 'arrange'}
+          ring={ring}
+          carried={carried}
+        />
+      </div>
+      {mode === 'arrange' && (
+        <ArrangeLayer
+          box={box}
+          arranging={arranging}
+          snapshot={shown.snapshot}
+          carried={carried}
+          onPress={(event, place, grab) => hands.start(event, place, false, grab)}
+        />
+      )}
+    </>
+  );
+}
+
 /** The design box as CSS: its size, how much it is scaled, and the one beat of the stars. */
 const deskStyle = (box: Box) =>
   ({
@@ -247,12 +328,19 @@ const deskStyle = (box: Box) =>
     '--ease-out': MOVE.fadeIn.easing,
   }) as CSSProperties;
 
+interface HomeAppProps {
+  movement?: Movement;
+  sample?: boolean;
+  scene?: Scene;
+}
+
 /**
  * The Home screen.
  * @param props.movement - Stands in for the chosen setting, for the page of character states.
  * @param props.sample - The board is made up: its project is not one to keep.
+ * @param props.scene - How a page of design states opens the gallery or arranging; nothing is stored then.
  */
-export default function HomeApp({ movement: forced, sample = false }: { movement?: Movement; sample?: boolean }) {
+export default function HomeApp({ movement: forced, sample = false, scene }: HomeAppProps) {
   useNoSplash();
   const { status } = useBackendStatus();
   const [settings, change] = useHomeSettings();
@@ -279,11 +367,19 @@ export default function HomeApp({ movement: forced, sample = false }: { movement
   const showNow = useFocusBoard(held.showNow);
   const appShows = useSyncExternalStore(onStorage, appProject);
   const asked = placesAsked(window.location.search, box.cols, box.ratio === '9x16' ? 4 : 3);
-  const places = asked ?? defaultPlaces(box.ratio, box.cols);
+  const arranging = useArrange({ settings, change, box, snapshot: data, sample: scene });
+  const places = asked ?? arranging.places;
   const rows = shelfRows(box, rowsAsked(box, places));
+  const hands = useHands(box, arranging, asked !== null);
+  const layout = useLayoutRead(reading, scene);
+  const { mode } = arranging;
 
   const boardState = boardStateOf(reading);
   const noProject = Boolean(data && !project);
+  const headerWidth = box.right - box.left;
+  const offered = !noProject && !asked;
+  // what the gallery covers and what arranging leaves out of reach
+  const covered = (mode === 'closed' ? {} : { inert: '' }) as object;
   const empty = Boolean(project) && held.columns.every((c) => c.total === 0);
   const older = useOlder(project?.id ?? null, empty && data?.days !== 'all', question);
   // the card says why it is empty, so it waits until it knows whether older tickets exist
@@ -299,78 +395,96 @@ export default function HomeApp({ movement: forced, sample = false }: { movement
       <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
         <Painting box={box} />
         {/* the project and, in one row with it, what there is to say: a long name pushes the rest along */}
-        <div
-          className="dtop"
-          style={{ marginLeft: box.left, maxWidth: box.right - box.left, paddingTop: box.head - 62 }}
-        >
-          {!noProject && boardState !== 'failed' ? (
-            <Header
-              box={box}
-              project={project}
-              projects={data?.projects ?? []}
-              days={period}
-              quiet={off || opening !== null}
-              off={off}
-              hidden={hidden}
-              onColumn={(status) => ask({ command: 'open-column', project: project?.id ?? '', status })}
-              onProject={(id) => change({ project: id })}
-              onDays={(days) => change({ days })}
-            />
-          ) : (
-            <span className="dtop-chip" />
-          )}
-          <Lines
-            reading={reading}
-            opening={opening}
-            otherWaits={otherWaits}
-            waiting={held.waiting}
-            pointer={held.pointer}
-            hold={held.handlers}
-            onShowNow={showNow}
-          />
-        </div>
+        {mode !== 'arrange' && (
+          <div {...covered}>
+            <div
+              className="dtop"
+              style={{
+                marginLeft: box.left,
+                maxWidth: offered ? headerWidth - HEADER_TAKEN : headerWidth,
+                paddingTop: box.head - 62,
+              }}
+            >
+              {!noProject && boardState !== 'failed' ? (
+                <Header
+                  box={box}
+                  project={project}
+                  projects={data?.projects ?? []}
+                  days={period}
+                  quiet={off || opening !== null}
+                  off={off}
+                  hidden={hidden}
+                  onColumn={(status) => ask({ command: 'open-column', project: project?.id ?? '', status })}
+                  onProject={(id) => change({ project: id })}
+                  onDays={(days) => change({ days })}
+                />
+              ) : (
+                <span className="dtop-chip" />
+              )}
+              <Lines
+                reading={reading}
+                opening={opening}
+                otherWaits={otherWaits}
+                waiting={held.waiting}
+                pointer={held.pointer}
+                hold={held.handlers}
+                onShowNow={showNow}
+              />
+            </div>
+            {offered && <WidgetsButton box={box} onOpen={() => arranging.enter('gallery')} />}
+          </div>
+        )}
         {noProject && <NoProject box={box} off={off} onAdd={() => ask({ command: 'new-project' })} />}
-        {project && nothing && (
-          <Nothing
-            box={box}
-            days={period}
-            project={project.name}
-            older={older}
-            off={off}
-            onShowAll={() => change({ days: 'all' })}
-            onNewTicket={() => ask({ command: 'new-ticket', project: project.id })}
-          />
-        )}
-        {!noProject && !nothing && (
-          <BoardArea
-            data={data}
-            held={held.handlers}
-            ask={ask}
-            box={box}
-            columns={held.columns}
-            state={boardState}
-            rows={rows}
-            now={now}
-            off={off}
-            question={question}
-            still={still}
-          />
-        )}
+        <div className={mode === 'arrange' ? 'dimmed' : undefined} {...covered}>
+          {project && nothing && (
+            <Nothing
+              box={box}
+              days={period}
+              project={project.name}
+              older={older}
+              off={off}
+              onShowAll={() => change({ days: 'all' })}
+              onNewTicket={() => ask({ command: 'new-ticket', project: project.id })}
+            />
+          )}
+          {!noProject && !nothing && (
+            <BoardArea
+              data={data}
+              held={held.handlers}
+              ask={ask}
+              box={box}
+              columns={held.columns}
+              state={boardState}
+              rows={rows}
+              now={now}
+              off={off}
+              question={question}
+              still={still}
+            />
+          )}
+        </div>
         {!noProject && (
-          <Shelf
+          <WidgetsArea
             box={box}
+            arranging={arranging}
+            hands={hands}
             places={places}
-            snapshot={data}
-            state={boardState}
-            now={now}
-            off={off}
-            backAt={away?.backAt}
-            otherProject={otherThanApps(project, appShows)}
-            ask={ask}
-            retry={reading.retry}
+            shown={{
+              snapshot: data,
+              state: boardState,
+              now,
+              off,
+              backAt: away?.backAt,
+              otherProject: otherThanApps(project, appShows),
+              ask,
+              retry: reading.retry,
+            }}
+            layout={layout}
+            live={!still}
+            scene={scene}
           />
         )}
-        {!noProject && !nothing && data && (
+        {!noProject && !nothing && data && mode !== 'arrange' && (
           <RestingTeams
             box={box}
             snapshot={data}
