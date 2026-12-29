@@ -29,7 +29,18 @@ export function BoardAiAvatar({ size = 30 }: { size?: number }) {
 }
 
 /** A ticket key that opens the ticket. */
-export function TicketPill({ id, status, red }: { id: string; status?: string; red?: boolean }) {
+export function TicketPill({
+  id,
+  status,
+  red,
+  beforeOpen,
+}: {
+  id: string;
+  status?: string;
+  red?: boolean;
+  /** Called before the ticket opens, so that what lies over it can close. */
+  beforeOpen?: () => void;
+}) {
   const ctx = useAssist();
   const dot = red ? '#C4432A' : status ? (STATUS_DOT[status] ?? '#2E6F40') : '#2E6F40';
   return (
@@ -37,7 +48,10 @@ export function TicketPill({ id, status, red }: { id: string; status?: string; r
       type="button"
       className="as-pill"
       style={{ ['--as-pill-dot' as string]: dot }}
-      onClick={() => ctx?.onOpenTicket(id)}
+      onClick={() => {
+        beforeOpen?.();
+        ctx?.onOpenTicket(id);
+      }}
       title={`Open ${id}`}
     >
       {id}

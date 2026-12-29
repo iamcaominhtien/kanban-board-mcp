@@ -17,14 +17,14 @@ import { LineIcon } from '../ui/LineIcon';
 const SEEN_KEY = (pid: string) => `kb-health-toast-${pid}`;
 
 /** Text with ticket keys turned into pills. */
-export function WithPills({ text, prefix }: { text: string; prefix?: string }) {
+export function WithPills({ text, prefix, beforeOpen }: { text: string; prefix?: string; beforeOpen?: () => void }) {
   const re = new RegExp(`\\b(${prefix ?? '[A-Z][A-Z0-9]{1,5}'}-\\d+)\\b`, 'g');
   const parts: ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     if (m.index > last) parts.push(text.slice(last, m.index));
-    parts.push(<TicketPill key={`${m.index}`} id={m[1]} />);
+    parts.push(<TicketPill key={`${m.index}`} id={m[1]} beforeOpen={beforeOpen} />);
     last = m.index + m[1].length;
   }
   if (last < text.length) parts.push(text.slice(last));
@@ -39,7 +39,7 @@ const SNOOZES = [
 ];
 
 /** One finding: the ticket, one sentence, and Snooze and Dismiss (or Restore). */
-function InsightRow({ ins, onChanged }: { ins: Insight; onChanged: () => void }) {
+function InsightRow({ ins, onChanged, onLeave }: { ins: Insight; onChanged: () => void; onLeave: () => void }) {
   const ctx = useAssist();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,14 +67,17 @@ function InsightRow({ ins, onChanged }: { ins: Insight; onChanged: () => void })
                 type="button"
                 className="bh-key"
                 title={`Open ${ticket}`}
-                onClick={() => ctx?.onOpenTicket(ticket)}
+                onClick={() => {
+                  onLeave();
+                  ctx?.onOpenTicket(ticket);
+                }}
               >
                 {ticket}
               </button>{' '}
             </>
           )}
           <span className="bh-name">
-            <WithPills text={ins.title} />
+            <WithPills text={ins.title} beforeOpen={onLeave} />
           </span>
         </p>
         <p className="bh-muted">{ins.detail}</p>
@@ -214,6 +217,7 @@ function PanelBody({
   onChanged,
   onRetry,
   onConnect,
+  onLeave,
 }: {
   panel: HealthPanel;
   tab: Tab;
@@ -221,13 +225,15 @@ function PanelBody({
   onChanged: () => void;
   onRetry: () => void;
   onConnect: () => void;
+  /** Closes the panel, which lies over the ticket a row opens. */
+  onLeave: () => void;
 }) {
   const rows = { needs: panel.needsAction, snoozed: panel.snoozed, dismissed: panel.dismissed }[tab];
   const nothingYet = noneYet(panel) && !running;
   const list = (
     <ul className="bh-rows">
       {rows.map((ins) => (
-        <InsightRow key={ins.id} ins={ins} onChanged={onChanged} />
+        <InsightRow key={ins.id} ins={ins} onChanged={onChanged} onLeave={onLeave} />
       ))}
     </ul>
   );
@@ -442,6 +448,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               running={running}
               onChanged={() => void refetch()}
               onRetry={() => void check()}
+              onLeave={onClose}
               onConnect={() => {
                 onClose();
                 openAiTab?.('accounts');

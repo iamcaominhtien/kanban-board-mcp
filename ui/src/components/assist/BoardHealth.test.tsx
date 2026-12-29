@@ -428,6 +428,19 @@ describe('the Board health panel', () => {
     shown.failed = null;
   });
 
+  it('closes to show the ticket a finding names, by its key or inside its title', () => {
+    open({ needsAction: [finding, { ...finding, id: 'i2', ticketId: 'KAN-9', title: 'KAN-9 waits for KAN-4' }] });
+    for (const key of ['KAN-128', 'KAN-4']) {
+      close.mockClear();
+      openTicket.mockClear();
+      fireEvent.click(button(key));
+      // the panel lies over the ticket, so it closes first
+      expect(close).toHaveBeenCalledOnce();
+      expect(openTicket).toHaveBeenCalledOnce();
+      expect(openTicket).toHaveBeenCalledWith(key);
+    }
+  });
+
   it('shows a choice before it is saved', async () => {
     api.updateSettings.mockReturnValueOnce(new Promise(() => {}));
     open();

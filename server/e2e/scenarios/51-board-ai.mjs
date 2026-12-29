@@ -26,7 +26,11 @@ export default {
       await ensureProject(s);
       ids.project = (await api('GET', '/projects')).find((x) => x.name === 'Alpha').id;
       // the board looks at a new project at once, and finds nothing while it is empty
-      await p.waitForFunction(async (url) => (await (await fetch(url)).json()).length > 0, `${base}/projects/${ids.project}/board-ai/rounds`);
+      // asked from here: waitForFunction does not await what its function returns, so it would not wait
+      for (let i = 0; !(await api('GET', `/projects/${ids.project}/board-ai/rounds`)).length; i += 1) {
+        if (i === 300) throw new Error('no first look in 30 s');
+        await p.waitForTimeout(100);
+      }
       await p.getByRole('button', { name: 'Board health' }).click();
       const d = health();
       await d.getByText(/Not checked yet · Board AI · Alpha/).waitFor();
@@ -85,6 +89,14 @@ export default {
       const [one] = full;
       if (one.found !== 2 || one.new !== 2 || one.ai !== 'off' || one.run_id !== null || one.error !== null || !one.ended_at)
         throw new Error('the round: ' + JSON.stringify(one));
+    });
+
+    await s.step('a ticket opened from a finding is shown: the panel closes first', async () => {
+      const key = health().getByTestId('insight-unassigned').getByRole('button', { name: /^[A-Z0-9]+-\d+$/ });
+      const name = await key.innerText();
+      await key.click();
+      await health().waitFor({ state: 'detached' });
+      await p.getByRole('dialog', { name: `Ticket ${name}` }).waitFor();
     });
   },
 };
