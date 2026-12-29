@@ -176,10 +176,23 @@ def start(a):
         (T / "clock").write_text("0")
         env["KANBAN_TEST_CLOCK"] = str(T / "clock")
     if a.run: env["CLAUDE_CONFIG_DIR"] = str(Path(a.account_folder).expanduser())
-    if a.fake: env.update(fake_board.prepare(T, stand_in_binary(repo), a.hour))
+    if a.fake:
+        # no key or sign-in of the person reaches a board that plays the AI: nothing on it can spend their money
+        env = {k: v for k, v in env.items() if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "GIT_DIR", "GIT_WORK_TREE"))}
+        env.update(fake_board.prepare(T, stand_in_binary(repo), a.hour))
     out = open(T / "server.out", "w"); err = open(T / "server.err", "w")
     srv = subprocess.Popen([str(binary)], cwd=T, env=env, stdout=out, stderr=err, start_new_session=True)
     (T / "pid").write_text(str(srv.pid))
+    try: serve(a, T, srv, env)
+    except BaseException:
+        try: os.killpg(srv.pid, signal.SIGTERM)
+        except ProcessLookupError: pass
+        (T / "pid").unlink(missing_ok=True)
+        print(f"the board did not start; its server is stopped, its logs are in {T}", file=sys.stderr)
+        raise
+
+def serve(a, T, srv, env):
+    """Waits for the server of the new board in `T`, seeds it and prints where it is."""
     port = None
     for _ in range(120):
         m = re.search(r"READY port=(\d+)", (T / "server.out").read_text())
@@ -196,7 +209,7 @@ def start(a):
     if a.fake: seeded = fake_board.seed(c, T)
     else: seeded = seed_rich_docs(c) if a.seed == "rich-docs" else seed_tour(c, T, a.run, a.timeout)
     info = {"url": base + "/", "dir": str(T), "pid": srv.pid, **seeded, **({"clock": str(T / "clock")} if a.clock else {})}
-    common.remember_board(port, {"dir": str(T), "fake": a.fake, "clock": info.get("clock"), "zone": env.get("TZ")})
+    common.remember_board(port, {"dir": str(T), "pid": srv.pid, "fake": a.fake, "clock": info.get("clock"), "zone": env.get("TZ")})
     (T / "info.json").write_text(json.dumps(info))
     print(json.dumps(info))
 
@@ -204,6 +217,7 @@ def stop(a):
     T = Path(a.dir).expanduser().resolve()
     try: os.killpg(int((T / "pid").read_text()), signal.SIGTERM)
     except (FileNotFoundError, ProcessLookupError, ValueError): pass
+    (T / "pid").unlink(missing_ok=True)   # a second `stop` must not signal whatever has that number by then
     common.forget_board(T)
     print("stopped")
 

@@ -1,6 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><style>
-*{box-sizing:border-box} html,body{margin:0;background:#0F1A13;overflow:hidden;font-family:'Plus Jakarta Sans',-apple-system,system-ui,sans-serif}
-#view{position:absolute;left:0;top:0;width:__W__px;height:__VH__px;overflow:hidden;background:#fff}
+*{box-sizing:border-box} html,body{margin:0;background:#0F1A13;overflow:clip;font-family:'Plus Jakarta Sans',-apple-system,system-ui,sans-serif}
+/* clip, not hidden: scrollIntoView can scroll a hidden box, and zoomed clicks then miss their target */
+#view{position:absolute;left:0;top:0;width:__W__px;height:__VH__px;overflow:clip;background:#fff}
 #cam{position:absolute;left:0;top:0;width:__W__px;height:__VH__px;transform-origin:0 0;transition:transform 1s cubic-bezier(.45,0,.2,1)}
 #app{width:__W__px;height:__VH__px;border:0;display:block}
 #spot{position:absolute;left:0;top:0;width:0;height:0;border-radius:14px;pointer-events:none;opacity:0;

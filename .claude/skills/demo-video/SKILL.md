@@ -98,7 +98,7 @@ caption is the time on the board when the scene starts.
 | `wait` | `seconds` | pauses |
 | `key` | `key` | presses a key (`Escape` closes a ticket) |
 | `forward` | `hours`, or `to` ("08:02", the next time it is) | lets time pass for the board and its browser (needs `--clock`, step 5) |
-| `skip` | `target`, `state`, `timeout` (s, default 60), `settle` | stops filming, waits for the target, then films again: for the time the AI works |
+| `skip` | `target`, `state`, `timeout` (s, default 60), `settle`, `first` | stops filming, waits for the target, then films again: for the time the AI works. `first` is a list of `click` and `key` steps done while not filming (the camera goes back to the whole app), so the next scene starts where it happens |
 | `drag` | `target`, `dx`, `dy` (px), `ms` | presses on the target and moves by dx, dy (turns a 3D view) |
 | `select` | `target`, `value` | picks an option of a `<select>` |
 

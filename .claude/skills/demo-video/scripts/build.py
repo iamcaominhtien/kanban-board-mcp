@@ -124,14 +124,34 @@ async def main(a):
             if r is None: await js(f"__cam({W/2},{VH/2},1,{ms})")
             else: await js(f"__cam({r[0]+r[2]/2},{r[1]+r[3]/2},{s},{ms})")
             await pg.wait_for_timeout(ms + 100)
+        async def settled(spec, click):
+            """The target's box once it has stopped moving (an app may scroll or slide on its own) and, to be clicked, is enabled."""
+            last = None
+            for _ in range(60):
+                at = await rect(spec)
+                if at == last and (not click or spec.startswith("in:") or await loc(spec).is_enabled()): break
+                last = at; await pg.wait_for_timeout(150)
+            return at
         async def move(r, click=False, spec=None):
+            if spec: r = await settled(spec, click)
             sx, sy = await stage(r[0] + r[2] / 2, r[1] + r[3] / 2)
+            if not (30 <= sx <= W - 30 and 30 <= sy <= VH - 30):   # the zoomed camera leaves it out: pan to it, same zoom
+                await cam_to(r, await js("cam.s"), 700)
+                sx, sy = await stage(r[0] + r[2] / 2, r[1] + r[3] / 2)
             await js(f"__cursor({sx - 13},{sy - 3})"); await pg.wait_for_timeout(850)
             await pg.mouse.move(sx, sy)
             if click:
                 sfx_ev.append(("click", now())); await js(f"__ripple({sx},{sy})")
-                if spec: await loc(spec).click(timeout=8000)   # lands on the element even if the page moved while the hand travelled
-                else: await pg.mouse.down(); await pg.wait_for_timeout(90); await pg.mouse.up()
+                if spec and await js("cam.s") == 1:
+                    await loc(spec).click(timeout=8000)   # lands on the element even if the page moved while the hand travelled
+                    return
+                if spec:
+                    # zoomed, `click()` would scroll the stage to "show" the element and the picture would jump: use the mouse,
+                    # where the element is now
+                    now_at = await settled(spec, click)
+                    sx, sy = await stage(now_at[0] + now_at[2] / 2, now_at[1] + now_at[3] / 2)
+                    await js(f"__cursor({sx - 13},{sy - 3})"); await pg.mouse.move(sx, sy)
+                await pg.mouse.down(); await pg.wait_for_timeout(90); await pg.mouse.up()
 
         async def run_step(st, t_scene, d_scene):
             do = st["do"]
@@ -172,6 +192,12 @@ async def main(a):
                 # the camera stops, the board works (a run of the AI), and the film goes on when the target is there
                 t = time.monotonic(); cut["on"] = True
                 await cdp.send("Page.stopScreencast")
+                if st.get("first"):   # off camera: go to where the next scene happens, with the camera back to the whole app
+                    await js(f"__cam({W/2},{VH/2},1,0), __spot()")
+                    for sub in st["first"]:
+                        if sub["do"] == "key": await pg.keyboard.press(sub["key"])
+                        else: await loc(sub["target"]).click(timeout=8000)
+                        await pg.wait_for_timeout(int(sub.get("settle", 0.8) * 1000))
                 await loc(st["target"]).wait_for(state=st.get("state", "visible"), timeout=st.get("timeout", 60) * 1000)
                 await pg.wait_for_timeout(int(st.get("settle", 0.8) * 1000))
                 cut["seconds"] += time.monotonic() - t; cut["on"] = False
@@ -212,14 +238,14 @@ async def main(a):
                 for st in outro.get("steps", []): await run_step(st, starts[i], dur[i])
                 await until(starts[i] + 0.25 + dur[i] * 0.55)
                 sfx_ev.append(("whoosh", now())); sfx_ev.append(("chime", now() + 0.35)); await js("__outro(800)")
-                await until(starts[i] + 0.25 + dur[i] + 1.6)
+                await until(starts[i] + 0.25 + dur[i] + 1.6 + outro.get("hold", 0))
                 break
             for n, st in enumerate(s.get("steps", []), 1):
                 try: await run_step(st, starts[i], dur[i])
                 except Exception:
-                    await pg.screenshot(path=str(out_dir / "failed.png"))
                     print(f"scene {i} “{s['cap']}”, step {n} failed: {json.dumps(st, ensure_ascii=False)} "
-                          f"(what was on screen: {out_dir / 'failed.png'})", file=sys.stderr, flush=True)
+                          f"(what was on screen, if it could be taken: {out_dir / 'failed.png'})", file=sys.stderr, flush=True)
+                    await pg.screenshot(path=str(out_dir / "failed.png"))
                     raise
             await until(starts[i] + 0.25 + dur[i] + 0.2)
         end = now()
@@ -251,13 +277,16 @@ async def main(a):
         # A file that has to fit: encode again, in two passes, at the bit rate that fills 95% of the limit (1 MB = 1,000,000 bytes).
         rate = "96k"
         bits = int(sc["max_mb"] * 8_000_000 * 0.95 / total) - 96_000
+        if bits < 100_000: sys.exit(f"max_mb {sc['max_mb']} is too small for {round(total)} s of video; the frames are in {work}")
         video = ["-t", f"{total:.3f}", "-c:v", "libx264", "-b:v", str(bits), "-preset", "slow", "-tune", "animation", "-pix_fmt", "yuv420p",
                  "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
         subprocess.run([ff, "-y", "-loglevel", "error", "-i", "silent.mp4", *video, "-pass", "1", "-an", "-f", "null", os.devnull], check=True)
         video += ["-pass", "2"]
     subprocess.run([ff, "-y", "-loglevel", "error", "-i", "silent.mp4", "-i", "mix.wav", "-map", "0:v", "-map", "1:a", *video, "-c:a", "aac",
                     "-b:a", rate, "-movflags", "+faststart", "-shortest", str(final)], check=True)
-    print("wrote", final, f"({round(end, 1)} s, {final.stat().st_size / 1e6:.1f} MB)", flush=True)
+    size = final.stat().st_size / 1e6
+    print("wrote", final, f"({round(end, 1)} s, {size:.1f} MB)", flush=True)
+    if sc.get("max_mb") and size > sc["max_mb"]: print(f"warning: it is over max_mb {sc['max_mb']}", file=sys.stderr)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("scenario"); ap.add_argument("--url", required=True); ap.add_argument("--out", required=True)

@@ -6,7 +6,7 @@ board's own MCP tool, or lets the run ask its question. No real AI is started an
 
   python3 fake_ai.py <board folder> <fake-claude binary> <arguments of claude...>
 """
-import json, os, re, shutil, subprocess, sys, threading, time, urllib.request
+import json, os, re, subprocess, sys, threading, time, urllib.request
 from pathlib import Path
 
 LAST_LOOK = "This is the last look at release "
@@ -27,7 +27,8 @@ def mcp(args: list, name: str, arguments: dict):
     except ValueError: return content
 
 def git(*argv: str) -> str:
-    return subprocess.run(["git", *argv], capture_output=True, text=True).stdout.strip()
+    # a failed commit must fail the run, not be followed by results that say the work passed
+    return subprocess.run(["git", *argv], capture_output=True, text=True, check=True).stdout.strip()
 
 def prompt_of(line: bytes) -> str:
     """The text of the first message the board sends on stdin."""
@@ -50,7 +51,8 @@ def work(args: list, prompt: str, story: dict) -> dict:
         return {**env, "FAKE_CLAUDE_V2_ASKS": json.dumps(plan["asks"])}
     for name, text in plan["files"].items(): Path(name).write_text(text)
     git("add", "-A")
-    git("commit", "-q", "-m", f"{key}: {ticket['title']}")
+    # a later try writes the same files: there is nothing new to commit then
+    if git("status", "--porcelain"): git("commit", "-q", "-m", f"{key}: {ticket['title']}")
     # a result older than the newest commit does not count, and git's times are whole seconds
     time.sleep(1.2)
     for criterion, result in zip(ticket.get("acceptance_criteria", []), plan["results"]):
@@ -59,14 +61,25 @@ def work(args: list, prompt: str, story: dict) -> dict:
     time.sleep(plan.get("seconds", 1))
     return env
 
-def last_look(args: list, prompt: str, board: Path, story: dict) -> None:
-    """A picture of what each ticket made, on its ticket, as the last pass of a real team leaves them."""
+def screenshot(story: dict, page: str, out: str) -> None:
+    """A screenshot of one of the pages the tickets wrote, taken from the folder the run is in."""
+    sys.path.insert(0, story["pylib"])
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=story["chromium"])
+        tab = browser.new_page(viewport={"width": 640, "height": 400})
+        tab.goto(Path(page).resolve().as_uri())
+        tab.screenshot(path=out)
+        browser.close()
+
+def last_look(args: list, prompt: str, story: dict) -> None:
+    """A screenshot of what each ticket made, on its ticket, as the last pass of a real team leaves them."""
     found = re.search(r"every ticket of the release in it: (.*?)\. Try", prompt, re.S)
     for key in found[1].split(", ") if found else []:
         plan = story["tickets"].get(mcp(args, "get_ticket", {"ticket_id": key}).get("title", ""))
         if not plan or not plan.get("picture"): continue
         Path("last-look-shots").mkdir(exist_ok=True)
-        shutil.copyfile(board / "shots" / plan["picture"], f"last-look-shots/{key}.png")
+        screenshot(story, plan["picture"], f"last-look-shots/{key}.png")
         mcp(args, "ticket_items", {"item": "test_case", "action": "add", "ticket_id": key, "title": "Last look",
                                    "status": "pass", "proof": f"![{key} at work](last-look-shots/{key}.png)"})
 
@@ -77,7 +90,7 @@ def main() -> int:
     first = sys.stdin.buffer.readline()
     prompt = prompt_of(first)
     env = {**os.environ, "FAKE_CLAUDE_MODE": "v2", **story["env"]}
-    if LAST_LOOK in prompt: last_look(args, prompt, board, story)
+    if LAST_LOOK in prompt: last_look(args, prompt, story)
     else: env.update(work(args, prompt, story))
     child = subprocess.Popen([stand_in, *args], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 

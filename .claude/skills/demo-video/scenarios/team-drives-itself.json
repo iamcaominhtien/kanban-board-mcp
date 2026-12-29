@@ -73,12 +73,20 @@
     {
      "do": "click",
      "target": "text:30 minutes before",
-     "settle": 0.8
+     "settle": 0.6
+    },
+    {
+     "do": "hover",
+     "target": "css:button:has-text('30 minutes before'):has-text('Suggested')"
     },
     {
      "do": "click",
      "target": "text:Offer the next open time",
-     "settle": 1.2
+     "settle": 0.6
+    },
+    {
+     "do": "hover",
+     "target": "css:button:has-text('Offer the next open time'):has-text('Suggested')"
     },
     {
      "do": "cam"
@@ -144,6 +152,10 @@
      "target": "text:1 of 3 in",
      "timeout": 120,
      "settle": 0.3
+    },
+    {
+     "do": "forward",
+     "hours": 1
     }
    ]
   },
@@ -167,6 +179,9 @@
     {
      "do": "spot",
      "target": "css:[data-testid=\"release-page\"] li[data-row] >> nth=0",
+     "grow": {
+      "bottom": 96
+     },
      "pad": 8
     }
    ]
@@ -181,18 +196,29 @@
     },
     {
      "do": "skip",
-     "target": "exact:Answer",
+     "target": "exact:Waits for your answer",
      "timeout": 120
     },
     {
+     "do": "cam"
+    },
+    {
+     "do": "key",
+     "key": "Escape"
+    },
+    {
      "do": "click",
-     "target": "exact:Answer",
+     "target": "testid:view-ai-team",
      "settle": 1.2
     },
     {
      "do": "cam",
      "target": "css:article[aria-label=\"Order team asks\"]",
      "scale": 1.15
+    },
+    {
+     "do": "hover",
+     "target": "text:Counter only for now"
     },
     {
      "do": "until",
@@ -202,32 +228,33 @@
      "do": "click",
      "target": "text:Counter only for now",
      "settle": 1.6
+    },
+    {
+     "do": "until",
+     "frac": 1.0
+    },
+    {
+     "do": "skip",
+     "first": [
+      {
+       "do": "click",
+       "target": "exact:Board"
+      },
+      {
+       "do": "click",
+       "target": "text:Order ahead"
+      }
+     ],
+     "target": "text:Three tries did not do it",
+     "timeout": 180
     }
    ]
   },
   {
    "kind": "app",
-   "cap": "{time} · Thử ba lần chưa đạt: ticket được để sang bên",
+   "cap": "{time} · Chưa có tài khoản gửi tin: thử ba lần chưa đạt, để sang bên",
    "say": "Phần nhắn tin cho khách thử ba lần vẫn chưa đạt, vì tiệm chưa có tài khoản gửi tin. Bảng để nó sang một bên và hỏi bạn. Bạn chọn để lần sau.",
    "steps": [
-    {
-     "do": "cam"
-    },
-    {
-     "do": "click",
-     "target": "exact:Board",
-     "settle": 1.0
-    },
-    {
-     "do": "click",
-     "target": "text:Order ahead",
-     "settle": 1.0
-    },
-    {
-     "do": "skip",
-     "target": "text:Three tries did not do it",
-     "timeout": 120
-    },
     {
      "do": "cam",
      "target": "text:Three tries did not do it",
@@ -248,32 +275,31 @@
     },
     {
      "do": "skip",
-     "target": "text:2 of 3 in, 1 moved out",
-     "timeout": 150,
+     "target": "text:Before it goes out, 5 of 6",
+     "timeout": 180,
      "settle": 1.5
     },
     {
      "do": "forward",
      "to": "08:02"
+    },
+    {
+     "do": "skip",
+     "first": [
+      {
+       "do": "key",
+       "key": "Escape"
+      }
+     ],
+     "target": "css:button[aria-label^=\"Notifications\"]"
     }
    ]
   },
   {
    "kind": "app",
-   "cap": "Sáng hôm sau, {time} · Một ghi chú ngắn: đã vào gì, còn chờ gì",
+   "cap": "Sáng hôm sau, {time} · Ghi chú ngắn: đã vào mấy ticket, còn chờ gì",
    "say": "Sáng hôm sau, trong thông báo có một ghi chú ngắn: hai ticket đã vào, không còn gì phải làm, chỉ còn chờ bạn bấm Go.",
    "steps": [
-    {
-     "do": "cam"
-    },
-    {
-     "do": "wait",
-     "seconds": 1.2
-    },
-    {
-     "do": "key",
-     "key": "Escape"
-    },
     {
      "do": "click",
      "target": "css:button[aria-label^=\"Notifications\"]",
@@ -299,7 +325,7 @@
      "target": "text:2 tickets joined 2.4 last night.",
      "grow": {
       "left": 45,
-      "right": 30,
+      "right": 4,
       "top": 28,
       "bottom": 70
      }
@@ -313,7 +339,7 @@
   {
    "kind": "app",
    "cap": "Đội đã thử cả ứng dụng và chụp ảnh từng phần cho bạn xem",
-   "say": "Bạn mở trang phát hành. Đội đã thử cả ứng dụng, chụp ảnh từng phần, viết ghi chú phát hành. Bạn xem qua, thấy ổn thì bấm Seen.",
+   "say": "Bạn mở trang phát hành. Đội đã thử cả ứng dụng, chụp ảnh từng phần, viết ghi chú phát hành. Bạn mở ảnh ra xem, từng cái một.",
    "steps": [
     {
      "do": "spot"
@@ -332,16 +358,38 @@
     },
     {
      "do": "cam",
-     "target": "exact:Seen",
+     "target": "css:.go-shots",
      "scale": 1.25
     },
     {
      "do": "until",
-     "frac": 0.7
+     "frac": 0.5
     },
     {
      "do": "click",
-     "target": "exact:Seen",
+     "target": "css:button[data-shot] >> nth=0",
+     "settle": 0.1
+    },
+    {
+     "do": "cam",
+     "ms": 500
+    },
+    {
+     "do": "wait",
+     "seconds": 2.0
+    },
+    {
+     "do": "click",
+     "target": "exact:Next picture",
+     "settle": 0.3
+    },
+    {
+     "do": "wait",
+     "seconds": 2.0
+    },
+    {
+     "do": "click",
+     "target": "css:dialog[open] >> role=button[name=\"Close\"s]",
      "settle": 1.0
     }
    ]
@@ -398,7 +446,8 @@
   "tagline": "AI answers in this video are staged",
   "say": "Câu trả lời của AI trong video này là dàn dựng.",
   "caption": "Câu trả lời của AI trong video này là dàn dựng",
-  "steps": []
+  "steps": [],
+  "hold": 1.4
  },
  "max_mb": 8
 }

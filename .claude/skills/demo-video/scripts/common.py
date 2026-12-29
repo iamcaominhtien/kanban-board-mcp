@@ -27,12 +27,27 @@ def remember_board(port: int, info: dict):
     (BOARDS / f"{port}.json").write_text(json.dumps(info))
 
 def board_of(url: str) -> dict:
-    """What start_board.py noted of the board at `url` (its `clock`, time `zone`, `fake`), `{}` for any other board."""
+    """What start_board.py noted of the board at `url` (its `clock`, time `zone`, `fake`), `{}` for any other board.
+
+    A note counts only while the server it was made for runs: one left by a board that died without `stop` is removed,
+    so another board that later gets the same port is not taken for a throwaway one."""
     try:
         address = urllib.parse.urlsplit(url)
         if address.hostname not in ("127.0.0.1", "localhost"): return {}
-        return json.loads((BOARDS / f"{int(address.port)}.json").read_text())
+        note = BOARDS / f"{int(address.port)}.json"
+        info = json.loads(note.read_text())
     except (OSError, ValueError, TypeError): return {}
+    if _runs(info): return info
+    note.unlink(missing_ok=True)
+    return {}
+
+def _runs(info: dict) -> bool:
+    """Whether the server of a note still runs: its folder still names its process, and the process is there."""
+    try:
+        if int((Path(info["dir"]) / "pid").read_text()) != info["pid"]: return False
+        os.kill(info["pid"], 0)
+    except (OSError, ValueError, KeyError, TypeError): return False
+    return True
 
 def forget_board(folder: Path):
     for note in BOARDS.glob("*.json"):
