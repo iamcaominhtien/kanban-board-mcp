@@ -1639,8 +1639,14 @@ async fn next_up_passes_over_a_ticket_somebody_is_on_and_says_whose_it_is() {
 
     // the same when the project's AI is paused as a whole
     h.run("UPDATE ai_team SET paused = 0 WHERE id = 'team1'").await;
-    h.add("ai_project_settings", vec![json!({"project_id": "p1", "paused_all": true, "board_max_parallel": 1, "board_at_cap": "pause",
-        "run_memory_limit_mb": 0, "permission_mode": "ask", "deny_list": "[]", "lessons_mode": "auto", "lessons_max": 0, "ops": "{}"})]).await;
+    // the server may have made the row of the project's settings by itself before this: then it is changed
+    h.run(
+        "INSERT INTO ai_project_settings (project_id, paused_all, board_max_parallel, board_at_cap, \
+         run_memory_limit_mb, permission_mode, deny_list, lessons_mode, lessons_max, ops) \
+         VALUES ('p1', 1, 1, 'pause', 0, 'ask', '[]', 'auto', 0, '{}') \
+         ON CONFLICT (project_id) DO UPDATE SET paused_all = 1",
+    )
+    .await;
     tokio::time::sleep(Duration::from_millis(1100)).await;
     assert_eq!(h.home("Minh Le", "").await["next_up"]["team"]["paused"], json!(true));
 }

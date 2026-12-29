@@ -235,17 +235,15 @@ export const RINGS_AI = (
 );
 
 export const SHEET_WIDE = (
-  <>
-    <g transform="translate(226 56) scale(1.15)">
-      <g transform="rotate(13)">
-        <rect x="6" y="-4" width="44" height="56" rx="7" fill="var(--paint-amber)" />
-      </g>
-      <g transform="rotate(-6)">
-        <rect width="44" height="56" rx="7" fill="var(--paint-lamp)" />
-        <path d="M9 15h26M9 27h26M9 39h15" stroke="var(--blue)" strokeWidth="5" strokeLinecap="round" />
-      </g>
+  <g transform="translate(226 56) scale(1.15)">
+    <g transform="rotate(13)">
+      <rect x="6" y="-4" width="44" height="56" rx="7" fill="var(--paint-amber)" />
     </g>
-  </>
+    <g transform="rotate(-6)">
+      <rect width="44" height="56" rx="7" fill="var(--paint-lamp)" />
+      <path d="M9 15h26M9 27h26M9 39h15" stroke="var(--blue)" strokeWidth="5" strokeLinecap="round" />
+    </g>
+  </g>
 );
 
 export const SUN_WIDE = (
@@ -430,7 +428,8 @@ const wave = (x: number) => (114 + 6 * Math.sin((x - 20) / 21)).toFixed(1);
 
 function line(from: number, to: number): string {
   const steps = Array.from({ length: Math.floor((to - from) / 4) }, (_, i) => from + 4 * (i + 1));
-  return `M${from} ${wave(from)}${steps.map((x) => `L${x} ${wave(x)}`).join('')}`;
+  const rest = steps.map((x) => `L${x} ${wave(x)}`).join('');
+  return `M${from} ${wave(from)}${rest}`;
 }
 
 function Ring({ x, r, colour, dash }: { x: number; r: number; colour: string; dash: number }) {

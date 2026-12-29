@@ -164,6 +164,29 @@ function Started({ snapshot, started }: { snapshot: WidgetProps['snapshot']; sta
   );
 }
 
+/** The name of the ticket's project, when it is not the one Home shows. */
+function otherProjectOf(snapshot: WidgetProps['snapshot'], next: NextTicket | null): string | null {
+  if (!next?.projectId || next.projectId === snapshot?.project?.id) return null;
+  return snapshot?.projects.find((p) => p.id === next.projectId)?.name ?? null;
+}
+
+/** What else "Start" does or where, if anything. The line may be cut: who loses the ticket comes first. */
+function alsoWords(next: NextTicket | null, elsewhere: string | null): string {
+  return [
+    next?.assignee && `Takes it off ${next.assignee}.`,
+    next?.team?.paused && 'Paused: starts later.',
+    elsewhere && `In ${elsewhere}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** Why it did not start. Under another ticket the reason says which one it is about. */
+function reasonFor(failed: { words: string; key: string } | null, next: NextTicket | null): string | null {
+  if (!failed) return null;
+  return failed.key === next?.key ? failed.words : `${failed.key}: ${failed.words}`;
+}
+
 /** The first ticket nothing blocks, and starting it after a question. */
 export function NextUp(props: WidgetProps) {
   const { snapshot } = props;
@@ -173,22 +196,9 @@ export function NextUp(props: WidgetProps) {
   const confirming = asked !== null && next?.key === asked.key && next.team?.id === asked.team.id ? asked : null;
   const team = next?.team;
   // another project's ticket is named with its project
-  const elsewhere =
-    next?.projectId && next.projectId !== snapshot?.project?.id
-      ? (snapshot?.projects.find((p) => p.id === next.projectId)?.name ?? null)
-      : null;
-  // the line may be cut: who loses the ticket comes first
-  const also = [
-    next?.assignee && `Takes it off ${next.assignee}.`,
-    team?.paused && 'Paused: starts later.',
-    elsewhere && `In ${elsewhere}.`,
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  // under another ticket the reason says which one it is about
-  const failed = starting.why;
-  const why = failed && failed.key !== next?.key ? `${failed.key}: ${failed.words}` : (failed?.words ?? null);
+  const elsewhere = otherProjectOf(snapshot, next);
+  const also = alsoWords(next, elsewhere);
+  const why = reasonFor(starting.why, next);
 
   let body;
   let open: (() => void) | undefined;

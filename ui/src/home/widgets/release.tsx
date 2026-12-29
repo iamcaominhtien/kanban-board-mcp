@@ -26,9 +26,8 @@ export function Release(props: WidgetProps) {
   const release = props.snapshot?.release;
   const also = release?.also ?? [];
   const others = also.length ? `Also running: ${also.join('; ')}` : undefined;
-  const title = release
-    ? `Release ${release.version}, ${release.name}${also.length ? `, and ${also.length} more` : ''}`
-    : '';
+  const andMore = also.length ? `, and ${also.length} more` : '';
+  const title = release ? `Release ${release.version}, ${release.name}${andMore}` : '';
   const led = release?.team ? ` · Lead: ${release.team}` : '';
   return (
     <>
