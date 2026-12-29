@@ -28702,6 +28702,116 @@
      }
     }
    }
+  },
+  "/ai/usage": {
+   "get": {
+    "tags": [
+     "ai"
+    ],
+    "summary": "Get Usage",
+    "description": "How much of the windows of each Claude account is used, in whole percent.",
+    "operationId": "get_ai_usage",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/projects/{project_id}/ai/alone": {
+   "get": {
+    "tags": [
+     "ai"
+    ],
+    "summary": "Get Alone",
+    "description": "The four values for a team that works alone, with what is used of each Claude account now.",
+    "operationId": "get_ai_alone",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "tags": [
+     "ai"
+    ],
+    "summary": "Patch Alone",
+    "description": "Store the values that were sent, all of them or none.",
+    "operationId": "patch_ai_alone",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "components": {

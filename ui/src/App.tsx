@@ -15,7 +15,7 @@ import { isSettingsPageId, type SettingsPageId } from './components/settings/set
 import { TicketModal } from './components/TicketModal';
 import { USE_GO } from './components/ai/release/releaseLogic';
 import { releaseApi, releaseKeys } from './api/aiReleases';
-import { OPEN_RUN_EVENT } from './components/aiteam/runLink';
+import { OPEN_NEEDS_YOU_EVENT, OPEN_RUN_EVENT } from './components/aiteam/runLink';
 import { OPEN_TIMELINE_EVENT } from './components/aiteam/timelineLink';
 import { OPEN_SETTINGS_EVENT } from './components/aiteam/settingsLink';
 import { RecycleBin } from './components/RecycleBin';
@@ -692,7 +692,7 @@ export default function App() {
     closeModal();
   }
 
-  // A link to one run (AI Team › Run history): show the AI Team view, over whatever is open
+  // A link to one run (AI Team › Run history), or to what waits for the person: show the AI Team view, over whatever is open
   useEffect(() => {
     const open = () => {
       setSettingsTarget(null);
@@ -704,11 +704,10 @@ export default function App() {
       url.searchParams.delete('ticket');
       window.history.replaceState({}, '', url.toString());
     };
-    window.addEventListener(OPEN_RUN_EVENT, open);
-    window.addEventListener(OPEN_TIMELINE_EVENT, open);
+    const links = [OPEN_RUN_EVENT, OPEN_TIMELINE_EVENT, OPEN_NEEDS_YOU_EVENT];
+    for (const link of links) window.addEventListener(link, open);
     return () => {
-      window.removeEventListener(OPEN_RUN_EVENT, open);
-      window.removeEventListener(OPEN_TIMELINE_EVENT, open);
+      for (const link of links) window.removeEventListener(link, open);
     };
   }, []);
 

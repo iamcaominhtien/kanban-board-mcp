@@ -21,6 +21,7 @@ use serde_json::Value;
 use tokio::sync::{Notify, watch};
 
 use super::git::{self, Left, Stopped, named};
+use super::lock;
 use super::rows::{self, Accept, Change, Note, Why, Works, active_runs, folder, note_of};
 use super::states::{ReleaseEvent, ReleaseState, TicketEvent, TicketState, next_release, next_ticket};
 use super::{Asker, Error, NOT_FOR_A_RUN, for_change, not_in, refuse, refused, turn_of};
@@ -120,6 +121,10 @@ static TRIES: LazyLock<Mutex<Tries>> = LazyLock::new(Default::default);
 static RESTS: LazyLock<Mutex<HashMap<(String, String), Instant>>> = LazyLock::new(Default::default);
 static LOOK: LazyLock<Notify> = LazyLock::new(Notify::new);
 static CLOSING: AtomicBool = AtomicBool::new(false);
+/// How often the board was started in this process, and when the last time.
+static STARTED: Mutex<(u64, String)> = Mutex::new((0, String::new()));
+/// The start of the board and the turn of its lock for which what another server left was put right.
+static PUT_RIGHT: tokio::sync::Mutex<Option<(u64, u64)>> = tokio::sync::Mutex::const_new(None);
 
 fn locked<T>(slot: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     slot.lock().unwrap_or_else(PoisonError::into_inner)
@@ -139,13 +144,14 @@ pub(super) fn look() {
 /// open is taken back when its ticket is tried again, before anything else happens in the folder.
 pub fn start() {
     CLOSING.store(false, Ordering::Relaxed);
+    {
+        let mut started = locked(&STARTED);
+        *started = (started.0 + 1, kb_base::time::now_iso());
+    }
+    lock::open();
     tokio::spawn(kb_base::ctx::scope(async {
-        while let Err(err) = recover().await {
-            tracing::error!(target: "kanban.ai.releases", "The releases were not looked at: {err}");
-            tokio::time::sleep(EVERY).await;
-        }
         while !closing() {
-            if let Err(err) = look_once().await {
+            if let Err(err) = pass().await {
                 tracing::error!(target: "kanban.ai.releases", "The releases were not looked at: {err}");
             }
             let _ = tokio::time::timeout(EVERY, LOOK.notified()).await;
@@ -153,12 +159,70 @@ pub fn start() {
     }));
 }
 
-/// Starts nothing more and waits (at most ten seconds) until no merge is in the middle.
+/// One look, if this server has the lock and there is something to look at.
+async fn pass() -> Result<(), Error> {
+    let start = locked(&STARTED).0;
+    let seen_before = PUT_RIGHT.lock().await.is_some_and(|(of, _)| of == start);
+    if something_to_do(&database::session(), seen_before).await? && ready().await? {
+        look_once().await?;
+    }
+    Ok(())
+}
+
+/// Whether this server may work on the releases: it has the lock, and what the server before it left is put right. A
+/// merge of a server that still works is never touched.
+///
+/// # Errors
+/// A database error.
+pub async fn ready() -> Result<bool, Error> {
+    let mut put_right = PUT_RIGHT.lock().await;
+    let Some(turn) = lock::turn().await? else { return Ok(false) };
+    let (start, since) = locked(&STARTED).clone();
+    if *put_right == Some((start, turn)) {
+        return Ok(true);
+    }
+    // a try of our own from before another server had the lock comes to its end first
+    if !locked(&TRIES).is_empty() {
+        return Ok(false);
+    }
+    recover(&since).await?;
+    *put_right = Some((start, turn));
+    Ok(true)
+}
+
+/// Whether a release runs, or something is left to write down of one that does not. The first time any release
+/// that was approved and is open counts. Without it the lock is not taken: that is a write, and a board without
+/// releases leaves its database alone.
+async fn something_to_do(session: &Session, seen_before: bool) -> Result<bool, DbErr> {
+    // nothing has been put in a draft yet
+    let approved = [ReleaseState::Running, ReleaseState::Paused, ReleaseState::Ready, ReleaseState::HandedOver];
+    let approved = release::Column::State.is_in(approved.map(ReleaseState::name));
+    let open = release::Entity::find().filter(approved).all(session).await?;
+    if open.is_empty() || !seen_before {
+        return Ok(!open.is_empty());
+    }
+    if open.iter().any(|release| release.state == ReleaseState::Running.name()) {
+        return Ok(true);
+    }
+    let noted = |what: &str| release_ticket::Column::Reason.contains(format!("\"{what}\""));
+    let left = release_ticket::Entity::find()
+        .filter(release_ticket::Column::ReleaseId.is_in(open.iter().map(|release| release.ticket_id.as_str())))
+        .filter(release_ticket::Column::State.ne(TicketState::In.name()))
+        .filter(Condition::any().add(noted("puts")).add(noted("works")).add(noted("run")))
+        .one(session)
+        .await?;
+    Ok(left.is_some())
+}
+
+/// Starts nothing more, waits (at most ten seconds) until no merge is in the middle, and gives the lock back.
 pub async fn shutdown() {
     CLOSING.store(true, Ordering::Relaxed);
     LOOK.notify_one();
     for _ in 0..200 {
         if locked(&TRIES).is_empty() {
+            if let Err(err) = lock::free().await {
+                tracing::warn!(target: "kanban.ai.releases", "Another server goes on in half a minute: {err}");
+            }
             return;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -166,11 +230,12 @@ pub async fn shutdown() {
 }
 
 /// No try of the last run goes on: its folders are free again and its merges are taken back, and each release ticket
-/// gets the status of its release.
-async fn recover() -> Result<(), Error> {
+/// gets the status of its release. `since` is when this board started.
+async fn recover(since: &str) -> Result<(), Error> {
     let session = database::session();
     let open = release::Entity::find().filter(release::Column::State.is_not_in(board::ENDED)).all(&session).await?;
-    for release in open {
+    // one that a later version of the board wrote is not ours to put right
+    for release in open.into_iter().filter(|release| rows::release_state(release).is_ok()) {
         // before the notes that hold the folders are taken away: a person may move a ticket out from then on
         let known = write_what_joined(&release.ticket_id).await;
         if let Err(err) = &known {
@@ -188,9 +253,13 @@ async fn recover() -> Result<(), Error> {
                 }
             }
         }
+        // a word given since this board started holds; at worst another server was killed while it tied it, and then
+        // it is tied to what is in the folder now
         let not_tied: Vec<String> = change
             .rows()
-            .filter(|row| note_of(row).accept.is_some_and(|accept| accept.at.is_none()))
+            .filter(|row| {
+                note_of(row).accept.is_some_and(|accept| accept.at.is_none() && accept.given.as_str() < since)
+            })
             .map(|row| row.ticket_id.clone())
             .collect();
         for ticket_id in not_tied {
@@ -480,6 +549,38 @@ pub async fn join(key: &str, ticket_id: &str, by: &str, asker: Asker, accept: Op
     if accept.is_some() && asker == Asker::Run {
         return Err(Error::Forbidden(NOT_FOR_A_RUN.into()));
     }
+    let mut told = ask_to_join(key, ticket_id, by, accept).await?;
+    let end = match tokio::time::timeout(ANSWER_WITHIN, told.wait_for(Option::is_some)).await {
+        Err(_) => return Ok(Joined::Going),
+        Ok(Err(_)) => return Err(Error::Other("The board could not join this ticket. See the log.".into())),
+        Ok(Ok(end)) => end.clone(),
+    };
+    let missing =
+        |missing: Vec<String>| Err(Error::Missing { detail: format!("{ticket_id} cannot join yet"), missing });
+    match end {
+        Some(End::In) => Ok(Joined::In),
+        Some(End::Missing(list)) => missing(list),
+        Some(End::Conflict(files)) => missing(vec![both_change(&files)]),
+        Some(End::Refused(text) | End::Busy(text) | End::CouldNotRun(text)) => refuse(text),
+        Some(End::Off | End::Again) | None => Ok(Joined::Going),
+    }
+}
+
+/// Takes the ticket as it is, for the reason a person gave, and does not wait for the join.
+///
+/// # Errors
+/// As [`join`], but for what only the try finds out.
+pub async fn accept(key: &str, ticket_id: &str, by: &str, reason: &str) -> Result<(), Error> {
+    ask_to_join(key, ticket_id, by, Some(reason)).await.map(|_| ())
+}
+
+/// Looks whether the ticket can join, writes the word of a person down and begins the try.
+async fn ask_to_join(
+    key: &str,
+    ticket_id: &str,
+    by: &str,
+    accept: Option<&str>,
+) -> Result<watch::Receiver<Option<End>>, Error> {
     let session = database::session();
     let release = for_change(&session, key).await?;
     let reason = accept.map(str::trim);
@@ -530,21 +631,11 @@ pub async fn join(key: &str, ticket_id: &str, by: &str, asker: Asker, accept: Op
         checks::stop_all(ticket_id, by).await?;
     }
     locked(&RESTS).remove(&(key.to_string(), ticket_id.to_string()));
-    let mut told = begin(key.to_string(), ticket_id.to_string());
-    let end = match tokio::time::timeout(ANSWER_WITHIN, told.wait_for(Option::is_some)).await {
-        Err(_) => return Ok(Joined::Going),
-        Ok(Err(_)) => return Err(Error::Other("The board could not join this ticket. See the log.".into())),
-        Ok(Ok(end)) => end.clone(),
-    };
-    let missing =
-        |missing: Vec<String>| Err(Error::Missing { detail: format!("{ticket_id} cannot join yet"), missing });
-    match end {
-        Some(End::In) => Ok(Joined::In),
-        Some(End::Missing(list)) => missing(list),
-        Some(End::Conflict(files)) => missing(vec![both_change(&files)]),
-        Some(End::Refused(text) | End::Busy(text) | End::CouldNotRun(text)) => refuse(text),
-        Some(End::Off | End::Again) | None => Ok(Joined::Going),
+    if !ready().await? {
+        // the server that has the lock, or gets it, finds it by itself
+        return Ok(watch::channel(Some(End::Off)).1);
     }
+    Ok(begin(key.to_string(), ticket_id.to_string()))
 }
 
 /// The sentence about files that both branches change.
@@ -556,6 +647,7 @@ fn both_change(files: &[String]) -> String {
 /// One try, from the note that holds the folder to what follows from its end.
 async fn try_it(release_id: &str, ticket_id: &str) -> End {
     loop {
+        let before = lock::turn().await;
         let mut word = None;
         let end = match attempt(release_id, ticket_id, &mut word).await {
             Ok(()) => End::In,
@@ -565,6 +657,14 @@ async fn try_it(release_id: &str, ticket_id: &str) -> End {
                 End::Refused("The board could not join this ticket. It tries again; the log says more.".into())
             }
         };
+        // another server took over while this one stood still: what becomes of the ticket is its business
+        if end != End::In && !closing() {
+            if let (Ok(before), Ok(after)) = (before, lock::turn().await) {
+                if before != after {
+                    return end;
+                }
+            }
+        }
         let settled = settle(release_id, ticket_id, &end, word.as_deref()).await;
         if let Err(err) = settled {
             tracing::error!(target: "kanban.ai.releases", "The end of the join of {ticket_id} was not kept: {err}");
@@ -909,10 +1009,12 @@ impl Try {
         for (index, criterion) in criteria.iter().enumerate() {
             let state = freshness::fresh(&self.session, criterion, &ticket.id).await.map_err(Error::Other)?;
             let number = index + 1;
+            let text = criterion["text"].as_str().map(str::trim).unwrap_or_default();
+            let text = if text.is_empty() { String::new() } else { format!(": {}", kb_base::activity::clip_str(text)) };
             if state != Freshness::Fresh {
-                missing.push(format!("Criterion {number} has no fresh result"));
+                missing.push(format!("Criterion {number} has no fresh result{text}"));
             } else if criterion["result"]["status"].as_str() != Some("pass") {
-                missing.push(format!("Criterion {number} did not pass"));
+                missing.push(format!("Criterion {number} did not pass{text}"));
             }
         }
         for kind in failed {
@@ -921,7 +1023,9 @@ impl Try {
                 "lint" => "Lint",
                 _ => "Build",
             };
-            missing.push(format!("{name} failed on {}", short(head)));
+            let what = checks::what_failed(&self.session, &ticket.id, &kind).await?;
+            let what = what.map(|line| format!(": {line}")).unwrap_or_default();
+            missing.push(format!("{name} failed on {}{what}", short(head)));
         }
         let open = review_finding::Entity::find()
             .filter(review_finding::Column::TicketId.eq(ticket.id.as_str()))
@@ -933,7 +1037,10 @@ impl Try {
         if open > 0 {
             missing.push(format!("{open} open must-fix finding{}", if open == 1 { "" } else { "s" }));
         }
-        missing.extend(board::done_violations(&self.session, &ticket).await?);
+        let rows = rows::tickets_of(&self.session, &self.release.ticket_id).await?;
+        let row = rows.iter().find(|row| row.ticket_id == ticket.id);
+        let without = row.map(|row| note_of(row).without).unwrap_or_default();
+        missing.extend(board::done_violations(&self.session, &ticket, &without).await?);
         if missing.is_empty() { Ok(()) } else { end(End::Missing(missing)) }
     }
 
@@ -1042,6 +1149,9 @@ impl Try {
         let row = self.release_folder().await?;
         let turn = turn_of(&release.ticket_id);
         let _one = turn.lock().await;
+        if !lock::hold().await? {
+            return end(End::Off);
+        }
         self.still().await?;
         let mut change = Change::open(&release.ticket_id).await?;
         change.note(&self.ticket.id, true, |note| {

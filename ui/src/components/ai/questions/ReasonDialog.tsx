@@ -31,7 +31,7 @@ export function ReasonDialog({
   const why = reason.trim() ? '' : 'Write a reason first';
   const title = reasonTitle(option.label, question.ticketId);
   const missing = question.action?.missing ?? [];
-  const release = question.action?.release;
+  const release = question.action?.version;
   // the second click of a double click on the option was not meant for this window
   const shown = useRef(performance.now());
   const send = (e: MouseEvent) => {

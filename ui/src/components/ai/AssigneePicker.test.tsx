@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Member, Ticket } from '../../types';
 import type { AiTeam } from '../../types/ai';
@@ -16,22 +17,24 @@ const team = {
   slotsInUse: 0,
 } as unknown as AiTeam;
 
-const ticket = { id: 'RES-1', title: 'Research the stack' } as Ticket;
+const ticket = { id: 'RES-1', title: 'Research the stack', blockedBy: [] as string[] } as Ticket;
 const members = [{ id: 'h1', name: 'An', kind: 'human', color: '#336699' }] as Member[];
 
 function open(onPickPerson: (id: string | null, start?: boolean) => void) {
   render(
-    <AiBoardContext.Provider
-      value={{ projectId: 'p1', members: new Map([[team.id, team]]), runsByTicket: new Map(), settings: null }}
-    >
-      <AssigneePicker
-        ticket={ticket}
-        members={members}
-        value={null}
-        onPickPerson={onPickPerson}
-        onAssignedAi={() => {}}
-      />
-    </AiBoardContext.Provider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <AiBoardContext.Provider
+        value={{ projectId: 'p1', members: new Map([[team.id, team]]), runsByTicket: new Map(), settings: null }}
+      >
+        <AssigneePicker
+          ticket={ticket}
+          members={members}
+          value={null}
+          onPickPerson={onPickPerson}
+          onAssignedAi={() => {}}
+        />
+      </AiBoardContext.Provider>
+    </QueryClientProvider>,
   );
   fireEvent.click(screen.getByTestId('assignee-picker'));
   fireEvent.click(screen.getByTestId('assign-ai-Research team'));
@@ -40,11 +43,11 @@ function open(onPickPerson: (id: string | null, start?: boolean) => void) {
 describe('assigning an AI team', () => {
   afterEach(cleanup);
 
-  it('can start the lead now', () => {
+  it('can start the lead now', async () => {
     const pick = vi.fn();
     open(pick);
     fireEvent.click(screen.getByTestId('assign-confirm'));
-    expect(pick).toHaveBeenCalledWith('t1', true);
+    await waitFor(() => expect(pick).toHaveBeenCalledWith('t1', true));
   });
 
   it('can only assign, without starting', () => {

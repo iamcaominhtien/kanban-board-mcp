@@ -5,6 +5,7 @@ import { MemberAvatar } from '../MemberAvatar';
 import { currentPerson } from '../assist/assistUi';
 import { ASSIGN_AI_EVENT } from './AiTicketContext';
 import { ACTIVE_RUN_STATES, AiAvatar, StatusLabel, useAiBoardState } from './aiUi';
+import { useStartAnyway } from './release/useStartAnyway';
 import { LineIcon } from '../ui/LineIcon';
 import { FloatMenu } from './ComposerAi';
 
@@ -76,7 +77,8 @@ export function AssigneePicker({
   useEffect(() => {
     const close = (e: MouseEvent) => {
       // the list is drawn in the page body (it must not be cut by the ticket's box): a click in it is not outside
-      if ((e.target as HTMLElement).closest?.('.tw-menu')) return;
+      // and neither is the question whether to start anyway
+      if ((e.target as HTMLElement).closest?.('.tw-menu, .rl-scrim')) return;
       if (ref.current && !ref.current.contains(e.target as Node)) {
         setOpen(false);
         setPending(null);
@@ -365,18 +367,21 @@ export function AssignStartPopover({
   const held = runsByTicket.get(ticket.id);
   const heldBy = held && ACTIVE_RUN_STATES.includes(held.state) && held.memberId !== member.id ? held : undefined;
   const heldByName = heldBy ? (members.get(heldBy.memberId)?.name ?? 'Another team') : null;
+  const starter = useStartAnyway(ticket, async () => onDone(true));
+  const { asking } = starter;
   const roles = member.roles.map((r) => r.name ?? r.key).join(', ');
   const group = useRef<HTMLDivElement>(null);
   // Esc closes this popover, not the ticket behind it
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      // the question over it has the key
+      if (e.key !== 'Escape' || asking) return;
       e.stopPropagation();
       onCancel();
     };
     document.addEventListener('keydown', key, true);
     return () => document.removeEventListener('keydown', key, true);
-  }, [onCancel]);
+  }, [onCancel, asking]);
   return (
     <div
       className="ai-popover"
@@ -463,12 +468,22 @@ export function AssignStartPopover({
         <button
           type="button"
           className="ai-btn ai-btn-primary"
-          onClick={() => onDone(start)}
+          aria-busy={starter.busy || undefined}
+          onClick={() => {
+            if (!start) onDone(false);
+            else if (!starter.busy) void starter.start();
+          }}
           data-testid="assign-confirm"
         >
           {start ? 'Assign & start' : 'Assign'}
         </button>
       </div>
+      {starter.problem && (
+        <div className="ai-notice ai-notice-warn" role="alert">
+          {starter.problem.text}
+        </div>
+      )}
+      {starter.window}
     </div>
   );
 }

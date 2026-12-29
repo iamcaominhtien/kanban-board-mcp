@@ -5,14 +5,13 @@ import {
   home,
   ensureProject,
   createTicket,
-  openTicket,
-  closeTicket,
   dragCard,
+  pick,
 } from "../lib/ui.mjs";
 
-// A release and its tickets (issue #494): make one, add tickets, approve; a ticket whose run ended well joins by
-// itself and the next one starts with its code; one that fails its checks is sent back, corrected, and joins with all
-// of its work. The runs are of the stand-in CLI (server/crates/fake-claude); what "the AI" writes is a few lines of
+// A release and its tickets (issues #494, #497): make one, add tickets, approve; the board starts the first ticket by
+// itself; one whose run ended well joins by itself and the next one starts with its code; one that fails its checks is
+// sent back, corrected, and joins with all of its work. The runs are of the stand-in CLI (server/crates/fake-claude); what "the AI" writes is a few lines of
 // shell that run in the ticket's folder before it.
 export default {
   name: "AI release: its tickets join a branch of its own",
@@ -63,16 +62,23 @@ export default {
     const TITLES = ["Add a", "Add c", "Add d"];
     const [A, C, D] = ["ALP-1", "ALP-2", "ALP-3"];
     let release = "";
-    /** What the stand-in does in the folder of a ticket before its run ends. */
-    const work = (key, lines) =>
+    const gate = (name) => path.join(s.server.dirs.root, `go-${name}`);
+    /** The board starts the runs: each one waits at a gate of its own until the step has looked at the page. */
+    const open = (name) => fs.writeFileSync(gate(name), "");
+    const wait = (name) => `while [ ! -e "${gate(name)}" ]; do sleep 0.2; done`;
+    /** What the stand-in does in the folder of each ticket before its run ends. */
+    const work = (lines) =>
       fs.writeFileSync(
         path.join(s.server.dirs.root, "fake.env"),
         [
-          `case "$(git branch --show-current 2>/dev/null)" in ai/${key}-*)`,
-          "  export GIT_AUTHOR_NAME=E2E GIT_AUTHOR_EMAIL=e2e@example.com",
-          "  export GIT_COMMITTER_NAME=E2E GIT_COMMITTER_EMAIL=e2e@example.com",
-          ...lines.map((line) => `  ${line}`),
-          `  git add -A; git commit -q -m "${key}" >/dev/null 2>&1 || true ;;`,
+          "export FAKE_CLAUDE_MODE=v2",
+          "export GIT_AUTHOR_NAME=E2E GIT_AUTHOR_EMAIL=e2e@example.com",
+          "export GIT_COMMITTER_NAME=E2E GIT_COMMITTER_EMAIL=e2e@example.com",
+          'case "$(git branch --show-current 2>/dev/null)" in',
+          ...Object.entries(lines).map(
+            ([key, does]) =>
+              `ai/${key}-*) ${does.join("\n")}\ngit add -A; git commit -q -m "${key}" >/dev/null 2>&1 || true ;;`,
+          ),
           "esac",
           "",
         ].join("\n"),
@@ -84,15 +90,6 @@ export default {
         .first()
         .click();
       await page().waitFor();
-    };
-    const assign = async (key) => {
-      await home(s);
-      const d = await openTicket(s, key);
-      await d.getByRole("button", { name: "Unassigned" }).click();
-      await p.getByRole("button", { name: new RegExp(`^${TEAM}`) }).click();
-      await p.getByRole("button", { name: "Assign & start" }).click();
-      await d.getByRole("button", { name: new RegExp(`^${TEAM}`) }).waitFor();
-      await closeTicket(s);
     };
 
     let main = "";
@@ -119,7 +116,7 @@ export default {
         await add.getByRole("button", { name: "Add team" }).click();
         await p.getByRole("heading", { name: TEAM, level: 1 }).waitFor();
         const test =
-          "if [ -f d.txt ] && [ ! -f d2.txt ]; then echo 'd2.txt is missing'; exit 1; fi; echo ok";
+          "if [ -f e.txt ]; then echo 'e.txt is not wanted'; exit 1; fi; if [ -f d.txt ] && [ ! -f d2.txt ]; then echo 'd2.txt is missing'; exit 1; fi; echo ok";
         await call("PATCH", `/projects/${pid}/ai/settings`, {
           ops: {
             worktrees: {
@@ -176,8 +173,20 @@ export default {
             .waitFor();
         }
         await page().getByText("3 tickets", { exact: true }).waitFor();
+        work({
+          [A]: [wait("a"), "echo alpha > first.txt"],
+          [C]: [wait("c"), "ls first.txt > seen.txt 2>&1", "echo c > c.txt"],
+          [D]: [
+            // the second try says first what it does differently, then writes the file its check misses
+            `if [ -f d.txt ]; then ${wait("d2")}; echo d2 > d2.txt`,
+            `else ${wait("d")}; echo d > d.txt; fi`,
+            "export FAKE_CLAUDE_V2_NOTE='This time I write d2.txt too.'",
+          ],
+        });
         await approve.click();
-        await page().getByText("0 of 3 in, 3 waiting").waitFor();
+        // the board starts the first ticket by itself
+        await page().getByText("0 of 3 in, 1 at work, 2 waiting").waitFor({ timeout: 30000 });
+        await page().getByText(`${A} is at work.`).waitFor();
         await shot("release-running");
         if (git("rev-parse", "release/5.12") !== main)
           throw new Error("the branch does not start at main");
@@ -198,11 +207,10 @@ export default {
     await s.step(
       "journey 2: the first ticket ends well and joins by itself; its own ticket has no Merge",
       async () => {
-        work(A, ["echo alpha > first.txt"]);
-        await assign(A);
         await openRelease();
+        open("a");
         await says(A, /^In$/, 60000);
-        await page().getByText("1 of 3 in, 2 waiting").waitFor();
+        await page().getByText("1 of 3 in, 1 at work, 1 waiting").waitFor({ timeout: 30000 });
         await shot("release-joined");
         if (!files().includes("first.txt"))
           throw new Error("In is shown, but the code is not in the branch");
@@ -221,9 +229,17 @@ export default {
     await s.step(
       "the second ticket starts with the first one's code",
       async () => {
-        work(C, ["ls first.txt > seen.txt 2>&1", "echo c > c.txt"]);
-        await assign(C);
         await openRelease();
+        // stopped in between: its run is cancelled, nothing is set aside, and it goes on in the same folder
+        await says(C, "At work, try 1 of 3");
+        await page().getByRole("button", { name: "Stop", exact: true }).click();
+        await p.getByText(/^1 run is at work: it is cancelled\./).waitFor();
+        await p.getByRole("button", { name: "Stop the run" }).click();
+        await page().getByText(/^Stopped by you\./).waitFor();
+        await says(C, /^Waiting$/);
+        await shot("release-stopped");
+        await page().getByRole("button", { name: "Go on" }).click();
+        open("c");
         await says(C, /^In$/, 60000);
         if (git("show", "release/5.12:seen.txt") !== "first.txt")
           throw new Error("the folder was not made from the release");
@@ -233,17 +249,15 @@ export default {
     await s.step(
       "journey 3: a failed check sends the ticket back; the correction joins with all of its work",
       async () => {
-        work(D, ["echo d > d.txt"]);
-        await assign(D);
         await openRelease();
+        open("d");
         await says(D, "Sent back with this list:", 60000);
         await says(D, "At work, try 2 of 3");
         await says(D, /^Tests failed on /);
         await shot("release-sent-back");
         if (files().includes("d.txt"))
           throw new Error("work that failed its check is in the release");
-        work(D, ["echo d2 > d2.txt"]);
-        await call("POST", `/tickets/${D}/ai/run`, {});
+        open("d2");
         await says(D, /^In$/, 60000);
         await page().getByText("3 of 3 in").waitFor();
         await page().getByText("Ready", { exact: true }).waitFor();
@@ -254,6 +268,38 @@ export default {
             throw new Error(`${name} is not in the release`);
         if (git("rev-parse", "main") !== main)
           throw new Error("main was changed");
+      },
+    );
+
+    await s.step(
+      "a ticket that is set aside is answered in its row, and the answer can be taken back",
+      async () => {
+        const title = "Add e";
+        const { version, project_id: projectId } = await call("GET", `/releases/${release}`);
+        const made = await call("POST", `/projects/${projectId}/tickets`, { title });
+        // it fails its check and never says what it would do differently
+        work({ [made.id]: ["echo e >> e.txt"] });
+        await openRelease();
+        await page().getByRole("button", { name: "Add ticket" }).click();
+        await p.getByRole("combobox", { name: "Find a ticket" }).fill(title);
+        await p.getByRole("option", { name: new RegExp(title) }).click();
+        await says(made.id, /^Set aside/, 90000);
+        const leave = row(made.id).getByRole("button", { name: /^Leave it for later/ });
+        await leave.waitFor();
+        await shot("release-set-aside");
+        await pick(leave);
+        const undo = row(made.id).getByRole("button", { name: /Undo/ });
+        await undo.waitFor();
+        await shot("release-undo");
+        await undo.click();
+        await leave.waitFor();
+        await says(made.id, /^Set aside/);
+        await pick(leave);
+        await says(made.id, "Moved out", 40000);
+        const { tickets } = await call("GET", `/releases/${release}`);
+        if (tickets.find((t) => t.key === made.id)?.state !== "moved_out")
+          throw new Error(`${made.id} is still in ${version}`);
+        if (files().includes("e.txt")) throw new Error("work that was left out is in the release");
       },
     );
 

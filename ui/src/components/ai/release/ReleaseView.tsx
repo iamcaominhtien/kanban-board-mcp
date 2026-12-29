@@ -4,6 +4,7 @@ import { useRelease } from '../../../api/aiReleases';
 import { useOnline } from '../../../hooks/useOnline';
 import type { Ticket } from '../../../types';
 import type { Release } from '../../../types/aiReleases';
+import { openNeedsYou } from '../../aiteam/runLink';
 import { openSettingsAt } from '../../aiteam/settingsLink';
 import { LineIcon } from '../../ui/LineIcon';
 import { AiBoardContext, useNow } from '../aiUi';
@@ -17,23 +18,25 @@ import {
   LOST,
   NO_RIGHT,
   NO_TICKETS,
-  NOBODY_WORKS,
+  PAUSING,
   RELEASE_CHIP,
+  STOPPING,
   closedNote,
   countWords,
   isEnded,
   pauseWords,
   rowView,
-  standsStill,
+  standingOf,
   type RowAction,
+  type Standing,
 } from './releaseLogic';
 import { Button, Note, StateChip, TextLink } from './releaseParts';
-import { ReleaseRow } from './ReleaseRow';
-import { AcceptWindow, AddWindow, CloseWindow, NoChecksWindow, openCommands } from './ReleaseWindows';
+import { AskedRow } from './AskedRow';
+import { AcceptWindow, AddWindow, CloseWindow, NoChecksWindow, StopWindow, openCommands } from './ReleaseWindows';
 import { useJustNow } from './useJustNow';
 import { useReleaseActions, type ReleaseActions } from './useReleaseActions';
 
-type Asking = { what: 'close' } | { what: 'add' } | { what: 'accept'; ticket: string } | null;
+type Asking = { what: 'close' } | { what: 'stop' } | { what: 'add' } | { what: 'accept'; ticket: string } | null;
 
 const SKELETON = (
   <div className="rl-stack" aria-busy="true">
@@ -63,6 +66,7 @@ function HeadButtons({
   const approves = state === 'draft' || (state === 'paused' && pauseReason?.code === 'goal');
   const lost = offline ? LOST : null;
   const others = approving ? APPROVING : lost;
+  const { busy } = actions;
   const nothingLeft = release.tickets.every((t) => t.state === 'moved_out') ? ADD_FIRST : null;
   return (
     <>
@@ -76,6 +80,26 @@ function HeadButtons({
           Go on
         </Button>
       )}
+      {state === 'running' && (
+        <>
+          <Button
+            icon="pause"
+            busy={busy === 'pause'}
+            why={lost ?? (busy === 'stop' ? STOPPING : null)}
+            onClick={() => void actions.pause()}
+          >
+            Pause
+          </Button>
+          <Button
+            icon="stop"
+            busy={busy === 'stop'}
+            why={lost ?? (busy === 'pause' ? PAUSING : null)}
+            onClick={() => onAsk({ what: 'stop' })}
+          >
+            Stop
+          </Button>
+        </>
+      )}
       <Button icon="plus" why={others} onClick={() => onAsk({ what: 'add' })}>
         Add ticket
       </Button>
@@ -87,12 +111,14 @@ function HeadButtons({
 }
 
 /** The one line that says why the release is where it is, and where to go. */
-function headNote(release: Release, me: string, openTeams: () => void): ReactNode {
+function headNote(release: Release, me: string, teams: ReactNode, signIn: ReactNode): ReactNode {
   const { state, blocked, pauseReason } = release;
   if (state === 'closed') return <Note icon={release.approvedAt ? 'branch' : 'minus'}>{closedNote(release, me)}</Note>;
   if (state === 'paused') {
     const links: Partial<Record<string, ReactNode>> = {
-      team: <TextLink onClick={openTeams}>Open the teams</TextLink>,
+      team: teams,
+      no_team: teams,
+      team_unwell: pauseReason?.text.includes('is signed out') ? signIn : teams,
       could_not_run: <TextLink onClick={openCommands}>Open the commands</TextLink>,
     };
     return (
@@ -107,7 +133,44 @@ function headNote(release: Release, me: string, openTeams: () => void): ReactNod
     );
     return <Note action={blocked.code === 'no_folder' ? open : undefined}>{blocked.text}</Note>;
   }
-  return standsStill(release) ? <Note>{NOBODY_WORKS}</Note> : null;
+  return null;
+}
+
+/** What goes on in a release that is on its way, and why nothing new starts. */
+function StandingLines({
+  standing,
+  quiet,
+  onAnswer,
+}: Readonly<{ standing: Standing; quiet: boolean; onAnswer: () => void }>) {
+  const { note, strong, line, asks } = standing;
+  const keep = (
+    <TextLink onClick={() => openSettingsAt({ page: 'ai', setting: 'ai-alone' })}>Change what you keep</TextLink>
+  );
+  return (
+    <>
+      {note && (
+        <Note tone={note.tone} icon={note.icon} action={note.link === 'keep' ? keep : undefined}>
+          {note.text}
+        </Note>
+      )}
+      {asks && (
+        <div className="rl-line">
+          <StateChip chip={{ text: 'Waits for your answer', tone: 'warn' }} mark="asks" />
+          {!quiet && (
+            <Button small onClick={onAnswer}>
+              Answer
+            </Button>
+          )}
+        </div>
+      )}
+      {strong && (
+        <p>
+          <b>{strong}</b>
+        </p>
+      )}
+      {line && <p>{line}</p>}
+    </>
+  );
 }
 
 function Notes({
@@ -117,9 +180,18 @@ function Notes({
   me,
   actions,
 }: Readonly<{ release: Release; offline: boolean; since: number; me: string; actions: ReleaseActions }>) {
-  const { openAiPage } = useContext(AiBoardContext);
+  const { openAiPage, openAiTab } = useContext(AiBoardContext);
   const { headProblem } = actions;
-  const what = headNote(release, me, () => openAiPage?.());
+  const teams = <TextLink onClick={() => openAiPage?.()}>Open the teams</TextLink>;
+  const signIn = <TextLink onClick={() => openAiTab?.('accounts')}>Sign in</TextLink>;
+  const what = headNote(release, me, teams, signIn);
+  const retry = headProblem?.again && (
+    <TextLink focus onClick={headProblem.again}>
+      Try again
+    </TextLink>
+  );
+  // it could not go on because the team is still gone
+  const gone = release.state === 'paused' && ['team', 'no_team'].includes(release.pauseReason?.code ?? '');
   return (
     <>
       <Fold show={offline}>
@@ -129,16 +201,7 @@ function Notes({
         <Note icon="lock">{NO_RIGHT}</Note>
       </Fold>
       <Fold show={!!headProblem}>
-        <Note
-          tone="bad"
-          action={
-            headProblem?.again && (
-              <TextLink focus onClick={headProblem.again}>
-                Try again
-              </TextLink>
-            )
-          }
-        >
+        <Note tone="bad" action={retry || (gone && teams)}>
           {headProblem?.text}
         </Note>
       </Fold>
@@ -287,8 +350,10 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
   const list = release.tickets.length ? (
     <ul className="rl-tickets" key="list">
       {release.tickets.map((t) => (
-        <ReleaseRow
+        <AskedRow
           key={t.key}
+          projectId={ticket.projectId}
+          release={release}
           ticket={t}
           view={rowView(t, release, viewer)}
           justNow={justNow[t.key] ?? null}
@@ -347,6 +412,7 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
       <div className="rl-body">
         {waited && <Leaving>{SKELETON}</Leaving>}
         <Notes release={release} offline={offline} since={query.dataUpdatedAt} me={me} actions={actions} />
+        <StandingLines standing={standingOf(release, viewer.now)} quiet={quiet} onAnswer={openNeedsYou} />
         <div className="rl-page">
           <div className="rl-main">
             {children}
@@ -364,6 +430,16 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
           release={release}
           onClose={actions.forget}
           onApprove={() => void actions.approve(false, true)}
+        />
+      )}
+      {asking?.what === 'stop' && release.state === 'running' && (
+        <StopWindow
+          release={release}
+          onClose={closeWindow}
+          onStop={() => {
+            closeWindow();
+            void actions.stop();
+          }}
         />
       )}
       {asking?.what === 'close' && <CloseWindow release={release} onClose={closeWindow} onConfirm={close} />}

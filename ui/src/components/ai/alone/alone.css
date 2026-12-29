@@ -1,0 +1,104 @@
+/* "When the team works alone", with the values of design/detail/parts.css. */
+
+.al-form,
+.al-account {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.al-account + .al-account {
+  padding-top: 14px;
+  border-top: 1px solid #eef3ef;
+}
+
+.al-account h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.al-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Two names, because .rl-label > span would put the unit under its field. */
+.rl-label > .al-number {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 0;
+  font-weight: 400;
+}
+
+.al-number .rl-field {
+  width: 72px;
+  min-height: 34px;
+}
+
+.al-number .rl-field[aria-invalid='true'] {
+  border-color: #a5321e;
+}
+
+.al-number .rl-field[readonly] {
+  background-color: #eef3ef;
+  color: #5b6b60;
+}
+
+.al-wrong {
+  color: #a5321e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.al-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.al-bar {
+  position: relative;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 999px;
+  background-color: #eef3ef;
+}
+
+.al-used {
+  display: block;
+  height: 100%;
+  background-color: #2f6fb0;
+  transition: width 180ms ease-out;
+}
+
+.al-kept {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  background-color: #f0dfa8;
+  transition: width 180ms ease-out;
+}
+
+.al-usage p {
+  color: #5b6b60;
+  font-size: 13px;
+}
+
+@media (width <= 820px) {
+  .al-form .rl-btn,
+  .al-number .rl-field {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .al-used,
+  .al-kept {
+    transition: none;
+  }
+}

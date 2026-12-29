@@ -35,7 +35,7 @@ export function useCardActions(question: Question) {
   // the row comes back a moment after the request: until then the card stays on its way
   if (sent && !sent.landed && sent.from !== state) setSent({ ...sent, landed: true });
   // taken back in another window: the next answer is not this one
-  if (sent?.landed && state === 'open') setSent(null);
+  if (sent?.landed && (state === 'open' || state === 'defaulted')) setSent(null);
   if (undoing && state !== 'answering') setUndoing(false);
 
   useEffect(() => {

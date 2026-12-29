@@ -24,7 +24,7 @@ use kb_db::sea_orm::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-pub(crate) use delivery::{Outbox, RESUME, claim_read, outbox_for_words};
+pub(crate) use delivery::{Outbox, RESUME, claim_read, comment, outbox_for_words};
 pub use delivery::{after_wake, recover, register_action, tick};
 pub use outside::{Check, MAX_OPEN_PER_CLIENT, MAX_WAIT_SECONDS, OutsideAsk, ask_outside, check};
 pub use view::{list, view_of};
@@ -346,14 +346,22 @@ fn answered_by_text(row: &ai_question::Model) -> String {
 fn refusal(row: &ai_question::Model) -> Error {
     match row.state.as_str() {
         "withdrawn" => Error::Conflict("No longer needed.".to_string()),
+        "defaulted" if is_over(row) => {
+            Error::Conflict("The release is ready, so this answer cannot be changed.".to_string())
+        }
         "defaulted" => Error::Conflict("The ticket is done, so this answer cannot be changed.".to_string()),
         _ => Error::Conflict(answered_by_text(row)),
     }
 }
 
+/// Whether the board wrote beside its question that the answer cannot be changed any more.
+fn is_over(row: &ai_question::Model) -> bool {
+    object(row.action.as_deref()).get("closed").is_some_and(kb_base::pyjson::truthy)
+}
+
 /// Whether a row takes an answer: open, or a suggestion the board took for a question that stops the work.
 fn takes_answer(row: &ai_question::Model) -> bool {
-    row.state == "open" || (row.state == "defaulted" && row.level == "stops")
+    row.state == "open" || (row.state == "defaulted" && row.level == "stops" && !is_over(row))
 }
 
 /// The answer a request gives, checked against the row.
@@ -465,14 +473,26 @@ pub fn undo_until(row: &ai_question::Model) -> Option<DateTime<Utc>> {
         .map(|t| t + Duration::seconds(UNDO_SECONDS))
 }
 
-/// Take an answer back within its ten seconds: the question is open again and its default moves on.
+/// The answer a question of the board had before it was changed: its suggestion, and when that was carried out. `None`:
+/// the question is of a team, or nothing was carried out yet.
+fn gone_on_with(row: &ai_question::Model) -> Option<(Answer, String)> {
+    answer_of(row).filter(|answer| answer.change)?;
+    let action: Value = serde_json::from_str(row.action.as_deref()?).ok()?;
+    let done = action["done"].as_str().filter(|done| !done.is_empty())?.to_string();
+    let choice = choices(row).into_iter().find(|choice| choice.suggested)?;
+    Some((Answer { key: Some(choice.key), label: Some(choice.label), ..Answer::default() }, done))
+}
+
+/// Take an answer back within its ten seconds: the question is open again and its default moves on. One of the board that
+/// had gone on with its suggestion is as it was before the change.
 ///
 /// # Errors
 /// `NotFound`; `Conflict` "Answered by …" for someone else's answer, "Already sent" after the ten seconds.
 pub async fn undo(id: &str, by: &str) -> Result<ai_question::Model, Error> {
     let session = database::session();
     let row = find(&session, id).await?;
-    if row.state == "open" {
+    let as_before = row.state == "defaulted" && row.action.is_some();
+    if row.state == "open" || as_before {
         return Ok(row);
     }
     let now = kb_base::time::now();
@@ -487,10 +507,16 @@ pub async fn undo(id: &str, by: &str) -> Result<ai_question::Model, Error> {
     let default_at = default_at.map(|old| iso(old.max(now + Duration::minutes(wait))));
     // a change taken back: the work went on with the suggestion all the same, so the next answer is a change too
     let went_on = answer_of(&row).filter(|a| a.change).map(|_| Answer { change: true, ..Answer::default() });
+    let (state, answer, done) = match gone_on_with(&row) {
+        // when it was carried out stays, or the driver would do it a second time
+        Some((answer, done)) => ("defaulted", Some(answer), Some(done)),
+        None => ("open", went_on, None),
+    };
     let updated = ai_question::Entity::update_many()
-        .col_expr(ai_question::Column::State, Expr::value("open"))
-        .col_expr(ai_question::Column::Answer, Expr::value(went_on.and_then(|a| serde_json::to_string(&a).ok())))
-        .col_expr(ai_question::Column::AnsweredAt, Expr::value(None::<String>))
+        .col_expr(ai_question::Column::State, Expr::value(state))
+        .col_expr(ai_question::Column::Answer, Expr::value(answer.and_then(|a| serde_json::to_string(&a).ok())))
+        .col_expr(ai_question::Column::AnsweredAt, Expr::value(done.clone()))
+        .col_expr(ai_question::Column::DeliveredAt, Expr::value(done))
         .col_expr(ai_question::Column::AnsweredBy, Expr::value(None::<String>))
         .col_expr(ai_question::Column::DefaultAt, Expr::value(default_at))
         .filter(ai_question::Column::Id.eq(id))
@@ -535,6 +561,56 @@ pub async fn later(id: &str) -> Result<ai_question::Model, Error> {
     }
     publish(&row.id, &row.state).await;
     Ok(row)
+}
+
+/// Withdraws questions of the board that are not needed any more, as they were read.
+pub(crate) async fn withdraw(session: &Session, rows: Vec<ai_question::Model>) -> Result<(), DbErr> {
+    set_withdrawn(session, rows).await
+}
+
+/// Writes what an open question of the board says now. Nothing happens when it says so already, or was answered
+/// meanwhile.
+pub(crate) async fn rewrite(
+    session: &Session,
+    row: &ai_question::Model,
+    ask: &Ask,
+    action: &Value,
+) -> Result<(), DbErr> {
+    let options = serde_json::to_string(&ask.options).unwrap_or_else(|_| "[]".to_string());
+    let action = kb_base::pyjson::dumps(action);
+    if row.text == ask.text && row.options == options && row.action.as_deref() == Some(action.as_str()) {
+        return Ok(());
+    }
+    let updated = ai_question::Entity::update_many()
+        .col_expr(ai_question::Column::Text, Expr::value(ask.text.clone()))
+        .col_expr(ai_question::Column::Options, Expr::value(options))
+        .col_expr(ai_question::Column::Action, Expr::value(action))
+        .filter(ai_question::Column::Id.eq(row.id.as_str()))
+        .filter(ai_question::Column::State.eq("open"))
+        .exec(session)
+        .await?;
+    session.commit().await?;
+    if updated.rows_affected > 0 {
+        publish(&row.id, "open").await;
+    }
+    Ok(())
+}
+
+/// Writes beside a question of the board what came of its answer. False: it was answered again since `row` was read, and
+/// nothing was written.
+pub(crate) async fn set_action(session: &Session, row: &ai_question::Model, action: &Value) -> Result<bool, DbErr> {
+    let updated = ai_question::Entity::update_many()
+        .col_expr(ai_question::Column::Action, Expr::value(kb_base::pyjson::dumps(action)))
+        .filter(ai_question::Column::Id.eq(row.id.as_str()))
+        .filter(ai_question::Column::State.eq(row.state.as_str()))
+        .filter(ai_question::Column::DeliveredAt.eq(row.delivered_at.clone()))
+        .exec(session)
+        .await?;
+    session.commit().await?;
+    if updated.rows_affected > 0 {
+        publish(&row.id, &row.state).await;
+    }
+    Ok(updated.rows_affected > 0)
 }
 
 async fn set_withdrawn(session: &Session, rows: Vec<ai_question::Model>) -> Result<(), DbErr> {

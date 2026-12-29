@@ -7,13 +7,17 @@
 //! - A ticket whose run ended well joins by itself (`joining`): its folder is committed, looked at, brought up to date
 //!   with the release and checked again when that changed it. What gets on the release branch is the tree that was
 //!   checked (`git`).
-//! - Nothing here merges into the base branch, pushes or deletes a branch, and no run is started.
+//! - What starts next is decided in [`driving`]; the driver in `kb-ai-run` carries it out.
+//! - Nothing here merges into the base branch, pushes or deletes a branch, or starts a run.
 //!
 //! The runs tell what happens to them with [`run_started`] and [`run_ended`], from whichever process they run in; the
-//! joins happen in the process that has [`start`]ed them.
+//! joins happen in the process that has [`start`]ed them, and of several servers on one database in the one that has the
+//! [`lock`].
 
+pub mod driving;
 mod git;
 mod joining;
+pub mod lock;
 pub mod plan;
 mod rows;
 pub mod states;
@@ -28,7 +32,7 @@ use kb_db::entities::{ai_run, ai_team, ai_worktree, member, project, release, re
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
 
-pub use joining::{Joined, join, shutdown, start};
+pub use joining::{Joined, accept, join, ready, shutdown, start};
 pub use view::{asked_run, of_ticket, open_ones, pm_teams, view};
 
 use crate::checks;
@@ -36,10 +40,16 @@ use crate::worktrees::{self, Prepare, Start};
 use rows::{Change, Note, Why, active_runs, compare_with, note_of};
 use states::{Refusal, ReleaseEvent, ReleaseState, TicketEvent, TicketState, move_out_idle, next_release};
 
+/// The stop code of a run that was cancelled because its team was removed, or paused with its work.
+pub const TEAM_STOPPED: &str = "team_stopped";
+/// The stop code of a run that was cancelled because all AI of its project was paused.
+pub const AI_PAUSED: &str = "ai_paused";
 /// What a person with the role viewer is told.
 pub const NO_RIGHT: &str = "You can read this project, not change it.";
 /// What a run is told that wants more than reading, joining a ticket or adding a new one.
 pub const NOT_FOR_A_RUN: &str = "Only a person can do this with a release.";
+/// The stop code of a run that ended because the AI service answered with an error of its own (a status from 500 on).
+pub const SERVICE_AWAY: &str = "service_away";
 /// What approving a project without checks is answered until it is confirmed.
 pub const NO_CHECKS: &str = "The board checks nothing here. Only the team's own word counts";
 const ADD_FIRST: &str = "Add a ticket first";
@@ -467,6 +477,9 @@ pub async fn go_on(key: &str) -> Result<(), Error> {
     if let Some(lost) = joining::lost_code(&session, &change.release).await? {
         return refuse(lost);
     }
+    if let Some(gone) = driving::still_gone(&session, &change.release).await? {
+        return refuse(gone);
+    }
     change.fire(ReleaseEvent::GoOn, None)?;
     change.settle()?;
     change.save().await?;
@@ -837,6 +850,12 @@ pub enum RunEnd {
     Limit,
     /// The board closed under it: not counted.
     Closed,
+    /// It could not work because the CLI is signed out: not counted, and the release is paused.
+    SignedOut,
+    /// The AI service was away: not counted, and tried again a little later.
+    Away,
+    /// It was only asked what its ticket does differently, and had its say: no try.
+    Asked,
     /// This person cancelled it.
     Cancelled(String),
 }
@@ -846,9 +865,13 @@ impl RunEnd {
     pub fn of(run: &ai_run::Model) -> RunEnd {
         let reason = run.ended_reason.clone().unwrap_or_default();
         match (run.state.as_str(), run.stop_code.as_deref()) {
-            (_, Some("board_closed" | "reassigned" | "board_fault")) => RunEnd::Closed,
+            (_, Some("board_closed" | "reassigned" | "board_fault" | TEAM_STOPPED | AI_PAUSED)) => RunEnd::Closed,
             ("failed", Some("rate_limited")) => RunEnd::Limit,
+            ("failed", Some(SERVICE_AWAY)) => RunEnd::Away,
             ("cancelled", _) => RunEnd::Cancelled(run.ended_by.clone().unwrap_or_default()),
+            ("failed", _) if says_signed_out(&reason) => RunEnd::SignedOut,
+            ("failed", _) if says_away(&reason) => RunEnd::Away,
+            ("finished", _) if run.trigger == driving::ASKS => RunEnd::Asked,
             ("finished", _) => {
                 let report: serde_json::Value = serde_json::from_str(&run.report).unwrap_or_default();
                 if report["status"] == "blocked" { RunEnd::Failed(reason) } else { RunEnd::Well }
@@ -856,6 +879,36 @@ impl RunEnd {
             _ => RunEnd::Failed(reason),
         }
     }
+}
+
+/// Whether a run's last words say that its CLI is not signed in: no fault of the work.
+fn says_signed_out(reason: &str) -> bool {
+    let reason = reason.to_lowercase();
+    ["not logged in", "please run /login", "claude auth login", "oauth token has expired", "authentication_error"]
+        .iter()
+        .any(|words| reason.contains(words))
+}
+
+/// Whether a run's last words say that the AI service did not answer: no fault of the work. These are the words of the
+/// CLI for an error that has no number.
+fn says_away(reason: &str) -> bool {
+    let reason = reason.to_lowercase();
+    let said = [
+        "api error: 5",
+        "api error: connection",
+        "api error: overloaded",
+        "api error: repeated 5",
+        "api error: request timed out",
+        "api error: no response",
+        "api error: server error",
+        "api error: the response st",
+        "api error: part of the response",
+        "api error: your computer went to sleep",
+        "unable to connect to api",
+        "is experiencing high load",
+        "overloaded_error",
+    ];
+    reason.starts_with("request timed out") || said.iter().any(|words| reason.contains(words))
 }
 
 /// A change to the row of a ticket in its open release, from what happened to its run. What the table refuses changes
@@ -906,7 +959,19 @@ pub fn run_started<'a>(ticket_id: &'a str, run_id: &'a str) -> BoxFuture<'a, Res
 
 async fn run_started_inner(ticket_id: &str, run_id: &str) -> Result<(), Error> {
     // the word of a person was for the code as it was before
-    let note = |note| Note { run: Some(run_id.to_string()), accept: None, ..note };
+    let session = database::session();
+    let without = driving::started_without(&session, ticket_id, run_id).await?;
+    let only_asks =
+        ai_run::Entity::find_by_id(run_id).one(&session).await?.is_some_and(|run| run.trigger == driving::ASKS);
+    let note = |before| {
+        let mut note = Note { run: Some(run_id.to_string()), accept: None, ..before };
+        if note.asked && !only_asks {
+            // what it was asked to say is said of this try, not of the one after it
+            note.began = Some(kb_base::time::now_iso());
+        }
+        note.goes_without(&without);
+        note
+    };
     from_run(ticket_id, run_id, TicketEvent::RunStarted, note).await
 }
 
@@ -927,15 +992,30 @@ async fn run_ended_inner(ticket_id: &str, run_id: &str, end: RunEnd) -> Result<(
             from_run(ticket_id, run_id, TicketEvent::RunFailed, |_| Note { text: why, ..Note::code("run_failed") })
                 .await?;
         }
-        RunEnd::Limit => from_run(ticket_id, run_id, TicketEvent::RunRests, |note| note).await?,
+        RunEnd::Limit => {
+            let at = driving::after_the_limit(run_id).await?;
+            let note = |note| Note { resume_at: Some(at), outages: 0, ..note };
+            from_run(ticket_id, run_id, TicketEvent::RunRests, note).await?;
+        }
+        RunEnd::Away => driving::service_away(ticket_id, run_id).await?,
+        RunEnd::Asked => from_run(ticket_id, run_id, TicketEvent::RunRests, |note| Note { outages: 0, ..note }).await?,
         RunEnd::Closed => from_run(ticket_id, run_id, TicketEvent::RunInterrupted, |note| note).await?,
+        RunEnd::SignedOut => {
+            from_run(ticket_id, run_id, TicketEvent::RunInterrupted, |note| note).await?;
+            driving::pause_signed_out(ticket_id, run_id).await?;
+        }
         RunEnd::Cancelled(by) => {
             from_run(ticket_id, run_id, TicketEvent::RunCancelled, |_| Note { by, ..Note::code("stopped") }).await?;
         }
     }
     joining::look();
+    driving::look();
     Ok(())
 }
+
+/// The last lines a run is told that tries a ticket again.
+const TRY_AGAIN: &str = "First write in the work log what is different this time. Record every criterion again after \
+                         your last change.";
 
 /// What a run on the ticket is told of its last try in a release: what was missing, the files that both branches
 /// change, or why the last run failed. `None` when there is nothing to tell.
@@ -948,7 +1028,7 @@ pub async fn told_to_run(session: &Session, ticket_id: &str) -> Result<Option<St
     let note = note_of(&row);
     let head =
         format!("This ticket joins release {} (branch {}) when its work is done.", release.version, release.branch);
-    Ok(match note.code.as_str() {
+    let told = match note.code.as_str() {
         "missing" => Some(format!("{head} It was sent back with this list:\n- {}", note.missing.join("\n- "))),
         "conflict" => Some(format!(
             "{head} It could not join: both branches change these files: {}. Merge {} into this branch, bring the two \
@@ -958,7 +1038,8 @@ pub async fn told_to_run(session: &Session, ticket_id: &str) -> Result<Option<St
         )),
         "run_failed" if !note.text.is_empty() => Some(format!("{head} The last run ended with: {}", note.text)),
         _ => None,
-    })
+    };
+    Ok(told.map(|told| format!("{told}\n{TRY_AGAIN}")))
 }
 
 /// Whether work on the ticket is refused because its code is in an open release: what is still wrong with it is a new
@@ -1018,9 +1099,10 @@ async fn team_gone_inner(session: &Session, team: &member::Model) -> Result<(), 
         }
         let mut change = Change::open(&release.ticket_id).await?;
         if change.state()? == ReleaseState::Running {
-            let name = team.name.trim();
-            let team = if name.to_lowercase().ends_with("team") { "" } else { " team" };
-            let text = format!("The {name}{team} is not there any more. Give its tickets to another team, then go on.");
+            let text = format!(
+                "{} is not there any more. Give its tickets to another team, then go on.",
+                driving::the_team(&team.name)
+            );
             change.fire(ReleaseEvent::TeamGone, Some(Why::new("team", "", text)))?;
             change.save().await?;
         }
@@ -1089,14 +1171,59 @@ mod tests {
             let run: ai_run::Model = run.try_into_model().expect("a whole row");
             RunEnd::of(&run)
         };
-        for code in ["board_closed", "reassigned", "board_fault"] {
+        for code in ["board_closed", "reassigned", "board_fault", TEAM_STOPPED, AI_PAUSED] {
             assert_eq!(end("failed", Some(code), "{}"), RunEnd::Closed, "{code}");
+            assert_eq!(end("cancelled", Some(code), "{}"), RunEnd::Closed, "{code}");
         }
         assert_eq!(end("failed", Some("rate_limited"), "{}"), RunEnd::Limit);
+        assert_eq!(end("failed", Some(SERVICE_AWAY), "{}"), RunEnd::Away);
         assert_eq!(end("failed", None, "{}"), RunEnd::Failed("why".into()));
         assert_eq!(end("cancelled", None, "{}"), RunEnd::Cancelled("An".into()));
         assert_eq!(end("finished", None, r#"{"status": "blocked"}"#), RunEnd::Failed("why".into()));
         assert_eq!(end("finished", None, r#"{"status": "done"}"#), RunEnd::Well);
         assert_eq!(end("finished", None, ""), RunEnd::Well);
+    }
+
+    #[test]
+    fn the_words_of_a_cli_whose_service_is_away_are_known() {
+        for said in [
+            "API Error: 529 Overloaded",
+            "API Error: 500 {\"type\":\"error\"}",
+            "API Error: Repeated 529 Overloaded errors",
+            "API Error: Overloaded",
+            "API Error: Connection error.",
+            "API Error: Unable to connect to API (ECONNREFUSED)",
+            "Unable to connect to API due to poor internet connection",
+            "API Error: Request timed out.",
+            "Request timed out",
+            "API Error: No response from API",
+            "Opus is experiencing high load, please use /model to switch to Sonnet",
+        ] {
+            assert!(says_away(said), "{said}");
+        }
+        for words in [
+            "Connection lost mid-response",
+            "Connection lost before a response was produced",
+            "Connection lost while your computer was asleep",
+            "Server error mid-response",
+            "The response stalled before a response was produced",
+            "The response stopped arriving",
+            "The response stream was malformed",
+            "Part of the response never arrived",
+            "Your computer went to sleep mid-response",
+            "Your computer went to sleep before a response was produced",
+            "Your computer went to sleep or its clock changed while connecting",
+        ] {
+            assert!(says_away(&format!("API Error: {words}. Try again.")), "{words}");
+        }
+        for said in [
+            "API Error: 400 the prompt is too long",
+            "The test failed: request timed out after 5 s",
+            "The test failed: the response stream was malformed",
+            "Claude Code exited with code 1",
+            "why",
+        ] {
+            assert!(!says_away(said), "{said}");
+        }
     }
 }

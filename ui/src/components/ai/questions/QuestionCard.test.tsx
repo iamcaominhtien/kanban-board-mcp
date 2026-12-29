@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Question } from '../../../types/questions';
@@ -492,7 +492,13 @@ const boards = (over: Partial<Question> = {}) =>
   question({
     asker: { kind: 'board' },
     options: [LEAVE, ACCEPT],
-    action: { kind: 'test', release: '5.12', missing: ['The note does not say which filter hides the ticket'] },
+    action: {
+      kind: 'release_ticket',
+      release: 'KAN-200',
+      version: '5.12',
+      ticket: 'KAN-211',
+      missing: ['The note does not say which filter hides the ticket'],
+    },
     ...over,
   });
 
@@ -554,6 +560,92 @@ describe('the question of the board', () => {
       boards({ state: 'answered', answer: { key: 'accept', label: 'Accept anyway' }, answeredBy: 'Admin' }),
     );
     expect(await screen.findByText('The board tries to put it into release 5.12.')).toBeTruthy();
+  });
+
+  const done = (key: string, label: string, over: Partial<Question>, result: string) =>
+    boards({
+      options: [LEAVE, option('once', 'Try once more', { cost: 'One more try, in the same conversation.' }), ACCEPT],
+      answer: { key, label },
+      action: { kind: 'release_ticket', release: 'KAN-200', version: '5.12', ticket: 'KAN-211', result },
+      ...over,
+    });
+
+  it('names the release, not its ticket, when nothing is left that can start; it waits for the person', async () => {
+    await open(
+      boards({
+        ticketId: 'KAN-200',
+        action: { kind: 'release_blocked', release: 'KAN-200', version: '5.12' },
+        text: 'Every ticket that is left waits for KAN-211, which is set aside.',
+        defaultAt: null,
+      }),
+    );
+    expect(text()).toMatch(/Release 5\.12 · asked at \d\d:\d\d/);
+    expect(text()).toContain('It waits for your answer.');
+  });
+
+  it('says what came of the answer', async () => {
+    await open(
+      done('leave', 'Leave it for later', { state: 'answered', answeredBy: 'Admin' }, 'KAN-211 moved out of 5.12.'),
+    );
+    expect(text()).toContain('You answered');
+    expect(text()).toContain('Leave it for later');
+    expect(text()).toContain('KAN-211 moved out of 5.12.');
+  });
+
+  it('went on with the suggestion: says so, and Change offers the other two, with no field', async () => {
+    const result = 'Nobody answered: KAN-211 moved out of 5.12.';
+    await open(done('leave', 'Leave it for later', { state: 'defaulted' }, result));
+    expect(text()).toContain('Went on with the suggestion');
+    expect(text()).toContain(result);
+    fireEvent.click(button('Change'));
+    expect(text()).toContain('It went on with this.');
+    expect(text()).toContain('It comes back and gets one more try.');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.click(button('Keep it'));
+    expect(text()).toContain(result);
+  });
+
+  it('Change to Accept anyway asks for the reason, and taking it back leaves the suggestion', async () => {
+    const result = 'Nobody answered: KAN-211 moved out of 5.12.';
+    const went = done('leave', 'Leave it for later', { state: 'defaulted' }, result);
+    await open(went);
+    fireEvent.click(button('Change'));
+    fireEvent.click(button(/^Accept anyway/));
+    const window = await screen.findByRole('dialog');
+    fireEvent.change(within(window).getByRole('textbox'), { target: { value: 'Nobody uses it.' } });
+    http.post.mockImplementationOnce(async () => {
+      const row = answering({ ...went, state: 'answering', answer: { key: 'accept', label: 'Accept anyway' } });
+      put(row);
+      return { data: row };
+    });
+    fireEvent.click(within(window).getByRole('button', { name: 'Accept anyway' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'accept', text: 'Nobody uses it.' });
+    http.post.mockImplementationOnce(async () => {
+      put(went);
+      return { data: went };
+    });
+    fireEvent.click(undo);
+    expect(await screen.findByText('Not sent. It goes on with the suggestion, as before.')).toBeTruthy();
+    expect(text()).toContain('Went on with the suggestion');
+    expect(button('Change')).toBeTruthy();
+  });
+
+  it('a changed answer says what came of it, and one of a release that is ready cannot be changed', async () => {
+    const waits = 'KAN-211 waits for its turn, one more try.';
+    await open(done('once', 'Try once more', { state: 'answered', answeredBy: 'Admin', changed: true }, waits));
+    expect(text()).toContain('Changed to');
+    expect(text()).toContain(waits);
+    cleanup();
+    const closed = done('leave', 'Leave it for later', { state: 'defaulted' }, 'Nobody answered: it moved out.');
+    await open({ ...closed, action: { ...closed.action, closed: true } });
+    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+  });
+
+  it('that nobody has to answer any more says only that', async () => {
+    await open(boards({ state: 'withdrawn' }));
+    expect(text()).toContain('No longer needed.');
+    expect(text()).not.toContain('The run was stopped');
   });
 
   it('closes the window when the question was answered meanwhile', async () => {

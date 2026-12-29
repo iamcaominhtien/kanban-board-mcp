@@ -9,12 +9,12 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use kb_ai_work::releases::{self, Asker, Confirm, Error, Joined, RunEnd, Runs};
+use kb_ai_work::releases::{self, Asker, Confirm, Error, Joined, RunEnd, Runs, driving};
 use kb_board::tickets::{self, NewTicket};
 use kb_db::database;
-use kb_db::entities::{ai_worktree, member, review_finding, ticket};
+use kb_db::entities::{ai_worktree, member, release, release_driver, review_finding, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
-use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
+use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter};
 use serde_json::{Value, json};
 
 const ME: &str = "An Nguyen";
@@ -414,8 +414,8 @@ async fn test_everything_that_is_missing_is_said_at_once() {
     let head = tip(&b.folder_of(0).await, "HEAD");
     let tests = format!("Tests failed on {}", &head[..7]);
     let wanted = [
-        "Criterion 1 has no fresh result",
-        "Criterion 2 has no fresh result",
+        "Criterion 1 has no fresh result: It works",
+        "Criterion 2 has no fresh result: Fast",
         tests.as_str(),
         "1 open must-fix finding",
     ];
@@ -616,6 +616,30 @@ async fn test_how_a_run_ends_decides_where_its_ticket_goes() {
     releases::add(&b.key, b.id(0), Asker::Person).await.expect("once more");
     assert_eq!(ended(RunEnd::Cancelled(ME.into())).await.0, "set_aside");
     assert_eq!(b.view().await["tickets"][0]["reason"], json!({"code": "stopped", "by": ME, "text": ""}));
+}
+
+#[tokio::test]
+async fn test_an_ai_service_that_is_away_is_no_try_and_the_fifth_time_pauses_the_release() {
+    let _g = common::init().await;
+    let b = running("rel_away", 1, "true").await;
+    let ended = async |end: RunEnd| {
+        releases::run_started(b.id(0), "run").await.expect("started");
+        releases::run_ended(b.id(0), "run", end).await.expect("ended");
+        b.at(0).await
+    };
+    assert_eq!(ended(RunEnd::Away).await, at("at_work", 1));
+    let row = b.view().await["tickets"][0].clone();
+    assert!(row["queued_why"].as_str().expect("why").starts_with("The AI service did not answer."), "{row}");
+    // work that came to an end in between starts the count again
+    assert_eq!(ended(RunEnd::Failed("boom".into())).await, at("at_work", 2));
+    for _ in 0..4 {
+        assert_eq!(ended(RunEnd::Away).await, at("at_work", 2));
+        assert_eq!(b.view().await["state"], "running");
+    }
+    assert_eq!(ended(RunEnd::Away).await, at("waiting", 2));
+    let view = b.view().await;
+    assert_eq!((&view["state"], &view["pause_reason"]["code"]), (&json!("paused"), &json!("team_unwell")));
+    assert!(view["tickets"][0]["queued_why"].is_null());
 }
 
 #[tokio::test]
@@ -1111,13 +1135,73 @@ async fn test_the_word_of_a_person_is_only_for_the_code_as_it_was() {
     again(&b, "merge is open").await;
     common::git(&folder, &["merge", "--quit"]);
     // nor over a restart of the board
-    b.note(0, json!({"accept": {"by": ME, "reason": "Fine.", "given": "x"}})).await;
+    b.note(0, json!({"accept": {"by": ME, "reason": "Fine.", "given": "2026-01-01T00:00:00+00:00"}})).await;
     releases::start();
     common::until(20, async || b.view().await["tickets"][0]["accepted"].is_null()).await;
     again(&b, "accept it again").await;
 
     accept().await.expect("joined");
     assert!(b.on_release().contains(&"later.txt".to_string()));
+}
+
+/// Gives the lock of the releases to another server until `expires`.
+async fn lock_of_another(expires: chrono::DateTime<chrono::Utc>) {
+    let session = database::session();
+    release_driver::Entity::delete_many().exec(&session).await.expect("deleted");
+    let row = release_driver::ActiveModel {
+        id: Set("driver".into()),
+        owner: Set("another".into()),
+        expires_at: Set(kb_base::time::iso(&expires)),
+    };
+    row.insert(&session).await.expect("written");
+    session.commit().await.expect("commit");
+}
+
+#[tokio::test]
+async fn test_a_word_given_while_a_killed_server_has_the_lock_holds() {
+    let _g = common::init().await;
+    let b = running("rel_word_lock", 1, "false").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    b.place(0, "set_aside").await;
+    releases::start();
+    let soon = || kb_base::time::now() + chrono::Duration::seconds(30);
+    lock_of_another(soon()).await;
+    // until this server writes its lock again it does not know that it lost it
+    common::until(20, async || !releases::ready().await.expect("read")).await;
+    let said = releases::join(&b.key, b.id(0), ME, Asker::Person, Some("Fine.")).await.expect("written down");
+    assert_eq!(said, Joined::Going);
+    let row = b.view().await["tickets"][0].clone();
+    assert_eq!((&row["state"], &row["accepted"]["text"]), (&json!("set_aside"), &json!("Fine.")));
+
+    // the other server was killed; its time says 'for years' because the clock was set back since
+    lock_of_another(soon() + chrono::Duration::days(900)).await;
+    common::until(20, async || b.at(0).await.0 == "in").await;
+
+    // a board that closes gives the lock back
+    releases::shutdown().await;
+    let left = release_driver::Entity::find().all(&database::session()).await.expect("read");
+    assert_eq!(left, []);
+    // the tests after this one share the process
+    releases::start();
+}
+
+#[tokio::test]
+async fn test_a_release_of_a_later_version_takes_no_lock_and_holds_up_no_other() {
+    let _g = common::init().await;
+    let odd = running("rel_odd", 1, "true").await;
+    let session = database::session();
+    let later = release::ActiveModel { state: Set("state 1".into()), ..Default::default() };
+    release::Entity::update_many()
+        .set(later)
+        .filter(release::Column::TicketId.eq(odd.key.as_str()))
+        .exec(&session)
+        .await
+        .expect("written");
+    session.commit().await.expect("commit");
+    let b = running("rel_beside_odd", 1, "true").await;
+    releases::start();
+    b.work(0, &[("a.txt", "a")]).await;
+    common::until(20, async || b.at(0).await.0 == "in").await;
 }
 
 #[tokio::test]
@@ -1224,6 +1308,31 @@ async fn test_a_run_asked_for_while_the_checks_run_goes_first() {
     b.work(0, &[("late.txt", "late")]).await;
     b.join(0).await.expect("joined");
     assert!(b.on_release().contains(&"late.txt".to_string()));
+}
+
+/// What the driver would do now with the tickets of the board's release.
+async fn next(b: &Board) -> driving::Next {
+    let session = database::session();
+    let release = release::Entity::find_by_id(&b.key).one(&session).await.expect("read").expect("release");
+    let seen = driving::see(&session, &release).await.expect("the tickets");
+    let list: Vec<_> = seen.into_iter().map(|seen| seen.candidate).collect();
+    driving::next(&list, 1)
+}
+
+/// The row of a run ends a moment before the release hears how. A run started in between would leave that try uncounted,
+/// and a ticket that never passes would be tried for ever.
+#[tokio::test]
+async fn test_nothing_starts_before_the_release_knows_how_the_last_run_ended() {
+    let _g = common::init().await;
+    let b = running("rel_between", 2, "true").await;
+    b.folder(0).await;
+    let run = common::run(&b.pid, &b.team.id, Some(b.id(0)), "running", |_| {}).await;
+    releases::run_started(b.id(0), &run.id).await.expect("started");
+    over(&run.id).await;
+    assert_eq!(next(&b).await, driving::Next::default(), "the ticket is still at work, and has the only place");
+    releases::run_ended(b.id(0), &run.id, RunEnd::Failed("it broke".into())).await.expect("ended");
+    assert_eq!(b.at(0).await, at("at_work", 2));
+    assert_eq!(next(&b).await.start, [b.id(0)]);
 }
 
 #[tokio::test]

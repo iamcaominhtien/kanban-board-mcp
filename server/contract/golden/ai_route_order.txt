@@ -157,3 +157,6 @@ GET /projects/{project_id}/outside-ais
 POST /questions/{question_id}/answer
 POST /questions/{question_id}/undo
 POST /questions/{question_id}/later
+GET /ai/usage
+GET /projects/{project_id}/ai/alone
+PATCH /projects/{project_id}/ai/alone

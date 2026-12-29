@@ -6,7 +6,11 @@ import { Fold } from '../code/checksMotion';
 import { STAYS, STOP_FIRST, type RowAction, type RowView } from './releaseLogic';
 import { Button, Menu, Note, StateChip, TextLink, type MenuItem } from './releaseParts';
 
-const ACTION_WORDS: Record<RowAction, string> = { again: 'Try once more', leave: 'Leave it', accept: 'Accept anyway' };
+const ACTION_WORDS: Record<RowAction, string> = {
+  again: 'Try once more',
+  leave: 'Leave it for later',
+  accept: 'Accept anyway',
+};
 
 /** Why the last action with this ticket failed; `again` does it once more. */
 export interface RowProblem {
@@ -22,6 +26,8 @@ export interface RowProps {
   view: RowView;
   justNow: JustNow | null;
   problem: RowProblem | null;
+  /** The board's question about the ticket; it stands in the place of the buttons. */
+  question?: ReactNode;
   onOpen: () => void;
   onAnswer: () => void;
   onAction: (action: RowAction) => void;
@@ -47,7 +53,7 @@ function Reason({ view }: Readonly<{ view: RowView }>) {
   );
 }
 
-function More({ view, justNow, problem, onAnswer, onAction }: Readonly<Omit<RowProps, 'ticket' | 'onOpen'>>) {
+function More({ view, justNow, problem, question, onAnswer, onAction }: Readonly<Omit<RowProps, 'ticket' | 'onOpen'>>) {
   return (
     <div className="rl-more">
       {justNow && <p>{justNow === 'added' ? 'Added just now' : 'Changed just now'}</p>}
@@ -60,7 +66,8 @@ function More({ view, justNow, problem, onAnswer, onAction }: Readonly<Omit<RowP
         </div>
       )}
       <Reason view={view} />
-      {view.acts.length > 0 && (
+      {question && <div className="rl-asked">{question}</div>}
+      {!question && view.acts.length > 0 && (
         <div className="rl-acts">
           {view.acts.map(({ action, why }) => (
             <Button
@@ -75,7 +82,7 @@ function More({ view, justNow, problem, onAnswer, onAction }: Readonly<Omit<RowP
           ))}
         </div>
       )}
-      {view.hint && <p>{view.hint}</p>}
+      {!question && view.hint && <p>{view.hint}</p>}
       {problem && (
         <Note
           tone="bad"
@@ -154,6 +161,7 @@ export function ReleaseRow(props: Readonly<RowProps>) {
   const hasMore =
     !!justNow ||
     !!problem ||
+    !!props.question ||
     view.asks ||
     view.say.length > 0 ||
     view.list.length > 0 ||

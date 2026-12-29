@@ -6,7 +6,20 @@ export type ReleaseTicketState = 'waiting' | 'at_work' | 'checking' | 'in' | 'se
 
 /** Why a release is paused or closed. */
 export interface PauseReason {
-  code: 'paused' | 'stopped' | 'goal' | 'team' | 'could_not_run' | 'branch' | 'nothing_left' | 'closed';
+  code:
+    | 'paused'
+    | 'stopped'
+    | 'goal'
+    /** The team of a ticket is not there any more. */
+    | 'team'
+    /** A ticket has no AI team. */
+    | 'no_team'
+    /** The team cannot start: signed out, paused, or its AI tool is missing. */
+    | 'team_unwell'
+    | 'could_not_run'
+    | 'branch'
+    | 'nothing_left'
+    | 'closed';
   /** Who did it; empty when the board did. */
   by: string;
   /** The sentence, where the code does not say all of it. */
@@ -15,7 +28,7 @@ export interface PauseReason {
 
 /** What happened to a ticket last. */
 export interface TicketReason {
-  code: 'missing' | 'conflict' | 'run_failed' | 'stopped' | 'refused' | 'accepted' | 'accept_conflict';
+  code: 'missing' | 'conflict' | 'run_failed' | 'stopped' | 'refused' | 'accepted' | 'accept_conflict' | 'no_note';
   by: string;
   text: string;
 }
@@ -39,6 +52,12 @@ export interface ReleaseTicket {
   accepted: { by: string; text: string } | null;
   waits: 'answer' | 'limit' | null;
   limitUntil: string | null;
+  /** When the board starts it again after the usage limit. */
+  resumeAt?: string | null;
+  /** The tickets it is blocked by that have not joined and are not done. */
+  waitsFor?: string[];
+  /** Why its queued run does not start yet, as the AI panel says it. */
+  queuedWhy?: string | null;
   /** A run on it has not ended. */
   working: boolean;
   runId: string | null;
@@ -132,6 +151,15 @@ export interface GoalPoint {
   answer: { key: string | null; text: string; by: string; at: string } | null;
 }
 
+/** A usage of a Claude account that is above what the person keeps: no new ticket starts until it opens again. */
+export interface UsageRest {
+  window: 'five_hour' | 'seven_day';
+  /** Whole percent. */
+  used: number;
+  keep: number;
+  until: string | null;
+}
+
 export interface Release {
   goal: ReleaseGoal;
   /** `goal.doneWhen` with the id of each line: what a change of one line is sent with. */
@@ -166,6 +194,12 @@ export interface Release {
   planning: PlanStanding;
   /** Who changed the list of tickets last, and when; null when nobody has since the board started. */
   changed: { by: string; at: string } | null;
+  /** The usage that holds back every ticket that could start next. */
+  rest?: UsageRest | null;
+  /** No Claude account of the teams at it has a reading of its usage. */
+  noReading?: boolean;
+  /** How many questions stop something here and wait for a person. */
+  questions?: number;
 }
 
 /** An open release of a project, with the keys of the tickets that are in it. */
@@ -178,12 +212,20 @@ export interface OpenRelease {
   planned: boolean;
 }
 
+/** A ticket another one waits for; `here`: it is in the same release and has to join it. */
+export interface TicketBlocker {
+  key: string;
+  here: boolean;
+}
+
 /** The open release a ticket is in. */
 export interface ReleaseOfTicket {
   key: string;
   version: string;
   state: ReleaseState;
   ticketState: ReleaseTicketState;
+  /** What the ticket waits for; null while the release is not at work. */
+  waitsFor?: TicketBlocker[] | null;
 }
 
 /** What a new release is made from. */

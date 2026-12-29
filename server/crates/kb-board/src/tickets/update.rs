@@ -126,11 +126,12 @@ fn text_of<'a>(update_data: &'a Map<String, Value>, key: &str) -> Option<&'a str
 }
 
 /// The rules for Done that `ticket` does not meet, one text each. `changes` are the fields sent with the move, which
-/// may switch a rule on or off (null when nothing is sent).
+/// may switch a rule on or off (null when nothing is sent); blockers in `without` do not count.
 pub(super) async fn done_violations(
     session: &Session,
     ticket: &ticket::Model,
     changes: &Value,
+    without: &[String],
 ) -> Result<Vec<String>, Error> {
     let effective = |key: &str, stored: bool| match changes.get(key) {
         Some(value) => pyjson::truthy(value),
@@ -166,7 +167,7 @@ pub(super) async fn done_violations(
         // a ticket another one still blocks is not done: finish the blocker, or remove the block if it no longer holds
         let mut open_blockers: Vec<String> = Vec::new();
         for bid in loads(&ticket.blocked_by)? {
-            let Some(bid) = bid.as_str() else { continue };
+            let Some(bid) = bid.as_str().filter(|bid| !without.iter().any(|one| one == bid)) else { continue };
             let blocker = ticket::Entity::find_by_id(bid).one(session).await?;
             if let Some(b) = blocker.filter(|b| b.status != "done" && b.status != "wont_do") {
                 open_blockers.push(format!("{} ({})", b.id, b.status));
@@ -286,7 +287,7 @@ pub async fn update_ticket(
 
     // When transitioning to "done", enforce block guards
     if new_status == Some("done") {
-        let violations = done_violations(session, &ticket, &Value::Object(update_data.clone())).await?;
+        let violations = done_violations(session, &ticket, &Value::Object(update_data.clone()), &[]).await?;
         if !violations.is_empty() {
             return value_error(format!("Cannot move to Done: {}.", violations.join(" and ")));
         }

@@ -690,6 +690,7 @@
         "knowledge_shared": false,
         "lessons_in_prompt": 20,
         "live_messages": true,
+        "max_tickets": 1,
         "question_wait_minutes": 10,
         "worktrees": {
           "base_branch": null,
@@ -740,6 +741,7 @@
         "knowledge_shared": false,
         "lessons_in_prompt": 20,
         "live_messages": true,
+        "max_tickets": 1,
         "question_wait_minutes": 10,
         "worktrees": {
           "base_branch": null,

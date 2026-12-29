@@ -5,7 +5,7 @@ use axum::Json;
 use kb_ai_run::questions::{self, Error};
 use kb_ai_run::schedules::role_of;
 use kb_base::error::{Body, Path, Query};
-use kb_base::{ApiError, ApiResult, Routes, activity};
+use kb_base::{ApiError, ApiResult, Routes, activity, pyjson};
 use kb_db::entities::{ai_question, project};
 use kb_db::sea_orm::EntityTrait;
 use serde::Deserialize;
@@ -90,6 +90,9 @@ async fn get_questions(Query(query): Query<ListQuery>) -> ApiResult<Json<Value>>
 
 /// Refuses a person who may only read the question's project (`403`).
 async fn may_answer(question_id: &str) -> Result<(), ApiError> {
+    if activity::current_ai().as_ref().is_some_and(pyjson::truthy) {
+        return Err(ApiError::forbidden("Only a person can answer a question."));
+    }
     let session = kb_db::session();
     let Some(row) = ai_question::Entity::find_by_id(question_id).one(&session).await? else {
         return Err(ApiError::not_found("Question not found"));

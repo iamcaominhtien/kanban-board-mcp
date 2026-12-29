@@ -4,7 +4,7 @@ import { useOpenReleases } from '../../../api/aiReleases';
 import type { Ticket } from '../../../types';
 import type { Release, ReleaseTicket } from '../../../types/aiReleases';
 import { openSettingsAt } from '../../aiteam/settingsLink';
-import { acceptWithout, closeWords, findTickets, REASON_FIRST } from './releaseLogic';
+import { acceptWithout, closeWords, findTickets, REASON_FIRST, stopWords } from './releaseLogic';
 import { Button, Dialog, Note, TextLink, focusNow } from './releaseParts';
 
 /** What every window gets. Its action answers with why it failed, or null when it worked. */
@@ -82,6 +82,28 @@ export function CloseWindow({
         <p key={line}>{line}</p>
       ))}
       {problem && <Note tone="bad">{problem}</Note>}
+    </Dialog>
+  );
+}
+
+/** Asks before the runs of a release are cancelled. */
+export function StopWindow({ release, onClose, onStop }: Readonly<WindowProps & { onStop: () => void }>) {
+  return (
+    <Dialog
+      title={`Stop release ${release.version}?`}
+      onClose={onClose}
+      buttons={
+        <>
+          <Button focus onClick={onClose}>
+            Keep going
+          </Button>
+          <Button primary onClick={onStop}>
+            Stop the run
+          </Button>
+        </>
+      }
+    >
+      <p>{stopWords(release)}</p>
     </Dialog>
   );
 }

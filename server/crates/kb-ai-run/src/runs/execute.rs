@@ -634,14 +634,18 @@ async fn drive_inner(
             },
         );
         let reason = said.unwrap_or_else(|| "Claude Code reported an error.".to_string());
-        let limit = result.get("api_error").and_then(Value::as_str) == Some("usage_limit_reached")
-            || result.get("api_status").and_then(Value::as_f64) == Some(429.0);
+        let status = result.get("api_status").and_then(Value::as_f64);
+        let limit =
+            result.get("api_error").and_then(Value::as_str) == Some("usage_limit_reached") || status == Some(429.0);
         if limit {
             let reason = format!("The account's usage limit is reached: {}", clip(&redact(&reason), 300));
             let opts = EndOpts { stop_code: Some(Some("rate_limited".to_string())), ..EndOpts::default() };
             end(run_id, "failed", Some(&reason), opts).await?;
         } else {
-            end(run_id, "failed", Some(&clip(&redact(&reason), 600)), EndOpts::default()).await?;
+            let away = status.is_some_and(|status| (500.0..600.0).contains(&status));
+            let code = away.then(|| Some(kb_ai_work::releases::SERVICE_AWAY.to_string()));
+            let opts = EndOpts { stop_code: code, ..EndOpts::default() };
+            end(run_id, "failed", Some(&clip(&redact(&reason), 600)), opts).await?;
         }
         return Ok(None);
     }

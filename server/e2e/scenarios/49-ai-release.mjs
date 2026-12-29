@@ -919,9 +919,9 @@ export default {
       await page.getByRole("button", { name: "Approve", exact: true }).click();
       // a project with no checks asks once more
       const anyway = p.getByRole("button", { name: "Approve anyway" });
-      const running = async () => (await api("GET", `/releases/${goalRelease}`)).state === "running";
+      const approved = async () => (await api("GET", `/releases/${goalRelease}`)).state !== "draft";
       const t0 = Date.now();
-      while (!(await running())) {
+      while (!(await approved())) {
         if (await anyway.isVisible()) await anyway.click();
         if (Date.now() - t0 > 30000) throw new Error("the plan was not approved");
         await p.waitForTimeout(200);
@@ -929,7 +929,12 @@ export default {
       if (!git("branch", "--list", "release/7.0").includes("release/7.0")) throw new Error("no release branch");
       if (git("rev-parse", "main") !== main) throw new Error("approve moved main");
       if (git("status", "--porcelain") !== changes) throw new Error("approve left changes in the folder");
-      const started = (await api("GET", `/releases/${goalRelease}`)).tickets.filter((t) => t.runId || t.working);
+      // two teams and no ticket given to one: the board does not guess, it pauses and says which ticket (issue #497)
+      await openRelease(goalRelease);
+      await page.getByText(/has no AI team/).waitFor({ timeout: 30000 });
+      await page.getByRole("button", { name: "Open the teams" }).waitFor();
+      await page.getByRole("button", { name: "Go on" }).waitFor();
+      const started = (await api("GET", `/releases/${goalRelease}`)).tickets.filter((t) => t.run_id || t.working);
       if (started.length) throw new Error("a run started on a ticket");
     });
 
@@ -996,6 +1001,89 @@ export default {
       const send = page.getByRole("button", { name: "Add the ticket" });
       if ((await send.getAttribute("aria-disabled")) !== "true") throw new Error("a ticket can be added during the read");
       await page.getByRole("button", { name: "Cancel" }).click();
+    });
+
+    // Issue #497, journey 1: after Approve the board starts each ticket by itself, in the order of what waits for what.
+    await s.step("journey 1: approve three tickets, leave, and all three are in without a click", async () => {
+      const release = await api("POST", "/releases", { project_id: project, title: "It goes by itself", version: "7.2" });
+      const url = `/releases/${release.key}`;
+      const keys = [];
+      for (const title of ["Alone one", "Alone two", "Alone three"]) {
+        const { id } = await api("POST", `/projects/${project}/tickets`, { title, status: "todo" });
+        await api("PATCH", `/tickets/${id}?start=false`, { assignee: team });
+        await api("POST", `${url}/tickets`, { key: id });
+        keys.push(id);
+      }
+      const [one, two, three] = keys;
+      await api("POST", `/tickets/${two}/blocks/${one}`, {});
+      // each run commits one file; the first one waits until the page was seen
+      const go = path.join(s.server.dirs.root, "alone-go");
+      fs.writeFileSync(
+        path.join(s.server.dirs.root, "fake.env"),
+        [
+          "export FAKE_CLAUDE_MODE=v2",
+          'branch="$(git branch --show-current 2>/dev/null)"',
+          'case "$branch" in ai/*)',
+          `  while [ ! -e "${go}" ]; do sleep 0.2; done`,
+          '  key="$(echo "$branch" | cut -d/ -f2 | cut -d- -f1,2)"; echo done > "$key.txt"; git add -A',
+          '  git -c user.name=E2E -c user.email=e2e@example.com commit -q -m "$key" >/dev/null 2>&1 || true ;;',
+          "esac",
+          "",
+        ].join("\n"),
+      );
+      const page = releasePage();
+      await openRelease(release.key);
+      await page.getByRole("button", { name: "Release", exact: true }).click();
+      await page.getByText("3 tickets", { exact: true }).waitFor();
+      await api("POST", `${url}/approve`);
+      await page.getByText(`${two} is at work. ${one} waits for ${two}.`).waitFor({ timeout: 30000 });
+      await s.shot("alone-at-work");
+      // the person leaves
+      await home(s);
+      fs.writeFileSync(go, "");
+      const t0 = Date.now();
+      while ((await api("GET", url)).state !== "ready") {
+        if (Date.now() - t0 > 90000) throw new Error(`not finished: ${JSON.stringify((await api("GET", url)).tickets)}`);
+        await p.waitForTimeout(300);
+      }
+      await openRelease(release.key);
+      await page.getByText("3 of 3 in").waitFor();
+      await page.getByText("Every ticket is in.").waitFor();
+      await s.shot("alone-all-in");
+      const starts = [];
+      for (const key of keys) {
+        const runs = await api("GET", `/tickets/${key}/ai/runs`);
+        if (runs.length !== 1) throw new Error(`${key} had ${runs.length} runs`);
+        starts.push([runs[0].started_at, key]);
+      }
+      const order = starts.sort(([a], [b]) => a.localeCompare(b)).map(([, key]) => key);
+      if (String(order) !== String([two, one, three])) throw new Error(`the order was ${order}`);
+      const files = git("ls-tree", "-r", "--name-only", "release/7.2").split("\n");
+      for (const key of keys) if (!files.includes(`${key}.txt`)) throw new Error(`${key} is not in the branch`);
+    });
+
+    // Its settings: what the person keeps of the two limits, the wait for an answer and the tickets at a time.
+    await s.step("the settings of the work alone: Change what you keep, a wrong number, save, and they stay", async () => {
+      await home(s);
+      await p.getByRole("button", { name: "Settings" }).first().click();
+      const pages = p.getByRole("navigation", { name: "Settings pages" });
+      await pages.getByRole("button", { name: "AI", exact: true }).click();
+      const five = p.getByLabel(/of the 5 hours/);
+      await five.waitFor();
+      if ((await five.inputValue()) !== "25") throw new Error("the 5 hours do not keep 25%");
+      // The unit stands beside its field, not under it.
+      const [box, unit] = [await five.boundingBox(), await five.locator("xpath=following-sibling::span").boundingBox()];
+      if (unit.x < box.x + box.width || unit.y > box.y + box.height) throw new Error("the % is not beside its field");
+      await five.fill("95");
+      await p.getByText("Type a number from 0 to 90.").waitFor();
+      await five.fill("10");
+      await p.getByLabel(/Tickets at a time/).fill("2");
+      await five.press("Enter");
+      await p.getByText("Saved. It counts from the next start.").waitFor();
+      await s.shot("alone-settings");
+      const stored = await api("GET", `/projects/${project}/ai/alone`);
+      if (stored.accounts[0].keep_five_hour !== 10 || stored.max_tickets !== 2)
+        throw new Error(`stored: ${JSON.stringify(stored)}`);
     });
   },
 };

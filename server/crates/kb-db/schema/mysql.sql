@@ -34,6 +34,8 @@ CREATE TABLE ai_account_state (
 	held_until LONGTEXT, 
 	held_reason LONGTEXT, 
 	updated_at LONGTEXT, 
+	keep_five_hour INTEGER NOT NULL, 
+	keep_week INTEGER NOT NULL, 
 	PRIMARY KEY (`key`)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
@@ -1846,3 +1848,10 @@ CREATE TABLE release_ticket (
 CREATE INDEX ix_release_ticket_release_id ON release_ticket (release_id);
 
 CREATE INDEX ix_release_ticket_ticket_id ON release_ticket (ticket_id);
+
+CREATE TABLE release_driver (
+	id VARCHAR(255) NOT NULL, 
+	owner LONGTEXT NOT NULL, 
+	expires_at LONGTEXT NOT NULL, 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;

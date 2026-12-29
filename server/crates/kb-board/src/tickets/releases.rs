@@ -238,11 +238,16 @@ pub async fn follow_status(session: &Session, ticket_id: &str, status: &str) -> 
 }
 
 /// The rules of the project and the ticket for Done that it does not meet, in the words of a refused move to Done.
+/// `without` are blockers a person let it go on without.
 ///
 /// # Errors
 /// A database error, or a stored list that cannot be read.
-pub async fn done_violations(session: &Session, ticket: &ticket::Model) -> Result<Vec<String>, Error> {
-    super::update::done_violations(session, ticket, &Value::Null).await
+pub async fn done_violations(
+    session: &Session,
+    ticket: &ticket::Model,
+    without: &[String],
+) -> Result<Vec<String>, Error> {
+    super::update::done_violations(session, ticket, &Value::Null, without).await
 }
 
 #[cfg(test)]

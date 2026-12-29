@@ -361,8 +361,8 @@ pub async fn build_prompt(
         if releases::is_planning(session, ticket).await? {
             let asks_goal = run.instruction.starts_with(kb_board::tickets::goal::ASK_LEAD);
             parts.push(if asks_goal { GOAL_NOTE } else { PLANNING_NOTE }.to_string());
-        } else if let Some(note) = releases::told_to_run(session, &ticket.id).await? {
-            parts.push(note);
+        } else if run.trigger != releases::driving::ASKS {
+            parts.extend(releases::told_to_run(session, &ticket.id).await?);
         }
     }
     if run.mode == "ask" {

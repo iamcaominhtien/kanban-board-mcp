@@ -36,6 +36,11 @@ it('names the release, opens it, and says why there is no button Merge', async (
   expect(onOpen).toHaveBeenCalledWith('KAN-200');
 });
 
+it('says what it waits for', async () => {
+  show({ ...release, ticketState: 'waiting', waitsFor: [{ key: 'KAN-205', here: true }] });
+  expect(await screen.findByText('Waits for KAN-205')).toBeTruthy();
+});
+
 it('says so when the ticket is in already', async () => {
   show({ ...release, ticketState: 'in' });
   expect(await screen.findByText(/This ticket is in release 5\.12\./)).toBeTruthy();
