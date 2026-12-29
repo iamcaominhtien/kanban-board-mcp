@@ -90,7 +90,11 @@ pub async fn go(key: &str, by: &str) -> Result<Went, Error> {
 
 async fn send(key: &str, by: &str) -> Result<Went, Error> {
     let turn = last_look::turn(key);
-    let _one = turn.lock().await;
+    // a press that had to wait for another one is told who won; a later one is refused
+    let (_one, waited) = match turn.try_lock() {
+        Ok(one) => (one, false),
+        Err(_) => (turn.lock().await, true),
+    };
     let session = database::session();
     let release = for_change(&session, key).await?;
     let state = rows::release_state(&release)?;
@@ -98,11 +102,7 @@ async fn send(key: &str, by: &str) -> Result<Went, Error> {
     match state {
         ReleaseState::HandedOver => return Ok(Went::Already(sent.map(|sent| sent.by).unwrap_or_default())),
         ReleaseState::Released => {
-            let just = |at: &str| {
-                let at = kb_ai::store::parse_iso(Some(at));
-                at.is_some_and(|at| kb_base::time::now().signed_duration_since(at).num_seconds() < 60)
-            };
-            return match sent.filter(|sent| sent.merged && just(&sent.at)) {
+            return match sent.filter(|sent| sent.merged && waited) {
                 Some(sent) => Ok(Went::Already(sent.by)),
                 None => Err(Error::Refused(format!("Release {} is out already.", release.version))),
             };

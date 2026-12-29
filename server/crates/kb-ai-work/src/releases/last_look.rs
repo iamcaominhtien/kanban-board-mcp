@@ -50,8 +50,8 @@ pub(crate) struct LastLook {
     /// The bugs the owner is asked about; empty while there is no question.
     pub ask: Vec<Bug>,
     /// The bugs the owner left for the next release.
-    pub left: Vec<String>,
-    /// The pictures the owner has opened or confirmed, by their address.
+    pub left: Vec<Left>,
+    /// The pictures the owner has opened or confirmed, by their address and by what is in them.
     pub opened: BTreeSet<String>,
     /// The commit that brought the base branch in last.
     pub brought: Option<String>,
@@ -102,6 +102,15 @@ pub(crate) struct Pass {
     pub outages: u32,
     /// What it found.
     pub bugs: Vec<Bug>,
+}
+
+/// A bug that is left for the next release.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Left {
+    pub title: String,
+    /// The ticket that was made for it: with that ticket in the release, the bug is not left.
+    pub ticket: Option<String>,
 }
 
 /// A bug the pass found.
@@ -269,7 +278,8 @@ pub async fn tick(key: &str) -> Result<Option<String>, Error> {
         }
         Some(pass) => !now.is_subset(&pass.tickets),
     };
-    Ok((due && !keys.is_empty()).then(|| instruction(&release, &keys, &left_bugs(&look, &rows))))
+    let left: Vec<String> = left_bugs(&look, &rows).into_iter().map(|one| one.title).collect();
+    Ok((due && !keys.is_empty()).then(|| instruction(&release, &keys, &left)))
 }
 
 /// What a run left in the release's folder goes where its outputs go, as before a join: a file that is in no commit
@@ -279,17 +289,29 @@ async fn set_outputs_aside(session: &Session, key: &str) -> Result<(), Error> {
     crate::worktrees::set_aside(&tree).await.map_err(other)
 }
 
-/// The titles of the bugs that are not to be built: what the owner answered "Leave them" to, and those of the newest
-/// pass whose ticket was taken out of the release.
-fn left_bugs(look: &LastLook, rows: &[release_ticket::Model]) -> Vec<String> {
-    let taken_out = |id: &String| {
-        let out = TicketState::MovedOut.name();
-        !rows.iter().any(|row| &row.ticket_id == id && row.state != out)
-    };
-    let found = look.pass.iter().flat_map(|pass| &pass.bugs);
-    let dropped = found.filter(|bug| bug.ticket.as_ref().is_some_and(taken_out)).map(|bug| &bug.title);
-    let left: BTreeSet<&String> = look.left.iter().chain(dropped).collect();
-    left.into_iter().cloned().collect()
+/// The bugs that are not to be built: what the owner answered "Leave them" to, and those of the newest pass whose
+/// ticket was taken out of the release. A bug whose ticket is in the release again is not left any more.
+fn left_bugs(look: &LastLook, rows: &[release_ticket::Model]) -> Vec<Left> {
+    let out = TicketState::MovedOut.name();
+    let in_release = |id: &String| rows.iter().any(|row| &row.ticket_id == id && row.state != out);
+    let found = look.pass.iter().flat_map(|pass| &pass.bugs).filter(|bug| bug.ticket.is_some());
+    let found = found.map(|bug| Left { title: bug.title.clone(), ticket: bug.ticket.clone() });
+    let mut left = look.left.clone();
+    also_left(&mut left, found.collect());
+    left.retain(|one| !one.ticket.as_ref().is_some_and(in_release));
+    left
+}
+
+/// Adds `more` to the bugs left before. One title is kept once, with its newest ticket.
+fn also_left(left: &mut Vec<Left>, more: Vec<Left>) {
+    for one in more {
+        left.retain(|old| old.title != one.title);
+        left.push(one);
+    }
+}
+
+fn is_left(left: &[Left], title: &str) -> bool {
+    left.iter().any(|one| one.title == title)
 }
 
 /// What the run of the last pass is told.
@@ -477,7 +499,7 @@ async fn bugs_of(session: &Session, key: &str, pass: &Pass) -> Result<Vec<Bug>, 
 async fn found(session: &Session, release: &release::Model, look: &LastLook, pass: &Pass) -> Result<(), Error> {
     let key = &release.ticket_id;
     let mut bugs = Box::pin(bugs_of(session, key, pass)).await?;
-    bugs.retain(|bug| !look.left.contains(&bug.title));
+    bugs.retain(|bug| !is_left(&look.left, &bug.title));
     if bugs.is_empty() {
         return change(key, |look| {
             if let Some(pass) = &mut look.pass {
@@ -507,9 +529,9 @@ async fn found(session: &Session, release: &release::Model, look: &LastLook, pas
 }
 
 /// FNV-1a of `text`: the same in every build, as a key that is stored has to be.
-fn mark_of(text: &str) -> u64 {
+fn mark_of(bytes: &[u8]) -> u64 {
     let step = |mark: u64, byte: u8| (mark ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, step)
+    bytes.iter().copied().fold(0xcbf2_9ce4_8422_2325, step)
 }
 
 /// Makes a bug ticket in the release's project, once for one `request` key, and puts it in the release when `inside`.
@@ -531,7 +553,7 @@ async fn make(
         ..NewTicket::new(&title)
     };
     // a long name is not kept, so it is shortened to a mark of it
-    let request = format!("gh499:{:016x}", mark_of(request));
+    let request = format!("gh499:{:016x}", mark_of(request.as_bytes()));
     let made = Box::pin(board_tickets::create_ticket_once(session, &release.project_id, new, Some(&request))).await;
     let id = match made.map_err(|err| Error::Refused(err.to_string()))? {
         CreatedOnce::Made(ticket) | CreatedOnce::Again(ticket) => ticket.id,
@@ -643,6 +665,14 @@ fn picture_of(ticket: &ticket::Model) -> Option<String> {
     cases.iter().rev().find_map(|case| picture_in(case["proof"].as_str()?).map(str::to_string))
 }
 
+/// What a ticket's picture is, whatever its address: a new pass that takes the same picture again stores it under a
+/// new name. `None` when the file cannot be read.
+async fn content_mark(ticket: &str, url: &str) -> Option<String> {
+    let path = kb_files::uploads::resolve_upload_path(url.strip_prefix("/uploads/")?)?;
+    let bytes = tokio::fs::read(path).await.ok()?;
+    Some(format!("{ticket}:{:016x}", mark_of(&bytes)))
+}
+
 /// One picture of the release.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Picture {
@@ -661,7 +691,11 @@ async fn pictures(session: &Session, keys: &[String], look: &LastLook, after: bo
         if !after && (url.is_none() || out.len() >= 3) {
             continue;
         }
-        let seen = url.as_ref().is_some_and(|url| look.opened.contains(url));
+        let seen = match &url {
+            Some(url) if look.opened.contains(url) => true,
+            Some(url) => content_mark(key, url).await.is_some_and(|mark| look.opened.contains(&mark)),
+            None => false,
+        };
         out.push(Picture { ticket: key.clone(), title: ticket.title, url, seen });
     }
     Ok(out)
@@ -876,7 +910,7 @@ fn held(seen: &Seen) -> Vec<&Bug> {
         let out = TicketState::MovedOut.name();
         seen.rows.iter().any(|row| &row.ticket_id == id && row.state != out)
     };
-    let holds = |bug: &&Bug| !seen.look.left.contains(&bug.title) && bug.ticket.as_ref().is_none_or(in_release);
+    let holds = |bug: &&Bug| !is_left(&seen.look.left, &bug.title) && bug.ticket.as_ref().is_none_or(in_release);
     pass.bugs.iter().filter(holds).collect()
 }
 
@@ -908,9 +942,7 @@ async fn pass_line(session: &Session, seen: &Seen, tickets_ok: bool, checks_ok: 
     if passed(seen) {
         let mut line = Line::done("last_pass");
         // the ones the owner left, and the ones whose ticket the owner took out
-        let mut left: BTreeSet<&String> = look.left.iter().collect();
-        left.extend(look.pass.iter().flat_map(|pass| pass.bugs.iter().map(|bug| &bug.title)));
-        let left = left.len();
+        let left = left_bugs(look, &seen.rows).len();
         if left > 0 {
             let bugs = if left == 1 { "bug is" } else { "bugs are" };
             line.text = Some(format!("{left} {bugs} left for the next release."));
@@ -1052,11 +1084,14 @@ pub async fn seen(key: &str, urls: Option<Vec<String>>) -> Result<(), Error> {
     for_change(&session, key).await?;
     let keys = joined(&rows::tickets_of(&session, key).await?);
     let shown = pictures(&session, &keys, &LastLook::default(), true).await?;
-    let now: BTreeSet<String> = shown.into_iter().filter_map(|picture| picture.url).collect();
-    let add: Vec<String> = match urls {
-        Some(urls) => urls.into_iter().filter(|url| now.contains(url)).collect(),
-        None => now.into_iter().collect(),
-    };
+    let mut add = Vec::new();
+    for picture in shown {
+        let Some(url) = picture.url else { continue };
+        if urls.as_ref().is_none_or(|urls| urls.contains(&url)) {
+            add.extend(content_mark(&picture.ticket, &url).await);
+            add.push(url);
+        }
+    }
     change(key, |look| look.opened.extend(add)).await
 }
 
@@ -1067,9 +1102,12 @@ pub async fn seen(key: &str, urls: Option<Vec<String>>) -> Result<(), Error> {
 pub async fn try_again(key: &str) -> Result<(), Error> {
     let turn = turn(key);
     let _one = turn.lock().await;
-    for_change(&database::session(), key).await?;
+    let session = database::session();
+    for_change(&session, key).await?;
+    let rows = rows::tickets_of(&session, key).await?;
     change(key, |look| {
         if look.pass.as_ref().is_some_and(|pass| pass.state != PassState::Running) {
+            look.left = left_bugs(look, &rows);
             look.pass = None;
         }
     })
@@ -1103,18 +1141,22 @@ pub async fn decide_bugs(key: &str, choice: Bugs) -> Result<(), Error> {
     }
     let run = look.pass.as_ref().map(|pass| pass.run_id.clone()).unwrap_or_default();
     let mut bugs = look.ask.clone();
+    let mut dropped = Vec::new();
     for bug in &mut bugs {
         let request = format!("{key}:pass:{run}:{}", bug.case);
         let inside = choice == Bugs::Build;
         let made = make(&session, &release, &bug.title, &bug.steps, &request, inside).await?;
-        bug.ticket = inside.then_some(made);
+        if inside {
+            bug.ticket = Some(made);
+        } else {
+            bug.ticket = None;
+            dropped.push(Left { title: bug.title.clone(), ticket: Some(made) });
+        }
     }
     change(key, |look| {
         look.ask.clear();
         look.bug_passes = 0;
-        if choice == Bugs::Leave {
-            look.left = bugs.iter().map(|bug| bug.title.clone()).collect();
-        }
+        also_left(&mut look.left, dropped);
         if let Some(pass) = &mut look.pass {
             pass.bugs = bugs;
         }
@@ -1268,12 +1310,25 @@ mod tests {
         };
         let bugs = vec![bug("out", Some("A")), bug("in", Some("B")), bug("no ticket", None)];
         let look = LastLook {
-            left: vec!["answered".into()],
+            left: vec![Left { title: "answered".into(), ticket: Some("Z".into()) }],
             pass: Some(Pass { bugs, ..Pass::default() }),
             ..LastLook::default()
         };
         let rows = [row("A", TicketState::MovedOut), row("B", TicketState::In)];
-        assert_eq!(left_bugs(&look, &rows), ["answered", "out"]);
+        let titles = |left: Vec<Left>| left.into_iter().map(|one| one.title).collect::<Vec<_>>();
+        assert_eq!(titles(left_bugs(&look, &rows)), ["answered", "out"]);
+
+        // a ticket that is in the release again takes its bug off the list
+        let back = [row("A", TicketState::Waiting), row("B", TicketState::In), row("Z", TicketState::In)];
+        assert!(left_bugs(&look, &back).is_empty());
+    }
+
+    #[test]
+    fn a_new_answer_keeps_what_was_left_before() {
+        let one = |title: &str, ticket: &str| Left { title: title.into(), ticket: Some(ticket.into()) };
+        let mut left = vec![one("first", "A"), one("again", "B")];
+        also_left(&mut left, vec![one("again", "C"), one("second", "D")]);
+        assert_eq!(left, [one("first", "A"), one("again", "C"), one("second", "D")]);
     }
 
     #[test]

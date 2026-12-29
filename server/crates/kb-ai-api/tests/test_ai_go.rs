@@ -203,6 +203,11 @@ async fn test_a_ready_release_is_tried_once_and_goes_out_as_one_pull_request() {
     assert_eq!(o.before().await["state"], "running");
     o.pr_is("OPEN", json!([]));
     until(90, async || o.line("tickets").await["ok"] == true && o.passes().await == 2).await;
+    until(90, async || o.line("last_pass").await["ok"] == true).await;
+    // the same picture under a new name stays opened; the new ticket's one is not
+    let pictures = o.before().await["pictures"].clone();
+    let seen: Vec<bool> = pictures.as_array().into_iter().flatten().map(|p| p["seen"] == true).collect();
+    assert_eq!(seen, [true, true, false], "{pictures:#}");
     o.ticked().await;
     b.act("go", json!({})).await.assert_status(200);
     assert_eq!(o.created(), 1, "{:?}", o.gh_log());
@@ -280,19 +285,24 @@ async fn test_a_press_is_finished_without_its_page_and_a_ticket_added_meanwhile_
 #[tokio::test]
 async fn test_a_bug_ticket_moved_out_is_left_and_not_built_again() {
     let bug = r#"{"bugs": [{"title": "The filter is lost on a phone"}]}"#;
-    let Some(o) = Out::start("go_left", 1, "pr", bug).await else { return };
+    let silent = r#"{"bugs": [{"title": "The filter is lost on a phone"}], "notes": ""}"#;
+    let Some(o) = Out::start("go_left", 1, "pr", silent).await else { return };
     let b = &o.b;
     // the run of the bug's ticket is slow, so it can be moved out while it is at work
     let commit = "date +%s%N > \"f$$.txt\"; git add -A; git -c user.email=t@t -c user.name=T commit -qm work || true";
     let first = &b.tickets[0];
     let branch = "case \"$(git branch --show-current 2>/dev/null)\" in";
     let slow = format!("{branch}\nai/{first}-*) {commit}\n:;;\nai/*) sleep 30\n:;;\nesac\n");
-    b.ctl.write(&[("FAKE_CLAUDE_RELEASE_LAST", bug)], &slow);
+    b.ctl.write(&[("FAKE_CLAUDE_RELEASE_LAST", silent)], &slow);
     until(90, async || b.view().await["tickets"].as_array().map_or(0, Vec::len) == 2).await;
     let made = b.view().await["tickets"][1]["key"].as_str().expect("key").to_string();
     until(60, async || b.act(&format!("tickets/{made}/move-out"), json!({})).await.status == 200).await;
-    b.ctl.write(&[("FAKE_CLAUDE_RELEASE_LAST", bug)], &format!("{branch}\nai/*) {commit}\n:;;\nesac\n"));
-    until(90, async || o.line("last_pass").await["ok"] == true).await;
+    let quick = format!("{branch}\nai/*) {commit}\n:;;\nesac\n");
+    b.ctl.write(&[("FAKE_CLAUDE_RELEASE_LAST", bug)], &quick);
+    // trying again for the notes does not forget what was taken out
+    until(90, async || o.line("notes").await["retry"] == true).await;
+    b.act("last-pass", json!({})).await.assert_status(200);
+    until(90, async || o.passes().await == 2 && o.line("last_pass").await["ok"] == true).await;
     assert_eq!(o.line("last_pass").await["text"], "1 bug is left for the next release.");
 
     // the next pass finds it again, and makes nothing of it
@@ -302,6 +312,11 @@ async fn test_a_bug_ticket_moved_out_is_left_and_not_built_again() {
     assert_eq!(o.line("last_pass").await["text"], "1 bug is left for the next release.");
     assert_eq!(b.view().await["tickets"].as_array().map_or(0, Vec::len), 3);
     assert_eq!(o.before().await["bugs"], json!([]));
+
+    // put back into the release, its bug is looked for again
+    b.act("tickets", json!({"key": made})).await.assert_status(200);
+    until(120, async || b.view().await["tickets"].as_array().map_or(0, Vec::len) == 4).await;
+    assert_eq!(o.line("last_pass").await["ok"], false);
 }
 
 #[tokio::test]
@@ -441,7 +456,13 @@ async fn test_a_local_go_merges_only_into_a_clean_checkout() {
     assert_eq!((&all["state"], &all["failed"]["kind"]), (&json!("ready"), &json!("dirty")));
     std::fs::remove_file(b.repo.join("notes.txt")).expect("removed");
 
-    b.act("go", json!({})).await.assert_status(200);
+    // two presses at once: one merges, the other is told who won, and nothing is merged twice
+    let (one, two) = tokio::join!(b.act("go", json!({})), b.act("go", json!({})));
+    one.assert_status(200);
+    two.assert_status(200);
+    let told =
+        [&one, &two].iter().filter(|r| r.json()["already"].as_str().is_some_and(|name| !name.is_empty())).count();
+    assert_eq!(told, 1, "{} {}", one.text(), two.text());
     assert_eq!(o.before().await["state"], "released");
     assert_eq!(git(&b.repo, &["rev-parse", "main^2"]), b.tip("release/5.12"));
     assert_eq!(git(&b.repo, &["rev-parse", "main^1"]), main);
@@ -449,11 +470,11 @@ async fn test_a_local_go_merges_only_into_a_clean_checkout() {
     assert_eq!(o.remote_tip("main"), main, "nothing is pushed");
     assert_eq!(o.created(), 0);
     assert_eq!(o.ticket(&b.key).await["status"], "done");
-    // a second press that lost the race to the merge is told who won it, and nothing is merged again
+    // a press that comes later is refused, and nothing is merged again
     let merged = b.tip("main");
-    let second = b.act("go", json!({})).await;
-    second.assert_status(200);
-    assert!(second.json()["already"].as_str().is_some_and(|name| !name.is_empty()), "{}", second.text());
+    let late = b.act("go", json!({})).await;
+    late.assert_status(409);
+    assert_eq!(late.said(), "Release 5.12 is out already.");
     assert_eq!(b.tip("main"), merged);
 }
 

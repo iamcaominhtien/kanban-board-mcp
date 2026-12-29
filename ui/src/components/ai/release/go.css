@@ -258,7 +258,8 @@ button.go-shot:active {
   background-color: #1c2b55;
 }
 
-.rl .go-go > .rl-btn[aria-disabled='true'] {
+.rl .go-go > .rl-btn[aria-disabled='true'],
+.rl .go-not-yet > .rl-btn[aria-disabled='true'] {
   border-color: var(--go-line);
   background-color: #e9e1c2;
   color: #545a6b;
