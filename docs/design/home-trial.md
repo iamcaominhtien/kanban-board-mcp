@@ -12,7 +12,7 @@ and the ticket allows 5%.** ["What it costs"](#what-it-costs) says why, and what
 | System | Layer | Clicks with icons | Lock | Corner | CPU visible / covered | Chosen way |
 |---|---|---|---|---|---|---|
 | KDE Plasma 5.27, X11 | our own code works, over the icons; the library ends up under KDE's wallpaper, so nobody sees it | each click counts once; the icons are covered, so they get none | only a picture | ok | 5.6 to 6.5% / 0.6 to 1.7% | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
-| KDE Plasma 5.27, Wayland (the app through XWayland) | our own code and the library both work, over the icons | as on X11 | only a picture | ok, with a KWin script | 5.7% / 0.3% | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
+| KDE Plasma 5.27, Wayland (the app through XWayland) | our own code and the library both work, over the icons | as on X11 | only a picture | ok, with a KWin script | 5.7% / 0.3 to 0.9% | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
 | macOS 27.3, Apple M2, 8 GB | our own code and the library both work, under the icons | each click counts once and the icons stay usable; the click also moves all windows aside | shown after 0.1 s, with private calls only | typing ok; did **not** go away in full screen. A second sign was added since; not tried on the owner's Mac | 11.2% / 1.9% | layer: **own code** (under the icons) · lock: **own code** with private calls, behind a switch · corner: **own code** |
 
 CPU is in % of one core, all processes of the app added, 2 minutes for each part, at 12 steps a second. "Frames" are the times
@@ -36,15 +36,16 @@ painting that nothing covers, as a share of one core, averaged over 2 minutes. T
 |---|---|---|---|---|
 | macOS 27.3, Apple M2, 8 GB, figures drawn anew at each step | **11.2%** | not measured | 39.3% | 1.9%, 0 frames |
 | GitHub's virtual Mac, the same build, two runs | 6.8 and 8.3% | not measured | 25 and 26% | 2.7 and 2.6%, 0 frames |
-| GitHub's virtual Mac, figures drawn once, two runs | 4.5 and 4.2% | 2.7 and 2.9% | 10.5 and 7.7% | 1.4 and 0.6%, 0 frames |
+| GitHub's virtual Mac, figures drawn once, three runs | 4.5, 4.2 and 3.3% | 2.7, 2.9 and 2.7% | 10.5, 7.7 and 7.6% | 1.4, 0.6 and 0.5%, 0 frames |
 | KDE X11, container, figures drawn once, several runs | 5.6 to 6.5% | 3.3 to 3.8% | 17.1 to 20.6% | 0.6 to 1.7%, 0 frames |
-| KDE Wayland, container, figures drawn once | 5.7% | 3.1% | 18.4% | 0.3%, 0 frames |
+| KDE Wayland, container, figures drawn once, two runs | 5.7 and 5.7% | 3.4 and 3.1% | 17.6 and 18.4% | 0.9 (old countdown) and 0.3%, 0 frames |
 
 On the owner's Mac no fan was heard, the Mac did not get warm, and macOS called its heat "nominal" throughout. The KDE numbers
 come from a container that draws without a graphics card, so they say nothing about heat.
 
-The virtual Macs differ from run to run, so compare within the next table, where one machine did everything. The last covered
-run (0.6%) was the first without the countdown that is named below.
+The virtual Macs differ from run to run, so compare within the next table, where one machine did everything. The first
+covered number of the three (1.4%) still had a countdown that changed each second, the other two one that changes every 10
+seconds; see below.
 
 **Does the battery explain it?** Perhaps a part. All of the owner's run was on battery with Low Power Mode on. That mode runs
 the chip slower, and the same work then takes a larger share of a core's time. How large that part is was not measured, so it
@@ -64,28 +65,34 @@ The cost follows the number of frames first, then what is drawn anew in each. Dr
 costs 38% of what the owner's build cost there (first time: 2.6 of 6.8%). On the owner's Mac that would be about 4.3%. **That
 is a calculation, not a measurement.** At 12 steps it would be about 8%, still too much.
 
-**The approved animation is faster than that.** `design/detail/cast.css` shows a figure at work with about 11 pictures a second,
-one that asks with 15, a resting one with 4. The same kind of animation, measured in the KDE container for 10 seconds each (not on
-a Mac, so compare only within this table):
+**The approved animation is faster than that, and its figures do not keep one beat.** `design/detail/cast.css` shows a figure
+at work with about 11 pictures a second, one that asks with 15, a resting one with 4. Each starts when its own card changes,
+so they change pictures at different moments, and the screen is drawn anew at each of them. The same kind of animation,
+measured in the KDE container for 8 seconds each, twice (not on a Mac, so compare only within this table):
 
 | Figures of 118 px over the painting | CPU |
 |---|---|
-| six, moved by CSS as in the design, 11 pictures a second | 7.4% |
-| one, the same | 6.2% |
-| six, moved by one clock of the page, 11 a second | 8.9% |
-| one, the same | 7.3% |
-| six, moved by one clock, 6 a second | 5.0% |
+| six, moved by CSS, each with its own start, speeds of work and ask in turn: **as in the design** | **17.6 and 18.4%** |
+| the same, with every second picture | 11.7 and 12.4% |
+| six, moved by CSS, all started together at 11 a second | 6.7 and 7.1% |
+| the same, with every second picture | 4.9 and 5.0% |
+| one, moved by CSS at 11 a second | 6.4 and 6.2% |
+| six, moved by one clock of the page, 6 a second | 5.1 and 5.4% |
 
-**Fewer figures save little; fewer frames save much.** So "at most six move at once" does not make Home light by itself. Showing
-every second picture of the work, ask and done sheets does, and it changes the look, so **the owner decides about it before
-B9 and B10 start**. We advise it. The other way is to allow more than 5% on a charger.
+**One shared beat saves most; fewer pictures save the next part.** On one beat, six figures cost about as much as one, so "at
+most six move at once" does not make Home light by itself. Dropping every second picture is not enough either while each
+figure keeps its own time. Home needs both: every figure changes its picture at the same moment, at most 6 times a second,
+with the sheets for work, ask and done cut to fit. That costs about 5% in the container. It was not measured on a Mac. It
+changes the look, so **the owner decides about it before B9 and B10 start**. We advise it. The other way is to allow more
+than 5% on a charger.
 
 **What is cut, and what B10 has to hold:**
 
 - **On battery nothing moves by itself.** The approved design says so already (`design/detail/cast.md`: "Calm, on battery, a
   hidden page": the first picture stands still). So the moving numbers matter while the Mac is on its charger, and that was not
   measured on the owner's Mac.
-- **On a charger 6 steps a second, not 12,** for everything that moves by itself. Never draw at every refresh.
+- **On a charger one beat of at most 6 steps a second** for everything that moves by itself: one clock, not one animation for
+  each figure. Never draw at every refresh.
 - Draw each position of a figure once, then only move and swap the pictures. Draw the painting once.
 - When nothing moves, draw nothing.
 - No clock, counter or number that changes each second, also while covered. The trial's own line with CPU and memory changes
@@ -99,8 +106,10 @@ B9 and B10 start**. We advise it. The other way is to allow more than 5% on a ch
 **For B17:** measure again on the owner's Mac before Home is switched on there: moving on a charger, and still on battery.
 The trial has the part "with half the steps" for the first. Its ticket says that a higher number from here plus 20% may count
 instead of 5% once the owner has agreed. We advise against that: 11.2% was measured with a drawing that is replaced since.
-The ticket also asks for less than 0.5% while covered, and only a page that changes nothing gets there. Its limit for memory
-is "200 MB more"; the trial app as a whole used 306 to 378 MB, which cannot be compared with that.
+The ticket also asks for less than 0.5% while covered, and a page that paints nothing is not enough for that: every covered
+run here painted nothing and still used 0.3 to 2.7%. The rest of the app has to be quiet too: its other window, its timers
+and the looks at the window list. Its limit for memory is "200 MB more"; the trial app as a whole used 306 to 378 MB, which
+cannot be compared with that.
 
 ## The desktop layer
 
@@ -116,8 +125,8 @@ could sit under the icons, is the other way. It was not tried: it is a program o
 
 **Two criteria of B10 do not fit KDE as they stand.** "Home is behind the icons" and "a double click on an icon opens the
 icon" cannot be met: Home lies over them (`design/detail/desktop.md`, state `on`, has the same words). The owner decides
-about them before B10 starts. A third one, "under 0.5% CPU while covered", is possible but tight: the trial used 0.3% on
-Wayland and 0.6 to 1.7% on X11, with its own window open beside it.
+about them before B10 starts. A third one, "under 0.5% CPU while covered", is possible but tight: the trial used 0.3% in its
+last run on Wayland and 0.6 to 1.7% on X11, with its own window open beside it.
 
 What our own code does, with documented window properties only (`desktop/native/src/linux.rs`):
 
