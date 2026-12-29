@@ -5,7 +5,7 @@ import type { Chip } from '../ai/release/releaseLogic';
 import { Button, StateChip, TextLink } from '../ai/release/releaseParts';
 import { TicketQuestions } from '../ai/questions/TicketQuestions';
 import { ANSWERED_WORDS, READY_WORDS, UNREAD_WORDS } from './planLogic';
-import { FADE_IN, FRESH, GROW, SETTLED, play, useChange } from './moves';
+import { FADE_IN, FRESH, GROW, SETTLED, leave, play, useChange } from './moves';
 
 export interface PlanRowProps {
   ticket: ReleaseTicket;
@@ -46,12 +46,18 @@ function Missing({ items }: Readonly<{ items: string[] }>) {
 /** The BA asks the owner: the question opens under the ticket. */
 function Asks({ ticket, projectId, releaseKey }: Readonly<Pick<PlanRowProps, 'ticket' | 'projectId' | 'releaseKey'>>) {
   const [open, setOpen] = useState(false);
+  const own = useRef<HTMLDivElement>(null);
+  // the ticket fades before its question takes its place; closing is at once
+  const answer = () => {
+    if (open) setOpen(false);
+    else leave(own.current?.closest('li') ?? null, () => setOpen(true));
+  };
   return (
     <>
       <p>What the BA cannot know is asked of you.</p>
-      <div className="gl-row">
+      <div className="gl-row" ref={own}>
         <StateChip chip={{ text: 'Waits for your answer', tone: 'warn' }} mark="asks" />
-        <Button small onClick={() => setOpen((was) => !was)}>
+        <Button small onClick={answer}>
           Answer
         </Button>
       </div>
@@ -145,6 +151,8 @@ export function PlanRow(props: Readonly<PlanRowProps>) {
     // "Accept anyway" is gone with what it did: the focus stays on its ticket
     if (accepted && pressed.current) title.current?.focus();
   }, [accepted]);
+  /** The ticket fades, then it opens. */
+  const open = () => leave(row.current, props.onOpen);
   const accept = () => {
     pressed.current = true;
     props.onAccept();
@@ -154,7 +162,7 @@ export function PlanRow(props: Readonly<PlanRowProps>) {
       <span className="pl-n">{number}</span>
       <span className="rl-mono rl-muted">{ticket.key}</span>
       <span className="pl-name">
-        <button type="button" className="pl-title" ref={title} onClick={props.onOpen}>
+        <button type="button" className="pl-title" ref={title} onClick={open}>
           {ticket.title}
         </button>
       </span>
@@ -162,7 +170,7 @@ export function PlanRow(props: Readonly<PlanRowProps>) {
         <StateChip chip={chip} mark={chip.text} />
       </span>
       <div className="pl-more" ref={more}>
-        <More {...props} onAccept={accept} />
+        <More {...props} onAccept={accept} onOpen={open} />
       </div>
     </li>
   );

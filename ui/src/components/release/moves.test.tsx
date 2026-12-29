@@ -2,7 +2,7 @@
 import { cleanup, render } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FADE_IN, FRESH, GROW, Leaves, RISE, SETTLED, useChange, type Move } from './moves';
+import { FADE_IN, FRESH, GROW, Leaves, RISE, SETTLED, leave, useChange, type Move } from './moves';
 
 const animate = vi.fn();
 let reduced = false;
@@ -48,6 +48,26 @@ describe('the moves of the plan page', () => {
     reduced = true;
     const view = render(<Part value="a" move={GROW} />);
     view.rerender(<Part value="b" move={GROW} />);
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it('what takes the person elsewhere fades out first, in 120 ms', () => {
+    const fade: { onfinish?: () => void; cancel: () => void } = { cancel: vi.fn() };
+    animate.mockReturnValue(fade);
+    const then = vi.fn();
+    leave(document.body, then);
+    expect(animate.mock.calls[0][0]).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+    expect(timings()).toEqual([expect.objectContaining({ duration: 120, fill: 'forwards' })]);
+    expect(then).not.toHaveBeenCalled();
+    fade.onfinish?.();
+    expect(then).toHaveBeenCalledOnce();
+  });
+
+  it('with less motion it goes at once', () => {
+    reduced = true;
+    const then = vi.fn();
+    leave(document.body, then);
+    expect(then).toHaveBeenCalledOnce();
     expect(animate).not.toHaveBeenCalled();
   });
 
