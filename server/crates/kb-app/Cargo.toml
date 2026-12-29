@@ -38,6 +38,9 @@ kb-ai-work = { workspace = true }
 kb-ai-know = { workspace = true }
 kb-assist = { workspace = true }
 kb-dbkit = { workspace = true }
+chrono = { workspace = true }
+sea-orm = { workspace = true }
+serde = { workspace = true }
 
 [dev-dependencies]
 testkit = { workspace = true }

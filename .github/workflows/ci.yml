@@ -116,7 +116,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.tests) }}
     steps:
-      # some tests read ui/, desktop/ and .claude/
+      # some tests read ui/, desktop/, .claude/ and the sample answers in design/home/
       - uses: actions/checkout@v4
         with:
           filter: blob:none
@@ -125,6 +125,7 @@ jobs:
             ui
             desktop
             .claude
+            design/home
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -140,3 +141,24 @@ jobs:
         run: cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude
       - name: Tests
         run: python3 scripts/test.py ${{ matrix.packages }}
+
+  # What a ticket promises in time holds for a release build, which the jobs above do not make
+  timings:
+    name: Timings (release build)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            server
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - run: cargo build --release -p kanban-server
+      - name: Home answers a board of 5,000 tickets in time
+        run: |
+          KANBAN_SERVER_BIN="$PWD/target/release/kanban-server" \
+            cargo test -p kb-app --test home five_thousand -- --nocapture
