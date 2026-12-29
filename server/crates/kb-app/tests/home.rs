@@ -856,8 +856,15 @@ async fn five_thousand_tickets_and_twenty_runs_answer_in_time() {
         )
     });
     h.add("ai_run", old_runs.collect()).await;
+    // six hundred steps for each run of a card that is likely shown (the tickets changed last)
+    h.run(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)
+         INSERT INTO ai_run_step (run_id, seq, at, kind, title, detail)
+         SELECT r.id, n.i, r.queued_at, 'command', 'Ran a command', '{}' FROM ai_run r, n WHERE r.ticket_id LIKE '%0'",
+    )
+    .await;
     let median = median_time(&h, 60).await;
-    println!("and 3,000 old runs: median {median:?}");
+    println!("and 3,000 old runs with their steps: median {median:?}");
     assert!(median < limit * 2, "median {median:?}");
 }
 
@@ -1309,4 +1316,81 @@ async fn a_card_does_not_say_stuck_when_done_and_says_why_it_stands_still() {
     assert_eq!(card(&body, "ONE-4")["note"], "Stopped at the usage limit", "{}", card(&body, "ONE-4"));
     // what waits for a ticket the release set aside does not start by itself
     assert_eq!(body["queue"], json!([]));
+}
+
+#[tokio::test]
+async fn what_the_board_did_and_what_cannot_start_are_not_said_otherwise() {
+    if !skip_unless_available("what_the_board_did_and_what_cannot_start") {
+        return;
+    }
+    let h = start().await;
+    two_teams(&h).await;
+    h.members(&[
+        ("gone", "p1", "Old team", "ai_removed"),
+        ("hamy", "p1", "Ha My", "human"),
+        ("an", "p1", "An Nguyen", "human"),
+        ("an2", "p1", "an nguyen", "human"),
+    ])
+    .await;
+    let review = moved("review", "user", minutes(5));
+    let chain = |key: &str| format!("[\"{key}\"]");
+    h.add(
+        "ticket",
+        vec![
+            ticket("ONE-1", "p1", json!({"status": "done", "assignee": "hamy"})),
+            ticket("ONE-2", "p1", json!({"status": "in-progress"})),
+            ticket("ONE-3", "p1", json!({"status": "in-progress"})),
+            ticket("ONE-4", "p1", json!({"blocked_by": chain("ONE-2")})),
+            ticket("ONE-5", "p1", json!({"blocked_by": chain("ONE-4")})),
+            ticket("ONE-6", "p1", json!({"status": "review", "assignee": "team1", "activity_log": review})),
+            ticket("ONE-7", "p1", json!({"status": "in-progress", "assignee": "an"})),
+            ticket("ONE-8", "p1", json!({"status": "in-progress", "assignee": "an2"})),
+            ticket("ONE-9", "p1", json!({"type": "release"})),
+        ],
+    )
+    .await;
+    h.add(
+        "release",
+        vec![json!({"ticket_id": "ONE-9", "project_id": "p1", "version": "1.0", "branch": "b", "base_branch": "main",
+            "state": "running", "pause_reason": "", "created_at": days(3)})],
+    )
+    .await;
+    let row = |key: &str, position: i64, state: &str| {
+        json!({"id": key, "release_id": "ONE-9", "ticket_id": key, "position": position, "state": state,
+            "attempts": 1, "reason": "{}"})
+    };
+    h.add(
+        "release_ticket",
+        vec![
+            row("ONE-2", 0, "set_aside"),
+            row("ONE-3", 1, "set_aside"),
+            row("ONE-4", 2, "waiting"),
+            row("ONE-5", 3, "waiting"),
+            row("ONE-6", 4, "in"),
+        ],
+    )
+    .await;
+    h.add(
+        "ai_run",
+        vec![
+            run("r1", "ONE-1", json!({"state": "failed", "ended_at": minutes(5)})),
+            run("r3", "ONE-3", json!({"state": "finished", "member_id": "gone", "ended_at": minutes(5)})),
+        ],
+    )
+    .await;
+    let body = h.home("", "").await;
+    // the person who finished it, not the team that failed before
+    let done = card(&body, "ONE-1");
+    assert_eq!((&done["worker"], &done["person"]["name"]), (&Value::Null, &json!("Ha My")), "{done}");
+    assert_eq!(card(&body, "ONE-3")["worker"]["name"], "Old team", "{}", card(&body, "ONE-3"));
+    // neither what waits for a ticket set aside nor what waits for that
+    assert_eq!(body["queue"], json!([]));
+    // the board moved it at the end of a run, and the log says `user`: not the person's own move
+    assert_eq!(body["reviews"][0]["by"], "Frontend team", "{}", body["reviews"]);
+    let recent = body["recent"].as_array().expect("recent");
+    let told: Vec<(&str, &str)> =
+        recent.iter().map(|r| (r["kind"].as_str().unwrap(), r["text"].as_str().unwrap())).collect();
+    assert_eq!(told, [("ready_to_read", "Frontend team asks for your review")]);
+    // the same name in another case is the same person
+    assert_eq!(body["people"].as_array().expect("people").len(), 1, "{}", body["people"]);
 }

@@ -7,8 +7,9 @@ use serde_json::{Value, json};
 
 use kb_base::ApiResult;
 use kb_db::Session;
-use kb_db::entities::{ai_run_agent, ai_run_step, mcp_client, member, project};
-use kb_db::sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use kb_db::entities::{ai_run_agent, mcp_client, member, project};
+use kb_db::sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use kb_db::sql::statement;
 
 use super::board::{Board, Run, Ticket, hit_the_limit, stamp, stamp_of, time};
 
@@ -142,33 +143,21 @@ const RUNS_ASKED: usize = 200;
 
 /// The newest step of each of these runs, by run. One reading for all of them: a board shows hundreds of cards.
 pub async fn newest_steps(session: &Session, runs: &[&str]) -> ApiResult<HashMap<String, Step>> {
-    use ai_run_step::Column as C;
+    let backend = session.get_database_backend();
     let mut out = HashMap::new();
     for part in runs.chunks(RUNS_ASKED) {
-        let last: Vec<(String, i32)> = ai_run_step::Entity::find()
-            .select_only()
-            .column(C::RunId)
-            .column_as(C::Seq.max(), "seq")
-            .filter(C::RunId.is_in(part.iter().copied()))
-            .filter(C::Kind.is_not_in(["hook", "role", "start", "end"]))
-            .group_by(C::RunId)
-            .into_tuple()
-            .all(session)
-            .await?;
-        if last.is_empty() {
-            continue;
+        // one seek per run in the (run_id, seq) index: a run takes hundreds of steps, and only its last is wanted
+        let marks = vec!["?"; part.len()].join(", ");
+        let sql = format!(
+            "SELECT s.run_id, s.title, s.at FROM ai_run r JOIN ai_run_step s ON s.id = (SELECT n.id FROM ai_run_step n \
+             WHERE n.run_id = r.id AND n.kind NOT IN ('hook', 'role', 'start', 'end') ORDER BY n.seq DESC LIMIT 1) \
+             WHERE r.id IN ({marks})"
+        );
+        let values = part.iter().map(|run| (*run).into());
+        for row in session.query_all_raw(statement(backend, &sql, values)).await? {
+            let step = Step { title: row.try_get("", "title")?, at: row.try_get("", "at")? };
+            out.insert(row.try_get("", "run_id")?, step);
         }
-        let those = last.into_iter().fold(Condition::any(), |any, (run, seq)| {
-            any.add(Condition::all().add(C::RunId.eq(run)).add(C::Seq.eq(seq)))
-        });
-        let rows: Vec<(String, String, String)> = ai_run_step::Entity::find()
-            .select_only()
-            .columns([C::RunId, C::Title, C::At])
-            .filter(those)
-            .into_tuple()
-            .all(session)
-            .await?;
-        out.extend(rows.into_iter().map(|(run, title, at)| (run, Step { title, at })));
     }
     Ok(out)
 }
@@ -323,12 +312,15 @@ fn who(playing: &Playing, board: &Board, ticket: &Ticket, work: Work<'_>, why: &
     let team = assignee.filter(|m| m.kind == "ai");
     // a run that is over stays on the card until a person takes the ticket, unless it left something to see to
     let taken = assignee.is_some_and(|m| m.kind == "human");
-    let speaks = work.run.is_some_and(|run| !taken || weight(run) > 1 || board.has_failed(run))
-        || board.set_aside.contains(&ticket.id);
+    // something to see to: a ticket that is done has nothing of the kind
+    let open = ticket.status != "done";
+    let aside = open && board.set_aside.contains(&ticket.id);
+    let failed = open && work.run.is_some_and(|run| board.has_failed(run));
+    let speaks = work.run.is_some_and(|run| !taken || weight(run) > 1) || failed || aside;
     let name = match work.run.filter(|_| speaks) {
         Some(run) => {
             // a removed team stays only with what it left: work that is done, or something to see to
-            let left = |m: &&member::Model| m.kind != "ai_removed" || ticket.status == "done" || board.has_failed(run);
+            let left = |m: &&member::Model| m.kind != "ai_removed" || !open || board.has_failed(run) || aside;
             board.member(Some(&run.member_id)).filter(left).or(team)
         }
         None => team,
@@ -338,8 +330,7 @@ fn who(playing: &Playing, board: &Board, ticket: &Ticket, work: Work<'_>, why: &
         _ if *why == Why::Quiet => Some("No step for 25 min".to_string()),
         State::Stuck => {
             let reason = work.run.filter(|_| name.is_some()).and_then(|r| r.ended_reason.as_deref());
-            let aside = || board.set_aside.contains(&ticket.id).then(|| "Set aside by its release".to_string());
-            reason.and_then(first_line).or_else(aside)
+            reason.and_then(first_line).or_else(|| aside.then(|| "Set aside by its release".to_string()))
         }
         _ if name.is_none() => None,
         State::Work => step.map(|s| s.title.clone()),

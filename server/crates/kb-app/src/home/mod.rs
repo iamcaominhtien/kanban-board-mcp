@@ -58,7 +58,7 @@ struct Answer {
 
 struct Stored {
     made: Instant,
-    /// `events::published()` before the rows were read: any announced change since then drops the answer.
+    /// `events::published()` before the rows were read: a change announced since then is not in the answer.
     published: u64,
     answer: Arc<Answer>,
 }
@@ -124,12 +124,14 @@ async fn answer_to(asked: Asked) -> ApiResult<Arc<Answer>> {
         });
         slots.entry(asked.clone()).or_default().clone()
     };
+    // an answer read after everything announced when the request came is complete for it
+    let asked_at = kb_base::events::published();
     let mut stored = slot.lock().await;
-    let published = kb_base::events::published();
-    let fresh = |stored: &&Stored| stored.published == published && stored.made.elapsed() < KEPT_FOR;
+    let fresh = |stored: &&Stored| stored.published >= asked_at && stored.made.elapsed() < KEPT_FOR;
     if let Some(stored) = stored.as_ref().filter(fresh) {
         return Ok(stored.answer.clone());
     }
+    let published = kb_base::events::published();
     let answer = Arc::new(build(&asked).await?);
     *stored = Some(Stored { made: Instant::now(), published, answer: answer.clone() });
     Ok(answer)

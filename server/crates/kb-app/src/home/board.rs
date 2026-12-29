@@ -175,6 +175,8 @@ pub struct Board {
     pub questions: Vec<Value>,
     /// Tickets their release set aside.
     pub set_aside: HashSet<String>,
+    /// The tickets of the releases that have not ended.
+    released: HashSet<String>,
     /// Tickets with something that waits for the person.
     pub waits: HashSet<String>,
     /// The moves between columns of the tickets whose log was read (those changed last, in review or done today),
@@ -212,7 +214,7 @@ impl Board {
         let mut questions = kb_ai_run::questions::list(None, Some("open"), None).await?;
         questions.retain(|q| q["project_id"].as_str().is_some_and(|id| ids.contains(id)));
         let waits = waiting(&questions, &runs);
-        let (set_aside, retried) = releases(session).await?;
+        let Released { tickets: released, set_aside, retried } = releases(session).await?;
         let moves = moves(session, &tickets, now, asked.since).await?;
         let members = members.into_iter().map(|m| (m.id.clone(), m)).collect();
         Ok(Self {
@@ -229,6 +231,7 @@ impl Board {
             outside,
             questions,
             set_aside,
+            released,
             waits,
             moves,
         })
@@ -275,6 +278,12 @@ impl Board {
         }
         let own = run.account_id.clone().filter(|account| !account.is_empty());
         Some(own.unwrap_or_else(|| kb_ai::quota::key_for(team, None)))
+    }
+
+    /// Whether a move by `actor` may be the board's own: a release moves its tickets when a run ends, and the log then
+    /// says `user`.
+    pub fn may_be_the_board(&self, key: &str, actor: &str) -> bool {
+        actor == kb_base::activity::HUMAN_ACTOR && self.released.contains(key)
     }
 
     /// The last move of a ticket into `status`.
@@ -354,8 +363,16 @@ async fn runs(session: &Session) -> ApiResult<Vec<Run>> {
         .await?)
 }
 
-/// The tickets an open release has set aside, and the failed runs a running release tries again.
-async fn releases(session: &Session) -> ApiResult<(HashSet<String>, HashSet<String>)> {
+/// What the releases that have not ended say about tickets and runs.
+struct Released {
+    /// Their tickets, without those moved out.
+    tickets: HashSet<String>,
+    set_aside: HashSet<String>,
+    /// The failed runs a running release tries again.
+    retried: HashSet<String>,
+}
+
+async fn releases(session: &Session) -> ApiResult<Released> {
     let open: Vec<release::Model> = release::Entity::find()
         .filter(release::Column::State.is_not_in(kb_board::tickets::releases::ENDED))
         .all(session)
@@ -365,9 +382,13 @@ async fn releases(session: &Session) -> ApiResult<(HashSet<String>, HashSet<Stri
         .filter(release_ticket::Column::ReleaseId.is_in(open.iter().map(|r| r.ticket_id.as_str())))
         .all(session)
         .await?;
+    let mut tickets = HashSet::new();
     let mut set_aside = HashSet::new();
     let mut driven = Vec::new();
     for row in rows {
+        if row.state != "moved_out" {
+            tickets.insert(row.ticket_id.clone());
+        }
         match row.state.as_str() {
             "set_aside" => {
                 set_aside.insert(row.ticket_id);
@@ -386,7 +407,7 @@ async fn releases(session: &Session) -> ApiResult<(HashSet<String>, HashSet<Stri
     // the release's own rule for what is no failed try
     let again = |run: &ai_run::Model| matches!(RunEnd::of(run), RunEnd::Limit | RunEnd::Away | RunEnd::Closed);
     let retried = failed.into_iter().filter(again).map(|run| run.id).collect();
-    Ok((set_aside, retried))
+    Ok(Released { tickets, set_aside, retried })
 }
 
 async fn tickets(session: &Session, projects: &HashSet<&str>) -> ApiResult<Vec<Ticket>> {

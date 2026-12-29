@@ -91,14 +91,27 @@ async fn held_runs(session: &Session, board: &Board) -> ApiResult<Vec<(String, S
     Ok(held.collect())
 }
 
+/// Whether something the ticket waits for, or that one waits for in turn, is set aside.
+fn held_back(key: &str, blockers: &HashMap<&str, &[String]>, set_aside: &HashSet<String>) -> bool {
+    let mut left = vec![key];
+    let mut looked = HashSet::new();
+    while let Some(key) = left.pop() {
+        for blocker in blockers.get(key).copied().unwrap_or_default() {
+            if set_aside.contains(blocker) {
+                return true;
+            }
+            if looked.insert(blocker.as_str()) {
+                left.push(blocker);
+            }
+        }
+    }
+    false
+}
+
 /// What a ticket of a running release waits for: its first open blocker, else the ticket that is being worked on.
-/// Nothing when a blocker is set aside: then it does not start by itself.
-fn waits_for<'a>(seen: &'a Seen, at_work: Option<&'a str>, set_aside: &HashSet<String>) -> Option<&'a str> {
+fn waits_for<'a>(seen: &'a Seen, at_work: Option<&'a str>) -> Option<&'a str> {
     let candidate = &seen.candidate;
     if candidate.state != TicketState::Waiting || candidate.at_it != AtIt::Nobody {
-        return None;
-    }
-    if candidate.open_blockers.iter().any(|key| set_aside.contains(key)) {
         return None;
     }
     candidate.open_blockers.first().map(String::as_str).or(at_work)
@@ -123,6 +136,8 @@ pub async fn queue(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
         let seen = driving::see(session, &release).await?;
         let working = |s: &&Seen| matches!(s.candidate.state, TicketState::AtWork | TicketState::Checking);
         let at_work = seen.iter().find(working).map(|s| s.candidate.key.as_str());
+        let blockers: HashMap<&str, &[String]> =
+            seen.iter().map(|s| (s.candidate.key.as_str(), s.candidate.open_blockers.as_slice())).collect();
         for one in &seen {
             let key = &one.candidate.key;
             let Some(title) = titles.get(key.as_str()) else { continue };
@@ -130,7 +145,8 @@ pub async fn queue(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
             let row = if one.candidate.rests && one.outages == 0 {
                 json!({"key": key, "title": title, "reason": "limit", "after": null,
                        "at": stamp_of(one.resume_at.as_deref())})
-            } else if let Some(after) = waits_for(one, at_work, &board.set_aside) {
+            } else if let Some(after) = waits_for(one, at_work).filter(|_| !held_back(key, &blockers, &board.set_aside))
+            {
                 json!({"key": key, "title": title, "reason": "after", "after": after, "at": null})
             } else {
                 continue;
