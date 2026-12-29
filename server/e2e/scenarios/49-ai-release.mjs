@@ -1071,6 +1071,9 @@ export default {
       const five = p.getByLabel(/of the 5 hours/);
       await five.waitFor();
       if ((await five.inputValue()) !== "25") throw new Error("the 5 hours do not keep 25%");
+      // The unit stands beside its field, not under it.
+      const [box, unit] = [await five.boundingBox(), await five.locator("xpath=following-sibling::span").boundingBox()];
+      if (unit.x < box.x + box.width || unit.y > box.y + box.height) throw new Error("the % is not beside its field");
       await five.fill("95");
       await p.getByText("Type a number from 0 to 90.").waitFor();
       await five.fill("10");

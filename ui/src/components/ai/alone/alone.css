@@ -25,10 +25,12 @@
   gap: 8px;
 }
 
-.al-number {
+/* Two names, because .rl-label > span would put the unit under its field. */
+.rl-label > .al-number {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  margin-bottom: 0;
   font-weight: 400;
 }
 
