@@ -226,7 +226,6 @@ words() {
 check_words() {
   unit=$(printf '\037')
   stack=""
-  start=$(pwd)
   words | while IFS= read -r one; do
     case "$one" in
       "(") stack="$(pwd)$unit$stack"; continue ;;
@@ -241,10 +240,14 @@ check_words() {
       cd | pushd)
         to="${2:-}"
         case "$to" in "~"*) to="${HOME}${to#?}" ;; esac
-        # a folder that cannot be read leaves the one before; one named by a variable is taken for the run's own.
-        # `cd` must print nothing here: what this function prints refuses the command
+        # the one variable known here is the run's own folder; a folder named by another, or one that cannot be
+        # read, leaves the one before. `cd` must print nothing here: what this function prints refuses the command
         case "$to" in
-          *'$'*) cd "$start" >/dev/null 2>&1 ;;
+          '$KANBAN_WORKTREE'*) to="$wt${to#'$KANBAN_WORKTREE'}" ;;
+          '${KANBAN_WORKTREE}'*) to="$wt${to#'${KANBAN_WORKTREE}'}" ;;
+        esac
+        case "$to" in
+          *'$'*) ;;
           ?*) cd "$to" >/dev/null 2>&1 ;;
         esac
         continue

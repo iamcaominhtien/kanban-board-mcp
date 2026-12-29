@@ -3803,9 +3803,9 @@
   ]
  },
  "hook_guard_scripts": {
-  "posix_sha256": "4457135d1b42f860f7406bb2b2ca25b046bb0ccc3bcbacdb92035521861e2a08",
+  "posix_sha256": "d666591d7ef9ae746a248c42d7ad007e7ebfa6d881163f7ca0d5e2488e6ff465",
   "powershell_sha256": "c24af6a60b6bafe9a99c123d76ace74d38f00d7217d7558e11722d9a6564e0f0",
-  "posix_len": 9871,
+  "posix_len": 10028,
   "powershell_len": 4834
  },
  "hook_guard_runs": [

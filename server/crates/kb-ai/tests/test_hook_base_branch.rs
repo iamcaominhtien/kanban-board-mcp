@@ -78,6 +78,9 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         "\"/usr/bin/git\" push origin main",
         "git push origin main<in",
         "# don't wait\ngit push origin main",
+        // a `cd` through a variable nobody knows leaves the folder as it was
+        "cd ../base && cd \"$PWD/sub\" && git push",
+        "cd ../base && git pull && cd $PWD && git push",
     ];
     for command in refused {
         let out = said(&script, &ticket, Some("main"), command);
@@ -104,6 +107,7 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         "git push origin ai/x 2> main",
         "mkdir -p sub && cd sub; cd - && git push -u origin HEAD",
         "cd ../base && git pull; cd \"$KANBAN_WORKTREE\" && git push",
+        "cd ../base && git status; cd ${KANBAN_WORKTREE} && git push",
         "git push origin > push.log",
         "git push # publish the work",
         "(cd ../base && git status); git push",
