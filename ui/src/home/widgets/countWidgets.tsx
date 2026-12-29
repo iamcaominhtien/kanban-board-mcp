@@ -1,9 +1,31 @@
 /** The widgets that show a number: "Review", "Overdue", "Tokens this week" and "Apps". */
-import { short, sinceDay, weekday } from './format';
-import { CLOCK_ART, cypresses, foldedApps, SHEET_ART } from './shelfArt';
+import { age, short, sinceDay, weekday } from './format';
+import { SHEET_WIDE } from './moreArt';
+import { appTiles, CLOCK_ART, cypresses, foldedApps, SHEET_ART } from './shelfArt';
 import { opener } from './open';
 import type { WidgetProps } from './types';
-import { Art, Frame, Head } from './Widget';
+import { Art, Empty, Frame, Head } from './Widget';
+
+/** The two reviews that have waited longest, under their number. */
+function ReviewList({ reviews, now }: { reviews: NonNullable<WidgetProps['snapshot']>['reviews']; now: number }) {
+  return (
+    <>
+      <Art size="2x1">{SHEET_WIDE}</Art>
+      <Head right={short(reviews.length)}>To review</Head>
+      <span className="wg-list w-200">
+        {[...reviews]
+          .reverse()
+          .slice(0, 2)
+          .map((r) => (
+            <span key={r.key}>
+              <span className="wg-b wg-b-one b-16">{r.title}</span>
+              <span className="wg-s wg-one">{r.since ? `${r.by}, ${age(r.since, now)}` : r.by}</span>
+            </span>
+          ))}
+      </span>
+    </>
+  );
+}
 
 /** How many tickets wait for the person's review. A click opens the one that has waited longest. */
 export function Review(props: WidgetProps) {
@@ -21,13 +43,9 @@ export function Review(props: WidgetProps) {
       onOpen={oldest && opener(props, oldest.key)}
       openLabel="Open Review"
     >
-      {empty ? (
-        <>
-          <Head>Review</Head>
-          <span className="wg-grow" />
-          <span className="wg-s">Nothing to review.</span>
-        </>
-      ) : (
+      {empty && <Empty title="Review" words="Nothing to review." />}
+      {!empty && props.size === '2x1' && <ReviewList reviews={reviews} now={props.now} />}
+      {!empty && props.size !== '2x1' && (
         <>
           <Art size="1x1">{reviews.length < 1000 && SHEET_ART}</Art>
           <span className={reviews.length < 1000 ? 'wg-n' : 'wg-n n-42'}>{short(reviews.length)}</span>
@@ -106,18 +124,12 @@ export function Apps({ count = 0, onOpen, ...props }: WidgetProps & { count?: nu
       tone="deep"
       what="your apps"
       empty={count === 0}
-      onOpen={onOpen}
+      // at 2 × 1 each app is its own button
+      onOpen={props.size === '2x1' ? undefined : onOpen}
       openLabel="Open Apps"
     >
-      {count === 0 ? (
-        <>
-          <Head>Apps</Head>
-          <span className="wg-grow" />
-          <span className="wg-s">No app is chosen.</span>
-        </>
-      ) : (
-        foldedApps(count)
-      )}
+      {count === 0 && <Empty title="Apps" words="No app is chosen." />}
+      {count > 0 && (props.size === '2x1' ? appTiles(count, onOpen) : foldedApps(count))}
     </Frame>
   );
 }

@@ -1,4 +1,5 @@
 /** The drawings of the shelf (`design/detail/art.js`, `desk.js`): each colour is a name of the tokens. */
+import { short } from './format';
 import type { ReactNode } from 'react';
 
 /** The rings of the sun behind "Your turn": radius, colour and dashes. */
@@ -95,12 +96,17 @@ export function houses(states: readonly PullState[]): ReactNode {
   });
 }
 
+const MOON_WIDE: readonly [number, number, number] = [232, 72, 38];
+/** Where the moon stands in the widget of 1 × 1. */
+export const MOON_SMALL: readonly [number, number, number] = [112, 30, 26];
+
 /**
  * The moon of the 5 hours: the lit part is what is left of them.
  * @param used - The percent used, 0 to 100.
+ * @param at - Its centre and the radius of its inner ring, in pixels of the widget.
  */
-export function moon(used: number): ReactNode {
-  const [cx, cy, ring, r] = [232, 72, 38, 30];
+export function moon(used: number, [cx, cy, ring] = MOON_WIDE): ReactNode {
+  const r = ring - 8;
   const rings: readonly (readonly [number, string, string])[] = [
     [ring, 'paint-wave-mid', '9.6'],
     [ring + 7, 'paint-wave-light', '10.2'],
@@ -123,13 +129,13 @@ export function moon(used: number): ReactNode {
           />
         ))}
       </g>
-      <clipPath id={`moon-${used}`}>
+      <clipPath id={`moon-${cx}-${used}`}>
         <circle cx={cx} cy={cy} r={r} />
       </clipPath>
       <circle cx={cx} cy={cy} r={r} fill="var(--orange)" />
       <circle
         data-part="shade"
-        clipPath={`url(#moon-${used})`}
+        clipPath={`url(#moon-${cx}-${used})`}
         cx={cx - Math.round((2 * r * (100 - used)) / 100)}
         cy={cy}
         r={r}
@@ -231,6 +237,42 @@ export function foldedApps(count: number): ReactNode {
         );
       })}
       {count > 9 && <i className="app-more">+{count - shown}</i>}
+    </span>
+  );
+}
+
+/**
+ * The apps of the widget of 2 × 1: up to eight; with more, seven and "+n".
+ * @param onOpen - What a click on one does; which app it was comes with the list of the computer's apps (B15).
+ */
+export function appTiles(count: number, onOpen?: () => void): ReactNode {
+  const shown = count > 8 ? 7 : count;
+  return (
+    <span className="wg-apps wg-apps-8 wg-over">
+      {Array.from({ length: shown }, (_, i) => {
+        const [name, colour, glyph] = GLYPHS[i % GLYPHS.length];
+        return (
+          <button key={`${name} ${i}`} type="button" className="wg-app" aria-label={`Open ${name}`} onClick={onOpen}>
+            <i className={`app-${colour}`}>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                {glyph}
+              </svg>
+            </i>
+          </button>
+        );
+      })}
+      {count > 8 && (
+        <button type="button" className="wg-app app-more" aria-label="All apps" onClick={onOpen}>
+          +{short(count - shown)}
+        </button>
+      )}
     </span>
   );
 }

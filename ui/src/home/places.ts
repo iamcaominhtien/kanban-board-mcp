@@ -3,6 +3,7 @@
  * (`design/detail/desk.js`). A place whose widget is not built yet stays free.
  */
 import type { Place, Ratio } from './layout';
+import { widgetOf } from './widgets';
 
 type Line = readonly [string, Place['size'], number, number];
 
@@ -40,7 +41,7 @@ const SHELVES: Record<Ratio, Line[]> = {
     ...LEFT,
     ['next_up', '2x1', 6, 1],
     ['tokens', '2x1', 6, 0],
-    ['day_so_far', '2x1', 8, 0],
+    ['day_so_far', '4x1', 8, 0],
     ['people', '2x1', 8, 1],
     ['just_now', '2x1', 10, 1],
     ['review', '1x1', 12, 1],
@@ -87,4 +88,40 @@ function overlap(a: Place, b: Place): boolean {
   const [aw, ah] = a.size.split('x').map(Number);
   const [bw, bh] = b.size.split('x').map(Number);
   return a.col < b.col + bw && b.col < a.col + aw && a.row < b.row + bh && b.row < a.row + ah;
+}
+
+/** The first free place for `size`, column by column from the left and from the bottom row up. */
+function freePlace(taken: readonly Place[], id: string, size: Place['size'], cols: number, rows: number): Place | null {
+  const [wide, tall] = size.split('x').map(Number);
+  for (let col = 0; col + wide <= cols; col++) {
+    for (let row = 0; row + tall <= rows; row++) {
+      const place = { id, size, col, row };
+      if (!taken.some((other) => overlap(place, other))) return place;
+    }
+  }
+  return null;
+}
+
+/**
+ * `?home=1&widgets=next_up:2x1,release:6x1` shows those widgets as a shelf of their own, for looking at them before the
+ * gallery can place them. Nothing is stored; what finds no room in the window is left out.
+ * @param query - The address's query, with or without `?`.
+ * @param cols - How many columns the window has.
+ * @param rows - How many rows the shelf may have.
+ * @returns `null` when the address asks for no widgets.
+ */
+export function placesAsked(query: string, cols: number, rows: number): Place[] | null {
+  const asked = new URLSearchParams(query).get('widgets');
+  if (!asked) return null;
+  const places: Place[] = [];
+  for (const entry of asked.split(',')) {
+    const [id, size] = entry.split(':');
+    const widget = widgetOf(id);
+    // one the registry does not draw would leave a hole, and a second of the same would clash with the first
+    if (places.some((other) => other.id === id)) continue;
+    const known = widget?.sizes.find((s) => s === size);
+    const place = known && freePlace(places, id, known, cols, rows);
+    if (place) places.push(place);
+  }
+  return places;
 }

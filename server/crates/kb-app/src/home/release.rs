@@ -49,11 +49,14 @@ fn stone(state: &str) -> Option<&'static str> {
     }
 }
 
-/// The release that is not over and was changed last, with how far it is; `null` without one.
+/// The release that is not over and was changed last, with how far it is; `null` without one. With others that are not
+/// over, `also` names them, the one changed last first.
 pub async fn current(session: &Session, board: &Board) -> ApiResult<Value> {
-    let Some((release, ticket)) = open_releases(session, board).await?.into_iter().next() else {
+    let mut open = open_releases(session, board).await?.into_iter();
+    let Some((release, ticket)) = open.next() else {
         return Ok(Value::Null);
     };
+    let also: Vec<String> = open.map(|(row, ticket)| format!("Release {}, {}", row.version, ticket.title)).collect();
     let stones: Vec<&str> = release_ticket::Entity::find()
         .filter(release_ticket::Column::ReleaseId.eq(&release.ticket_id))
         .order_by_asc(release_ticket::Column::Position)
@@ -64,7 +67,7 @@ pub async fn current(session: &Session, board: &Board) -> ApiResult<Value> {
         .collect();
     let count = |wanted: &str| stones.iter().filter(|s| **s == wanted).count();
     let team = driving::see(session, &release).await?.into_iter().find_map(|seen| seen.team).map(|(member, _)| member);
-    Ok(json!({
+    let mut out = json!({
         "key": release.ticket_id,
         "version": release.version,
         "name": ticket.title,
@@ -77,7 +80,14 @@ pub async fn current(session: &Session, board: &Board) -> ApiResult<Value> {
         "stones": stones,
         "team": team.as_ref().map(|m| &m.name),
         "team_color": team.as_ref().map(|m| &m.color),
-    }))
+    });
+    // only with a second one, so that an answer without more to say keeps the keys of the sample
+    if let Value::Object(fields) = &mut out
+        && !also.is_empty()
+    {
+        fields.insert("also".into(), json!(also));
+    }
+    Ok(out)
 }
 
 /// Queued runs whose account is held until the usage limit opens again, the run waiting longest first.

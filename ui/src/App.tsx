@@ -61,6 +61,7 @@ import { DesktopMenuHost, type MenuView } from './components/desktop/DesktopMenu
 import { showColumn, takeAsked, type HomeAction } from './home/actions';
 import { doFromHome, openCard } from './home/fromHome';
 import { emitAppCommand } from './utils/appCommands';
+import { HomeBoardAi } from './components/assist/HomeBoardAi';
 import { aiKeys, useAiBoard, useAiSettings, useAiTeams, aiApi, type AiBoardData } from './api/ai';
 import { AiBoardContext, type AiBoardState } from './components/ai/aiUi';
 import { AiMembersPage } from './components/ai/AiMembersPage';
@@ -1023,6 +1024,7 @@ export default function App() {
       newTicket: handleOpenCreate,
       // the board of another project has to be drawn first
       showColumn: (status) => setTimeout(() => showColumn(status), 200),
+      boardAi: (project, text) => emitAppCommand({ command: 'home-board-ai', project, text }),
     });
   }
 
@@ -1282,6 +1284,7 @@ export default function App() {
                 onHome={openFromHome}
                 onView={showMenuView}
               />
+              <HomeBoardAi />
               <AssistOverlays />
               {!sidebarAsDrawer && !(docsFocus && boardShown && viewMode === 'docs') && (
                 <SidebarWithAssist {...sidebarProps} />

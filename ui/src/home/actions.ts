@@ -9,7 +9,39 @@ export type HomeAction =
   | { command: 'open-board'; project: string }
   | { command: 'open-column'; project: string; status: string }
   | { command: 'new-ticket'; project: string }
-  | { command: 'new-project' };
+  | { command: 'new-project' }
+  /** Asks Board AI this in a new chat: it costs what a question costs, so only a click on Home may send it. */
+  | { command: 'ask-board-ai'; project: string; text: string }
+  | { command: 'open-board-ai'; project: string };
+
+/** Where the words of a question wait for the tab that opens: an address must not be able to send one. */
+const ASK_KEY = 'kb.home.ask.';
+
+/** Keeps the question for the new tab and returns the name it is kept under. */
+function keepQuestion(text: string): string {
+  const name = crypto.getRandomValues(new Uint32Array(2)).join('-');
+  try {
+    // one whose tab never opened would stay for ever
+    Object.keys(window.localStorage)
+      .filter((key) => key.startsWith(ASK_KEY))
+      .forEach((key) => window.localStorage.removeItem(key));
+    window.localStorage.setItem(ASK_KEY + name, text);
+  } catch {
+    // nothing can be kept: the tab opens the panel with no question
+  }
+  return name;
+}
+
+/** The kept question, once: `null` for a name nothing is kept under, such as one typed into an address. */
+function takeQuestion(name: string): string | null {
+  try {
+    const text = window.localStorage.getItem(ASK_KEY + name);
+    window.localStorage.removeItem(ASK_KEY + name);
+    return text;
+  } catch {
+    return null;
+  }
+}
 
 /** The address of the app, as a query, that does what `action` asks. */
 export function addressOf(action: HomeAction): string {
@@ -23,6 +55,8 @@ export function addressOf(action: HomeAction): string {
   if (action.command === 'open-column') query.set('column', action.status);
   if (action.command === 'new-ticket') query.set('new', 'ticket');
   if (action.command === 'new-project') query.set('new', 'project');
+  if (action.command === 'open-board-ai') query.set('ask', '');
+  if (action.command === 'ask-board-ai') query.set('ask', keepQuestion(action.text));
   return `?${query.toString()}`;
 }
 
@@ -38,7 +72,7 @@ export function askApp(action: HomeAction): void {
 
 /**
  * What an address of the app asks for beyond what the app reads by itself (`proj`, `ticket`), taken out of `url`.
- * @param url - The page's address; `new`, `column` and `from` are removed from it.
+ * @param url - The page's address; `new`, `column`, `from` and `ask` are removed from it.
  */
 export function takeAsked(url: URL): HomeAction | null {
   const wanted = url.searchParams.get('new');
@@ -48,6 +82,12 @@ export function takeAsked(url: URL): HomeAction | null {
   url.searchParams.delete('new');
   url.searchParams.delete('column');
   url.searchParams.delete('from');
+  const ask = url.searchParams.get('ask');
+  url.searchParams.delete('ask');
+  if (ask !== null) {
+    const text = ask ? takeQuestion(ask) : null;
+    return text ? { command: 'ask-board-ai', project, text } : { command: 'open-board-ai', project };
+  }
   if (card) return { command: 'open-ticket', project, ticket: card };
   if (wanted === 'project') return { command: 'new-project' };
   if (wanted === 'ticket') return { command: 'new-ticket', project };

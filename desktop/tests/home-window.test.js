@@ -75,6 +75,17 @@ test('another window, an unknown command or a missing field asks for nothing', (
   assert.deepStrictEqual(sent, []);
   assert.strictEqual(homeCommand({ command: 'new-ticket', project: 7 }), null);
   assert.deepStrictEqual(homeCommand({ command: 'new-project' }), { command: 'new-project' });
+  // a question to Board AI takes its words; one without words is refused
+  assert.deepStrictEqual(homeCommand({ command: 'ask-board-ai', project: 'p1', text: 'Stuck?', extra: 1 }), {
+    command: 'ask-board-ai',
+    project: 'p1',
+    text: 'Stuck?',
+  });
+  assert.strictEqual(homeCommand({ command: 'ask-board-ai', project: 'p1', text: '' }), null);
+  assert.deepStrictEqual(homeCommand({ command: 'open-board-ai', project: 'p1' }), {
+    command: 'open-board-ai',
+    project: 'p1',
+  });
 });
 
 test('with the app window closed it is opened, and the command goes once its page listens', () => {

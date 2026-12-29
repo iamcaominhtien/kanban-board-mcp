@@ -9,7 +9,9 @@ use serde_json::Value;
 use kb_ai_work::releases::RunEnd;
 use kb_base::{ApiError, ApiResult};
 use kb_db::Session;
-use kb_db::entities::{ai_run, ai_team, mcp_client, member, project, release, release_ticket, ticket};
+use kb_db::entities::{
+    ai_project_settings, ai_run, ai_team, mcp_client, member, project, release, release_ticket, ticket,
+};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 
 use super::Asked;
@@ -175,6 +177,8 @@ pub struct Board {
     pub runs: Vec<Run>,
     /// The settings of the AI teams, by member.
     pub teams: HashMap<String, ai_team::Model>,
+    /// The projects whose AI is paused as a whole.
+    pub paused_all: HashSet<String>,
     /// Failed runs that their running release tries again by itself: no failure to see to.
     pub retried: HashSet<String>,
     /// The sessions from outside that last wrote to a ticket and are still at work.
@@ -211,6 +215,8 @@ impl Board {
         let tickets = tickets(session, &ids).await?;
         let mut runs = runs(session).await?;
         runs.retain(|run| ids.contains(run.project_id.as_str()));
+        let settings = ai_project_settings::Entity::find().all(session).await?;
+        let paused_all = settings.into_iter().filter(|s| s.paused_all).map(|s| s.project_id).collect();
         let teams = ai_team::Entity::find().all(session).await?.into_iter().map(|t| (t.id.clone(), t)).collect();
         let mut outside = mcp_client::Entity::find().all(session).await?;
         // the one that wrote last comes last, and speaks for its ticket
@@ -242,6 +248,7 @@ impl Board {
             tickets,
             runs,
             teams,
+            paused_all,
             retried,
             outside,
             questions,

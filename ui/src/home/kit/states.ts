@@ -10,7 +10,8 @@ import type { WidgetProps } from '../widgets/types';
 /** The moment the samples are drawn at: a Wednesday afternoon, in this computer's zone. */
 export const NOW = new Date(2026, 9, 14, 14, 32).getTime();
 
-const at = (day: number, hour: number, minute = 0) => new Date(2026, 9, day, hour, minute).toISOString();
+/** A time of October 2026 on this computer. */
+export const at = (day: number, hour: number, minute = 0) => new Date(2026, 9, day, hour, minute).toISOString();
 
 export interface KitState {
   /** `widgets.<part>.<state>`. */
@@ -21,13 +22,17 @@ export interface KitState {
   snapshot: HomeSnapshot;
   /** For "Apps": how many there are, and whether a click opens them. */
   apps?: number;
+  /** The name of Home's project, for the states where the app shows another one. */
+  otherProject?: string;
   /** What is clicked, hovered or focused to reach the state. */
   play?: (tile: HTMLElement) => void | Promise<void>;
 }
 
-const LONG = 'Giữ trạng thái bộ lọc khi người dùng tải lại trang hoặc đổi dự án';
+/** A title as long as they come. */
+export const LONG = 'Giữ trạng thái bộ lọc khi người dùng tải lại trang hoặc đổi dự án';
 
-const snapshot = (over: Partial<HomeSnapshot> = {}): HomeSnapshot => ({
+/** The answer of the board, with only what a sample needs. */
+export const snapshot = (over: Partial<HomeSnapshot> = {}): HomeSnapshot => ({
   at: new Date(NOW).toISOString(),
   project: { id: 'p1', name: 'Kanban Redesign', prefix: 'KAN' },
   projects: [],
@@ -88,9 +93,10 @@ const button = (tile: HTMLElement, words: string) =>
   [...tile.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === words);
 
 /** A turn of the page: what a click started is drawn by then. */
-const turn = () => new Promise((done) => setTimeout(done, 50));
+export const turn = () => new Promise((done) => setTimeout(done, 50));
 
-const press =
+/** Presses the buttons of these names, one after the other. */
+export const press =
   (...words: string[]) =>
   async (tile: HTMLElement) => {
     for (const word of words) {
@@ -99,13 +105,15 @@ const press =
     }
   };
 
-const mark = (words: string, name: string) => (tile: HTMLElement) => button(tile, words)?.classList.add(name);
-const focus = (words: string) => (tile: HTMLElement) => button(tile, words)?.focus();
+/** Draws a button as hovered or pressed. */
+export const mark = (words: string, name: string) => (tile: HTMLElement) => button(tile, words)?.classList.add(name);
+/** Puts the focus on a button. */
+export const focus = (words: string) => (tile: HTMLElement) => button(tile, words)?.focus();
 
-type Rest = Partial<Pick<KitState, 'apps' | 'play'>>;
+type Rest = Partial<Pick<KitState, 'apps' | 'otherProject' | 'play'>>;
 
 /** The states of one part: loading and failed come with every widget. */
-function part(
+export function part(
   widget: string,
   size: WidgetSize,
   filled: Record<string, [HomeSnapshot, Rest?]>,
@@ -126,8 +134,10 @@ function part(
   ];
 }
 
-const asks = (...questions: Question[]) => snapshot({ questions, doneToday: 2 });
-const one = (id: string, over: Partial<Question> = {}) => asks(question(id, over));
+/** The board with these questions open. */
+export const asks = (...questions: Question[]) => snapshot({ questions, doneToday: 2 });
+/** The board with one open question. */
+export const one = (id: string, over: Partial<Question> = {}) => asks(question(id, over));
 
 function yourTurn(): KitState[] {
   const full = one('normal');
@@ -164,9 +174,16 @@ function yourTurn(): KitState[] {
   );
 }
 
-const reviews = (count: number) =>
+/** The board with so many reviews. */
+export const reviews = (count: number) =>
   snapshot({
-    reviews: Array.from({ length: count }, (_, i) => ({ key: `KAN-${i + 1}`, title: '', by: '', since: null })),
+    reviews: Array.from({ length: count }, (_, i) => ({
+      key: `KAN-${i + 1}`,
+      // the two that are listed, the last first, as the design's long sample has them
+      title: i === count - 1 ? LONG : 'Keyboard reorder for columns',
+      by: i === count - 1 ? 'Nguyễn Thị Phương Thảo' : 'Tran Vu',
+      since: at(i === count - 1 ? -82 : 13, 14, 32),
+    })),
   });
 
 const overdue = (count: number) =>
@@ -212,14 +229,16 @@ const pulls = (first: number) =>
     ],
   });
 
-const account = (name: string, used: number, over: Partial<HomeUsage> = {}): HomeUsage => ({
+/** One account's reading. */
+export const account = (name: string, used: number, over: Partial<HomeUsage> = {}): HomeUsage => ({
   account: name,
   fiveHour: { used, resetsAt: at(14, 16, 40) },
   sevenDay: { used: 41, resetsAt: at(19, 9) },
   readAt: at(14, 14, 20),
   ...over,
 });
-const uses = (...usage: HomeUsage[]) => snapshot({ usage });
+/** The board with these readings. */
+export const uses = (...usage: HomeUsage[]) => snapshot({ usage });
 
 function claudeUsage(): KitState[] {
   const full = uses(account('main', 62));

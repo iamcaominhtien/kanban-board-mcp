@@ -1,0 +1,84 @@
+/**
+ * "Ticket": one ticket an AI is at, with its steps as a brush stroke. It takes the first of In progress, then of
+ * Review, that a team or an outside AI has to do with.
+ */
+import { stepLine } from '../cards';
+import { listed, type Listed } from './cardsOf';
+import { brush, type Stroke } from './moreArt';
+import { opener } from './open';
+import type { WidgetProps } from './types';
+import { Art, Empty, Frame, Head, type Tone } from './Widget';
+
+const TONES: Record<Stroke, Tone> = {
+  working: 'work',
+  waits: 'orange',
+  own: 'own',
+  quiet: 'sky',
+  failed: 'failed',
+  finished: 'green',
+};
+
+/** Which of the six ways the ticket stands. */
+export function strokeOf({ ticket }: Listed): Stroke {
+  if (ticket.why === 'waits' || ticket.worker?.state === 'ask') return 'waits';
+  if (ticket.why === 'failed' || ticket.worker?.state === 'stuck') return 'failed';
+  if (ticket.why === 'quiet') return 'quiet';
+  if (ticket.worker?.state === 'done') return 'finished';
+  return ticket.worker?.kind === 'outside' ? 'own' : 'working';
+}
+
+const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
+
+/** The line under the title: what the team does now, or what stopped it. */
+function lineOf({ ticket }: Listed, stroke: Stroke): string {
+  const note = ticket.note ?? '';
+  switch (stroke) {
+    case 'waits':
+      return 'Waits for your answer';
+    case 'finished':
+      return ticket.status === 'review' ? 'Finished, now in Review' : 'Finished';
+    case 'quiet':
+      return note || 'No step for a while';
+    case 'failed':
+      return note || 'The run failed';
+    case 'own':
+      return note ? `Your Claude Code is ${lower(note)}` : 'Your Claude Code is at work';
+    default:
+      return note || 'At work';
+  }
+}
+
+/** One ticket an AI is at, with how far it is. */
+export function Ticket(props: WidgetProps) {
+  const found = listed(props.snapshot, 'in-progress', 'review').find(({ ticket }) => ticket.worker);
+  const stroke = found ? strokeOf(found) : 'working';
+  let part = 0;
+  if (found) part = stroke === 'finished' ? 1 : found.card.done / (found.card.total || 1);
+  return (
+    <Frame
+      {...props}
+      id="ticket"
+      name="Ticket"
+      tone={found ? TONES[stroke] : 'work'}
+      what="this ticket"
+      face={`${found?.card.key}/${stroke}`}
+      title={found?.card.title}
+      empty={!found}
+      onOpen={found && opener(props, found.card.key)}
+      openLabel="Open Ticket"
+    >
+      {found ? (
+        <>
+          <Art size="2x1">{brush(part, stroke)}</Art>
+          <Head right={stepLine(found.card, props.now) || undefined}>{found.card.whoName}</Head>
+          <span className="wg-b wg-b-one b-18 up-6">{found.card.title}</span>
+          <span className={`wg-s wg-one${stroke === 'waits' ? ' t-brown' : ''}${stroke === 'failed' ? ' t-red' : ''}`}>
+            {lineOf(found, stroke)}
+          </span>
+        </>
+      ) : (
+        <Empty title="Ticket" words="No ticket is chosen." />
+      )}
+    </Frame>
+  );
+}

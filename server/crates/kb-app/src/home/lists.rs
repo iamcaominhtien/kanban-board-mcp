@@ -97,26 +97,51 @@ fn urgency(priority: &str) -> u8 {
     }
 }
 
-/// The ticket to start next: in To do, waiting for nothing, and one somebody can work on.
+/// The ticket to start next: in To do, waiting for nothing, nobody on it, and one somebody can work on.
 /// By priority, then due date, then age.
+///
+/// `team` is the team a run of it would go to, as `POST /tickets/{id}/ai/run` picks it: the assigned one, else the
+/// project's only team. It is `null` when there is none to pick; `teams` then says how many the project has.
+/// `assignee` names another person the ticket is on: a run takes it off them.
 pub fn next_up(board: &Board) -> Value {
     let open: HashSet<&str> = board.tickets.iter().filter(|t| t.is_open()).map(|t| t.id.as_str()).collect();
     let parents: HashSet<&str> =
         board.tickets.iter().filter(|t| t.is_open()).filter_map(|t| t.parent_id.as_deref()).collect();
+    // a run waiting its turn leaves its ticket in To do, and so does a session from outside until it moves it
+    let runs = board.runs.iter().filter(|r| kb_ai_run::runs::ACTIVE.contains(&r.state.as_str()));
+    let busy: HashSet<&str> = runs
+        .filter_map(|r| r.ticket_id.as_deref())
+        .chain(board.outside.iter().filter_map(|r| r.ticket_id.as_deref()))
+        .collect();
     let free = |t: &&Ticket| {
         // a release is not worked on by hand, and a story with open parts is started through them
         if t.kind == "release" || (t.kind == "story" && parents.contains(t.id.as_str())) {
             return false;
         }
         let blockers: Vec<String> = serde_json::from_str(&t.blocked_by).unwrap_or_default();
-        t.status == "todo" && !t.pending && !blockers.iter().any(|key| *key != t.id && open.contains(key.as_str()))
+        t.status == "todo"
+            && !t.pending
+            && !busy.contains(t.id.as_str())
+            && !blockers.iter().any(|key| *key != t.id && open.contains(key.as_str()))
     };
     let due = |t: &Ticket| t.due_date.clone().filter(|d| !d.is_empty());
     let next = board.tickets.iter().filter(free).min_by_key(|t| {
         let due = due(t);
         (urgency(&t.priority), due.is_none(), due, time(&t.created_at), t.id.clone())
     });
-    next.map_or(Value::Null, |t| json!({"key": t.id, "title": t.title, "priority": t.priority, "due": due(t)}))
+    next.map_or(Value::Null, |t| {
+        let teams: Vec<_> = board.members.values().filter(|m| m.kind == "ai" && m.project_id == t.project_id).collect();
+        let only = (teams.len() == 1).then(|| teams[0]);
+        let team = board.member(t.assignee.as_deref()).filter(|m| m.kind == "ai").or(only);
+        let assignee = board.named_on(t.assignee.as_deref()).filter(|m| m.kind == "human" && !board.person.is(&m.name));
+        json!({"key": t.id, "title": t.title, "priority": t.priority, "due": due(t), "project_id": t.project_id,
+               "assignee": assignee.map(|m| &m.name),
+               "team": team.map(|m| {
+                   // a run of it would wait in the queue until somebody resumes it
+                   let paused = board.paused_all.contains(&t.project_id) || board.teams.get(&m.id).is_some_and(|p| p.paused);
+                   json!({"id": m.id, "name": m.name, "paused": paused})
+               }), "teams": teams.len()})
+    })
 }
 
 /// Open tickets whose criteria are all ticked and whose last check did not fail.

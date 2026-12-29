@@ -62,6 +62,8 @@ export function DesktopMenuHost({ view, onSettings, onNewTicket, onHome, onView 
         case 'open-ticket':
         case 'open-board':
         case 'open-column':
+        case 'ask-board-ai':
+        case 'open-board-ai':
           return l.onHome(msg as unknown as HomeAction);
         case 'view':
           return l.onView(msg.view as MenuView);

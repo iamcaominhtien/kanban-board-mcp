@@ -29,9 +29,9 @@ const snapshot = (over: Partial<HomeSnapshot> = {}): HomeSnapshot => ({
 
 const ask = vi.fn();
 
-function show(id: string, data: HomeSnapshot, off = false) {
+function show(id: string, data: HomeSnapshot, off = false, size = widgetOf(id)!.sizes[0]) {
   const Body = widgetOf(id)!.component;
-  const props = { size: widgetOf(id)!.sizes[0], state: 'ready' as const, now: NOW, off, otherProject: null };
+  const props = { size, state: 'ready' as const, now: NOW, off, otherProject: null };
   const view = render(<Body {...props} snapshot={data} ask={ask} retry={vi.fn()} />);
   return (next: HomeSnapshot) => view.rerender(<Body {...props} snapshot={next} ask={ask} retry={vi.fn()} />);
 }
@@ -213,6 +213,17 @@ describe('Your turn, when things change around it', () => {
     await wait(10_000);
     await wait();
     expect(said()).toContain('Answered. The team goes on when its other question has an answer too.');
+  });
+
+  it('lets the 3x1 size say on two lines that the team still waits, with all of it in the tooltip', async () => {
+    get.mockResolvedValue({ data: [question('q1', { state: 'answered', waitsForOther: true })] });
+    show('your_turn', snapshot({ questions: [question('q1')] }), false, '3x1');
+    await click('In the URL');
+    await wait(10_000);
+    await wait();
+    const line = 'Answered. The team goes on when its other question has an answer too.';
+    expect(screen.getByText(line).className).toBe('wg-b');
+    expect(screen.getByTitle(line).tagName).toBe('SECTION');
   });
 
   it('keeps why "Undo" failed while the answer goes', async () => {

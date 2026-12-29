@@ -11,6 +11,8 @@ export interface WidgetProps {
   state: 'loading' | 'failed' | 'ready';
   /** The minute it is now, in milliseconds: ages are counted from it. */
   now: number;
+  /** When the person came back from the absence the answer tells about, in milliseconds. */
+  backAt?: number;
   /** No connection: what acts is off. */
   off: boolean;
   /** The name of Home's project, when the app shows another one. */

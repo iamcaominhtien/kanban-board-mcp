@@ -1,7 +1,7 @@
 /** "Claude usage": how much of the 5 hours and of the week is used, as the last AI run reported it. */
 import type { HomeUsage } from '../types';
 import { age, when } from './format';
-import { moon } from './shelfArt';
+import { MOON_SMALL, moon } from './shelfArt';
 import type { WidgetProps } from './types';
 import { Art, Frame, Head } from './Widget';
 
@@ -61,6 +61,37 @@ export function ClaudeUsage(props: WidgetProps) {
       ? [shown.account, rest].filter(Boolean).join('. ')
       : rest;
   const week = shown?.sevenDay ? `week ${shown.sevenDay.used}%` : null;
+  let body = (
+    <>
+      <Head>Claude usage</Head>
+      <span className="wg-grow" />
+      <span className="wg-s">
+        {shown || props.size === '1x1' ? 'No reading yet.' : 'No reading yet. It comes with the next AI run.'}
+      </span>
+    </>
+  );
+  if (shown && five && props.size === '1x1') {
+    body = (
+      <>
+        <Art size="1x1">{moon(used, MOON_SMALL)}</Art>
+        <Head>Claude</Head>
+        <span className="wg-n n-42 wg-pct">{used}%</span>
+        {note(shown, 1, props.now) && <span className="wg-s low">{note(shown, 1, props.now)}</span>}
+      </>
+    );
+  } else if (shown && five) {
+    body = (
+      <>
+        <Art size="2x1">{moon(used)}</Art>
+        <Head>Claude, 5 hours</Head>
+        <span className="wg-n n-56 up-14">{used}%</span>
+        <span className="wg-s wg-note low">
+          {[note(shown, others.length + 1, props.now), week].filter(Boolean).join(', ')}
+        </span>
+        {rest && <span className="sr">{rest}</span>}
+      </>
+    );
+  }
   return (
     <Frame
       {...props}
@@ -71,23 +102,7 @@ export function ClaudeUsage(props: WidgetProps) {
       empty={!five}
       title={tip || undefined}
     >
-      {shown && five ? (
-        <>
-          <Art size="2x1">{moon(used)}</Art>
-          <Head>Claude, 5 hours</Head>
-          <span className="wg-n n-56 up-14">{used}%</span>
-          <span className="wg-s wg-note low">
-            {[note(shown, others.length + 1, props.now), week].filter(Boolean).join(', ')}
-          </span>
-          {rest && <span className="sr">{rest}</span>}
-        </>
-      ) : (
-        <>
-          <Head>Claude usage</Head>
-          <span className="wg-grow" />
-          <span className="wg-s">{shown ? 'No reading yet.' : 'No reading yet. It comes with the next AI run.'}</span>
-        </>
-      )}
+      {body}
     </Frame>
   );
 }

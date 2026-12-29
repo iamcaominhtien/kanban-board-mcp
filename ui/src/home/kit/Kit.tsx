@@ -12,6 +12,7 @@ import { Apps } from '../widgets/countWidgets';
 import { widgetOf } from '../widgets';
 import './kit.css';
 import { ANSWERS, NOW, question, STATES, UNFINISHED, type KitState } from './states';
+import { MORE_STATES, UNSTARTED } from './statesMore';
 
 const reply = (config: InternalAxiosRequestConfig, data: unknown, status = 200): AxiosResponse => ({
   data,
@@ -24,6 +25,13 @@ const reply = (config: InternalAxiosRequestConfig, data: unknown, status = 200):
 /** A refused request, as axios rejects one. */
 const refuse = (config: InternalAxiosRequestConfig, detail: string) =>
   Promise.reject(Object.assign(new Error(detail), { response: reply(config, { detail }, 409) }));
+
+/** The page of the day each sample project has; a project that is not here has none, like a board without one. */
+const DAYS: Record<string, { day: { text: string }; needs_yes: { total: number } }> = {
+  p1: { day: { text: 'KAN-140 is stuck on your answer.' }, needs_yes: { total: 0 } },
+  'p-yes': { day: { text: 'KAN-140 is stuck on your answer.' }, needs_yes: { total: 1 } },
+  'p-long': { day: { text: 'Chuyển mọi vé quá hạn sang tuần sau và báo cho người làm.' }, needs_yes: { total: 0 } },
+};
 
 /** Answers the requests the widgets make; nothing leaves the page. */
 const sampleServer: AxiosAdapter = (config) => {
@@ -40,6 +48,12 @@ const sampleServer: AxiosAdapter = (config) => {
     // an answer that is still on its way is never answered here
     if (!after) return new Promise(() => undefined);
     return Promise.resolve(reply(config, [question(id, { state: after })]));
+  }
+  const day = /^\/api\/projects\/([\w-]+)\/board-ai$/.exec(url);
+  if (day) return DAYS[day[1]] ? Promise.resolve(reply(config, DAYS[day[1]])) : refuse(config, 'Not found');
+  if (url.endsWith('/ai/run')) {
+    if (url.includes(UNSTARTED)) return refuse(config, 'Claude is not signed in.');
+    return Promise.resolve(reply(config, {}));
   }
   if (url.startsWith('/tickets/')) {
     // the refused one has a fifth criterion, added after the list was read
@@ -68,7 +82,7 @@ function Tile({ sample }: { sample: KitState }) {
     state: sample.state,
     now: NOW,
     off: false,
-    otherProject: null,
+    otherProject: sample.otherProject ?? null,
     ask: none,
     retry: none,
   };
@@ -110,7 +124,7 @@ export default function Kit({ only }: { only: string | null }) {
       client.defaults.adapter = adapter;
     };
   }, []);
-  const all = [...STATES, ...BOARD_SAMPLES];
+  const all = [...STATES, ...MORE_STATES, ...BOARD_SAMPLES];
   const shown = only ? all.filter((s) => s.id === only) : all;
   return (
     <main className="desk is-live kit">

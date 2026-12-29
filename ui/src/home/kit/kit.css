@@ -30,3 +30,16 @@
 .desk .kit-tile.kit-2x2 {
   height: var(--size-294);
 }
+.desk .kit-tile.kit-3x1 {
+  width: var(--size-448);
+}
+.desk .kit-tile.kit-4x1 {
+  width: var(--size-602);
+}
+.desk .kit-tile.kit-6x1 {
+  width: var(--size-910);
+}
+.desk .kit-tile.kit-6x2 {
+  width: var(--size-910);
+  height: var(--size-294);
+}
