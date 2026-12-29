@@ -37,6 +37,8 @@ const OPEN_MAX: usize = 20;
 const QUIET_DAYS: i64 = 30;
 /// How long after a comment no other one is written or suggested on the ticket, in days.
 const COMMENT_DAYS: i64 = 7;
+/// How long a priority Board AI changed stays before it may change it again.
+const PRIORITY_DAYS: i64 = 7;
 /// So many Undo of one kind...
 const UNDOS: usize = 3;
 /// ...in so many days take the kind back to "Asks me".
@@ -133,6 +135,10 @@ fn held_back(candidate: &Candidate, rows: &[board_action::Model]) -> bool {
             state::REFUSED => after(row.decided_at.as_ref(), quiet),
             state::UNDONE => after(row.undone_at.as_ref(), quiet),
             // done, and changed back by hand since: that is a No too
+            // one step a week: a rule does not raise in the next round what it just raised
+            state::DONE if candidate.kind == Kind::Priority && after(Some(&row.created_at), since(PRIORITY_DAYS)) => {
+                true
+            }
             state::DONE => {
                 let new = |c: &Value| c.get("new").or_else(|| c.get("tag")).cloned();
                 candidate.kind != Kind::Comment
@@ -344,8 +350,11 @@ async fn claim(id: &str, by: &str) -> Result<board_action::Model, Failed> {
     let before = row(id).await?;
     let stale = (time::now() - chrono::Duration::seconds(CLAIM_DEAD)).with_timezone(&Utc);
     let dead = before.decided_at.is_some() && !after(before.decided_at.as_ref(), stale);
-    if before.state != state::SUGGESTED || (before.decided_at.is_some() && !dead) {
+    if before.state != state::SUGGESTED {
         return Err(answered(&before));
+    }
+    if before.decided_at.is_some() && !dead {
+        return Err(answered(&settled(id).await?));
     }
     let mut free = Condition::any().add(board_action::Column::DecidedAt.is_null());
     if let Some(left) = &before.decided_at {
@@ -362,7 +371,21 @@ async fn claim(id: &str, by: &str) -> Result<board_action::Model, Failed> {
         .await?;
     session.commit().await?;
     let now = row(id).await?;
-    if taken.rows_affected == 0 { Err(answered(&now)) } else { Ok(now) }
+    if taken.rows_affected == 0 { Err(answered(&settled(id).await?)) } else { Ok(now) }
+}
+
+/// The row once whoever claimed it is through, or as it is after three seconds: somebody who answers at the same
+/// moment is told what the other did.
+async fn settled(id: &str) -> Result<board_action::Model, Failed> {
+    let mut now = row(id).await?;
+    for _ in 0..30 {
+        if now.state != state::SUGGESTED || now.decided_at.is_none() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        now = row(id).await?;
+    }
+    Ok(now)
 }
 
 /// Gives a claimed suggestion back: the change was refused, so it waits again. A claim somebody else has taken over
@@ -421,6 +444,29 @@ const PAUSED: &str = "Everything AI is paused. Resume it, then say Yes.";
 fn starts_a_team(kind: Kind, change: &Value, board: &Board) -> bool {
     let team = || change.get("new").and_then(Value::as_str).and_then(|id| board.members.get(id));
     matches!(kind, Kind::Start | Kind::Assign) && team().is_some_and(|m| m.kind == "ai")
+}
+
+/// Whether a Yes to this suggestion starts a team, which is asked once more.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn would_start_a_team(row: &board_action::Model) -> Result<bool, DbErr> {
+    let board = Board::load(&database::session(), &row.project_id).await?;
+    Ok(Kind::of(&row.kind).is_some_and(|kind| starts_a_team(kind, &change_of(row), &board)))
+}
+
+/// Whether an Undo of this change stops a team at work, which is asked once more.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn would_stop_a_team(row: &board_action::Model) -> Result<bool, DbErr> {
+    if row.state != state::DONE || change_of(row).get("run_id").is_none() {
+        return Ok(false);
+    }
+    let board = Board::load(&database::session(), &row.project_id).await?;
+    Ok(board.has_run(&row.ticket_id))
 }
 
 /// Yes: makes the suggested change as the person who asks. `always`: then set its kind to "Does it".
@@ -496,6 +542,20 @@ pub async fn no(id: &str, by: &str) -> Result<board_action::Model, Failed> {
     Ok(refused)
 }
 
+/// 409 when the ticket of the row, or the other one its change touches, is held by a release.
+async fn refuse_in_release(row: &board_action::Model, kind: Kind, change: &Value) -> Result<(), Failed> {
+    let board = Board::load(&database::session(), &row.project_id).await?;
+    for id in std::iter::once(row.ticket_id.as_str()).chain(plan::other_ticket(kind, change)) {
+        let why = match board.held(id).release {
+            Some(may::Release::Approved) => format!("{id} is in a release that is approved."),
+            Some(may::Release::Runs) => format!("{id} is in a release that runs."),
+            None => continue,
+        };
+        return Err(ApiError::conflict(why).into());
+    }
+    Ok(())
+}
+
 /// Undo: takes a change back. Returns the row and, when the kind went back to "Asks me" by this, the kind.
 ///
 /// # Errors
@@ -513,6 +573,10 @@ pub async fn undo(id: &str, by: &str) -> Result<(board_action::Model, Option<Kin
         return Err(taken("already", None));
     }
     let change = change_of(&before);
+    // stopping a team is always possible; a ticket of a release that is approved or runs is not changed, also not back
+    if change.get("run_id").is_none() {
+        refuse_in_release(&before, kind, &change).await?;
+    }
     // the lines the Activity gets now say that they put something back
     let kept = ctx::scope(async {
         let _ = activity::set_put_back();

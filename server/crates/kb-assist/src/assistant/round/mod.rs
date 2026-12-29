@@ -371,7 +371,7 @@ async fn has_news(project_id: &str, id: &str, facts: &Facts, changes: Changes, f
     };
     let full = || rounds().filter(board_round::Column::Kind.eq("full"));
     let last_full = full().filter(board_round::Column::EndedAt.is_not_null()).one(&session).await?;
-    if last_full.is_some_and(|r| r.error.is_some()) {
+    if last_full.as_ref().is_some_and(|r| r.error.is_some()) {
         return Ok(true);
     }
     let read = full()
@@ -379,15 +379,19 @@ async fn has_news(project_id: &str, id: &str, facts: &Facts, changes: Changes, f
         .filter(board_round::Column::Ai.is_in(["used", "nothing_new"]))
         .one(&session)
         .await?;
-    let Some(baseline) = read else { return Ok(found > 0) };
+    let written_since = |started_at: &str| {
+        let since = parse_iso(Some(started_at)).map(|at| at.with_timezone(&Utc));
+        facts.tickets.iter().any(|t| rules::written_at(t) > since)
+    };
+    // no round has asked yet: what was written since the last round is new to the AI, with a finding or without
+    let Some(baseline) = read else { return Ok(found > 0 || last_full.is_some_and(|r| written_since(&r.started_at))) };
     if changes != Changes::default() {
         return Ok(true);
     }
-    let since = parse_iso(Some(&baseline.started_at)).map(|at| at.with_timezone(&Utc));
     let moved = Condition::any().add(board_round::Column::New.gt(0)).add(board_round::Column::Resolved.gt(0));
     let later = rounds().filter(board_round::Column::StartedAt.gt(baseline.started_at.as_str())).filter(moved);
     let came_or_went = later.one(&session).await?.is_some();
-    Ok(came_or_went || facts.tickets.iter().any(|t| rules::written_at(t) > since))
+    Ok(came_or_went || written_since(&baseline.started_at))
 }
 
 /// The tickets that were moved to done yesterday, in progress, and blocked.

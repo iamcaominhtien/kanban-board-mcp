@@ -1243,3 +1243,69 @@ async fn an_ai_that_obeys_a_hostile_comment_moves_nothing() {
     assert!(mine.iter().all(|(_, state)| state == "suggested"), "{mine:?}");
     assert!(ticket::Entity::find_by_id(&nine).one(&database::session()).await.expect("read").is_some());
 }
+
+/// Two answers at the same moment: the one that comes second is told what the first did.
+#[tokio::test]
+async fn the_loser_of_two_answers_reads_what_the_winner_did() {
+    let _guard = init().await;
+    let b = board().await;
+    let one = plain(&b.pid, &b.person, "Import data").await;
+    ahead(7);
+    let row = plant(&b.pid, "priority", &one, json!({"field": "priority", "old": "medium", "new": "high"})).await;
+    let (first, second) = tokio::join!(yes(&row), as_person("Ha My", tidy::yes(&row, "Ha My", false)));
+    let (winner, loser) = match (first, second) {
+        (Ok(done), Err(taken)) | (Err(taken), Ok(done)) => (done, taken),
+        _ => panic!("one answer counts"),
+    };
+    let Failed::Taken(body) = loser else { panic!("a 409") };
+    assert_eq!(body["state"], "done", "{body}");
+    assert_eq!(body["decided_by"].as_str(), winner.decided_by.as_deref());
+}
+
+/// On "Does it" a rule raises a priority one step, not one step in every round that follows.
+#[tokio::test]
+async fn a_priority_does_not_climb_again_in_the_next_round() {
+    let _guard = init().await;
+    let b = board().await;
+    all_does(&b.pid).await;
+    let due = plain(&b.pid, &b.person, "Release notes").await;
+    change(&due, |t| t.due_date = Set(Some(date(6)))).await;
+    ahead(7);
+    full_round(&b.pid, json!([])).await;
+    assert_eq!(read(&due).await.priority, "high");
+    ahead(8);
+    full_round(&b.pid, json!([])).await;
+    assert_eq!(read(&due).await.priority, "high");
+}
+
+/// What is in a release that is approved or runs is not changed through Board AI, also not back.
+#[tokio::test]
+async fn undo_leaves_a_ticket_of_an_approved_release_as_it_is() {
+    let _guard = init().await;
+    let b = board().await;
+    let one = plain(&b.pid, &b.person, "Import data").await;
+    ahead(7);
+    let row = plant(&b.pid, "priority", &one, json!({"field": "priority", "old": "medium", "new": "high"})).await;
+    yes(&row).await.unwrap_or_else(|e| panic!("yes: {:?}", api_error(e)));
+    in_release(&b.pid, &one, "approved").await;
+    let (status, detail) = api_error(as_person(BY, tidy::undo(&row, BY)).await.expect_err("in a release"));
+    assert_eq!((status, detail), (409, format!("{one} is in a release that is approved.")));
+    assert_eq!(read(&one).await.priority, "high");
+    assert_eq!(tidy::row(&row).await.expect("the row").state, "done");
+}
+
+/// The Activity says that a comment was taken back.
+#[tokio::test]
+async fn undo_of_a_comment_is_written_in_the_activity() {
+    let _guard = init().await;
+    let b = board().await;
+    let one = plain(&b.pid, &b.person, "Comment").await;
+    ahead(7);
+    let row = plant(&b.pid, "comment", &one, json!({"comment": "Who takes it?"})).await;
+    yes(&row).await.unwrap_or_else(|e| panic!("yes: {:?}", api_error(e)));
+    as_person(BY, tidy::undo(&row, BY)).await.unwrap_or_else(|e| panic!("undo: {:?}", api_error(e)));
+    let log = list_of(&read(&one).await.activity_log);
+    let entry = log.iter().find(|e| e["put_back"] == true).expect("the line of the Undo");
+    assert_eq!((entry["field"].as_str(), entry["actor"].as_str()), (Some("comment"), Some(BY)));
+    assert_eq!((entry["from"].as_str(), entry["to"].clone()), (Some("Who takes it?"), Value::Null));
+}

@@ -56,7 +56,7 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
 }
 
 /// The other ticket a change also writes on.
-fn other_ticket(kind: Kind, change: &Value) -> Option<&str> {
+pub(super) fn other_ticket(kind: Kind, change: &Value) -> Option<&str> {
     match kind {
         Kind::Link => change.get("link").and_then(|l| l.get("ticket_id")).and_then(Value::as_str),
         Kind::Duplicate => change.get("duplicate_of").and_then(Value::as_str),

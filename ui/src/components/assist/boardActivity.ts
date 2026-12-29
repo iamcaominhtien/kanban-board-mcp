@@ -30,11 +30,19 @@ function tagFact(entry: ActivityEntry): string | null {
   return tag ? `added the tag “${tag}”` : null;
 }
 
+/** What an Undo took away that has no old value to name: a comment, a link, a criterion. */
+function goneFact({ field, from, to }: ActivityEntry): string | null {
+  if (to != null) return null;
+  if (field === 'comment') return 'the comment is gone';
+  if (field === 'link') return 'the link is gone';
+  return field === 'acceptance_criterion' ? `the criterion “${String(from)}” is gone` : null;
+}
+
 /** What the change says of its field, or null for a field that keeps its usual line. */
 function fact(entry: ActivityEntry, memberName: (id: string) => string): string | null {
   const { field, putBack } = entry;
   if (field === 'tags') return tagFact(entry);
-  if (!['priority', 'status', 'due_date', 'assignee'].includes(field)) return null;
+  if (!['priority', 'status', 'due_date', 'assignee'].includes(field)) return putBack ? goneFact(entry) : null;
   const is = words(field, entry.to, memberName);
   const was = words(field, entry.from, memberName);
   switch (field) {
@@ -47,7 +55,7 @@ function fact(entry: ActivityEntry, memberName: (id: string) => string): string 
       return `${now}, ${before}`;
     }
     case 'status':
-      return putBack ? `it is in ${is} again, not ${was}` : `it is in ${is}, it was in ${was}`;
+      return putBack ? `the status is ${is} again, not ${was}` : `the status is ${is}, it was ${was}`;
     default:
       return putBack ? `it is with ${is} again, not ${was}` : `it is with ${is}, it was with ${was}`;
   }

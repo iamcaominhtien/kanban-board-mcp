@@ -71,6 +71,11 @@ pub fn set_put_back() -> ctx::Token {
     ctx::set(PutBack)
 }
 
+/// Whether the change being made takes an earlier one back.
+pub fn putting_back() -> bool {
+    ctx::get::<PutBack>().is_some()
+}
+
 /// Mark the current task as acting for an AI member; returns a token for `ctx::reset`.
 pub fn set_ai(info: Option<Value>) -> ctx::Token {
     ctx::set(Ai(info))
@@ -149,7 +154,7 @@ pub fn entry(
     if let Some(reason) = ctx::get::<Reason>().and_then(|r| r.0).filter(|r| !r.is_empty()) {
         out.insert("reason".into(), json!(clip_str(&reason)));
     }
-    if ctx::get::<PutBack>().is_some() {
+    if putting_back() {
         out.insert("put_back".into(), json!(true));
     }
     Value::Object(out)

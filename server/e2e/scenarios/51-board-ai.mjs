@@ -224,5 +224,22 @@ export default {
       await modal.getByText('Board AI added the tag “import”').waitFor();
       await modal.getByText(/ put it back: the tag “import” is gone/).waitFor();
     });
+
+    await s.step('closing a suggestion gives the focus back, and a paused project says that it is paused', async () => {
+      await closeTicket(s);
+      await p.getByRole('button', { name: /^Board health/ }).click();
+      const d = health();
+      const why = d.getByTestId('needs-yes').getByRole('button', { name: /^Why: / }).first();
+      await why.click();
+      await d.getByTestId('suggestion-open').waitFor();
+      await p.keyboard.press('Escape');
+      await d.getByTestId('needs-yes').waitFor();
+      if (!(await why.evaluate((e) => e === document.activeElement))) throw new Error('the focus did not come back to Why?');
+      await d.getByRole('button', { name: 'Close' }).click();
+      await d.waitFor({ state: 'detached' });
+      await api('POST', `/projects/${ids.project}/ai/pause-all`, {});
+      await p.getByRole('button', { name: /^Board health/ }).click();
+      await health().getByText('This project is paused. I look, and I change nothing by myself until it goes on.').waitFor();
+    });
   },
 };

@@ -24719,7 +24719,7 @@
      "ai-assistant"
     ],
     "summary": "Yes Board Action",
-    "description": "Makes a suggested change in the name of the person who says yes.",
+    "description": "Makes a suggested change in the name of the person who says yes. A team starts only with \"confirmed\".",
     "operationId": "yes_board_action_board_ai_actions__action_id__yes_post",
     "parameters": [
      {
@@ -24820,7 +24820,7 @@
      "ai-assistant"
     ],
     "summary": "Undo Board Action",
-    "description": "Takes back a change that Board AI made, if nobody touched it since.",
+    "description": "Takes back a change that Board AI made, if nobody touched it since. A team at work is stopped only with \"confirmed\".",
     "operationId": "undo_board_action_board_ai_actions__action_id__undo_post",
     "parameters": [
      {
@@ -24833,6 +24833,17 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Data"
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Successful Response",

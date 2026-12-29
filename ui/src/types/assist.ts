@@ -513,6 +513,8 @@ export interface HealthPanel {
   notReady?: { why: string; account: boolean };
   /** A round of this project would ask the AI now, on the person's Claude plan. */
   usesPlan?: boolean;
+  /** Everything AI of the project is paused. */
+  paused?: boolean;
   schedule: HealthConfig;
   rounds: BoardRound[];
   nextLook: string | null;

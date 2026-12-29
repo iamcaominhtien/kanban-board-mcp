@@ -1442,6 +1442,8 @@ export function ActivitySection({
                                 </div>
                               )}
                             </>
+                          ) : sentence ? (
+                            <div className={styles.acChange}>{sentenceLine}</div>
                           ) : entry.field === 'doc_refs' ? (
                             <DocRefsRows
                               entry={entry as DocRefsEntry}
@@ -1479,27 +1481,23 @@ export function ActivitySection({
                             </div>
                           ) : (
                             <div className={styles.acChange}>
-                              {sentenceLine ?? (
-                                <>
-                                  {renderValueChip(entry.field, entry.from, entry.field === 'title')}
+                              {renderValueChip(entry.field, entry.from, entry.field === 'title')}
 
-                                  <svg
-                                    width="12"
-                                    height="12"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="#9AA8A0"
-                                    strokeWidth="2"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                  >
-                                    <path d="M5 12H19" />
-                                    <path d="M13 6L19 12L13 18" />
-                                  </svg>
+                              <svg
+                                width="12"
+                                height="12"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="#9AA8A0"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <path d="M5 12H19" />
+                                <path d="M13 6L19 12L13 18" />
+                              </svg>
 
-                                  {renderValueChip(entry.field, entry.to, false)}
-                                </>
-                              )}
+                              {renderValueChip(entry.field, entry.to, false)}
                             </div>
                           )}
                           {entry.reason && <p className={styles.acReason}>{entry.reason}</p>}

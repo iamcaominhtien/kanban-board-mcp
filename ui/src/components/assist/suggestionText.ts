@@ -277,12 +277,18 @@ export function doneText(item: BoardAction): string {
   }
 }
 
+/** Who did something, for the person looking. `user` is what a person who gave no name is called by the board. */
+export function personName(by: string, actor: string): string {
+  if (by === actor) return 'You';
+  return by === 'user' ? 'Somebody' : by;
+}
+
 /** Under a row of "Done for you": the reason, or who said yes and when. `actor`: the person looking. */
 export function doneWhy(item: BoardAction, actor: string, now: Date = new Date()): string {
   if (!item.decidedBy || !item.decidedAt) return item.reason;
   const at = new Date(item.decidedAt);
   const day = dayText(at, now);
-  const who = item.decidedBy === actor ? 'You' : item.decidedBy;
+  const who = personName(item.decidedBy, actor);
   const on = day === 'today' ? '' : `${day} `;
   return `${who} said yes ${on}at ${clockText(at)}.`;
 }
@@ -368,7 +374,7 @@ export function undoneRow(item: BoardAction, actor: string, learned?: string): s
   const fact = ranTeam(item) ? STOPPED : putBack(item, item.kind === 'priority' ? 'the priority' : 'it');
   const by = item.change.undoneBy;
   if (by && by !== actor && item.undoneAt) {
-    return `Put back by ${by} at ${clockText(new Date(item.undoneAt))}: ${fact}.`;
+    return `Put back by ${personName(by, actor)} at ${clockText(new Date(item.undoneAt))}: ${fact}.`;
   }
   if (learned) return `Put back: ${fact}. ${learned}`;
   if (startsTeam(item)) return `Put back: ${fact}.`;

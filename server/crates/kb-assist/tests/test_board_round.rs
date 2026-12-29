@@ -308,6 +308,24 @@ async fn a_failed_ai_part_keeps_what_was_counted() {
     assert_eq!((full[1].ai.as_str(), full[1].error.as_deref()), ("used", None));
 }
 
+/// AI help turned on after a round without it: what came since that round is new to the AI, also with no finding.
+#[tokio::test]
+async fn the_first_round_with_ai_reads_what_changed_since_the_round_without_it() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    let start = at(monday(5), 8, 0);
+    set_clock(start);
+    round::check_now(&pid, BY).await.expect("without AI");
+    set_clock(start + Duration::hours(1));
+    common::ticket(&pid, "Just written", "backlog").await;
+    set(&pid, json!({"ai": true})).await;
+    two_sentences();
+    set_clock(start + Duration::hours(2));
+    round::check_now(&pid, BY).await.expect("with AI");
+    let full = rounds(&pid, "full").await;
+    assert_eq!([full[0].ai.as_str(), full[1].ai.as_str()], ["off", "used"]);
+}
+
 /// The team of `member_id` works on the account, which is signed out.
 async fn sign_out(account_id: &str, member_id: &str) {
     let session = database::session();
@@ -337,9 +355,11 @@ async fn nobody_to_ask_and_a_reached_limit_leave_the_ai_out() {
     let why = "The Claude account of the team is signed out.";
     assert_eq!(panel["not_ready"], json!({"why": why, "account": true}));
     assert!(panel.get("uses_plan").is_none(), "{panel:?}");
-    // signed in again: the last round still could not ask anybody, so the panel promises nothing until one can
+    // signed in again: a press now asks, so the panel says before it that the plan is used
     sign_in(&account.id).await;
-    assert!(!uses_plan(&nobody).await);
+    let panel = health::panel(&database::session(), &nobody).await.expect("panel");
+    assert!(panel.get("not_ready").is_none(), "{panel:?}");
+    assert!(uses_plan(&nobody).await);
 
     let (pid, _team) = common::board().await;
     set(&pid, json!({"ai": true})).await;
@@ -361,7 +381,11 @@ async fn nobody_to_ask_and_a_reached_limit_leave_the_ai_out() {
     assert!(uses_plan(&pid).await);
     set_paused(&pid, true).await;
     assert!(!uses_plan(&pid).await, "paused");
+    let panel = health::panel(&database::session(), &pid).await.expect("panel");
+    assert_eq!(panel.get("paused"), Some(&json!(true)));
     set_paused(&pid, false).await;
+    let panel = health::panel(&database::session(), &pid).await.expect("panel");
+    assert!(panel.get("paused").is_none(), "{panel:?}");
     set(&pid, json!({"ai": false})).await;
     assert!(!uses_plan(&pid).await, "AI help is off");
 }

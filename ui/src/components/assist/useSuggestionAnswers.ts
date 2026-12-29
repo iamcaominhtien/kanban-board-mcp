@@ -26,6 +26,8 @@ export interface Problem {
   still?: BoardAction;
   first?: { who: string; said: 'yes' | 'no'; at: string };
   retry?: Doing;
+  /** The change stays: an Undo of it is not offered again. */
+  kept?: boolean;
 }
 
 /** What the 409 of a second Yes or No says. */
@@ -90,7 +92,7 @@ function problemOf(item: BoardAction, doing: Doing, error: unknown): Problem {
   const detail = detailOf(error);
   if (detail && typeof detail === 'object') {
     const taken = detail as Taken;
-    if (taken.reason) return { text: keptText(taken) };
+    if (taken.reason) return { text: keptText(taken), kept: true };
     if (taken.state) return takenProblem(item, taken);
   }
   const status = isAxiosError(error) ? (error.response?.status ?? 0) : 0;
@@ -114,19 +116,21 @@ export function useSuggestionAnswers(refetch: () => Promise<unknown>) {
   const [problems, setProblems] = useState<Record<string, Problem>>({});
   const [openId, setOpenId] = useState<string | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+  const returned = useCallback(() => setReturnTo(null), []);
   const [answered, setAnswered] = useState<Answered | null>(null);
   const [learned, setLearned] = useState<{ id: string; kind: BoardActionKind } | null>(null);
 
   const send = useCallback(
-    async (item: BoardAction, doing: Doing, always = false) => {
+    async (item: BoardAction, doing: Doing, always = false, confirmed = false) => {
       const { id } = item;
       setBusy((before) => ({ ...before, [id]: doing }));
       setProblems((before) => Object.fromEntries(Object.entries(before).filter(([key]) => key !== id)));
       try {
-        if (doing === 'yes') await assistApi.boardYes(id, always);
+        if (doing === 'yes') await assistApi.boardYes(id, always, confirmed);
         else if (doing === 'no') await assistApi.boardNo(id);
         else {
-          const { learned: kind } = await assistApi.boardUndo(id);
+          const { learned: kind } = await assistApi.boardUndo(id, confirmed);
           if (kind) setLearned({ id, kind });
         }
         await refetch();
@@ -152,7 +156,13 @@ export function useSuggestionAnswers(refetch: () => Promise<unknown>) {
       setAnswered(null);
       setOpenId(id);
     },
-    close: () => setOpenId(null),
+    close: () => {
+      setReturnTo(openId);
+      setOpenId(null);
+    },
+    /** The suggestion that was just closed, whose "Why?" takes the focus back. */
+    returnTo,
+    returned,
     /** Yes; a Yes that starts a team is asked once more first. */
     yes: (item: BoardAction, always = false) => {
       if (startsTeam(item)) setAsking({ item, what: 'start', always });
@@ -169,7 +179,8 @@ export function useSuggestionAnswers(refetch: () => Promise<unknown>) {
     confirmAsk: () => {
       if (!asking || asking.sending) return;
       setAsking({ ...asking, sending: true });
-      void send(asking.item, asking.what === 'start' ? 'yes' : 'undo', asking.always).finally(() => setAsking(null));
+      const doing = asking.what === 'start' ? 'yes' : 'undo';
+      void send(asking.item, doing, asking.always, true).finally(() => setAsking(null));
     },
   };
 }

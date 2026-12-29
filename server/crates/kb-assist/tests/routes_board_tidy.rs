@@ -117,6 +117,41 @@ async fn somebody_who_only_reads_answers_nothing_and_changes_no_setting() {
     f.c.patch(&format!("/projects/{pid}/ai/assist"), wrong).await.assert_status(422);
 }
 
+/// A Yes that starts a team, and an Undo that stops one, say that the person was asked once more.
+#[tokio::test]
+async fn a_team_is_started_and_stopped_only_with_confirmed() {
+    let name = "a_team_is_started_and_stopped_only_with_confirmed";
+    let Some(f) = start(name, &[("FAKE_CLAUDE_MODE", "silent")]).await else { return };
+    let c = &f.c;
+    let pid = f.board().await;
+    let team = f.runner(&pid, "A second team", json!({})).await;
+    let ticket = f.ticket(&pid, "Import data").await;
+    let id = "planted-start";
+    let change = json!({"field": "assignee", "old": null, "new": team["id"]});
+    let row = json!({
+        "id": id, "project_id": pid, "kind": "start", "ticket_id": ticket, "change": change.to_string(),
+        "reason": "\"Planted.\"", "by": "ai", "evidence": "[]", "checked": "[]", "state": "suggested",
+        "created_at": kb_base::time::now_iso(),
+    });
+    f.insert("board_action", &row).await;
+    let refused = c.post(&format!("/board-ai/actions/{id}/yes"), json!({})).await;
+    refused.assert_status(409);
+    assert_eq!(refused.detail(), "A team starts only after you were asked once more. Send \"confirmed\".");
+    assert_eq!(c.get(&format!("/tickets/{ticket}")).await.json()["assignee"], Value::Null);
+    let done = c.post(&format!("/board-ai/actions/{id}/yes"), json!({"confirmed": true})).await;
+    done.assert_status(200);
+    assert_eq!(done.json()["state"], "done");
+    let refused = c.post_empty(&format!("/board-ai/actions/{id}/undo")).await;
+    refused.assert_status(409);
+    assert_eq!(
+        refused.detail(),
+        "A team is at work. It stops only after you were asked once more. Send \"confirmed\"."
+    );
+    let undone = c.post(&format!("/board-ai/actions/{id}/undo"), json!({"confirmed": true})).await;
+    undone.assert_status(200);
+    assert_eq!(undone.json()["action"]["state"], "undone");
+}
+
 /// A run of an AI team that names its token answers no suggestion and does not say what Board AI may do.
 #[tokio::test]
 async fn a_run_of_a_team_answers_nothing() {

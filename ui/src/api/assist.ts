@@ -206,12 +206,15 @@ export const assistApi = {
       })
     ).data,
   /** Yes to a suggestion; `always` sets its kind to "Does it" when the change worked. */
-  boardYes: async (id: string, always = false) =>
-    (await client.post<BoardAction>(`/board-ai/actions/${id}/yes`, { always })).data,
+  /** `confirmed`: the person was asked once more, so a team may start. */
+  boardYes: async (id: string, always = false, confirmed = false) =>
+    (await client.post<BoardAction>(`/board-ai/actions/${id}/yes`, { always, confirmed })).data,
   boardNo: async (id: string) => (await client.post<BoardAction>(`/board-ai/actions/${id}/no`)).data,
   /** Takes a change back; `learned` is the kind that went back to "Asks me" by it. */
-  boardUndo: async (id: string) =>
-    (await client.post<{ action: BoardAction; learned: BoardActionKind | null }>(`/board-ai/actions/${id}/undo`)).data,
+  boardUndo: async (id: string, confirmed = false) => {
+    const url = `/board-ai/actions/${id}/undo`;
+    return (await client.post<{ action: BoardAction; learned: BoardActionKind | null }>(url, { confirmed })).data;
+  },
   runHealth: async (projectId: string) => (await client.post(`/projects/${projectId}/ai/assist/health/run`)).data,
   healthSeen: async (projectId: string) => {
     await client.post(`/projects/${projectId}/ai/assist/health/seen`);

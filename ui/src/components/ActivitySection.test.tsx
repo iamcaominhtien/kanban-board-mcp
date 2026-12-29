@@ -44,7 +44,7 @@ describe('a change Board AI made or suggested', () => {
     ],
     [
       { field: 'status', from: 'backlog', to: 'todo', ...why },
-      'You, suggested by Board AI: it is in To do, it was in Backlog',
+      'You, suggested by Board AI: the status is To do, it was Backlog',
     ],
     [
       { field: 'assignee', from: null, to: 'm1', ...why },
@@ -65,12 +65,18 @@ describe('a change Board AI made or suggested', () => {
     ],
     [
       { field: 'status', from: 'todo', to: 'backlog', putBack: true },
-      'You put it back: it is in Backlog again, not To do',
+      'You put it back: the status is Backlog again, not To do',
     ],
     [{ field: 'assignee', from: 'm1', to: null, putBack: true }, 'You put it back: it is with nobody again, not Ha My'],
     [
       { field: 'tags', from: ['server', 'export'], to: ['server'], putBack: true },
       'You put it back: the tag “export” is gone',
+    ],
+    [{ field: 'comment', from: 'Who takes it?', to: null, putBack: true }, 'You put it back: the comment is gone'],
+    [{ field: 'link', from: 'relates_to KAN-2', to: null, putBack: true }, 'You put it back: the link is gone'],
+    [
+      { field: 'acceptance_criterion', from: 'Select several tickets.', to: null, putBack: true },
+      'You put it back: the criterion “Select several tickets.” is gone',
     ],
   ])('writes %o as a sentence', (entry, sentence) => {
     const members = [{ id: 'm1', name: 'Ha My' }] as unknown as Member[];

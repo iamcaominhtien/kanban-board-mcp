@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { assistApi, useAssistState, useBoardActions, useHealth } from '../../api/assist';
 import { subscribeSSE } from '../../hooks/sseEvents';
 import { extractError } from '../../api/extractError';
-import type { HealthPanel, Insight, InsightChip } from '../../types/assist';
+import type { BoardRound, HealthPanel, Insight, InsightChip } from '../../types/assist';
 import { AiBoardContext } from '../ai/aiUi';
 import { useAssist } from './AssistContext';
 import boardAiFace from '../../assets/boardai_work.webp';
@@ -145,6 +145,16 @@ function RoundNote({ panel, onRetry, onConnect }: { panel: HealthPanel; onRetry:
     if (failed) retry.current?.focus();
   }, [failed]);
 
+  if (panel.paused && !failed) {
+    return (
+      <div className="bh-note bh-note-warn">
+        <LineIcon name="warning" size={13} />
+        <span>
+          This project is paused. I look, and I change nothing by myself until it goes on. Your yes still counts.
+        </span>
+      </div>
+    );
+  }
   if (!last?.endedAt) return null;
   if (failed) {
     // the AI part failed, or the round itself did: then nothing may have been counted
@@ -162,9 +172,15 @@ function RoundNote({ panel, onRetry, onConnect }: { panel: HealthPanel; onRetry:
       </div>
     );
   }
-  if (last.ai === 'not_ready') {
+  return <LeftOutNote panel={panel} ai={last.ai} onConnect={onConnect} />;
+}
+
+/** Why the last round did without AI, when that is something the person can act on or wait for. */
+function LeftOutNote({ panel, ai, onConnect }: { panel: HealthPanel; ai: BoardRound['ai']; onConnect: () => void }) {
+  // nothing to say once somebody has signed in: the next round can ask
+  if (ai === 'not_ready' && panel.notReady) {
     // signing in helps, or something else is missing and the server says what
-    const other = panel.notReady && !panel.notReady.account ? panel.notReady.why : null;
+    const other = panel.notReady.account ? null : panel.notReady.why;
     return (
       <div className="bh-note bh-note-warn">
         <LineIcon name="warning" size={13} />
@@ -179,7 +195,7 @@ function RoundNote({ panel, onRetry, onConnect }: { panel: HealthPanel; onRetry:
       </div>
     );
   }
-  if (last.ai === 'limit') {
+  if (ai === 'limit') {
     const next = panel.nextFull ? new Date(panel.nextFull) : null;
     return (
       <div className="bh-note bh-note-warn">
@@ -492,6 +508,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               key={opened.id}
               item={opened}
               canChange={actions.data?.canChange ?? false}
+              paused={p?.paused ?? false}
               updatedAt={actions.dataUpdatedAt}
               answers={answers}
               onLeave={onClose}
@@ -510,6 +527,8 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
                 ) : (
                   <SuggestionCards
                     data={actions.data}
+                    checked={!!lastFull(p.rounds)?.endedAt}
+                    paused={p.paused ?? false}
                     updatedAt={actions.dataUpdatedAt}
                     answers={answers}
                     onLeave={onClose}

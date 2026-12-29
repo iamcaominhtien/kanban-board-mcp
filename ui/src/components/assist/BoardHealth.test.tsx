@@ -244,12 +244,13 @@ describe('the Board health panel', () => {
     ['off', 'Last round today at 08:00, without AI: AI help is off.'],
     ['nothing_new', 'Last round today at 08:00, without AI: nothing was new.'],
   ] as const)('a round whose AI part was %s says so', (ai, line) => {
-    open({ rounds: [round({ ai })] });
+    open({ rounds: [round({ ai })], schedule: { ...cfg, ai: ai !== 'off' } });
     expect(text()).toContain(`${line} Next look at 09:00, next round tomorrow at 08:00.`);
   });
 
   it('without an account says so and leads to the accounts', () => {
-    open({ rounds: [round({ ai: 'not_ready' })] });
+    const why = 'The Claude account of the team is signed out.';
+    open({ rounds: [round({ ai: 'not_ready' })], notReady: { why, account: true } });
     expect(text()).toContain('No Claude account is connected, so I can only count.');
     expect(text()).toContain('Last round today at 08:00, without AI.');
     fireEvent.click(button('Connect an account'));
@@ -614,6 +615,12 @@ describe('the words of a round', () => {
     expect(whenText(off, NOW)).toBe('Last round today at 08:00, with AI. Looks are off. Next round tomorrow at 08:00.');
     const paused = panel({ nextLook: null, nextFull: null });
     expect(whenText(paused, NOW)).toBe('Last round today at 08:00, with AI.');
+    // "AI help is off" only when the owner switched it off: a paused project leaves it out too
+    const without = (over: Partial<HealthPanel>) =>
+      whenText(panel({ rounds: [round({ ai: 'off' })], nextLook: null, nextFull: null, ...over }), NOW);
+    expect(without({ schedule: { ...cfg, ai: false } })).toBe('Last round today at 08:00, without AI: AI help is off.');
+    expect(without({ paused: true })).toBe('Last round today at 08:00, without AI: the project is paused.');
+    expect(without({})).toBe('Last round today at 08:00, without AI.');
     expect(whenText(panel({ rounds: [], nextLook: null, nextFull: null }), NOW)).toBe('No round yet.');
   });
 
@@ -720,10 +727,48 @@ describe('what Board AI did and asks', () => {
     shown.actions = undefined;
   });
 
-  it('shows neither card before Board AI did or asked anything', () => {
-    withActions([]);
+  it('shows neither card before the first round', () => {
+    withActions([], {}, { rounds: [] });
     expect(screen.queryByTestId('needs-yes')).toBeNull();
     expect(screen.queryByTestId('done-for-you')).toBeNull();
+  });
+
+  it('says after a round that nothing waits, with the number 0', () => {
+    withActions([]);
+    expect(screen.getByTestId('needs-yes').textContent).toBe('Needs your yes0Nothing waits for you.');
+    expect(screen.queryByTestId('done-for-you')).toBeNull();
+  });
+
+  it('says that the project is paused, and lets no team start', async () => {
+    withActions([start, priority], {}, { paused: true, usesPlan: false });
+    expect(text()).toContain(
+      'This project is paused. I look, and I change nothing by myself until it goes on. Your yes still counts.',
+    );
+    const row = screen.getByTestId('suggestion-start');
+    expect(row.textContent).toContain('This project is paused, so no team can start');
+    const yes = within(row).getByRole('button', { name: /^Yes/ });
+    expect(yes.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => {
+      fireEvent.click(yes);
+    });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await press('Yes: Give KAN-162 a higher priority?');
+    expect(api.boardYes).toHaveBeenCalledWith('ba-1', false, false);
+  });
+
+  it('puts the focus back on Why? when the open suggestion is closed', async () => {
+    withActions([priority, date]);
+    await press('Why: Give KAN-162 a higher priority?');
+    await act(async () => {
+      escape();
+    });
+    expect(document.activeElement).toBe(button('Why: Give KAN-162 a higher priority?'));
+  });
+
+  it('calls a person without a name Somebody', () => {
+    localStorage.setItem('kanbanActor', 'Ha My');
+    withActions([{ ...priority, state: 'done', decidedBy: 'user', decidedAt: at(14, 8, 10) }]);
+    expect(screen.getByTestId('done-priority').textContent).toContain('Somebody said yes');
   });
 
   it('asks with the question, the reason and the change, and marks what always asks', () => {
@@ -744,7 +789,7 @@ describe('what Board AI did and asks', () => {
   it('sends Yes and No for the row that was pressed', async () => {
     withActions([priority, date]);
     await press('Yes: Give KAN-162 a higher priority?');
-    expect(api.boardYes).toHaveBeenCalledWith('ba-1', false);
+    expect(api.boardYes).toHaveBeenCalledWith('ba-1', false, false);
     await press('No: Move KAN-120 to Friday?');
     expect(api.boardNo).toHaveBeenCalledWith('ba-2');
     expect(shown.refetchActions).toHaveBeenCalled();
@@ -766,10 +811,10 @@ describe('what Board AI did and asks', () => {
     expect(api.boardNo).toHaveBeenCalledWith('ba-1');
     button('Yes: Move KAN-120 to Friday?').focus();
     await key('Y');
-    expect(api.boardYes).toHaveBeenCalledWith('ba-2', false);
+    expect(api.boardYes).toHaveBeenCalledWith('ba-2', false, false);
     button(/^Undo: /).focus();
     await key('u');
-    expect(api.boardUndo).toHaveBeenCalledWith('ba-9');
+    expect(api.boardUndo).toHaveBeenCalledWith('ba-9', false);
     // with a modifier the key belongs to the browser or the board
     api.boardNo.mockClear();
     button('Yes: Move KAN-120 to Friday?').focus();
@@ -826,7 +871,7 @@ describe('what Board AI did and asks', () => {
     expect(close).not.toHaveBeenCalled();
     await press('Yes: Start the Frontend team on KAN-174?');
     await press('Start the team');
-    expect(api.boardYes).toHaveBeenCalledWith('ba-3', false);
+    expect(api.boardYes).toHaveBeenCalledWith('ba-3', false, true);
   });
 
   it('opens one suggestion from Why, with the tickets it counts, and offers to always do it', async () => {
@@ -839,7 +884,7 @@ describe('what Board AI did and asks', () => {
     expect(shownOne.textContent).toContain('I do not ask this about KAN-162 again for 30 days.');
     expect(document.activeElement).toBe(button('Yes, make it high'));
     await press('Always do this');
-    expect(api.boardYes).toHaveBeenCalledWith('ba-1', true);
+    expect(api.boardYes).toHaveBeenCalledWith('ba-1', true, false);
     escape();
     expect(screen.queryByTestId('suggestion-open')).toBeNull();
     expect(close).not.toHaveBeenCalled();
@@ -943,7 +988,7 @@ describe('what Board AI did and asks', () => {
     withActions([tagged]);
     expect(screen.getByTestId('done-tag').textContent).toContain('Added the tag “import”');
     await press('Undo: Added the tag “import”, KAN-145');
-    expect(api.boardUndo).toHaveBeenCalledWith('ba-9');
+    expect(api.boardUndo).toHaveBeenCalledWith('ba-9', false);
     expect(screen.getByTestId('done-tag').textContent).toContain(
       'Put back: the tag “import” is gone. Three tags were undone in 14 days, so from now on I ask before I add one. Change this in Settings',
     );
@@ -956,6 +1001,8 @@ describe('what Board AI did and asks', () => {
     withActions([tagged]);
     await press(/^Undo: /);
     expect(screen.getByRole('alert').textContent).toBe('Changed by Ha My since. Nothing was changed.');
+    // it cannot be undone any more, so nothing offers it
+    expect(screen.queryByRole('button', { name: /^Undo: / })).toBeNull();
   });
 
   it('asks before an Undo stops a team at work', async () => {
@@ -965,7 +1012,7 @@ describe('what Board AI did and asks', () => {
     expect(box.textContent).toContain('The team is at work on KAN-174 for 3 minutes.');
     expect(api.boardUndo).not.toHaveBeenCalled();
     await press('Stop the team');
-    expect(api.boardUndo).toHaveBeenCalledWith('ba-3');
+    expect(api.boardUndo).toHaveBeenCalledWith('ba-3', true);
   });
 
   it('says under an undone row that it does not do it again, or who else put it back', () => {
