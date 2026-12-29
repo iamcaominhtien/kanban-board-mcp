@@ -5846,7 +5846,8 @@
       "next_look": "<TIME>",
       "next_full": "<TIME>",
       "board_ai": "Health Team",
-      "enabled": true
+      "enabled": true,
+      "found_total": 12
      }
     },
     {
@@ -6316,7 +6317,8 @@
       "next_look": "<TIME>",
       "next_full": "<TIME>",
       "board_ai": "Health Team",
-      "enabled": true
+      "enabled": true,
+      "found_total": 10
      }
     },
     {
@@ -6574,7 +6576,8 @@
       "next_look": "<TIME>",
       "next_full": "<TIME>",
       "board_ai": "Health Team",
-      "enabled": true
+      "enabled": true,
+      "found_total": 10
      }
     },
     {

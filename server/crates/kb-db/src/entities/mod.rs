@@ -10126,6 +10126,14 @@ pub const META: &[TableMeta] = &[
                 long_text: true,
                 foreign_key: None,
             },
+            ColumnMeta {
+                name: "beat_at",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
         ],
     },
 ];

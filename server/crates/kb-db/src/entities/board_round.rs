@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "board_round")]
 pub struct Model {
-    /// `full-<day>-<project>`, `full-<time>-<project>` (started by a person) or `look-<due time>-<project>`.
+    /// `full-<day>-<project>`, `full-<day>-<project>-<n>` (started by a person) or `look-<due time>-<project>`.
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: String,
     pub project_id: String,
@@ -26,8 +26,10 @@ pub struct Model {
     pub ai: String,
     /// The AI run of the round, if one was started.
     pub run_id: Option<String>,
-    /// Why the AI part failed.
+    /// Why the round or its AI part failed.
     pub error: Option<String>,
+    /// The last sign of life of the process that makes the round; an open round without a fresh one is dead.
+    pub beat_at: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

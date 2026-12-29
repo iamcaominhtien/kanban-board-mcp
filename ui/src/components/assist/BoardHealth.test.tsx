@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
 }));
 const shown = vi.hoisted(() => ({
   panel: undefined as unknown,
+  failed: null as Error | null,
   state: undefined as unknown,
   refetch: vi.fn(async () => ({})),
   event: undefined as ((data: string) => void) | undefined,
@@ -23,7 +24,7 @@ const openTicket = vi.hoisted(() => vi.fn());
 
 vi.mock('../../api/assist', () => ({
   assistApi: api,
-  useHealth: () => ({ data: shown.panel, refetch: shown.refetch }),
+  useHealth: () => ({ data: shown.panel, isError: !!shown.failed, error: shown.failed, refetch: shown.refetch }),
   useAssistState: () => ({ data: shown.state }),
 }));
 vi.mock('../../hooks/sseEvents', () => ({
@@ -379,6 +380,78 @@ describe('the Board health panel', () => {
     fireEvent.keyDown(button('Save'), { key: 'Escape' });
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(document.activeElement).toBe(round);
+  });
+
+  it('names what failed: the AI part, or the round itself', () => {
+    open({ rounds: [round({ ai: 'off', error: 'The board closed while it was checking.' })] });
+    expect(screen.getByRole('alert').textContent).toBe('The board closed while it was checking.Try again');
+    cleanup();
+    open({ rounds: [round({ error: 'The AI took too long and was stopped.' })] });
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't finish the AI part of the round at 08:00.");
+  });
+
+  it('says what is missing when signing in would not help', () => {
+    const why = 'Claude Code was not found on this computer. Install it, or add an AI team in Members.';
+    open({ rounds: [round({ ai: 'not_ready' })], notReady: { why, account: false } });
+    expect(text()).toContain(`${why} Until then I only count.`);
+    // `is-warn` is a chip's class elsewhere: it would squeeze the note to one line of 21 px
+    expect(screen.getByText(`${why} Until then I only count.`).parentElement?.className).toBe('bh-note bh-note-warn');
+    expect(screen.queryByRole('button', { name: 'Connect an account' })).toBeNull();
+  });
+
+  it("says which clock a time is when the server's differs from this computer's", () => {
+    open({ nextLook: null, nextFull: at(15, 12) });
+    expect(text()).toContain('Next round tomorrow at 12:00 (08:00 on the server).');
+    fireEvent.click(button('Settings'));
+    expect(text()).toContain('08:00 on the server is 12:00 for you.');
+  });
+
+  it('says how many findings it leaves out', () => {
+    open({ foundTotal: 30 });
+    expect(text()).toContain('What I found1 of 30');
+  });
+
+  it('says that it could not load, and tries again', () => {
+    shown.failed = new Error('No connection');
+    shown.panel = undefined;
+    const board = { projectId: 'p1', members: new Map(), settings: null, runsByTicket: new Map(), openAiTab };
+    render(
+      <AiBoardContext.Provider value={board as unknown as AiBoardState}>
+        <BoardHealthPanel onClose={close} />
+      </AiBoardContext.Provider>,
+    );
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't load Board health. No connection");
+    expect(text()).not.toContain('Not checked yet');
+    fireEvent.click(button('Try again'));
+    expect(shown.refetch).toHaveBeenCalled();
+    shown.failed = null;
+  });
+
+  it('shows a choice before it is saved', async () => {
+    api.updateSettings.mockReturnValueOnce(new Promise(() => {}));
+    open();
+    fireEvent.click(button('Settings'));
+    const weekends = screen.getByRole('switch', { name: 'On weekends too' });
+    await act(async () => fireEvent.click(weekends));
+    expect(weekends.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('moves in the snooze menu with the arrows, and Esc closes only the menu', () => {
+    open();
+    const snooze = button('Snooze: Keep the width of a column');
+    fireEvent.click(snooze);
+    const items = screen.getAllByRole('menuitem');
+    expect(items.map((i) => i.textContent)).toEqual(['1 hour', '4 hours', 'Until tomorrow', 'For a week']);
+    expect(document.activeElement).toBe(items[0]);
+    fireEvent.keyDown(items[0], { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(items[3]);
+    fireEvent.keyDown(items[3], { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(snooze);
+    expect(close).not.toHaveBeenCalled();
+    fireEvent.click(snooze);
+    fireEvent.blur(screen.getAllByRole('menuitem')[0], { relatedTarget: button('Close') });
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('shows the toast after a full round with something new, and none for what a look finds later', async () => {

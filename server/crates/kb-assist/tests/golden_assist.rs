@@ -45,7 +45,7 @@ fn re(pattern: &str) -> Regex {
 static TOKEN_RE: LazyLock<Regex> = LazyLock::new(|| re(r"kbr_chat_[A-Za-z0-9_-]+"));
 static UUID_RE: LazyLock<Regex> = LazyLock::new(|| re(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));
 static RUN_RE: LazyLock<Regex> = LazyLock::new(|| re(r"run_[0-9a-f]{12}"));
-static TIME_RE: LazyLock<Regex> = LazyLock::new(|| re(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?\+00:00"));
+static TIME_RE: LazyLock<Regex> = LazyLock::new(|| re(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:\+00:00|Z)"));
 static DAY_RE: LazyLock<Regex> = LazyLock::new(|| re(r"\d{4}-\d\d-\d\d"));
 static ONESHOT_RE: LazyLock<Regex> = LazyLock::new(|| re(r"oneshot-[0-9a-f]{8}"));
 

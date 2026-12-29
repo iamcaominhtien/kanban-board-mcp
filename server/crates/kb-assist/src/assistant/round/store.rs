@@ -16,6 +16,8 @@ use super::rules::Finding;
 
 /// How much higher a dismissed finding has to score before it comes back.
 const WORSE_BY: f64 = 10.0;
+/// Marks a snoozed or dismissed row whose reason a later round did not find any more.
+pub const GONE: &str = "gone";
 /// What a later step keeps on a row and a look must not take away.
 const KEPT: [&str; 3] = ["group", "order", "dismissed_score"];
 
@@ -72,6 +74,23 @@ async fn resolve(session: &Session, row: ai_insight::Model) -> Result<(), DbErr>
     Ok(())
 }
 
+/// Whether the reason of a snoozed or dismissed row went away.
+pub fn is_gone(row: &ai_insight::Model) -> bool {
+    data_of(row).contains_key(GONE)
+}
+
+/// Notes on a snoozed or dismissed row that its reason went away. It stays as the person left it.
+async fn mark_gone(session: &Session, row: ai_insight::Model) -> Result<(), DbErr> {
+    let mut data = data_of(&row);
+    if data.insert(GONE.into(), json!(true)).is_some() {
+        return Ok(());
+    }
+    let mut changed = kb_db::edit(row);
+    changed.data = Set(pyjson::dumps(&Value::Object(data)));
+    changed.update(session).await?;
+    Ok(())
+}
+
 async fn insert(session: &Session, project_id: &str, found: &Finding) -> Result<(), DbErr> {
     let mut row = ai_insight::new();
     row.project_id = Set(project_id.to_string());
@@ -104,13 +123,18 @@ async fn refresh(
     }
     let baseline = before.get("dismissed_score").and_then(Value::as_f64).unwrap_or(score);
     let worse = row.state == "dismissed" && return_if_worse && found.score >= baseline + WORSE_BY;
-    let back = worse || row.state == "resolved";
+    // dismissed, then its reason went away: what is found now is a new occurrence
+    let again = row.state == "dismissed" && before.contains_key(GONE);
+    let back = worse || again || row.state == "resolved";
     if row.state == "dismissed" {
         // a row dismissed before the score was noted is measured from the score it had then
         data.insert("dismissed_score".into(), json!(baseline));
     }
     if back {
-        data.remove("dismissed_score");
+        // the AI has not read what came back, so it has no place in the AI's order
+        for key in KEPT {
+            data.remove(key);
+        }
     }
     let data = Value::Object(data);
     let same = !back
@@ -172,19 +196,24 @@ pub async fn apply(
             Some(row) => changes.new += i32::from(refresh(session, row, found, return_if_worse).await?),
         }
     }
-    for row in known.into_values().chain(others) {
+    let spare = others.into_iter().map(|row| (row, false));
+    for (row, stands) in known.into_values().map(|row| (row, true)).chain(spare) {
         let ticket = row.ticket_id.as_deref().filter(|t| !t.is_empty());
         let deleted = ticket.is_some_and(|t| !tickets.all.contains(t));
         let closed = ticket.is_some_and(|t| !tickets.open.contains(t));
-        let gone = match row.state.as_str() {
-            "open" => closed || !(keep_ai && by_ai(&row)),
-            "resolved" => false,
+        match row.state.as_str() {
+            "resolved" => {}
+            "open" if closed || !(keep_ai && by_ai(&row)) => {
+                // a second row of one finding going is no news
+                changes.resolved += i32::from(stands);
+                resolve(session, row).await?;
+            }
+            "open" => {}
             // snoozed and dismissed stay, but not for a ticket that is not there
-            _ => deleted,
-        };
-        if gone {
-            changes.resolved += i32::from(row.state == "open");
-            resolve(session, row).await?;
+            _ if deleted => resolve(session, row).await?,
+            // a look does not speak for what the AI added
+            _ if !by_ai(&row) => mark_gone(session, row).await?,
+            _ => {}
         }
     }
     Ok(changes)
@@ -192,7 +221,12 @@ pub async fn apply(
 
 /// Adds what the AI saw beyond the rules (`data.by` = `ai`) and resolves what it added before and no longer says.
 /// The caller commits.
-pub async fn apply_ai(session: &Session, project_id: &str, added: &[Finding]) -> Result<Changes, DbErr> {
+pub async fn apply_ai(
+    session: &Session,
+    project_id: &str,
+    added: &[Finding],
+    return_if_worse: bool,
+) -> Result<Changes, DbErr> {
     let rows = ai_insight::Entity::find().filter(ai_insight::Column::ProjectId.eq(project_id)).all(session).await?;
     let mut known: HashMap<(String, String), ai_insight::Model> = HashMap::new();
     for row in rows {
@@ -207,13 +241,20 @@ pub async fn apply_ai(session: &Session, project_id: &str, added: &[Finding]) ->
             }
             // what the rules found is theirs
             Some(row) if row.state != "resolved" && !by_ai(&row) => {}
-            Some(row) => changes.new += i32::from(refresh(session, row, found, true).await?),
+            Some(row) => changes.new += i32::from(refresh(session, row, found, return_if_worse).await?),
         }
     }
     for row in known.into_values() {
-        if row.state == "open" && by_ai(&row) {
-            changes.resolved += 1;
-            resolve(session, row).await?;
+        if !by_ai(&row) {
+            continue;
+        }
+        match row.state.as_str() {
+            "open" => {
+                changes.resolved += 1;
+                resolve(session, row).await?;
+            }
+            "resolved" => {}
+            _ => mark_gone(session, row).await?,
         }
     }
     Ok(changes)

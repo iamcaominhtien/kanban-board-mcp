@@ -209,6 +209,11 @@ async fn without_ai_the_round_still_counts() {
     round::check_now(&pid, BY).await.expect("the round");
     let full = rounds(&pid, "full").await;
     assert_eq!((full[0].ai.as_str(), full[0].found, full[0].new), ("off", 1, 1));
+    // the rounds route tells its times in UTC with a Z
+    let out = round::round_out(&full[0]);
+    for field in ["started_at", "ended_at"] {
+        assert!(out[field].as_str().is_some_and(|at| at.ends_with('Z')), "{field}: {out}");
+    }
     // the end of the round is told to the open pages
     let told: Vec<Value> = std::iter::from_fn(|| listening.try_recv())
         .filter_map(|text| serde_json::from_str(&text).ok())
@@ -328,6 +333,9 @@ async fn nobody_to_ask_and_a_reached_limit_leave_the_ai_out() {
     sign_out(&account.id, team["id"].as_str().expect("the team's member id")).await;
     round::check_now(&nobody, BY).await.expect("a signed-out account");
     assert_eq!(rounds(&nobody, "full").await[0].ai, "not_ready");
+    let panel = health::panel(&database::session(), &nobody).await.expect("panel");
+    let why = "The Claude account of the team is signed out.";
+    assert_eq!(panel["not_ready"], json!({"why": why, "account": true}));
 
     let (pid, _team) = common::board().await;
     set(&pid, json!({"ai": true})).await;
@@ -440,15 +448,130 @@ async fn old_looks_go_open_rounds_close_and_the_next_times_are_told() {
     let monday = friday + Duration::days(3);
     assert_eq!(full, format!("{monday}T08:00:00+00:00"));
 
-    let mut open = looks[0].clone().into_active_model().reset_all();
-    open.id = Set(format!("full-open-{pid}"));
-    open.kind = Set("full".to_string());
-    open.ended_at = Set(None);
-    open.insert(&session).await.expect("an open round");
+    let long_ago = (kb_base::time::now() - Duration::minutes(5)).to_rfc3339();
+    for (name, beat) in [("dead", long_ago), ("live", kb_base::time::now_iso())] {
+        let mut open = looks[0].clone().into_active_model().reset_all();
+        open.id = Set(format!("full-{name}-{pid}"));
+        open.kind = Set("full".to_string());
+        open.ended_at = Set(None);
+        open.beat_at = Set(Some(beat));
+        open.insert(&session).await.expect("an open round");
+    }
     session.commit().await.expect("commit");
+    // another server starts: the round somebody still makes stays open
     round::recover().await.expect("recover");
-    let closed = rounds(&pid, "full").await;
-    let closed = closed.iter().find(|r| r.id == format!("full-open-{pid}")).expect("the round");
-    assert!(closed.ended_at.is_some());
-    assert_eq!(closed.error.as_deref(), Some("The board closed while it was checking."));
+    let full = rounds(&pid, "full").await;
+    let find = |name: &str| full.iter().find(|r| r.id == format!("full-{name}-{pid}")).expect("the round");
+    assert!(find("live").ended_at.is_none(), "{full:?}");
+    assert!(find("dead").ended_at.is_some());
+    assert_eq!(find("dead").error.as_deref(), Some("The board closed while it was checking."));
+}
+
+/// A round somebody makes, here or elsewhere, holds the clock's back; a dead one does not, and is closed.
+#[tokio::test]
+async fn the_clock_waits_for_a_round_that_goes_on() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    let monday = monday(8);
+    set_clock(at(monday, 7, 59));
+    set(&pid, json!({"every_minutes": 0})).await;
+    round::check_now(&pid, BY).await.expect("a person's round");
+    let session = database::session();
+    let mut open = rounds(&pid, "full").await[0].clone().into_active_model();
+    open.ended_at = Set(None);
+    open.beat_at = Set(Some(at(monday, 8, 0).to_rfc3339()));
+    open.update(&session).await.expect("still going");
+    session.commit().await.expect("commit");
+
+    set_clock(at(monday, 8, 0));
+    round::tick().await.expect("the loop");
+    assert_eq!(rounds(&pid, "full").await.len(), 1);
+
+    set_clock(at(monday, 8, 5));
+    round::tick().await.expect("the loop");
+    let full = rounds(&pid, "full").await;
+    assert_eq!(full.len(), 2, "{full:?}");
+    assert!(full.iter().all(|r| r.ended_at.is_some()), "{full:?}");
+}
+
+/// A round that takes long says it is alive, so nobody takes it for dead.
+#[tokio::test]
+async fn a_long_round_says_it_is_alive() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    set(&pid, json!({"ai": true})).await;
+    urgent_ticket(&pid, "Ship it").await;
+    let slow = json!({"order": [], "insights": [], "summary": "Slow."}).to_string();
+    common::fake(&[("FAKE_CLAUDE_ASSISTANT_JSON", &slow), ("FAKE_CLAUDE_ASSISTANT_WAIT", "13")]);
+    let project = pid.clone();
+    let made = tokio::spawn(async move { round::check_now(&project, BY).await });
+    tokio::time::sleep(std::time::Duration::from_secs(12)).await;
+    let open = rounds(&pid, "full").await;
+    assert!(open[0].ended_at.is_none(), "{open:?}");
+    assert!(open[0].beat_at.as_ref().is_some_and(|beat| *beat > open[0].started_at), "{open:?}");
+    made.await.expect("the task").expect("the round");
+}
+
+/// A finding the AI has not read goes before the ones it outscores, and the panel says how many it leaves out.
+#[tokio::test]
+async fn a_new_urgent_finding_is_not_sorted_behind_the_ai_order() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    set(&pid, json!({"ai": true, "max_insights": 2})).await;
+    urgent_ticket(&pid, "First").await;
+    urgent_ticket(&pid, "Second").await;
+    round::check_now(&pid, BY).await.expect("a round to get the ids");
+    let panel = health::panel(&database::session(), &pid).await.expect("panel");
+    assert!(panel.get("found_total").is_none());
+    let ids: Vec<String> =
+        panel["needs_action"].as_array().expect("list").iter().map(|i| i["id"].as_str().expect("id").into()).collect();
+    let third = urgent_ticket(&pid, "Third").await;
+    answer(json!({"order": [ids[1], ids[0]], "insights": [], "summary": "Two wait."}));
+    round::check_now(&pid, BY).await.expect("the AI orders two");
+
+    let yesterday = (Utc::now() - Duration::days(1)).date_naive().to_string();
+    change(&third, |t| t.due_date = Set(Some(yesterday))).await;
+    set(&pid, json!({"ai": false})).await;
+    round::check_now(&pid, BY).await.expect("a round without AI");
+    for ai in [false, true] {
+        set(&pid, json!({"ai": ai})).await;
+        let panel = health::panel(&database::session(), &pid).await.expect("panel");
+        assert_eq!(kinds(&panel, "needs_action")[0], "at_risk", "ai {ai}: {panel:?}");
+        assert_eq!(panel["found_total"], 4, "ai {ai}");
+    }
+}
+
+/// Dismissed or snoozed, then the reason went away: what comes later is a new finding, and nothing wakes for a
+/// reason that is over.
+#[tokio::test]
+async fn a_finding_that_went_and_came_again_is_new() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    let gone_for_good = urgent_ticket(&pid, "Asked again").await;
+    let slept = urgent_ticket(&pid, "Slept past it").await;
+    let check = || async {
+        round::check_now(&pid, BY).await.expect("the round");
+        health::panel(&database::session(), &pid).await.expect("panel")
+    };
+    let panel = check().await;
+    for item in panel["needs_action"].as_array().expect("list") {
+        let session = database::session();
+        let action = if item["ticket_id"] == gone_for_good.as_str() { "dismiss" } else { "snooze" };
+        health::set_state(&session, item["id"].as_str().expect("id"), action, 2).await.expect(action);
+        session.commit().await.expect("commit");
+    }
+    let panel = check().await;
+    assert_eq!((kinds(&panel, "dismissed").len(), kinds(&panel, "snoozed").len()), (1, 1), "still the case: {panel:?}");
+
+    for id in [&gone_for_good, &slept] {
+        change(id, |t| t.priority = Set("low".to_string())).await;
+    }
+    let panel = check().await;
+    assert!(kinds(&panel, "needs_action").is_empty(), "{panel:?}");
+    change(&gone_for_good, |t| t.priority = Set("critical".to_string())).await;
+    set_clock(Utc::now() + Duration::hours(3));
+    let panel = check().await;
+    assert_eq!(kinds(&panel, "needs_action"), ["unassigned"], "{panel:?}");
+    assert_eq!(panel["needs_action"][0]["ticket_id"], gone_for_good.as_str());
+    assert!(kinds(&panel, "snoozed").is_empty() && kinds(&panel, "dismissed").is_empty(), "{panel:?}");
 }

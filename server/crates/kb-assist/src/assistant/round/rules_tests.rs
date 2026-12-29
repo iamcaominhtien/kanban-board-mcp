@@ -155,10 +155,25 @@ fn a_chain_of_three_is_named_at_its_first_ticket() {
     assert_eq!(of_kind(&chain_of(3, None), "chain")[0].detail, "T-2 waits for it, and T-3 waits for that one.");
     assert_eq!(found(&chain_of(4, None))[0].2, 80);
     assert_eq!(found(&chain_of(10, None))[0].2, 100);
-    // tickets that wait for each other end the chain where it comes round
-    let mut round = chain_of(3, None);
-    round.tickets[2].blocks = json!(["T-1"]).to_string();
-    assert_eq!(found(&round), []);
+}
+
+#[test]
+fn tickets_that_wait_for_each_other_are_named_once() {
+    let circle_of = |n: usize| {
+        let mut facts = chain_of(n, None);
+        facts.tickets[n - 1].blocks = json!(["T-1"]).to_string();
+        facts
+    };
+    // two that block each other are no three in a row
+    assert_eq!(found(&circle_of(2)), []);
+    assert_eq!(found(&circle_of(3)), [("chain", "T-1".to_string(), 75)]);
+    let detail = "4 tickets wait for each other in a circle, so none of them can start.";
+    assert_eq!(of_kind(&circle_of(4), "chain")[0].detail, detail);
+    // one that waits behind the circle does not get a second finding
+    let mut tail = circle_of(3);
+    tail.tickets[2].blocks = json!(["T-1", "T-4"]).to_string();
+    tail.tickets.push(ticket("T-4", |_| {}));
+    assert_eq!(found(&tail), [("chain", "T-1".to_string(), 75)]);
 }
 
 #[test]

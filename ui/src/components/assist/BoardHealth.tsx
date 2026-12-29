@@ -8,6 +8,7 @@ import { useAssist } from './AssistContext';
 import boardAiFace from '../../assets/boardai_work.webp';
 import { TicketPill } from './assistUi';
 import { RoundSettings } from './BoardHealthSettings';
+import { PickButton } from './PickButton';
 import { clockText, dayText, isRunning, lastFull, updatedText, whenText } from './roundText';
 import './assist.css';
 import './boardHealth.css';
@@ -30,55 +31,12 @@ export function WithPills({ text, prefix }: { text: string; prefix?: string }) {
   return <>{parts}</>;
 }
 
-function SnoozeMenu({ title, onPick }: { title: string; onPick: (hours: number) => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <span
-      className="bh-pick"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && open) {
-          e.stopPropagation();
-          setOpen(false);
-        }
-      }}
-    >
-      <button
-        type="button"
-        className="bh-btn"
-        aria-label={`Snooze: ${title}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <LineIcon name="clock" size={13} /> Snooze
-      </button>
-      {open && (
-        <div className="bh-menu" role="menu" aria-label="Snooze">
-          {(
-            [
-              [1, '1 hour'],
-              [4, '4 hours'],
-              [24, 'Until tomorrow'],
-              [168, 'For a week'],
-            ] as const
-          ).map(([h, label]) => (
-            <button
-              key={h}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onPick(h);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-    </span>
-  );
-}
+const SNOOZES = [
+  { id: '1', text: '1 hour' },
+  { id: '4', text: '4 hours' },
+  { id: '24', text: 'Until tomorrow' },
+  { id: '168', text: 'For a week' },
+];
 
 /** One finding: the ticket, one sentence, and Snooze and Dismiss (or Restore). */
 function InsightRow({ ins, onChanged }: { ins: Insight; onChanged: () => void }) {
@@ -134,7 +92,15 @@ function InsightRow({ ins, onChanged }: { ins: Insight; onChanged: () => void })
         </button>
       ) : (
         <>
-          <SnoozeMenu title={ins.title} onPick={(h) => void run(() => assistApi.insight(ins.id, 'snooze', h))} />
+          <PickButton
+            name="Snooze"
+            label={`Snooze: ${ins.title}`}
+            className="bh-btn"
+            options={SNOOZES}
+            onChoose={(h) => void run(() => assistApi.insight(ins.id, 'snooze', Number(h)))}
+          >
+            <LineIcon name="clock" size={13} /> Snooze
+          </PickButton>
           <button
             type="button"
             className="bh-btn"
@@ -162,13 +128,15 @@ function RoundNote({ panel, onRetry, onConnect }: { panel: HealthPanel; onRetry:
 
   if (!last?.endedAt) return null;
   if (failed) {
+    // the AI part failed, or the round itself did: then nothing may have been counted
+    const why =
+      last.ai === 'used'
+        ? `Couldn't finish the AI part of the round at ${clockText(new Date(last.endedAt))}. What I counted is here. Nothing is lost.`
+        : last.error;
     return (
-      <div className="bh-note is-bad bh-note-in" role="alert">
+      <div className="bh-note bh-note-bad bh-note-in" role="alert">
         <LineIcon name="warning" size={13} />
-        <span>
-          Couldn&apos;t finish the AI part of the round at {clockText(new Date(last.endedAt))}. What I counted is here.
-          Nothing is lost.
-        </span>
+        <span>{why}</span>
         <button ref={retry} type="button" className="bh-link" onClick={onRetry}>
           Try again
         </button>
@@ -176,20 +144,26 @@ function RoundNote({ panel, onRetry, onConnect }: { panel: HealthPanel; onRetry:
     );
   }
   if (last.ai === 'not_ready') {
+    // signing in helps, or something else is missing and the server says what
+    const other = panel.notReady && !panel.notReady.account ? panel.notReady.why : null;
     return (
-      <div className="bh-note is-warn">
+      <div className="bh-note bh-note-warn">
         <LineIcon name="warning" size={13} />
-        <span>No Claude account is connected, so I can only count.</span>
-        <button type="button" className="bh-link" onClick={onConnect}>
-          Connect an account
-        </button>
+        <span>
+          {other ? `${other} Until then I only count.` : 'No Claude account is connected, so I can only count.'}
+        </span>
+        {!other && (
+          <button type="button" className="bh-link" onClick={onConnect}>
+            Connect an account
+          </button>
+        )}
       </div>
     );
   }
   if (last.ai === 'limit') {
     const next = panel.nextFull ? new Date(panel.nextFull) : null;
     return (
-      <div className="bh-note is-warn">
+      <div className="bh-note bh-note-warn">
         <LineIcon name="warning" size={13} />
         <span>
           Held back by your limit. I counted without AI.
@@ -283,7 +257,9 @@ function PanelBody({
           <section className="bh-section">
             <div className="bh-top">
               <h3 className="bh-h">What I found</h3>
-              <span className="bh-count">{rows.length}</span>
+              <span className="bh-count">
+                {panel.foundTotal ? `${rows.length} of ${panel.foundTotal}` : rows.length}
+              </span>
             </div>
             {rows.length ? list : <p className="bh-muted">Nothing is stuck, late or missing.</p>}
           </section>
@@ -392,7 +368,8 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               Board health
             </h2>
             <p>
-              {updatedText(!p || noneYet(p) ? [] : p.rounds)} · {p?.boardAi ?? 'Board AI'} · {ctx?.projectName}
+              {p && `${updatedText(noneYet(p) ? [] : p.rounds)} · `}
+              {p?.boardAi ?? 'Board AI'} · {ctx?.projectName}
             </p>
           </div>
           <div className="bh-tools">
@@ -441,7 +418,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               data-testid="health-settings"
             >
               <div>
-                <RoundSettings projectId={projectId} cfg={p.schedule} onSaved={() => void refetch()} />
+                <RoundSettings projectId={projectId} cfg={p.schedule} nextFull={p.nextFull} onSaved={refetch} />
               </div>
             </div>
           )}
@@ -457,6 +434,15 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
                 openAiTab?.('accounts');
               }}
             />
+          )}
+          {!p && panel.isError && (
+            <div className="bh-note bh-note-bad" role="alert">
+              <LineIcon name="warning" size={13} />
+              <span>Couldn&apos;t load Board health. {extractError(panel.error)}</span>
+              <button type="button" className="bh-link" onClick={() => void refetch()}>
+                Try again
+              </button>
+            </div>
           )}
           {error && (
             <p className="bh-wrong" role="alert">

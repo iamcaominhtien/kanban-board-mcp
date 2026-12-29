@@ -36,11 +36,30 @@ export function updatedText(rounds: BoardRound[], now: Date = new Date()): strin
   return `Updated ${clockText(at)} ${dayText(at, now)}`;
 }
 
+/** The next full round in this computer's time, when the server's clock, which `time` is in, reads differently. */
+function otherClock(time: string, nextFull: string | null): string | null {
+  if (!nextFull) return null;
+  const here = clockText(new Date(nextFull));
+  return here === time.padStart(5, '0') ? null : here;
+}
+
+/** "08:00 on the server is 12:00 for you.", or null when both clocks read the same. */
+export function serverTimeText(time: string, nextFull: string | null): string | null {
+  const here = otherClock(time, nextFull);
+  return here && `${time.padStart(5, '0')} on the server is ${here} for you.`;
+}
+
+/** " (08:00 on the server)" after a time of this computer that the settings name differently. */
+function onServer(panel: HealthPanel): string {
+  const { time } = panel.schedule;
+  return otherClock(time, panel.nextFull) ? ` (${time.padStart(5, '0')} on the server)` : '';
+}
+
 /** "Next look at 09:00, next round tomorrow at 08:00.", with only what will happen. */
 function nextText(panel: HealthPanel, now: Date): string {
   const look = panel.nextLook ? new Date(panel.nextLook) : null;
   const full = panel.nextFull ? new Date(panel.nextFull) : null;
-  const round = full ? `next round ${dayText(full, now)} at ${clockText(full)}` : '';
+  const round = full ? `next round ${dayText(full, now)} at ${clockText(full)}${onServer(panel)}` : '';
   if (look) {
     const when = dayText(look, now) === 'today' ? '' : ` ${dayText(look, now)}`;
     return [`Next look${when} at ${clockText(look)}`, round].filter(Boolean).join(', ') + '.';
@@ -65,7 +84,7 @@ export function whenText(panel: HealthPanel, now: Date = new Date()): string {
   if (!last?.endedAt) {
     if (!panel.nextFull) return ['No round yet.', next].filter(Boolean).join(' ');
     const full = new Date(panel.nextFull);
-    return `No round yet. The first is ${dayText(full, now)} at ${clockText(full)}.`;
+    return `No round yet. The first is ${dayText(full, now)} at ${clockText(full)}${onServer(panel)}.`;
   }
   // a failed round is told by its own note, so the line only looks ahead
   if (last.error) return next;

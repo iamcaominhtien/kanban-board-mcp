@@ -27,10 +27,13 @@ pub(super) async fn upgrade<C: ConnectionTrait>(conn: &C) -> StepResult {
             ("ai", S, false),
             ("run_id", S, true),
             ("error", T, true),
+            ("beat_at", S, true),
         ],
         "id",
     )
     .await?;
+    let columns = ["project_id", "kind", "started_at"];
+    ops::create_index_if_missing(conn, "ix_board_round_project_id", "board_round", &columns).await?;
     copy_settings(conn).await?;
     Ok(())
 }

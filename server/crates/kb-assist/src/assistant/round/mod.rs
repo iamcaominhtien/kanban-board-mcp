@@ -7,15 +7,18 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Local, TimeZone, Utc};
+use chrono::{DateTime, Local, SecondsFormat, TimeZone, Utc};
 use kb_ai::store::{get_settings, loads, now_iso, parse_iso};
 use kb_base::{events, pyjson, time};
 use kb_db::Session;
 use kb_db::database;
 use kb_db::entities::{ai_digest, ai_insight, board_round, project, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
-use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use kb_db::sea_orm::{
+    ActiveModelTrait, ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
+};
 use serde_json::{Map, Value, json};
+use tokio::sync::OwnedMutexGuard;
 
 use self::ai::Skip;
 use self::config::Config;
@@ -34,8 +37,10 @@ pub mod store;
 const LOOKS_KEPT_DAYS: i64 = 30;
 /// How often the loop looks for a round that is due.
 const CHECK_EVERY: Duration = Duration::from_secs(30);
-/// A full round that has been open longer than this is not running any more.
-const OPEN_FOR: i64 = 600;
+/// How often the process that makes a round says it is still at it.
+const BEAT_EVERY: Duration = Duration::from_secs(10);
+/// An open round whose last sign of life is older than this, in seconds, is dead.
+const DEAD_AFTER: i64 = 60;
 /// The error of a round the board was closed in the middle of.
 const INTERRUPTED: &str = "The board closed while it was checking.";
 
@@ -61,7 +66,8 @@ fn lock_of(project_id: &str) -> Arc<tokio::sync::Mutex<()>> {
 
 /// `2027-01-04T07:00:00Z`.
 fn utc_text(stored: &str) -> String {
-    parse_iso(Some(stored)).map_or_else(|| stored.to_string(), |at| time::iso(&at.with_timezone(&Utc)))
+    parse_iso(Some(stored))
+        .map_or_else(|| stored.to_string(), |at| at.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::AutoSi, true))
 }
 
 /// A round as the API shows it.
@@ -119,6 +125,63 @@ async fn exists(session: &Session, id: &str) -> Result<bool, DbErr> {
     Ok(board_round::Entity::find_by_id(id).one(session).await?.is_some())
 }
 
+/// Whether some process still makes the open round.
+fn alive_now(row: &board_round::Model) -> bool {
+    let beat = row.beat_at.as_deref().unwrap_or(&row.started_at);
+    parse_iso(Some(beat)).is_some_and(|at| (time::now() - at.to_utc()).num_seconds() < DEAD_AFTER)
+}
+
+/// The sign of life of one round, given until it is dropped.
+struct Beat(tokio::task::JoinHandle<()>);
+
+impl Drop for Beat {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+async fn note_beat(id: &str) -> Result<(), DbErr> {
+    let session = database::session();
+    let Some(row) = board_round::Entity::find_by_id(id).one(&session).await? else { return Ok(()) };
+    if row.ended_at.is_none() {
+        let mut row = kb_db::edit(row);
+        row.beat_at = Set(Some(now_iso()));
+        row.update(&session).await?;
+        session.commit().await?;
+    }
+    Ok(())
+}
+
+fn beat(id: String) -> Beat {
+    Beat(tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(BEAT_EVERY).await;
+            if let Err(err) = note_beat(&id).await {
+                tracing::debug!(target: "kanban.ai.round", "Round {id} could not say it is alive: {err}");
+            }
+        }
+    }))
+}
+
+/// Closes the open rounds nobody makes any more, so no page waits for them.
+async fn close_dead() -> Result<(), DbErr> {
+    let session = database::session();
+    let open = board_round::Entity::find().filter(board_round::Column::EndedAt.is_null()).all(&session).await?;
+    let mut closed = false;
+    for row in open.into_iter().filter(|r| !alive_now(r)) {
+        let mut row = kb_db::edit(row);
+        row.ended_at = Set(Some(now_iso()));
+        row.error = Set(Some(INTERRUPTED.to_string()));
+        row.update(&session).await?;
+        closed = true;
+    }
+    if closed {
+        session.commit().await?;
+        events::publish(events::INVALIDATE, &[]).await;
+    }
+    Ok(())
+}
+
 /// The full round of the project that is being made right now.
 async fn running(project_id: &str) -> Result<Option<String>, DbErr> {
     let session = database::session();
@@ -129,10 +192,7 @@ async fn running(project_id: &str) -> Result<Option<String>, DbErr> {
         .order_by_desc(board_round::Column::StartedAt)
         .one(&session)
         .await?;
-    let now = time::now();
-    Ok(row
-        .filter(|r| parse_iso(Some(&r.started_at)).is_some_and(|at| (now - at.to_utc()).num_seconds() < OPEN_FOR))
-        .map(|r| r.id))
+    Ok(row.filter(alive_now).map(|r| r.id))
 }
 
 /// Inserts the row of a round. False: somebody else already has this id.
@@ -151,6 +211,7 @@ async fn claim(id: &str, project_id: &str, kind: &str) -> Result<bool, DbErr> {
         ai: Set(Skip::Off.word().to_string()),
         run_id: Set(None),
         error: Set(None),
+        beat_at: Set(Some(started.clone())),
     };
     database::insert_missing(&session, row).await?;
     session.commit().await?;
@@ -200,11 +261,21 @@ fn ticket_sets(facts: &Facts) -> Tickets {
     Tickets { all, open: open.map(|t| t.id.clone()).collect() }
 }
 
+/// [`rules::find`] as of now, off the async threads: it parses every ticket's logs.
+async fn find_now(facts: Facts, cfg: Config) -> Result<(Facts, Config, Vec<rules::Finding>), DbErr> {
+    let now = time::local_now();
+    let found = tokio::task::spawn_blocking(move || {
+        let findings = rules::find(&facts, &cfg, &now);
+        (facts, cfg, findings)
+    });
+    found.await.map_err(|err| DbErr::Custom(err.to_string()))
+}
+
 async fn look_now(project_id: &str) -> Result<(i32, Changes), DbErr> {
     let session = database::session();
     let cfg = config::load(&session, project_id).await?;
     let facts = rules::load(&session, project_id).await?;
-    let findings = rules::find(&facts, &cfg, &time::local_now());
+    let (facts, cfg, findings) = find_now(facts, cfg).await?;
     let tickets = ticket_sets(&facts);
     let changes = store::apply(&session, project_id, &findings, &tickets, cfg.return_if_worse, true).await?;
     session.commit().await?;
@@ -240,23 +311,30 @@ async fn look(project_id: &str, id: &str) -> Result<(), DbErr> {
 /// the last full round whose AI part did not fail. A failed one is tried again whatever happened.
 async fn has_news(project_id: &str, id: &str, facts: &Facts, changes: Changes, found: i32) -> Result<bool, DbErr> {
     let session = database::session();
-    let rounds = board_round::Entity::find()
-        .filter(board_round::Column::ProjectId.eq(project_id))
-        .filter(board_round::Column::Id.ne(id))
-        .order_by_desc(board_round::Column::StartedAt)
-        .all(&session)
-        .await?;
-    let last_full = rounds.iter().find(|r| r.kind == "full" && r.ended_at.is_some());
+    let rounds = || {
+        board_round::Entity::find()
+            .filter(board_round::Column::ProjectId.eq(project_id))
+            .filter(board_round::Column::Id.ne(id))
+            .order_by_desc(board_round::Column::StartedAt)
+    };
+    let full = || rounds().filter(board_round::Column::Kind.eq("full"));
+    let last_full = full().filter(board_round::Column::EndedAt.is_not_null()).one(&session).await?;
     if last_full.is_some_and(|r| r.error.is_some()) {
         return Ok(true);
     }
-    let read = |r: &&board_round::Model| {
-        r.kind == "full" && r.error.is_none() && matches!(r.ai.as_str(), "used" | "nothing_new")
-    };
-    let Some(baseline) = rounds.iter().find(read) else { return Ok(found > 0) };
+    let read = full()
+        .filter(board_round::Column::Error.is_null())
+        .filter(board_round::Column::Ai.is_in(["used", "nothing_new"]))
+        .one(&session)
+        .await?;
+    let Some(baseline) = read else { return Ok(found > 0) };
+    if changes != Changes::default() {
+        return Ok(true);
+    }
     let since = parse_iso(Some(&baseline.started_at)).map(|at| at.with_timezone(&Utc));
-    let came_or_went = changes != Changes::default()
-        || rounds.iter().any(|r| r.started_at > baseline.started_at && (r.new > 0 || r.resolved > 0));
+    let moved = Condition::any().add(board_round::Column::New.gt(0)).add(board_round::Column::Resolved.gt(0));
+    let later = rounds().filter(board_round::Column::StartedAt.gt(baseline.started_at.as_str())).filter(moved);
+    let came_or_went = later.one(&session).await?.is_some();
     Ok(came_or_went || facts.tickets.iter().any(|t| rules::written_at(t) > since))
 }
 
@@ -340,7 +418,7 @@ async fn work(project_id: &str, id: &str, by: &str) -> Result<Ended, DbErr> {
     let paused = get_settings(&session, project_id).await?.paused_all;
     let facts = rules::load(&session, project_id).await?;
     drop(session);
-    let findings = rules::find(&facts, &cfg, &time::local_now());
+    let (facts, cfg, findings) = find_now(facts, cfg).await?;
     let found = i32::try_from(findings.len()).unwrap_or(i32::MAX);
     let mut skip = ai::unready(project_id, &cfg, paused).await?;
     let session = database::session();
@@ -377,7 +455,7 @@ async fn work(project_id: &str, id: &str, by: &str) -> Result<Ended, DbErr> {
     }
     if let Some(said) = &answer {
         let session = database::session();
-        let more = store::apply_ai(&session, project_id, &said.added).await?;
+        let more = store::apply_ai(&session, project_id, &said.added, cfg.return_if_worse).await?;
         store::arrange(&session, project_id, &said.order, &said.groups).await?;
         session.commit().await?;
         changes.new += more.new;
@@ -409,20 +487,37 @@ fn note_run(id: String, run_id: String) {
     });
 }
 
-/// Makes the claimed full round `id` to its end; a failure closes the row with a sentence.
-async fn finish_full(project_id: &str, id: &str, by: &str) -> Result<(), DbErr> {
-    match work(project_id, id, by).await {
-        Ok(ended) => end(id, project_id, ended).await,
+/// The end of a round that broke off.
+fn broke_off() -> Ended {
+    Ended {
+        found: 0,
+        changes: Changes::default(),
+        ai: Skip::Off.word(),
+        run_id: None,
+        error: Some("The round could not finish.".to_string()),
+    }
+}
+
+/// Makes the claimed full round `id` to its end; a failure or a panic closes the row with a sentence. `turn` is the
+/// project's lock, held until then even when whoever asked has gone.
+async fn finish_full(project_id: &str, id: &str, by: &str, turn: OwnedMutexGuard<()>) -> Result<(), DbErr> {
+    let (project, round, by) = (project_id.to_string(), id.to_string(), by.to_string());
+    let made = tokio::spawn(async move {
+        let _turn = turn;
+        let _alive = beat(round.clone());
+        match work(&project, &round, &by).await {
+            Ok(ended) => end(&round, &project, ended).await,
+            Err(err) => {
+                end(&round, &project, broke_off()).await?;
+                Err(err)
+            }
+        }
+    });
+    match made.await {
+        Ok(done) => done,
         Err(err) => {
-            let ended = Ended {
-                found: 0,
-                changes: Changes::default(),
-                ai: Skip::Off.word(),
-                run_id: None,
-                error: Some("The round could not finish.".to_string()),
-            };
-            end(id, project_id, ended).await?;
-            Err(err)
+            end(id, project_id, broke_off()).await?;
+            Err(DbErr::Custom(format!("The round stopped: {err}")))
         }
     }
 }
@@ -449,8 +544,7 @@ pub async fn check_now(project_id: &str, by: &str) -> Result<(), Error> {
         if let Some(id) = running(project_id).await? {
             return Ok(wait_for(&id).await?);
         }
-        let lock = lock_of(project_id);
-        let _guard = lock.lock().await;
+        let turn = lock_of(project_id).lock_owned().await;
         if running(project_id).await?.is_some() {
             continue;
         }
@@ -475,8 +569,8 @@ pub async fn check_now(project_id: &str, by: &str) -> Result<(), Error> {
         }
         count_full_round(project_id);
         // on its own task: a person who closes the page does not stop the round
-        let (project, round, by) = (project_id.to_string(), id.clone(), by.to_string());
-        let made = tokio::spawn(async move { finish_full(&project, &round, &by).await });
+        let (project, by) = (project_id.to_string(), by.to_string());
+        let made = tokio::spawn(async move { finish_full(&project, &id, &by, turn).await });
         match made.await {
             Ok(done) => done?,
             Err(err) => return Err(Error::Other(format!("The round stopped: {err}"))),
@@ -494,13 +588,13 @@ async fn full_by_clock(project_id: &str, cfg: &Config, now: &DateTime<Local>) ->
     if exists(&database::session(), &id).await? {
         return Ok(());
     }
-    let lock = lock_of(project_id);
-    let _guard = lock.lock().await;
-    if !claim(&id, project_id, "full").await? {
+    let turn = lock_of(project_id).lock_owned().await;
+    // a person's round goes on, here or on another server: the clock's waits for it
+    if running(project_id).await?.is_some() || !claim(&id, project_id, "full").await? {
         return Ok(());
     }
     count_full_round(project_id);
-    finish_full(project_id, &id, BOARD_AI).await
+    finish_full(project_id, &id, BOARD_AI, turn).await
 }
 
 /// The look that is due: its id names the moment it was due, so two servers make it once.
@@ -544,8 +638,9 @@ pub async fn next_times(session: &Session, project_id: &str) -> Result<(Value, V
     Ok((look, full))
 }
 
-/// Makes every round that is due, one project after the other.
+/// Closes the dead rounds, then makes every round that is due, one project after the other.
 pub async fn tick() -> Result<(), DbErr> {
+    close_dead().await?;
     let projects: Vec<String> = project::Entity::find()
         .select_only()
         .column(project::Column::Id)
@@ -554,8 +649,11 @@ pub async fn tick() -> Result<(), DbErr> {
         .all(&database::session())
         .await?;
     for project_id in projects {
-        // one project that fails does not stop the others
-        if let Err(err) = tick_project(&project_id).await {
+        // one project that fails or panics does not stop the others, nor the loop
+        let id = project_id.clone();
+        let made = tokio::spawn(async move { tick_project(&id).await }).await;
+        let failed = made.map_err(|err| err.to_string()).and_then(|done| done.map_err(|err| err.to_string()));
+        if let Err(err) = failed {
             tracing::error!(target: "kanban.ai.round", "The round of project {project_id} failed: {err}");
         }
     }
@@ -576,17 +674,9 @@ async fn tick_project(project_id: &str) -> Result<(), DbErr> {
     Ok(())
 }
 
-/// Closes the rounds the last run of the board left open, so no page waits for them.
+/// At the start: closes the rounds a board that stopped left open. One another server is making stays.
 pub async fn recover() -> Result<(), DbErr> {
-    let session = database::session();
-    let open = board_round::Entity::find().filter(board_round::Column::EndedAt.is_null()).all(&session).await?;
-    for row in open {
-        let mut row = kb_db::edit(row);
-        row.ended_at = Set(Some(now_iso()));
-        row.error = Set(Some(INTERRUPTED.to_string()));
-        row.update(&session).await?;
-    }
-    session.commit().await
+    close_dead().await
 }
 
 /// Makes the rounds for as long as the board runs.

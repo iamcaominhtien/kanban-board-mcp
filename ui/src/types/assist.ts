@@ -445,6 +445,10 @@ export interface HealthPanel {
   dismissed: Insight[];
   unseen: number;
   drafts: AssistDraft[];
+  /** How many findings there are, when the panel shows fewer. */
+  foundTotal?: number;
+  /** Why the AI part of the last full round had nobody to ask. */
+  notReady?: { why: string; account: boolean };
   schedule: HealthConfig;
   rounds: BoardRound[];
   nextLook: string | null;

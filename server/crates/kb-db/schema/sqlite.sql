@@ -1889,5 +1889,8 @@ CREATE TABLE board_round (
 	ai VARCHAR NOT NULL, 
 	run_id VARCHAR, 
 	error VARCHAR, 
+	beat_at VARCHAR, 
 	PRIMARY KEY (id)
 );
+
+CREATE INDEX ix_board_round_project_id ON board_round (project_id, kind, started_at);

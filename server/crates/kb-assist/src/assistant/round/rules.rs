@@ -270,131 +270,214 @@ fn longest<'a>(
     best
 }
 
-/// What needs a person on this board at `now` (its zone says what day it is), the oldest ticket first in each kind.
-pub fn find<Tz: TimeZone>(facts: &Facts, cfg: &Config, now: &DateTime<Tz>) -> Vec<Finding> {
-    let moment = now.with_timezone(&Utc);
-    let today = now.date_naive();
-    let by_id: HashMap<&str, &ticket::Model> = facts.tickets.iter().map(|t| (t.id.as_str(), t)).collect();
-    let mut runs: HashMap<&str, Vec<&Run>> = HashMap::new();
-    for run in &facts.runs {
-        runs.entry(run.ticket_id.as_str()).or_default().push(run);
-    }
-    let asked: HashSet<&str> = facts.questions.iter().filter_map(|q| q.ticket_id.as_deref()).collect();
-    // blocker -> the open tickets that wait for it, and the other way round
-    let mut waiting: HashMap<String, Vec<String>> = HashMap::new();
-    let mut blockers: HashMap<String, Vec<String>> = HashMap::new();
+/// The open tickets that wait for each other: blocker to those behind it, and each one to what it waits for.
+#[derive(Default)]
+struct Waits {
+    behind: HashMap<String, Vec<String>>,
+    blockers: HashMap<String, Vec<String>>,
+}
+
+fn waits(facts: &Facts, by_id: &HashMap<&str, &ticket::Model>) -> Waits {
+    let mut out = Waits::default();
     let open = |id: &str| by_id.get(id).is_some_and(|t| is_open(t));
     for t in facts.tickets.iter().filter(|t| is_open(t)) {
-        let behind = ids(&t.blocks).into_iter().map(|next| (t.id.clone(), next));
+        let after = ids(&t.blocks).into_iter().map(|next| (t.id.clone(), next));
         let before = ids(&t.blocked_by).into_iter().map(|first| (first, t.id.clone()));
-        for (first, next) in behind.chain(before) {
+        for (first, next) in after.chain(before) {
             if first != next && open(&first) && open(&next) {
-                let list = waiting.entry(first.clone()).or_default();
+                let list = out.behind.entry(first.clone()).or_default();
                 if !list.contains(&next) {
                     list.push(next.clone());
-                    blockers.entry(next).or_default().push(first);
+                    out.blockers.entry(next).or_default().push(first);
                 }
             }
         }
     }
+    out
+}
 
-    let mut out = Vec::new();
-    let mut in_progress: HashMap<&str, i64> = HashMap::new();
+/// What the look knows while it goes through the tickets.
+struct Look<'a> {
+    facts: &'a Facts,
+    cfg: &'a Config,
+    moment: DateTime<Utc>,
+    today: NaiveDate,
+    by_id: HashMap<&'a str, &'a ticket::Model>,
+    runs: HashMap<&'a str, Vec<&'a Run>>,
+    asked: HashSet<&'a str>,
+    waits: &'a Waits,
+}
+
+impl Look<'_> {
+    fn runs_of(&self, t: &ticket::Model) -> &[&Run] {
+        self.runs.get(t.id.as_str()).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    fn assignee(&self, t: &ticket::Model) -> Option<&member::Model> {
+        t.assignee.as_deref().and_then(|id| self.facts.members.get(id))
+    }
+
+    fn team(&self, t: &ticket::Model) -> Option<&member::Model> {
+        self.assignee(t).filter(|m| m.kind == "ai")
+    }
+
+    fn stuck(&self, t: &ticket::Model) -> Option<Finding> {
+        if t.status != "in-progress" {
+            return None;
+        }
+        let last = written_at(t).max(self.runs_of(t).iter().filter_map(|r| r.last).max());
+        let idle = last.map_or(0, |last| (self.moment - last).num_days());
+        if idle < self.cfg.stuck_days {
+            return None;
+        }
+        let who = self.assignee(t).map_or_else(|| "Nobody has it.".to_string(), |m| format!("{} has it.", m.name));
+        let detail = format!("{who} Nothing happened for {}.", days_word(idle));
+        let score = (50 + 5 * (idle - self.cfg.stuck_days)).min(90);
+        Some(finding("stuck", t, detail, score as f64))
+    }
+
+    fn ended(&self, t: &ticket::Model) -> Option<Finding> {
+        if t.status != "in-progress" || self.runs_of(t).iter().any(|r| ACTIVE_RUNS.contains(&r.state.as_str())) {
+            return None;
+        }
+        let member = self.team(t)?;
+        let ended = self.runs_of(t).iter().filter_map(|r| r.ended).max()?;
+        // what the run wrote as it ended is its own; anything later means somebody looked
+        let silent = written_at(t).is_none_or(|at| at <= ended + Duration::seconds(60));
+        let waited = self.moment - ended > Duration::hours(1);
+        (silent && waited && !self.asked.contains(t.id.as_str())).then(|| {
+            let detail = format!("The last run of {} ended and nothing followed.", team_phrase(&member.name));
+            finding("ended", t, detail, 65.0)
+        })
+    }
+
+    fn unassigned(&self, t: &ticket::Model) -> Option<Finding> {
+        let urgent = matches!(t.priority.as_str(), "critical" | "high");
+        let waiting = matches!(t.status.as_str(), "todo" | "in-progress");
+        (self.assignee(t).is_none() && urgent && waiting).then(|| {
+            let detail = format!("It is {} and nobody has it.", title_case(&t.priority));
+            finding("unassigned", t, detail, 55.0)
+        })
+    }
+
+    fn at_risk(&self, t: &ticket::Model) -> Option<Finding> {
+        let due = t.due_date.as_deref()?.get(..10)?.parse::<NaiveDate>().ok()?;
+        let started = matches!(t.status.as_str(), "in-progress" | "review" | "testing");
+        let late = due < self.today;
+        if !late && (started || (due - self.today).num_days() > 2) {
+            return None;
+        }
+        let not = if started { "not done" } else { "not started" };
+        let was = if late { "Was due" } else { "Due" };
+        let detail = format!("{was} {}, {not}.", day_name(due, self.today));
+        Some(finding("at_risk", t, detail, if late { 85.0 } else { 70.0 }))
+    }
+
+    fn priority(&self, t: &ticket::Model) -> Option<Finding> {
+        let before = self.waits.blockers.get(&t.id).into_iter().flatten();
+        let first = before
+            .filter_map(|id| self.by_id.get(id.as_str()).copied())
+            .find(|first| rank(&first.priority) < rank(&t.priority))?;
+        let detail = format!(
+            "It is {} and waits for {}, which is {}.",
+            title_case(&t.priority),
+            first.id,
+            title_case(&first.priority)
+        );
+        Some(finding("priority", t, detail, 45.0))
+    }
+
+    fn no_criteria(&self, t: &ticket::Model) -> Option<Finding> {
+        let member = self.team(t).filter(|_| t.status == "todo")?;
+        if let Value::Array(list) = loads(Some(&t.acceptance_criteria), json!([]))
+            && !list.is_empty()
+        {
+            return None;
+        }
+        let mut phrase = team_phrase(&member.name);
+        phrase.replace_range(..1, "T");
+        let detail = format!("{phrase} has it, and it has no criteria.");
+        Some(finding("no_criteria", t, detail, 35.0))
+    }
+}
+
+fn chain_score(len: usize) -> f64 {
+    (60 + 5 * len).min(100) as f64
+}
+
+/// The `chain` findings: three or more waiting in a row, named at the first ticket, the one that waits for nothing;
+/// and three or more that wait in a circle, so that no ticket is first, named at the oldest of them.
+fn chains(look: &Look<'_>, out: &mut Vec<Finding>) {
+    let waiting = &look.waits.behind;
     let mut walked = HashMap::new();
-    for t in &facts.tickets {
-        // a release and the tickets of a running release are the driver's business
-        if t.r#type == "release" || facts.releasing.contains(&t.id) || !is_open(t) {
+    let mut reached: HashSet<&str> = HashSet::new();
+    let spoken_for = |t: &ticket::Model| t.r#type == "release" || look.facts.releasing.contains(&t.id);
+    let open = || look.facts.tickets.iter().filter(|t| is_open(t) && !spoken_for(t));
+    for t in open().filter(|t| !look.waits.blockers.contains_key(&t.id)) {
+        reach(&t.id, waiting, &mut reached);
+        let chain = longest(t.id.as_str(), waiting, &mut walked, &mut HashSet::new());
+        if chain.len() >= 3 {
+            let (second, third) = (chain[1], chain[2]);
+            let detail = if chain.len() == 3 {
+                format!("{second} waits for it, and {third} waits for that one.")
+            } else {
+                format!("{second} waits for it, {third} for that one, and so on: {} in a row.", chain.len())
+            };
+            out.push(finding("chain", t, detail, chain_score(chain.len())));
+        }
+    }
+    for t in open() {
+        if reached.contains(t.id.as_str()) {
             continue;
         }
-        let assignee = t.assignee.as_deref().and_then(|id| facts.members.get(id));
-        let team = assignee.filter(|m| m.kind == "ai");
-        let of_ticket = runs.get(t.id.as_str()).map(Vec::as_slice).unwrap_or_default();
-        if t.status == "in-progress" {
-            if let Some(member) = assignee {
-                *in_progress.entry(member.id.as_str()).or_default() += 1;
-            }
-            let last = written_at(t).max(of_ticket.iter().filter_map(|r| r.last).max());
-            let idle = last.map_or(0, |last| (moment - last).num_days());
-            if idle >= cfg.stuck_days {
-                let who = assignee.map_or_else(|| "Nobody has it.".to_string(), |m| format!("{} has it.", m.name));
-                let detail = format!("{who} Nothing happened for {}.", days_word(idle));
-                let score = (50 + 5 * (idle - cfg.stuck_days)).min(90);
-                out.push(finding("stuck", t, detail, score as f64));
-            }
-            let ended = of_ticket.iter().filter_map(|r| r.ended).max();
-            let active = of_ticket.iter().any(|r| ACTIVE_RUNS.contains(&r.state.as_str()));
-            if let (Some(member), Some(ended), false) = (team, ended, active) {
-                // what the run wrote as it ended is its own; anything later means somebody looked
-                let silent = written_at(t).is_none_or(|at| at <= ended + Duration::seconds(60));
-                if silent && !asked.contains(t.id.as_str()) && moment - ended > Duration::hours(1) {
-                    let detail = format!("The last run of {} ended and nothing followed.", team_phrase(&member.name));
-                    out.push(finding("ended", t, detail, 65.0));
-                }
-            }
-        }
-        // a chain is named at its first ticket, the one that waits for nothing
-        if !blockers.contains_key(&t.id) {
-            let chain = longest(t.id.as_str(), &waiting, &mut walked, &mut HashSet::new());
-            if chain.len() >= 3 {
-                let (second, third) = (chain[1], chain[2]);
-                let detail = if chain.len() == 3 {
-                    format!("{second} waits for it, and {third} waits for that one.")
-                } else {
-                    format!("{second} waits for it, {third} for that one, and so on: {} in a row.", chain.len())
-                };
-                let score = (60 + 5 * chain.len()).min(100);
-                out.push(finding("chain", t, detail, score as f64));
-            }
-        }
-        let started = matches!(t.status.as_str(), "in-progress" | "review" | "testing");
-        let urgent = matches!(t.priority.as_str(), "critical" | "high");
-        if assignee.is_none() && urgent && matches!(t.status.as_str(), "todo" | "in-progress") {
-            let detail = format!("It is {} and nobody has it.", title_case(&t.priority));
-            out.push(finding("unassigned", t, detail, 55.0));
-        }
-        if let Some(due) = t.due_date.as_deref().and_then(|d| d.get(..10)).and_then(|d| d.parse::<NaiveDate>().ok()) {
-            let late = due < today;
-            if late || (!started && (due - today).num_days() <= 2) {
-                let not = if started { "not done" } else { "not started" };
-                let was = if late { "Was due" } else { "Due" };
-                let detail = format!("{was} {}, {not}.", day_name(due, today));
-                out.push(finding("at_risk", t, detail, if late { 85.0 } else { 70.0 }));
-            }
-        }
-        let lower = blockers
-            .get(&t.id)
-            .into_iter()
-            .flatten()
-            .filter_map(|id| by_id.get(id.as_str()).copied())
-            .find(|first| rank(&first.priority) < rank(&t.priority));
-        if let Some(first) = lower {
-            let detail = format!(
-                "It is {} and waits for {}, which is {}.",
-                title_case(&t.priority),
-                first.id,
-                title_case(&first.priority)
-            );
-            out.push(finding("priority", t, detail, 45.0));
-        }
-        if let Some(member) = team.filter(|_| t.status == "todo") {
-            let none = match loads(Some(&t.acceptance_criteria), json!([])) {
-                Value::Array(list) => list.is_empty(),
-                _ => true,
-            };
-            if none {
-                let mut phrase = team_phrase(&member.name);
-                phrase.replace_range(..1, "T");
-                let detail = format!("{phrase} has it, and it has no criteria.");
-                out.push(finding("no_criteria", t, detail, 35.0));
-            }
+        let around = circle(&t.id, waiting);
+        if around >= 3 {
+            reach(&t.id, waiting, &mut reached);
+            let detail = format!("{around} tickets wait for each other in a circle, so none of them can start.");
+            out.push(finding("chain", t, detail, chain_score(around)));
         }
     }
+}
 
-    let mut over: Vec<(&str, i64)> = in_progress.into_iter().filter(|(_, n)| *n > cfg.wip_limit).collect();
+/// Puts `id` and everything that waits behind it into `reached`.
+fn reach<'a>(id: &'a str, waiting: &'a HashMap<String, Vec<String>>, reached: &mut HashSet<&'a str>) {
+    let mut next = vec![id];
+    while let Some(id) = next.pop() {
+        if reached.insert(id) {
+            next.extend(waiting.get(id).into_iter().flatten().map(String::as_str));
+        }
+    }
+}
+
+/// How many tickets the shortest way from `id` back to itself holds; 0 when there is none.
+fn circle(id: &str, waiting: &HashMap<String, Vec<String>>) -> usize {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut front = vec![id];
+    let mut steps = 0;
+    while !front.is_empty() {
+        steps += 1;
+        let mut after = Vec::new();
+        for next in front.iter().flat_map(|at| waiting.get(*at).into_iter().flatten()) {
+            if next == id {
+                return steps;
+            }
+            if seen.insert(next) {
+                after.push(next.as_str());
+            }
+        }
+        front = after;
+    }
+    0
+}
+
+/// The `wip` findings: a person or a team with more in progress than the limit.
+fn over_limit(look: &Look<'_>, in_progress: HashMap<&str, i64>, out: &mut Vec<Finding>) {
+    let limit = look.cfg.wip_limit;
+    let mut over: Vec<(&str, i64)> = in_progress.into_iter().filter(|(_, n)| *n > limit).collect();
     over.sort_by_key(|(member, _)| *member);
     for (id, n) in over {
-        let Some(member) = facts.members.get(id) else { continue };
-        let detail = format!("More than {} at once.", cfg.wip_limit);
+        let Some(member) = look.facts.members.get(id) else { continue };
+        let detail = format!("More than {limit} at once.");
         let mut data = Map::new();
         data.insert("by".into(), json!("rules"));
         data.insert("why".into(), json!(detail));
@@ -405,11 +488,49 @@ pub fn find<Tz: TimeZone>(facts: &Facts, cfg: &Config, now: &DateTime<Tz>) -> Ve
             subject: id.to_string(),
             title: format!("{} has {n} tickets in progress", member.name),
             detail,
-            score: (40 + 10 * (n - cfg.wip_limit - 1)).min(100) as f64,
+            score: (40 + 10 * (n - limit - 1)).min(100) as f64,
             data,
         });
     }
-    questions(facts, &by_id, moment, &mut out);
+}
+
+/// What needs a person on this board at `now` (its zone says what day it is), the oldest ticket first in each kind.
+pub fn find<Tz: TimeZone>(facts: &Facts, cfg: &Config, now: &DateTime<Tz>) -> Vec<Finding> {
+    let by_id: HashMap<&str, &ticket::Model> = facts.tickets.iter().map(|t| (t.id.as_str(), t)).collect();
+    let mut runs: HashMap<&str, Vec<&Run>> = HashMap::new();
+    for run in &facts.runs {
+        runs.entry(run.ticket_id.as_str()).or_default().push(run);
+    }
+    let waits = waits(facts, &by_id);
+    let look = Look {
+        facts,
+        cfg,
+        moment: now.with_timezone(&Utc),
+        today: now.date_naive(),
+        asked: facts.questions.iter().filter_map(|q| q.ticket_id.as_deref()).collect(),
+        by_id,
+        runs,
+        waits: &waits,
+    };
+    let mut out = Vec::new();
+    let mut in_progress: HashMap<&str, i64> = HashMap::new();
+    for t in &facts.tickets {
+        // a release and the tickets of a running release are the driver's business
+        if t.r#type == "release" || facts.releasing.contains(&t.id) || !is_open(t) {
+            continue;
+        }
+        if t.status == "in-progress"
+            && let Some(member) = look.assignee(t)
+        {
+            *in_progress.entry(member.id.as_str()).or_default() += 1;
+        }
+        let found =
+            [look.stuck(t), look.ended(t), look.unassigned(t), look.at_risk(t), look.priority(t), look.no_criteria(t)];
+        out.extend(found.into_iter().flatten());
+    }
+    chains(&look, &mut out);
+    over_limit(&look, in_progress, &mut out);
+    questions(facts, &look.by_id, look.moment, &mut out);
     out
 }
 

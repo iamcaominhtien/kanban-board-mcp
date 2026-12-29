@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { assistApi } from '../../api/assist';
 import { extractError } from '../../api/extractError';
 import type { HealthConfig } from '../../types/assist';
 import { toggleNumber } from '../../utils/sorted';
 import { LineIcon } from '../ui/LineIcon';
-import { everyText, fullRoundText, modelText } from './roundText';
+import { PickButton, type Option } from './PickButton';
+import { everyText, fullRoundText, modelText, serverTimeText } from './roundText';
 
 const EVERY = [0, 15, 30, 60, 120, 240];
 const MODELS: [HealthConfig['model'], HealthConfig['effort']][] = [
@@ -20,12 +21,7 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const WRONG_TIME = 'Write a time like 08:00.';
 
-interface Option {
-  id: string;
-  text: string;
-}
-
-/** A button that opens a list: ↑ and ↓ move in it, Enter chooses, Esc closes it. */
+/** A setting whose value is chosen from a list. */
 function ListButton({
   name,
   value,
@@ -39,74 +35,18 @@ function ListButton({
   current: string;
   onChoose: (id: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (open) menu.current?.querySelector('button')?.focus();
-  }, [open]);
-
-  const close = () => {
-    setOpen(false);
-    button.current?.focus();
-  };
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (!open) return;
-    if (e.key === 'Escape') {
-      // the list closes first; the panel and its settings stay
-      e.stopPropagation();
-      close();
-      return;
-    }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    e.preventDefault();
-    const items = [...(menu.current?.querySelectorAll('button') ?? [])];
-    const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    const step = e.key === 'ArrowDown' ? 1 : -1;
-    items[(at + step + items.length) % items.length]?.focus();
-  };
-
   return (
-    <span
-      className="bh-pick"
-      onKeyDown={onKeyDown}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
-      }}
+    <PickButton
+      name={name}
+      label={`${name}: ${value}`}
+      className="bh-btn bh-list"
+      options={options}
+      current={current}
+      onChoose={onChoose}
     >
-      <button
-        ref={button}
-        type="button"
-        className="bh-btn bh-list"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`${name}: ${value}`}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span>{value}</span>
-        <LineIcon name="chevronDown" size={14} />
-      </button>
-      {open && (
-        <div ref={menu} className="bh-menu" role="menu" aria-label={name}>
-          {options.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={o.id === current}
-              onClick={() => {
-                close();
-                onChoose(o.id);
-              }}
-            >
-              {o.text}
-              {o.id === current && <LineIcon name="check" size={14} />}
-            </button>
-          ))}
-        </div>
-      )}
-    </span>
+      <span>{value}</span>
+      <LineIcon name="chevronDown" size={14} />
+    </PickButton>
   );
 }
 
@@ -139,7 +79,7 @@ function Setting({
   children: ReactNode;
 }) {
   return (
-    <li className="bh-row">
+    <li className="bh-row bh-setting">
       <div className="bh-words">
         <p className="bh-name">{name}</p>
         {what && <p className="bh-muted">{what}</p>}
@@ -165,23 +105,27 @@ function RoundEditor({
   const [chosen, setChosen] = useState(days);
   const [typed, setTyped] = useState(time);
   const save = useRef<HTMLButtonElement>(null);
+  const editor = useRef<HTMLDivElement>(null);
   const wrong = !TIME.test(typed.trim());
 
   useEffect(() => save.current?.focus(), []);
+  useEffect(() => {
+    // Esc anywhere in the editor closes it alone, before the panel hears it
+    const node = editor.current;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      onCancel();
+    };
+    node?.addEventListener('keydown', onKey);
+    return () => node?.removeEventListener('keydown', onKey);
+  }, [onCancel]);
 
   const submit = () => {
     if (!wrong) onSave(chosen, typed.trim());
   };
   return (
-    <div
-      className="bh-round"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          onCancel();
-        }
-      }}
-    >
+    <div ref={editor} className="bh-round">
       <div className="bh-round-line">
         {DAYS.map((d, i) => (
           <button
@@ -233,14 +177,19 @@ const moreThan = (n: number) => `More than ${n}`;
 /** The settings of the round, as the panel shows them under "Settings". */
 export function RoundSettings({
   projectId,
-  cfg,
+  cfg: saved,
+  nextFull,
   onSaved,
 }: {
   projectId: string;
   cfg: HealthConfig;
-  onSaved: () => void;
+  nextFull: string | null;
+  onSaved: () => Promise<unknown>;
 }) {
   const [error, setError] = useState<string | null>(null);
+  // what was chosen shows at once, and goes back when it cannot be saved
+  const [chosen, setChosen] = useState<Partial<HealthConfig>>({});
+  const cfg = { ...saved, ...chosen };
   const [editing, setEditing] = useState(false);
   const roundButton = useRef<HTMLButtonElement>(null);
   const closeRound = () => {
@@ -249,13 +198,17 @@ export function RoundSettings({
   };
   const save = async (health: Partial<HealthConfig>) => {
     setError(null);
+    setChosen((before) => ({ ...before, ...health }));
     try {
       await assistApi.updateSettings(projectId, { health });
-      onSaved();
+      await onSaved();
     } catch (e) {
       setError(extractError(e));
+    } finally {
+      setChosen((before) => Object.fromEntries(Object.entries(before).filter(([key]) => !(key in health))));
     }
   };
+  const elsewhere = serverTimeText(saved.time, nextFull);
   const round = fullRoundText(cfg.days, cfg.time, cfg.weekend);
   const model = modelText(cfg.model, cfg.effort);
   return (
@@ -276,17 +229,20 @@ export function RoundSettings({
             name="Full round"
             what="Tidies, at most 10 changes."
             more={
-              editing && (
-                <RoundEditor
-                  days={cfg.days}
-                  time={cfg.time}
-                  onCancel={closeRound}
-                  onSave={(days, time) => {
-                    closeRound();
-                    void save({ days, time });
-                  }}
-                />
-              )
+              <>
+                {elsewhere && <p className="bh-muted">{elsewhere}</p>}
+                {editing && (
+                  <RoundEditor
+                    days={cfg.days}
+                    time={cfg.time}
+                    onCancel={closeRound}
+                    onSave={(days, time) => {
+                      closeRound();
+                      void save({ days, time });
+                    }}
+                  />
+                )}
+              </>
             }
           >
             <button

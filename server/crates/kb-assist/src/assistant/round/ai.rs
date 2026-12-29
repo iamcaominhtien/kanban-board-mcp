@@ -79,14 +79,21 @@ pub struct Outcome {
     pub answer: Result<Answer, String>,
 }
 
-/// Why the AI part is left out before anything is compared: off, or nobody to ask.
-pub async fn unready(project_id: &str, cfg: &Config, paused: bool) -> Result<Option<Skip>, DbErr> {
-    if !cfg.ai || paused {
-        return Ok(Some(Skip::Off));
-    }
+/// Why nobody can take the AI part.
+#[derive(Debug)]
+pub struct Nobody {
+    /// A sentence for people.
+    pub why: String,
+    /// Whether signing an account in helps.
+    pub account: bool,
+}
+
+/// Why nobody can take the AI part of a round of this project now; None when somebody can.
+pub async fn nobody(project_id: &str) -> Result<Option<Nobody>, DbErr> {
     let info = engine::ready(project_id, "health").await?;
     if info.get("state").and_then(Value::as_str) != Some("ready") {
-        return Ok(Some(Skip::NotReady));
+        let why = info.get("message").and_then(Value::as_str).unwrap_or_default().to_string();
+        return Ok(Some(Nobody { why, account: false }));
     }
     let session = database::session();
     let team = svc_settings::first_team(&session, project_id).await?;
@@ -94,10 +101,19 @@ pub async fn unready(project_id: &str, cfg: &Config, paused: bool) -> Result<Opt
     if let Some(account_id) = account_id {
         let account = ai_account::Entity::find_by_id(account_id.as_str()).one(&session).await?;
         if account.is_some_and(|a| a.status != "signed_in") {
-            return Ok(Some(Skip::NotReady));
+            let why = "The Claude account of the team is signed out.".to_string();
+            return Ok(Some(Nobody { why, account: true }));
         }
     }
     Ok(None)
+}
+
+/// Why the AI part is left out before anything is compared: off, or nobody to ask.
+pub async fn unready(project_id: &str, cfg: &Config, paused: bool) -> Result<Option<Skip>, DbErr> {
+    if !cfg.ai || paused {
+        return Ok(Some(Skip::Off));
+    }
+    Ok(nobody(project_id).await?.map(|_| Skip::NotReady))
 }
 
 /// Whether the person's limit keeps the board from starting work of its own on the account a round would use.
@@ -191,10 +207,18 @@ fn read(structured: &Map<String, Value>, named: &HashSet<String>, have: &[ai_ins
     })
 }
 
-/// Words for a turn that did not give an answer: no token, path or trace.
+/// Words for a turn that did not give an answer: no token, path or trace. What a CLI that died wrote stays in the
+/// run, which the round names.
 fn failure(why: &str) -> String {
-    let first = redact(why).lines().next().unwrap_or_default().chars().take(200).collect::<String>();
-    if first.is_empty() { "The AI could not finish.".to_string() } else { format!("The AI could not finish: {first}") }
+    let line = redact(why).lines().next().unwrap_or_default().to_string();
+    let kept = match line.split_once("exited with code ") {
+        Some((before, after)) => {
+            let code: String = after.chars().take_while(char::is_ascii_digit).collect();
+            format!("{before}exited with code {code}.")
+        }
+        None => line.chars().take(200).collect(),
+    };
+    if kept.is_empty() { "The AI could not finish.".to_string() } else { format!("The AI could not finish: {kept}") }
 }
 
 /// Runs the turn. `by`: who asked for the round. `on_run`: told the run's id as soon as there is one.
@@ -259,4 +283,17 @@ pub async fn ask(
         }
     };
     Ok(Ok(Outcome { run_id, answer }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::failure;
+
+    #[test]
+    fn a_failure_is_told_without_what_the_cli_printed() {
+        let why = "Claude Code exited with code 1: Traceback (most recent call last): at /tmp/x.py";
+        assert_eq!(failure(why), "The AI could not finish: Claude Code exited with code 1.");
+        assert_eq!(failure("Overloaded"), "The AI could not finish: Overloaded");
+        assert_eq!(failure(""), "The AI could not finish.");
+    }
 }

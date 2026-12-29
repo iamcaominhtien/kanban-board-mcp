@@ -1869,5 +1869,8 @@ CREATE TABLE board_round (
 	ai VARCHAR(255) NOT NULL, 
 	run_id VARCHAR(255), 
 	error LONGTEXT, 
+	beat_at VARCHAR(255), 
 	PRIMARY KEY (id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_board_round_project_id ON board_round (project_id, kind, started_at);

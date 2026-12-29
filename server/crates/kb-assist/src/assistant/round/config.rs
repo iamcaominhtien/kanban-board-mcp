@@ -144,12 +144,30 @@ impl Config {
     }
 }
 
+/// Turns what an older build or another caller stored into values the panel can show and change: a weekend day in
+/// `days` is the weekend switch, and a count outside its range is the nearest one inside.
+fn normalise(map: &mut Map<String, Value>) {
+    if let Some(Value::Array(days)) = map.get_mut("days") {
+        let before = days.len();
+        days.retain(|day| day.as_u64().is_none_or(|d| d < 5));
+        if days.len() != before {
+            map.insert("weekend".into(), json!(true));
+        }
+    }
+    for (key, high) in [("stuck_days", 60), ("wip_limit", 20), ("max_insights", 20)] {
+        if let Some(n) = map.get(key).and_then(Value::as_i64) {
+            map.insert(key.into(), json!(n.clamp(1, high)));
+        }
+    }
+}
+
 /// What is stored under `board_ai` for the project, over the defaults.
 fn merged(row: &ai_project_settings::Model) -> Map<String, Value> {
     let mut map = defaults();
     if let Some(Value::Object(stored)) = loads(Some(&row.ops), json!({})).get(KEY) {
         map.extend(stored.clone());
     }
+    normalise(&mut map);
     map
 }
 
@@ -226,6 +244,7 @@ pub async fn save(session: &Session, project_id: &str, values: Map<String, Value
     let row = get_settings(session, project_id).await?;
     let mut map = merged(&row);
     map.extend(values);
+    normalise(&mut map);
     store(session, row, &map).await
 }
 
@@ -316,6 +335,17 @@ mod tests {
                 assert!(refused.to_string().contains(&format!("health.{key} must be")), "{key}={value}: {refused}");
             }
         }
+    }
+
+    #[test]
+    fn what_an_older_build_stored_is_read_as_the_panel_can_show_it() {
+        let mut map = defaults();
+        let stored = json!({"days": [0, 5, 6], "stuck_days": 0, "wip_limit": 90, "max_insights": 0});
+        map.extend(stored.as_object().cloned().expect("object"));
+        normalise(&mut map);
+        let cfg = Config::from_map(&map);
+        assert_eq!((cfg.days, cfg.weekend), (vec![0], true));
+        assert_eq!((cfg.stuck_days, cfg.wip_limit, cfg.max_insights), (1, 20, 1));
     }
 
     #[test]

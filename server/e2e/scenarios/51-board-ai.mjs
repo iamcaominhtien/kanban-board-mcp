@@ -30,7 +30,7 @@ export default {
       await p.getByRole('button', { name: 'Board health' }).click();
       const d = health();
       await d.getByText(/Not checked yet · Board AI · Alpha/).waitFor();
-      await d.getByText(/No round yet\. The first is (tomorrow|on \w+) at \d\d:\d\d\./).waitFor();
+      await d.getByText(/No round yet\. The first is (tomorrow|on \w+) at \d\d:\d\d \(08:00 on the server\)\./).waitFor();
       await d.getByText('Nothing to show yet').waitFor();
       await d.getByText('Press “Check the board now” when you do not want to wait.').waitFor();
       await d.getByRole('button', { name: 'Close' }).click();
@@ -50,6 +50,8 @@ export default {
       const d = health();
       await openSettings();
       await d.getByRole('button', { name: 'Look at the board: Every hour' }).waitFor();
+      // the server's clock is not this browser's: the settings say what 08:00 there is here
+      await d.getByText(/08:00 on the server is \d\d:\d\d for you\./).waitFor();
       await d.getByRole('switch', { name: 'Let AI help with the round', checked: false }).waitFor();
       await d.getByRole('switch', { name: 'On weekends too' }).click();
       await d.getByRole('switch', { name: 'On weekends too', checked: true }).waitFor();
@@ -65,14 +67,14 @@ export default {
       await d.getByRole('button', { name: `Full round: Weekdays at ${ids.time}` }).waitFor();
       await d.getByRole('button', { name: 'Settings' }).click();
       await d.getByTestId('health-settings').waitFor({ state: 'detached' });
-      await d.getByText(/No round yet\. The first is today at \d\d:\d\d\./).waitFor();
+      await d.getByText(/No round yet\. The first is today at \d\d:\d\d \(\d\d:\d\d on the server\)\./).waitFor();
     });
 
     await s.step('the time passes: the round is made by itself and the open panel shows it', async () => {
       await s.clock.forward(3 / 60);
       const d = health();
       await d.getByText(/Last round (today|yesterday) at \d\d:\d\d, without AI: AI help is off\./).waitFor({ timeout: 60000 });
-      await d.getByText(/Next look at \d\d:\d\d, next round tomorrow at \d\d:\d\d\./).waitFor();
+      await d.getByText(/Next look at \d\d:\d\d, next round tomorrow at \d\d:\d\d \(\d\d:\d\d on the server\)\./).waitFor();
       await d.getByTestId('insight-unassigned').getByText('Renew the certificate').waitFor();
       await d.getByTestId('insight-at_risk').getByText('Send the report').waitFor();
       await d.getByRole('button', { name: 'Needs action 2' }).waitFor();

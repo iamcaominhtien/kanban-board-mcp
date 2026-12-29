@@ -3,7 +3,7 @@
 //! an insight used to prepare a draft to apply; now the person asks the Board AI in the chat
 //! (`services/assistant/health.py`, lines 1 to 272).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::Duration;
 use kb_ai::store::{loads, now_iso, parse_iso};
@@ -60,8 +60,10 @@ pub(crate) async fn rows(session: &Session, project_id: &str) -> Result<Vec<ai_i
         // `(_when(i.snoozed_until) or now) <= now`: a time that cannot be read is over
         let over = when(i.snoozed_until.as_deref()).is_none_or(|until| until <= now);
         if i.state == "snoozed" && over {
+            // one that slept past its reason does not wake
+            let state = if round::store::is_gone(&i) { "resolved" } else { "open" };
             let mut row = kb_db::edit(i);
-            row.state = Set("open".to_string());
+            row.state = Set(state.to_string());
             row.seen = Set(false);
             out.push(row.update(session).await?);
             woke = true;
@@ -81,6 +83,33 @@ fn strongest_first(mut rows: Vec<ai_insight::Model>) -> Vec<ai_insight::Model> {
     rows
 }
 
+/// The open findings, the most urgent first: the strongest, of equal ones the older ticket. With `ai_order`, the
+/// ones the AI read keep its order, and one it has not read goes before the first it outscores.
+fn most_urgent(
+    mut open: Vec<ai_insight::Model>,
+    alive: &HashMap<String, (String, usize)>,
+    ai_order: bool,
+) -> Vec<ai_insight::Model> {
+    let age = |i: &ai_insight::Model| i.ticket_id.as_deref().and_then(|t| alive.get(t)).map_or(usize::MAX, |t| t.1);
+    open.sort_by(|a, b| f64::from(b.score).total_cmp(&f64::from(a.score)).then(age(a).cmp(&age(b))));
+    if !ai_order {
+        return open;
+    }
+    let place = |i: &ai_insight::Model| loads(Some(&i.data), json!({})).get("order").and_then(Value::as_u64);
+    let (mut read, unread): (Vec<_>, Vec<_>) = open.into_iter().partition(|i| place(i).is_some());
+    read.sort_by_key(|i| place(i));
+    let mut out = Vec::with_capacity(read.len() + unread.len());
+    let mut unread = unread.into_iter().peekable();
+    for next in read {
+        while let Some(urgent) = unread.next_if(|i| f64::from(i.score) > f64::from(next.score)) {
+            out.push(urgent);
+        }
+        out.push(next);
+    }
+    out.extend(unread);
+    out
+}
+
 /// The Board health panel: the latest digest, insights by state, the schedule, the unseen count.
 pub async fn panel(session: &Session, project_id: &str) -> Result<Map<String, Value>, DbErr> {
     let row = svc_settings::get(session).await?;
@@ -91,18 +120,9 @@ pub async fn panel(session: &Session, project_id: &str) -> Result<Map<String, Va
     let alive = round::alive(session, project_id).await?;
     let mut rows = rows(session, project_id).await?;
     rows.retain(|i| round::shown(i, &alive));
-    // in the order the AI gave when it read them, else the strongest first and of those the older ticket
-    let place = |i: &ai_insight::Model| {
-        let order = loads(Some(&i.data), json!({})).get("order").and_then(Value::as_u64);
-        let age = i.ticket_id.as_deref().and_then(|t| alive.get(t)).map_or(usize::MAX, |t| t.1);
-        (order.unwrap_or(u64::MAX), age)
-    };
-    let mut needs: Vec<ai_insight::Model> = rows.iter().filter(|i| i.state == "open").cloned().collect();
-    needs.sort_by(|a, b| {
-        let (first, second) = (place(a), place(b));
-        let score = f64::from(b.score).total_cmp(&f64::from(a.score));
-        first.0.cmp(&second.0).then(score).then(first.1.cmp(&second.1))
-    });
+    let open = rows.iter().filter(|i| i.state == "open").cloned().collect();
+    let mut needs = most_urgent(open, &alive, cfg.ai);
+    let found_total = needs.len();
     needs.truncate(usize::try_from(cfg.max_insights).unwrap_or(0));
     let dg = ai_digest::Entity::find()
         .filter(ai_digest::Column::ProjectId.eq(project_id))
@@ -132,6 +152,12 @@ pub async fn panel(session: &Session, project_id: &str) -> Result<Map<String, Va
     {
         listed.push(full);
     }
+    // why nobody could be asked, in words, for the note on the panel
+    let last_full = listed.iter().find(|r| r.kind == "full" && r.ended_at.is_some());
+    let nobody = match last_full {
+        Some(r) if r.ai == "not_ready" => round::ai::nobody(project_id).await?,
+        _ => None,
+    };
     let rounds: Vec<Value> = listed.iter().map(round::round_out).collect();
     let (next_look, next_full) = round::next_times(session, project_id).await?;
     let mut out = Map::new();
@@ -147,6 +173,12 @@ pub async fn panel(session: &Session, project_id: &str) -> Result<Map<String, Va
     out.insert("next_full".into(), next_full);
     out.insert("board_ai".into(), json!(team_name));
     out.insert("enabled".into(), svc_settings::features(&row).get("health").cloned().unwrap_or(json!(true)));
+    if found_total > needs.len() {
+        out.insert("found_total".into(), json!(found_total));
+    }
+    if let Some(nobody) = nobody {
+        out.insert("not_ready".into(), json!({"why": nobody.why, "account": nobody.account}));
+    }
     Ok(out)
 }
 
@@ -217,6 +249,11 @@ pub async fn set_state(session: &Session, insight_id: &str, action: &str, hours:
             row.state = Set("dismissed".to_string());
         }
         "restore" => {
+            let mut data = loads(Some(row.data.as_ref()), json!({}));
+            if let Value::Object(data) = &mut data {
+                data.remove(round::store::GONE);
+            }
+            row.data = Set(pyjson::dumps(&data));
             row.state = Set("open".to_string());
             row.snoozed_until = Set(None);
         }
