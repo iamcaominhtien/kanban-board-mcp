@@ -71,16 +71,25 @@ const SHELVES: Record<Ratio, Line[]> = {
  */
 const KEPT = new Set(['new_ticket', 'open_board']);
 
+/** What a window of `cols` squares shows of a list: the `KEPT` widgets moved in, and what they cover left out. */
+export function narrowed(list: readonly Place[], cols: number): Place[] {
+  const moved: Place[] = [];
+  const places = list.map((place) => {
+    if (!KEPT.has(place.id)) return place;
+    let col = Math.min(place.col, cols - Number(place.size[0]));
+    if (col === place.col) return place;
+    while (col > 0 && moved.some((other) => overlap({ ...place, col }, other))) col -= 1;
+    const inward = { ...place, col };
+    moved.push(inward);
+    return inward;
+  });
+  return places.filter((place) => KEPT.has(place.id) || !moved.some((other) => overlap(place, other)));
+}
+
 /** The places of a ratio, in a window of `cols` squares. */
 export function defaultPlaces(ratio: Ratio, cols: number): Place[] {
-  const places: Place[] = SHELVES[ratio].map(([id, size, col, row]) => ({
-    id,
-    size,
-    col: KEPT.has(id) ? Math.min(col, cols - Number(size[0])) : col,
-    row,
-  }));
-  const kept = places.filter((place) => KEPT.has(place.id));
-  return places.filter((place) => KEPT.has(place.id) || !kept.some((other) => overlap(place, other)));
+  const places: Place[] = SHELVES[ratio].map(([id, size, col, row]) => ({ id, size, col, row }));
+  return narrowed(places, cols);
 }
 
 /** Whether two places share a square. */

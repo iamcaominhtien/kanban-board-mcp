@@ -16,6 +16,8 @@ import { Question } from './Question';
 import type { Arrangement, Note } from './useArrange';
 
 const GAP = 14;
+/** The width of the bar where the window has room for it. */
+const BAR = 820;
 /** How far up and left a carried widget is lifted, as `--lift` has it. */
 const LIFT = 24;
 
@@ -163,8 +165,10 @@ function ArrangeLine({ box, arranging, snapshot, note }: LineProps) {
 function Bar({ box, arranging }: { box: Box; arranging: Arrangement }) {
   const ref = useRef<HTMLDivElement>(null);
   useLeave(ref);
+  // a narrow window holds a narrower bar, whose buttons go under its words
+  const width = Math.min(BAR, box.width - 2 * GAP);
   return (
-    <div ref={ref} className="panel arrange-bar" style={{ left: Math.round((box.width - 820) / 2) }}>
+    <div ref={ref} className="panel arrange-bar" style={{ left: Math.round((box.width - width) / 2), width }}>
       <p>
         <b>Arrange widgets</b>Drag to move. Drop on another to swap.
       </p>

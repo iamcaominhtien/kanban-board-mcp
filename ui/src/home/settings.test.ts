@@ -28,13 +28,25 @@ describe('what Home remembers', () => {
     expect(localStorage.getItem(BACKUP_KEY)).toBeNull();
   });
 
-  it('keeps arranged places beside the rest, and sets aside places it cannot read', () => {
+  it('keeps arranged places beside the rest, and reads a file that names only some things', () => {
     const own = { 'board-shelf': { '16:10': [{ id: 'review', size: '1x1', col: 0, row: 0 }] } };
     stored({ ...DEFAULTS, layout: 'board-shelf', own });
     expect(loadSettings()).toEqual({ ...DEFAULTS, layout: 'board-shelf', own });
-    stored({ ...DEFAULTS, own: { 'board-shelf': { '16:10': [{ id: 'review', size: '1x1', col: 'left', row: 0 }] } } });
-    expect(loadSettings()).toEqual(DEFAULTS);
-    expect(localStorage.getItem(BACKUP_KEY)).toContain('"left"');
+    stored({ version: 1, layout: 'board-shelf', own });
+    expect(loadSettings()).toEqual({ ...DEFAULTS, layout: 'board-shelf', own });
+    expect(localStorage.getItem(BACKUP_KEY)).toBeNull();
+  });
+
+  it('drops only the places it cannot read, keeps the rest, and sets the old text aside', () => {
+    const good = { id: 'review', size: '1x1', col: 0, row: 0 };
+    const rest = { version: 1, project: 'p2', days: 30, movement: 'calm', layout: 'board-shelf' };
+    const own = { 'board-shelf': { '16:10': [good, { ...good, id: 'x', col: 'left' }], '16:9': 'none' } };
+    const text = JSON.stringify({ ...rest, own });
+    localStorage.setItem(SETTINGS_KEY, text);
+    const kept = { ...rest, own: { 'board-shelf': { '16:10': [good] } } };
+    expect(loadSettings()).toEqual(kept);
+    expect(localStorage.getItem(BACKUP_KEY)).toBe(text);
+    expect(loadSettings()).toEqual(kept);
   });
 
   it.each(['full', 'calm', 'still'] as const)('keeps the movement "%s"', (movement) => {

@@ -13,14 +13,25 @@ export const LONG_PRESS_MS = 550;
 
 const typing = (target: EventTarget | null) => target instanceof Element && target.closest('input, textarea') !== null;
 
-/** Gives the focus to the element a step named, once it is drawn. */
-function useFocus({ focus, setFocus }: Arrangement) {
+const named = (focus: string) =>
+  [...document.querySelectorAll<HTMLElement>('[data-focus]')].find((el) => el.dataset.focus === focus);
+
+/**
+ * Gives the focus to the element a step named, once it is drawn. When what held the focus went with a step, or what a
+ * step named is not there, the focus goes to a control that always is.
+ */
+function useFocus({ focus, setFocus, mode, places, note }: Arrangement) {
+  // what stands where, as one text: the list itself is new at every drawing
+  const stands = places.map((p) => `${keyOf(p)} ${p.col} ${p.row} ${p.size}`).join();
   useEffect(() => {
     if (!focus) return;
-    const all = document.querySelectorAll<HTMLElement>('[data-focus]');
-    [...all].find((el) => el.dataset.focus === focus)?.focus();
+    named(focus)?.focus();
     setFocus(null);
   }, [focus, setFocus]);
+  useEffect(() => {
+    if (mode === 'closed' || document.activeElement !== document.body) return;
+    named(mode === 'arrange' ? 'add-widgets' : 'find')?.focus();
+  }, [focus, mode, stands, note]);
 }
 
 /** Escape and Ctrl or Cmd with Z, while the gallery or arranging is open. */
@@ -31,6 +42,8 @@ function useKeys(arranging: Arrangement) {
   useEffect(() => {
     if (!open) return undefined;
     const down = (e: KeyboardEvent) => {
+      // a widget used the key: a question of its own, or its field
+      if (e.defaultPrevented) return undefined;
       if (e.key === 'Escape') {
         e.preventDefault();
         return latest.current.escape();
@@ -54,15 +67,22 @@ function useLongPress(arranging: Arrangement, allowed: boolean) {
     if (!allowed || e.button !== 0 || typing(e.target)) return;
     stop.current();
     const from = [e.clientX, e.clientY];
+    const pointer = e.pointerId;
     const timer = setTimeout(() => {
       stop.current();
       pressed.current = true;
+      // its click comes with the release: after it, Enter on the widget counts again
+      const released = () => setTimeout(() => (pressed.current = false));
+      window.addEventListener('pointerup', released, { once: true });
       arranging.enter('arrange');
     }, LONG_PRESS_MS);
     const moved = (m: globalThis.PointerEvent) => {
+      if (m.pointerId !== pointer) return;
       if (Math.hypot(m.clientX - from[0], m.clientY - from[1]) >= DRAG_PX) stop.current();
     };
-    const up = () => stop.current();
+    const up = (u: globalThis.PointerEvent) => {
+      if (u.pointerId === pointer) stop.current();
+    };
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
     window.addEventListener('pointermove', moved);

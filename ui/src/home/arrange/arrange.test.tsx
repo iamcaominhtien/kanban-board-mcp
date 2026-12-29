@@ -2,9 +2,11 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import HomeApp from '../HomeApp';
-import { boxOf, slot, type Place, type WidgetSize } from '../layout';
+import { boxOf, fits, slot, type Place, type WidgetSize } from '../layout';
+import { defaultPlaces } from '../places';
 import { SETTINGS_KEY } from '../settings';
 import type { HomeSnapshot } from '../types';
+import { galleryHeight } from './Gallery';
 
 const get = vi.hoisted(() => vi.fn());
 vi.mock('../../api/client', () => ({ client: { get } }));
@@ -472,5 +474,220 @@ describe('carrying a widget', () => {
     expect(find('.arrange-bar')).toBeTruthy();
     expect(find('.gallery')).toBeNull();
     expect(storedAt('at_work')).toEqual([6, 0, '2x1']);
+  });
+});
+
+/** A window of seven squares, where the whole 16:10 shelf of ten has no room. */
+const narrow = () => {
+  window.innerWidth = 1000;
+  window.innerHeight = 640;
+};
+
+/** The picture of a widget in the gallery. */
+const picture = (id: string) => get$(`[data-focus="add:${id}"]`).closest('.gal-item')!.querySelector('.gal-prev')!;
+
+/** Drags a picture out of the gallery onto a square and lets go. */
+const bring = async (category: number, id: string, col: number, row: number) => {
+  await press(`.cat:nth-of-type(${category})`);
+  const [x, y] = slot(BOX, at(id, '2x1', col, row));
+  await carry(picture(id), [700, 300], [x + 140 - 700, y + 70 - 300]);
+};
+
+/** A pointer event of one finger. */
+const finger = (type: string, pointerId: number, x = 0, y = 0) => {
+  const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+  Object.defineProperty(event, 'pointerId', { value: pointerId });
+  return event;
+};
+
+describe('a window too narrow for the whole shelf', () => {
+  it('stores the whole list, so that only what was changed differs', async () => {
+    narrow();
+    await arrange();
+    await button('Take off Your turn');
+    const whole = defaultPlaces('16x10', 10);
+    expect(storedPlaces()).toEqual(whole.filter((p) => p.id !== 'your_turn'));
+    await button('Undo');
+    expect(storedPlaces()).toEqual(whole);
+  });
+
+  it('focuses a widget that is drawn', async () => {
+    narrow();
+    keep([at('review', '1x1', 9, 0), at('overdue', '1x1', 0, 0)]);
+    await arrange();
+    expect(focused()).toBe('rm:overdue');
+  });
+
+  it('keeps the arrange bar inside the window', async () => {
+    window.innerWidth = 560;
+    window.innerHeight = 900;
+    await arrange();
+    const { left, width } = get$('.arrange-bar').style;
+    const box = boxOf(560, 900);
+    expect(parseFloat(left)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(left) + parseFloat(width)).toBeLessThanOrEqual(box.width);
+  });
+});
+
+describe('where the focus goes when what held it is gone', () => {
+  const stands = () => keep([at('review', '1x1', 0, 0)]);
+
+  it('goes to "Add widgets" after "Try again" while arranging', async () => {
+    stands();
+    await arrange();
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    await key('ArrowRight');
+    expect(document.activeElement?.textContent).toBe('Try again');
+    set.mockRestore();
+    await button('Try again');
+    expect(focused()).toBe('add-widgets');
+  });
+
+  it('goes to "Add widgets" when a question about a dropped widget is left', async () => {
+    stands();
+    await gallery();
+    await bring(3, 'ticket', 4, 0);
+    expect(said('Which ticket?')).toBeTruthy();
+    await key('Escape');
+    expect(focused()).toBe('add-widgets');
+  });
+
+  it('goes to "Add widgets" when the chosen widget finds no room', async () => {
+    keep(
+      [0, 1, 2].flatMap((row) =>
+        [0, 2, 4, 6, 8].map((col) => ({ ...at('ticket', '2x1', col, row), ticket: `KAN-${row}${col}` })),
+      ),
+    );
+    await gallery();
+    await bring(3, 'ticket', 4, 0);
+    await button('KAN-1 Title of KAN-1');
+    expect(said('No room. Take one off or choose a smaller size.')).toBeTruthy();
+    expect(focused()).toBe('add-widgets');
+  });
+
+  it('goes to "Add widgets" when the focused widget is undone', async () => {
+    stands();
+    await gallery();
+    await bring(3, 'at_work', 4, 0);
+    get$('[data-focus="rm:at_work"]').focus();
+    await key('z', { ctrlKey: true });
+    expect(find('.place[data-key="at_work"]')).toBeNull();
+    expect(focused()).toBe('add-widgets');
+  });
+
+  it('goes to "Add widgets" when another window takes the focused widget off', async () => {
+    stands();
+    await arrange();
+    expect(focused()).toBe('rm:review');
+    keep([at('overdue', '1x1', 0, 0)]);
+    fireEvent(window, new StorageEvent('storage', { key: SETTINGS_KEY }));
+    await wait();
+    expect(focused()).toBe('add-widgets');
+  });
+});
+
+describe('after the first review', () => {
+  it('takes off one Ticket widget at a time, the last one added, and names it', async () => {
+    keep([
+      { ...at('ticket', '2x1', 0, 0), ticket: 'KAN-1' },
+      { ...at('ticket', '2x1', 2, 0), ticket: 'KAN-2' },
+    ]);
+    await gallery();
+    await press('.cat:nth-of-type(3)');
+    await press('[data-focus="add:ticket"]');
+    expect(said('KAN-2 is off Home. Its data stays on the board.')).toBeTruthy();
+    expect(storedPlaces()?.map((p) => p.ticket)).toEqual(['KAN-1']);
+  });
+
+  it.each([
+    [1024, 640],
+    [1280, 720],
+    [1366, 768],
+    [1600, 1000],
+    [1920, 1080],
+  ])('ends the gallery above every widget at %i × %i', (width, height) => {
+    const box = boxOf(width, height);
+    const places = defaultPlaces(box.ratio, box.cols).filter((p) => fits(box, p));
+    const bottom = 24 + galleryHeight(box, places);
+    places.forEach((p) => expect(bottom).toBeLessThanOrEqual(slot(box, p)[1]));
+  });
+
+  it('does not swallow the next Enter after a drag that was given up', async () => {
+    await gallery();
+    await press('.cat:nth-of-type(3)');
+    await carry(picture('at_work'), [700, 300], [0, -100], false);
+    await key('Escape');
+    fireEvent(window, new MouseEvent('pointerup'));
+    await wait();
+    await button('Add widgets');
+    await press('.cat:nth-of-type(3)');
+    fireEvent.click(picture('at_work'));
+    await wait();
+    expect(storedAt('at_work')).toBeTruthy();
+  });
+
+  it('swallows the click that ends a long press, and only that one', async () => {
+    await open();
+    const widget = () => get$('.place[data-key="tokens"] .wg');
+    const click = () => fireEvent.click(widget());
+    fireEvent(widget(), new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 5, clientY: 5 }));
+    await wait(550);
+    fireEvent(window, new MouseEvent('pointerup'));
+    expect(click()).toBe(false);
+    await key('Escape');
+    fireEvent(widget(), new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 5, clientY: 5 }));
+    await wait(550);
+    fireEvent(window, new MouseEvent('pointerup'));
+    await wait();
+    await key('Escape');
+    expect(click()).toBe(true);
+  });
+
+  it('puts back what stood when arranging first began, also after a look into the gallery', async () => {
+    keep([at('review', '1x1', 0, 0)]);
+    await arrange();
+    await key('ArrowRight');
+    await button('Add widgets');
+    await button('Arrange');
+    await button('Put back');
+    expect(storedAt('review')).toEqual([0, 0, '1x1']);
+  });
+
+  it('leaves Escape to a widget that used it', async () => {
+    await gallery();
+    const used = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    used.preventDefault();
+    fireEvent(document.body, used);
+    await wait();
+    expect(find('.gallery')).toBeTruthy();
+  });
+
+  it('keeps following the first finger when a second one touches', async () => {
+    keep([at('review', '1x1', 0, 0), at('overdue', '1x1', 9, 0)]);
+    await arrange();
+    const [x, y] = slot(BOX, at('review', '1x1', 0, 0));
+    fireEvent(get$('[data-grab="review"]'), finger('pointerdown', 1, x + 10, y + 10));
+    fireEvent(window, finger('pointermove', 1, x + 10 + 5 * 154, y + 10));
+    fireEvent(get$('[data-grab="overdue"]'), finger('pointerdown', 2, 10, 10));
+    fireEvent(window, finger('pointermove', 2, 900, 900));
+    fireEvent(window, finger('pointerup', 2, 900, 900));
+    await wait();
+    expect(find('.place.is-carried')?.dataset.key).toBe('review');
+    fireEvent(window, finger('pointerup', 1, x + 10 + 5 * 154, y + 10));
+    await wait();
+    expect(storedAt('review')).toEqual([5, 0, '1x1']);
+  });
+
+  it('says that there is nothing to undo, also after "Put back" changed nothing', async () => {
+    await arrange();
+    await button('Undo');
+    expect(said('Nothing to undo.')).toBeTruthy();
+    await button('Put back');
+    expect(said('Put back as it was before arranging.')).toBeTruthy();
+    await button('Undo');
+    expect(said('Nothing to undo.')).toBeTruthy();
+    expect(storedPlaces()).toBeUndefined();
   });
 });

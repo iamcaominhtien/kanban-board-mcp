@@ -1,7 +1,7 @@
 /**
  * What Home remembers on this computer, in `localStorage` under `kb.home.v1`. Every window of Home follows a change
  * made in another one. Text this version cannot read is kept under `kb.home.v1.bak` (the next one under `.bak.2`, and
- * so on), and the defaults are used.
+ * so on), and the defaults are used. Where only some stored places cannot be read, the rest stays.
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { Place, Ratio, WidgetSize } from './layout';
@@ -64,32 +64,50 @@ function isPlace(value: unknown): value is Place {
   );
 }
 
-/** Whether every entry of an object passes `test`. */
-const eachIs = (value: unknown, test: (entry: unknown) => boolean): boolean =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every(test);
+type Entries = Record<string, unknown>;
 
-const isPlaces = (value: unknown): boolean => Array.isArray(value) && value.every(isPlace);
+const isObject = (value: unknown): value is Entries =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const isOwn = (value: unknown): boolean => value === undefined || eachIs(value, (layout) => eachIs(layout, isPlaces));
+/** The entries of `value` as `read` gives them, without those it gives nothing for. */
+function readEach(value: Entries, read: (entry: unknown) => unknown): Entries {
+  const entries = Object.entries(value).map(([name, entry]) => [name, read(entry)]);
+  return Object.fromEntries(entries.filter(([, entry]) => entry !== undefined));
+}
+
+const readPlaces = (value: unknown) => (Array.isArray(value) ? value.filter(isPlace) : undefined);
+const readRatios = (value: unknown) => (isObject(value) ? readEach(value, readPlaces) : undefined);
 
 function isSettings(value: unknown): value is HomeSettings {
-  if (typeof value !== 'object' || value === null) return false;
+  if (!isObject(value)) return false;
   const v = value as Partial<HomeSettings>;
   return (
     v.version === 1 &&
     (v.project === null || typeof v.project === 'string') &&
     (v.days === 'all' || PERIODS.includes(v.days as Period)) &&
     MOVEMENTS.includes(v.movement as Movement) &&
-    (v.layout === undefined || v.layout === 'board-shelf') &&
-    isOwn(v.own)
+    (v.layout === undefined || v.layout === 'board-shelf')
   );
 }
 
+/** What a text holds: the settings, and whether all of it could be read. */
+interface Found {
+  settings: HomeSettings;
+  whole: boolean;
+}
+
 /** The settings in `text`; `null` when this version cannot read it. */
-export function parseSettings(text: string): HomeSettings | null {
+export function parseSettings(text: string): Found | null {
   try {
     const value: unknown = JSON.parse(text);
-    return isSettings(value) ? value : null;
+    if (!isObject(value) || value.version !== 1) return null;
+    const { own, ...rest } = value;
+    // what a file does not name is as it is without a file
+    const settings: unknown = { ...DEFAULTS, ...rest };
+    if (!isSettings(settings)) return null;
+    if (own === undefined) return { settings, whole: true };
+    const kept = isObject(own) ? readEach(own, readRatios) : undefined;
+    return { settings: { ...settings, own: kept as Own }, whole: JSON.stringify(kept) === JSON.stringify(own) };
   } catch {
     return null;
   }
@@ -112,9 +130,14 @@ export function loadSettings(storage: Storage = window.localStorage): HomeSettin
     const text = storage.getItem(SETTINGS_KEY);
     if (text === null) return DEFAULTS;
     const found = parseSettings(text);
-    if (found) return found;
+    if (found?.whole) return found.settings;
     setAside(storage, text);
-    storage.removeItem(SETTINGS_KEY);
+    if (!found) {
+      storage.removeItem(SETTINGS_KEY);
+      return DEFAULTS;
+    }
+    storage.setItem(SETTINGS_KEY, JSON.stringify(found.settings));
+    return found.settings;
   } catch {
     // storage that is off or full: Home works with the defaults and remembers nothing
   }

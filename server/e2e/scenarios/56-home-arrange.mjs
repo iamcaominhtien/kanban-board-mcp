@@ -178,5 +178,28 @@ export default {
       await at('review', '0,2 2x1');
       await p.locator('.place[data-key="review"] > .wg-2x1').waitFor();
     });
+    await s.step('a narrow window: a change there keeps the rest of the wide layout', async () => {
+      await p.evaluate(() => localStorage.removeItem('kb.home.v1'));
+      await p.setViewportSize({ width: 1000, height: 640 });
+      await home();
+      await button('Widgets').click();
+      // the gallery ends above the shelf, so that a picture can be dragged down to it
+      const over = await gallery.boundingBox();
+      const tops = await p.locator('.place > .wg').evaluateAll((all) => all.map((w) => w.getBoundingClientRect().top));
+      if (over.y + over.height > Math.min(...tops)) throw new Error('the gallery covers the shelf');
+      await category('Needs you').click();
+      await button('Take off Your turn').click();
+      await line('Your turn is off Home. Its data stays on the board.');
+      // the widgets this window has no room for stay where the wide window has them
+      await at('new_ticket', '9,1 1x1');
+      await at('tokens', '6,0 2x1');
+      await at('apps', '8,1 1x1');
+      await s.shot('narrow');
+      await button('Done').click();
+      await p.setViewportSize({ width: 1600, height: 1000 });
+      await home();
+      await p.locator('.place[data-key="apps"] > .wg').waitFor();
+      await apart();
+    });
   },
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { keyOf, type Place, type WidgetSize } from '../layout';
-import { add, inside, nudge, overlaps, resize, settle, tidy, without, type Direction, type Grid } from './grid';
+import { add, inside, merged, nudge, overlaps, resize, settle, tidy, without, type Direction, type Grid } from './grid';
 
 const place = (id: string, size: WidgetSize, col: number, row: number): Place => ({ id, size, col, row });
 
@@ -91,5 +91,24 @@ describe('the squares of the shelf', () => {
   it('drops a second of the same widget and one that lies under another', () => {
     const places = [place('a', '2x1', 0, 0), place('a', '1x1', 3, 0), place('b', '1x1', 1, 0), place('c', '1x1', 2, 0)];
     expect(tidy(places).map((p) => p.id)).toEqual(['a', 'c']);
+  });
+});
+
+describe('a change on a narrow shelf', () => {
+  it('goes into the whole list: the rest keeps its place, and nothing is lost under what was added', () => {
+    const grid = { cols: 10, rows: 3 };
+    const whole = [place('a', '1x1', 0, 0), place('new_ticket', '1x1', 9, 1), place('hidden', '2x1', 4, 0)];
+    const before = [place('a', '1x1', 0, 0), place('new_ticket', '1x1', 5, 1)];
+    const after = [place('new_ticket', '1x1', 5, 1), place('b', '2x1', 4, 0)];
+    const next = merged(grid, whole, before, after);
+    expect(next).toEqual([place('new_ticket', '1x1', 9, 1), place('hidden', '2x1', 0, 0), place('b', '2x1', 4, 0)]);
+    expect(faults(grid, next)).toEqual([]);
+  });
+
+  it('is the change itself where nothing was narrowed', () => {
+    const grid = { cols: 10, rows: 3 };
+    const whole = [place('a', '1x1', 0, 0), place('b', '1x1', 1, 0)];
+    const after = [place('a', '1x1', 1, 0), place('b', '1x1', 0, 0)];
+    expect(merged(grid, whole, whole, after)).toEqual(after);
   });
 });

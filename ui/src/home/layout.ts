@@ -30,6 +30,9 @@ const RATIOS: Record<Ratio, readonly [number, number, number]> = {
   '9x16': [1080, 1920, 6],
 };
 
+/** How many squares across the design of a ratio has. */
+export const designCols = (ratio: Ratio): number => RATIOS[ratio][2];
+
 /** The design box of one window. */
 export interface Box {
   ratio: Ratio;

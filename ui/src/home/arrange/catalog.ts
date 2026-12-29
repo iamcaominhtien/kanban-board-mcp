@@ -60,13 +60,6 @@ export const COLUMN_CHOICES: readonly (readonly [Status, string])[] = [
   ['done', 'Done'],
 ];
 
-/** How many tickets "Which ticket?" offers at most. */
-const TICKETS_ASKED = 5;
-
-/** The tickets in progress, as "Which ticket?" offers them. */
-export const ticketChoices = (snapshot: HomeSnapshot | null) =>
-  (snapshot?.columns.find((c) => c.status === 'in-progress')?.tickets ?? []).slice(0, TICKETS_ASKED);
-
 /** When the person came back, and the time now. */
 export interface Times {
   now: number;

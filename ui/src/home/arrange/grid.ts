@@ -64,6 +64,38 @@ function replaced(places: readonly Place[], changed: readonly Place[]): Place[] 
   return [...places.map((p) => next.get(keyOf(p)) ?? p), ...changed.filter((p) => !known.has(keyOf(p)))];
 }
 
+const same = (a: Place | undefined, b: Place): boolean => a?.col === b.col && a.row === b.row && a.size === b.size;
+
+/**
+ * What a change made on the shelf of a narrow window means for the whole list: what was taken off goes, what was moved,
+ * sized or added stands where it was put, and the rest keeps the place it has in the whole list. What then lies under a
+ * changed one moves to a free square, above the rows of the grid if need be, so that nothing is lost.
+ * @param whole - The list as it is stored.
+ * @param before - What the window showed of it.
+ * @param after - What it shows now.
+ */
+export function merged(
+  grid: Grid,
+  whole: readonly Place[],
+  before: readonly Place[],
+  after: readonly Place[],
+): Place[] {
+  const was = new Map(before.map((p) => [keyOf(p), p]));
+  const changed = after.filter((p) => !same(was.get(keyOf(p)), p));
+  const gone = new Set(before.map(keyOf));
+  after.forEach((p) => gone.delete(keyOf(p)));
+  const next = replaced(
+    whole.filter((p) => !gone.has(keyOf(p))),
+    changed,
+  );
+  const fresh = new Set(changed.map(keyOf));
+  const covered = next.filter((p) => !fresh.has(keyOf(p)) && changed.some((other) => overlaps(p, other)));
+  const taken = next.filter((p) => !covered.includes(p));
+  const tall = { cols: grid.cols, rows: grid.rows + next.length * 2 };
+  for (const place of covered) taken.push(freeSpot(tall, taken, place) ?? place);
+  return replaced(next, taken);
+}
+
 /** A new widget on the first free place. */
 export function add(grid: Grid, places: readonly Place[], widget: Omit<Place, 'col' | 'row'>): Place[] | null {
   const spot = freeSpot(grid, places, { ...widget, col: 0, row: 0 });

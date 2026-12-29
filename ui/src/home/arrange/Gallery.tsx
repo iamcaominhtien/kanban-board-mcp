@@ -16,15 +16,17 @@ import { nameOf, type Arrangement, type Note } from './useArrange';
 /** Where the gallery starts, its height at most, and the gap between Home's squares. */
 const TOP = 24;
 const TALLEST = 578;
+/** Under this it would show no widget whole. */
+const SHORTEST = 240;
 const GAP = 14;
 
 const written = (size: WidgetSize) => size.replace('x', ' × ');
 
 /** The gallery ends above the shelf, so that a picture can be dragged down onto it. */
 export function galleryHeight(box: Box, places: readonly Place[]): number {
-  const third = places.find((p) => p.row === 2 && fits(box, p));
-  const above = third ? slot(box, third)[1] - TOP - GAP : Infinity;
-  return Math.min(box.height - 240, TALLEST, above);
+  const tops = places.filter((p) => fits(box, p) && widgetOf(p.id)).map((p) => slot(box, p)[1]);
+  const above = Math.min(...tops) - TOP - GAP;
+  return Math.max(SHORTEST, Math.min(box.height - 240, TALLEST, above));
 }
 
 /** How a page of design states opens the gallery. */
@@ -60,12 +62,14 @@ interface ItemProps extends Pick<GalleryProps, 'arranging' | 'shown' | 'onPress'
 function GalleryItem({ kind, words, pick, onPick, arranging, shown, onPress, wasDragged }: ItemProps) {
   const there = arranging.places.filter((p) => p.id === kind.id);
   const on = there.length > 0;
-  const size = (on ? there[0].size : pick) ?? kind.sizes[0];
+  // of two about different tickets or columns, the buttons are about the one added last, as "Take off" is
+  const last = there[there.length - 1];
+  const size = (on ? last.size : pick) ?? kind.sizes[0];
   const picture = pictureOf(size);
   const box = { width: Math.round(picture.width * picture.scale), height: Math.round(picture.height * picture.scale) };
   const choose = (next: WidgetSize) => {
     onPick(next);
-    if (on && next !== size) arranging.setSize(keyOf(there[0]), next, false);
+    if (on && next !== size) arranging.setSize(keyOf(last), next, false);
   };
   return (
     <div className="gal-item">
@@ -186,7 +190,7 @@ export function Gallery(props: GalleryProps) {
   const [category, setCategory] = useState<CategoryId>(start?.category ?? 'now');
   const [query, setQuery] = useState(start?.query ?? '');
   const [picks, setPicks] = useState<Record<string, WidgetSize>>(start?.picks ?? {});
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLInputElement>(null);
   useLeave(root);
 
@@ -199,10 +203,10 @@ export function Gallery(props: GalleryProps) {
   const height = galleryHeight(box, arranging.places);
 
   return (
-    <div
+    <dialog
+      open
       ref={root}
       className="panel gallery"
-      role="dialog"
       aria-label="Widgets"
       style={{ left: box.left, width: box.right - box.left, height }}
     >
@@ -295,6 +299,6 @@ export function Gallery(props: GalleryProps) {
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

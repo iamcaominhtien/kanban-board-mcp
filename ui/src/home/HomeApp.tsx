@@ -312,6 +312,33 @@ function WidgetsArea({ box, arranging, hands, places, shown, layout, live, scene
   );
 }
 
+interface TopRowProps {
+  box: Box;
+  /** "Widgets" stands at the right, so the row ends before it. */
+  offered: boolean;
+  /** What the project chip and what comes with it show; `null` for the empty place a chip leaves. */
+  header: Omit<Parameters<typeof Header>[0], 'box'> | null;
+  lines: LineProps;
+  onWidgets: () => void;
+}
+
+/** The project and, in one row with it, what there is to say: a long name pushes the rest along. Then "Widgets". */
+function TopRow({ box, offered, header, lines, onWidgets }: TopRowProps) {
+  const across = box.right - box.left;
+  return (
+    <>
+      <div
+        className="dtop"
+        style={{ marginLeft: box.left, maxWidth: offered ? across - HEADER_TAKEN : across, paddingTop: box.head - 62 }}
+      >
+        {header ? <Header box={box} {...header} /> : <span className="dtop-chip" />}
+        <Lines {...lines} />
+      </div>
+      {offered && <WidgetsButton box={box} onOpen={onWidgets} />}
+    </>
+  );
+}
+
 /** The design box as CSS: its size, how much it is scaled, and the one beat of the stars. */
 const deskStyle = (box: Box) =>
   ({
@@ -376,7 +403,6 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
 
   const boardState = boardStateOf(reading);
   const noProject = Boolean(data && !project);
-  const headerWidth = box.right - box.left;
   const offered = !noProject && !asked;
   // what the gallery covers and what arranging leaves out of reach
   const covered = (mode === 'closed' ? {} : { inert: '' }) as object;
@@ -394,44 +420,37 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
     <CastContext.Provider value={cast}>
       <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
         <Painting box={box} />
-        {/* the project and, in one row with it, what there is to say: a long name pushes the rest along */}
         {mode !== 'arrange' && (
           <div {...covered}>
-            <div
-              className="dtop"
-              style={{
-                marginLeft: box.left,
-                maxWidth: offered ? headerWidth - HEADER_TAKEN : headerWidth,
-                paddingTop: box.head - 62,
+            <TopRow
+              box={box}
+              offered={offered}
+              header={
+                noProject || boardState === 'failed'
+                  ? null
+                  : {
+                      project,
+                      projects: data?.projects ?? [],
+                      days: period,
+                      quiet: off || opening !== null,
+                      off,
+                      hidden,
+                      onColumn: (status) => ask({ command: 'open-column', project: project?.id ?? '', status }),
+                      onProject: (id) => change({ project: id }),
+                      onDays: (days) => change({ days }),
+                    }
+              }
+              lines={{
+                reading,
+                opening,
+                otherWaits,
+                waiting: held.waiting,
+                pointer: held.pointer,
+                hold: held.handlers,
+                onShowNow: showNow,
               }}
-            >
-              {!noProject && boardState !== 'failed' ? (
-                <Header
-                  box={box}
-                  project={project}
-                  projects={data?.projects ?? []}
-                  days={period}
-                  quiet={off || opening !== null}
-                  off={off}
-                  hidden={hidden}
-                  onColumn={(status) => ask({ command: 'open-column', project: project?.id ?? '', status })}
-                  onProject={(id) => change({ project: id })}
-                  onDays={(days) => change({ days })}
-                />
-              ) : (
-                <span className="dtop-chip" />
-              )}
-              <Lines
-                reading={reading}
-                opening={opening}
-                otherWaits={otherWaits}
-                waiting={held.waiting}
-                pointer={held.pointer}
-                hold={held.handlers}
-                onShowNow={showNow}
-              />
-            </div>
-            {offered && <WidgetsButton box={box} onOpen={() => arranging.enter('gallery')} />}
+              onWidgets={() => arranging.enter('gallery')}
+            />
           </div>
         )}
         {noProject && <NoProject box={box} off={off} onAdd={() => ask({ command: 'new-project' })} />}

@@ -359,7 +359,8 @@ describe('what a person does not lose', () => {
     await click('Keep');
     expect(document.activeElement).toBe(button('Close the ticket'));
     await click('Close the ticket');
-    fireEvent.keyDown(button('Close'), { key: 'Escape' });
+    // the widget used the key, so it closes nothing else
+    expect(fireEvent.keyDown(button('Close'), { key: 'Escape' })).toBe(false);
     expect(said()).not.toContain('Close KAN-5?');
     expect(patch).not.toHaveBeenCalled();
   });

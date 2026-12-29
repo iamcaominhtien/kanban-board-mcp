@@ -1,5 +1,9 @@
 /* ---- the gallery and arranging (`design/detail/gallery.md`) ---- */
 .desk .panel.gallery {
+  /* a dialog comes with its own box */
+  right: auto;
+  margin: var(--space-0);
+  border: none;
   top: var(--space-24);
   flex-direction: row;
   gap: var(--space-0);
@@ -293,12 +297,12 @@
   flex-direction: row;
   align-items: center;
   gap: var(--space-10);
-  width: var(--size-820);
+  flex-wrap: wrap;
   padding: var(--space-14) var(--space-16) var(--space-14) var(--space-24);
   border-radius: var(--radius-24);
 }
 .desk .arrange-bar p {
-  flex: 1;
+  flex: 1 1 var(--size-232);
   font-size: var(--text-15);
   line-height: var(--leading-note);
 }

@@ -1,7 +1,10 @@
 /** The answers to "Which ticket?" and "Which column?": those that are not on Home yet. */
 import type { Place } from '../layout';
 import type { HomeSnapshot } from '../types';
-import { COLUMN_CHOICES, ticketChoices } from './catalog';
+import { COLUMN_CHOICES } from './catalog';
+
+/** How many tickets "Which ticket?" offers at most. */
+const TICKETS_ASKED = 5;
 
 export interface Choice {
   words: string;
@@ -16,8 +19,10 @@ export function choicesFor(
 ): Choice[] {
   const taken = new Set(places.filter((p) => p.id === id).map((p) => p.ticket ?? p.column));
   if (id === 'ticket') {
-    return ticketChoices(snapshot)
+    const inProgress = snapshot?.columns.find((c) => c.status === 'in-progress')?.tickets ?? [];
+    return inProgress
       .filter((t) => !taken.has(t.key))
+      .slice(0, TICKETS_ASKED)
       .map((t) => ({ words: `${t.key} ${t.title}`, about: { ticket: t.key } }));
   }
   return COLUMN_CHOICES.filter(([status]) => !taken.has(status)).map(([status, name]) => ({
