@@ -1856,3 +1856,21 @@ CREATE TABLE release_driver (
 	expires_at VARCHAR NOT NULL, 
 	PRIMARY KEY (id)
 );
+
+CREATE TABLE board_round (
+	id VARCHAR NOT NULL, 
+	project_id VARCHAR NOT NULL, 
+	kind VARCHAR NOT NULL, 
+	started_at VARCHAR NOT NULL, 
+	ended_at VARCHAR, 
+	found INTEGER NOT NULL, 
+	new INTEGER NOT NULL, 
+	resolved INTEGER NOT NULL, 
+	ai VARCHAR NOT NULL, 
+	run_id VARCHAR, 
+	error VARCHAR, 
+	beat_at VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_board_round_project_id ON board_round (project_id, kind, started_at);

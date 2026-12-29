@@ -1,27 +1,29 @@
-//! Board health on the assistant engine (AI v2): "Run now" is one turn with the `board-health` skill; its findings
-//! are kept as `ai_insight` rows (re-found ones are updated, not duplicated). Snooze, dismiss and restore are plain
-//! code. Acting on an insight used to prepare a draft to apply; now the person asks the Board AI in the chat
+//! The Board health panel: the findings Board AI's rounds keep as `ai_insight` rows, the latest digest and the
+//! rounds. "Check the board now" is a full round (`round`). Snooze, dismiss and restore are plain code. Acting on
+//! an insight used to prepare a draft to apply; now the person asks the Board AI in the chat
 //! (`services/assistant/health.py`, lines 1 to 272).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::Duration;
-use kb_ai::store::{loads, now_iso, parse_iso, py_int};
+use kb_ai::store::{loads, now_iso, parse_iso};
 use kb_base::{events, pyjson, time};
 use kb_db::Session;
 use kb_db::database;
-use kb_db::entities::{ai_digest, ai_insight};
+use kb_db::entities::{ai_digest, ai_insight, ai_project_settings};
 use kb_db::sea_orm::ActiveValue::Set;
-use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
+use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Map, Value, json};
-use sha1::{Digest, Sha1};
 
-use super::engine::{self, TurnOpts};
 use super::errors::{AssistError, Error};
-use super::{sessions, settings as svc_settings};
+use super::round::{self, config};
+use super::settings as svc_settings;
 
-/// The kinds of finding the board keeps; any other is kept as `at_risk`.
-pub const KINDS: [&str; 6] = ["stuck", "wip", "chain", "unassigned", "at_risk", "priority"];
+/// The kinds of finding the board keeps.
+pub const KINDS: [&str; 9] =
+    ["stuck", "wip", "chain", "unassigned", "at_risk", "priority", "ended", "question", "no_criteria"];
+/// How many rounds the panel carries.
+const ROUNDS: u64 = 20;
 
 /// An insight as the API shows it.
 pub fn insight_out(i: &ai_insight::Model) -> Value {
@@ -49,7 +51,7 @@ fn when(iso: Option<&str>) -> Option<chrono::DateTime<chrono::FixedOffset>> {
 }
 
 /// `_rows`: the project's insights; a snooze that is over wakes its insight (open, unseen) on the way.
-async fn rows(session: &Session, project_id: &str) -> Result<Vec<ai_insight::Model>, DbErr> {
+pub(crate) async fn rows(session: &Session, project_id: &str) -> Result<Vec<ai_insight::Model>, DbErr> {
     let stored = ai_insight::Entity::find().filter(ai_insight::Column::ProjectId.eq(project_id)).all(session).await?;
     let now = kb_base::time::now();
     let mut woke = false;
@@ -58,8 +60,10 @@ async fn rows(session: &Session, project_id: &str) -> Result<Vec<ai_insight::Mod
         // `(_when(i.snoozed_until) or now) <= now`: a time that cannot be read is over
         let over = when(i.snoozed_until.as_deref()).is_none_or(|until| until <= now);
         if i.state == "snoozed" && over {
+            // one that slept past its reason does not wake
+            let state = if round::store::is_gone(&i) { "resolved" } else { "open" };
             let mut row = kb_db::edit(i);
-            row.state = Set("open".to_string());
+            row.state = Set(state.to_string());
             row.seen = Set(false);
             out.push(row.update(session).await?);
             woke = true;
@@ -79,23 +83,56 @@ fn strongest_first(mut rows: Vec<ai_insight::Model>) -> Vec<ai_insight::Model> {
     rows
 }
 
-/// `items[:n]` for any integer `n` (a negative one counts from the end).
-fn head<T>(mut items: Vec<T>, n: i128) -> Vec<T> {
-    let len = items.len() as i128;
-    let keep = if n < 0 { (len + n).max(0) } else { n.min(len) };
-    items.truncate(keep as usize);
-    items
+/// The open findings, the most urgent first: the strongest, of equal ones the older ticket. With `ai_order`, the
+/// ones the AI read keep its order, and one it has not read goes before the first it outscores.
+fn most_urgent(
+    mut open: Vec<ai_insight::Model>,
+    alive: &HashMap<String, (String, usize)>,
+    ai_order: bool,
+) -> Vec<ai_insight::Model> {
+    let age = |i: &ai_insight::Model| i.ticket_id.as_deref().and_then(|t| alive.get(t)).map_or(usize::MAX, |t| t.1);
+    open.sort_by(|a, b| f64::from(b.score).total_cmp(&f64::from(a.score)).then(age(a).cmp(&age(b))));
+    if !ai_order {
+        return open;
+    }
+    let place = |i: &ai_insight::Model| loads(Some(&i.data), json!({})).get("order").and_then(Value::as_u64);
+    let (mut read, unread): (Vec<_>, Vec<_>) = open.into_iter().partition(|i| place(i).is_some());
+    read.sort_by_key(|i| place(i));
+    let mut out = Vec::with_capacity(read.len() + unread.len());
+    let mut unread = unread.into_iter().peekable();
+    for next in read {
+        while let Some(urgent) = unread.next_if(|i| f64::from(i.score) > f64::from(next.score)) {
+            out.push(urgent);
+        }
+        out.push(next);
+    }
+    out.extend(unread);
+    out
+}
+
+/// Whether a round of this project would ask the AI now: not paused, not held back, and somebody to ask.
+async fn asks_now(session: &Session, project_id: &str) -> Result<bool, DbErr> {
+    let settings = ai_project_settings::Entity::find_by_id(project_id).one(session).await?;
+    if settings.is_some_and(|s| s.paused_all) || round::ai::limited(project_id).await? {
+        return Ok(false);
+    }
+    Ok(round::ai::nobody(project_id).await?.is_none())
 }
 
 /// The Board health panel: the latest digest, insights by state, the schedule, the unseen count.
 pub async fn panel(session: &Session, project_id: &str) -> Result<Map<String, Value>, DbErr> {
     let row = svc_settings::get(session).await?;
-    let cfg = svc_settings::health_config(&row);
+    let stored = config::stored(session, project_id).await?;
+    let cfg = config::Config::from_map(&stored);
     let member = svc_settings::first_team(session, project_id).await?.map(|(member, _profile)| member);
     let team_name = member.map_or_else(|| "Board AI".to_string(), |m| m.name);
-    let rows = rows(session, project_id).await?;
-    let max = cfg.get("max_insights").filter(|v| pyjson::truthy(v)).and_then(py_int).unwrap_or(8);
-    let needs = head(strongest_first(rows.iter().filter(|i| i.state == "open").cloned().collect()), max);
+    let alive = round::alive(session, project_id).await?;
+    let mut rows = rows(session, project_id).await?;
+    rows.retain(|i| round::shown(i, &alive));
+    let open = rows.iter().filter(|i| i.state == "open").cloned().collect();
+    let mut needs = most_urgent(open, &alive, cfg.ai);
+    let found_total = needs.len();
+    needs.truncate(usize::try_from(cfg.max_insights).unwrap_or(0));
     let dg = ai_digest::Entity::find()
         .filter(ai_digest::Column::ProjectId.eq(project_id))
         .order_by_desc(ai_digest::Column::CreatedAt)
@@ -117,6 +154,22 @@ pub async fn panel(session: &Session, project_id: &str) -> Result<Map<String, Va
         None => Value::Null,
     };
     let of_state = |state: &str| -> Vec<Value> { rows.iter().filter(|i| i.state == state).map(insight_out).collect() };
+    let mut listed = round::list(session, project_id, ROUNDS).await?;
+    // a weekend of looks pushes the last full round out of the newest ones, and the panel speaks of it
+    if listed.iter().all(|r| r.kind != "full")
+        && let Some(full) = round::last_full(session, project_id).await?
+    {
+        listed.push(full);
+    }
+    // why nobody could be asked, in words, for the note on the panel
+    let last_full = listed.iter().find(|r| r.kind == "full" && r.ended_at.is_some());
+    let not_ready = last_full.is_some_and(|r| r.ai == "not_ready");
+    let nobody = if not_ready { round::ai::nobody(project_id).await? } else { None };
+    // the panel says that a press costs something only while it can: after a round that found nobody to ask, the
+    // next round that can ask says so again
+    let uses_plan = cfg.ai && !not_ready && asks_now(session, project_id).await?;
+    let rounds: Vec<Value> = listed.iter().map(round::round_out).collect();
+    let (next_look, next_full) = round::next_times(session, project_id).await?;
     let mut out = Map::new();
     out.insert("digest".into(), digest);
     out.insert("needs_action".into(), Value::Array(needs.iter().map(insight_out).collect()));
@@ -124,9 +177,21 @@ pub async fn panel(session: &Session, project_id: &str) -> Result<Map<String, Va
     out.insert("dismissed".into(), Value::Array(of_state("dismissed")));
     out.insert("unseen".into(), json!(needs.iter().filter(|i| !i.seen).count()));
     out.insert("drafts".into(), json!([]));
-    out.insert("schedule".into(), Value::Object(cfg));
+    out.insert("schedule".into(), Value::Object(config::shown(&stored)));
+    out.insert("rounds".into(), Value::Array(rounds));
+    out.insert("next_look".into(), next_look);
+    out.insert("next_full".into(), next_full);
     out.insert("board_ai".into(), json!(team_name));
     out.insert("enabled".into(), svc_settings::features(&row).get("health").cloned().unwrap_or(json!(true)));
+    if found_total > needs.len() {
+        out.insert("found_total".into(), json!(found_total));
+    }
+    if uses_plan {
+        out.insert("uses_plan".into(), json!(true));
+    }
+    if let Some(nobody) = nobody {
+        out.insert("not_ready".into(), json!({"why": nobody.why, "account": nobody.account}));
+    }
     Ok(out)
 }
 
@@ -143,16 +208,19 @@ fn capitalize(text: &str) -> String {
 pub async fn chips(session: &Session, project_id: &str) -> Result<Vec<Value>, DbErr> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut out: Vec<Value> = Vec::new();
+    let alive = round::alive(session, project_id).await?;
     for i in strongest_first(rows(session, project_id).await?) {
         let Some(ticket_id) = i.ticket_id.clone().filter(|t| !t.is_empty()) else { continue };
-        if i.state != "open" || seen.contains(&ticket_id) {
+        if i.state != "open" || seen.contains(&ticket_id) || !alive.contains_key(&ticket_id) {
             continue;
         }
-        let chip = loads(Some(&i.data), json!({})).get("chip").filter(|c| pyjson::truthy(c)).cloned();
+        let data = loads(Some(&i.data), json!({}));
+        let chip = data.get("chip").filter(|c| pyjson::truthy(c)).cloned();
+        let why = data.get("why").filter(|w| pyjson::truthy(w)).cloned().unwrap_or_else(|| json!(i.title));
         out.push(json!({
             "ticket_id": ticket_id,
             "label": chip.unwrap_or_else(|| json!(capitalize(&i.kind.replace('_', " ")))),
-            "why": i.title,
+            "why": why,
             "insight_id": i.id,
             "kind": i.kind,
         }));
@@ -161,36 +229,7 @@ pub async fn chips(session: &Session, project_id: &str) -> Result<Vec<Value>, Db
     Ok(out)
 }
 
-/// `str(value)`.
-fn py_text(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        other => pyjson::py_str(other),
-    }
-}
-
-/// `str(value or "")[:limit]`.
-fn text_cut(value: Option<&Value>, limit: usize) -> String {
-    value.filter(|v| pyjson::truthy(v)).map(py_text).unwrap_or_default().chars().take(limit).collect()
-}
-
-/// `float(value or 0)`: a number, or a text that reads as one.
-fn py_float(value: Option<&Value>) -> Result<f64, Error> {
-    match value.filter(|v| pyjson::truthy(v)) {
-        None => Ok(0.0),
-        Some(Value::Number(n)) => Ok(n.as_f64().unwrap_or(0.0)),
-        Some(Value::Bool(b)) => Ok(f64::from(u8::from(*b))),
-        Some(Value::String(text)) => kb_base::pytext::strip(text).parse::<f64>().map_err(|_| {
-            Error::Other(format!("ValueError: could not convert string to float: {}", kb_base::pytext::repr(text)))
-        }),
-        Some(other) => Err(Error::Other(format!(
-            "TypeError: float() argument must be a string or a real number, not {}",
-            pyjson::py_repr(other)
-        ))),
-    }
-}
-
-/// Run the check now: the assistant reads the board and says what needs attention.
+/// "Check the board now": a full round, then the panel.
 pub async fn check(project_id: &str, by: &str) -> Result<Map<String, Value>, Error> {
     {
         let session = database::session();
@@ -198,105 +237,8 @@ pub async fn check(project_id: &str, by: &str) -> Result<Map<String, Value>, Err
             return Err(AssistError::new("feature_off", "Board health is off in Settings › AI.").into());
         }
     }
-    let name = format!("{}:health", sessions::board_name(project_id));
-    let mut inputs = Map::new();
-    inputs.insert("project_id".into(), json!(project_id));
-    let mut opts = TurnOpts::new(&name, "board-health", inputs, by);
-    opts.feature = "health";
-    let out = engine::turn(project_id, opts).await?;
-    if out.state != "finished" {
-        let why = out.error.filter(|e| !e.is_empty()).unwrap_or_else(|| "The check could not finish.".to_string());
-        return Err(AssistError::new("unavailable", why).into());
-    }
-    let data = out.data();
-    let mut found: Vec<String> = Vec::new();
-    let session = database::session();
-    // `{i.key: i for i in rows}`: by key, a later row in place of an earlier one
-    let mut existing: Vec<(String, ai_insight::Model)> = Vec::new();
-    for i in ai_insight::Entity::find().filter(ai_insight::Column::ProjectId.eq(project_id)).all(&session).await? {
-        match existing.iter_mut().find(|(key, _)| *key == i.key) {
-            Some(slot) => slot.1 = i,
-            None => existing.push((i.key.clone(), i)),
-        }
-    }
-    let items = data.get("insights").and_then(Value::as_array).cloned().unwrap_or_default();
-    for item in &items {
-        let Some(title) = item.get("title").filter(|t| pyjson::truthy(t)) else { continue };
-        if !item.is_object() {
-            continue;
-        }
-        let kind = item.get("kind").and_then(Value::as_str).filter(|k| KINDS.contains(k)).unwrap_or("at_risk");
-        let ticket_id = item.get("ticket_id").filter(|t| pyjson::truthy(t)).map(py_text);
-        let digest =
-            Sha1::digest(format!("{kind}\0{}\0{}", ticket_id.as_deref().unwrap_or(""), py_text(title)).as_bytes());
-        let key: String = digest.iter().map(|b| format!("{b:02x}")).collect::<String>()[..16].to_string();
-        if !found.contains(&key) {
-            found.push(key.clone());
-        }
-        let known = existing.iter_mut().find(|(k, _)| *k == key);
-        let mut row = match &known {
-            None => {
-                let mut row = ai_insight::new();
-                row.project_id = Set(project_id.to_string());
-                row.kind = Set(kind.to_string());
-                row.key = Set(key.clone());
-                row.ticket_id = Set(ticket_id);
-                row.title = Set(py_text(title).chars().take(200).collect());
-                row
-            }
-            Some((_, stored)) => {
-                let mut row = ai_insight::ActiveModel::from(stored.clone());
-                if stored.state == "resolved" {
-                    row.state = Set("open".to_string());
-                    row.seen = Set(false);
-                }
-                row
-            }
-        };
-        row.detail = Set(text_cut(item.get("detail"), 1000));
-        row.data = Set(pyjson::dumps(item.get("data").filter(|d| d.is_object()).unwrap_or(&json!({}))));
-        row.score = Set(py_float(item.get("score"))?.into());
-        row.updated_at = Set(now_iso());
-        match known {
-            None => {
-                row.insert(&session).await?;
-            }
-            Some(slot) => {
-                // only what differs from the row as it was read
-                let mut changed = kb_db::edit(slot.1.clone());
-                *changed = row;
-                slot.1 = changed.update(&session).await?;
-            }
-        }
-    }
-    for (key, stored) in &existing {
-        if !found.contains(key) && stored.state == "open" {
-            let mut row = kb_db::edit(stored.clone());
-            row.state = Set("resolved".to_string());
-            row.updated_at = Set(now_iso());
-            row.update(&session).await?;
-        }
-    }
-    if let Some(summary) = data.get("summary").filter(|s| pyjson::truthy(s)) {
-        let mut row = ai_digest::new();
-        row.project_id = Set(project_id.to_string());
-        row.day = Set(now_iso().chars().take(10).collect());
-        row.summary = Set(pyjson::dumps(&json!({
-            "text": py_text(summary),
-            "done": [],
-            "in_progress": [],
-            "blocked": [],
-            "tickets": found.len(),
-        })));
-        row.cost = Set(out.cost.into());
-        row.tokens = Set(i32::try_from(out.tokens_in + out.tokens_out).unwrap_or(i32::MAX));
-        row.insert(&session).await?;
-    }
-    session.commit().await?;
-    let result = panel(&session, project_id).await?;
-    drop(session);
-    events::publish(events::INVALIDATE, &[]).await;
-    Ok(result)
+    round::check_now(project_id, by).await?;
+    Ok(panel(&database::session(), project_id).await?)
 }
 
 /// Snooze, dismiss or restore an insight (`hours`: how long a snooze lasts; Python's default is 24).
@@ -310,8 +252,21 @@ pub async fn set_state(session: &Session, insight_id: &str, action: &str, hours:
             row.state = Set("snoozed".to_string());
             row.snoozed_until = Set(Some(time::iso(&(kb_base::time::now() + Duration::hours(hours.max(1))))));
         }
-        "dismiss" => row.state = Set("dismissed".to_string()),
+        "dismiss" => {
+            // the score it had: it comes back only when it is worse than this
+            let mut data = loads(Some(row.data.as_ref()), json!({}));
+            if let Value::Object(data) = &mut data {
+                data.insert("dismissed_score".into(), json!(f64::from(*row.score.as_ref())));
+            }
+            row.data = Set(pyjson::dumps(&data));
+            row.state = Set("dismissed".to_string());
+        }
         "restore" => {
+            let mut data = loads(Some(row.data.as_ref()), json!({}));
+            if let Value::Object(data) = &mut data {
+                data.remove(round::store::GONE);
+            }
+            row.data = Set(pyjson::dumps(&data));
             row.state = Set("open".to_string());
             row.snoozed_until = Set(None);
         }

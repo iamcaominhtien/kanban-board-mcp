@@ -16,6 +16,7 @@ pub mod health;
 pub mod idea_digest;
 pub mod ideas;
 pub mod receipt;
+pub mod round;
 pub mod sessions;
 pub mod settings;
 pub mod skills;

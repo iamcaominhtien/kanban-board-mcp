@@ -476,6 +476,12 @@ fn prefixed_id() -> &'static Regex {
 /// `testkit` normalizer). Costs, durations and the folders of a run are not compared (they are the stand-in's and the
 /// machine's); see `scrub`.
 pub fn tidy(value: &Value) -> Value {
+    /// What follows the date in the id of a full round (`full-2026-12-29-<project>`).
+    fn of_a_full_round(id: &str) -> Option<&str> {
+        let (day, rest) = id.strip_prefix("full-")?.split_at_checked(10)?;
+        chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
+        rest.strip_prefix('-')
+    }
     fn sorted(v: &Value) -> Value {
         match v {
             Value::Object(m) => {
@@ -491,6 +497,9 @@ pub fn tidy(value: &Value) -> Value {
                     {
                         // the date of a board digest is the day the check runs
                         out.insert(k.clone(), Value::String("<day>".to_string()));
+                    } else if let Some(rest) = m[k].as_str().filter(|_| k == "id").and_then(of_a_full_round) {
+                        // and so is the date in the id of a full round
+                        out.insert(k.clone(), Value::String(format!("full-<day>-{rest}")));
                     } else {
                         out.insert(k.clone(), sorted(&m[k]));
                     }

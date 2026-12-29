@@ -196,13 +196,16 @@ async fn test_the_server_and_the_rust_copy_write_the_same_on_every_engine() {
     // and what came back is what went in, but for what the server did to its own board on the way (it prunes
     // notifications) and the history index, which a copy from a server database does not rebuild
     assert_eq!(from_direct["ai_run_fts"], json!([]));
-    let mut same = 0;
-    for (name, rows) in &filled {
-        if !matches!(name.as_str(), "docs_fts" | "ai_run_fts") && from_direct[name] == *rows {
-            same += 1;
-        }
-    }
-    assert!(same >= filled.len() - 8, "only {same} of {} tables came back as they went in", filled.len());
+    // Board AI's rounds write these while the server is up, whenever its clock comes round: the two copies of every
+    // step are still compared row for row above, but what went in need not be what comes back
+    let written_by_rounds = ["ai_digest", "ai_insight", "ai_project_settings", "board_round"];
+    let changed: Vec<&str> = filled
+        .iter()
+        .filter(|(name, _)| !written_by_rounds.contains(&name.as_str()))
+        .filter(|(name, rows)| matches!(name.as_str(), "docs_fts" | "ai_run_fts") || from_direct[*name] != **rows)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert!(changed.len() <= 8, "{} tables did not come back as they went in: {changed:?}", changed.len());
     assert_eq!(from_direct["ticket"], filled["ticket"]);
     assert_eq!(from_direct["docs_version"], filled["docs_version"]);
     assert_eq!(from_direct["kb_fts"], filled["kb_fts"]);

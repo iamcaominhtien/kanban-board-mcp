@@ -75,6 +75,7 @@ import { AssistDock } from './components/assist/AssistDock';
 import { AskAiButton, BoardHealthChip } from './components/assist/AssistEntry';
 import { KeepAwakeChip } from './components/ai/power/KeepAwakeChip';
 import { BoardHealthPanel, BoardHealthToast, InsightChipsProvider } from './components/assist/BoardHealth';
+import { sidebarUnseen } from './components/assist/roundText';
 import { useAssistState, useInsightChips } from './api/assist';
 import {
   NotificationBellButton,
@@ -112,7 +113,7 @@ function useAskAiNav(projectId: string | null) {
   if (!ctx || (!st.data && !st.isError)) return null;
   const chat = st.data?.features.find((f) => f.key === 'chat');
   if (chat && !chat.on) return null;
-  return { onClick: ctx.toggle, unseen: st.data?.unseenInsights ?? 0, active: ctx.open };
+  return { onClick: ctx.toggle, unseen: sidebarUnseen(st.data), active: ctx.open };
 }
 
 /** The sidebar, given the Ask AI entry from the dock's state. */

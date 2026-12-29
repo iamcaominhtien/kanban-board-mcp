@@ -80,7 +80,11 @@ export function useHealth(projectId: string | null | undefined, enabled = true) 
     queryKey: assistKeys.health(projectId ?? ''),
     queryFn: async () => (await client.get<HealthPanel>(`/projects/${projectId}/ai/assist/health`)).data,
     enabled: !!projectId && enabled,
-    refetchInterval: (q) => (q.state.data?.drafts.some((d) => d.status === 'pending') ? 600 : 60000),
+    refetchInterval: (q) => {
+      if (q.state.data?.drafts.some((d) => d.status === 'pending')) return 600;
+      // a round that is being made ends with an event; this is for a page that missed it
+      return q.state.data?.rounds?.some((r) => r.kind === 'full' && !r.endedAt) ? 2000 : 60000;
+    },
   });
 }
 

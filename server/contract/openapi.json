@@ -24601,6 +24601,64 @@
     }
    }
   },
+  "/projects/{project_id}/board-ai/rounds": {
+   "get": {
+    "tags": [
+     "ai-assistant"
+    ],
+    "summary": "Get Rounds",
+    "description": "The project's rounds of Board AI, newest first.",
+    "operationId": "get_rounds_projects__project_id__board_ai_rounds_get",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "default": 20,
+       "title": "Limit"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "additionalProperties": true
+         },
+         "title": "Response Get Rounds Projects  Project Id  Board Ai Rounds Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/projects/{project_id}/ai/assist/health": {
    "get": {
     "tags": [

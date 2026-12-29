@@ -673,11 +673,16 @@ async fn assist_draft_and_health_routes() {
     rec.check("health/run: no project", &c.post_empty("/projects/nope/ai/assist/health/run").await);
     let insight = json!({"kind": "stuck", "ticket_id": ticket, "title": format!("{ticket} has not moved for 6 days"),
                          "detail": "In todo since Monday.", "score": 80});
-    f.answer_json(&json!({"insights": [insight], "summary": "One ticket is stuck."}));
+    f.answer_json(&json!({"order": [], "insights": [insight], "summary": "One ticket is stuck."}));
+    // the round's AI part is off until someone turns it on, and it reads only the tickets a finding names
+    c.patch(&format!("/tickets/{ticket}"), json!({"priority": "critical"})).await;
+    c.patch(&base, json!({"health": {"ai": true}})).await;
     let run = c.post_empty(&format!("{base}/health/run")).await;
     rec.check("health/run", &run);
     let iid = run.json()["needs_action"][0]["id"].as_str().expect("insight").to_string();
     rec.check("health", &c.get(&format!("{base}/health")).await);
+    rec.check("rounds", &c.get(&format!("/projects/{pid}/board-ai/rounds")).await);
+    rec.check("health: bad setting", &c.patch(&base, json!({"health": {"every_minutes": 5}})).await);
     rec.check("chips", &c.get(&format!("{base}/chips")).await);
     rec.check("health/seen: after", &c.post_empty(&format!("{base}/health/seen")).await);
     rec.check("insights: snooze", &c.post(&format!("/ai/assist/insights/{iid}/snooze"), json!({"hours": 2})).await);

@@ -45,7 +45,7 @@ fn re(pattern: &str) -> Regex {
 static TOKEN_RE: LazyLock<Regex> = LazyLock::new(|| re(r"kbr_chat_[A-Za-z0-9_-]+"));
 static UUID_RE: LazyLock<Regex> = LazyLock::new(|| re(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));
 static RUN_RE: LazyLock<Regex> = LazyLock::new(|| re(r"run_[0-9a-f]{12}"));
-static TIME_RE: LazyLock<Regex> = LazyLock::new(|| re(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?\+00:00"));
+static TIME_RE: LazyLock<Regex> = LazyLock::new(|| re(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:\+00:00|Z)"));
 static DAY_RE: LazyLock<Regex> = LazyLock::new(|| re(r"\d{4}-\d\d-\d\d"));
 static ONESHOT_RE: LazyLock<Regex> = LazyLock::new(|| re(r"oneshot-[0-9a-f]{8}"));
 
@@ -151,7 +151,6 @@ async fn the_pure_functions_are_python_s() {
         row.health = kb_db::sea_orm::ActiveValue::Set(case["health"].as_str().expect("health").into());
         let row = kb_db::sea_orm::TryIntoModel::try_into_model(row).expect("a row");
         assert_eq!(json!(pyjson::dumps(&settings::features(&row))), case["out_features"], "{case}");
-        assert_eq!(json!(pyjson::dumps(&settings::health_config(&row))), case["out_health"], "{case}");
     }
 
     // sessions
@@ -683,6 +682,10 @@ async fn do_call(pid: &str, call: &Value) -> Value {
             }
         }
         "health" => {
+            let s = database::session();
+            let ai_on = object(&json!({"ai": true}));
+            kb_assist::assistant::round::config::save(&s, pid, ai_on).await.expect("AI help on");
+            drop(s);
             let panel = match health::check(pid, text("by")).await {
                 Ok(panel) => panel,
                 Err(err) => return refused(&err),

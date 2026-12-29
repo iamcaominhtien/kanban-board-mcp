@@ -38,6 +38,7 @@ pub mod ai_usage;
 pub mod ai_watched_pr;
 pub mod ai_worktree;
 pub mod board_commit;
+pub mod board_round;
 pub mod canvas;
 pub mod canvas_comment;
 pub mod canvas_proposal;
@@ -186,6 +187,7 @@ pub const TABLES: &[&str] = &[
     "release",
     "release_ticket",
     "release_driver",
+    "board_round",
 ];
 
 /// A column of a table, as the Python metadata described it.
@@ -10029,6 +10031,107 @@ pub const META: &[TableMeta] = &[
                 nullable: false,
                 primary_key: false,
                 long_text: true,
+                foreign_key: None,
+            },
+        ],
+    },
+    TableMeta {
+        name: "board_round",
+        columns: &[
+            ColumnMeta {
+                name: "id",
+                kind: "str",
+                nullable: false,
+                primary_key: true,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "project_id",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "kind",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "started_at",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "ended_at",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "found",
+                kind: "int",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "new",
+                kind: "int",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "resolved",
+                kind: "int",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "ai",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "run_id",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "error",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "beat_at",
+                kind: "str",
+                nullable: true,
+                primary_key: false,
+                long_text: false,
                 foreign_key: None,
             },
         ],

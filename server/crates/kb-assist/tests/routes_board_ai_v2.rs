@@ -168,15 +168,19 @@ async fn test_board_health_keeps_insights() {
     let c = &f.c;
     let pid = f.board().await;
     let tid = f.ticket(&pid, "Fix add()").await;
+    // critical and nobody has it: a finding of the rules, so the AI is told about the ticket
+    c.patch(&format!("/tickets/{tid}"), json!({"priority": "critical"})).await.assert_status(200);
     let insight = json!({"kind": "stuck", "ticket_id": tid, "title": format!("{tid} has not moved for 6 days"),
                          "detail": "In todo since Monday.", "score": 80});
-    f.answer_json(&json!({"insights": [insight], "summary": "One ticket is stuck."}));
+    f.answer_json(&json!({"order": [], "insights": [insight], "summary": "One ticket is stuck."}));
+    c.patch(&format!("/projects/{pid}/ai/assist"), json!({"health": {"ai": true}})).await.assert_status(200);
     let panel = c.post_empty(&format!("/projects/{pid}/ai/assist/health/run")).await;
     panel.assert_status(200);
     let p = panel.json();
     assert!(
-        p["needs_action"].as_array().is_some_and(|a| a.len() == 1)
-            && p["unseen"] == 1
+        p["needs_action"].as_array().is_some_and(|a| a.len() == 2)
+            && p["needs_action"][0]["kind"] == "stuck"
+            && p["unseen"] == 2
             && p["digest"]["text"] == "One ticket is stuck.",
         "{p}"
     );
@@ -184,7 +188,7 @@ async fn test_board_health_keeps_insights() {
     assert_eq!(c.get(&format!("/projects/{pid}/ai/assist/chips")).await.json()[0]["ticket_id"], tid.as_str());
     let again = c.post_empty(&format!("/projects/{pid}/ai/assist/health/run")).await.json();
     let ids: Vec<&Value> = again["needs_action"].as_array().expect("list").iter().map(|i| &i["id"]).collect();
-    assert_eq!(ids, [&json!(iid)]);
+    assert!(ids.len() == 2 && ids.contains(&&json!(iid)), "{again}");
     assert_eq!(c.post_empty(&format!("/projects/{pid}/ai/assist/health/seen")).await.json(), json!({"ok": true}));
     assert_eq!(c.get(&format!("/projects/{pid}/ai/assist/health")).await.json()["unseen"], 0);
     assert_eq!(
@@ -193,8 +197,16 @@ async fn test_board_health_keeps_insights() {
     );
     assert_eq!(c.post(&format!("/ai/assist/insights/{iid}/restore"), json!({})).await.json()["state"], "open");
     c.post(&format!("/ai/assist/insights/{iid}/act"), json!({})).await.assert_status(410);
-    f.answer_json(&json!({"insights": []}));
-    assert_eq!(c.post_empty(&format!("/projects/{pid}/ai/assist/health/run")).await.json()["needs_action"], json!([]));
+    f.answer_json(&json!({"order": [], "insights": [], "summary": "Nothing."}));
+    // nothing new since the last round: the AI is not asked again, so what it found stays
+    let quiet = c.post_empty(&format!("/projects/{pid}/ai/assist/health/run")).await.json();
+    assert_eq!(quiet["rounds"][0]["ai"], "nothing_new", "{quiet}");
+    assert_eq!(quiet["needs_action"].as_array().map(Vec::len), Some(2), "{quiet}");
+    c.patch(&format!("/tickets/{tid}"), json!({"title": "Fix add() again"})).await.assert_status(200);
+    let asked = c.post_empty(&format!("/projects/{pid}/ai/assist/health/run")).await.json();
+    assert_eq!(asked["rounds"][0]["ai"], "used", "{asked}");
+    let left = asked["needs_action"].as_array().expect("list");
+    assert!(left.len() == 1 && left[0]["kind"] == "unassigned", "{asked}");
 }
 
 #[tokio::test]

@@ -92,6 +92,7 @@ fn strip_post_python_tables(dump: &mut Value) {
         "release_ticket",
         "release",
         "release_driver",
+        "board_round",
     ] {
         let data = dump["data"].as_object_mut().expect("data by table");
         assert!(data.remove(table).is_some(), "{table} missing");
@@ -106,6 +107,42 @@ fn strip_post_python_tables(dump: &mut Value) {
         }
         dump["schema"].as_object_mut().expect("schema by kind").remove(table);
     }
+}
+
+/// The `ops` of a settings row without the round's settings, parsed: a dump holds it as a quoted SQL string.
+fn ops_without_round(literal: &str) -> Value {
+    let text = literal.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')).unwrap_or(literal).replace("''", "'");
+    let mut ops: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    if let Some(map) = ops.as_object_mut() {
+        map.remove("board_ai");
+        // nothing else is in it: the column was NULL before
+        if map.is_empty() {
+            return Value::Null;
+        }
+    }
+    ops
+}
+
+/// The round's settings per project came after the Python server: the migration puts them into
+/// `ai_project_settings.ops` and makes a row for a project that had none. Both are taken out before comparing.
+fn strip_round_settings(actual: &mut Value, expected: &mut Value) {
+    let column = |dump: &Value, name: &str| {
+        let columns = dump["data"]["ai_project_settings"]["columns"].as_array()?;
+        columns.iter().position(|c| c == name)
+    };
+    let (Some(project), Some(ops)) = (column(actual, "project_id"), column(actual, "ops")) else { return };
+    let Some(expected_rows) = expected["data"]["ai_project_settings"]["rows"].as_array_mut() else { return };
+    let mut had = Vec::new();
+    for row in expected_rows.iter_mut() {
+        had.push(row[project].clone());
+        row[ops] = ops_without_round(row[ops].as_str().unwrap_or_default());
+    }
+    let rows = actual["data"]["ai_project_settings"]["rows"].as_array_mut().expect("rows of the settings");
+    rows.retain_mut(|row| {
+        row[ops] = ops_without_round(row[ops].as_str().unwrap_or_default());
+        // a row the migration made holds nothing but the round's settings
+        had.contains(&row[project]) || !row[ops].is_null()
+    });
 }
 
 /// Asserts that the request keys' own table is there, then strips it: it is no part of the 4.x schema.
@@ -265,6 +302,7 @@ async fn every_revision_upgrades_to_what_the_python_server_made_of_it() {
             if from_python { expected_from_python(&packed) } else { differential::expected("sqlite", name) };
         normalize(&mut actual);
         normalize(&mut expected);
+        strip_round_settings(&mut actual, &mut expected);
         let differences = differential::differences(&expected, &actual);
         if !differences.is_empty() {
             failures.push(format!("{name}:\n    {}", differences.join("\n    ")));
