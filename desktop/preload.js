@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // Returns the backend HTTP port (set after the server starts).
@@ -66,6 +66,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('app-command', handler);
   },
   setAppState: (state) => ipcRenderer.send('app-state', state),
+  // Home: a click on it asks the app's window to act; the app's page says when it listens for such commands
+  homeAction: (action) => ipcRenderer.send('home-action', action),
+  // the text zoom of the window (View > Zoom In): Home grows with it
+  getZoomFactor: () => webFrame.getZoomFactor(),
+  appCommandsReady: () => ipcRenderer.send('app-commands-ready'),
   // Versions and system facts for About and Report an Issue (never tickets, paths, keys or logs)
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
 

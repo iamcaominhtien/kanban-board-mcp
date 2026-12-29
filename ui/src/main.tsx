@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from './components/Toast';
@@ -17,11 +17,39 @@ import { publicTokenOf } from './components/docs/publicView';
 import './index.css';
 import { installClientLogging } from './utils/clientLog';
 
+// Home (View › Home) is a screen of its own, in a file of its own: the app does not load it
+const HomeApp = lazy(() => import('./home/HomeApp'));
+
 // `?public=<token>`: a public page, read without signing in; it asks the server for that page and nothing else
 const publicToken = publicTokenOf();
 if (!publicToken) installClientLogging();
 
 const queryClient = new QueryClient();
+const isHome = !publicToken && new URLSearchParams(window.location.search).get('home') === '1';
+
+/** The app, or one of its second windows. */
+function AppWindow() {
+  if (isWorkspaceWindow()) return <WorkspaceWindowApp />;
+  return isDocsWindow() ? <DocsWindowApp /> : <App />;
+}
+
+/** What this address shows. */
+function Screen() {
+  if (publicToken) return <PublicPageApp token={publicToken} />;
+  if (isHome) {
+    return (
+      <Suspense fallback={null}>
+        <HomeApp />
+      </Suspense>
+    );
+  }
+  return (
+    <>
+      <AppWindow />
+      <DatabaseDown />
+    </>
+  );
+}
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
@@ -31,14 +59,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <SketchProvider>
             <CanvasProvider>
               <PreviewProvider>
-                {publicToken ? (
-                  <PublicPageApp token={publicToken} />
-                ) : (
-                  <>
-                    {isWorkspaceWindow() ? <WorkspaceWindowApp /> : isDocsWindow() ? <DocsWindowApp /> : <App />}
-                    <DatabaseDown />
-                  </>
-                )}
+                <Screen />
               </PreviewProvider>
             </CanvasProvider>
           </SketchProvider>

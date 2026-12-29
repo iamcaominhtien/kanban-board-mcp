@@ -1,0 +1,70 @@
+/** The words Home says instead of a board, and the one line beside the project. */
+import type { ReactNode } from 'react';
+import type { Box } from './layout';
+import type { Period } from './types';
+
+/** The one line beside the project. */
+export function Line({ box, alert, children }: { box: Box; alert?: boolean; children: ReactNode }) {
+  const Tag = alert ? 'div' : 'output';
+  return (
+    <Tag className="hello hello-top" role={alert ? 'alert' : undefined} style={{ left: box.left + 340 }}>
+      {children}
+    </Tag>
+  );
+}
+
+/** A card where the columns start. */
+function EmptyCard({ box, title, line, children }: { box: Box; title: string; line?: string; children: ReactNode }) {
+  return (
+    <section className="empty-card" aria-live="polite" style={{ left: box.left, top: box.head }}>
+      <h2>{title}</h2>
+      {line && <p>{line}</p>}
+      <span>{children}</span>
+    </section>
+  );
+}
+
+/** There is no project at all. */
+export function NoProject({ box, off, onAdd }: { box: Box; off: boolean; onAdd: () => void }) {
+  return (
+    <EmptyCard box={box} title="No project yet" line="Add a project to see its board.">
+      <button type="button" className="bt" disabled={off} onClick={onAdd}>
+        Add a project
+      </button>
+    </EmptyCard>
+  );
+}
+
+function emptyTitle(days: Period): string {
+  return days === 1 ? 'Nothing changed today' : `Nothing changed in ${days} days`;
+}
+
+export interface NothingProps {
+  box: Box;
+  days: Period;
+  project: string;
+  /** All the project's tickets, however old; `null` while that is not known. */
+  older: number | null;
+  off: boolean;
+  onShowAll: () => void;
+  onNewTicket: () => void;
+}
+
+/** No ticket changed in the period, or the project has none at all. */
+export function Nothing({ box, days, project, older, off, onShowAll, onNewTicket }: NothingProps) {
+  const none = older === 0 || days === 'all';
+  const title = none ? 'No ticket yet.' : emptyTitle(days);
+  const line = older ? `${older} older ${older === 1 ? 'ticket' : 'tickets'} in ${project}.` : undefined;
+  return (
+    <EmptyCard box={box} title={title} line={line}>
+      {!none && (
+        <button type="button" className="bt" onClick={onShowAll}>
+          Show all
+        </button>
+      )}
+      <button type="button" className={none ? 'bt' : 'bt bt-sand'} disabled={off} onClick={onNewTicket}>
+        New ticket
+      </button>
+    </EmptyCard>
+  );
+}

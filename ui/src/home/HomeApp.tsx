@@ -1,0 +1,275 @@
+/** Home: the painting, the grid, the board and its widgets (`index.html?home=1`). */
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { client } from '../api/client';
+import { useBackendStatus } from '../hooks/useBackendStatus';
+import { askApp, type HomeAction } from './actions';
+import './assets/fonts/fonts.css';
+import { Board, type BoardProps } from './Board';
+import './home.css';
+import { Header } from './Header';
+import { floorOf, rowsAsked, shelfRows, shownColumns, type Box } from './layout';
+import { OPENING_MS, STAR_LOOP, useStill } from './motion';
+import { Line, NoProject, Nothing } from './notices';
+import { Painting } from './Painting';
+import { defaultPlaces } from './places';
+import { useHomeSettings } from './settings';
+import { Shelf } from './Shelf';
+import './tokens.css';
+import type { HomeColumn, HomeSnapshot } from './types';
+import { useHeld, type HoldHandlers } from './useHeld';
+import { useSnapshot, type Reading } from './useSnapshot';
+import { useBox, useNow } from './useWindow';
+
+const NO_COLUMNS: HomeColumn[] = [];
+
+/** "14:32". */
+const clock = (time: number) =>
+  new Date(time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** The words while the app is asked to show something. */
+const OPENING: Record<HomeAction['command'], (action: HomeAction) => string> = {
+  'open-ticket': (a) => `${(a as { ticket: string }).ticket} opens in the app`,
+  'open-column': () => 'The column opens in the app',
+  'open-board': () => 'The board opens in the app',
+  'new-ticket': () => 'A new ticket opens in the app',
+  'new-project': () => 'The app opens to add a project',
+};
+
+/** Asks the app and says so, until the app comes to the front or a few seconds pass. */
+function useAsk() {
+  const [opening, setOpening] = useState<string | null>(null);
+  useEffect(() => {
+    if (!opening) return undefined;
+    const done = () => setOpening(null);
+    const timer = setTimeout(done, OPENING_MS);
+    window.addEventListener('blur', done);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('blur', done);
+    };
+  }, [opening]);
+  const ask = useCallback((action: HomeAction) => {
+    setOpening(OPENING[action.command](action));
+    askApp(action);
+  }, []);
+  return { opening, ask };
+}
+
+/** How many tickets the project has in all, asked only when the period shows none. */
+function useOlder(project: string | null, empty: boolean, answer: string): number | null {
+  const [older, setOlder] = useState<number | null>(null);
+  useEffect(() => {
+    setOlder(null);
+    if (!project || !empty) return undefined;
+    let live = true;
+    client
+      .get<HomeSnapshot>('/api/home', { params: { project, days: 'all' } })
+      .then((r) => live && setOlder(r.data.columns.reduce((sum, c) => sum + c.total, 0)))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [project, empty, answer]);
+  return older;
+}
+
+/** The project the app's own window shows, as it keeps it. */
+function appProject(): string | null {
+  try {
+    return window.localStorage.getItem('activeProjectId');
+  } catch {
+    return null;
+  }
+}
+
+interface LineProps {
+  box: Box;
+  reading: Reading;
+  opening: string | null;
+  otherWaits: boolean;
+  waiting: number;
+  onShowNow: () => void;
+}
+
+/** The one line beside the project, the most pressing first; the orange button of `Header` counts as one. */
+function Lines({ box, reading, opening, otherWaits, waiting, onShowNow }: LineProps) {
+  if (reading.state === 'offline' && reading.since !== null) {
+    return <Line box={box}>Not connected since {clock(reading.since)}</Line>;
+  }
+  if (reading.state === 'failed') {
+    return (
+      <Line box={box} alert>
+        Couldn't read the board.
+        <button type="button" onClick={reading.retry}>
+          Try again
+        </button>
+      </Line>
+    );
+  }
+  if (opening) return <Line box={box}>{opening}</Line>;
+  if (otherWaits || !waiting) return null;
+  return (
+    <Line box={box}>
+      {waiting === 1 ? '1 change waits' : `${waiting} changes wait`} while the pointer is on the board
+      <button type="button" onClick={onShowNow}>
+        Show now
+      </button>
+    </Line>
+  );
+}
+
+/** The boot splash of index.html goes: the painting is what Home shows while it starts. */
+function useNoSplash() {
+  useEffect(() => {
+    document.getElementById('kb-splash')?.remove();
+    document.title = 'Home';
+  }, []);
+}
+
+/** What the board draws: its answer, the words that it failed, or heads without cards. */
+function boardStateOf({ data, state }: Reading): BoardProps['state'] {
+  if (data) return 'ready';
+  return state === 'failed' ? 'failed' : 'loading';
+}
+
+/** Home keeps its own project: the one the server picked the first time stays. */
+function useKeepProject(stored: string | null, picked: string | undefined, change: (c: { project: string }) => void) {
+  useEffect(() => {
+    if (!stored && picked) change({ project: picked });
+  }, [stored, picked, change]);
+}
+
+/** The name of Home's project when the app's own window shows another one: the widgets that open the app say it. */
+function otherThanApps(project: HomeSnapshot['project']): string | null {
+  const shown = appProject();
+  if (!project || !shown || shown === project.id) return null;
+  return project.name;
+}
+
+interface BoardAreaProps extends Omit<BoardProps, 'reviews' | 'onOpenTicket' | 'onOpenColumn'> {
+  data: HomeSnapshot | null;
+  held: HoldHandlers;
+  ask: (action: HomeAction) => void;
+}
+
+/** The board and the ground around it that tells when someone is on it. */
+function BoardArea({ data, held, ask, ...board }: BoardAreaProps) {
+  const { box, rows } = board;
+  const project = data?.project?.id ?? '';
+  const floor = floorOf(box, box.ratio === '9x16' ? 3 : 0, rows);
+  return (
+    <div {...held}>
+      <div
+        className="board-area"
+        style={{ left: box.left, top: box.head, width: box.right - box.left, height: floor - box.head }}
+      />
+      <Board
+        {...board}
+        reviews={new Set(data?.reviews.map((r) => r.key))}
+        onOpenTicket={(ticket) => ask({ command: 'open-ticket', project, ticket })}
+        onOpenColumn={(status) => ask({ command: 'open-column', project, status })}
+      />
+    </div>
+  );
+}
+
+/** The design box as CSS: its size, how much it is scaled, and the one beat of the stars. */
+const deskStyle = (box: Box) =>
+  ({
+    width: box.width,
+    height: box.height,
+    zoom: box.zoom,
+    '--desk-z': box.zoom,
+    '--star-ms': `${STAR_LOOP.ms}ms`,
+    '--star-frames': STAR_LOOP.frames,
+  }) as CSSProperties;
+
+/** The Home screen. */
+export default function HomeApp() {
+  useNoSplash();
+  const { status } = useBackendStatus();
+  const [settings, change] = useHomeSettings();
+  const gone = useCallback(() => change({ project: null }), [change]);
+  const reading = useSnapshot(settings, status === 'ready', gone);
+  const { data, state } = reading;
+  const box = useBox();
+  const still = useStill(settings.movement === 'calm');
+  const now = useNow(data);
+  const { opening, ask } = useAsk();
+  useKeepProject(settings.project, data?.project?.id, change);
+
+  const project = data?.project ?? null;
+  const question = `${project?.id}/${data?.days}`;
+  const held = useHeld(data?.columns ?? NO_COLUMNS, question);
+  const places = defaultPlaces(box.ratio);
+  const rows = shelfRows(box, rowsAsked(box, places));
+
+  const boardState = boardStateOf(reading);
+  const off = state === 'offline';
+  const noProject = Boolean(data && !project);
+  const empty = Boolean(project) && shownColumns(box, held.columns).every((c) => c.total === 0);
+  const older = useOlder(project?.id ?? null, empty && data?.days !== 'all', question);
+  const otherWaits = Boolean(data?.projects.some((p) => p.id !== project?.id && p.waits > 0));
+
+  return (
+    <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
+      <Painting box={box} />
+      {!noProject && boardState !== 'failed' && (
+        <Header
+          box={box}
+          project={project}
+          projects={data?.projects ?? []}
+          days={settings.days}
+          quiet={off || opening !== null}
+          onProject={(id) => change({ project: id })}
+          onDays={(days) => change({ days })}
+        />
+      )}
+      <Lines
+        box={box}
+        reading={reading}
+        opening={opening}
+        otherWaits={otherWaits}
+        waiting={held.waiting}
+        onShowNow={held.showNow}
+      />
+      {noProject && <NoProject box={box} off={off} onAdd={() => ask({ command: 'new-project' })} />}
+      {project && empty && (
+        <Nothing
+          box={box}
+          days={settings.days}
+          project={project.name}
+          older={older}
+          off={off}
+          onShowAll={() => change({ days: 'all' })}
+          onNewTicket={() => ask({ command: 'new-ticket', project: project.id })}
+        />
+      )}
+      {!noProject && !empty && (
+        <BoardArea
+          data={data}
+          held={held.handlers}
+          ask={ask}
+          box={box}
+          columns={held.columns}
+          state={boardState}
+          rows={rows}
+          now={now}
+          off={off}
+        />
+      )}
+      {!noProject && (
+        <Shelf
+          box={box}
+          places={places}
+          snapshot={data}
+          state={boardState}
+          off={off}
+          otherProject={otherThanApps(project)}
+          ask={ask}
+          retry={reading.retry}
+        />
+      )}
+    </main>
+  );
+}

@@ -1,0 +1,89 @@
+import { ensureProject, createTicket } from '../lib/ui.mjs';
+
+// Home (gh-508): the painting, the board and its two widgets, at `?home=1`. In a browser every click opens the app in
+// a new tab; the desktop app's own window is checked in desktop/e2e.
+export default {
+  name: 'Home: the board on the painting, what a click opens, what it remembers',
+  viewport: { width: 1600, height: 1000 },
+  async run(s) {
+    const p = s.page;
+    const api = async (method, path, data) => {
+      const res = await p.request[method](`${s.server.base}${path}`, { data });
+      if (!res.ok()) throw new Error(`${method} ${path}: ${res.status()}`);
+      return res.json();
+    };
+    const home = () => p.goto(`${s.server.base}/?home=1`);
+    const column = (name) => p.getByRole('region', { name, exact: true });
+    const card = (scope, key) => scope.getByRole('button', { name: new RegExp(`^${key}, `) });
+    const chip = (words) => p.getByRole('button', { name: new RegExp(`^${words}`) });
+    // the tab a click on Home opens: the app, asked through its address
+    const newTab = async (click, check) => {
+      const [tab] = await Promise.all([s.context.waitForEvent('page'), click()]);
+      try {
+        await check(tab);
+      } finally {
+        await tab.close();
+      }
+    };
+
+    await s.step('two projects with tickets', async () => {
+      await ensureProject(s);
+      await createTicket(s, { title: 'Draw the board' });
+      await createTicket(s, { title: 'Write the guide' });
+      await api('patch', '/tickets/ALP-1', { status: 'in-progress' });
+      // a new ticket is in the backlog, which this width does not show
+      await api('patch', '/tickets/ALP-2', { status: 'todo' });
+      await api('post', '/projects', { name: 'Beta', prefix: 'BET', color: '#3b82f6' });
+    });
+    await s.step('Home draws the board of the first project over the painting', async () => {
+      await home();
+      await chip('Alpha last 7 days').waitFor();
+      await card(column('In progress'), 'ALP-1').waitFor();
+      await card(column('To do'), 'ALP-2').waitFor();
+      await p.getByRole('button', { name: 'Open Open board' }).waitFor();
+      await p.getByRole('button', { name: 'Open New ticket' }).waitFor();
+      const painting = await p.locator('img.desk-paint').evaluate((img) => img.naturalWidth);
+      if (!painting) throw new Error('the painting did not load');
+      await s.shot('board');
+    });
+    await s.step('a click on a card opens that ticket in the app', async () => {
+      await newTab(
+        () => card(p, 'ALP-1').click(),
+        (tab) => tab.getByRole('dialog', { name: 'Ticket ALP-1' }).waitFor({ timeout: 20000 }),
+      );
+      await p.getByText('ALP-1 opens in the app').waitFor();
+    });
+    await s.step('"New ticket" opens the app with its new-ticket form', async () => {
+      await newTab(
+        () => p.getByRole('button', { name: 'Open New ticket' }).click(),
+        (tab) => tab.getByPlaceholder('Ticket title…').waitFor({ timeout: 20000 }),
+      );
+    });
+    await s.step('the period and the project are remembered', async () => {
+      await chip('Alpha last 7 days').click();
+      await p.getByRole('menuitemradio', { name: 'Show changes from: 7 days' }).click();
+      await p.getByRole('menuitemradio', { name: '30 days' }).click();
+      await chip('Alpha last 30 days').click();
+      await p.getByRole('menuitemradio', { name: 'Beta' }).click();
+      await chip('Beta last 30 days').waitFor();
+      await p.getByRole('heading', { name: 'No ticket yet.' }).waitFor();
+      await s.shot('empty');
+      await p.reload();
+      await chip('Beta last 30 days').waitFor();
+      await chip('Beta last 30 days').click();
+      await p.getByRole('menuitemradio', { name: 'Alpha' }).click();
+      await chip('Alpha last 30 days').waitFor();
+    });
+    await s.step('a ticket finished elsewhere moves to Done within two seconds', async () => {
+      await card(column('In progress'), 'ALP-1').waitFor();
+      await api('patch', '/tickets/ALP-1', { status: 'done' });
+      await card(column('Done'), 'ALP-1').waitFor({ timeout: 2000 });
+      // the card has travelled: it ends under the head of Done
+      await p.waitForFunction(() => document.getAnimations().every((a) => 'animationName' in a || a.playState !== 'running'));
+      const head = await p.getByRole('button', { name: 'Done, 1' }).boundingBox();
+      const done = await card(column('Done'), 'ALP-1').boundingBox();
+      if (Math.round(head.x) !== Math.round(done.x)) throw new Error(`the card is at ${done.x}, the column at ${head.x}`);
+      await s.shot('moved');
+    });
+  },
+};

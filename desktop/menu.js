@@ -141,6 +141,8 @@ function buildMenuTemplate(ctx) {
         }),
       ),
       sep('view-sep-1'),
+      // Home is its own window: it opens also while the app's window is closed
+      command('open-home', 'Home', { needs: ['backend'] }),
       command('ask-ai', 'Ask AI', { accelerator: 'CmdOrCtrl+J', needs: BACKEND }),
       // The computer stays awake while an AI runs (main.js holds a power save blocker); not a page command
       { id: 'keep-awake', label: 'Keep awake while AI runs', type: 'checkbox', checked: keepAwake, click: () => dispatch('keep-awake') },
@@ -217,7 +219,7 @@ function buildMenuTemplate(ctx) {
 }
 
 // Commands the main process handles itself; every other id is sent to the page as `app-command`.
-const MAIN_COMMANDS = new Set(['open-logs', 'open-data', 'copy-diagnostics', 'new-window', 'maximize', 'check-updates', 'keep-awake']);
+const MAIN_COMMANDS = new Set(['open-logs', 'open-data', 'copy-diagnostics', 'new-window', 'maximize', 'check-updates', 'keep-awake', 'open-home']);
 // Items that open a Settings page: id -> the page and the `data-setting` anchor to scroll to
 const SETTINGS_TARGETS = {
   settings: {},

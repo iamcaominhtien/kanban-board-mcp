@@ -37,6 +37,7 @@ const {
   copyText,
   pickDataFolder,
 } = require('./main-helpers');
+const { createHomeWindow } = require('./home-window');
 
 // Profiler records timestamps for each startup milestone.
 // Logs are emitted to the console as [startup] <stage> +<N>ms
@@ -232,6 +233,18 @@ function createWindow() {
       sandbox: true,
     },
   };
+  // View › Home. Not one of `docsWindows`: Home only reads, so it gets no secret to change the board with
+  uiIndexFile = uiPath;
+  homeWindowOptions = { ...childWindowOptions, width: 1440, height: 900, minWidth: 640, minHeight: 480, title: 'Home', backgroundColor: '#0e1a3a' };
+  wireHomeWindow = (win) => {
+    win.webContents.setWindowOpenHandler(({ url }) => {
+      if (!isAppUrl(url, appUrl)) void openExternalSafely(shell, url);
+      return { action: 'deny' };
+    });
+    win.webContents.on('will-navigate', (event) => event.preventDefault());
+    // the page is titled "Kanban Board"; this window stays "Home"
+    win.on('page-title-updated', (event) => event.preventDefault());
+  };
   const wireChildWindow = (win) => {
     docsWindows.add(win);
     win.webContents.on('will-prevent-unload', askBeforeLosingDrafts(dialog, win));
@@ -333,6 +346,22 @@ function refreshMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+// Set when the app's window is first made: what the Home window needs of it
+let uiIndexFile = '';
+let homeWindowOptions = {};
+let wireHomeWindow = () => undefined;
+const home = createHomeWindow({
+  BrowserWindow,
+  options: () => homeWindowOptions,
+  indexFile: () => uiIndexFile,
+  wire: (win) => wireHomeWindow(win),
+  getMain: () => mainWindow,
+  createMain: () => createWindow(),
+  send: (message) => sendToPage(message),
+});
+ipcMain.on('home-action', (event, action) => home.ask(event, action));
+ipcMain.on('app-commands-ready', (event) => home.ready(event));
+
 function sendToPage(message) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
@@ -398,6 +427,8 @@ function handleMenuCommand(id, payload) {
   if (action.type === 'link') return void openLink(action.url);
   if (action.type === 'renderer') return sendToPage(action.message);
   switch (action.name) {
+    case 'open-home':
+      return void home.open();
     case 'open-logs':
       return void openFolder(logsDir());
     case 'open-data':
@@ -689,7 +720,8 @@ if (exportArgs) {
     void launchBackend(); // it catches its own errors and shows them in the window
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      // Home alone is not the app: a click on the dock icon brings the app's window back
+      if (BrowserWindow.getAllWindows().length === 0 || (!mainWindow && home.isOpen())) createWindow();
     });
   });
 }

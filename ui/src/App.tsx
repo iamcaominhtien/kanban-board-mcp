@@ -58,6 +58,8 @@ import {
 } from './utils/activityFilter';
 import { UpdateNotice } from './components/UpdateNotice';
 import { DesktopMenuHost, type MenuView } from './components/desktop/DesktopMenuHost';
+import { showColumn, takeAsked, type HomeAction } from './home/actions';
+import { emitAppCommand } from './utils/appCommands';
 import { aiKeys, useAiBoard, useAiSettings, useAiTeams, aiApi, type AiBoardData } from './api/ai';
 import { AiBoardContext, type AiBoardState } from './components/ai/aiUi';
 import { AiMembersPage } from './components/ai/AiMembersPage';
@@ -958,6 +960,28 @@ export default function App() {
     handleOpenCreate();
   }
 
+  /** What a click on Home asks for: in the desktop app through the menu's channel, in a browser by the address. */
+  function openFromHome(action: HomeAction) {
+    if (action.command === 'new-project') return emitAppCommand({ ...action });
+    if (action.command === 'open-ticket') return openTicketFromNotification(action.ticket);
+    switchToProject(action.project);
+    showMenuView('board');
+    if (action.command === 'new-ticket') handleOpenCreate();
+    else if (action.command === 'open-column') setTimeout(() => showColumn(action.status), 200);
+  }
+
+  // A tab Home opened says in its address what to do; the board has to be on screen first
+  const openFromHomeRef = useRef(openFromHome);
+  openFromHomeRef.current = openFromHome;
+  useEffect(() => {
+    if (!projectsLoaded) return;
+    const url = new URL(window.location.href);
+    const asked = takeAsked(url);
+    if (!asked) return;
+    window.history.replaceState({}, '', url.toString());
+    setTimeout(() => openFromHomeRef.current(asked), 100);
+  }, [projectsLoaded]);
+
   function handleMenuSettings(target: { page?: string; setting?: string }) {
     setSettingsTarget({
       page: isSettingsPageId(target.page ?? null) ? (target.page as SettingsPageId) : undefined,
@@ -1198,6 +1222,7 @@ export default function App() {
                 view={activeBoard === 'idea' ? 'ideas' : viewMode === 'canvases' ? 'docs' : viewMode}
                 onSettings={handleMenuSettings}
                 onNewTicket={handleMenuNewTicket}
+                onHome={openFromHome}
                 onView={showMenuView}
               />
               <AssistOverlays />

@@ -44,7 +44,8 @@
       "vscode-setup.js",
       "export-svg.js",
       "notifier.js",
-      "sounds.js"
+      "sounds.js",
+      "home-window.js"
     ],
     "extraResources": [
       {

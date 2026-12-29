@@ -168,7 +168,7 @@ make a test pass; change one only when the behavior was meant to change.
 ## `e2e/`
 
 A Playwright check of the real UI against the server: headless Chromium, one server per scenario on its own temporary
-folders, 53 scenarios and over 1,000 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
+folders, 54 scenarios and over 1,000 steps. Each server gets a stand-in AI (`fake-claude` behind a `claude` script on its
 `PATH`, a signed-in account, a sample git repository), so the AI screens run without tokens. It needs the built server
 and stand-in (`cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude`), the built UI (`cd ui && npm ci &&
 npm run build`) and Playwright installed globally (`NODE_PATH`).
@@ -203,6 +203,7 @@ npm run build`) and Playwright installed globally (`NODE_PATH`).
 | 49b (`ai`) | AI release: a release with three tickets is approved and gets its branch; the board starts its tickets by itself; a ticket whose run ended well joins by itself and the next one starts with its code; one that fails its checks is sent back, corrected, and joins with all of its work; a release is not done by hand; closing it keeps the branch |
 | 52 | the test clock: two hours pass for the server and the browser, and a ticket says "2 hours ago" |
 | 53 | AI from outside: two sessions listed by name, the name on a comment, its question answered in one click and read with `ask_person` check, an asker that is gone gets the answer as a comment |
+| 54 | Home (`?home=1`): the board on the painting, a card and "New ticket" open the app, the period and the project are remembered, a ticket finished elsewhere moves to Done |
 
 Not covered: the real draw.io editor (not in the checkout), a real Claude sign-in. The desktop-only parts (OS
 notifications, the dock/taskbar badge, the update flow) have their own check in `desktop/e2e`, run with

@@ -1,0 +1,682 @@
+/* Home, the live desktop (`design/detail/desk.css`). Home is drawn at the design size of its ratio (layout.ts) and
+   scaled as one piece, so sizes here are board pixels. Every value is a name of tokens.css. No text lies on the
+   painting: each stands on its own opaque ground with a shadow. */
+
+body:has(.desk) {
+  overflow: hidden;
+  background-color: #0e1a3a;
+}
+
+.desk {
+  position: relative;
+  overflow: hidden;
+  font-family: var(--font-head);
+  font-size: var(--text-14);
+  line-height: var(--leading-body);
+  color: var(--night);
+  background-color: var(--night);
+  overflow-wrap: normal;
+}
+.desk-paint {
+  position: absolute;
+  inset: var(--space-0);
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: var(--layer-painting);
+}
+.desk .strip {
+  position: absolute;
+  overflow: hidden;
+  z-index: var(--layer-painting);
+}
+.desk .strip img {
+  display: block;
+  height: 100%;
+  width: auto;
+  max-width: none;
+}
+/* every strip is one row of frames, moved one frame at a time: no other part of the page is painted again (motion.ts) */
+.desk.is-live .strip img {
+  animation: home-strip var(--star-ms) steps(var(--star-frames)) infinite;
+}
+@keyframes home-strip {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk.is-live .strip img {
+    animation: none;
+  }
+}
+
+.desk button {
+  font: inherit;
+  border: var(--space-0) solid transparent;
+  background-color: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.desk :focus-visible {
+  outline: var(--space-3) solid var(--yellow);
+  outline-offset: var(--space-3);
+}
+.desk .panel :focus-visible {
+  outline-color: var(--ring);
+}
+.desk button:disabled {
+  cursor: default;
+}
+/* a finger: below the design size a click area would shrink under 44 screen px, so it grows */
+@media (pointer: coarse) {
+  .desk button {
+    min-height: calc(var(--size-touch) / var(--desk-z));
+    min-width: calc(var(--size-touch) / var(--desk-z));
+  }
+}
+.desk .sr {
+  position: absolute;
+  width: var(--space-1);
+  height: var(--space-1);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- the header: the project chip, and the line or button beside it ---- */
+.desk .dchip {
+  position: absolute;
+  height: var(--size-48);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-12);
+  padding: var(--space-0) var(--space-20);
+  border-radius: var(--radius-24);
+  background-color: var(--navy);
+  color: var(--cream);
+  font-size: var(--text-16);
+  font-weight: var(--weight-700);
+  white-space: nowrap;
+  box-shadow: var(--shadow-widget);
+  z-index: var(--layer-widget);
+}
+.desk .dchip:hover {
+  background-color: var(--navy-hover);
+}
+.desk .dchip:active {
+  background-color: var(--night);
+}
+.desk .dchip span {
+  font-weight: var(--weight-500);
+  color: var(--label);
+}
+.desk .dchip svg {
+  flex-shrink: 0;
+}
+.desk .i-16 {
+  width: var(--size-16);
+  height: var(--size-16);
+}
+.desk .i-18 {
+  width: var(--size-18);
+  height: var(--size-18);
+}
+.desk .i-sun {
+  color: var(--yellow);
+}
+.desk .dchip.dchip-alert {
+  background-color: var(--orange);
+  color: var(--night);
+}
+.desk .dchip-proj b {
+  max-width: var(--size-300);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk .hello {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  padding: var(--space-4) var(--space-18);
+  min-height: var(--size-48);
+  border-radius: var(--radius-26);
+  background-color: var(--navy);
+  color: var(--cream);
+  font-size: var(--text-15);
+  font-weight: var(--weight-600);
+  white-space: nowrap;
+  box-shadow: var(--shadow-widget);
+  z-index: var(--layer-widget);
+}
+.desk .hello.hello-top {
+  top: var(--space-96);
+}
+.desk .hello button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--size-touch);
+  min-width: var(--size-touch);
+  margin-right: calc(var(--space-11) * -1);
+  padding: var(--space-0) var(--space-15);
+  border-radius: var(--radius-22);
+  background-color: var(--cream);
+  color: var(--night);
+  font-weight: var(--weight-700);
+}
+.desk .hello button:hover {
+  background-color: var(--butter);
+}
+.desk .hello button:active {
+  background-color: var(--sand);
+}
+
+/* ---- the menu under the project ---- */
+.desk .panel {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: var(--size-324);
+  max-height: calc(100% - var(--size-180));
+  padding: var(--space-8);
+  border-radius: var(--radius-26);
+  background-color: var(--paper);
+  color: var(--night);
+  box-shadow: var(--shadow-panel);
+  z-index: var(--layer-panel);
+  overflow: auto;
+}
+.desk .sel {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-9);
+  width: 100%;
+  min-height: var(--size-touch);
+  padding: var(--space-0) var(--space-15);
+  border-radius: var(--radius-12);
+  background-color: var(--sand);
+  font-size: var(--text-15);
+  font-weight: var(--weight-700);
+  white-space: nowrap;
+}
+.desk .sel span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desk .sel:hover {
+  background-color: var(--sand-soft);
+}
+.desk .sel:active {
+  background-color: var(--line-paper);
+}
+
+/* ---- the board: column heads and cards (BoardRules, HaFull) ---- */
+/* the space of the board: the pointer counts as on it between the cards too */
+.desk .board-area {
+  position: absolute;
+}
+.desk .col-head {
+  position: absolute;
+  width: var(--size-294);
+  height: var(--size-63);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-0) var(--space-18);
+  border-radius: var(--radius-18);
+  background-color: var(--navy);
+  color: var(--cream);
+  box-shadow: var(--shadow-widget);
+  z-index: var(--layer-widget);
+}
+.desk .col-head:not(:disabled):hover {
+  background-color: var(--navy-hover);
+}
+.desk .col-head:not(:disabled):active {
+  background-color: var(--night);
+}
+.desk .col-head b {
+  font-size: var(--text-20);
+  font-weight: var(--weight-700);
+  letter-spacing: var(--tracking-big);
+}
+.desk .col-head span {
+  font-size: var(--text-15);
+  font-weight: var(--weight-600);
+}
+.desk .col-head i {
+  position: absolute;
+  left: var(--space-18);
+  bottom: var(--space-9);
+  width: var(--size-46);
+  height: var(--size-4);
+  border-radius: var(--radius-3);
+}
+.desk .bar-backlog {
+  background-color: var(--paint-grey);
+}
+.desk .bar-todo {
+  background-color: var(--paint-wave-light);
+}
+.desk .bar-in-progress {
+  background-color: var(--orange);
+}
+.desk .bar-review {
+  background-color: var(--paint-violet);
+}
+.desk .bar-testing {
+  background-color: var(--late);
+}
+.desk .bar-done {
+  background-color: var(--green);
+}
+
+.desk .tk {
+  position: absolute;
+  width: var(--size-294);
+  height: var(--size-63);
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-0) var(--space-12) var(--space-0) var(--space-16);
+  border-radius: var(--radius-18);
+  background-color: var(--card-todo);
+  color: var(--night);
+  box-shadow: var(--shadow-widget);
+  overflow: hidden;
+  z-index: var(--layer-widget);
+}
+.desk .tk:not(:disabled):hover {
+  box-shadow: var(--shadow-panel);
+}
+.desk .tk:not(:disabled):active {
+  box-shadow: none;
+}
+.desk .tk-waits {
+  background-color: var(--orange);
+}
+.desk .tk-running {
+  background-color: var(--work);
+}
+.desk .tk-own {
+  background-color: var(--own);
+}
+.desk .tk-failed {
+  background-color: var(--paint-failed);
+}
+.desk .tk-idle {
+  background-color: var(--sky);
+}
+.desk .tk-review {
+  background-color: var(--yellow);
+}
+.desk .tk-done {
+  background-color: var(--green);
+}
+.desk .tk.tk-skel {
+  background-color: var(--sand);
+}
+.desk .tk-words {
+  flex: 1;
+  min-width: var(--space-0);
+}
+.desk .tk .tt {
+  display: block;
+  font-size: var(--text-15);
+  font-weight: var(--weight-700);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desk .tk .tt.tt-two,
+.desk .tk-whole .tt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+.desk .tk .ts {
+  display: block;
+  margin-top: var(--space-2);
+  font-size: var(--text-13);
+  font-weight: var(--weight-500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desk .dc {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-32);
+  height: var(--size-32);
+  border-radius: var(--radius-round);
+  background-color: var(--paper);
+  color: var(--night);
+  font-size: var(--text-12);
+  font-weight: var(--weight-800);
+}
+.desk .dc-FE,
+.desk .dc-BE,
+.desk .dc-CC {
+  border-radius: var(--radius-10);
+}
+.desk .dc-FE {
+  background-color: var(--paint-fern);
+  color: var(--white);
+}
+.desk .dc-BE {
+  background-color: var(--paint-indigo);
+  color: var(--white);
+}
+.desk .dc-CC {
+  background-color: var(--white);
+}
+.desk .dc-HM {
+  background-color: var(--blue);
+  color: var(--white);
+}
+.desk .dc-AN {
+  background-color: var(--paint-cypress);
+  color: var(--white);
+}
+.desk .dc-TV {
+  background-color: var(--paint-umber);
+  color: var(--white);
+}
+.desk .tk-progress {
+  position: absolute;
+  left: var(--space-0);
+  bottom: var(--space-0);
+  height: var(--size-4);
+  background-color: var(--blue);
+}
+.desk .tk.tk-whole {
+  height: var(--size-140);
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-0);
+  padding: var(--space-14) var(--space-18) var(--space-15);
+}
+.desk .tk-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-8);
+  font-size: var(--text-14);
+  font-weight: var(--weight-700);
+  white-space: nowrap;
+}
+.desk .tk-row b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desk .tk-row span {
+  font-weight: var(--weight-500);
+}
+.desk .tk-whole .tt {
+  flex-shrink: 0;
+  margin-top: var(--space-6);
+  font-size: var(--text-17);
+}
+.desk .tk .tl {
+  display: block;
+  margin-top: var(--space-3);
+  font-size: var(--text-13);
+  font-weight: var(--weight-600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desk .tk-brush {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-6);
+  height: var(--size-22);
+  margin-top: auto;
+}
+.desk .tk-brush i {
+  display: block;
+  height: var(--size-7);
+  border-radius: var(--radius-4);
+  background-color: var(--dash-rest);
+}
+.desk .tk-brush i.on {
+  background-color: var(--blue);
+}
+.desk .tk-waits .tk-brush i.on {
+  background-color: var(--paint-umber-dark);
+}
+.desk .tk-own .tk-brush i.on {
+  background-color: var(--paint-indigo);
+}
+.desk .tk-brush i.tilt-a {
+  transform: rotate(4deg);
+}
+.desk .tk-brush i.tilt-b {
+  transform: rotate(-4deg);
+}
+.desk .tk-star {
+  flex-shrink: 0;
+  width: var(--size-28);
+  height: var(--size-28);
+  overflow: visible;
+}
+
+/* ---- the card under the header: nothing to show (HaEmpty) ---- */
+.desk .empty-card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: var(--size-602);
+  height: var(--size-140);
+  padding: var(--space-18) var(--space-24);
+  border-radius: var(--radius-24);
+  background-color: var(--cream);
+  color: var(--night);
+  box-shadow: var(--shadow-widget);
+  z-index: var(--layer-widget);
+}
+.desk .empty-card h2 {
+  font-size: var(--text-22);
+  font-weight: var(--weight-800);
+}
+.desk .empty-card p {
+  font-size: var(--text-15);
+}
+.desk .empty-card > span {
+  display: flex;
+  gap: var(--space-10);
+  margin-top: auto;
+}
+.desk .bt {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  min-height: var(--size-46);
+  min-width: var(--size-78);
+  padding: var(--space-0) var(--space-18);
+  border-radius: var(--radius-14);
+  background-color: var(--navy);
+  color: var(--cream);
+  font-size: var(--text-15);
+  font-weight: var(--weight-700);
+  white-space: nowrap;
+}
+.desk .bt:hover {
+  background-color: var(--navy-hover);
+}
+.desk .bt:active {
+  background-color: var(--night);
+}
+.desk .bt.bt-sand {
+  background-color: var(--sand);
+  color: var(--night);
+}
+.desk .bt.bt-sand:hover {
+  background-color: var(--sand-soft);
+}
+.desk .bt.bt-sand:active {
+  background-color: var(--line-paper);
+}
+
+/* ---- a widget (WidgetKit) ---- */
+.desk .place {
+  position: absolute;
+}
+.desk .wg {
+  position: absolute;
+  width: var(--size-294);
+  height: var(--size-140);
+  border-radius: var(--radius-24);
+  background-color: var(--paper);
+  color: var(--night);
+  box-shadow: var(--shadow-widget);
+  overflow: hidden;
+  z-index: var(--layer-widget);
+}
+.desk .wg.wg-1x1 {
+  width: var(--size-140);
+}
+.desk .wg.wg-2x2 {
+  height: var(--size-294);
+}
+.desk .wg.t-blue {
+  background-color: var(--blue);
+  color: var(--cream);
+}
+.desk .wg.t-cream {
+  background-color: var(--card-todo);
+}
+.desk .wg-p {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--space-15) var(--space-18) var(--space-14);
+  pointer-events: none;
+}
+.desk .wg-p > * {
+  position: relative;
+  flex-shrink: 0;
+}
+.desk .wg-p button {
+  pointer-events: auto;
+  z-index: var(--layer-widget);
+}
+.desk .wg-p > .wg-art {
+  position: absolute;
+  left: var(--space-0);
+  top: var(--space-0);
+  width: 100%;
+  height: 100%;
+}
+.desk .wg-h {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-8);
+  font-size: var(--text-14);
+  font-weight: var(--weight-700);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+.desk .wg-h span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desk .wg-s {
+  display: block;
+  font-size: var(--text-13);
+  font-weight: var(--weight-500);
+  line-height: var(--leading-body);
+}
+.desk .wg-s.wg-one {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.desk .wg-b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: var(--text-20);
+  font-weight: var(--weight-700);
+  letter-spacing: var(--tracking-big);
+  line-height: var(--leading-big);
+}
+.desk .wg-b.wg-b-one {
+  -webkit-line-clamp: 1;
+}
+.desk .wg-b.b-17 {
+  font-size: var(--text-17);
+}
+.desk .wg-b.b-27 {
+  font-size: var(--text-27);
+}
+.desk .low {
+  margin-top: auto;
+}
+.desk .wg-grow {
+  flex: 1;
+  min-height: var(--space-0);
+}
+.desk .wg-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-width: var(--size-touch);
+  min-height: var(--size-touch);
+  margin-top: auto;
+  margin-bottom: calc(var(--space-14) * -1);
+  font-size: var(--text-14);
+  font-weight: var(--weight-700);
+  text-decoration: underline;
+}
+.desk .wg-link:hover {
+  text-decoration-thickness: var(--space-3);
+}
+.desk .wg-hit {
+  position: absolute;
+  inset: var(--space-0);
+  border-radius: var(--radius-24);
+  z-index: var(--layer-raised);
+}
+.desk .wg-hit:not(:disabled):hover {
+  box-shadow: var(--shadow-hit);
+}
+.desk .wg-hit:not(:disabled):active {
+  box-shadow: var(--shadow-hit-pressed);
+}
+.desk .wg-hit:focus-visible {
+  outline-offset: calc(var(--space-5) * -1);
+}
+.desk .wg-skel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  margin-top: var(--space-12);
+}
+.desk .wg-skel i {
+  display: block;
+  height: var(--size-14);
+  border-radius: var(--radius-6);
+  background-color: var(--sand);
+}
+.desk .t-blue .wg-skel i {
+  background-color: var(--navy-hover);
+}
