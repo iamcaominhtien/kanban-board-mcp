@@ -46,12 +46,58 @@ it('says so when the ticket is in already', async () => {
   expect(await screen.findByText(/This ticket is in release 5\.12\./)).toBeTruthy();
 });
 
-it('says nothing of a ticket that joins none, or that was moved out', async () => {
+it('says nothing of a ticket that joins none', async () => {
   show(null);
   await waitFor(() => expect(http.get).toHaveBeenCalled());
   expect(screen.queryByTestId('ticket-release')).toBeNull();
-  cleanup();
-  show({ ...release, ticketState: 'moved_out' });
+});
+
+it('tries a ticket that was moved out once more', async () => {
+  http.post.mockResolvedValue({ data: {} });
+  http.get.mockImplementation(async (url: string) => ({
+    data: url.startsWith('/releases/') ? { canChange: true } : { ...release, ticketState: 'moved_out' },
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TicketRelease ticket={{ id: 'KAN-207', status: 'review' } as Ticket} onOpen={onOpen} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Try once more' }));
+  await waitFor(() => expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/tickets', { key: 'KAN-207' }));
+  expect(screen.getByTestId('ticket-release').textContent).toContain('moved out of release 5.12');
+});
+
+it('offers a reader of the project no other try', async () => {
+  http.get.mockImplementation(async (url: string) => ({
+    data: url.startsWith('/releases/') ? { canChange: false } : { ...release, ticketState: 'moved_out' },
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TicketRelease ticket={{ id: 'KAN-207', status: 'review' } as Ticket} onOpen={onOpen} />
+    </QueryClientProvider>,
+  );
+  await screen.findByText(/moved out of release 5\.12/);
   await waitFor(() => expect(http.get).toHaveBeenCalledTimes(2));
-  expect(screen.queryByTestId('ticket-release')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Try once more' })).toBeNull();
+});
+
+it('moves a waiting ticket out, and says why when the board refuses', async () => {
+  http.post.mockRejectedValue({ isAxiosError: true, response: { data: { detail: 'Stop the run first' } } });
+  http.get.mockImplementation(async (url: string) => ({
+    data: url.startsWith('/releases/') ? { canChange: true } : { ...release, ticketState: 'waiting' },
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TicketRelease ticket={{ id: 'KAN-207', status: 'todo' } as Ticket} onOpen={onOpen} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Move out' }));
+  await waitFor(() => expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/tickets/KAN-207/move-out'));
+  expect(await screen.findByText('Stop the run first')).toBeTruthy();
+});
+
+it('offers no move out for a ticket that is at work', async () => {
+  show(release);
+  await screen.findByRole('button', { name: 'Release 5.12' });
+  expect(screen.queryByRole('button', { name: 'Move out' })).toBeNull();
 });

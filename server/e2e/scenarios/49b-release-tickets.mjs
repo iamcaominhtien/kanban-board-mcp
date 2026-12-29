@@ -318,6 +318,16 @@ export default {
       await s.shot("release-morning-note");
     });
 
+    await s.step("a ticket's title opens its window over the release, and closing it comes back", async () => {
+      await openRelease();
+      await page().getByRole("button", { name: "Add e", exact: true }).first().click();
+      // moved out: it is tried once more from here, also after the page was loaded again
+      await p.getByRole("button", { name: "Try once more" }).waitFor();
+      await s.shot("release-ticket-window");
+      await p.keyboard.press("Escape");
+      await page().getByRole("button", { name: "Add ticket" }).waitFor();
+    });
+
     await s.step(
       "on a phone nothing leaves the page, and closing asks first and keeps the branch",
       async () => {

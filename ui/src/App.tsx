@@ -687,6 +687,7 @@ export default function App() {
 
   /** Show the Schedules tab (a ticket's "View schedules" closes the ticket first). */
   function showSchedulesTab() {
+    comeBackTo.current = null;
     setAiPage(null);
     setViewMode('schedules');
     closeModal();
@@ -724,7 +725,16 @@ export default function App() {
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, open);
   }, []);
 
+  /** The release whose page a ticket was opened from: closing that ticket's window comes back to it. */
+  const comeBackTo = useRef<string | null>(null);
+
   function closeModal() {
+    const back = comeBackTo.current;
+    comeBackTo.current = null;
+    if (back && modalState?.mode === 'view' && modalState.ticketId !== back) {
+      openTicketModal(back);
+      return;
+    }
     setModalState(null);
     const url = new URL(window.location.href);
     url.searchParams.delete('ticket');
@@ -1402,6 +1412,7 @@ export default function App() {
                               key={modalTicket.id}
                               mode="view"
                               ticket={modalTicket}
+                              onComeBackTo={(key) => (comeBackTo.current = key)}
                               onDelete={handleDeleteTicket}
                               onClose={closeModal}
                               onOpenDocsPage={openDocsPage}

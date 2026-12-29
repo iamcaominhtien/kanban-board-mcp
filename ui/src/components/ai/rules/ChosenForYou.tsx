@@ -16,7 +16,14 @@ import './chosen.css';
 const CHANGED_MS = 10_000;
 
 /** "KAN-205, and KAN-206, 207 and 208 build on it" */
-export function buildOnWords({ on, builders }: Pick<Choice, 'on' | 'builders'>): string {
+export function buildOnWords({
+  on,
+  builders,
+  joined,
+  changeTicket,
+}: Pick<Choice, 'on' | 'builders' | 'joined' | 'changeTicket'>): string {
+  // what had joined was built on the choice before: only the ticket for the change is about this one
+  if (joined && changeTicket) return `${changeTicket} is the ticket for this change`;
   if (!builders.length) return `${on} is built on it`;
   const rest = builders.map((key, at) => (at ? key.slice(key.lastIndexOf('-') + 1) : key));
   return `${on}, and ${andWords(rest)} ${builders.length === 1 ? 'builds' : 'build'} on it`;

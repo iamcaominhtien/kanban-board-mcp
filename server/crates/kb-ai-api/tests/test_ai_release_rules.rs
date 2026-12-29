@@ -192,6 +192,9 @@ async fn test_a_choice_made_for_a_person_is_shown_and_changed_with_a_new_ticket(
     // moved out of the release: the next change puts the same ticket back
     let gone = format!("UPDATE release_ticket SET state = 'moved_out' WHERE ticket_id = '{made}'");
     exec(&b.f.server, &gone, &[]).await;
+    // its own window says so, and offers to try it once more
+    let of = c.get(&format!("/tickets/{made}/release")).await.json();
+    assert_eq!((&of["key"], &of["ticket_state"]), (&json!(b.key), &json!("moved_out")), "{of}");
     c.post("/questions/q1/change-joined", json!({"key": "b"})).await.assert_status(200);
     let state = "SELECT state FROM release_ticket WHERE ticket_id = ?";
     assert_eq!(scalar(&b.f.server, state, &[json!(made)]).await, "waiting");
