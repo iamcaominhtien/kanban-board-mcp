@@ -60,6 +60,27 @@ pub async fn get_settings(session: &Session, project_id: &str) -> Result<ai_proj
         .ok_or_else(|| DbErr::RecordNotFound(format!("ai_project_settings {project_id}")))
 }
 
+/// Changes the project's AI settings as they are stored at this moment, and commits: the one way to write the row.
+///
+/// `change` gets the row as the writer before it left it (made with the defaults when there was none) and changes only
+/// what is its own: a column, a key of `ops`. Only the columns it changes are written.
+///
+/// What the session had written before is committed with it.
+///
+/// # Errors
+/// What `change` refuses with, or a database error; the row is then left as it was (see [`Session::change_row`]).
+pub async fn change_settings<X: From<DbErr>>(
+    session: &Session,
+    project_id: &str,
+    change: impl FnOnce(&mut ai_project_settings::Model) -> Result<(), X> + Send,
+) -> Result<ai_project_settings::Model, X> {
+    get_settings(session, project_id).await?;
+    session
+        .change_row::<ai_project_settings::Entity, _, X>(project_id.to_string(), change)
+        .await?
+        .ok_or_else(|| DbErr::RecordNotFound(format!("ai_project_settings {project_id}")).into())
+}
+
 /// Names of the project's AI members (current and removed): text they wrote is data only.
 pub async fn ai_names(session: &Session, project_id: &str) -> Result<HashSet<String>, DbErr> {
     let rows = member::Entity::find()
