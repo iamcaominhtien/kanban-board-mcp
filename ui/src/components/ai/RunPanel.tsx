@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { aiApi, isActive, useAiMutation, useTicketRuns } from '../../api/ai';
 import type { Ticket } from '../../types';
 import { useToast } from '../Toast';
@@ -14,7 +14,7 @@ import { AiAvatar, RunStateChip, SparkleIcon, fmtElapsed, secondsSince, useAiBoa
 import { useReadOnly } from './questions/useReadOnly';
 import { NO_RIGHT } from './release/releaseLogic';
 import { Note, TextLink } from './release/releaseParts';
-import { useStartAnyway, type StartProblem } from './release/useStartAnyway';
+import { useStartAnyway, type StartAnyway, type StartProblem } from './release/useStartAnyway';
 import { LineIcon } from '../ui/LineIcon';
 import { useRunStepsCount } from '../../api/runCounters';
 
@@ -263,6 +263,26 @@ export function TicketAiStrips({ ticket }: { ticket: Ticket }) {
 // Board card footer
 // ---------------------------------------------------------------------------
 
+/** What starts a run from a card; a person who may only read is told so. */
+function CardStart({ starter, children }: Readonly<{ starter: StartAnyway; children: ReactNode }>) {
+  const { off } = starter;
+  return (
+    <>
+      <button
+        type="button"
+        className="ai-link"
+        style={{ marginLeft: 'auto', ...(off && { color: '#5B6B60', cursor: 'default' }) }}
+        aria-disabled={off ? true : undefined}
+        title={off || undefined}
+        onClick={() => void starter.start()}
+      >
+        {children}
+      </button>
+      {starter.window}
+    </>
+  );
+}
+
 /** The AI line on a board card: run, queued, needs input, failed, summary ready. */
 export function CardAiFooter({ ticket }: { ticket: Ticket }) {
   const { runsByTicket, members, settings } = useAiBoardState();
@@ -342,14 +362,7 @@ export function CardAiFooter({ ticket }: { ticket: Ticket }) {
     return (
       <div className="ai-card-footer ai-card-footer-failed" onClick={stop}>
         <RunStateChip state={run.state} />
-        <button
-          type="button"
-          className="ai-link"
-          style={{ marginLeft: 'auto' }}
-          onClick={() => retry.mutate(run.runId)}
-        >
-          Retry
-        </button>
+        <CardStart starter={restarter}>Retry</CardStart>
       </div>
     );
   if (run?.state === 'finished' && ticket.status === 'review')
@@ -384,20 +397,16 @@ export function CardAiFooter({ ticket }: { ticket: Ticket }) {
       <div className="ai-card-footer" onClick={stop} data-testid="card-ai-ended">
         <RunStateChip state={run.state} />
         {run.endedAt && <span className="ai-muted">{clockTime(run.endedAt)}</span>}
-        <button type="button" className="ai-link" style={{ marginLeft: 'auto' }} onClick={() => void restarter.start()}>
-          Run again
-        </button>
-        {restarter.window}
+        <CardStart starter={restarter}>Run again</CardStart>
       </div>
     );
   if (assignee && !['done', 'wont_do', 'review', 'testing'].includes(ticket.status))
     return (
       <div className="ai-card-footer" onClick={stop}>
         <span className="ai-muted">Assigned · not started</span>
-        <button type="button" className="ai-link" style={{ marginLeft: 'auto' }} onClick={() => void starter.start()}>
+        <CardStart starter={starter}>
           Run <LineIcon name="play" size={12} />
-        </button>
-        {starter.window}
+        </CardStart>
       </div>
     );
   return null;

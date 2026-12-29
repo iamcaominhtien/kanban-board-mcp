@@ -40,6 +40,10 @@ use crate::worktrees::{self, Prepare, Start};
 use rows::{Change, Note, Why, active_runs, compare_with, note_of};
 use states::{Refusal, ReleaseEvent, ReleaseState, TicketEvent, TicketState, move_out_idle, next_release};
 
+/// The stop code of a run that was cancelled because its team was removed, or paused with its work.
+pub const TEAM_STOPPED: &str = "team_stopped";
+/// The stop code of a run that was cancelled because all AI of its project was paused.
+pub const AI_PAUSED: &str = "ai_paused";
 /// What a person with the role viewer is told.
 pub const NO_RIGHT: &str = "You can read this project, not change it.";
 /// What a run is told that wants more than reading, joining a ticket or adding a new one.
@@ -861,7 +865,7 @@ impl RunEnd {
     pub fn of(run: &ai_run::Model) -> RunEnd {
         let reason = run.ended_reason.clone().unwrap_or_default();
         match (run.state.as_str(), run.stop_code.as_deref()) {
-            (_, Some("board_closed" | "reassigned" | "board_fault")) => RunEnd::Closed,
+            (_, Some("board_closed" | "reassigned" | "board_fault" | TEAM_STOPPED | AI_PAUSED)) => RunEnd::Closed,
             ("failed", Some("rate_limited")) => RunEnd::Limit,
             ("failed", Some(SERVICE_AWAY)) => RunEnd::Away,
             ("cancelled", _) => RunEnd::Cancelled(run.ended_by.clone().unwrap_or_default()),
@@ -896,6 +900,10 @@ fn says_away(reason: &str) -> bool {
         "api error: repeated 5",
         "api error: request timed out",
         "api error: no response",
+        "api error: server error",
+        "api error: the response st",
+        "api error: part of the response",
+        "api error: your computer went to sleep",
         "unable to connect to api",
         "is experiencing high load",
         "overloaded_error",
@@ -1163,8 +1171,9 @@ mod tests {
             let run: ai_run::Model = run.try_into_model().expect("a whole row");
             RunEnd::of(&run)
         };
-        for code in ["board_closed", "reassigned", "board_fault"] {
+        for code in ["board_closed", "reassigned", "board_fault", TEAM_STOPPED, AI_PAUSED] {
             assert_eq!(end("failed", Some(code), "{}"), RunEnd::Closed, "{code}");
+            assert_eq!(end("cancelled", Some(code), "{}"), RunEnd::Closed, "{code}");
         }
         assert_eq!(end("failed", Some("rate_limited"), "{}"), RunEnd::Limit);
         assert_eq!(end("failed", Some(SERVICE_AWAY), "{}"), RunEnd::Away);
@@ -1192,9 +1201,25 @@ mod tests {
         ] {
             assert!(says_away(said), "{said}");
         }
+        for words in [
+            "Connection lost mid-response",
+            "Connection lost before a response was produced",
+            "Connection lost while your computer was asleep",
+            "Server error mid-response",
+            "The response stalled before a response was produced",
+            "The response stopped arriving",
+            "The response stream was malformed",
+            "Part of the response never arrived",
+            "Your computer went to sleep mid-response",
+            "Your computer went to sleep before a response was produced",
+            "Your computer went to sleep or its clock changed while connecting",
+        ] {
+            assert!(says_away(&format!("API Error: {words}. Try again.")), "{words}");
+        }
         for said in [
             "API Error: 400 the prompt is too long",
             "The test failed: request timed out after 5 s",
+            "The test failed: the response stream was malformed",
             "Claude Code exited with code 1",
             "why",
         ] {

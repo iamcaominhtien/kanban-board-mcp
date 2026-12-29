@@ -242,6 +242,8 @@ it('changed: names who, for ten seconds, and what was typed stays', async () => 
   await waitFor(() => expect(words()).toContain('Changed by Ha Nguyen just now.'));
   expect(field(FIVE).value).toBe('40');
   expect(field(WAIT).value).toBe('30');
+  // the ten seconds are counted from an effect: let it run first
+  await act(async () => undefined);
   act(() => void vi.advanceTimersByTime(10_000));
   expect(words()).not.toContain('Changed by');
   // one's own save is no news

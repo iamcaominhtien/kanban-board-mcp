@@ -256,7 +256,6 @@
   color: inherit;
 }
 
-/* under the Run button of a ticket */
 /* the board's question keeps its width from the choices to the ten seconds */
 .rl-asked {
   align-self: stretch;
@@ -273,6 +272,7 @@
   font-size: 12.5px;
 }
 
+/* under the Run button of a ticket */
 .rl-start-problem {
   position: absolute;
   top: 36px;

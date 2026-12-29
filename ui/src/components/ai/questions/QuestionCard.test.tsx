@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Question } from '../../../types/questions';
@@ -603,6 +603,32 @@ describe('the question of the board', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
     fireEvent.click(button('Keep it'));
     expect(text()).toContain(result);
+  });
+
+  it('Change to Accept anyway asks for the reason, and taking it back leaves the suggestion', async () => {
+    const result = 'Nobody answered: KAN-211 moved out of 5.12.';
+    const went = done('leave', 'Leave it for later', { state: 'defaulted' }, result);
+    await open(went);
+    fireEvent.click(button('Change'));
+    fireEvent.click(button(/^Accept anyway/));
+    const window = await screen.findByRole('dialog');
+    fireEvent.change(within(window).getByRole('textbox'), { target: { value: 'Nobody uses it.' } });
+    http.post.mockImplementationOnce(async () => {
+      const row = answering({ ...went, state: 'answering', answer: { key: 'accept', label: 'Accept anyway' } });
+      put(row);
+      return { data: row };
+    });
+    fireEvent.click(within(window).getByRole('button', { name: 'Accept anyway' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'accept', text: 'Nobody uses it.' });
+    http.post.mockImplementationOnce(async () => {
+      put(went);
+      return { data: went };
+    });
+    fireEvent.click(undo);
+    expect(await screen.findByText('Not sent. It goes on with the suggestion, as before.')).toBeTruthy();
+    expect(text()).toContain('Went on with the suggestion');
+    expect(button('Change')).toBeTruthy();
   });
 
   it('a changed answer says what came of it, and one of a release that is ready cannot be changed', async () => {

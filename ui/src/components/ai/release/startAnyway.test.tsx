@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Ticket } from '../../../types';
-import type { AiTeam } from '../../../types/ai';
+import type { AiTeam, BoardRun } from '../../../types/ai';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../../api/client', () => ({ client: http }));
@@ -37,11 +37,11 @@ const opened = vi.fn();
 const assigned = vi.fn();
 const cancelled = vi.fn();
 
-function show(what: React.ReactNode) {
+function show(what: React.ReactNode, runsByTicket: Map<string, BoardRun> = new Map()) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <AiBoardContext.Provider
-        value={{ projectId: 'kan', members: new Map([['t1', team]]), runsByTicket: new Map(), settings: null }}
+        value={{ projectId: 'kan', members: new Map([['t1', team]]), runsByTicket, settings: null }}
       >
         <ToastProvider>{what}</ToastProvider>
       </AiBoardContext.Provider>
@@ -169,6 +169,35 @@ it('the button on the card asks too', async () => {
   await screen.findByRole('dialog', { name: QUESTION });
   fireEvent.click(button('Start anyway'));
   await waitFor(() => expect(starts()).toBe(1));
+});
+
+const failedRun = () =>
+  new Map([['KAN-207', { runId: 'r1', state: 'failed', ticketId: 'KAN-207' } as unknown as BoardRun]]);
+
+it('Retry on the card asks too', async () => {
+  show(<CardAiFooter ticket={ticket()} />, failedRun());
+  fireEvent.click(button('Retry'));
+  await screen.findByRole('dialog', { name: QUESTION });
+  expect(http.post).not.toHaveBeenCalled();
+  fireEvent.click(button('Start anyway'));
+  await waitFor(() => expect(http.post.mock.calls[0]?.[0]).toBe('/ai/runs/r1/retry'));
+});
+
+it('no_right: the buttons on the card are off, say why, and start nothing', async () => {
+  localStorage.setItem('kanbanActor', 'Vy Tran');
+  board.members = [{ id: 'm1', name: 'Vy Tran', role: 'viewer', kind: 'human' }];
+  for (const [name, runs] of [
+    ['Retry', failedRun()],
+    [/^Run/, new Map()],
+  ] as const) {
+    show(<CardAiFooter ticket={ticket()} />, runs);
+    await waitFor(() => expect(button(name).getAttribute('aria-disabled')).toBe('true'));
+    expect(button(name).title).toBe('You can read this project, not change it.');
+    fireEvent.click(button(name));
+    expect(await screen.findByText('You can read this project, not change it.')).toBeTruthy();
+    expect(http.post).not.toHaveBeenCalled();
+    cleanup();
+  }
 });
 
 it('Assign & start asks too, and Esc closes only the question; Assign only does not ask', async () => {

@@ -108,7 +108,7 @@ pub enum CancelError {
 /// What `teams` asks of the runs (`services/ai/runs.py`).
 #[async_trait]
 pub trait Runs: Send + Sync {
-    /// `runs.cancel(run_id, by=by, reason=reason)`.
+    /// `runs.cancel(run_id, by=by, reason=reason)`, for a team that is paused with its work or removed.
     async fn cancel(&self, run_id: &str, by: &str, reason: &str) -> Result<(), CancelError>;
     /// `runs.RT.wake.set()`: the scheduler looks at the queue now.
     fn wake(&self);
@@ -385,7 +385,8 @@ impl RunProcs for RunsSeam {
 #[async_trait]
 impl Runs for RunsSeam {
     async fn cancel(&self, run_id: &str, by: &str, reason: &str) -> Result<(), CancelError> {
-        match crate::runs::cancel(run_id, by, Some(reason), None, false).await {
+        let code = Some(kb_ai_work::releases::TEAM_STOPPED);
+        match crate::runs::cancel(run_id, by, Some(reason), code, false).await {
             Ok(_) => Ok(()),
             Err(err) if err.is_run_error() => Err(CancelError::Run(err.to_string())),
             Err(err) => Err(CancelError::Other(err.to_string())),

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Member, Ticket } from '../../types';
 import type { AiTeam } from '../../types/ai';
@@ -21,17 +22,19 @@ const members = [{ id: 'h1', name: 'An', kind: 'human', color: '#336699' }] as M
 
 function open(onPickPerson: (id: string | null, start?: boolean) => void) {
   render(
-    <AiBoardContext.Provider
-      value={{ projectId: 'p1', members: new Map([[team.id, team]]), runsByTicket: new Map(), settings: null }}
-    >
-      <AssigneePicker
-        ticket={ticket}
-        members={members}
-        value={null}
-        onPickPerson={onPickPerson}
-        onAssignedAi={() => {}}
-      />
-    </AiBoardContext.Provider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <AiBoardContext.Provider
+        value={{ projectId: 'p1', members: new Map([[team.id, team]]), runsByTicket: new Map(), settings: null }}
+      >
+        <AssigneePicker
+          ticket={ticket}
+          members={members}
+          value={null}
+          onPickPerson={onPickPerson}
+          onAssignedAi={() => {}}
+        />
+      </AiBoardContext.Provider>
+    </QueryClientProvider>,
   );
   fireEvent.click(screen.getByTestId('assignee-picker'));
   fireEvent.click(screen.getByTestId('assign-ai-Research team'));

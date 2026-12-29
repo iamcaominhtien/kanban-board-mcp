@@ -13,6 +13,7 @@ import { useReadOnly } from './useReadOnly';
 import {
   answeredLine,
   answerWords,
+  canChange,
   askerName,
   LOST,
   ON_ITS_WAY,
@@ -270,8 +271,8 @@ function defaultedLine(q: Question): string | undefined {
 
 /** A question that took its suggestion: it can be changed while the work was stopped for it. */
 function Defaulted({ question: q, actions, off, draft, keepIt }: BodyProps & { draft: Draft; keepIt: () => void }) {
-  const canChange = q.level === 'stops' && !q.action?.closed;
-  if (canChange && draft.changing) {
+  const changes = canChange(q);
+  if (changes && draft.changing) {
     const current = q.answer?.key;
     return (
       <div className={css.stack}>
@@ -295,7 +296,7 @@ function Defaulted({ question: q, actions, off, draft, keepIt }: BodyProps & { d
     );
   }
   const waits = q.waitsForOther || q.waitsForCheck;
-  const change = canChange && !off && (
+  const change = changes && !off && (
     <button type="button" className={css.button} onClick={() => draft.setChanging(true)}>
       Change
     </button>
@@ -303,6 +304,7 @@ function Defaulted({ question: q, actions, off, draft, keepIt }: BodyProps & { d
   return (
     <>
       {actions.failure?.kind === 'send' && <SendFailed actions={actions} body={actions.failure.body} />}
+      {actions.notice === 'undone' && <Note>Not sent. It goes on with the suggestion, as before.</Note>}
       <Answered
         lead={waits ? 'Took the suggestion' : 'Went on with the suggestion'}
         words={answerWords(q.answer)}
@@ -383,15 +385,18 @@ export function QuestionCard(props: QuestionCardProps) {
   const steady = useSteady(card);
 
   // the window closes when the question was answered meanwhile
-  if (draft.asking && done) draft.setAsking(null);
+  if (draft.asking && done && !canChange(q)) draft.setAsking(null);
   if (draft.changing && q.state !== 'defaulted') draft.setChanging(false);
 
   // after "Undo" the focus goes back to what was chosen; "Change" starts on the answer that counts
   const takenBack = useRef<string | undefined>(undefined);
-  const undone = actions.notice === 'undone' && q.state === 'open';
+  const undone = actions.notice === 'undone' && q.state !== 'answering';
+  const open = q.state === 'open';
   useEffect(() => {
-    if (undone) focusOption(card.current, takenBack.current);
-  }, [undone]);
+    if (!undone) return;
+    if (open) focusOption(card.current, takenBack.current);
+    else if (mayTakeFocus(card.current)) focusCard(card.current, { preventScroll: true });
+  }, [undone, open]);
   const current = q.answer?.key;
   useEffect(() => {
     if (draft.changing) focusOption(card.current, current);

@@ -5,6 +5,9 @@ import { extractError } from '../../../api/extractError';
 import { getTicket } from '../../../api/tickets';
 import type { Ticket } from '../../../types';
 import type { TicketBlocker } from '../../../types/aiReleases';
+import { useAiBoardState } from '../aiUi';
+import { useReadOnly } from '../questions/useReadOnly';
+import { NO_RIGHT } from './releaseLogic';
 import { Button, Dialog } from './releaseParts';
 
 const COULD_NOT = "Couldn't start it. Nothing was changed.";
@@ -21,8 +24,8 @@ async function isOpen(key: string): Promise<boolean> {
   }
 }
 
-/** The ticket a run is for; `blockedBy` is read when it is not known here. */
-export type Startable = Pick<Ticket, 'id'> & Partial<Pick<Ticket, 'blockedBy'>>;
+/** The ticket a run is for; `blockedBy` is read when it is not known here, the project is the one on the screen. */
+export type Startable = Pick<Ticket, 'id'> & Partial<Pick<Ticket, 'blockedBy' | 'projectId'>>;
 
 /** The first ticket this one waits for, null when it waits for none. */
 export async function firstOpenBlocker(ticket: Startable): Promise<TicketBlocker | null> {
@@ -82,6 +85,8 @@ export interface StartAnyway {
   /** The question; it has to be on the page. */
   window: ReactNode;
   asking: boolean;
+  /** Why this person cannot start anything here; empty: they can. */
+  off: string;
 }
 
 /** `run` starts it; without a ticket nothing is asked. `onProblem` is told of a failure when the button has no room for `problem`. */
@@ -94,6 +99,8 @@ export function useStartAnyway(
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<StartProblem | null>(null);
 
+  const { projectId } = useAiBoardState();
+  const off = useReadOnly(ticket?.projectId || projectId) ? NO_RIGHT : '';
   const attempt = async (what: () => Promise<unknown>, again: () => void) => {
     setProblem(null);
     setBusy(true);
@@ -108,15 +115,21 @@ export function useStartAnyway(
     setBusy(false);
   };
   const go = (): Promise<void> => attempt(run, () => void go());
-  const start = (): Promise<void> =>
+  const refuse = () => {
+    setProblem({ text: off });
+    onProblem?.({ text: off });
+    return Promise.resolve();
+  };
+  const ask = (): Promise<void> =>
     attempt(
       async () => {
         const found = ticket && (await firstOpenBlocker(ticket));
         if (found) setBlocker(found);
         else await run();
       },
-      () => void start(),
+      () => void ask(),
     );
+  const start = off ? refuse : ask;
   const cancel = useCallback(() => setBlocker(null), []);
   const window = blocker && ticket && (
     <StartAnywayWindow
@@ -129,5 +142,5 @@ export function useStartAnyway(
       }}
     />
   );
-  return { start, busy, problem, window, asking: !!blocker };
+  return { start, busy, problem, window, asking: !!blocker, off };
 }

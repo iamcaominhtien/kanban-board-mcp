@@ -49,6 +49,11 @@ export function wentOn(q: Question): boolean {
   return q.level === 'can_wait' && q.asker.kind !== 'outside';
 }
 
+/** It went on by itself and can still be changed. */
+export function canChange(q: Question): boolean {
+  return q.state === 'defaulted' && q.level === 'stops' && !q.action?.closed;
+}
+
 /** The answer is the suggestion the team already goes on with: there is nothing new to tell it. */
 export function saysNothingNew(q: Question): boolean {
   if (!q.changed && !wentOn(q)) return false;

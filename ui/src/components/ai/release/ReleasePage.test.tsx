@@ -783,6 +783,25 @@ describe('release.ticket and release.row', () => {
     await waitFor(() => expect(buttonsOf('KAN-207')).toContain('Try once more'));
   });
 
+  it('moved_out: an answer that went on by itself is changed in the row, and that can be taken back too', async () => {
+    const action = { kind: 'release_ticket', release: 'KAN-200', result: 'It moved out of 5.12.' } as const;
+    const left = { state: 'defaulted', action, answer: { key: 'leave', label: 'Leave it for later' } } as const;
+    board.questions = [asks(left)];
+    show(one({ state: 'moved_out' }));
+    await shows('Moved out');
+    const row = () => within(rowOf('KAN-207'));
+    fireEvent.click(await row().findByRole('button', { name: 'Change' }));
+    http.post.mockImplementation(async () => {
+      const sent = answering({ ...asks(left), state: 'answering', answer: { key: 'again', label: 'Try once more' } });
+      board.questions = [sent];
+      return { data: sent };
+    });
+    press(row().getByText('Try once more'));
+    expect(await row().findByRole('button', { name: /Undo/ })).toBeTruthy();
+    // nothing beside it starts the ticket a second time
+    expect(row().queryByRole('button', { name: 'Try once more' })).toBeNull();
+  });
+
   it('moved_out: can be tried once more', async () => {
     show(one({ state: 'moved_out' }));
     await shows('Moved out');

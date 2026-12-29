@@ -188,6 +188,23 @@ async fn test_nobody_answers_so_it_moves_out_and_a_later_change_accepts_it() {
     let said = format!("Nobody answered: {} moved out of 5.12.", t[0]);
     until(10, async || scalar(&b.f.server, result, &[q["id"].clone()]).await == json!(said)).await;
 
+    let ticket = format!("/tickets/{}", t[0]);
+    let told = async || b.f.c.get(&ticket).await.text().matches("Nobody answered").count();
+    let before = told().await;
+    // changed and taken back: it is as it was, and nothing is done a second time
+    let url = format!("/questions/{}", q["id"].as_str().expect("id"));
+    b.f.c.post(&format!("{url}/answer"), json!({"key": "once"})).await.assert_status(200);
+    let row = b.f.c.post_empty(&format!("{url}/undo")).await.json();
+    assert_eq!(
+        (&row["state"], &row["answer"]["key"], &row["changed"]),
+        (&json!("defaulted"), &json!("leave"), &json!(false))
+    );
+    b.f.c.post_empty(&format!("{url}/undo")).await.assert_status(200);
+    a_few_looks().await;
+    assert_eq!(scalar(&b.f.server, result, &[q["id"].clone()]).await, json!(said));
+    assert_eq!(told().await, before);
+    assert_eq!(b.state(0).await, "moved_out");
+
     answer(&b, &q, json!({"key": "accept", "text": "Only the old browsers fail"})).await;
     until(40, async || b.state(0).await == "in").await;
     let said = format!("{} joins 5.12 with what is missing.", t[0]);
@@ -532,6 +549,40 @@ async fn test_a_team_that_cannot_work_pauses_the_release_with_the_reason() {
     for key in t {
         assert_eq!(runs_of(&b, key).await.1, 1);
     }
+}
+
+#[tokio::test]
+async fn test_a_run_the_board_stops_for_its_team_goes_on_later_and_one_a_person_stops_is_set_aside() {
+    let Some(b) = approved("driver_stopped_runs", 1, &[], &[]).await else { return };
+    let (c, t) = (&b.f.c, &b.tickets);
+    let place = async || (b.state(0).await, b.view().await["tickets"][0]["attempts"].clone());
+    let waiting = ("waiting".to_string(), json!(1));
+    b.ctl.write(&[], &script(&[(&t[0], Work::And("sleep 60"))]));
+    approve(&b).await;
+    wait_run(c, &t[0], AT_WORK).await;
+
+    // all AI is paused with what is at work, and goes on
+    c.post(&format!("/projects/{}/ai/pause-all", b.pid), json!({"cancel_running": true})).await.assert_status(200);
+    until(20, async || place().await == waiting).await;
+    c.post(&format!("/projects/{}/ai/resume-all", b.pid), json!({})).await.assert_status(200);
+    until(20, async || b.state(0).await == "at_work").await;
+    wait_run(c, &t[0], AT_WORK).await;
+
+    // its team is removed: the release says so, and goes on with another one
+    let team = b.team["id"].as_str().expect("id");
+    c.post(&format!("/ai/teams/{team}/remove"), json!({"tickets": "unassign"})).await.assert_status(200);
+    until(20, async || b.view().await["state"] == "paused").await;
+    assert_eq!(place().await, waiting);
+    assert!(question(&b).await.is_null(), "nobody is asked about a run the board stopped");
+    let next = runner_in(&b.f, &b.pid, &b.repo, "Frontend", json!({})).await;
+    c.patch(&format!("/tickets/{}", t[0]), json!({"assignee": next["id"]})).await.assert_status(200);
+    b.act("go-on", json!({})).await.assert_status(200);
+    until(20, async || b.state(0).await == "at_work").await;
+
+    // the run itself is stopped by a person: that is about this ticket
+    let run = wait_run(c, &t[0], AT_WORK).await;
+    c.post(&format!("/ai/runs/{}/cancel", run["id"].as_str().expect("id")), json!({})).await.assert_status(200);
+    until(20, async || b.state(0).await == "set_aside").await;
 }
 
 #[tokio::test]

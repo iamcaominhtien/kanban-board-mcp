@@ -473,14 +473,26 @@ pub fn undo_until(row: &ai_question::Model) -> Option<DateTime<Utc>> {
         .map(|t| t + Duration::seconds(UNDO_SECONDS))
 }
 
-/// Take an answer back within its ten seconds: the question is open again and its default moves on.
+/// The answer a question of the board had before it was changed: its suggestion, and when that was carried out. `None`:
+/// the question is of a team, or nothing was carried out yet.
+fn gone_on_with(row: &ai_question::Model) -> Option<(Answer, String)> {
+    answer_of(row).filter(|answer| answer.change)?;
+    let action: Value = serde_json::from_str(row.action.as_deref()?).ok()?;
+    let done = action["done"].as_str().filter(|done| !done.is_empty())?.to_string();
+    let choice = choices(row).into_iter().find(|choice| choice.suggested)?;
+    Some((Answer { key: Some(choice.key), label: Some(choice.label), ..Answer::default() }, done))
+}
+
+/// Take an answer back within its ten seconds: the question is open again and its default moves on. One of the board that
+/// had gone on with its suggestion is as it was before the change.
 ///
 /// # Errors
 /// `NotFound`; `Conflict` "Answered by …" for someone else's answer, "Already sent" after the ten seconds.
 pub async fn undo(id: &str, by: &str) -> Result<ai_question::Model, Error> {
     let session = database::session();
     let row = find(&session, id).await?;
-    if row.state == "open" {
+    let as_before = row.state == "defaulted" && row.action.is_some();
+    if row.state == "open" || as_before {
         return Ok(row);
     }
     let now = kb_base::time::now();
@@ -495,10 +507,16 @@ pub async fn undo(id: &str, by: &str) -> Result<ai_question::Model, Error> {
     let default_at = default_at.map(|old| iso(old.max(now + Duration::minutes(wait))));
     // a change taken back: the work went on with the suggestion all the same, so the next answer is a change too
     let went_on = answer_of(&row).filter(|a| a.change).map(|_| Answer { change: true, ..Answer::default() });
+    let (state, answer, done) = match gone_on_with(&row) {
+        // when it was carried out stays, or the driver would do it a second time
+        Some((answer, done)) => ("defaulted", Some(answer), Some(done)),
+        None => ("open", went_on, None),
+    };
     let updated = ai_question::Entity::update_many()
-        .col_expr(ai_question::Column::State, Expr::value("open"))
-        .col_expr(ai_question::Column::Answer, Expr::value(went_on.and_then(|a| serde_json::to_string(&a).ok())))
-        .col_expr(ai_question::Column::AnsweredAt, Expr::value(None::<String>))
+        .col_expr(ai_question::Column::State, Expr::value(state))
+        .col_expr(ai_question::Column::Answer, Expr::value(answer.and_then(|a| serde_json::to_string(&a).ok())))
+        .col_expr(ai_question::Column::AnsweredAt, Expr::value(done.clone()))
+        .col_expr(ai_question::Column::DeliveredAt, Expr::value(done))
         .col_expr(ai_question::Column::AnsweredBy, Expr::value(None::<String>))
         .col_expr(ai_question::Column::DefaultAt, Expr::value(default_at))
         .filter(ai_question::Column::Id.eq(id))

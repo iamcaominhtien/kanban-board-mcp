@@ -253,7 +253,8 @@ async fn recover(since: &str) -> Result<(), Error> {
                 }
             }
         }
-        // since this board started, nobody but it and its people looked after the ticket: a younger word holds
+        // a word given since this board started holds; at worst another server was killed while it tied it, and then
+        // it is tied to what is in the folder now
         let not_tied: Vec<String> = change
             .rows()
             .filter(|row| {

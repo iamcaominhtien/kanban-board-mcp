@@ -3,13 +3,17 @@ import { useTicketQuestions } from '../../../api/questions';
 import type { Release, ReleaseTicket } from '../../../types/aiReleases';
 import type { Question } from '../../../types/questions';
 import { QuestionCard } from '../questions/QuestionCard';
+import { canChange } from '../questions/words';
 import { ReleaseRow, type RowProps } from './ReleaseRow';
 
 /** Whether the card still says or asks something about the ticket as it stands now. */
 function isCurrent(q: Question, t: ReleaseTicket): boolean {
-  if (t.state === 'moved_out') return q.state === 'defaulted' && !q.action?.closed;
+  if (q.state === 'answering') return true;
+  if (q.state === 'open') return t.state === 'set_aside';
+  // it went on by itself: the answer can be changed until the question is closed
+  if (q.state === 'defaulted' && t.state === 'moved_out') return canChange(q);
   // once the board has carried an answer out, a ticket that is set aside again gets a new question
-  return ['open', 'answering'].includes(q.state) || (q.state !== 'withdrawn' && !q.action?.result);
+  return q.state !== 'withdrawn' && !q.action?.result;
 }
 
 /** The newest question of the board about this ticket in this release, when it still counts. */

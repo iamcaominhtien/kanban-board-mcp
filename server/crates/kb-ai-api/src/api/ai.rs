@@ -13,6 +13,7 @@ use kb_ai_run::{compact, health as svc_health, resources as svc_resources, runs 
 use kb_ai_run::{teams as svc_teams, touches as svc_touches};
 use kb_ai_work::activity as svc_activity_roles;
 use kb_ai_work::flow::{self as svc_flow, FlowOpts};
+use kb_ai_work::releases::AI_PAUSED;
 use kb_ai_work::timeline::{self as svc_timeline, TimelineOpts};
 use kb_base::error::{Body, Path, Query};
 use kb_base::{ApiError, ApiResult, Routes, activity, events, pyjson, pytext, time as kbtime};
@@ -513,7 +514,7 @@ async fn post_pause_all(Path(project_id): Path<String>, Body(body): Body<PauseAl
     if body.cancel_running {
         for r in active_runs(&session, None, None).await? {
             if r.project_id == project_id && matches!(r.state.as_str(), "starting" | "running" | "queued") {
-                match svc_runs::cancel(&r.id, &by(), Some(&reason), None, false).await {
+                match svc_runs::cancel(&r.id, &by(), Some(&reason), Some(AI_PAUSED), false).await {
                     Ok(_) => {}
                     Err(err) if err.is_run_error() => {}
                     Err(err) => return Err(run_value(err, 500)),
