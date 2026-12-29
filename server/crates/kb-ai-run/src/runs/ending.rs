@@ -1,6 +1,8 @@
 //! Ending (`services/ai/runs.py` lines 952-1386): `_usage_line`, `_post_comment`, `_chat_was_enough`, `_finish`,
 //! `_needs_input`, `_log_work`, `_end`.
 
+use std::collections::HashSet;
+
 use chrono::Utc;
 use kb_ai::store::{get_profile, get_settings, loads, now_iso, parse_iso};
 use kb_ai::{audit, guard, steps, transcripts};
@@ -13,7 +15,7 @@ use kb_base::{pyjson, pytext};
 use kb_board::tickets as svc_tickets;
 use kb_board::tickets::goal;
 use kb_db::database;
-use kb_db::entities::{ai_chat, ai_chat_message, ai_run, member, ticket};
+use kb_db::entities::{ai_chat, ai_chat_message, ai_lesson, ai_run, member, ticket};
 use kb_db::sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 use serde_json::{Map, Value, json};
 
@@ -300,20 +302,15 @@ const PER_RELEASE: usize = 3;
 /// The most lessons a project keeps once a release added its own.
 const AFTER_A_RELEASE: usize = 30;
 
-/// Puts a release lead's lessons in the project's memory: at most three for the release, and when the project then
-/// keeps more than thirty, the least used of the AI's earlier ones leave. A person's lesson never leaves by itself.
+/// Puts a release lead's lessons in the project's memory: at most three stay for the release (the latest ones, so what
+/// the lead learned at the end is not lost to what planning said), and when the project then keeps more than thirty, the
+/// least used of the AI's earlier ones leave. A lesson a person wrote, kept or edited never leaves by itself.
 async fn keep_release_lessons(from: LessonsOf<'_>, lessons: &[Value], at_once: bool) {
     let LessonsOf { run_id, ticket_id, project_id, name } = from;
     let session = database::session();
-    // a lesson is a bonus: nothing is kept when the store cannot be read
-    let Ok(all) = knowledge::lessons(&session, project_id, None).await else { return };
-    let added = all
-        .iter()
-        .filter(|l| l.source_run_id.is_some() && l.source_ticket_id.as_deref() == ticket_id && l.state != "dropped")
-        .count();
-    let mut left = PER_RELEASE.saturating_sub(added);
+    let mut added = 0;
     for text in lessons {
-        if left == 0 {
+        if added == PER_RELEASE {
             break;
         }
         let Some(text) = text.as_str().map(pytext::strip).filter(|t| !t.is_empty()) else { continue };
@@ -324,28 +321,53 @@ async fn keep_release_lessons(from: LessonsOf<'_>, lessons: &[Value], at_once: b
             source_run_id: Some(run_id),
         };
         match knowledge::add_lesson(&session, project_id, &clip(text, 300), name, opts).await {
-            Ok(Some(_)) => left -= 1,
+            Ok(Some(_)) => added += 1,
             Ok(None) => {}
             Err(err) => tracing::debug!(target: "kanban.ai.runs", "lesson not kept: {err}"),
         }
     }
-    if let Err(err) = let_least_used_leave(&session, project_id, ticket_id).await {
+    // a lesson is a bonus: a store that cannot be read or written drops nothing
+    if let Err(err) = let_old_lessons_leave(&session, project_id, ticket_id).await {
         tracing::debug!(target: "kanban.ai.runs", "old lessons not dropped: {err}");
     }
 }
 
-async fn let_least_used_leave(
+/// Whether the AI wrote the lesson and nobody but its writer has touched it.
+fn of_the_ai_alone(lesson: &ai_lesson::Model, ai: &HashSet<String>) -> bool {
+    lesson.source_run_id.is_some()
+        && lesson.proposed_by.as_ref().is_some_and(|by| ai.contains(by))
+        && lesson.kept_by.as_ref().is_none_or(|by| Some(by) == lesson.proposed_by.as_ref())
+}
+
+async fn let_old_lessons_leave(
     session: &kb_db::Session,
     project_id: &str,
     ticket_id: Option<&str>,
 ) -> Result<(), knowledge::Error> {
-    let kept = knowledge::lessons(session, project_id, Some("kept")).await?;
-    let over = kept.len().saturating_sub(AFTER_A_RELEASE);
-    let mut own: Vec<_> =
-        kept.iter().filter(|l| l.source_run_id.is_some() && l.source_ticket_id.as_deref() != ticket_id).collect();
-    own.sort_by(|a, b| (a.uses, &a.last_used_at, &a.created_at).cmp(&(b.uses, &b.last_used_at, &b.created_at)));
-    for lesson in own.into_iter().take(over) {
-        knowledge::update_lesson(session, &lesson.id, "The board", None, Some("dropped")).await?;
+    let ai: HashSet<String> = member::Entity::find()
+        .filter(member::Column::ProjectId.eq(project_id))
+        .filter(member::Column::Kind.is_in(["ai", "ai_removed"]))
+        .all(session)
+        .await?
+        .into_iter()
+        .map(|m| m.name)
+        .collect();
+    let all = knowledge::lessons(session, project_id, None).await?;
+    let own: Vec<&ai_lesson::Model> = all.iter().filter(|l| l.state != "dropped" && of_the_ai_alone(l, &ai)).collect();
+    // newest first: what this release added beyond three leaves
+    let extra: Vec<&str> = own
+        .iter()
+        .filter(|l| l.source_ticket_id.as_deref() == ticket_id)
+        .skip(PER_RELEASE)
+        .map(|l| l.id.as_str())
+        .collect();
+    let kept = all.iter().filter(|l| l.state == "kept" && !extra.contains(&l.id.as_str())).count();
+    let mut earlier: Vec<&&ai_lesson::Model> =
+        own.iter().filter(|l| l.state == "kept" && l.source_ticket_id.as_deref() != ticket_id).collect();
+    earlier.sort_by(|a, b| (a.uses, &a.last_used_at, &a.created_at).cmp(&(b.uses, &b.last_used_at, &b.created_at)));
+    let over = kept.saturating_sub(AFTER_A_RELEASE);
+    for id in extra.iter().copied().chain(earlier.into_iter().take(over).map(|l| l.id.as_str())) {
+        knowledge::update_lesson(session, id, "The board", None, Some("dropped")).await?;
     }
     Ok(())
 }

@@ -20,7 +20,7 @@ pub const POSIX: &str = r####"#!/bin/sh
 input=$(cat 2>/dev/null) || exit 0
 case "$input" in *'"Bash"'*) ;; *) exit 0 ;; esac
 cmd=$(printf '%s' "$input" | sed -nE 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n 1 \
-  | sed -e 's/\\"/"/g' -e 's/\\n/;/g' -e 's/\\t/ /g' -e 's/\\\\/\\/g')
+  | sed -e 's/\\\\\\n/ /g' -e 's/\\"/"/g' -e 's/\\n/;/g' -e 's/\\t/ /g' -e 's/\\\\/\\/g')
 [ -n "$cmd" ] || exit 0
 wt="${KANBAN_WORKTREE:-}"
 wt2=""
@@ -69,7 +69,7 @@ pushes_base() {
   n=0
   git=0
   while [ $# -gt 0 ]; do
-    t=$(printf '%s' "$1" | tr -d "\"'")
+    t=$(printf '%s' "$1" | tr -d "\"'()")
     shift
     if [ "$seen" = 0 ]; then
       # `push` counts only as the command of git itself, after git's own options
@@ -81,12 +81,12 @@ pushes_base() {
         -C | -c | --git-dir | --work-tree | --namespace) [ $# -gt 0 ] && shift ;;
         -*) ;;
         push) seen=1 ;;
-        *) git=0 ;;
+        *) return 1 ;;
       esac
       continue
     fi
     case "$t" in
-      --all | --mirror | --branches) return 0 ;;
+      --all | --mirror | --branches | : | +:) return 0 ;;
       -o | --push-option | --receive-pack | --exec) [ $# -gt 0 ] && shift; continue ;;
       -* | *'>'* | '#'*) continue ;;
     esac
@@ -94,7 +94,8 @@ pushes_base() {
     [ "$n" = 1 ] && continue
     dst="${t#+}"
     case "$dst" in *:*) dst="${dst##*:}" ;; esac
-    dst="${dst#refs/heads/}"
+    dst="${dst#refs/}"
+    dst="${dst#heads/}"
     case "$dst" in HEAD | @) dst="$branch" ;; esac
     [ "$dst" = "$base" ] && return 0
   done
@@ -109,7 +110,7 @@ check_line() {
   # shellcheck disable=SC2086
   set -- $line
   [ "$1" = sudo ] && shift
-  if printf '%s' "$line" | grep -Eq '(^|[[:space:]])git[[:space:]].*push([[:space:]]|$)'; then
+  if printf '%s' "$line" | grep -Eq '(^|[[:space:](])git[[:space:]].*push([[:space:])]|$)'; then
     if [ -n "$base" ] && pushes_base "$@"; then
       echo "git push to $base, the base branch of this release: only a person joins a release into it"
       return 0
@@ -158,29 +159,31 @@ try {
     $branch = (& git -C $wt symbolic-ref --short HEAD 2>$null)
   }
   $reason = $null
-  foreach ($line in ($cmd -split '[;&|\r\n]+')) {
+  # a line ending in a backslash or a backtick goes on in the next one
+  $joined = $cmd -replace '[\\`]\r?\n', ' '
+  foreach ($line in ($joined -split '[;&|\r\n]+')) {
     $line = $line.Trim()
     if (-not $line) { continue }
-    if ($line -match '(^|\s)git\s.*push(\s|$)') {
+    if ($line -match '(^|\s|\()git\s.*push(\s|\)|$)') {
       $base = [string]$env:KANBAN_BASE_BRANCH
       if ($base) {
         $seen = $false; $n = 0; $git = $false; $hit = $false; $skip = $false
         foreach ($raw1 in ($line -split '\s+')) {
-          $t = $raw1 -replace '["'']', ''
+          $t = $raw1 -replace '["''()]', ''
           if ($skip) { $skip = $false; continue }
           if (-not $seen) {
             if (-not $git) { $git = $t -match '(^|[\\/])git(\.exe)?$' }
             elseif ($t -cin @('-C', '-c', '--git-dir', '--work-tree', '--namespace')) { $skip = $true }
             elseif ($t -eq 'push') { $seen = $true }
-            elseif ($t -notmatch '^-') { $git = $false }
+            elseif ($t -notmatch '^-') { break }
             continue
           }
-          if ($t -in @('--all', '--mirror', '--branches')) { $hit = $true; continue }
+          if ($t -in @('--all', '--mirror', '--branches', ':', '+:')) { $hit = $true; continue }
           if ($t -in @('-o', '--push-option', '--receive-pack', '--exec')) { $skip = $true; continue }
           if ($t -match '^-|>|^#') { continue }
           $n++
           if ($n -eq 1) { continue }
-          $dst = ($t -replace '^\+', '') -replace '^.*:', '' -replace '^refs/heads/', ''
+          $dst = ($t -replace '^\+', '') -replace '^.*:', '' -replace '^(refs/)?heads/', ''
           if ($dst -in @('HEAD', '@')) { $dst = $branch }
           if ($dst -ceq $base) { $hit = $true }
         }

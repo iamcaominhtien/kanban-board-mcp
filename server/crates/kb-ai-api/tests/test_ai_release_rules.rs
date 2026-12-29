@@ -94,11 +94,20 @@ async fn test_the_lead_of_a_release_is_told_the_rules_and_keeps_thirty_lessons()
     let Some(b) = draft("rules_lead", 1, "true").await else { return };
     let args = b.repo.with_file_name("args.log");
     b.ctl.set(&[("FAKE_CLAUDE_RECORD", &args.to_string_lossy())]);
+    let ai = "SELECT name FROM member WHERE project_id = ? AND kind = 'ai' LIMIT 1";
+    let ai = scalar(&b.f.server, ai, &[json!(b.pid)]).await;
+    // the last two are a person's: one made from a touch of a run, one of the AI's that a person kept
     for n in 0..30 {
         let at = "2026-01-01T00:00:00.000000+00:00";
+        let (by, keeper) = match n {
+            28 => (json!("Owner"), json!("Owner")),
+            29 => (ai.clone(), json!("Owner")),
+            _ => (ai.clone(), ai.clone()),
+        };
         let row = json!({
             "id": format!("lesson-{n}"), "project_id": b.pid, "text": format!("Old lesson {n}"), "state": "kept",
-            "source_run_id": "old", "uses": i64::from(n != 7), "created_at": at, "updated_at": at,
+            "source_run_id": "old", "proposed_by": by, "kept_by": keeper,
+            "uses": if n >= 28 { 0 } else { i64::from(n != 7) }, "created_at": at, "updated_at": at,
         });
         insert(&b.f.server, "ai_lesson", &row).await;
     }
@@ -156,6 +165,10 @@ async fn test_a_choice_made_for_a_person_is_shown_and_changed_with_a_new_ticket(
     assert_eq!(view["tickets"].as_array().map(Vec::len), Some(3), "{view}");
     // the same question again: the same ticket
     let again = c.post("/questions/q1/change-joined", json!({"key": "a"})).await;
+    let rewritten = c.get(&format!("/tickets/{}", again.json()["change_ticket"].as_str().expect("a key"))).await.json();
+    assert!(rewritten["description"].as_str().is_some_and(|d| d.ends_with("SQLite")), "{rewritten}");
+    let checked = rewritten["acceptance_criteria"][0]["text"].as_str().expect("a criterion");
+    assert!(checked.contains("SQLite"), "{checked}");
     assert_eq!(again.json()["change_ticket"], made, "{}", again.text());
 }
 

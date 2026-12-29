@@ -99,6 +99,9 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
     else setOpen(false);
     setAsked(null);
   });
+  useEffect(() => {
+    if (open) ref.current?.querySelector<HTMLButtonElement>('.ch-list button')?.focus();
+  }, [open]);
   useEffect(
     () =>
       subscribeSSE((message) => {
@@ -112,7 +115,8 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
     return () => window.clearTimeout(timer);
   }, [said]);
 
-  if (!data?.length) return null;
+  // the line of what a change came to stays when the choice has left the list
+  if (!data?.length && !said) return null;
 
   const change = async (choice: Choice, key: string) => {
     const label = choice.options.find((o) => o.key === key)?.label ?? key;
@@ -121,7 +125,7 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
       if (choice.joined) {
         const { changeTicket } = await changeJoined(choice.questionId, key);
         const title = `Change: ${choice.question} → ${label}`;
-        setSaid({ made: changeTicket, version: choice.version, title, on: choice.on });
+        setSaid({ made: changeTicket, version: choice.version, title, on: choice.joinedOn ?? choice.on });
       } else {
         await questionsApi.answer(choice.questionId, { key });
         setSaid({ changed: label, builders: choice.builders });
@@ -152,7 +156,7 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
         <>
           <h3>Chosen for you, easy to change</h3>
           <ul className="ch-list">
-            {data.map((choice) => (
+            {(data ?? []).map((choice) => (
               <li key={choice.questionId}>
                 <div>
                   <b>{choice.choice}</b>
@@ -174,7 +178,7 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
               </li>
             ))}
           </ul>
-          {data
+          {(data ?? [])
             .filter((c) => c.questionId === again)
             .map((choice) => (
               <Again

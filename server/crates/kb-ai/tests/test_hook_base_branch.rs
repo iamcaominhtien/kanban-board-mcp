@@ -48,6 +48,11 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         "cd . && git push origin main",
         "git push --all origin",
         "git push --mirror origin",
+        "(cd . && git push origin HEAD:main)",
+        "(git push origin main)",
+        "git push \\\n  origin HEAD:main",
+        "git push origin heads/main",
+        "git push origin :",
     ];
     for command in refused {
         let out = said(&script, &ticket, Some("main"), command);
@@ -65,6 +70,7 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         "git push origin feature/main",
         "git commit -m \"push to main\"",
         "git stash push -m main",
+        "git commit -m \"note: git push origin main is refused\"",
     ];
     for command in allowed {
         assert_eq!(said(&script, &ticket, Some("main"), command), "", "{command}");

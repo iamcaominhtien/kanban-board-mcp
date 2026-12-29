@@ -9,7 +9,9 @@ export interface Choice {
   /** The ticket the question was asked on, and the tickets that wait for it. */
   on: string;
   builders: string[];
-  /** Its ticket is in its release, so a change makes a new ticket. */
+  /** The ticket that is in its release already: the question's own, or one built on it. */
+  joinedOn?: string | null;
+  /** Its ticket, or one built on it, is in its release, so a change makes a new ticket. */
   joined: boolean;
   /** The release is released: nothing changes it any more. */
   final: boolean;

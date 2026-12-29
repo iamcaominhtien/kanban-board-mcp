@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use kb_ai_work::releases::{self, Asker};
 use kb_base::pyjson;
-use kb_board::tickets::{self, NewTicket};
+use kb_board::tickets::{self, NewTicket, TicketUpdate};
 use kb_db::Session;
 use kb_db::database;
 use kb_db::entities::{ai_question, release, release_ticket, ticket};
@@ -14,6 +14,9 @@ use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 
 use super::{Answer, Choice, Error, answer_of, choices};
+
+/// One change at a time: two clicks at once must not make two tickets.
+static CHANGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The most characters of a ticket's title.
 const MAX_TITLE: usize = 300;
@@ -82,6 +85,22 @@ async fn standing(
     Ok(None)
 }
 
+/// The first of the ticket and its builders that has joined a release, with that release.
+async fn joined_at(
+    session: &Session,
+    on: &str,
+    builders: &[String],
+) -> Result<Option<(String, release::Model)>, Error> {
+    for key in std::iter::once(on).chain(builders.iter().map(String::as_str)) {
+        if let Some((release, row)) = standing(session, key).await?
+            && row.state == "in"
+        {
+            return Ok(Some((key.to_string(), release)));
+        }
+    }
+    Ok(None)
+}
+
 /// The questions of the AI (not of the board itself) that the board answered with their suggestion.
 async fn defaulted(session: &Session, project_id: &str) -> Result<Vec<ai_question::Model>, Error> {
     Ok(ai_question::Entity::find()
@@ -120,9 +139,14 @@ pub async fn of_ticket(ticket_id: &str) -> Result<Vec<Value>, Error> {
         let Some(on) = row.ticket_id.clone().filter(|on| mine.contains(on)) else { continue };
         let answer = answer_of(&row);
         let Some(choice) = chosen(&row, answer.as_ref()) else { continue };
-        let place = standing(&session, &on).await?;
-        let released = place.as_ref().is_some_and(|(r, _)| r.state == "released");
-        let joined = place.as_ref().is_some_and(|(_, row)| row.state == "in");
+        let after = builders(&on, &blockers);
+        let joined_on = joined_at(&session, &on, &after).await?;
+        let place = match &joined_on {
+            Some((_, release)) => Some(release.clone()),
+            None => standing(&session, &on).await?.map(|(release, _)| release),
+        };
+        let released = place.as_ref().is_some_and(|r| r.state == "released");
+        let joined = joined_on.is_some();
         let done = ticket::Entity::find_by_id(&on).one(&session).await?.is_some_and(|t| t.status == "done");
         let options: Vec<Value> = choices(&row).iter().map(|c| json!({"key": c.key, "label": c.label})).collect();
         out.push(json!({
@@ -132,17 +156,50 @@ pub async fn of_ticket(ticket_id: &str) -> Result<Vec<Value>, Error> {
             "chosen_key": choice.key,
             "options": options,
             "on": on,
-            "builders": builders(&on, &blockers),
+            "builders": after,
+            "joined_on": joined_on.as_ref().map(|(key, _)| key),
             "joined": joined,
             "final": released,
             // a ticket that is done outside a release has nothing left to change
             "can_change": !released && (joined || !done),
-            "version": place.as_ref().map(|(r, _)| r.version.clone()),
-            "pr_number": place.as_ref().filter(|(r, _)| r.state == "handed_over").and_then(|(r, _)| r.pr_number),
+            "version": place.as_ref().map(|r| r.version.clone()),
+            "pr_number": place.as_ref().filter(|r| r.state == "handed_over").and_then(|r| r.pr_number),
             "change_ticket": answer.and_then(|a| a.ticket),
         }));
     }
     Ok(out)
+}
+
+/// The change ticket of an earlier change, when nobody has started it: one at work keeps its words, and a new ticket
+/// follows it.
+async fn unstarted(session: &Session, key: Option<&str>) -> Result<Option<ticket::Model>, Error> {
+    let Some(key) = key else { return Ok(None) };
+    let Some(found) = ticket::Entity::find_by_id(key).one(session).await? else { return Ok(None) };
+    let started =
+        standing(session, key).await?.is_some_and(|(_, row)| !["waiting", "set_aside"].contains(&row.state.as_str()));
+    Ok(Some(found).filter(|t| !started && !["done", "wont_do"].contains(&t.status.as_str())))
+}
+
+/// Puts the new choice in an earlier change ticket: its title, its description and what it is checked against.
+async fn rewrite(
+    session: &Session,
+    ticket: &ticket::Model,
+    title: &str,
+    description: &str,
+    criterion: &str,
+) -> Result<(), Error> {
+    for (field, value) in [("title", title), ("description", description)] {
+        let change = TicketUpdate::of(field, json!(value));
+        tickets::update_ticket(session, &ticket.id, &change).await.map_err(refused)?;
+    }
+    let criteria: Value = serde_json::from_str(&ticket.acceptance_criteria).unwrap_or_default();
+    if let Some(first) = criteria[0]["id"].as_str() {
+        tickets::update_acceptance_criterion(session, &ticket.id, first, Some(criterion), None, None)
+            .await
+            .map_err(refused)?;
+    }
+    session.commit().await?;
+    Ok(())
 }
 
 /// A title of at most `MAX_TITLE` characters.
@@ -159,7 +216,7 @@ fn refused(err: impl std::fmt::Display) -> Error {
     Error::Conflict(err.to_string())
 }
 
-/// Changes a choice whose ticket has joined: the release gets a ticket for the change (one for each question, renamed
+/// Changes a choice whose ticket, or a ticket built on it, has joined: the release gets a ticket for the change (one for each question, renamed
 /// when the choice changes again), and the question keeps the new choice. Returns the key of that ticket and the
 /// version of the release.
 ///
@@ -167,6 +224,7 @@ fn refused(err: impl std::fmt::Display) -> Error {
 /// `NotFound`; `Invalid` for an unknown key; `Conflict` when the question was not decided by default, its ticket has
 /// not joined, or its release is released.
 pub async fn change_joined(id: &str, by: &str, key: &str) -> Result<Value, Error> {
+    let _one = CHANGING.lock().await;
     let session = database::session();
     let Some(row) = ai_question::Entity::find_by_id(id).one(&session).await? else { return Err(Error::NotFound) };
     if row.state != "defaulted" || row.action.is_some() {
@@ -176,8 +234,8 @@ pub async fn change_joined(id: &str, by: &str, key: &str) -> Result<Value, Error
         return Err(Error::Invalid("Unknown `key`: send one of the options' keys.".to_string()));
     };
     let on = row.ticket_id.clone().unwrap_or_default();
-    let place = standing(&session, &on).await?;
-    let Some((release, _)) = place.filter(|(_, row)| row.state == "in") else {
+    let after = builders(&on, &blockers(&session, &row.project_id).await?);
+    let Some((_, release)) = joined_at(&session, &on, &after).await? else {
         return Err(Error::Conflict(format!("{on} has not joined a release: answer the question instead.")));
     };
     if release.state == "released" {
@@ -185,35 +243,27 @@ pub async fn change_joined(id: &str, by: &str, key: &str) -> Result<Value, Error
     }
     let before = answer_of(&row);
     let title = title_of(&row.text, &choice.label);
-    let criterion = vec![format!("“{}” is built in place of what was chosen before.", choice.label)];
-    let open = match before.as_ref().and_then(|a| a.ticket.as_deref()) {
-        Some(key) => {
-            let found = ticket::Entity::find_by_id(key).one(&session).await?;
-            found.filter(|t| !["done", "wont_do"].contains(&t.status.as_str())).map(|t| t.id)
-        }
-        None => None,
-    };
-    let made = match open {
-        Some(ticket_id) => {
-            ticket::Entity::update_many()
-                .col_expr(ticket::Column::Title, Expr::value(title))
-                .col_expr(ticket::Column::UpdatedAt, Expr::value(kb_base::time::now_iso()))
-                .filter(ticket::Column::Id.eq(ticket_id.as_str()))
-                .exec(&session)
-                .await?;
-            session.commit().await?;
-            ticket_id
+    let description = format!("Question of {on}: {}\nThe new choice: {}", row.text, choice.label);
+    let criterion = format!("“{}” is built in place of what was chosen before.", choice.label);
+    let made = match unstarted(&session, before.as_ref().and_then(|a| a.ticket.as_deref())).await? {
+        Some(open) => {
+            rewrite(&session, &open, &title, &description, &criterion).await?;
+            open.id
         }
         None => {
-            let description = format!("Question of {on}: {}\nThe new choice: {}", row.text, choice.label);
+            let criteria = vec![criterion];
             let new = NewTicket {
                 description: &description,
-                acceptance_criteria: Some(&criterion),
+                acceptance_criteria: Some(&criteria),
                 created_by: Some(by),
                 ..NewTicket::new(&title)
             };
             let ticket = tickets::create_ticket(&session, &row.project_id, new).await.map_err(refused)?;
-            releases::add(&release.ticket_id, &ticket.id, Asker::Person).await.map_err(refused)?;
+            if let Err(err) = releases::add(&release.ticket_id, &ticket.id, Asker::Person).await {
+                tickets::delete_ticket(&session, &ticket.id).await.map_err(refused)?;
+                session.commit().await?;
+                return Err(refused(err));
+            }
             ticket.id
         }
     };

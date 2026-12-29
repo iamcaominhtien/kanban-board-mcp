@@ -2,6 +2,7 @@
 //! next, what needs a person and what was chosen for them. The numbers come from the tables; no AI is asked.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset, Timelike, Utc};
@@ -23,8 +24,17 @@ const FIRST_LOOK_HOURS: i64 = 24;
 /// The author of the comment on the release.
 const BOARD: &str = "The board";
 
+/// When this server started.
+static STARTED: OnceLock<DateTime<Utc>> = OnceLock::new();
+
+/// Whether the note is late because the computer was off at its time, and not because the time was only just set.
+fn late(minutes_past: i64, now: DateTime<Utc>, started: DateTime<Utc>) -> bool {
+    minutes_past > LATE_MINUTES && started > now - chrono::Duration::minutes(minutes_past)
+}
+
 /// Starts the loop of the server that writes the notes.
 pub fn start() {
+    STARTED.get_or_init(kb_base::time::now);
     tokio::spawn(kb_base::ctx::scope(async {
         loop {
             if super::joining::closing() {
@@ -102,7 +112,8 @@ pub async fn look() -> Result<(), Error> {
             return Ok(());
         }
         let mine: Vec<&release::Model> = releases.iter().filter(|r| r.project_id == project_id).collect();
-        write(project_id, &mine, mark, &local, now, minutes_past > LATE_MINUTES).await?;
+        write(project_id, &mine, mark, &local, now, late(minutes_past, now, *STARTED.get_or_init(kb_base::time::now)))
+            .await?;
     }
     Ok(())
 }
@@ -237,19 +248,20 @@ fn lines(f: &Facts, several: bool) -> Vec<String> {
         (n, false) => format!("{} joined {version} last night.", count(n, "ticket")),
         (n, true) => format!("Release {version}: {} joined last night.", count(n, "ticket")),
     };
-    if f.joined == 0 {
-        for key in &f.newly_aside {
-            first.push_str(&format!(" {key} was set aside."));
-        }
+    for key in &f.newly_aside {
+        first.push_str(&format!(" {key} was set aside."));
     }
     let next = match (f.next.as_slice(), f.release.state.as_str()) {
         ([a, b, ..], _) => format!("Next: {a}, then {b}."),
         ([a], _) => format!("Next: {a}."),
-        ([], "ready") => "Next: your Go.".to_string(),
         ([], _) => "Next: nothing is left to build.".to_string(),
     };
     let needs = match f.asked.as_slice() {
-        [] => "Needs you: nothing yet.".to_string(),
+        [] => match (f.release.state.as_str(), f.release.pr_number) {
+            ("ready", _) => "Needs you: your Go.".to_string(),
+            ("handed_over", Some(number)) => format!("Needs you: the merge of pull request #{number}."),
+            _ => "Needs you: nothing yet.".to_string(),
+        },
         [first, rest @ ..] => {
             let more = if rest.is_empty() { String::new() } else { format!(" and {} more", rest.len()) };
             format!("Needs you: {} on {first}{more}.", count(f.asked.len(), "question"))
@@ -371,4 +383,42 @@ async fn write(
     .map_err(|e| Error::Other(e.to_string()))?;
     session.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts_of(state: &str, joined: usize, aside: &[&str], pr_number: Option<i32>) -> Facts {
+        let release = serde_json::from_value(json!({
+            "ticket_id": "KAN-1", "project_id": "p", "version": "5.12", "state": state, "branch": "release/5.12",
+            "base_branch": "main", "pause_reason": "", "pr_number": pr_number, "created_at": "2026-01-01", "updated_at": "2026-01-01",
+        }))
+        .expect("a release row");
+        let newly_aside = aside.iter().map(ToString::to_string).collect();
+        let (seen, team) = (Seen::default(), "Frontend team".to_string());
+        Facts { release, team, seen, joined, newly_aside, next: Vec::new(), asked: Vec::new(), chosen: Vec::new() }
+    }
+
+    #[test]
+    fn test_a_ticket_set_aside_is_named_beside_the_joined_ones() {
+        let out = lines(&facts_of("running", 3, &["KAN-211"], None), true);
+        assert_eq!(out[0], "Release 5.12: 3 tickets joined last night. KAN-211 was set aside.");
+    }
+
+    #[test]
+    fn test_a_go_and_a_merge_need_you() {
+        assert_eq!(lines(&facts_of("ready", 0, &[], None), false)[2], "Needs you: your Go.");
+        let handed = lines(&facts_of("handed_over", 0, &[], Some(7)), false);
+        assert_eq!(handed[2], "Needs you: the merge of pull request #7.");
+    }
+
+    #[test]
+    fn test_late_only_when_the_computer_started_after_the_time() {
+        let now = Utc::now();
+        let ago = |minutes| now - chrono::Duration::minutes(minutes);
+        assert!(late(72, now, ago(1)));
+        assert!(!late(72, now, ago(600)), "the time was set after it had passed");
+        assert!(!late(5, now, ago(1)));
+    }
 }

@@ -65,8 +65,12 @@ it('open, reopened, changed: another answer for a ticket that has not joined ans
   expect(words()).toContain('KAN-205, and KAN-206, 207 and 208 build on it');
   fireEvent.click(button('Change'));
   expect(button(/Short words/).getAttribute('aria-pressed')).toBe('true');
+  // the answered question is no longer a default: the list comes back empty
+  http.get.mockResolvedValue({ data: { choices: [] } });
   fireEvent.click(button('Codes'));
   await waitFor(() => expect(words()).toContain('Changed: Codes.'));
+  await waitFor(() => expect(http.get).toHaveBeenCalledTimes(2));
+  expect(words()).toContain('Changed: Codes.');
   expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'c' });
 });
 

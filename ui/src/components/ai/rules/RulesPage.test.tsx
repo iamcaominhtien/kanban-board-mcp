@@ -174,3 +174,26 @@ it('load_failed: says so and reads again', async () => {
   fireEvent.click(button('Back to Settings'));
   expect(onClose).toHaveBeenCalled();
 });
+
+it('editing: a list changed meanwhile never loses the other sentence', async () => {
+  await show();
+  fireEvent.click(button('Which role to call'));
+  fireEvent.change(sentence(), { target: { value: 'Which role calls' } });
+  // somebody else deletes the first sentence and adds one
+  now = { ...now, mayDecide: { ...lists, decides: ['Which role to call', 'A new one'] } };
+  act(() => events.tell('{"type":"ai.alone"}'));
+  await waitFor(() => expect(words()).toContain('A new one'));
+  fireEvent.keyDown(sentence(), { key: 'Enter' });
+  fireEvent.submit(sentence().closest('form') ?? sentence());
+  await waitFor(() => expect(http.patch).toHaveBeenCalled());
+  expect(sent().may_decide?.decides ?? sent().mayDecide.decides).toContain('A new one');
+});
+
+it('note_time: an hour of one digit is sent with two', async () => {
+  await show();
+  const time = screen.getByLabelText('Sent once a day, at');
+  fireEvent.change(time, { target: { value: '8:30' } });
+  fireEvent.submit(time.closest('form') as HTMLFormElement);
+  await waitFor(() => expect(http.patch).toHaveBeenCalled());
+  expect(Object.values(sent())).toContain('08:30');
+});

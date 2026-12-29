@@ -27,11 +27,18 @@ import {
 import '../../release/goal.css';
 import './rules.css';
 
-/** The sentence a person is writing: `at` is its place in the list, past the end for a new one. */
+/** The sentence a person is writing: its words as they were, null for a new one. A place in the list would point at
+ * another sentence once somebody else changed the list. */
 interface Editing {
   column: Column;
-  at: number;
+  original: string | null;
 }
+
+/** Where the sentence being written stands now: past the end for a new one, and for one that is no longer there. */
+const placeOf = (list: string[], original: string | null) => {
+  const at = original === null ? -1 : list.indexOf(original);
+  return at < 0 ? list.length : at;
+};
 
 /** What the last change came to. */
 type Outcome = 'deleting' | 'saving' | 'added' | 'saved' | { failed: AloneChange } | null;
@@ -155,17 +162,17 @@ function Sentences({
   off: boolean;
   editing: Editing | null;
   busy: boolean;
-  onEdit: (at: number) => void;
+  onEdit: (original: string | null) => void;
   onSave: (text: string) => void;
   onDelete: () => void;
   onCancel: () => void;
   onTime: () => void;
 }>) {
   const list = settings.mayDecide[column];
-  const here = editing?.column === column ? editing.at : null;
+  const here = editing?.column === column ? placeOf(list, editing.original) : null;
   const editor = (start: string, isNew: boolean) => (
     <Editor
-      key={here}
+      key={editing?.original ?? ''}
       start={start}
       isNew={isNew}
       last={!isNew && list.length === 1}
@@ -190,7 +197,7 @@ function Sentences({
             {off ? (
               <span className="ar-line">{text}</span>
             ) : (
-              <button type="button" className="ar-line" onClick={() => onEdit(at)}>
+              <button type="button" className="ar-line" onClick={() => onEdit(text)}>
                 {text}
               </button>
             )}
@@ -200,7 +207,7 @@ function Sentences({
       {here === list.length && editor('', true)}
       {!off && here !== list.length && (
         <li>
-          <TextLink onClick={() => onEdit(list.length)}>Add a sentence</TextLink>
+          <TextLink onClick={() => onEdit(null)}>Add a sentence</TextLink>
         </li>
       )}
     </Card>
@@ -230,7 +237,8 @@ function NoteTime({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!off && dirty && good) {
-      onSave(time);
+      // the server wants two digits for the hour
+      onSave(time && time.padStart(5, '0'));
       setDraft(null);
     }
   };
@@ -322,12 +330,20 @@ function Rules({
   const onSave = (column: Column) => (text: string) => {
     if (!editing) return;
     const list = settings.mayDecide[column];
-    const done = editing.at >= list.length ? 'added' : 'saved';
-    void store(column, changed(list, editing.at, text), 'saving', done);
+    const at = placeOf(list, editing.original);
+    const done = at >= list.length ? 'added' : 'saved';
+    void store(column, changed(list, at, text), 'saving', done);
   };
   const onDelete = (column: Column) => () => {
     if (!editing) return;
-    const list = changed(settings.mayDecide[column], editing.at, null);
+    const current = settings.mayDecide[column];
+    const at = placeOf(current, editing.original);
+    // somebody else removed it already
+    if (at >= current.length) {
+      setEditing(null);
+      return;
+    }
+    const list = changed(current, at, null);
     // a list cannot stay empty without a question
     if (!list.length) setAsking(column);
     else void store(column, list, 'deleting', null);
@@ -339,9 +355,9 @@ function Rules({
       off={off}
       editing={off ? null : editing}
       busy={busy}
-      onEdit={(at) => {
+      onEdit={(original) => {
         clear();
-        setEditing({ column, at });
+        setEditing({ column, original });
       }}
       onSave={onSave(column)}
       onDelete={onDelete(column)}
