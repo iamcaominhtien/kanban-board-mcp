@@ -1,6 +1,5 @@
 //! Describing a team for the API (`services/ai/teams.py`, lines 529 to 733).
 
-use chrono::Utc;
 use kb_ai::audit::round4;
 use kb_ai::providers::merged_config;
 use kb_ai::store::{active_runs, get_settings, loads};
@@ -71,7 +70,7 @@ async fn account_ref(session: &Session, profile: &ai_team::Model) -> Result<Valu
 
 /// `_usage_today`: the runs the team started since midnight UTC, their estimated cost and their tokens.
 async fn usage_today(session: &Session, member_id: &str) -> Result<Value, Error> {
-    let day = Utc::now().date_naive().to_string();
+    let day = kb_base::time::now().date_naive().to_string();
     let rows = ai_run::Entity::find()
         .filter(ai_run::Column::MemberId.eq(member_id))
         .filter(ai_run::Column::StartedAt.gte(day))

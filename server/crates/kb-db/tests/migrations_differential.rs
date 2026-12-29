@@ -79,6 +79,24 @@ const POST_PYTHON: [(&str, &str, &str); 5] = [
     ("idea_ai_settings", "weekly_grooming_at", ", weekly_grooming_at VARCHAR"),
 ];
 
+/// Tables a migration after the Python server made: asserted, then stripped like the request keys' table.
+fn strip_post_python_tables(dump: &mut Value) {
+    for table in ["board_commit", "review_finding", "ticket_check", "ai_question"] {
+        let data = dump["data"].as_object_mut().expect("data by table");
+        assert!(data.remove(table).is_some(), "{table} missing");
+        for rows in dump["schema"].as_object_mut().expect("schema by kind").values_mut() {
+            if let Some(rows) = rows.as_array_mut() {
+                rows.retain(|r| {
+                    r.get(0)
+                        .and_then(Value::as_str)
+                        .is_none_or(|n| n != table && !n.starts_with(&format!("ix_{table}_")))
+                });
+            }
+        }
+        dump["schema"].as_object_mut().expect("schema by kind").remove(table);
+    }
+}
+
 /// Asserts that the request keys' own table is there, then strips it: it is no part of the 4.x schema.
 fn strip_request_keys(dump: &mut Value) {
     let data = dump["data"].as_object_mut().expect("data by table");
@@ -230,6 +248,7 @@ async fn every_revision_upgrades_to_what_the_python_server_made_of_it() {
         assert_eq!(schema::current_revisions(&conn).await.unwrap(), [schema::head_revision()], "{name}");
         let mut actual = differential::dump(&conn, "sqlite").await;
         strip_request_keys(&mut actual);
+        strip_post_python_tables(&mut actual);
         strip_post_python_columns(&mut actual);
         let mut expected =
             if from_python { expected_from_python(&packed) } else { differential::expected("sqlite", name) };

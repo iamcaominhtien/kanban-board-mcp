@@ -945,11 +945,13 @@ fn schedule_calls() -> Vec<Step> {
             "s1",
             "/id",
         ),
+        // at a time the weekday schedule of the first ticket runs too, so that it is never the next one of the two and
+        // the list has the same order on every day of the week
         keep(
             "create: a repeat, the ticket in the fields",
             "",
             "ai_schedules",
-            json!({"action": "create", "project_id": "$p", "fields": {"ticket_id": "$t2", "member_id": "$helper", "kind": "repeat", "days": [1], "time": "07:00", "tz": "UTC"}}),
+            json!({"action": "create", "project_id": "$p", "fields": {"ticket_id": "$t2", "member_id": "$helper", "kind": "repeat", "days": [1], "time": "08:30", "tz": "UTC"}}),
             "s2",
             "/id",
         ),

@@ -13,7 +13,7 @@ Kanban Board is local-first. Your projects live on your computer. Nothing leaves
 
 | On your computer | Only when you use AI |
 | --- | --- |
-| The database (tickets, Docs, ideas), attachments and workspace folders, logs, and settings. API keys are kept in the system keychain in the desktop app. | The text of the question you ask, to the AI you chose: an API provider (Anthropic, OpenAI, Gemini or your own endpoint), or the signed-in CLI on your computer (for example Claude Code). |
+| The database (tickets, Docs, ideas), attachments and workspace folders, logs, and settings. The desktop app keeps the key that protects API keys in the system keychain on macOS and Windows, and on Linux in `~/.kanban-board/ai-secret.key`, readable only by you. | The text of the question you ask, to the AI you chose: an API provider (Anthropic, OpenAI, Gemini or your own endpoint), or the signed-in CLI on your computer (for example Claude Code). |
 
 The app has no account of its own and no telemetry in the guide’s scope. A feature that sends something shows **What will be sent** first (editor AI, Docs AI, Sketch AI), together with the cost.
 

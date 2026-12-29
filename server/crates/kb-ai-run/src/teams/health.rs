@@ -1,6 +1,5 @@
 //! Runner detection and health (`services/ai/teams.py`, lines 398 to 526).
 
-use chrono::Utc;
 use kb_ai::audit;
 use kb_ai::providers::providers;
 use kb_ai::store::{get_profile, now_iso, parse_iso};
@@ -149,7 +148,7 @@ pub fn note_run_outcome(
 /// that follows has a session of its own, which must not wait for this one's write.
 pub async fn health_check() -> Result<usize, Error> {
     let mut changed = 0;
-    let now = Utc::now();
+    let now = kb_base::time::now();
     let session = database::session();
     let ids: Vec<String> = ai_team::Entity::find().all(&session).await?.into_iter().map(|t| t.id).collect();
     accounts::check_all(&session, Some(ACCOUNT_STALE_S)).await.map_err(|err| Error::Other(err.to_string()))?;

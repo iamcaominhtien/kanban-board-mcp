@@ -1,6 +1,6 @@
 {
  "packs": {
-  "builtin_version": 11,
+  "builtin_version": 13,
   "format": "kanban-role-pack/1",
   "builtin": [
    {
@@ -57,9 +57,9 @@
      "persona"
     ],
     "persona": {
-     "sha256": "93c6538169b40f4e3641986332442deb299668e734b4c9ff8d142f779aee3e69",
-     "chars": 739,
-     "bytes": 739
+     "sha256": "ed981139e9ca19f40aab6aea44be703ecffbd57f1a9545d4d2d7fed9c241a990",
+     "chars": 814,
+     "bytes": 814
     },
     "rules": {
      "sha256": "5d6fbfe0cd138f6ed9a061a5823bdff787b48f299c63d72df2ca724db7da635b",
@@ -67,9 +67,9 @@
      "bytes": 158
     },
     "whole": {
-     "sha256": "11ea51f225fb683873f3d8f3150d9738967eeec901385d6a391a1080f0e191ca",
-     "chars": 1040,
-     "bytes": 1040
+     "sha256": "ef2592655568d4b61d5a6fb6e98ac1f391561a900992af52ca7e3cdda87c9b97",
+     "chars": 1115,
+     "bytes": 1115
     },
     "rest": {
      "sha256": "99e5600b29bd6d0bd9224d894e16926d4652005ddd796e106cfa7ebba688edba",
@@ -94,9 +94,9 @@
      "persona"
     ],
     "persona": {
-     "sha256": "fe2ca7e846d31d3bcbe5f77436fe2d027f76844f804c3c38e8e36ce86c96bffa",
-     "chars": 825,
-     "bytes": 825
+     "sha256": "1cba18cce911614a9395d3e19959d9b155826a384e95403896b4fdcb98ce19c5",
+     "chars": 934,
+     "bytes": 936
     },
     "rules": {
      "sha256": "5c9ee97589dca98c69a8461083827312c8aae0f4b0f1e9307e539b8a16b18c2c",
@@ -104,9 +104,9 @@
      "bytes": 158
     },
     "whole": {
-     "sha256": "ef15796cc49606f9cf4c55f63a27fea6530f2e5a53391ac77284e1afd8610768",
-     "chars": 1098,
-     "bytes": 1098
+     "sha256": "5c3c9ae5221fe64422fbd1df38e6059a8055aa393d46fc53856dd310acd912f4",
+     "chars": 1207,
+     "bytes": 1209
     },
     "rest": {
      "sha256": "ffea96ea882aa3d5f6632071d3dbfc1f93e164f8469ec3797bb25b68afedfe9a",
@@ -169,9 +169,9 @@
      "persona"
     ],
     "persona": {
-     "sha256": "58218be1504e3b686e140265b64c7317fdd9d337bf86916a2c9dc6504016f515",
-     "chars": 877,
-     "bytes": 877
+     "sha256": "0f7001e74e5ea97e0e34d323c60d7fe3338bf8c251e4601a0bfad2b2581790d2",
+     "chars": 936,
+     "bytes": 936
     },
     "rules": {
      "sha256": "56d73d84ed825797a9947b2852b03fafd1d28c666bfc8d87657cee43290ed618",
@@ -179,9 +179,9 @@
      "bytes": 159
     },
     "whole": {
-     "sha256": "29dd3561f4aee352cab68fed00c1f799faa6ab0c079a8f3b6c50a2e08f28fd8f",
-     "chars": 1232,
-     "bytes": 1232
+     "sha256": "487ef22156bc80607b7585e54d748d48bcb773c831b419f2fc193f4e6d60e00f",
+     "chars": 1291,
+     "bytes": 1291
     },
     "rest": {
      "sha256": "5ee147422bbab715d0447d391453b1c65533897ecb55cd9d0985ea36aff5aad3",
@@ -528,14 +528,14 @@
     "bytes": 906
    },
    "pm": {
-    "sha256": "e59cd3715cb875761c398762303af6d6495c13a2fa87ab091d9e024f4a191865",
-    "chars": 1097,
-    "bytes": 1097
+    "sha256": "c82f6923bf9431938dc332925b93f1dc3b0c47796d1d50dfec74e61972a3b334",
+    "chars": 1172,
+    "bytes": 1172
    },
    "ba": {
-    "sha256": "5428f8e56cbce06a80039d0ee6d85f31cd4b296d9da001c0357df74ecad4e5e4",
-    "chars": 1155,
-    "bytes": 1155
+    "sha256": "8aa13dc78855630a905fe2569763ebf64fb84c949319169f6e0c9fdddb7009b8",
+    "chars": 1264,
+    "bytes": 1266
    },
    "designer": {
     "sha256": "d1af55621d06e1897477d90cb205abd4c8119f64d935dd257287fda724b0c827",
@@ -543,9 +543,9 @@
     "bytes": 1417
    },
    "dev": {
-    "sha256": "5145b04ec3f19e1d8e48c1753e97665b968783ec657197534ef3be46ec32d49f",
-    "chars": 1289,
-    "bytes": 1289
+    "sha256": "bf95a64d6a58786e17bc2fd39d72dbbd9d13b417a059f3630922391eb0416481",
+    "chars": 1348,
+    "bytes": 1348
    },
    "reviewer": {
     "sha256": "16ac140b0441149c53c6547783c5cf244b2b6adfd5950cc2f38b9ba819163aff",
@@ -728,14 +728,14 @@
     "bytes": 698
    },
    "pm": {
-    "sha256": "0ad69f2718e42109e0683907e5514a16b53ab74750fcfa425c3ea2655a8aced2",
-    "chars": 914,
-    "bytes": 914
+    "sha256": "fc59c1fb279bab935a60f22a848a8f99f9ff93d2a9b32aced72d8f5f42b25d1c",
+    "chars": 989,
+    "bytes": 989
    },
    "ba": {
-    "sha256": "9774ea4b80f080e1c6d68a0c529f324f9678f854fdbadb68be9df6a574872d3b",
-    "chars": 985,
-    "bytes": 985
+    "sha256": "c77000e47b6842c08dcba81fbb5f36ede8ce09e8d16daab5f7f841a786f3e82f",
+    "chars": 1094,
+    "bytes": 1096
    },
    "designer": {
     "sha256": "0257f4b89151966ee3636b117be417b9b77d0cc7876733b444f48923300c166c",
@@ -743,9 +743,9 @@
     "bytes": 1164
    },
    "dev": {
-    "sha256": "edb644ba8d5ad436167f86e50fc11979e6f35865df036d63711c9ab040462c7a",
-    "chars": 1050,
-    "bytes": 1050
+    "sha256": "f80b6eb2c6ed50fadda412e66890599198c49552d073f58eebbd3ea79f8a4a1c",
+    "chars": 1109,
+    "bytes": 1109
    },
    "reviewer": {
     "sha256": "05223bf77f1c6fbcd1c52ddf1324e20fb2e3f20dd94e413c3cc0b069b46c3ffe",
@@ -784,9 +784,9 @@
    }
   },
   "catalogue": {
-   "sha256": "e5dcddc861998b92db64b206ace80a395cb00dfbba5f32da2af5a175c5744517",
-   "chars": 10310,
-   "bytes": 10310
+   "sha256": "75ca89d32f764edb1d6700bbbd983a4320c4d79b663bfcddfe3d13780706da86",
+   "chars": 10553,
+   "bytes": 10555
   },
   "team_packs": {
    "sha256": "ae825249463a7afdd4e5526e1a1d5694f8423f23e661f96785bb04306d2beb9a",
@@ -843,25 +843,25 @@
     "qa"
    ],
    "roles": {
-    "sha256": "4f170a975d668cf3f2e96f67c00ddada57013158bfbbf3cce07ac235d11ffec3",
-    "chars": 2386,
-    "bytes": 2386
+    "sha256": "774f87f0548b30ef64547cbd85e4df3f1efea450eff6110ced272829d2439bd5",
+    "chars": 2445,
+    "bytes": 2445
    },
    "agents": {
-    "sha256": "95b3d521b44f1a260e4186bf719615c7d20eabac7abb21627253b22a4cd507f8",
-    "chars": 2537,
-    "bytes": 2537
+    "sha256": "23d3986674872b6cad50f88e5a29e6be29471ef95f683d242ea936c1b7af91ec",
+    "chars": 2596,
+    "bytes": 2596
    },
    "agents_plain": {
-    "sha256": "633b580cf116c671ae92b29717f31034b3e891442140baadd3ea20a179aefed1",
-    "chars": 2465,
-    "bytes": 2465
+    "sha256": "7576f95ff3c4d8e25c33dc9f237ea3af8ab0b8f0b0422e44e653bddc4cfb3715",
+    "chars": 2524,
+    "bytes": 2524
    },
    "markdown": [
     {
-     "sha256": "1aed2818e67bd82f6e8ba766a18aad55006cca69071adba331abcad2e068ee08",
-     "chars": 956,
-     "bytes": 956,
+     "sha256": "dc8d3cd9fe56dff6c67de786021d7037e6e23a8f82219762b59fcde5fda1d5c3",
+     "chars": 1015,
+     "bytes": 1015,
      "key": "dev"
     },
     {
@@ -879,9 +879,9 @@
    ],
    "markdown_rules": [
     {
-     "sha256": "059612c665580fab0b80ca06687f052ab945b91871a7642f25385c2c39c65bbb",
-     "chars": 964,
-     "bytes": 964,
+     "sha256": "b44fa17e35a43cab1b9086f255fea451db1efa1441b518eee5e00eae66189eb7",
+     "chars": 1023,
+     "bytes": 1023,
      "key": "dev"
     },
     {
@@ -898,9 +898,9 @@
     }
    ],
    "public": {
-    "sha256": "4f170a975d668cf3f2e96f67c00ddada57013158bfbbf3cce07ac235d11ffec3",
-    "chars": 2386,
-    "bytes": 2386
+    "sha256": "774f87f0548b30ef64547cbd85e4df3f1efea450eff6110ced272829d2439bd5",
+    "chars": 2445,
+    "bytes": 2445
    }
   },
   "bugfix": {
@@ -909,25 +909,25 @@
     "reviewer"
    ],
    "roles": {
-    "sha256": "6bcbe0e33186afc02896f51a05122cb53e15999c5d4ac7971b1b91f16900e2a9",
-    "chars": 1769,
-    "bytes": 1769
+    "sha256": "3c8f3c56de1f7312d6b1a56c1c72502de8ac929bbda2a3639195912a4a24fb89",
+    "chars": 1828,
+    "bytes": 1828
    },
    "agents": {
-    "sha256": "e6acfe97ca06f2ef2270b3b698b829af42b59711080742ddfb486e2663fcdfae",
-    "chars": 1864,
-    "bytes": 1864
+    "sha256": "23831191512a5032d18ebc727c630f68fe7b8edf8019ccbe1493be728c8c6b31",
+    "chars": 1923,
+    "bytes": 1923
    },
    "agents_plain": {
-    "sha256": "57edfad8059d804f08b25c1f03cc9f466427d5f38f1a77b32d5f44febf163426",
-    "chars": 1816,
-    "bytes": 1816
+    "sha256": "32dda560c2c4c600a50ae4487003e13215fbf8a47fc870cc0da781180f8de3bb",
+    "chars": 1875,
+    "bytes": 1875
    },
    "markdown": [
     {
-     "sha256": "1aed2818e67bd82f6e8ba766a18aad55006cca69071adba331abcad2e068ee08",
-     "chars": 956,
-     "bytes": 956,
+     "sha256": "dc8d3cd9fe56dff6c67de786021d7037e6e23a8f82219762b59fcde5fda1d5c3",
+     "chars": 1015,
+     "bytes": 1015,
      "key": "dev"
     },
     {
@@ -939,9 +939,9 @@
    ],
    "markdown_rules": [
     {
-     "sha256": "059612c665580fab0b80ca06687f052ab945b91871a7642f25385c2c39c65bbb",
-     "chars": 964,
-     "bytes": 964,
+     "sha256": "b44fa17e35a43cab1b9086f255fea451db1efa1441b518eee5e00eae66189eb7",
+     "chars": 1023,
+     "bytes": 1023,
      "key": "dev"
     },
     {
@@ -952,9 +952,9 @@
     }
    ],
    "public": {
-    "sha256": "6bcbe0e33186afc02896f51a05122cb53e15999c5d4ac7971b1b91f16900e2a9",
-    "chars": 1769,
-    "bytes": 1769
+    "sha256": "3c8f3c56de1f7312d6b1a56c1c72502de8ac929bbda2a3639195912a4a24fb89",
+    "chars": 1828,
+    "bytes": 1828
    }
   },
   "feature_ui": {
@@ -967,25 +967,25 @@
     "user_tester"
    ],
    "roles": {
-    "sha256": "940f041225fd249b12faf12e091a90794f7190b2ea409aeeeca14c7addad51a0",
-    "chars": 5324,
-    "bytes": 5324
+    "sha256": "7e3d8cd2fb09781bd7f27aa7d2ee3846ba6c7c5797a26657fa45c38212d5545c",
+    "chars": 5458,
+    "bytes": 5458
    },
    "agents": {
-    "sha256": "2dcbc656311fb8d515aee98b5e5518277545c97102421237d1aecb1ee6007c76",
-    "chars": 5523,
-    "bytes": 5523
+    "sha256": "9210f7e339fa216c9b9f09306c13580fa9baa5a3f8b75051dd71957ab1d2fd58",
+    "chars": 5657,
+    "bytes": 5657
    },
    "agents_plain": {
-    "sha256": "1c89cf3f4b8226c0f92de1786e5f4a32d4ff99f8b16621af46f315ea5bed3d64",
-    "chars": 5379,
-    "bytes": 5379
+    "sha256": "ae54e53e8090457443f83765ebd53036d2d6154ad71f1e160afb2a6f72455722",
+    "chars": 5513,
+    "bytes": 5513
    },
    "markdown": [
     {
-     "sha256": "2a095720f32980150acf4e949bd4a8027304cd12e27999a933805eea083b207a",
-     "chars": 830,
-     "bytes": 830,
+     "sha256": "9781a436b75cf990186d8041edc0f4e9562208bfbedb75d2d187b52a48fe9cc0",
+     "chars": 905,
+     "bytes": 905,
      "key": "pm"
     },
     {
@@ -995,9 +995,9 @@
      "key": "designer"
     },
     {
-     "sha256": "1aed2818e67bd82f6e8ba766a18aad55006cca69071adba331abcad2e068ee08",
-     "chars": 956,
-     "bytes": 956,
+     "sha256": "dc8d3cd9fe56dff6c67de786021d7037e6e23a8f82219762b59fcde5fda1d5c3",
+     "chars": 1015,
+     "bytes": 1015,
      "key": "dev"
     },
     {
@@ -1021,9 +1021,9 @@
    ],
    "markdown_rules": [
     {
-     "sha256": "b7e45f0e0d6ce9acf7f86a5b802e58df33981a8767bc887f79387897be239446",
-     "chars": 838,
-     "bytes": 838,
+     "sha256": "20bbda95d77f38dc68adb4e02910d06649ae75df459e3d0ab752e00c87c42391",
+     "chars": 913,
+     "bytes": 913,
      "key": "pm"
     },
     {
@@ -1033,9 +1033,9 @@
      "key": "designer"
     },
     {
-     "sha256": "059612c665580fab0b80ca06687f052ab945b91871a7642f25385c2c39c65bbb",
-     "chars": 964,
-     "bytes": 964,
+     "sha256": "b44fa17e35a43cab1b9086f255fea451db1efa1441b518eee5e00eae66189eb7",
+     "chars": 1023,
+     "bytes": 1023,
      "key": "dev"
     },
     {
@@ -1058,9 +1058,9 @@
     }
    ],
    "public": {
-    "sha256": "940f041225fd249b12faf12e091a90794f7190b2ea409aeeeca14c7addad51a0",
-    "chars": 5324,
-    "bytes": 5324
+    "sha256": "7e3d8cd2fb09781bd7f27aa7d2ee3846ba6c7c5797a26657fa45c38212d5545c",
+    "chars": 5458,
+    "bytes": 5458
    }
   },
   "research": {
@@ -1070,64 +1070,64 @@
     "dev"
    ],
    "roles": {
-    "sha256": "843991a6805ec34fb3ca76ad41ff12b963a870a8ece9182b2076c7407ee62526",
-    "chars": 2955,
-    "bytes": 2955
+    "sha256": "9f69e8b1927ebd733018ede5ec9869d720711a7c3df1ae1b79869fe5f312c258",
+    "chars": 3198,
+    "bytes": 3200
    },
    "agents": {
-    "sha256": "fbeb55f581898e0420cad0d925777bbbd260633541443a76496d319a5230d2ec",
-    "chars": 3104,
-    "bytes": 3104
+    "sha256": "7ec05f2ccd4d679e1c3c29bf523e8b1f6840845fd4d1edf7098ae3d9f9aacfbb",
+    "chars": 3347,
+    "bytes": 3349
    },
    "agents_plain": {
-    "sha256": "043a84eac21039f9ec24cbf8896b0cac5a6eebe981585a2d2035156c640a66b6",
-    "chars": 3032,
-    "bytes": 3032
+    "sha256": "f03b78c3af4340a36ddba81e85b8e91025afcd0f0ba9a3017e4bcd1dddc1fced",
+    "chars": 3275,
+    "bytes": 3277
    },
    "markdown": [
     {
-     "sha256": "2a095720f32980150acf4e949bd4a8027304cd12e27999a933805eea083b207a",
-     "chars": 830,
-     "bytes": 830,
+     "sha256": "9781a436b75cf990186d8041edc0f4e9562208bfbedb75d2d187b52a48fe9cc0",
+     "chars": 905,
+     "bytes": 905,
      "key": "pm"
     },
     {
-     "sha256": "1e12cfa7322d03346e1e3287edba6c124c91c8967728578b38f8e8f4704634fe",
-     "chars": 900,
-     "bytes": 900,
+     "sha256": "63d36fefc052ea7c2fb0acfa3c2167f047b79946400f898356dfc589a6a61d25",
+     "chars": 1009,
+     "bytes": 1011,
      "key": "ba"
     },
     {
-     "sha256": "1aed2818e67bd82f6e8ba766a18aad55006cca69071adba331abcad2e068ee08",
-     "chars": 956,
-     "bytes": 956,
+     "sha256": "dc8d3cd9fe56dff6c67de786021d7037e6e23a8f82219762b59fcde5fda1d5c3",
+     "chars": 1015,
+     "bytes": 1015,
      "key": "dev"
     }
    ],
    "markdown_rules": [
     {
-     "sha256": "b7e45f0e0d6ce9acf7f86a5b802e58df33981a8767bc887f79387897be239446",
-     "chars": 838,
-     "bytes": 838,
+     "sha256": "20bbda95d77f38dc68adb4e02910d06649ae75df459e3d0ab752e00c87c42391",
+     "chars": 913,
+     "bytes": 913,
      "key": "pm"
     },
     {
-     "sha256": "52bf9673a8b0db70338861225ab033b0eaf00adb93357c3a06d461014927669f",
-     "chars": 908,
-     "bytes": 908,
+     "sha256": "85716fc769ceaf73ba7644cd1a5bb9632166b62603c4421158f9136810bed858",
+     "chars": 1017,
+     "bytes": 1019,
      "key": "ba"
     },
     {
-     "sha256": "059612c665580fab0b80ca06687f052ab945b91871a7642f25385c2c39c65bbb",
-     "chars": 964,
-     "bytes": 964,
+     "sha256": "b44fa17e35a43cab1b9086f255fea451db1efa1441b518eee5e00eae66189eb7",
+     "chars": 1023,
+     "bytes": 1023,
      "key": "dev"
     }
    ],
    "public": {
-    "sha256": "843991a6805ec34fb3ca76ad41ff12b963a870a8ece9182b2076c7407ee62526",
-    "chars": 2955,
-    "bytes": 2955
+    "sha256": "9f69e8b1927ebd733018ede5ec9869d720711a7c3df1ae1b79869fe5f312c258",
+    "chars": 3198,
+    "bytes": 3200
    }
   },
   "docs": {
@@ -1199,31 +1199,31 @@
     "data_analyst"
    ],
    "roles": {
-    "sha256": "f9489e358f581b3ea32fbad7f1ccedfc4ab9286327dd59f85ac757706ee5f030",
-    "chars": 9610,
-    "bytes": 9610
+    "sha256": "75aa2e63000b294ad16030587c4feaca7414b9d5d0f557b29fbf36515b0c7487",
+    "chars": 9853,
+    "bytes": 9855
    },
    "agents": {
-    "sha256": "810aa3d49220f0ce2571886a840a4fc2436fed94ccd77a9199e0e53d7d361f7d",
-    "chars": 10061,
-    "bytes": 10061
+    "sha256": "f3c311213e05b1d23f131726051da3643a24185be3ffabac21d18c5ab42fd8a0",
+    "chars": 10304,
+    "bytes": 10306
    },
    "agents_plain": {
-    "sha256": "b9cd89c0d83b5df442d2178d741db70f55f90a382634aa828056a8f2e8d0a5cf",
-    "chars": 9797,
-    "bytes": 9797
+    "sha256": "25bc010136e4747913c61e9b975bb26c2a3bc421b53ff88bb8fa5a48753e4663",
+    "chars": 10040,
+    "bytes": 10042
    },
    "markdown": [
     {
-     "sha256": "2a095720f32980150acf4e949bd4a8027304cd12e27999a933805eea083b207a",
-     "chars": 830,
-     "bytes": 830,
+     "sha256": "9781a436b75cf990186d8041edc0f4e9562208bfbedb75d2d187b52a48fe9cc0",
+     "chars": 905,
+     "bytes": 905,
      "key": "pm"
     },
     {
-     "sha256": "1e12cfa7322d03346e1e3287edba6c124c91c8967728578b38f8e8f4704634fe",
-     "chars": 900,
-     "bytes": 900,
+     "sha256": "63d36fefc052ea7c2fb0acfa3c2167f047b79946400f898356dfc589a6a61d25",
+     "chars": 1009,
+     "bytes": 1011,
      "key": "ba"
     },
     {
@@ -1233,9 +1233,9 @@
      "key": "designer"
     },
     {
-     "sha256": "1aed2818e67bd82f6e8ba766a18aad55006cca69071adba331abcad2e068ee08",
-     "chars": 956,
-     "bytes": 956,
+     "sha256": "dc8d3cd9fe56dff6c67de786021d7037e6e23a8f82219762b59fcde5fda1d5c3",
+     "chars": 1015,
+     "bytes": 1015,
      "key": "dev"
     },
     {
@@ -1283,15 +1283,15 @@
    ],
    "markdown_rules": [
     {
-     "sha256": "b7e45f0e0d6ce9acf7f86a5b802e58df33981a8767bc887f79387897be239446",
-     "chars": 838,
-     "bytes": 838,
+     "sha256": "20bbda95d77f38dc68adb4e02910d06649ae75df459e3d0ab752e00c87c42391",
+     "chars": 913,
+     "bytes": 913,
      "key": "pm"
     },
     {
-     "sha256": "52bf9673a8b0db70338861225ab033b0eaf00adb93357c3a06d461014927669f",
-     "chars": 908,
-     "bytes": 908,
+     "sha256": "85716fc769ceaf73ba7644cd1a5bb9632166b62603c4421158f9136810bed858",
+     "chars": 1017,
+     "bytes": 1019,
      "key": "ba"
     },
     {
@@ -1301,9 +1301,9 @@
      "key": "designer"
     },
     {
-     "sha256": "059612c665580fab0b80ca06687f052ab945b91871a7642f25385c2c39c65bbb",
-     "chars": 964,
-     "bytes": 964,
+     "sha256": "b44fa17e35a43cab1b9086f255fea451db1efa1441b518eee5e00eae66189eb7",
+     "chars": 1023,
+     "bytes": 1023,
      "key": "dev"
     },
     {
@@ -1350,9 +1350,9 @@
     }
    ],
    "public": {
-    "sha256": "f9489e358f581b3ea32fbad7f1ccedfc4ab9286327dd59f85ac757706ee5f030",
-    "chars": 9610,
-    "bytes": 9610
+    "sha256": "75aa2e63000b294ad16030587c4feaca7414b9d5d0f557b29fbf36515b0c7487",
+    "chars": 9853,
+    "bytes": 9855
    }
   },
   "None": {
@@ -1362,25 +1362,25 @@
     "qa"
    ],
    "roles": {
-    "sha256": "4f170a975d668cf3f2e96f67c00ddada57013158bfbbf3cce07ac235d11ffec3",
-    "chars": 2386,
-    "bytes": 2386
+    "sha256": "774f87f0548b30ef64547cbd85e4df3f1efea450eff6110ced272829d2439bd5",
+    "chars": 2445,
+    "bytes": 2445
    },
    "agents": {
-    "sha256": "95b3d521b44f1a260e4186bf719615c7d20eabac7abb21627253b22a4cd507f8",
-    "chars": 2537,
-    "bytes": 2537
+    "sha256": "23d3986674872b6cad50f88e5a29e6be29471ef95f683d242ea936c1b7af91ec",
+    "chars": 2596,
+    "bytes": 2596
    },
    "agents_plain": {
-    "sha256": "633b580cf116c671ae92b29717f31034b3e891442140baadd3ea20a179aefed1",
-    "chars": 2465,
-    "bytes": 2465
+    "sha256": "7576f95ff3c4d8e25c33dc9f237ea3af8ab0b8f0b0422e44e653bddc4cfb3715",
+    "chars": 2524,
+    "bytes": 2524
    },
    "markdown": [
     {
-     "sha256": "1aed2818e67bd82f6e8ba766a18aad55006cca69071adba331abcad2e068ee08",
-     "chars": 956,
-     "bytes": 956,
+     "sha256": "dc8d3cd9fe56dff6c67de786021d7037e6e23a8f82219762b59fcde5fda1d5c3",
+     "chars": 1015,
+     "bytes": 1015,
      "key": "dev"
     },
     {
@@ -1398,9 +1398,9 @@
    ],
    "markdown_rules": [
     {
-     "sha256": "059612c665580fab0b80ca06687f052ab945b91871a7642f25385c2c39c65bbb",
-     "chars": 964,
-     "bytes": 964,
+     "sha256": "b44fa17e35a43cab1b9086f255fea451db1efa1441b518eee5e00eae66189eb7",
+     "chars": 1023,
+     "bytes": 1023,
      "key": "dev"
     },
     {
@@ -1417,9 +1417,9 @@
     }
    ],
    "public": {
-    "sha256": "4f170a975d668cf3f2e96f67c00ddada57013158bfbbf3cce07ac235d11ffec3",
-    "chars": 2386,
-    "bytes": 2386
+    "sha256": "774f87f0548b30ef64547cbd85e4df3f1efea450eff6110ced272829d2439bd5",
+    "chars": 2445,
+    "bytes": 2445
    }
   },
   "nope": {
@@ -1429,25 +1429,25 @@
     "qa"
    ],
    "roles": {
-    "sha256": "4f170a975d668cf3f2e96f67c00ddada57013158bfbbf3cce07ac235d11ffec3",
-    "chars": 2386,
-    "bytes": 2386
+    "sha256": "774f87f0548b30ef64547cbd85e4df3f1efea450eff6110ced272829d2439bd5",
+    "chars": 2445,
+    "bytes": 2445
    },
    "agents": {
-    "sha256": "95b3d521b44f1a260e4186bf719615c7d20eabac7abb21627253b22a4cd507f8",
-    "chars": 2537,
-    "bytes": 2537
+    "sha256": "23d3986674872b6cad50f88e5a29e6be29471ef95f683d242ea936c1b7af91ec",
+    "chars": 2596,
+    "bytes": 2596
    },
    "agents_plain": {
-    "sha256": "633b580cf116c671ae92b29717f31034b3e891442140baadd3ea20a179aefed1",
-    "chars": 2465,
-    "bytes": 2465
+    "sha256": "7576f95ff3c4d8e25c33dc9f237ea3af8ab0b8f0b0422e44e653bddc4cfb3715",
+    "chars": 2524,
+    "bytes": 2524
    },
    "markdown": [
     {
-     "sha256": "1aed2818e67bd82f6e8ba766a18aad55006cca69071adba331abcad2e068ee08",
-     "chars": 956,
-     "bytes": 956,
+     "sha256": "dc8d3cd9fe56dff6c67de786021d7037e6e23a8f82219762b59fcde5fda1d5c3",
+     "chars": 1015,
+     "bytes": 1015,
      "key": "dev"
     },
     {
@@ -1465,9 +1465,9 @@
    ],
    "markdown_rules": [
     {
-     "sha256": "059612c665580fab0b80ca06687f052ab945b91871a7642f25385c2c39c65bbb",
-     "chars": 964,
-     "bytes": 964,
+     "sha256": "b44fa17e35a43cab1b9086f255fea451db1efa1441b518eee5e00eae66189eb7",
+     "chars": 1023,
+     "bytes": 1023,
      "key": "dev"
     },
     {
@@ -1484,9 +1484,9 @@
     }
    ],
    "public": {
-    "sha256": "4f170a975d668cf3f2e96f67c00ddada57013158bfbbf3cce07ac235d11ffec3",
-    "chars": 2386,
-    "bytes": 2386
+    "sha256": "774f87f0548b30ef64547cbd85e4df3f1efea450eff6110ced272829d2439bd5",
+    "chars": 2445,
+    "bytes": 2445
    }
   },
   "configs": [
@@ -1535,14 +1535,14 @@
      "custom"
     ],
     "roles": {
-     "sha256": "c20f8bca9d398dec6e038d723be3d7a8efd9618399808194a1722b5b9dff5052",
-     "chars": 2536,
-     "bytes": 2536
+     "sha256": "3a823feff1763ee6a8b4c85cb5cec68bef0973a9c8eea23e8c9fae91a31417f5",
+     "chars": 2595,
+     "bytes": 2595
     },
     "agents": {
-     "sha256": "cf9fe4d85bf6a48f6b29fbc138a4f30bdf5675f6d9f4ab126da9b72f48c4faa2",
-     "chars": 2558,
-     "bytes": 2558
+     "sha256": "80cf5fdc35b6cf8536dbad6bcc5b433db5938028cbd8c271e0e55aedd5806299",
+     "chars": 2617,
+     "bytes": 2617
     }
    },
    {
@@ -1638,14 +1638,14 @@
      "triage"
     ],
     "roles": {
-     "sha256": "496d0d366cd03919afe1368087c0e158f6da106cf31fd99f85da53b2b51724cc",
-     "chars": 9394,
-     "bytes": 9394
+     "sha256": "3424b287a18f93a6e41dc9f9e96f9a1953478b0bda3cef274ffd743749ee573e",
+     "chars": 9562,
+     "bytes": 9564
     },
     "agents": {
-     "sha256": "ab059c1d1293d4a218841615e82591391e20d724df217d366ea91f9c87dfac15",
-     "chars": 9637,
-     "bytes": 9637
+     "sha256": "7ba88f24b87d6b2b34617dc9a79c2159137a8915c94709207d91dd00c18c0213",
+     "chars": 9805,
+     "bytes": 9807
     }
    },
    {
@@ -1659,14 +1659,14 @@
      "qa"
     ],
     "roles": {
-     "sha256": "4f170a975d668cf3f2e96f67c00ddada57013158bfbbf3cce07ac235d11ffec3",
-     "chars": 2386,
-     "bytes": 2386
+     "sha256": "774f87f0548b30ef64547cbd85e4df3f1efea450eff6110ced272829d2439bd5",
+     "chars": 2445,
+     "bytes": 2445
     },
     "agents": {
-     "sha256": "9bf011c79d59092a79045b43f73d880d2570756846a3eba6d2257ad46381bec1",
-     "chars": 2480,
-     "bytes": 2480
+     "sha256": "72f0d6d1dbf2eb2de6a7e36a663c15fc5eaebfa017362bbf5b40a7cf365db26f",
+     "chars": 2539,
+     "bytes": 2539
     }
    },
    {
@@ -1680,14 +1680,14 @@
      "qa"
     ],
     "roles": {
-     "sha256": "4f170a975d668cf3f2e96f67c00ddada57013158bfbbf3cce07ac235d11ffec3",
-     "chars": 2386,
-     "bytes": 2386
+     "sha256": "774f87f0548b30ef64547cbd85e4df3f1efea450eff6110ced272829d2439bd5",
+     "chars": 2445,
+     "bytes": 2445
     },
     "agents": {
-     "sha256": "9bf011c79d59092a79045b43f73d880d2570756846a3eba6d2257ad46381bec1",
-     "chars": 2480,
-     "bytes": 2480
+     "sha256": "72f0d6d1dbf2eb2de6a7e36a663c15fc5eaebfa017362bbf5b40a7cf365db26f",
+     "chars": 2539,
+     "bytes": 2539
     }
    }
   ],
@@ -1744,25 +1744,25 @@
    [
     "working-a-ticket",
     {
-     "sha256": "48f02569f090cf121fd3664364b6d68eb4b1b1287e5fc5ca0a974c593eeb33bb",
-     "chars": 4160,
-     "bytes": 4160
+     "sha256": "6bafe12afa36f37b68ed8cb7443c6b641801980384e48e44fefa5730384a97c8",
+     "chars": 6817,
+     "bytes": 6845
     }
    ],
    [
     "working-with-tickets",
     {
-     "sha256": "07f08e9a9e1a4fcbca6c95fc09080bd3eeefc895c944b0cffdc24583f9b56866",
-     "chars": 10892,
-     "bytes": 10911
+     "sha256": "d7abbc827cfba3679224fe737f13fe742d4f4c41219c79428224b05bd28bd903",
+     "chars": 11547,
+     "bytes": 11575
     }
    ],
    [
     "evidence-and-handover",
     {
-     "sha256": "eee714a37315874ff89a032f160395238e614928f919423eb03b776e1ccb45a1",
-     "chars": 2660,
-     "bytes": 2670
+     "sha256": "0a5532e3cb0d9f2966d88aab5cfbe2e2790cd514f47df856fd49489f61521b49",
+     "chars": 3440,
+     "bytes": 3450
     }
    ],
    [
@@ -1776,17 +1776,17 @@
    [
     "asking-and-writing",
     {
-     "sha256": "e510621cb14529726521a0f7286bf32b0a2e61c9eb3bba698b66e809969882ee",
-     "chars": 2222,
-     "bytes": 2224
+     "sha256": "f24b1059edb806916616b3ff302ab9f38d5c4e055e37f84694771550c57bd26e",
+     "chars": 2572,
+     "bytes": 2574
     }
    ],
    [
     "working-together",
     {
-     "sha256": "be50952de1c129c5afa19ed42cfb22c9571601f1617abb7ef8749fe3c2600377",
-     "chars": 3929,
-     "bytes": 3929
+     "sha256": "a3cb1174335aed4e61e38310cee641536c9768d6256239c06e009ce301277513",
+     "chars": 4089,
+     "bytes": 4089
     }
    ],
    [
@@ -1808,9 +1808,9 @@
    [
     "brainstorming",
     {
-     "sha256": "75c4dea2a9768024631509881469facf3c1d41649a422f9eb28c984bf762bc02",
-     "chars": 2543,
-     "bytes": 2631
+     "sha256": "3fd391674ab700ae942e08eea58f79d348db9e85d6a4c74d063f077fac94852a",
+     "chars": 2574,
+     "bytes": 2662
     }
    ],
    [
@@ -1856,41 +1856,41 @@
    [
     "role-pm",
     {
-     "sha256": "ae0275ffbceba6eb5cf58c93b7c5833222179c2ef535aff2b0506e37ef29f80c",
-     "chars": 3229,
-     "bytes": 3234
+     "sha256": "4aaf7f5419638015f4425c0303e98d77457801e80f31143ee1001eec28c712f1",
+     "chars": 3937,
+     "bytes": 3939
     }
    ],
    [
     "role-ba",
     {
-     "sha256": "1e90e3416ee0180c91f9afbdcf0506e71abb684b99ccec6609fba9321859949c",
-     "chars": 6499,
-     "bytes": 6528
+     "sha256": "8df9354c09f290b1896de025673513809ea0c8cd8d5e6ad8678ee95c1709d3af",
+     "chars": 7027,
+     "bytes": 7070
     }
    ],
    [
     "role-dev",
     {
-     "sha256": "449fe4def26c29527470005dc7ecd6414ab03f7726261ec9a2827ccc8335f3bf",
-     "chars": 3289,
-     "bytes": 3289
+     "sha256": "6f44f99bab2555df8127527a78887403cb348f97d6f0e6a89b588a2755759ccf",
+     "chars": 3626,
+     "bytes": 3626
     }
    ],
    [
     "role-reviewer",
     {
-     "sha256": "23d1630133841e087b05bd061c09219e452977bbe8fdc6da1f9b19dfd3e41ede",
-     "chars": 2499,
-     "bytes": 2505
+     "sha256": "2f0e9dec7ff368fb16886464b19282f11b7ec5dfb797b1e8382e77586cc37f4f",
+     "chars": 2992,
+     "bytes": 2998
     }
    ],
    [
     "role-qa",
     {
-     "sha256": "a9a208822af6952c79a13eb1fa02dc8f3c8b361025c19444c328ff5aaa6f9d7a",
-     "chars": 2755,
-     "bytes": 2763
+     "sha256": "6d3d06a5c674016408708dcf64e3af0f825972f25720a1a34bc9d95de8193d96",
+     "chars": 2960,
+     "bytes": 2968
     }
    ],
    [
@@ -1982,7 +1982,7 @@
    },
    {
     "name": "working-a-ticket",
-    "description": "REQUIRED for every AI member (the lead and each role) before any work on a ticket: how to work it from the first read to the report, and how to leave the ticket (status, criteria, closing comment) so a person sees what happened. Read the project first, plan, stay in your role, review your own work, report only what you did and saw.",
+    "description": "REQUIRED for every AI member (the lead and each role) before any work on a ticket: how to work it from the first read to the report, and how to leave the ticket (status, criteria, closing comment) so a person sees what happened. Read the project first, plan, stay in your role, review your own work, report only what you did and saw. Read it too before you write or split a ticket: it holds the ticket form.",
     "role": null,
     "craft_roles": null,
     "always_on": true
@@ -2189,13 +2189,13 @@
     ],
     [
      "skills/asking-and-writing/SKILL.md",
-     "e510621cb14529726521a0f7286bf32b0a2e61c9eb3bba698b66e809969882ee",
-     2224
+     "f24b1059edb806916616b3ff302ab9f38d5c4e055e37f84694771550c57bd26e",
+     2574
     ],
     [
      "skills/brainstorming/SKILL.md",
-     "75c4dea2a9768024631509881469facf3c1d41649a422f9eb28c984bf762bc02",
-     2631
+     "3fd391674ab700ae942e08eea58f79d348db9e85d6a4c74d063f077fac94852a",
+     2662
     ],
     [
      "skills/canvas-design/SKILL.md",
@@ -2324,8 +2324,8 @@
     ],
     [
      "skills/evidence-and-handover/SKILL.md",
-     "eee714a37315874ff89a032f160395238e614928f919423eb03b776e1ccb45a1",
-     2670
+     "0a5532e3cb0d9f2966d88aab5cfbe2e2790cd514f47df856fd49489f61521b49",
+     3450
     ],
     [
      "skills/keeping-memory/SKILL.md",
@@ -2344,13 +2344,13 @@
     ],
     [
      "skills/role-ba/SKILL.md",
-     "1e90e3416ee0180c91f9afbdcf0506e71abb684b99ccec6609fba9321859949c",
-     6528
+     "8df9354c09f290b1896de025673513809ea0c8cd8d5e6ad8678ee95c1709d3af",
+     7070
     ],
     [
      "skills/role-ba/templates/bugfix-spec.md",
-     "86ab1c6e56fa533474c0f9aca29611184030ce4a97d24a57ef4e1b67edef9aac",
-     746
+     "c320dbc0f4e1f46e3e5d844d9974a5be42aaa0dcbf9d64fab07acd0c7689ea52",
+     785
     ],
     [
      "skills/role-ba/templates/data-dictionary.md",
@@ -2364,18 +2364,18 @@
     ],
     [
      "skills/role-ba/templates/example-map.md",
-     "b99dbd66b45c40ce7313716ddf593c4b45f131a82715e30932282d08d6d1c35c",
-     561
+     "44a6b92b6e2ca0cb501144d7c993b963f8b5df99c7ec66085f6078b433770321",
+     658
     ],
     [
      "skills/role-ba/templates/examples/feature-spec-example.md",
-     "36925a1d75ee58499e5ce45414dd6fe257520e78bb921398a949ef5bdcce7390",
-     2978
+     "df18b959f5f19c43dad9eb565c891cd0f5e5a32bcf034cf563690c17871c6107",
+     3253
     ],
     [
      "skills/role-ba/templates/feature-spec.md",
-     "f7068fb6592683cd0de7b1ce7b073752e0160ec791bd01a790a580aa65e73a78",
-     1901
+     "cb02bc96c3ad9c2a51729f5da1d1f73a03dbaee3e6c0fc042f5f803bd90b3835",
+     2021
     ],
     [
      "skills/role-ba/templates/nfr-checklist.md",
@@ -2389,8 +2389,8 @@
     ],
     [
      "skills/role-ba/templates/quality-checklist.md",
-     "e46e2959a5b175da4f22ce6950ad2224ce3b607af71ad8e1b354684d2736836e",
-     1451
+     "a47a87036049144c5014ebaa8ece3c893b708d02de6131c97b1ebb6590094b9b",
+     1657
     ],
     [
      "skills/role-ba/templates/use-case.md",
@@ -2404,8 +2404,8 @@
     ],
     [
      "skills/role-dev/SKILL.md",
-     "449fe4def26c29527470005dc7ecd6414ab03f7726261ec9a2827ccc8335f3bf",
-     3289
+     "6f44f99bab2555df8127527a78887403cb348f97d6f0e6a89b588a2755759ccf",
+     3626
     ],
     [
      "skills/role-devops/SKILL.md",
@@ -2414,18 +2414,18 @@
     ],
     [
      "skills/role-pm/SKILL.md",
-     "ae0275ffbceba6eb5cf58c93b7c5833222179c2ef535aff2b0506e37ef29f80c",
-     3234
+     "4aaf7f5419638015f4425c0303e98d77457801e80f31143ee1001eec28c712f1",
+     3939
     ],
     [
      "skills/role-qa/SKILL.md",
-     "a9a208822af6952c79a13eb1fa02dc8f3c8b361025c19444c328ff5aaa6f9d7a",
-     2763
+     "6d3d06a5c674016408708dcf64e3af0f825972f25720a1a34bc9d95de8193d96",
+     2968
     ],
     [
      "skills/role-reviewer/SKILL.md",
-     "23d1630133841e087b05bd061c09219e452977bbe8fdc6da1f9b19dfd3e41ede",
-     2505
+     "2f0e9dec7ff368fb16886464b19282f11b7ec5dfb797b1e8382e77586cc37f4f",
+     2998
     ],
     [
      "skills/role-security-reviewer/SKILL.md",
@@ -2829,18 +2829,18 @@
     ],
     [
      "skills/working-a-ticket/SKILL.md",
-     "48f02569f090cf121fd3664364b6d68eb4b1b1287e5fc5ca0a974c593eeb33bb",
-     4160
+     "6bafe12afa36f37b68ed8cb7443c6b641801980384e48e44fefa5730384a97c8",
+     6845
     ],
     [
      "skills/working-together/SKILL.md",
-     "be50952de1c129c5afa19ed42cfb22c9571601f1617abb7ef8749fe3c2600377",
-     3929
+     "a3cb1174335aed4e61e38310cee641536c9768d6256239c06e009ce301277513",
+     4089
     ],
     [
      "skills/working-with-tickets/SKILL.md",
-     "07f08e9a9e1a4fcbca6c95fc09080bd3eeefc895c944b0cffdc24583f9b56866",
-     10911
+     "d7abbc827cfba3679224fe737f13fe742d4f4c41219c79428224b05bd28bd903",
+     11575
     ]
    ]
   },
@@ -2889,8 +2889,8 @@
      ],
      [
       "skills/working-a-ticket/SKILL.md",
-      "48f02569f090cf121fd3664364b6d68eb4b1b1287e5fc5ca0a974c593eeb33bb",
-      4160
+      "6bafe12afa36f37b68ed8cb7443c6b641801980384e48e44fefa5730384a97c8",
+      6845
      ]
     ]
    },
@@ -3302,13 +3302,13 @@
      ],
      [
       "skills/role-ba/SKILL.md",
-      "1e90e3416ee0180c91f9afbdcf0506e71abb684b99ccec6609fba9321859949c",
-      6528
+      "8df9354c09f290b1896de025673513809ea0c8cd8d5e6ad8678ee95c1709d3af",
+      7070
      ],
      [
       "skills/role-ba/templates/bugfix-spec.md",
-      "86ab1c6e56fa533474c0f9aca29611184030ce4a97d24a57ef4e1b67edef9aac",
-      746
+      "c320dbc0f4e1f46e3e5d844d9974a5be42aaa0dcbf9d64fab07acd0c7689ea52",
+      785
      ],
      [
       "skills/role-ba/templates/data-dictionary.md",
@@ -3322,18 +3322,18 @@
      ],
      [
       "skills/role-ba/templates/example-map.md",
-      "b99dbd66b45c40ce7313716ddf593c4b45f131a82715e30932282d08d6d1c35c",
-      561
+      "44a6b92b6e2ca0cb501144d7c993b963f8b5df99c7ec66085f6078b433770321",
+      658
      ],
      [
       "skills/role-ba/templates/examples/feature-spec-example.md",
-      "36925a1d75ee58499e5ce45414dd6fe257520e78bb921398a949ef5bdcce7390",
-      2978
+      "df18b959f5f19c43dad9eb565c891cd0f5e5a32bcf034cf563690c17871c6107",
+      3253
      ],
      [
       "skills/role-ba/templates/feature-spec.md",
-      "f7068fb6592683cd0de7b1ce7b073752e0160ec791bd01a790a580aa65e73a78",
-      1901
+      "cb02bc96c3ad9c2a51729f5da1d1f73a03dbaee3e6c0fc042f5f803bd90b3835",
+      2021
      ],
      [
       "skills/role-ba/templates/nfr-checklist.md",
@@ -3347,8 +3347,8 @@
      ],
      [
       "skills/role-ba/templates/quality-checklist.md",
-      "e46e2959a5b175da4f22ce6950ad2224ce3b607af71ad8e1b354684d2736836e",
-      1451
+      "a47a87036049144c5014ebaa8ece3c893b708d02de6131c97b1ebb6590094b9b",
+      1657
      ],
      [
       "skills/role-ba/templates/use-case.md",
@@ -3357,8 +3357,8 @@
      ],
      [
       "skills/role-dev/SKILL.md",
-      "449fe4def26c29527470005dc7ecd6414ab03f7726261ec9a2827ccc8335f3bf",
-      3289
+      "6f44f99bab2555df8127527a78887403cb348f97d6f0e6a89b588a2755759ccf",
+      3626
      ]
     ]
    },

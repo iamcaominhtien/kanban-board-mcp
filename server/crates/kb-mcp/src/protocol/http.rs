@@ -153,7 +153,7 @@ fn message_event(message: &Value) -> Bytes {
 
 /// The keep-alive comment `sse_starlette` sends every 15 seconds while a stream is open.
 fn ping_event() -> Bytes {
-    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S%.6f+00:00");
+    let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S%.6f+00:00"); // real time: a keep-alive, as a log line
     Bytes::from(format!(": ping - {now}\r\n\r\n"))
 }
 

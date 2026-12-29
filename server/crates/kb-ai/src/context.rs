@@ -152,6 +152,12 @@ pub fn ticket_block(ticket: &ticket::Model, ai_names: &HashSet<String>, options:
                     None => String::new(),
                 };
                 lines.push(format!("  {}. [{}] {}", i + 1, if done { "x" } else { " " }, text));
+                if let Some(check) = ac.get("check").and_then(Value::as_str).filter(|c| !c.is_empty()) {
+                    lines.push(format!("     Check: {}", redact(check)));
+                }
+                if let Some(status) = ac.pointer("/result/status").and_then(Value::as_str) {
+                    lines.push(format!("     Last result: {status}"));
+                }
             }
         }
     }

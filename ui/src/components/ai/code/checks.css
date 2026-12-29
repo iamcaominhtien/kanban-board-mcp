@@ -1,0 +1,502 @@
+/* The Checks section of a ticket, with the values of design/detail/tokens.css and parts.css. */
+
+.ck {
+  /* the gap before a part that opens, which it grows out of */
+  --ck-gap: 12px;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 16px 20px;
+  border: 1px solid #e3e8e5;
+  border-radius: 12px;
+  background-color: #fff;
+  color: #1e2a22;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.ck h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.ck-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ck-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.ck-muted {
+  color: #5b6b60;
+}
+
+.ck-mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+}
+
+.ck-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ck-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ck-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid #e3e8e5;
+  border-radius: 8px;
+  background-color: #fff;
+  color: #1e2a22;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.ck-btn:hover {
+  background-color: #f6faf7;
+}
+
+.ck-btn:active {
+  background-color: #e8efea;
+}
+
+.ck-btn-primary {
+  border-color: #2e6f40;
+  background-color: #2e6f40;
+  color: #fff;
+}
+
+.ck-btn-primary:hover {
+  border-color: #275e37;
+  background-color: #275e37;
+}
+
+.ck-btn-primary:active {
+  border-color: #1f4d2c;
+  background-color: #1f4d2c;
+}
+
+/* off, but with words that can be read and a place in the order of Tab */
+.ck-btn[aria-disabled='true'] {
+  border-color: #e3e8e5;
+  background-color: #eef3ef;
+  color: #5b6b60;
+  cursor: default;
+}
+
+.ck-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #2e6f40;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.ck-link:hover {
+  color: #275e37;
+}
+
+.ck-link:active {
+  color: #1f4d2c;
+}
+
+.ck button {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+
+.ck-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ck-row,
+.ck-more {
+  --ck-gap: 6px;
+}
+
+.ck-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+/* a closed part takes no room; the margin takes back the gap its place had */
+.ck-fold > div {
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+
+.ck-row > .ck-fold {
+  grid-column: 1 / -1;
+}
+
+.ck-fold-out {
+  pointer-events: none;
+}
+
+.ck-leaving {
+  position: absolute;
+  top: 46px;
+  right: 20px;
+  left: 20px;
+  pointer-events: none;
+}
+
+.ck button:focus-visible,
+.ck-output:focus-visible {
+  outline: 2px solid #2e6f40;
+  outline-offset: 2px;
+}
+
+.ck-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #e3e8e5;
+  border-radius: 8px;
+  background-color: #fbfcfb;
+  color: #3a4a3e;
+  font-size: 12px;
+}
+
+.ck-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ck-note-warn {
+  border-color: #f0dfa8;
+  background-color: #fef3d9;
+  color: #7a5a06;
+}
+
+.ck-note-bad {
+  border-color: #f0c4b8;
+  background-color: #fdece8;
+  color: #a5321e;
+}
+
+.ck-note .ck-link {
+  color: inherit;
+}
+
+.ck-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 10px 12px;
+  border: 1px solid #e3e8e5;
+  border-radius: 10px;
+  background-color: #fff;
+}
+
+.ck-row-bad {
+  border-color: #f0c4b8;
+}
+
+.ck-row > b {
+  font-weight: 700;
+}
+
+.ck-command {
+  overflow-wrap: anywhere;
+}
+
+.ck-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ck-more {
+  display: flex;
+  flex-direction: column;
+  grid-column: 1 / -1;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ck-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.ck-chip-grey {
+  background-color: #eef3ef;
+  color: #5b6b60;
+}
+
+.ck-chip-ok {
+  background-color: #e6f2ea;
+  color: #1f5a31;
+}
+
+.ck-chip-bad {
+  background-color: #fdece8;
+  color: #a5321e;
+}
+
+.ck-chip-work {
+  background-color: #dcebf8;
+  color: #244e78;
+}
+
+.ck-output {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: 200px;
+  margin: 0;
+  overflow: auto;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background-color: #14231b;
+  color: #dfeee3;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.ck-output small {
+  display: block;
+  color: #9fb8a7;
+  font-size: 11px;
+}
+
+.ck-output em {
+  color: #ffb3a1;
+  font-style: normal;
+}
+
+.ck-spin {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #c7d2cb;
+  border-top-color: #2f6fb0;
+  border-radius: 999px;
+  animation: ck-turn 700ms linear infinite;
+}
+
+.ck-skel {
+  height: 11px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #eef3ef 40%, #f6faf7 50%, #eef3ef 60%) 0 0 / 300% 100%;
+  animation: ck-shimmer 1400ms linear infinite;
+}
+
+/* the moves of design/detail: out is what enters, in is what leaves, settle is where a result comes to rest */
+@media (prefers-reduced-motion: no-preference) {
+  .ck {
+    --ck-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ck-in: cubic-bezier(0.4, 0, 1, 1);
+    --ck-settle: cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  .ck button {
+    transition:
+      background-color 120ms var(--ck-out),
+      border-color 120ms var(--ck-out),
+      outline-color 120ms var(--ck-out),
+      color 120ms var(--ck-out);
+  }
+
+  .ck-chip {
+    transition:
+      background-color 180ms var(--ck-out),
+      color 180ms var(--ck-out);
+  }
+
+  .ck-fold-in {
+    animation: ck-open 180ms var(--ck-out);
+  }
+
+  .ck-fold-out {
+    animation: ck-close 180ms var(--ck-in) forwards;
+  }
+
+  .ck-row-new,
+  .ck-again {
+    animation: ck-appear 180ms var(--ck-out);
+  }
+
+  /* a move of its own name: a row that has appeared once appears again when a stop ends it */
+  .ck-row-stopped {
+    animation: ck-appear-again 180ms var(--ck-out);
+  }
+
+  .ck-chip-in {
+    animation: ck-appear 180ms var(--ck-out);
+  }
+
+  .ck-chip-settle {
+    animation:
+      ck-appear 180ms var(--ck-out),
+      ck-settle 240ms var(--ck-settle);
+  }
+
+  .ck-face-in {
+    animation: ck-appear 120ms var(--ck-out);
+  }
+
+  .ck-face-running {
+    animation-duration: 180ms;
+  }
+
+  .ck-leaving {
+    animation: ck-fade-away 120ms var(--ck-in) forwards;
+  }
+}
+
+@keyframes ck-open {
+  from {
+    margin-top: calc(-1 * var(--ck-gap));
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+@keyframes ck-close {
+  to {
+    margin-top: calc(-1 * var(--ck-gap));
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+@keyframes ck-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ck-appear-again {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ck-fade-away {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ck-settle {
+  from {
+    transform: scale(0.9);
+  }
+}
+
+@keyframes ck-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ck-shimmer {
+  to {
+    background-position: -300% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ck-spin,
+  .ck-skel {
+    animation: none;
+  }
+}
+
+/* a finger needs 44 px */
+@media (max-width: 1100px) {
+  .ck-btn,
+  .ck-link {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .ck-note {
+    align-items: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .ck {
+    padding: 14px 12px;
+  }
+
+  .ck-leaving {
+    right: 12px;
+    left: 12px;
+  }
+
+  /* the name keeps its width; a long time and its chip go onto two lines instead of over it */
+  .ck-row {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+
+  .ck-row > :nth-child(2) {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .ck-side {
+    min-width: 0;
+  }
+
+  .ck-by {
+    order: 1;
+    width: 100%;
+  }
+}

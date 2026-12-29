@@ -1,0 +1,17 @@
+{
+ "pm":   { "letters": "PM",   "model": "pm",       "role": "Product manager" },
+ "ba":   { "letters": "BA",   "model": "ba",       "role": "Business analyst" },
+ "ux":   { "letters": "UX",   "model": "designer", "role": "Designer" },
+ "dev":  { "letters": "DEV",  "model": "dev",      "role": "Developer" },
+ "qa":   { "letters": "QA",   "model": "qa",       "role": "QA" },
+ "rev":  { "letters": "REV",  "model": "reviewer", "role": "Reviewer" },
+ "uat":  { "letters": "UAT",  "model": "tester",   "role": "User tester" },
+ "doc":  { "letters": "DOC",  "model": "writer",   "role": "Technical writer" },
+ "ops":  { "letters": "OPS",  "model": "devops",   "role": "DevOps" },
+ "sec":  { "letters": "SEC",  "model": "security", "role": "Security reviewer" },
+ "data": { "letters": "DATA", "model": "data",     "role": "Data analyst" },
+ "tri":  { "letters": "TRI",  "model": "triage",   "role": "Triage" },
+ "lead": { "letters": "LEAD", "model": "lead",     "role": "Team lead" },
+ "mcp":  { "letters": "MCP",  "model": "guest",    "role": "Your Claude Code" },
+ "plain": { "letters": "AI",  "model": "plain",    "role": "A role you added" }
+}

@@ -1,0 +1,811 @@
+/* The one table of names for the detailed design. Every colour, size, time, curve and layer of a page in this folder is
+   one of these; check.mjs fails on a value without a name.
+   Light: the values the app uses today (ui/src/index.css and the component styles named beside each).
+   Dark: the app has no dark look of its own yet except in the canvas editor, so dark takes that one ("Studio đêm",
+   ui/src/components/canvas/shell/look.css). */
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-weight: 200 800;
+  src: url(fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2) format('woff2');
+  unicode-range: U+100-130, U+132-148, U+14A-151, U+154-17E, U+1A0-1A1, U+1AF-1B0, U+1CD-1DC, U+1E00-1E9F, U+1EF2-1EF9;
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-weight: 200 800;
+  src: url(fonts/plus-jakarta-sans-vietnamese-wght-normal.woff2) format('woff2');
+  unicode-range: U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+300-301, U+303-304, U+308-309, U+323, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-weight: 200 800;
+  src: url(fonts/plus-jakarta-sans-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 400;
+  src: url(fonts/jetbrains-mono-vietnamese-400-normal.woff2) format('woff2');
+  unicode-range: U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+300-301, U+303-304, U+308-309, U+323, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 400;
+  src: url(fonts/jetbrains-mono-latin-400-normal.woff2) format('woff2');
+  unicode-range: U+0-FF, U+131, U+152-153, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-weight: 200 800;
+  src: url(fonts/bricolage-grotesque-latin-ext-wght-normal.woff2) format('woff2');
+  unicode-range: U+100-101, U+104-10F, U+112-127, U+12A-130, U+132-148, U+14A-151, U+154-17E, U+1CD-1CE, U+1E80-1E85, U+1E9E, U+1EF2-1EF9;
+}
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-weight: 200 800;
+  src: url(fonts/bricolage-grotesque-vietnamese-wght-normal.woff2) format('woff2');
+  unicode-range: U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+300-301, U+303-304, U+308-309, U+323, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-weight: 200 800;
+  src: url(fonts/bricolage-grotesque-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212;
+}
+
+:root,
+[data-look='light'] {
+  color-scheme: light;
+
+  /* Ground and text */
+  --page: #f6faf7; /* index.css --color-bg */
+  --surface: #ffffff; /* index.css --color-surface */
+  --surface-quiet: #fbfcfb; /* repoCommands.css .rc-card */
+  --tint: #f6faf7; /* the pointer is over a row: .ai-btn:hover, .row:hover */
+  --tint-pressed: #e8efea; /* new: the app draws no pressed look, one step darker than the tint */
+  --ink: #1e2a22; /* index.css --color-text-pri */
+  --body: #3a4a3e; /* AcceptanceCriteriaSection .text */
+  --muted: #5b6b60; /* index.css --color-text-sec */
+  --line: #e3e8e5; /* ai.css .ai-card */
+  --line-soft: #eef3ef; /* StoryPage .row */
+  --line-strong: #7d8f84; /* new: 3:1 on white for the edge of a field, an empty tick box and a radio; the app's #c7d2cb has 1.6:1 */
+  --line-dashed: #c7d2cb; /* AcceptanceCriteriaSection .addDashedBtn, .textCompleted */
+
+  /* Action */
+  --accent: #2e6f40; /* index.css --color-forest */
+  --accent-hover: #275e37; /* ai.css .ai-btn-primary:hover */
+  --accent-pressed: #1f4d2c; /* new: one step darker than the hover */
+  --on-accent: #ffffff;
+  --accent-soft: #f1f8f3; /* ai.css .ai-option-active */
+  --accent-line: #9cc9a8; /* ai.css .ai-option:hover */
+  --focus: #2e6f40; /* the ring around what the keyboard is on */
+  --off-bg: #eef3ef; /* a button that is off: a colour of its own, not opacity .45, so its words can be read */
+  --off-ink: #5b6b60;
+
+  /* Meanings: green done, red failed, amber needs you, blue at work, grey nothing yet */
+  --ok-bg: #e6f2ea; /* repoCommands.css .rc-pill-ok */
+  --ok-ink: #1f5a31;
+  --bad-bg: #fdece8; /* .rc-pill-bad */
+  --bad-ink: #a5321e;
+  --bad-line: #f0c4b8; /* ai.css .ai-notice-error */
+  --warn-bg: #fef3d9; /* .rc-pill-warn */
+  --warn-ink: #7a5a06;
+  --warn-line: #f0dfa8; /* .rc-row-fails */
+  --need-bg: #fffbef; /* today's items of Needs you: aiteam.css .at-need */
+  --need-line: #f0dba8;
+  --need-ink: #b8860b; /* .at-need-ico */
+  --work-bg: #dcebf8; /* .rc-pill-work */
+  --work-ink: #244e78;
+  --work-dot: #2f6fb0; /* index.css --color-todo */
+  --grey-bg: #eef3ef; /* .rc-pill-grey */
+  --grey-ink: #5b6b60;
+
+  /* A question */
+  --ask-bg: #f6f9fc; /* ticketWork.css .tw-question */
+  --ask-line: #b8c4d2;
+  --ask-muted: #526275; /* .tw-question uses #5b6f86; darkened to stay above 4.5:1 on every ground of the card */
+
+  /* Output of a command */
+  --term-bg: #14231b; /* .rc-out */
+  --term-ink: #dfeee3;
+  --term-muted: #9fb8a7;
+  --term-bad: #ffb3a1; /* new: the failing line inside the output */
+
+  /* Avatars: AI_COLORS in aiUi.tsx, on a 14% tint of themselves */
+  --team-frontend: #2f6fb0;
+  --team-frontend-bg: #e2ecf5;
+  --team-backend: #6d5dd3;
+  --team-backend-bg: #ebe9f9;
+  --outside: #5b6b60;
+  --outside-bg: #e8ebe9;
+  --board: #2e6f40;
+  --board-bg: #e2ebe4;
+  --badge-bg: #1e2a22;
+  --badge-ink: #ffffff;
+  --person-bg: #e6e9f5; /* CommentsSection .commentAvatar */
+  --person-ink: #4d519a;
+
+  /* Ticket types: LineIcon.tsx; the release is new */
+  --type-task: #2f6fb0;
+  --type-bug: #c4432a;
+  --type-feature: #2e6f40;
+  --type-chore: #5b6b60;
+  --type-story: #1b3a6b;
+  --type-release: #6d5dd3;
+  --type-release-bg: #ebe9f9;
+
+  --scrim: rgba(30, 42, 34, 0.38); /* ai.css .ai-overlay */
+  --shadow-pop: 0 12px 32px rgba(30, 42, 34, 0.16); /* StoryPage .menu */
+  --shimmer: #f6faf7; /* ai.css .ai-skel */
+
+  /* Type */
+  --font-text: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --text-10: 10px;
+  --text-11: 11px;
+  --text-12: 12px;
+  --text-13: 13px;
+  --text-14: 14px;
+  --text-15: 15px;
+  --text-18: 18px;
+  --text-22: 22px;
+  --weight-400: 400;
+  --weight-500: 500;
+  --weight-600: 600;
+  --weight-700: 700;
+  --weight-800: 800;
+  --leading-tight: 1.25;
+  --leading-text: 1.45;
+  --leading-code: 1.55;
+  --tracking-caps: 0.06em;
+
+  /* Space inside and between */
+  --space-0: 0px;
+  --space-1: 1px;
+  --space-2: 2px;
+  --space-3: 3px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-14: 14px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-28: 28px;
+  --space-32: 32px;
+
+  /* Sizes of things */
+  --size-6: 6px;
+  --size-8: 8px;
+  --size-11: 11px;
+  --size-13: 13px;
+  --size-14: 14px;
+  --size-16: 16px;
+  --size-18: 18px;
+  --size-20: 20px;
+  --size-22: 22px;
+  --size-24: 24px;
+  --size-26: 26px;
+  --size-27: 27px;
+  --size-28: 28px;
+  --size-30: 30px;
+  --size-34: 34px;
+  --size-36: 36px;
+  --size-touch: 44px; /* the smallest area a finger can press, at 390 and 820 */
+  --size-72: 72px;
+  --size-84: 84px;
+  --size-output: 200px; /* .rc-out max-height; longer output scrolls */
+  --size-menu: 220px;
+  --size-pop: 320px;
+  --size-chat: 380px; /* the chat docked beside a ticket */
+  --size-dialog: 480px;
+  --size-column: 720px; /* the main column of the ticket window at 1280 */
+  --size-panel: 1040px; /* the ticket window, TicketModal .panelDetail */
+  --width-390: 390px;
+  --width-820: 820px;
+  --width-1280: 1280px;
+
+  /* Lines and corners */
+  --edge: 1px;
+  --edge-mark: 1.5px;
+  --edge-focus: 2px;
+  --radius-3: 3px;
+  --radius-4: 4px;
+  --radius-6: 6px;
+  --radius-8: 8px;
+  --radius-10: 10px;
+  --radius-12: 12px;
+  --radius-round: 999px;
+
+  /* Time. A move uses one of these and nothing between them */
+  --ms-120: 120ms; /* the pointer comes or goes */
+  --ms-180: 180ms; /* something small folds, opens or changes colour */
+  --ms-240: 240ms; /* something enters */
+  --ms-280: 280ms; /* a row travels or a card settles */
+  --ms-700: 700ms; /* one turn of the ring that says "at work", ai.css .ai-spin */
+  --ms-1400: 1400ms; /* one pass of the shimmer, ai.css .ai-skel */
+  --ms-10000: 10000ms; /* the ten seconds to undo */
+  --curve-out: cubic-bezier(0.2, 0.8, 0.2, 1); /* enters */
+  --curve-in: cubic-bezier(0.4, 0, 1, 1); /* leaves */
+  --curve-settle: cubic-bezier(0.2, 0.9, 0.3, 1); /* a card comes to rest */
+  --curve-even: linear; /* time itself: the ring of ten seconds */
+
+  /* The team's own pages: the type and sizes of the boards in design/source/Auto*.dc.html (whole pixels) */
+  --font-head: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --text-16: 16px;
+  --text-17: 17px;
+  --text-19: 19px;
+  --text-20: 20px;
+  --text-27: 27px;
+  --text-42: 42px;
+  --text-56: 56px; /* AutoRules, the title, rounded down from 72 to stay on one line at 1280 */
+  --leading-head: 1.1;
+  --tracking-head: -0.03em;
+  --radius-16: 16px;
+  --radius-22: 22px;
+  --radius-24: 24px;
+  --radius-34: 34px;
+  --space-34: 34px;
+  --space-40: 40px;
+  --size-40: 40px;
+  --size-56: 56px;
+  --size-128: 128px;
+  --size-board: 1600px; /* AutoRelease and AutoGoal are 1600 wide */
+
+  /* What lies over what */
+  --layer-base: 0;
+  --layer-raised: 1;
+  --layer-menu: 30;
+  --layer-dialog: 1000;
+  --layer-bar: 2000; /* the bar of these pages, not part of the app */
+
+  /* ---- where things stand, B0b: only places, the pages count them for each window ---- */
+  /* a call on Home at 1600 × 1000: call.md, “Where things stand” */
+  --at-caller-x: 70px;
+  --at-caller-y: 330px;
+  --at-card-x: 520px;
+  --at-card-y: 420px;
+  --at-row-x: 1172px;
+  --at-row-y: 664px;
+  --at-row-step: 136px;
+  --at-take-y: 806px;
+  --at-line-y: 60px;
+  --at-line-step: 68px;
+  --at-list-y: 300px;
+  --at-tall-foot: 210px;
+  /* the same on an upright screen: from the foot, but for the first and the last */
+  --at-up-caller-x: 20px;
+  --at-up-caller: 1240px;
+  --at-up-card: 780px;
+  --at-up-tall-foot: 386px;
+  --at-up-row: 370px;
+  --at-up-take: 150px;
+  --at-up-list: 1140px;
+  --at-up-line: 126px;
+  /* a character on a card and on the shelf: cast.md */
+  --at-cast-right: 4px;
+  --at-cast-words: 118px;
+  --at-face-right: 10px;
+  --at-face-top: 8px;
+  --at-face-words: 64px;
+  --at-shelf-right: 200px;
+  --at-shelf-up: 188px;
+  --at-shelf-step: 180px;
+  --at-shelf-two: 36px;
+  /* a call over another app: corner.md */
+  --at-window-foot: 48px;
+  --at-window-caller-x: 568px;
+  --at-window-caller-y: 186px;
+  --at-window-card-x: 8px;
+  --at-window-card-foot: 60px;
+  --at-window-line-y: 330px;
+  --at-window-line-next: 28px;
+  --at-tab-foot: 132px;
+  --at-badge-out: 14px;
+  --at-badge-up: 16px;
+  --at-note-right: 24px;
+  --at-note-foot: 238px;
+  /* the lock screen, the clock from the top, the others above the foot: lock.md */
+  --at-clock-y: 40px;
+  --at-clock-y-wide: 44px;
+  --at-clock-y-upright: 166px;
+  --at-lock-columns: 722px;
+  --at-lock-columns-asks: 778px;
+  --at-lock-columns-upright: 1184px;
+  --at-lock-widgets: 260px;
+  --at-lock-banner: 252px;
+  --at-lock-password: 88px;
+}
+
+/* The look of the team's own pages (goal, plan, rules, release page), taken from the boards. Only the names change
+   their worth inside `.home`, so every shared part (button, chip, option, field, dialog) takes the board's colours
+   without a second definition. Dark: the dark boards (AutoRules, AutoTicket: navy and cream). */
+.home,
+[data-look='light'] .home,
+.home .is-paper,
+[data-look='dark'] .home .is-paper {
+  --page: #fffbee; /* AutoGoal, the card */
+  --surface: #ffffff; /* AutoGoal, the PM's bubble and the point cards */
+  --surface-quiet: #f3e9c8; /* AutoGoal, the right column */
+  --tint: #fbf3da; /* new: the pointer is over a row, between the card and the right column */
+  --tint-pressed: #efe3bc; /* AutoTicket, the address in the example */
+  --ink: #0e1a3a;
+  --body: #25304f; /* new: between the ink and the label colour */
+  --muted: #45506b; /* AutoGoal, the labels */
+  --line: #eadfbc; /* AutoRelease, between two rows */
+  --line-soft: #f1e8cb;
+  --line-strong: #7a7258; /* new: 3:1 for the edge of a field; the board's #a89c72 has 2.6:1 */
+  --line-dashed: #a89c72; /* AutoRelease, the picture boxes */
+  --accent: #0e1a3a; /* the main button of the boards is the ink itself */
+  --accent-hover: #1c2b55;
+  --accent-pressed: #2a3b6b;
+  --on-accent: #fff6dc;
+  --accent-soft: #e4ebf9; /* AutoRules, the light blue card, one step lighter */
+  --accent-line: #2f55b0;
+  --focus: #2f55b0;
+  --off-bg: #e9e1c2; /* AutoGoal, “Plan it” while it is off */
+  --off-ink: #545a6b;
+  --ok-bg: #cfe4cb; /* AutoGoal #a5cba0, lighter so 11 px text stays readable */
+  --ok-ink: #14361c;
+  --bad-bg: #f9d3cc;
+  --bad-ink: #7d1f10;
+  --bad-line: #e59a8a;
+  --warn-bg: #ffe9bf; /* AutoRelease, the accept button of a set-aside ticket */
+  --warn-ink: #5a3a00;
+  --warn-line: #f4a02c;
+  --need-bg: #f4a02c; /* AutoRelease, the card of the ticket set aside */
+  --need-line: #f4a02c;
+  --need-ink: #0e1a3a;
+  --work-bg: #d6e3f7; /* AutoRules, the blue card */
+  --work-ink: #14305e;
+  --work-dot: #2f55b0;
+  --grey-bg: #ede6cc;
+  --grey-ink: #454b5e;
+  --ask-bg: #ffffff;
+  --ask-line: #eadfbc;
+  --ask-muted: #45506b;
+  --head-bg: #13224a; /* AutoRelease, the head */
+  --head-ink: #fff6dc;
+  --head-sub: #c4d2f0;
+  --head-line: #2f4178;
+  --stone-in: #a5cba0; /* the road: in, at work, set aside, not started */
+  --stone-work: #8fb0ea;
+  --stone-aside: #f4a02c;
+  --stone-todo: #5a688f;
+  --stone-ink: #0e1a3a;
+  --road-band: #22366e;
+  --picture-ink: #5a5338;
+  --night-bg: #0b1533; /* AutoRules, the ground; the same in light and dark */
+  --night-panel: #13224a;
+  --night-ink: #fff6dc;
+  --night-sub: #c4d2f0;
+  --rule-blue: #d6e3f7; /* AutoRules, the three columns */
+  --rule-yellow: #f8d978;
+  --rule-orange: #ffc36b;
+  --note-paper: #fffbee; /* AutoRules, the morning note */
+  --board-ink: #0e1a3a;
+  --tick-bg: #1f7a46; /* AutoRelease, the tick of a ticket that is in */
+  --tick-ink: #ffffff;
+}
+[data-look='dark'] .home {
+  --page: #0b1533; /* AutoRules, the ground */
+  --surface: #17244d;
+  --surface-quiet: #111d42;
+  --tint: #1d2c5a;
+  --tint-pressed: #26376b;
+  --ink: #fff6dc;
+  --body: #e5e0cc;
+  --muted: #c4d2f0;
+  --line: #2f4178;
+  --line-soft: #243464;
+  --line-strong: #8092c4;
+  --line-dashed: #8092c4;
+  --accent: #fff6dc;
+  --accent-hover: #ffffff;
+  --accent-pressed: #e6dcbc;
+  --on-accent: #0b1533;
+  --accent-soft: #26376b;
+  --accent-line: #8fb0ea;
+  --focus: #8fb0ea;
+  --off-bg: #243464;
+  --off-ink: #b3c0e0;
+  --ok-bg: #1f4531;
+  --ok-ink: #c4e8bf;
+  --bad-bg: #4a2320;
+  --bad-ink: #ffc3b6;
+  --bad-line: #8a4438;
+  --warn-bg: #4a3812;
+  --warn-ink: #ffdf9e;
+  --warn-line: #f4a02c;
+  --need-bg: #f4a02c;
+  --need-line: #f4a02c;
+  --need-ink: #0e1a3a;
+  --work-bg: #213a70;
+  --work-ink: #d6e3f7;
+  --work-dot: #8fb0ea;
+  --grey-bg: #243464;
+  --grey-ink: #d3dbf0;
+  --ask-bg: #17244d;
+  --ask-line: #2f4178;
+  --ask-muted: #c4d2f0;
+  --head-bg: #070e25;
+  --head-ink: #fff6dc;
+  --head-sub: #c4d2f0;
+  --head-line: #2f4178;
+  --stone-in: #a5cba0;
+  --stone-work: #8fb0ea;
+  --stone-aside: #f4a02c;
+  --stone-todo: #5a688f;
+  --stone-ink: #0e1a3a;
+  --road-band: #22366e;
+  --picture-ink: #c4d2f0;
+}
+
+
+/* Home, the live desktop (gh-502): the boards in design/source, WidgetKit, HaMenu, HaSet, WgTry, Home*. Sizes are
+   board pixels at the design size of each ratio; the whole Home scales from there. */
+:root {
+  --space-5: 5px;
+  --space-9: 9px;
+  --space-11: 11px;
+  --space-13: 13px;
+  --space-15: 15px;
+  --space-18: 18px;
+  --space-22: 22px;
+  --space-30: 30px;
+  --space-36: 36px;
+  --space-44: 44px;
+  --size-4: 4px;
+  --size-10: 10px;
+  --size-12: 12px;
+  --size-32: 32px;
+  --size-42: 42px;
+  --size-46: 46px;
+  --size-48: 48px;
+  --size-50: 50px;
+  --size-52: 52px;
+  --size-63: 63px;
+  --size-70: 70px;
+  --size-78: 78px;
+  --size-86: 86px;
+  --size-94: 94px;
+  --size-136: 136px;
+  --size-140: 140px;
+  --size-150: 150px;
+  --opacity-dim: 0.4; /* the board behind while the widgets are arranged */
+  --space-24-up: -24px; /* where a panel that comes down starts */
+  --size-154: 154px;
+  --size-148: 148px;
+  --size-160: 160px;
+  --size-168: 168px;
+  --size-196: 196px;
+  --size-200: 200px;
+  --size-232: 232px;
+  --size-260: 260px;
+  --size-294: 294px;
+  --size-300: 300px;
+  --size-324: 324px;
+  --size-360: 360px;
+  --size-420: 420px;
+  --size-448: 448px;
+  --size-700: 700px;
+  --size-820: 820px;
+  --radius-14: 14px;
+  --radius-15: 15px;
+  --radius-18: 18px;
+  --radius-26: 26px;
+  --radius-28: 28px;
+  --text-26: 26px;
+  --text-44: 44px;
+  --text-50: 50px;
+  --text-58: 58px;
+  --text-96: 96px;
+  --size-602: 602px;
+  --space-96: 96px;
+  --column-back: -308px; /* one column to the left: a card travels in from there */
+  --column-on: 308px; /* one column to the right: a card travels back from there */
+  --row-up: -77px; /* one half card and its gap */
+  --row-down: 77px;
+  --row-up-two: -154px; /* a whole card and its gap */
+  --row-down-two: 154px; /* one row of the shelf */
+  --column-two: 308px; /* two squares: a 2 × 1 widget and its gap */
+  --column-two-back: -308px;
+  --size-910: 910px;
+  --size-1000: 1000px; /* the height of the 16x10 design size */
+  --mask-fade: linear-gradient(to bottom, #000 78%, transparent); /* a long question fades where it goes on */
+  --scale-mini: 0.45; /* the lock screen and its widgets drawn small inside Settings */
+  --space-64: 64px;
+  --text-136: 136px; /* Lk916, the same on an upright screen */
+  --text-116: 116px; /* Lk169 and Lk219, the same on a wide screen */
+  --text-104: 104px; /* LkNames, the clock of the lock screen */
+  --shadow-clock: 0 2px 16px rgba(4, 10, 30, 0.9); /* the halo that keeps the bare clock readable on the painting */
+  --ms-2000: 2000ms; /* one loop of a star: 16 frames of 125 ms (starry-night.json) */
+  --ms-4000: 4000ms;
+  --leading-num: 1.2; /* the big numbers of a widget: the least the glyphs of Bricolage fit in */
+  --leading-big: 1.12; /* a widget's main sentence */
+  --leading-body: 1.3;
+  --leading-note: 1.35;
+  --leading-help: 1.4;
+  --tracking-num: -0.05em;
+  --tracking-big: -0.02em;
+  --layer-painting: 0;
+  --layer-widget: 2;
+  --layer-moving: 8; /* the one card or widget that travels */
+  --layer-panel: 11;
+  --layer-shade: 10;
+  --layer-gallery: 12;
+  --ms-60: 60ms;
+  --ms-260: 260ms; /* WgTry: the gallery comes in */
+  --ms-420: 420ms; /* a card changes column */
+  --ms-600: 600ms; /* a widget changes size, a layout changes */
+  --ms-900: 900ms; /* icons fly into Apps */
+  --ms-1200: 1200ms; /* the board makes room for a third row, step by step */
+  --ms-3000: 3000ms; /* "Show numbers" */
+  --ms-6000: 6000ms; /* why an answer failed stays for six seconds */
+  --ms-60000: 60000ms; /* the sample day */
+  --curve-move: cubic-bezier(0.45, 0, 0.2, 1); /* something travels across the board */
+}
+
+/* The colours of Home with The Starry Night. B16 gives the other six paintings their own worth of the same names; the
+   pages of Home have no dark look: the painting is the look. */
+.desk {
+  --desk-z: 1; /* the scale Home is drawn at; desk.js sets it on the element */
+  --night: #0e1a3a; /* text on light, the board's navy */
+  --navy: #13224a; /* headers, chips and dark widgets */
+  --navy-hover: #1d3268;
+  --navy-deep: #1b2e62; /* the Apps tile */
+  --cream: #fff6dc; /* text on navy */
+  --cream-soft: #fff9e6;
+  --paper: #fffbee; /* panels: gallery, layouts, settings */
+  --sand: #efe3bc; /* a select, a quiet button */
+  --sand-soft: #f3e9c8; /* the side of the gallery */
+  --orange: #f4a02c; /* needs you */
+  --late: #ee7f3b; /* overdue */
+  --yellow: #f8d04a; /* to review; the focus ring on the painting */
+  --butter: #fbe7a1; /* the suggested layout */
+  --butter-soft: #ffe9bf; /* the second answer button */
+  --sky: #d6e3f7; /* pale blue widgets */
+  --work: #a3c1ea; /* at work */
+  --blue: #2f55b0; /* a switch that is on */
+  --green: #a5cba0; /* done */
+  --own: #c9cdf5; /* a card worked on by the owner's Claude */
+  --quiet: #45506b; /* help text on paper */
+  --red-ink: #8f2a12; /* a failure on a light ground */
+  --amber-ink: #7a4300;
+  --label: #b9c9ea; /* a label on navy */
+  --checks-ink: #eaf1ff;
+  /* the drawings of WidgetKit, the cards and the avatars */
+  --paint-cypress: #1d3b30;
+  --paint-wave-night: #20366f;
+  --paint-wave-dim: #2a407a;
+  --road-band: #22366e;
+  --lift-tilt: -3deg;
+  --paint-house: #3a5590;
+  --paint-wave-mid: #3d5fa8;
+  --paint-wave: #4a74cf;
+  --paint-wave-light: #6f95db;
+  --paint-wave-sky: #8fb0e8;
+  --paint-leaf: #7fa36f;
+  --paint-leaf-dim: #4c7a5b;
+  --paint-lime: #d9d38d;
+  --paint-sun-pale: #fff3c4;
+  --paint-sun-soft: #fbe08a;
+  --paint-sun-deep: #f7b93e;
+  --paint-amber: #efa92b;
+  --paint-roof-bad: #d9482b;
+  --paint-red: #b5371b;
+  --paint-ochre: #b8620a;
+  --paint-brown: #a35200;
+  --paint-coral: #ff7a5c;
+  --paint-coral-soft: #ff9c80;
+  --paint-mint: #b9e3b0;
+  --paint-mist: #eaf1ff;
+  --paint-slate: #5b6f95;
+  --paint-moss: #5b6b60;
+  --paint-grey: #8c96a8;
+  --paint-violet: #a98be8;
+  --paint-indigo: #4a48b8;
+  --paint-leaf-paper: #f2f7e6;
+  --paint-fern: #2e6f40;
+  --paint-umber: #8a3b12;
+  --paint-umber-dark: #8a3b00;
+  --paint-lamp: #fffbea;
+  --paint-sand: #e6c79a;
+  --paint-clock: #fff1d2;
+  --app-blue: #2f6fb0;
+  --app-indigo: #3e489c;
+  --app-slate: #4a5c50;
+  --app-rust: #b4571f;
+  --app-violet: #6d5dd3;
+  --app-red: #a33420;
+  --app-gold: #8a6a0a;
+  --paint-failed: #f6d3c6;
+  --paint-waiting: #c3d6f2;
+  --white: #ffffff;
+  --dash-rest: rgb(14 26 58 / 20%); /* a step not done yet, on a card */
+  --size-7: 7px;
+  --size-180: 180px;
+  --size-720: 720px;
+  --size-214: 214px;
+  --space-92: 92px;
+  --text-25: 25px;
+  --text-74: 74px;
+  --num-trim: -0.18em; /* a big number's line is taller than the boards draw it: it is taken back above and below */
+  --card-todo: #f7f0d8;
+  --line-paper: #d9cca0; /* the edge of a field on paper */
+  --line-field: #8a7c4c; /* 3:1 on paper for the edge of a field or a switch that is off */
+  --line-navy: #6d7fb0; /* 3:1 on navy */
+  --veil: rgba(8, 14, 36, 0.5); /* behind a panel */
+  --drop: rgba(248, 208, 74, 0.22); /* where a dragged widget lands */
+  --shadow-widget: 0 10px 24px rgba(5, 12, 34, 0.42); /* every thing on the painting: it keeps text readable */
+  --shadow-panel: 0 20px 50px rgba(5, 12, 34, 0.6);
+  --shadow-none: 0 0 0 0 transparent; /* a move from no shadow */
+  --shadow-hit: inset 0 0 0 3px currentColor; /* the pointer is over a whole widget */
+  --shadow-hit-pressed: inset 0 0 0 5px currentColor;
+  --ring: #2f55b0; /* the focus ring on paper */
+  /* ---- characters, the call and the lock screen (B0b, cast.css) ---- */
+  /* the team colour a character's board takes; in the app it comes from the team */
+  --team-frontend: #2e6f40;
+  --team-backend: #4a48b8;
+  --team-docs: #b8327a;
+  --team-none: #4a5878; /* a team without a colour, and an outside AI */
+  --team-light: #6b6b3a; /* a very light team colour after it is darkened */
+  --dim-call: rgba(8, 14, 36, 0.7); /* Home behind a caller (CallTry) */
+  --glow-foot: rgba(6, 12, 32, 0.42); /* the shadow a caller stands on */
+  --shadow-call: 0 20px 50px rgba(5, 12, 34, 0.6); /* the question card of a call */
+  --shadow-tab: 0 10px 24px rgba(0, 0, 0, 0.45); /* the tab at the edge */
+  --app-ground: #1e2230; /* another app under the corner window: a mock */
+  --app-ink: #9aa4c0;
+  --app-line: #2b3145;
+  --app-accent: #7fb0ff;
+  --lock-line: #c9d4f2; /* the dashed edge of the password's place */
+  --rule-paper: #e6dab4; /* between two answers in a list */
+  --size-92: 92px;
+  --size-96: 96px;
+  --size-118: 118px;
+  --size-126: 126px;
+  --size-138: 138px;
+  --size-166: 166px;
+  --size-176: 176px;
+  --size-460: 460px;
+  --size-340: 340px;
+  --size-520: 520px;
+  --size-540: 540px;
+  --size-560: 560px;
+  --size-620: 620px;
+  --size-640: 640px;
+  --size-860: 860px; /* the window of a call over another app (#520) */
+  --size-756: 756px;
+  --size-1040: 1040px;
+  --size-pop-call: 30px; /* the square that points from a card to its speaker */
+  --space-7: 7px;
+  --space-26: 26px;
+  --space-48: 48px;
+  --space-118: 118px;
+  --space-204: 204px;
+  --radius-5: 5px;
+  --radius-30: 30px;
+  --text-29: 29px;
+  --leading-question: 1.12;
+  --tracking-lock: -0.02em;
+  /* a sheet moves one frame at a time: 320 px of the drawing each, 16 frames or 8 */
+  --strip-16: -4800px;
+  --strip-8: -2240px;
+  /* one loop of each state: frames × milliseconds of design/home/characters */
+  --ms-1040: 1040ms; /* ask */
+  --ms-1120: 1120ms; /* done */
+  --ms-1360: 1360ms; /* stuck */
+  --ms-1440: 1440ms; /* work */
+  --ms-1840: 1840ms; /* rest */
+  /* the times of a call */
+  --ms-200: 200ms; /* a fade where movement is reduced */
+  --ms-300: 300ms; /* Home dims */
+  --ms-320: 320ms; /* a card pops out */
+  --ms-400: 400ms; /* a new card takes no click yet */
+  --ms-1500: 1500ms; /* one cheer */
+  --ms-1800: 1800ms; /* one breath of the ring under a caller */
+  --ms-5000: 5000ms; /* a character that finished stays on its card */
+  --ms-8000: 8000ms; /* the dimming ends */
+  --ms-20000: 20000ms; /* the corner window shrinks */
+  --ms-30000: 30000ms;
+  --ms-600000: 600000ms; /* the one reminder after "Later" */
+  --curve-pop: cubic-bezier(0.2, 1.3, 0.4, 1); /* a card pops out of its speaker */
+  /* a sitting sheet stands 5 px left and 8 px up of 320 from a standing one: drawn so, every state has one ground point */
+  --foot-sit: -1.5625% -2.5%;
+  --foot-none: 0% 0%;
+  /* where a caller, the corner window and the walking lead come from */
+  --run-x: -420px;
+  --run-y: 60px;
+  --run-win: 300px;
+  --to-card-x: 700px; /* from the caller to the card of its ticket, when it goes back for later */
+  --to-card-y: -40px;
+  --walk-back: -79px; /* one stone of an 11-stone road */
+  --walk-step: 79px;
+}
+
+[data-look='dark'] {
+  color-scheme: dark;
+  --type-task: #8fbdea;
+  --type-bug: #f09a86;
+  --type-feature: #8fd0a3;
+  --type-chore: #a3b6a9;
+  --type-story: #9fb6e6;
+  --type-release: #b9aef5;
+  --type-release-bg: #2b2748;
+  --page: #101613;
+  --surface: #18211c;
+  --surface-quiet: #1c2621;
+  --tint: #222e27;
+  --tint-pressed: #2c3a32;
+  --ink: #e8f0ea;
+  --body: #d3dfd6;
+  --muted: #a3b6a9;
+  --line: #324238;
+  --line-soft: #26332c;
+  --line-strong: #6f8578;
+  --line-dashed: #6f8578;
+  --accent: #7ee2a0;
+  --accent-hover: #9aeab5;
+  --accent-pressed: #b5f0c9;
+  --on-accent: #0c1a11;
+  --accent-soft: #213a2b;
+  --accent-line: #4d8a63;
+  --focus: #7ee2a0;
+  --off-bg: #26332c;
+  --off-ink: #a3b6a9;
+  --ok-bg: #213a2b;
+  --ok-ink: #9aeab5;
+  --bad-bg: #3d1f19;
+  --bad-ink: #ffb09f;
+  --bad-line: #6b3529;
+  --warn-bg: #3a3014;
+  --warn-ink: #ffe29a;
+  --warn-line: #5e4f22;
+  --need-bg: #262315;
+  --need-line: #5e4f22;
+  --need-ink: #d9a93a;
+  --work-bg: #182a42;
+  --work-ink: #b8d3ff;
+  --work-dot: #8ab4ff;
+  --grey-bg: #26332c;
+  --grey-ink: #b4c4b9;
+  --ask-bg: #1b2530;
+  --ask-line: #41566d;
+  --ask-muted: #a9bacd;
+  --term-bg: #0b120e;
+  --term-ink: #dfeee3;
+  --term-muted: #9fb8a7;
+  --term-bad: #ffb3a1;
+  --team-frontend: #9cc4ff;
+  --team-frontend-bg: #1d2f45;
+  --team-backend: #c3b8ff;
+  --team-backend-bg: #2b2646;
+  --outside: #b4c4b9;
+  --outside-bg: #2c3a32;
+  --board: #7ee2a0;
+  --board-bg: #213a2b;
+  --badge-bg: #e8f0ea;
+  --badge-ink: #18211c;
+  --person-bg: #2b2f52;
+  --person-ink: #c6caff;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --shimmer: #2c3a32;
+}
+
+/* The rules page is a night board whatever the look (AutoRules). What lies on it in a light colour is .is-paper. */
+.home.is-night {
+  --page: var(--night-bg);
+  --surface: var(--night-panel);
+  --surface-quiet: var(--night-panel);
+  --ink: var(--night-ink);
+  --body: var(--night-ink);
+  --muted: var(--night-sub);
+  --tint: var(--night-panel);
+  --accent: var(--night-ink);
+  --on-accent: var(--night-bg);
+  --focus: #f8d04a;
+}

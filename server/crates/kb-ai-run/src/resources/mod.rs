@@ -19,7 +19,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 
-use chrono::Utc;
 use kb_ai::runner_link;
 use kb_ai::store::{get_settings, loads};
 use kb_base::{pyjson, time};
@@ -219,7 +218,7 @@ fn row(
 /// The Resources tab: the machine, the project's limits, every running run and the recently ended ones.
 pub async fn snapshot(project_id: &str) -> Result<Map<String, Value>, DbErr> {
     let mut machine = read_machine();
-    let cutoff = time::iso(&(Utc::now() - chrono::Duration::seconds(ENDED_SHOWN_S)));
+    let cutoff = time::iso(&(kb_base::time::now() - chrono::Duration::seconds(ENDED_SHOWN_S)));
     let session = database::session();
     let settings = get_settings(&session, project_id).await?;
     let mut live_ids: Vec<String> =

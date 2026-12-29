@@ -20,5 +20,8 @@ async fn get_power() -> ApiResult<Json<Value>> {
 /// The computer woke up: look at every run the board thinks is running.
 async fn post_wake() -> ApiResult<Json<Map<String, Value>>> {
     let session = kb_db::session();
-    Ok(Json(svc_power::after_wake(&session).await?))
+    let out = svc_power::after_wake(&session).await?;
+    // a suggestion whose time passed while the computer slept waits five more minutes
+    kb_ai_run::questions::after_wake().await?;
+    Ok(Json(out))
 }

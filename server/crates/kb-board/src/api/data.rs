@@ -154,6 +154,13 @@ async fn upgrade_file(path: &Path) -> Result<(), String> {
     upgraded
 }
 
+/// A clock that a test moved is not for the rows of a backup. Said before they are there: the AI runner sees them as
+/// soon as they are, and starts what waits for a time.
+fn end_moved_clock() {
+    #[cfg(debug_assertions)]
+    kb_base::time::refuse_clock("a backup is being imported");
+}
+
 /// Replace the data of the PostgreSQL or MySQL database in use with the imported file. What was there is copied to a
 /// SQLite file first and put back if anything fails.
 async fn import_into_server(incoming: &Path) -> Result<(), String> {
@@ -162,6 +169,7 @@ async fn import_into_server(incoming: &Path) -> Result<(), String> {
     upgrade_file(incoming).await?;
     let backup = scratch_db("before-import").map_err(|err| err.to_string())?;
     hook.copy_current_to_sqlite(&backup).await?;
+    end_moved_clock();
     let _ = kb_db::conn().close_by_ref().await;
     let mut outcome = hook.copy_sqlite_into_current(incoming).await;
     if let Err(err) = &outcome {
@@ -443,6 +451,7 @@ async fn import_data(multipart: Result<Multipart, MultipartRejection>) -> ApiRes
     }
 
     let swapped = async {
+        end_moved_clock();
         // Dispose current engine before replacing the DB file
         let _ = kb_db::conn().close_by_ref().await;
 

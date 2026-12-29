@@ -60,7 +60,7 @@ try {
     let server;
     const started = Date.now();
     try {
-      server = await startServer(tg);
+      server = await startServer(tg, { clock: !!sc.clock });
       const s = await new Session({ browser, server, scenario: sc, reportDir, apiFallback404: tg === 'rust' && !args.includes('--no-api-404') }).open();
       try {
         await sc.run(s);

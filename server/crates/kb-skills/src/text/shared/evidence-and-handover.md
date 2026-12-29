@@ -13,7 +13,17 @@ People and the next AI judge your work by what they can see on the ticket, not b
 - **Never invent evidence.** A screenshot of something else, output you did not get, or a "should work" is worse than
   saying it could not be shown.
 
+## Record how each criterion was checked
+The ticket keeps, per criterion, the check's result and the commit it ran on. Keep this order: **commit, then check,
+then record** (`ticket_items item='criterion' action='record_result'`, `status` `pass` or `fail`, the `commit` you
+checked, a `note` with what you ran and saw). A pass ticks the criterion, a fail unticks it. After a later change to
+the branch the result reads as "passed on an older version": record **every** criterion again. Changing a criterion's
+words or check removes its result.
+
 ## Hand it over
+The ticket's description says what is wanted (its form is in `working-a-ticket`); what you did and how it went goes in
+the work log and comments, not in the description (a link to a spec or canvas the work is built from may go there).
+
 A role (a subagent) answers the lead with what it found or did, concretely: files, commands, results, and what is
 left. The lead's final report (the JSON the run asks for) does the same for the ticket's people: status, summary,
 branch, tests, open items. Write either so the reader can act without reading the whole run.

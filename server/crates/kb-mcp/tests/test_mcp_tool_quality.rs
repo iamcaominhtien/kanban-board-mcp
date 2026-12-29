@@ -211,9 +211,11 @@ async fn test_the_tool_list_stays_compact() {
     // (53,202 measured), then `append_files` on update (about +130).
     // docs_write then says to run a result's `watch.command` in the background (+about 175): a real agent ignored the
     // same instruction when it was only in the result's `note`: 53,574 measured.
+    // Ticket gh-490 (a criterion's check and result, review findings: record_result, finding add/list/update and their
+    // parameters): 54,653 measured.
     // The bounds leave some room; raise them on purpose, with what was added, never by reflex.
-    assert!(default < 53_700, "default tool list is {default} characters (about {} tokens)", default / 4);
-    assert!(full < 56_550, "full tool list is {full} characters (about {} tokens)", full / 4);
+    assert!(default < 55_000, "default tool list is {default} characters (about {} tokens)", default / 4);
+    assert!(full < 57_900, "full tool list is {full} characters (about {} tokens)", full / 4);
     if target() == Target::Python {
         assert!(default < full);
         // the measure is the Python test's: the numbers of its comment, within the bounds

@@ -270,6 +270,10 @@ pub const DEFAULTS: &[(&str, &str, Default)] = &[
     ("ai_chat_message", "tokens_out", Default::Int(0)),
     ("ai_chat_message", "metered", Default::Bool(true)),
     ("ai_chat_message", "feedback", Default::Str("{}")),
+    ("ai_question", "level", Default::Str("stops")),
+    ("ai_question", "options", Default::Str("[]")),
+    ("ai_question", "reversible", Default::Bool(false)),
+    ("ai_question", "state", Default::Str("open")),
     ("ai_run", "kind", Default::Str("team")),
     ("ai_run", "number", Default::Int(1)),
     ("ai_run", "mode", Default::Str("work")),
@@ -413,4 +417,7 @@ pub const DEFAULTS: &[(&str, &str, Default)] = &[
     ("story", "paused", Default::Bool(false)),
     ("story", "history", Default::Str("[]")),
     ("story", "meta", Default::Str("{}")),
+    ("ticket_check", "state", Default::Str("queued")),
+    ("ticket_check", "tail", Default::Str("")),
+    ("ticket_check", "reason", Default::Str("")),
 ];

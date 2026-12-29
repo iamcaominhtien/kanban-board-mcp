@@ -1705,6 +1705,26 @@ CREATE INDEX ix_ticket_project_status ON ticket (project_id, status);
 
 CREATE INDEX ix_ticket_tests_assumption_id ON ticket (tests_assumption_id);
 
+CREATE TABLE ticket_check (
+	id VARCHAR(255) NOT NULL, 
+	ticket_id VARCHAR(255) NOT NULL, 
+	batch VARCHAR(255) NOT NULL, 
+	`commit` LONGTEXT, 
+	kind VARCHAR(255) NOT NULL, 
+	command LONGTEXT NOT NULL, 
+	state VARCHAR(255) NOT NULL, 
+	exit_code INTEGER, 
+	tail LONGTEXT NOT NULL, 
+	pid INTEGER, 
+	pid_started_at BIGINT, 
+	started_at LONGTEXT, 
+	ended_at LONGTEXT, 
+	asked_by LONGTEXT NOT NULL, 
+	reason LONGTEXT NOT NULL, 
+	created_at LONGTEXT NOT NULL, 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
 CREATE TABLE workspace_settings (
 	id INTEGER NOT NULL, 
 	enabled BOOL NOT NULL, 
@@ -1719,3 +1739,61 @@ CREATE TABLE kanban_change (
 	at FLOAT NOT NULL, 
 	PRIMARY KEY (id)
 );
+
+CREATE INDEX ix_ticket_check_state ON ticket_check (state);
+
+CREATE INDEX ix_ticket_check_ticket_id ON ticket_check (ticket_id);
+
+CREATE TABLE board_commit (
+	id VARCHAR(255) NOT NULL, 
+	ticket_id VARCHAR(255) NOT NULL, 
+	sha VARCHAR(255) NOT NULL, 
+	kind LONGTEXT NOT NULL, 
+	at LONGTEXT NOT NULL, 
+	run_id VARCHAR(255), 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_board_commit_ticket_id ON board_commit (ticket_id);
+
+CREATE TABLE review_finding (
+	id VARCHAR(255) NOT NULL, 
+	ticket_id VARCHAR(255) NOT NULL, 
+	text LONGTEXT NOT NULL, 
+	must_fix BOOL NOT NULL, 
+	state LONGTEXT NOT NULL, 
+	by_name LONGTEXT NOT NULL, 
+	run_id VARCHAR(255), 
+	at LONGTEXT NOT NULL, 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_review_finding_ticket_id ON review_finding (ticket_id);
+
+CREATE TABLE ai_question (
+	id VARCHAR(255) NOT NULL, 
+	project_id VARCHAR(255) NOT NULL, 
+	ticket_id VARCHAR(255), 
+	run_id VARCHAR(255), 
+	asker LONGTEXT NOT NULL, 
+	action LONGTEXT, 
+	level LONGTEXT NOT NULL, 
+	text LONGTEXT NOT NULL, 
+	options LONGTEXT NOT NULL, 
+	reversible BOOL NOT NULL, 
+	state LONGTEXT NOT NULL, 
+	answer LONGTEXT, 
+	asked_at LONGTEXT NOT NULL, 
+	default_at LONGTEXT, 
+	remind_at LONGTEXT, 
+	answered_at LONGTEXT, 
+	answered_by LONGTEXT, 
+	delivered_at LONGTEXT, 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_ai_question_project_id ON ai_question (project_id);
+
+CREATE INDEX ix_ai_question_run_id ON ai_question (run_id);
+
+CREATE INDEX ix_ai_question_ticket_id ON ai_question (ticket_id);

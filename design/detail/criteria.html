@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Criteria: every state (A2)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script>
+'use strict';
+const { icon, btn, link, iconBtn, chip, note, offline, failed, skeleton, windowOf, ticketHead, at, look, esc } = P;
+const C = [
+  { text: 'An old link with one filter shows the same tickets as before', check: 'Open /b/7?tag=ui, 9 tickets show' },
+  { text: 'An old link with two filters works too', check: 'Open /b/7?tag=ui&who=ha, 3 tickets show' },
+  { text: 'A filter that no longer exists is skipped, and the bar says so', check: 'Open /b/7?tag=gone, “1 filter no longer exists” shows' },
+  { text: 'A new link is not changed by this', check: 'The test for KAN-207 still passes' },
+];
+const RIGHT = 'You can read this project, not change it.';
+const LOST = 'Not connected. Try again when the board answers.';
+/** The four chips of a result. `to` is the state a click opens. */
+const CHIP = {
+  pass: (o) => chip('Passed on 1a2b3c4', 'ok', { icon: 'check', f: 'result.status, result.commit', to: 'criteria.note.open', el: 'chip', ...o }),
+  plain: (o) => chip('Passed', 'ok', { icon: 'check', f: 'result.status', to: 'criteria.note.by_person', el: 'chip', ...o }),
+  older: (o) => chip('Passed on an older version', 'warn', { icon: 'clock', f: 'criteria-state', to: 'criteria.note.older', el: 'chip', ...o }),
+  fail: (o) => chip('Failed', 'bad', { icon: 'close', f: 'result.status', to: 'criteria.note.failed', el: 'chip', ...o }),
+  tick: (o) => chip('Ticked without a check', 'plain', { f: 'done', to: 'criteria.note.none', el: 'chip', ...o }),
+  reading: (o) => chip('Passed, reading the version', '', { busy: true, el: 'chip', f: 'criteria-state', ...o }),
+  unknown: (o) => chip('Passed, version not known', '', { el: 'chip', f: 'criteria-state', press: true, ...o }),
+};
+const DONE = ['pass', 'plain', 'older', 'tick', 'reading', 'unknown'];
+/** One criterion. c: {text, check, result, look, tickLook, saving, off, pop, problem, chip, el, lang, still} */
+const row = (c) => {
+  const done = c.done ?? DONE.includes(c.result);
+  const box = c.saving
+    ? `<span class="tick"${c.el ? ' data-el="tick"' : ''}><span class="spin" data-el="spin"></span><span class="sr">Saving</span></span>`
+    : `<button type="button" class="tick${c.tickLook ? ` is-${c.tickLook}` : ''}" role="checkbox" aria-checked="${done}"${at({ v: 'Tick', el: c.el ? 'tick' : '', f: 'done', label: c.text, why: c.off, to: c.tickTo })}><i>${done ? icon('check', 11) : ''}</i></button>`;
+  const show = c.actions || !c.off ? `<span class="rel-line${c.actions ? '' : ' crit-touch'}">${iconBtn('edit', 'Edit criterion', { to: c.still ? '' : c.editTo })}${iconBtn('close', 'Delete criterion', {})}</span>` : '';
+  return `<li class="crit${done ? ' crit-done' : ''}${look(c)}" data-v="Criterion"${c.el ? ` data-el="${c.el}"` : ''}${c.lang ? ` lang="${c.lang}"` : ''}>${box}
+    <div class="crit-text grow"><span class="crit-name" data-v="Criterion, text${done ? ', ticked' : ''}" data-f="text">${esc(c.text)}</span>${c.check ? `<span class="crit-check" data-v="Criterion, check" data-f="check">${esc(c.check)}</span>` : ''}${c.who ? `<span class="crit-check strong" data-el="who">${c.who}</span>` : ''}${c.problem ?? ''}</div>
+    ${show}${c.result ? `<div class="crit-result">${CHIP[c.result](c.chip)}${c.pop ?? ''}</div>` : ''}</li>`;
+};
+const list = (rows, o = {}) => `<div class="section-head"><h2 class="caps grow" data-v="Heading of a list">Acceptance criteria</h2>${rows.length ? `<span class="muted" data-el="count" data-v="Count" data-f="done">${rows.filter((r) => DONE.includes(r.result)).length} of ${rows.length} ticked</span>` : ''}</div>
+  ${o.note ?? ''}${rows.length ? `<ul class="crits" data-el="list">${rows.map(row).join('')}</ul>` : ''}${o.after ?? ''}
+  ${o.off ? '' : `<div>${btn('Add criterion', { sm: true, icon: 'plus', to: o.addTo })}</div>`}`;
+const ticket = (body) => windowOf(ticketHead('KAN-208', 'Old links still open'), body);
+const page = (rows, o) => ticket(list(rows, o));
+const rest = (n = 1, more = {}) => C.slice(n).map((c) => ({ ...c, ...more }));
+/** The list with its first criterion in one state, the others open. */
+const first = (o, after) => page([{ ...C[0], el: 'row', ...o }, ...rest()], after);
+const problem = (text, tone, to) => `<div data-el="problem">${note(text, tone, { el: '', after: to ? link('Try again', { to, focus: true }) : '' })}</div>`;
+const form = (o) => `<li class="crit" data-el="edit"><form class="crit-edit grow" onsubmit="return false">
+  <div><label class="label" data-v="Label" for="t">What must be true</label><textarea id="t" rows="1" class="field is-short" data-v="Field" data-f="text" data-focus>${esc(o.text ?? '')}</textarea></div>
+  <div><label class="label" for="c">How to check it</label><textarea id="c" class="field" data-v="Field, long" data-f="check">${esc(o.check ?? '')}</textarea></div>
+  ${o.problem ? problem(o.problem, 'bad') : ''}${o.hint ? `<span class="muted">${o.hint}</span>` : ''}
+  <div class="row-end">${btn('Cancel', { sm: true, to: o.cancel })}${btn(o.save, { sm: true, primary: true, to: o.saveTo, why: o.why })}</div></form></li>`;
+const withForm = (o, others) => ticket(`<div class="section-head"><h2 class="caps grow">Acceptance criteria</h2></div><ul class="crits">${form(o)}${others.map(row).join('')}</ul>`);
+/** As the server cuts it: 2,000 characters, the last one is “…”. */
+const LONG_NOTE = `${('Opened every filter the old address can hold. ' + Array.from({ length: 60 }, (_, i) => `Link ${i + 1} shows ${(i * 7) % 12 + 1} tickets, the same as in 5.11.`).join(' ')).slice(0, 1999)}…`;
+const pop = (o) => `<div class="pop" role="dialog" aria-label="Result of the check" tabindex="-1" data-focus data-el="pop" data-v="Note" ${o.lang ? `lang="${o.lang}"` : ''}><p class="${o.long ? 'note-long' : 'strong'}" data-v="Note, text${o.long ? ', long' : ''}" data-f="result.note"${o.long ? ' tabindex="0"' : ''}>${esc(o.text)}</p>${o.by === false ? '' : `<p class="muted" data-v="Note, who and when" data-f="result.by, result.at">${o.who ?? 'Frontend team'}, 26 Dec, 14:20</p>${o.who ? '' : `<p class="muted" data-f="result.commit">${o.on ?? 'On 1a2b3c4'}</p><p>${link('Open the run', { f: 'result.run_id' })}</p>`}`}</div>`;
+
+// ---- findings
+const F = 'The skipped filter is not named in the bar';
+const finding = (f) => `<div class="finding${look(f)}" data-v="Finding" data-el="${f.el ?? 'finding'}"${f.lang ? ` lang="${f.lang}"` : ''}><div class="finding-text"><span data-v="Finding, text" data-f="review_finding.text">${esc(f.text ?? F)}</span><span class="muted" data-f="review_finding.by, at">${f.by ?? 'Reviewer, 26 Dec, 14:41'}</span>${f.problem ?? ''}</div>
+  <span data-el="state">${{ open: f.other ? chip('Can wait', 'plain', { f: 'must_fix' }) : chip('Must fix', 'bad', { f: 'must_fix' }), fixed: chip('Fixed', 'ok', { icon: 'check', f: 'state' }), declined: chip('Declined', '', { f: 'state' }) }[f.state ?? 'open']}</span>
+  <span class="rel-line" data-el="acts">${f.saving ? '<span class="spin" data-el="spin"></span><span class="muted">Saving</span>' : (f.state ?? 'open') === 'open' ? btn('Mark as fixed', { sm: true, el: 'fix', to: f.saveTo, look: f.fixLook, why: f.off }) + btn('Decline', { sm: true, to: f.saveTo, why: f.off }) : f.off ? '' : btn('Open again', { sm: true, to: f.againTo })}</span></div>`;
+const BASE = [{ ...C[0], result: 'pass' }, { ...C[1], result: 'pass' }, { ...C[2], result: 'fail' }, { ...C[3] }].map((c) => ({ ...c, chip: { to: '', press: true } }));
+const review = (inside, o = {}) => ticket(list(BASE.map((c) => ({ ...c, off: o.off })), { off: o.off }) + `<section class="stack" data-el="findings"><div class="section-head"><h2 class="caps grow">Findings of the review</h2>${o.count ? `<span class="muted">${o.count}</span>` : ''}</div>${o.note ?? ''}<div>${inside}</div></section>`);
+const SAVE = 'criteria.finding.saving';
+
+const normal = (o = {}) => page([
+  { ...C[0], result: 'pass', el: 'row', actions: true, editTo: 'criteria.item.edit' }, { ...C[1], result: 'older', chip: { to: '', press: true } },
+  { ...C[2], result: 'fail', el: 'row-3', chip: { to: '', press: true, el: '' }, ...o.third }, C[3]], o);
+const many = [...C, ...['A link with a person who left the project opens', 'The same filter twice counts once', 'A name with Vietnamese letters works', 'A link of 2,000 characters opens', 'No filter in the link shows every ticket', 'The Back button gives the old filters back', 'The bar can be reached with the keyboard', 'Nothing is saved when a link is only opened'].map((text) => ({ text, check: 'The test in fromAddress.test.ts passes' }))];
+
+KB.start({
+  screen: 'criteria',
+  title: 'Criteria (A2)',
+  before: () => ticket(`<div class="section-head"><h2 class="caps grow">Acceptance criteria</h2></div><ul class="crits">${C.map((c, i) => `<li class="crit${i < 2 ? ' crit-done' : ''}"><button type="button" class="tick" role="checkbox" aria-checked="${i < 2}" aria-label="${esc(c.text)}"><i>${i < 2 ? icon('check', 11) : ''}</i></button><div class="crit-text grow"><span class="crit-name">${esc(c.text)}</span></div></li>`).join('')}</ul><div>${btn('Add criterion', { sm: true, icon: 'plus' })}</div>`),
+  render: {
+    'criteria.list.normal': () => normal(),
+    'criteria.list.empty': () => page([], { after: '<p class="empty" data-v="Empty line">No criteria yet. Write what must be true when this ticket is done.</p>', addTo: 'criteria.item.new' }),
+    'criteria.list.loading': () => ticket(skeleton()),
+    'criteria.list.load_failed': () => ticket(failed('the criteria', 'criteria.list.loading')),
+    'criteria.list.long': () => page([{ text: 'Without the filter of the project the person had chosen on the day before, an old link that was saved in a chat, in a mail or in a bookmark opens the board with every filter it names, in the order it names them, and shows the same tickets as it did in 5.11', check: 'Open the 14 links of fixtures/old-links.txt one after the other in a new window without a session, compare the keys of the tickets that show with the list beside each link, and do the same again after a reload and after signing in as a person who may only read', result: 'older', chip: { to: '', press: true } }, { ...C[1], result: 'tick', chip: { to: '', press: true } }]),
+    'criteria.list.vietnamese': () => page([{ text: 'Liên kết cũ có một bộ lọc vẫn mở đúng các ticket như trước', check: 'Mở /b/7?tag=ui, thấy 9 ticket', result: 'pass', lang: 'vi', chip: { to: '', press: true } }, { text: 'Bộ lọc không còn tồn tại thì được bỏ qua, và thanh lọc nói rõ điều đó', check: 'Mở /b/7?tag=gone, thấy “1 filter no longer exists”', lang: 'vi' }]),
+    'criteria.list.many': () => page(many.map((c, i) => ({ ...c, result: i < 5 ? 'pass' : undefined, chip: { to: '', press: true } }))),
+    'criteria.list.all_done': () => page(C.map((c) => ({ ...c, result: 'pass', chip: { to: '', press: true } }))),
+    'criteria.list.older_all': () => page(C.map((c) => ({ ...c, result: 'older', chip: { to: '', press: true } }))),
+    'criteria.list.offline': () => page(BASE.map((c) => ({ ...c, off: LOST })), { note: offline(), off: true }),
+    'criteria.list.changed': () => normal({ third: { result: undefined, who: 'Changed just now' } }),
+    'criteria.list.no_right': () => page(BASE.map((c) => ({ ...c, off: RIGHT })), { note: note(RIGHT, '', { icon: 'lock' }), off: true }),
+    'criteria.item.open': () => first({ actions: true, editTo: 'criteria.item.edit' }),
+    'criteria.item.no_check': () => first({ check: null, actions: true, editTo: 'criteria.item.edit' }),
+    'criteria.item.hover': () => first({ look: 'hover', actions: true }),
+    'criteria.item.pressed': () => first({ look: 'hover', tickLook: 'hover', actions: true }),
+    'criteria.item.focus': () => first({ tickLook: 'focus', actions: true, tickTo: 'criteria.item.saving' }),
+    'criteria.item.saving': () => first({ saving: true, actions: true }),
+    'criteria.item.ticked': () => first({ result: 'tick', actions: true, tickTo: 'criteria.item.open' }),
+    'criteria.item.passed': () => first({ result: 'pass', actions: true, tickTo: 'criteria.item.unticked' }),
+    'criteria.item.older': () => first({ result: 'older', actions: true }),
+    'criteria.item.failed': () => first({ result: 'fail', actions: true, tickTo: 'criteria.item.ticked_failed' }),
+    'criteria.item.edited': () => first({ actions: true, text: 'An old link with one filter shows the same tickets as in 5.11', problem: problem('The old result is gone, because the words changed.') }),
+    'criteria.item.edit': () => withForm({ ...C[0], save: 'Save', saveTo: 'criteria.item.edited', cancel: 'criteria.item.open', hint: 'Changing the words takes the result away.' }, rest()),
+    'criteria.item.too_long': () => withForm({ ...C[0], check: 'Open the 14 links of fixtures/old-links.txt one after the other in a new window without a session, compare the keys of the tickets that show with the list beside each link, …', save: 'Save', why: 'The check is too long', problem: 'The check has 512 characters. At most 500 fit.' }, rest()),
+    'criteria.item.new': () => withForm({ save: 'Add', saveTo: 'criteria.item.open', cancel: 'criteria.list.empty' }, []),
+    'criteria.item.deleting': () => page([{ ...C[0], el: 'row', who: 'Removing', off: 'It is being removed' }, ...rest()]),
+    'criteria.item.save_failed': () => first({ problem: problem("Couldn't save. The criterion is as it was before.", 'bad', 'criteria.item.saving') }),
+    'criteria.item.passed_no_commit': () => first({ result: 'plain', actions: true }),
+    'criteria.item.unticked': () => first({ result: 'pass', done: false, actions: true, tickTo: 'criteria.item.passed' }),
+    'criteria.item.ticked_failed': () => first({ result: 'fail', done: true, actions: true, tickTo: 'criteria.item.failed' }),
+    'criteria.chip.reading': () => first({ result: 'reading' }),
+    'criteria.chip.unknown': () => first({ result: 'unknown' }),
+    'criteria.chip.hover': () => first({ result: 'pass', chip: { look: 'hover', to: '', press: true } }),
+    'criteria.chip.pressed': () => first({ result: 'pass', chip: { look: 'pressed' } }),
+    'criteria.chip.focus': () => first({ result: 'pass', chip: { look: 'focus' } }),
+    'criteria.note.open': () => first({ result: 'pass', chip: { to: 'criteria.item.passed' }, pop: pop({ text: '9 tickets shown' }) }),
+    'criteria.note.older': () => first({ result: 'older', chip: { to: 'criteria.item.older' }, pop: pop({ text: '9 tickets shown', on: 'On 1a2b3c4. The branch has newer commits, so this has to be checked again.' }) }),
+    'criteria.note.failed': () => first({ result: 'fail', chip: { to: 'criteria.item.failed' }, pop: pop({ text: 'Shows 7 tickets, 9 expected' }) }),
+    'criteria.note.none': () => first({ result: 'tick', chip: { to: 'criteria.item.ticked' }, pop: pop({ text: 'Nobody recorded how this was checked. The tick alone is no proof.', by: false }) }),
+    'criteria.note.no_words': () => first({ result: 'pass', chip: { to: 'criteria.item.passed' }, pop: pop({ text: 'No note was written.' }) }),
+    'criteria.note.by_person': () => first({ result: 'plain', chip: { to: 'criteria.item.passed_no_commit' }, pop: pop({ text: 'I opened six old links from my mail, all of them show the same tickets.', who: 'Ha Nguyen' }) }),
+    'criteria.note.long': () => first({ result: 'pass', chip: { to: 'criteria.item.passed' }, pop: pop({ long: true, text: LONG_NOTE }) }),
+    'criteria.note.vietnamese': () => first({ result: 'pass', chip: { to: 'criteria.item.passed' }, pop: pop({ text: 'Thấy đủ 9 ticket, đúng thứ tự như trước khi tải lại', lang: 'vi' }) }),
+    'criteria.finding.open_must': () => review(finding({ saveTo: SAVE }) + finding({ el: '', other: true, text: 'Two names for the same function' })),
+    'criteria.finding.open_other': () => review(finding({ saveTo: SAVE, other: true, text: 'Two names for the same function' })),
+    'criteria.finding.loading': () => review(skeleton(2)),
+    'criteria.finding.load_failed': () => review(failed('the findings', 'criteria.finding.loading')),
+    'criteria.finding.hover': () => review(finding({ look: 'hover' })),
+    'criteria.finding.pressed': () => review(finding({ look: 'hover', fixLook: 'pressed', saveTo: SAVE })),
+    'criteria.finding.focus': () => review(finding({ fixLook: 'focus', saveTo: SAVE })),
+    'criteria.finding.saving': () => review(finding({ saving: true })),
+    'criteria.finding.save_failed': () => review(finding({ problem: problem("Couldn't save. The finding is still open.", 'bad', SAVE) })),
+    'criteria.finding.fixed': () => review(finding({ state: 'fixed', by: 'Frontend team, 26 Dec, 15:02', againTo: 'criteria.finding.open_must' })),
+    'criteria.finding.declined': () => review(finding({ state: 'declined', by: 'You, 26 Dec, 15:04', againTo: 'criteria.finding.open_must' })),
+    'criteria.finding.long': () => review(finding({ text: 'When the link names a tag that was deleted, the bar only says that one filter no longer exists. A person who saved six links cannot see which of them is meant, opens each one, and has to guess. Name the tag as it stands in the link, cut after 40 characters.' })),
+    'criteria.finding.vietnamese': () => review(finding({ lang: 'vi', text: 'Thanh lọc chưa nói rõ bộ lọc nào đã bị bỏ qua' })),
+    'criteria.finding.many': () => review([{}, { text: 'A very long link is cut without a word' }, { other: true, text: 'Two names for the same function' }, { other: true, text: 'The test reads a real clock' }, { state: 'fixed', by: 'Frontend team, 26 Dec, 15:02', text: 'A person who left is shown as “undefined”' }, { state: 'fixed', by: 'Frontend team, 26 Dec, 15:03', text: 'The bar jumps when it opens' }, { state: 'declined', by: 'You, 26 Dec, 15:04', text: 'Use a table of names in place of a switch' }].map(finding).join(''), { count: '4 open, 3 closed' }),
+    'criteria.finding.offline': () => review(finding({ off: LOST }), { note: offline(), off: LOST }),
+    'criteria.finding.changed': () => review(finding({ state: 'declined', by: 'Ha Nguyen, just now' })),
+    'criteria.finding.no_right': () => review(finding({ off: RIGHT }), { note: note(RIGHT, '', { icon: 'lock' }), off: RIGHT }),
+  },
+});
+</script>
+</body>
+</html>

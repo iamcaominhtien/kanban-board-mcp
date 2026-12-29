@@ -27,7 +27,7 @@ pub const QUIET_KINDS: [&str; 4] = ["hook", "role", "start", "end"];
 
 /// Start of today (UTC, as the team's usage counts it): `datetime.now(UTC).date().isoformat()`.
 pub fn day_start() -> String {
-    day_start_at(Utc::now())
+    day_start_at(kb_base::time::now())
 }
 
 /// `day_start` at the moment `now`.

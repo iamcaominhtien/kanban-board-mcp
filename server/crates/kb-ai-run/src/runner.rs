@@ -26,6 +26,8 @@ use crate::runs::{self, Event, RunError};
 
 /// Seconds between two looks at the command table.
 pub const POLL_S: f64 = 0.5;
+/// How often a command that has to wait is written back again after a database error.
+const PUT_BACK_AGAIN: usize = 5;
 /// Seconds between two looks at the API process.
 pub const PARENT_CHECK_S: f64 = 3.0;
 
@@ -147,7 +149,7 @@ impl Forwarder {
     pub fn note_write(self: &Arc<Self>, tables: Option<&BTreeSet<String>>) {
         let Some(runtime) = self.runtime.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
         let ticket = tables.is_none_or(|t| t.is_empty() || t.contains("ticket") || t.contains("*"));
-        self.kick(&runtime, kb_base::time::epoch(), ticket);
+        self.kick(&runtime, kb_base::time::real_epoch(), ticket);
     }
 
     fn kick(self: &Arc<Self>, runtime: &tokio::runtime::Handle, at: f64, ticket: bool) {
@@ -185,18 +187,60 @@ impl Forwarder {
     }
 }
 
-async fn dispatch(row: &ai_run_command::Model) {
+/// Runs a command the API left. `false` when a check works in the folder it is for: nothing was done or stored, and
+/// it is to be taken again later.
+async fn dispatch(row: &ai_run_command::Model) -> bool {
     let payload = match serde_json::from_str::<Value>(if row.payload.is_empty() { "{}" } else { &row.payload }) {
         Ok(Value::Object(map)) => map,
         Ok(_) => Map::new(),
         Err(err) => {
             tracing::error!(target: "kanban.runner", "Command {} on {} failed: {err}", row.command, row.run_id);
-            return;
+            return true;
         }
     };
+    let done = act(row, &payload).await;
+    let busy = done.as_ref().is_err_and(|err| err.to_string() == kb_ai_work::checks::BUSY_FOLDER);
+    if !busy {
+        note(row, done);
+    }
+    !busy
+}
+
+/// Leaves a taken command in the table again, for the next look. A message that had to wait was for a run that asks
+/// something, also when the API had seen that run at work: it is marked so, and starts no run when this one is stopped.
+async fn put_back(row: &ai_run_command::Model) -> Result<(), DbErr> {
+    let session = database::session();
+    let mut active = kb_db::edit(row.clone());
+    if let Ok(Value::Object(mut payload)) = serde_json::from_str(&row.payload)
+        && row.command == "message"
+    {
+        payload.insert("waiting".into(), json!(true));
+        active.payload = Set(kb_base::pyjson::dumps(&Value::Object(payload)));
+    }
+    active.taken_at = Set(None);
+    active.update(&session).await?;
+    session.commit().await
+}
+
+/// [`put_back`], again when the database is busy: the other commands that were taken with this one go on either way.
+async fn keep_for_later(row: &ai_run_command::Model) {
+    let mut done = put_back(row).await;
+    for _ in 0..PUT_BACK_AGAIN {
+        if done.is_ok() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs_f64(POLL_S)).await;
+        done = put_back(row).await;
+    }
+    if let Err(err) = done {
+        tracing::error!(target: "kanban.runner", "Command {} on {} was lost: {err}", row.command, row.run_id);
+    }
+}
+
+async fn act(row: &ai_run_command::Model, payload: &Map<String, Value>) -> Result<(), RunError> {
     let text = |key: &str| payload.get(key).and_then(Value::as_str).filter(|v| !v.is_empty());
     let by = text("by").unwrap_or("board");
-    let done: Result<(), RunError> = async {
+    async {
         match row.command.as_str() {
             "cancel" => {
                 let stop_code = payload.get("stop_code").and_then(Value::as_str);
@@ -204,6 +248,9 @@ async fn dispatch(row: &ai_run_command::Model) {
             }
             "restart" => {
                 runs::restart_run(&row.run_id, by).await?;
+            }
+            "message" if payload.get("waiting").and_then(Value::as_bool) == Some(true) => {
+                runs::send_to_waiting(&row.run_id, text("text").unwrap_or(""), by, text("peer")).await?;
             }
             "message" => {
                 runs::send_message(&row.run_id, text("text").unwrap_or(""), by, text("peer"), true).await?;
@@ -214,13 +261,17 @@ async fn dispatch(row: &ai_run_command::Model) {
             "wake" => {
                 let session = database::session();
                 power::after_wake(&session).await?;
+                crate::questions::after_wake().await?;
             }
             "start" => runs::RT.wake.set(),
             other => tracing::warn!(target: "kanban.runner", "Unknown runner command {other}"),
         }
         Ok(())
     }
-    .await;
+    .await
+}
+
+fn note(row: &ai_run_command::Model, done: Result<(), RunError>) {
     match done {
         Ok(()) => {}
         Err(err) if err.is_run_error() => {
@@ -253,11 +304,17 @@ pub async fn poll_commands(once: bool) -> Result<usize, DbErr> {
             session.commit().await?;
             taken
         };
-        for row in &taken {
-            dispatch(row).await;
+        let last = once || taken.is_empty();
+        let mut waits = false;
+        for row in taken {
+            if !dispatch(&row).await {
+                keep_for_later(&row).await;
+                waits = true;
+            }
             n += 1;
         }
-        if once || taken.is_empty() {
+        // what was put back is looked at again after a pause, not at once
+        if last || waits {
             return Ok(n);
         }
     }

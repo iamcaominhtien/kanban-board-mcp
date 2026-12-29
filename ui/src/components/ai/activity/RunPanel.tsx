@@ -3,7 +3,8 @@ import { aiApi, isActive, useAiMutation, useAiRun, useLoadSteps } from '../../..
 import { extractError } from '../../../api/extractError';
 import type { AiRunFull, RunStep } from '../../../types/ai';
 import { useToast } from '../../Toast';
-import { QuestionCard } from '../QuestionCard';
+import { TicketQuestions, useTicketCards } from '../questions/TicketQuestions';
+import { WordsWait } from '../code/WordsWait';
 import { RunMessageBox, RunMessages, RunReportCard } from '../RunView';
 import { RunChip } from './RunHistoryTable';
 import { LineIcon } from '../../ui/LineIcon';
@@ -454,6 +455,7 @@ export function RunPanel({ runId }: { runId: string }) {
   const [allOpen, setAllOpen] = useState(false);
   const live = !!run && isActive(run.state);
   const now = useNow(1000, run?.state === 'running');
+  const { waiting } = useTicketCards(run?.projectId, run?.ticketId, runId);
   if (q.isError) return <div className="ai-muted">The run could not be loaded.</div>;
   // a tall placeholder: a short one shrinks the page while another run loads and the browser scrolls it to the top
   if (!run)
@@ -706,7 +708,7 @@ export function RunPanel({ runId }: { runId: string }) {
           <span style={{ fontSize: '15px', color: '#1E2A22', fontWeight: 700 }}>
             {run.mode === 'ask' ? 'Answer' : 'Run'} #{run.number}
           </span>
-          <RunChip state={run.state} />
+          <RunChip state={run.state} waits={waiting} />
           <span style={{ flex: 1 }} />
           {live && (
             <button
@@ -820,7 +822,10 @@ export function RunPanel({ runId }: { runId: string }) {
             {run.endedReason}
           </Notice>
         )}
-        {run.state === 'needs_input' && run.question && !run.answer && <QuestionCard run={{ ...run }} />}
+        {run.state === 'needs_input' && run.question && !run.answer && (
+          <WordsWait ticketId={run.ticketId} runId={run.id} />
+        )}
+        <TicketQuestions projectId={run.projectId} ticketId={run.ticketId} runId={run.id} />
         <RunReportCard run={run} />
         {!plainHint && (
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>

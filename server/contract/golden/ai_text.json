@@ -770,6 +770,7 @@
    "lint": "",
    "build": ""
   },
+  "check_minutes": 30,
   "checks_off": [],
   "env_path": [],
   "knowledge_shared": false,
@@ -777,7 +778,8 @@
    "on": false,
    "poll_min": 5,
    "auto": true
-  }
+  },
+  "question_wait_minutes": 10
  },
  "ops_get": [
   {
@@ -802,6 +804,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -809,7 +812,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -834,6 +838,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -841,7 +846,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -866,6 +872,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -873,7 +880,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -898,6 +906,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -905,7 +914,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -930,6 +940,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -937,7 +948,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -962,6 +974,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -969,7 +982,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -994,6 +1008,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1001,7 +1016,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1019,6 +1035,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1026,7 +1043,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1051,6 +1069,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1059,6 +1078,7 @@
      "poll_min": 1,
      "auto": true
     },
+    "question_wait_minutes": 10,
     "bogus": 1
    }
   },
@@ -1084,6 +1104,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [
      "lint"
     ],
@@ -1093,7 +1114,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1118,6 +1140,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1125,7 +1148,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1155,6 +1179,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1162,7 +1187,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1180,6 +1206,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1187,7 +1214,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   },
   {
@@ -1212,6 +1240,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [
      "/opt/bin"
@@ -1221,7 +1250,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    }
   }
  ],
@@ -1252,6 +1282,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1259,7 +1290,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"worktrees\": {\"on\": true}}"
   },
@@ -1289,6 +1321,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [
      "/opt/bin"
@@ -1298,7 +1331,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"env_path\": [\"/opt/bin\"]}"
   },
@@ -1329,6 +1363,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1336,7 +1371,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"worktrees\": {\"on\": true, \"prepare\": \"uv sync\", \"base_port\": 6000}, \"live_messages\": false}"
   },
@@ -1367,6 +1403,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1374,7 +1411,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"commands\": {\"test\": \"x\"}}"
   },
@@ -1404,6 +1442,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [
      "test"
     ],
@@ -1413,7 +1452,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"checks_off\": [\"test\"]}"
   },
@@ -1443,6 +1483,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1450,7 +1491,8 @@
      "on": true,
      "poll_min": 9,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"github\": {\"on\": true, \"poll_min\": 9}}"
   },
@@ -1476,6 +1518,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1483,7 +1526,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{}"
   },
@@ -1509,6 +1553,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1516,7 +1561,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{}"
   },
@@ -1537,6 +1583,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1544,7 +1591,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"worktrees\": null}"
   },
@@ -1565,6 +1613,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1572,7 +1621,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"worktrees\": \"x\"}"
   },
@@ -1610,6 +1660,7 @@
      "lint": "",
      "build": ""
     },
+    "check_minutes": 30,
     "checks_off": [],
     "env_path": [],
     "knowledge_shared": false,
@@ -1617,7 +1668,8 @@
      "on": false,
      "poll_min": 5,
      "auto": true
-    }
+    },
+    "question_wait_minutes": 10
    },
    "stored": "{\"board_skills\": [{\"skill\": \"\\u00e9\", \"on\": false}]}"
   }

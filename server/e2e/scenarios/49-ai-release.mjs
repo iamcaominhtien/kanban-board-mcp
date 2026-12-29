@@ -1,0 +1,703 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  ensureProject,
+  createTicket,
+  openTicket,
+  closeTicket,
+  home,
+  pick,
+} from "../lib/ui.mjs";
+
+// The checks the board runs itself (issue #493), on a second ticket: run them and see them pass on the shown commit;
+// break a test, commit and run again, with the failing line visible; commit after a pass and see the old result marked
+// as older. The ticket's folder is made by a run of the stand-in CLI (server/crates/fake-claude).
+async function releaseChecks(s) {
+  const p = s.page;
+  const TEAM = "Backend team";
+  const repo = s.server.dirs.repo;
+  const until = async (fn, what, ms = 20000) => {
+    const t0 = Date.now();
+    for (;;) {
+      try {
+        const v = await fn();
+        if (v) return v;
+      } catch {
+        /* look again */
+      }
+      if (Date.now() - t0 > ms)
+        throw new Error(`timed out waiting for ${what}`);
+      await p.waitForTimeout(150);
+    }
+  };
+  const call = async (method, url, body) => {
+    const res = await fetch(`${s.server.base}${url}`, {
+      method,
+      headers: body ? { "content-type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      /* not JSON */
+    }
+    return { status: res.status, json, text };
+  };
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: "E2E",
+    GIT_AUTHOR_EMAIL: "e2e@example.com",
+    GIT_COMMITTER_NAME: "E2E",
+    GIT_COMMITTER_EMAIL: "e2e@example.com",
+  };
+  const git = (cwd, ...a) =>
+    execFileSync("git", a, { cwd, encoding: "utf8", env }).trim();
+  let folder = "";
+  let project = "";
+  const commit = (result) => {
+    fs.writeFileSync(path.join(folder, "result.txt"), result);
+    git(folder, "add", "-A");
+    git(folder, "commit", "-q", "-m", "change the result");
+    return git(folder, "rev-parse", "--short=7", "HEAD");
+  };
+  const openCard = async () => {
+    await p
+      .getByRole("button", { name: /ALP-2 / })
+      .first()
+      .getByText("Fix add", { exact: true })
+      .click();
+    const d = p.getByRole("dialog", { name: "Ticket ALP-2" });
+    await d.waitFor();
+    return d;
+  };
+  const checks = async () => {
+    await home(s);
+    const d = await openCard();
+    await d.getByRole("tab", { name: "AI activity" }).click();
+    const section = d.getByTestId("ticket-checks");
+    await section.waitFor();
+    return { d, section };
+  };
+  const state = (section, kind, words) =>
+    section
+      .getByTestId(`check-${kind}`)
+      .getByText(words, { exact: true })
+      .waitFor({ timeout: 20000 });
+  const shotDir = process.env.E2E_SHOTS || null;
+  const shot = async (locator, name) => {
+    if (!shotDir) return;
+    fs.mkdirSync(shotDir, { recursive: true });
+    await locator
+      .screenshot({ path: path.join(shotDir, `${name}.png`) })
+      .catch(() => {});
+  };
+
+  await s.step(
+    "set up: a ticket an AI worked on in a folder of its own, and the commands of the project",
+    async () => {
+      s.server.signIn();
+      await p.setViewportSize({ width: 1440, height: 900 });
+      await home(s);
+      await createTicket(s, { title: "Fix add" });
+      const projects = (await call("GET", "/projects")).json;
+      project = (
+        Array.isArray(projects) ? projects : projects.projects
+      )[0].id;
+      await p
+        .getByRole("button", { name: /^Members/ })
+        .first()
+        .click();
+      await p.getByRole("button", { name: /^AI( \d+)?$/ }).click();
+      await p
+        .getByRole("button", { name: /Add AI team/ })
+        .first()
+        .click();
+      const add = p.getByRole("dialog", { name: "Add AI team" });
+      await add.getByRole("textbox", { name: "Name" }).fill(TEAM);
+      await add.getByRole("textbox", { name: /Working folder/ }).fill(repo);
+      await add.getByRole("button", { name: "Add team" }).click();
+      await p.getByRole("heading", { name: TEAM, level: 1 }).waitFor();
+      const settings = await call("PATCH", `/projects/${project}/ai/settings`, {
+        ops: {
+          worktrees: { on: true, repo, handover: "local", base_branch: "main" },
+          commands: {
+            test: "cat result.txt; grep -q ok result.txt",
+            lint: "true",
+            build: "",
+          },
+        },
+      });
+      if (settings.status !== 200)
+        throw new Error(`settings: ${settings.status} ${settings.text}`);
+      s.server.fake({ FAKE_CLAUDE_MODE: "v2" });
+      await home(s);
+      const d = await openCard();
+      await d.getByRole("button", { name: "Unassigned" }).click();
+      await p.getByRole("button", { name: new RegExp(`^${TEAM}`) }).click();
+      await p.getByRole("button", { name: "Assign & start" }).click();
+      await d.getByRole("button", { name: new RegExp(`^${TEAM}`) }).waitFor();
+      await d.getByRole("button", { name: "Close", exact: true }).click();
+      await d.waitFor({ state: "detached" });
+      await p
+        .getByRole("button", { name: /ALP-2 Fix add Finished/ })
+        .waitFor({ timeout: 60000 });
+      folder = (
+        await until(
+          async () =>
+            (await call("GET", "/tickets/ALP-2/ai/worktree")).json?.path,
+          "the folder",
+        )
+      ).toString();
+      commit("ok: add() returns the sum\n");
+    },
+  );
+
+  await s.step(
+    "journey 1: run the checks and see them pass on the shown commit",
+    async () => {
+      const head = git(folder, "rev-parse", "--short=7", "HEAD");
+      const { d, section } = await checks();
+      await state(section, "test", "Not run yet");
+      await section.getByRole("button", { name: "Run the checks" }).click();
+      await state(section, "test", "Passed");
+      await state(section, "lint", "Passed");
+      await state(section, "build", "Skipped");
+      await section.getByText("No command set", { exact: true }).waitFor();
+      await section.getByText(`On ${head}`).waitFor();
+      await section
+        .getByRole("button", { name: "Show output of Tests" })
+        .click();
+      await section
+        .getByLabel("End of the output")
+        .getByText("ok: add() returns the sum")
+        .waitFor();
+      await shot(section, "checks-passed");
+      await d.getByRole("button", { name: "Close", exact: true }).click();
+    },
+  );
+
+  await s.step(
+    "journey 2: break a test, commit, run again: failed, with the failing line visible",
+    async () => {
+      const head = commit("✗ add() returns the difference\n");
+      const { d, section } = await checks();
+      await section
+        .getByText(`For an older version. The branch is now at ${head}.`)
+        .waitFor();
+      await section.getByRole("button", { name: "Run the checks" }).click();
+      await state(section, "test", "Failed");
+      await section
+        .getByTestId("check-test")
+        .getByText(/exit code 1$/)
+        .waitFor();
+      await section
+        .getByLabel("End of the output")
+        .locator("em")
+        .getByText("✗ add() returns the difference")
+        .waitFor();
+      await section.getByText(`On ${head}`).waitFor();
+      await shot(section, "checks-failed");
+      await d.getByRole("button", { name: "Close", exact: true }).click();
+    },
+  );
+
+  await s.step(
+    "journey 3: a commit after a pass marks the old result as older",
+    async () => {
+      const passed = commit("ok: add() returns the sum again\n");
+      let view = await checks();
+      await view.section
+        .getByRole("button", { name: "Run the checks" })
+        .click();
+      await state(view.section, "test", "Passed");
+      await view.d.getByRole("button", { name: "Close", exact: true }).click();
+      const newer = commit("ok: one more change\n");
+      view = await checks();
+      await state(view.section, "test", `Passed on ${passed}`);
+      await view.section
+        .getByText(`For an older version. The branch is now at ${newer}.`)
+        .waitFor();
+      if (await view.section.getByText(`On ${passed}`, { exact: true }).count())
+        throw new Error("an old commit is named as the current one");
+      await shot(view.section, "checks-older");
+      await view.d.getByRole("button", { name: "Close", exact: true }).click();
+    },
+  );
+
+  await s.step(
+    "on a phone, the state of an older result stays inside its row and does not cover the name",
+    async () => {
+      await p.setViewportSize({ width: 390, height: 844 });
+      const { d, section } = await checks();
+      for (const kind of ["test", "lint", "build"]) {
+        const row = section.getByTestId(`check-${kind}`);
+        const [box, name, side] = await Promise.all([
+          row.boundingBox(),
+          row.locator("b").first().boundingBox(),
+          row.locator(".ck-side").first().boundingBox(),
+        ]);
+        if (side.x + side.width > box.x + box.width || box.x + box.width > 390)
+          throw new Error(`the state of ${kind} is outside its row`);
+        const apart =
+          side.x >= name.x + name.width || side.y >= name.y + name.height;
+        if (!apart) throw new Error(`the state of ${kind} covers its name`);
+      }
+      await shot(section, "checks-phone");
+      await d.getByRole("button", { name: "Close", exact: true }).click();
+      await p.setViewportSize({ width: 1440, height: 900 });
+    },
+  );
+
+  await s.step(
+    "a merge that is open in the folder: no check starts, the section says why, and the merge is untouched",
+    async () => {
+      const main = git(folder, "rev-parse", "--abbrev-ref", "HEAD");
+      git(folder, "checkout", "-q", "-b", "e2e-other", "HEAD~1");
+      commit("ok: another way\n");
+      git(folder, "checkout", "-q", main);
+      try {
+        git(folder, "merge", "e2e-other");
+      } catch {
+        /* the conflict is what this step needs */
+      }
+      const conflict = git(folder, "status", "--porcelain");
+      if (!conflict.startsWith("UU"))
+        throw new Error(`no conflict: ${conflict}`);
+      const { d, section } = await checks();
+      await section.getByText(/^A merge is open in this folder/).waitFor();
+      await shot(section, "checks-merge-open");
+      const refused = await call("POST", "/tickets/ALP-2/checks", {});
+      if (refused.status !== 409)
+        throw new Error(`started: ${refused.status} ${refused.text}`);
+      if (git(folder, "status", "--porcelain") !== conflict)
+        throw new Error("the open merge was changed");
+      git(folder, "merge", "--abort");
+      // the section reads the folder again by itself
+      await section
+        .getByText(/^A merge is open in this folder/)
+        .waitFor({ state: "detached", timeout: 20000 });
+      await d.getByRole("button", { name: "Close", exact: true }).click();
+    },
+  );
+
+  await s.step(
+    "Done while the checks run: the section says that the hand-over waits, and the work is merged when they have ended",
+    async () => {
+      const go = path.join(path.dirname(repo), "checks-go");
+      const url = `/projects/${project}/ai/settings`;
+      const { ops } = (await call("GET", url)).json;
+      ops.commands.test = `while [ ! -e "${go}" ]; do sleep 0.2; done`;
+      await call("PATCH", url, { ops });
+      const { d, section } = await checks();
+      await section.getByRole("button", { name: "Run the checks" }).click();
+      await section
+        .getByTestId("check-test")
+        .getByText(/^Running/)
+        .waitFor();
+      const done = await call("PATCH", "/tickets/ALP-2", { status: "done" });
+      if (done.status !== 200) throw new Error(`done: ${done.text}`);
+      const waits = section.getByText(
+        "The hand-over of this ticket waits until the checks have ended.",
+      );
+      await waits.waitFor();
+      await shot(section, "checks-handover-waits");
+      fs.writeFileSync(go, "");
+      await waits.waitFor({ state: "detached", timeout: 20000 });
+      await until(() => !fs.existsSync(folder), "the merge");
+      git(repo, "cat-file", "-e", "main:result.txt");
+      await d.getByRole("button", { name: "Close", exact: true }).click();
+    },
+  );
+}
+
+export default {
+  name: "AI release: criteria keep their results, a review its findings, the board runs the checks, questions take one click",
+  group: "ai",
+  soft: !!process.env.E2E_SOFT,
+  // the last step lets the board's clock pass the wait of a question
+  clock: true,
+  async run(s) {
+    const p = s.page;
+    const dlg = () => p.getByRole("dialog", { name: /^Ticket / });
+    const base = new URL(s.server.base).origin;
+    const api = async (method, path, data) => {
+      const r = await p.request.fetch(`${base}${path}`, { method, data });
+      if (!r.ok())
+        throw new Error(
+          `${method} ${path}: ${r.status()} ${(await r.text()).slice(0, 300)}`,
+        );
+      return r.json();
+    };
+    const finding = async (args) => {
+      const r = await p.request.fetch(`${base}/mcp/`, {
+        method: "POST",
+        headers: {
+          accept: "application/json, text/event-stream",
+          "content-type": "application/json",
+        },
+        data: {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "ticket_items",
+            arguments: {
+              ticket_id: "ALP-1",
+              item: "finding",
+              action: "add",
+              ...args,
+            },
+          },
+        },
+      });
+      const text = await r.text();
+      if (!r.ok() || /"isError":\s*true/.test(text))
+        throw new Error(
+          "MCP ticket_items: " + r.status() + " " + text.slice(0, 300),
+        );
+    };
+    const record = async (nth, body) => {
+      const ticket = await api("GET", "/tickets/ALP-1");
+      await api(
+        "POST",
+        `/tickets/ALP-1/criteria/${ticket.acceptance_criteria[nth].id}/result`,
+        body,
+      );
+    };
+    let team;
+    let project;
+    // A run that stops with one question: two choices, the first suggested, the work can be undone.
+    const askFrom = async (title, key, question) => {
+      s.server.fake({
+        FAKE_CLAUDE_MODE: "v2",
+        FAKE_CLAUDE_V2_ASKS: JSON.stringify([
+          {
+            text: question,
+            reversible: true,
+            options: [
+              { label: "Leave it for 5.13", cost: "The others go out.", suggested: true },
+              { label: "Try once more", cost: "An hour more." },
+            ],
+          },
+        ]),
+      });
+      await home(s);
+      await createTicket(s, { title });
+      await api("PATCH", `/tickets/${key}`, { assignee: team });
+      await openTicket(s, key);
+      const card = dlg().getByRole("article", { name: "Frontend team asks" });
+      await card.getByText(question).waitFor({ timeout: 40000 });
+      return card;
+    };
+    const choice = (card, label) =>
+      card.getByRole("button", { name: new RegExp(`^(\\S+ )?${label}`) });
+    const rowOf = async (key) =>
+      (await api("GET", `/projects/${project}/questions?ticket=${key}`))[0];
+    const words = "What must be true";
+    const how = "How to check it";
+
+    await s.step("set up: a project and one ticket", async () => {
+      await ensureProject(s);
+      await createTicket(s, { title: "Old links still open" });
+      await openTicket(s, "ALP-1");
+      await dlg().getByText("No criteria yet.").waitFor();
+    });
+
+    await s.step("add two criteria with their check", async () => {
+      await dlg().getByRole("button", { name: "Add criterion" }).click();
+      for (const [text, check] of [
+        ["An old link opens", "Open /b/7, 9 tickets show"],
+        ["Two filters work", "Open /b/7?tag=ui, 3 show"],
+      ]) {
+        await dlg().getByRole("textbox", { name: words }).fill(text);
+        await dlg().getByRole("textbox", { name: how }).fill(check);
+        await dlg().getByRole("textbox", { name: how }).press("Enter");
+        await dlg().getByText(check).waitFor();
+      }
+      await dlg().getByRole("textbox", { name: words }).press("Escape");
+      await dlg().getByText("0 of 2 ticked").waitFor();
+    });
+
+    await s.step(
+      "a tick without a result says so, and the note explains it",
+      async () => {
+        await dlg().getByRole("checkbox", { name: "Two filters work" }).click();
+        await dlg()
+          .getByRole("button", { name: "Ticked without a check" })
+          .click();
+        await dlg()
+          .getByRole("dialog", { name: "Result of the check" })
+          .getByText("The tick alone is no proof.")
+          .waitFor();
+        await p.keyboard.press("Escape");
+        await dlg()
+          .getByRole("dialog", { name: "Result of the check" })
+          .waitFor({ state: "detached" });
+      },
+    );
+
+    await s.step(
+      "a recorded pass ticks the criterion and shows its note",
+      async () => {
+        await record(0, { status: "pass", note: "9 tickets shown" });
+        await dlg()
+          .getByRole("button", { name: "Passed", exact: true })
+          .click();
+        await dlg()
+          .getByRole("dialog", { name: "Result of the check" })
+          .getByText("9 tickets shown")
+          .waitFor();
+        await dlg()
+          .getByRole("checkbox", { name: "An old link opens" })
+          .and(p.locator(':checked'))
+          .waitFor();
+        await p.keyboard.press("Escape");
+      },
+    );
+
+    await s.step(
+      "changing the words takes the result and the tick away",
+      async () => {
+        await dlg()
+          .getByRole("button", { name: "Edit criterion" })
+          .first()
+          .click({ force: true });
+        await dlg()
+          .getByRole("textbox", { name: words })
+          .fill("An old link still opens");
+        await dlg().getByRole("textbox", { name: words }).press("Enter");
+        await dlg()
+          .getByText("The old result is gone, because the words changed.")
+          .waitFor();
+        await dlg()
+          .getByRole("checkbox", { name: "An old link still opens" })
+          .and(p.locator(':not(:checked)'))
+          .waitFor();
+        await dlg()
+          .getByRole("button", { name: "Passed", exact: true })
+          .waitFor({ state: "detached" });
+      },
+    );
+
+    await s.step("a failed check shows as failed", async () => {
+      await record(0, { status: "fail", note: "Shows 7 tickets, 9 expected" });
+      await dlg().getByRole("button", { name: "Failed" }).click();
+      await dlg()
+        .getByRole("dialog", { name: "Result of the check" })
+        .getByText("Shows 7 tickets, 9 expected")
+        .waitFor();
+      await p.keyboard.press("Escape");
+    });
+
+    await s.step(
+      "findings of a review: fix one, decline one, open it again",
+      async () => {
+        await finding({ text: "The skipped filter is not named in the bar" });
+        await finding({ text: "Two names for one function", must_fix: false });
+        const review = dlg().getByRole("region", {
+          name: "Findings of the review",
+        });
+        await review.getByText("Must fix").waitFor();
+        await review.getByText("Can wait").waitFor();
+        await review
+          .getByRole("button", { name: "Mark as fixed" })
+          .first()
+          .click();
+        await review.getByText("Fixed", { exact: true }).waitFor();
+        await review.getByRole("button", { name: "Decline" }).click();
+        await review.getByText("Declined", { exact: true }).waitFor();
+        await review.getByText("0 open, 2 closed").waitFor();
+        await review
+          .getByRole("button", { name: "Open again" })
+          .first()
+          .click();
+        await review.getByText("1 open, 1 closed").waitFor();
+      },
+    );
+
+    await s.step(
+      "on a narrow window the chip moves under the words",
+      async () => {
+        await p.setViewportSize({ width: 390, height: 844 });
+        await dlg().getByRole("button", { name: "Failed" }).click();
+        const pop = await dlg()
+          .getByRole("dialog", { name: "Result of the check" })
+          .boundingBox();
+        if (pop.x < 0 || pop.x + pop.width > 390)
+          throw new Error(`the note leaves the window: ${JSON.stringify(pop)}`);
+        await p.keyboard.press("Escape");
+        await p.setViewportSize({ width: 1440, height: 900 });
+        await closeTicket(s);
+      },
+    );
+
+    await releaseChecks(s);
+
+    await s.step("a team asks a question: one click answers it, Undo takes it back", async () => {
+      s.server.signIn();
+      project = (await api("GET", "/projects"))[0].id;
+      team = (
+        await api("POST", `/projects/${project}/ai/teams`, {
+          name: "Frontend team",
+          working_dir: s.server.dirs.repo,
+        })
+      ).id;
+      const card = await askFrom("Release notes", "ALP-3", "Leave the note for 5.13?");
+      await card.getByText("Stops the work").waitFor();
+      await card.getByText("Suggested").waitFor();
+      await pick(choice(card, "Leave it for 5.13"));
+      await card.getByText(/^Sent in \d+ s$/).waitFor();
+      await card.getByRole("button", { name: "Undo" }).click();
+      await choice(card, "Try once more").and(p.locator(":not([aria-disabled=true])")).waitFor();
+      if ((await rowOf("ALP-3")).state !== "open") throw new Error("Undo left the answer in");
+      await s.shot("undone");
+    });
+
+    await s.step("the second answer goes out after ten seconds and the run goes on", async () => {
+      const card = dlg().getByRole("article", { name: "Frontend team asks" });
+      await pick(choice(card, "Try once more"));
+      await card.getByText(/^Sent in \d+ s$/).waitFor();
+      await card.getByText("Sent", { exact: true }).waitFor({ timeout: 30000 });
+      // the page counts the ten seconds itself; the board sends at its next look
+      let row;
+      for (let i = 0; i < 40; i++) {
+        row = await rowOf("ALP-3");
+        if (row.state !== "answering") break;
+        await p.waitForTimeout(250);
+      }
+      if (row.state !== "answered" || row.answer?.label !== "Try once more")
+        throw new Error(`not answered: ${row.state} ${JSON.stringify(row.answer)}`);
+      await s.shot("sent");
+      await closeTicket(s);
+    });
+
+    await s.step("with no answer the board takes the suggestion after its wait", async () => {
+      const card = await askFrom("Upgrade guide", "ALP-4", "Ship the guide now?");
+      await card.getByText(/At \d\d:\d\d it goes on with the suggestion\./).waitFor();
+      await s.clock.forward(0.2);
+      await card.getByText("Went on with the suggestion").waitFor({ timeout: 40000 });
+      const row = await rowOf("ALP-4");
+      if (row.state !== "defaulted" || row.answer?.label !== "Leave it for 5.13")
+        throw new Error(`not defaulted: ${JSON.stringify(row)}`);
+      await s.shot("defaulted");
+    });
+
+    await s.step("a question that arrives moves nothing under the pointer, and Show it goes to its card", async () => {
+      await closeTicket(s);
+      const ask = async (key, question) => {
+        s.server.fake({
+          FAKE_CLAUDE_MODE: "v2",
+          FAKE_CLAUDE_V2_ASKS: JSON.stringify([
+            { text: question, options: [{ label: "Yes, do it" }, { label: "No, leave it" }] },
+          ]),
+        });
+        await api("POST", `/tickets/${key}/ai/run`, { team_id: team });
+        for (let i = 0; i < 80; i++) {
+          if ((await rowOf(key))?.state === "open") return;
+          await p.waitForTimeout(250);
+        }
+        throw new Error(`${key} asked nothing`);
+      };
+      for (const title of ["First", "Second", "Third"]) await createTicket(s, { title });
+      await ask("ALP-5", "Number one?");
+      await p.getByRole("button", { name: /^AI Team/ }).click();
+      const list = p.getByTestId("at-needs-you");
+      const option = list.getByRole("button", { name: "No, leave it" });
+      await option.waitFor();
+      const places = () =>
+        list.locator("article, [data-option]").evaluateAll((all) =>
+          all.map((el) => {
+            const { left, top, width, height } = el.getBoundingClientRect();
+            return [left, top, width, height].map(Math.round).join(" ");
+          }),
+        );
+      const focusedCard = () =>
+        p.evaluate(() => document.activeElement?.matches("article") && document.activeElement.textContent);
+
+      for (const [size, key, question, byKey] of [
+        [{ width: 1440, height: 900 }, "ALP-6", "Number two?", false],
+        [{ width: 390, height: 844 }, "ALP-7", "Number three?", true],
+      ]) {
+        await p.setViewportSize(size);
+        await list.getByRole("button", { name: "No, leave it" }).first().hover();
+        const before = await places();
+        // the run starts, works and asks: the first card stays where it is all that time, not only at the end
+        await list.locator("article").first().evaluate((card) => {
+          window.__tops = [];
+          const look = () => {
+            const top = Math.round(card.getBoundingClientRect().top);
+            if (window.__tops.at(-1) !== top) window.__tops.push(top);
+            window.__look = requestAnimationFrame(look);
+          };
+          look();
+        });
+        await ask(key, question);
+        const show = list.getByRole("button", { name: "Show it" });
+        await show.waitFor();
+        const after = await places();
+        const tops = await p.evaluate(() => (cancelAnimationFrame(window.__look), window.__tops));
+        if (tops.length > 1) throw new Error(`the first card moved while the question arrived: ${tops}`);
+        if (before.join() !== after.join()) throw new Error(`the cards moved: ${before} to ${after}`);
+        await s.shot(`held-${size.width}`);
+        // the counts above the list change with every question: at no width do more digits add a line to them
+        const grown = await p.getByTestId("at-counts").evaluate((row) => {
+          const numbers = [...row.querySelectorAll("b")];
+          const said = numbers.map((b) => b.firstChild.data);
+          const tall = (n) => {
+            for (const b of numbers) b.firstChild.data = n;
+            return row.getBoundingClientRect().height;
+          };
+          const wrong = [];
+          for (let width = 220; width <= 620; width += 5) {
+            row.style.width = `${width}px`;
+            if (tall("0") !== tall("88")) wrong.push(width);
+          }
+          row.style.width = "";
+          numbers.forEach((b, i) => (b.firstChild.data = said[i]));
+          return wrong;
+        });
+        if (grown.length) throw new Error(`more digits add a line to the counts at the widths ${grown}`);
+        if (byKey) {
+          await show.focus();
+          await p.keyboard.press("Enter");
+        } else await show.click();
+        await list.getByText(question).waitFor();
+        const card = await focusedCard();
+        if (!card || !card.includes(question)) throw new Error(`the focus is not on the new card: ${card}`);
+        // a space to scroll on answers nothing
+        await p.keyboard.press("Space");
+        await p.waitForTimeout(300);
+        if ((await rowOf(key)).state !== "open") throw new Error("a space answered the new question");
+      }
+      await p.setViewportSize({ width: 1440, height: 900 });
+
+      // an answer given with the mouse: its card leaves, and a space to scroll on does not answer the next one
+      await pick(list.locator("article", { hasText: "Number one?" }).getByRole("button", { name: "No, leave it" }));
+      await list.getByText("Number one?").waitFor({ state: "detached", timeout: 30000 });
+      const next = await focusedCard();
+      if (!next) throw new Error("the focus is not on the next card itself");
+      await p.waitForTimeout(700);
+      await p.keyboard.press("Space");
+      await p.waitForTimeout(300);
+      for (const key of ["ALP-6", "ALP-7"]) {
+        if ((await rowOf(key)).state !== "open") throw new Error(`a space answered the question of ${key}`);
+      }
+
+      // a press that ends beside the choice sends nothing, and leaves nothing for a space to send
+      await list.getByRole("button", { name: "No, leave it" }).first().hover();
+      await p.waitForTimeout(700);
+      await p.mouse.down();
+      await p.mouse.move(5, 5);
+      await p.mouse.up();
+      await p.waitForTimeout(700);
+      await p.keyboard.press("Space");
+      await p.waitForTimeout(300);
+      for (const key of ["ALP-6", "ALP-7"]) {
+        if ((await rowOf(key)).state !== "open") throw new Error(`a press beside the choice answered ${key}`);
+      }
+    });
+  },
+};

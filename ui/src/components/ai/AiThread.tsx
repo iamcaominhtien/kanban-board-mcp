@@ -1,6 +1,3 @@
-import { useRef } from 'react';
-import { QuestionCard } from './QuestionCard';
-import { useAnswerFocus } from './answerFocus';
 import { AiAvatar, RunStateChip, fmtElapsed, secondsSince, useAiBoardState, useNow } from './aiUi';
 import { aiApi, useAiMutation, useAiRun } from '../../api/ai';
 import { extractError } from '../../api/extractError';
@@ -85,7 +82,8 @@ export function AnswerTransitions({ run }: { run?: Pick<AiRun, 'state'> }) {
 
 /**
  * The team at work, in the comment thread (design C3 of the AI v2 thread): who, how long, the step it is on, and Stop.
- * Queued runs say why they wait; a run that asks a question points to the AI activity view.
+ * Queued runs say why they wait. A run that asks a question has its cards in the thread instead; this row is what is
+ * left for a question without one, and points to the AI activity view.
  */
 export function RunWorkingRow({ run }: { run: AiRun }) {
   const { members } = useAiBoardState();
@@ -104,17 +102,6 @@ export function RunWorkingRow({ run }: { run: AiRun }) {
       toast.error("Couldn't stop it", extractError(err));
     }
   };
-  const asking = run.state === 'needs_input' && !!run.question;
-  const askRef = useRef<HTMLDivElement>(null);
-  useAnswerFocus(asking ? run.ticketId : null, askRef);
-  if (asking) {
-    // the question is answered here, where the person is reading the thread
-    return (
-      <div ref={askRef} data-testid="run-working-question">
-        <QuestionCard run={run} />
-      </div>
-    );
-  }
   const label = run.state === 'queued' ? 'QUEUED' : run.state === 'needs_input' ? 'ASKS YOU' : 'WORKING';
   return (
     <div className="ai-root tw-working" data-testid="run-working" data-state={run.state}>

@@ -301,6 +301,15 @@ fn stdio_command_in(env: &Env) -> (String, Vec<String>) {
     (built.to_string_lossy().into_owned(), Vec::new())
 }
 
+/// Whether the program is in a running AppImage's own folder (mounted or unpacked), which goes away when the app
+/// closes: the desktop app runs its server from there only when it could not copy the programs out.
+fn in_app_image_mount(command: &str) -> bool {
+    Path::new(command).components().any(|part| {
+        let name = part.as_os_str().to_string_lossy();
+        name.starts_with(".mount_") || name.starts_with("appimage_extracted_")
+    })
+}
+
 /// The packaged app points the stdio binary at its database through `KANBAN_DB_PATH`.
 pub fn stdio_env() -> Vec<(String, String)> {
     stdio_env_in(&current_env())
@@ -696,6 +705,13 @@ fn status_of(
             Ok((path, installed, entry(env, false)))
         }
     })();
+    // nothing to copy or update to while the program would go away with the app (see `install`); before the errors
+    // below return, so that a broken config file does not bring the temporary text back
+    let temporary = in_app_image_mount(&stdio_command_in(env).0);
+    if temporary {
+        status.command = None;
+        status.entry_json = None;
+    }
     let (path, installed, expected) = match looked {
         Ok(found) => found,
         Err(err) if err.code == "\0internal" => return Err(Failure::Internal(err.message)),
@@ -714,7 +730,7 @@ fn status_of(
             parts.push(pyjson::py_str(&arg));
         }
         status.installed_command = Some(join(&parts));
-        status.update_available = !same_entry(&installed, &expected)?;
+        status.update_available = !temporary && !same_entry(&installed, &expected)?;
     }
     Ok(status)
 }
@@ -750,6 +766,14 @@ pub async fn install(
     let scope = status.scope.clone();
     let folder = folder(folder_raw, needs_folder(client, &scope))?;
     if status.error.is_some() {
+        return Ok(status.to_value());
+    }
+    if in_app_image_mount(&stdio_command_in(&env).0) {
+        status.error = Some(McpClientError::new(
+            "temporary_program",
+            "The app could not copy its programs to its data folder, so this entry would stop working when the app \
+             closes. Check that the disk has free space and that the data folder can be written to, then restart the app.",
+        ));
         return Ok(status.to_value());
     }
     let done: Result<(), Stored> = async {
@@ -1095,6 +1119,14 @@ mod tests {
         assert_eq!(py_dict(&json!([["k", 1]])).unwrap().get("k"), Some(&json!(1)));
         assert!(py_dict(&json!(null)).is_err());
         assert!(py_dict(&json!("ab")).is_err());
+    }
+
+    #[test]
+    fn a_program_inside_an_app_image_is_told_apart() {
+        assert!(in_app_image_mount("/tmp/.mount_KanbanAbc/resources/kanban-mcp-stdio/kanban-mcp-stdio"));
+        assert!(in_app_image_mount("/tmp/appimage_extracted_0123/resources/kanban-mcp-stdio/kanban-mcp-stdio"));
+        assert!(!in_app_image_mount("/home/me/.config/kanban-board-desktop/kanban-mcp-stdio/kanban-mcp-stdio"));
+        assert!(!in_app_image_mount("/opt/Kanban Board/resources/kanban-mcp-stdio/kanban-mcp-stdio"));
     }
 
     #[test]

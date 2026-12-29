@@ -36,6 +36,8 @@ pub fn defaults() -> Map<String, Value> {
         },
         // the project's checks (the Checks step, the scan)
         "commands": {"test": "", "lint": "", "build": ""},
+        // the most minutes one command of a ticket's checks may run (issue #493)
+        "check_minutes": 30,
         // Commands saved but not run as checks yet (a repository whose own tests already fail would otherwise send every
         // ticket back to Dev): names out of test, lint, build (design/screens/ai-repo-commands.md, D2/D5)
         "checks_off": [],
@@ -47,6 +49,9 @@ pub fn defaults() -> Map<String, Value> {
         "knowledge_shared": false,
         // auto: red CI the PR's own change caused, and review comments on it, go to the ticket's Dev by themselves (D21)
         "github": {"on": false, "poll_min": 5, "auto": true},
+        // After so many minutes a question that stops the work, can be undone and has a suggestion is answered with
+        // the suggestion (ai_question). 0: never.
+        "question_wait_minutes": 10,
     });
     match value {
         Value::Object(map) => map,

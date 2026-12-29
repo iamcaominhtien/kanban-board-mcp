@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en" data-look="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home: the board and the shelf (B6)</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="parts.css">
+<link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="desk.css">
+</head>
+<body>
+<script src="states.js"></script>
+<script src="parts.js"></script>
+<script src="player.js"></script>
+<script src="snapshot.js"></script>
+<script src="art.js"></script>
+<script src="desk.js"></script>
+<script src="day.js"></script>
+<script>
+'use strict';
+const { esc, at } = P;
+const to = (part, state) => `home.${part}.${state}`;
+const clone = () => D.BOARD.map(([st, list, total]) => [st, [...list], total]);
+const set = (columns, status, list, total) => columns.map((c) => (c[0] === status ? [status, list, total ?? list.length] : c));
+const NEW = { key: 'KAN-161', title: 'Export the filter as a link', sub: 'KAN-161 · new', who: 'AN' };
+const half = (key, title, who = 'AN', why) => ({ key, title, sub: `${key} · changed today`, who, why });
+const many = (from, count, why) => Array.from({ length: count }, (_, i) => half(`KAN-${from + i}`, ['Tidy the sidebar', 'Faster search', 'Label colours', 'Undo archive', 'Print a ticket'][i % 5], i % 2 ? 'HM' : 'AN', why));
+const note = (box, text, o = {}) => `<div class="hello hello-top${o.wrap ? ' hello-wrap' : ''}" data-el="${o.el ?? 'connection'}" data-v="Line under the project" role="${o.alert ? 'alert' : 'status'}" style="left:${box.left + (o.after ?? 340)}px${o.wrap ? `;max-width:${box.right - box.left - 340}px` : ''}">${esc(text)}${o.button ?? ''}</div>`;
+
+/** Home: header, board and shelf. o: {columns, board, header, shelf, extra(box)} */
+const home = (o = {}) => D.screen((box) => D.header(box, { projectTo: to('menu', 'project'), ...o.header }) + D.board(box, { columns: o.columns, ...o.board }) + D.shelf(box, typeof o.shelf === 'function' ? o.shelf(box) : o.shelf) + (o.extra?.(box) ?? ''));
+const allStates = (state) => Object.fromEntries(Object.keys(D.WIDGETS).map((k) => [k, state]));
+const menu = (box, label, x, items) => `<div class="panel panel-menu" data-el="panel" data-modal data-v="Menu under the project" role="menu" aria-label="${label}" ${D.xy(x, 152)}>${items.map(([text, goal, on], i) => `<button type="button" class="sel" role="menuitemradio" aria-checked="${Boolean(on)}"${at({ v: 'Row of a menu', to: goal, focus: i === 0 })}><span>${esc(text)}</span><span>${on ? '✓' : ''}</span></button>`).join('')}</div>`;
+
+/** Where a place of the day's board is on this screen: an upright screen has two bands of three columns. */
+const dayPlace = (box, x, y) => {
+  const column = x / 308;
+  const down = box.head - 158; // the day is written for the board of 1600 × 1000
+  if (box.ratio !== '9x16' || column <= 2) return [box.left + x, y + down];
+  return [box.left + x - 3 * 308, y + down + 462];
+};
+/** The cards of the sample day at `second`, placed by translate only. */
+function dayCards(box, second) {
+  return window.DAYPLAN.frame(second).map((c) => {
+    const base = c.key === '161' ? NEW : D.CARDS[c.key];
+    const own = c.key === '140' || c.key === '158' ? {} : { why: c.x >= 3.5 * 308 ? 'done' : base.why };
+    return `<div class="day-card" data-day="${c.key}" data-whole="${c.whole}" style="transform:translate(${dayPlace(box, c.x, c.y).join('px,')}px);opacity:${c.opacity}">${D.card({ ...base, ...own, whole: c.whole }, 0, 0)}</div>`;
+  }).join('');
+}
+const DAY_COLUMNS = ['todo', 'in-progress', 'review', 'testing', 'done'];
+/** How many cards a column of the day holds; a card on its way counts where it is nearer. */
+const count = (frame, i) => frame.filter((c) => Math.round(c.x / 308) === i && c.opacity > 0).length;
+/** What the shelf says at this moment of the day: the reviews that wait, and whether a ticket is ready to close. */
+const dayShelf = (frame) => {
+  const reviews = count(frame, 2);
+  const ready = frame.some((c) => c.key === '156' && c.x < 3.5 * 308);
+  return { key: `${reviews} ${ready}`, opts: { state: ready ? {} : { ready_to_close: 'empty' }, opts: { review: { body: `${D.art('1x1', ART.sheet_1x1)}${D.n(String(reviews), 'reviews.length')}${D.b('to review', '', ' b-17 low')}` } } } };
+};
+function day(second, play) {
+  return D.screen((box) => {
+    const frame = window.DAYPLAN.frame(second);
+    const heads = D.board(box, { totals: true, columns: DAY_COLUMNS.map((st, i) => [st, [], count(frame, i)]) });
+    const shelf = dayShelf(frame);
+    return `${D.header(box)}${heads}<div data-el="day"${play ? ' data-play="1"' : ''}>${dayCards(box, second)}</div><div data-el="day-shelf" data-key="${shelf.key}">${D.shelf(box, shelf.opts)}</div>`;
+  });
+}
+/** Plays the day from `from` seconds; `at` shows one second and stops. */
+let running = 0;
+/** Puts every card where it is at `second`. A card that stays is only translated and faded; the cards are made
+ * again only when one arrives, leaves or changes its size, and the shelf only when what it says changes. */
+const paint = (second) => {
+  const box = D.size();
+  const holder = document.querySelector('[data-el="day"]');
+  if (!holder) return;
+  const frame = window.DAYPLAN.frame(second);
+  DAY_COLUMNS.forEach((st, i) => {
+    const total = document.querySelector(`[data-el="head-${st}"] > span`);
+    const now = String(count(frame, i));
+    if (total && total.textContent !== now) total.textContent = now;
+  });
+  const shelfHolder = document.querySelector('[data-el="day-shelf"]');
+  const shelf = dayShelf(frame);
+  if (shelfHolder && shelfHolder.dataset.key !== shelf.key) {
+    shelfHolder.dataset.key = shelf.key;
+    shelfHolder.innerHTML = D.shelf(box, shelf.opts);
+  }
+  const cards = [...holder.children];
+  const same = cards.length === frame.length && frame.every((c, i) => cards[i].dataset.day === c.key && cards[i].dataset.whole === String(c.whole));
+  if (!same) { holder.innerHTML = dayCards(box, second); return; }
+  frame.forEach((c, i) => {
+    cards[i].style.transform = `translate(${dayPlace(box, c.x, c.y).join('px,')}px)`;
+    cards[i].style.opacity = c.opacity;
+  });
+};
+window.DAY = { at(second) { cancelAnimationFrame(running); paint(Math.max(0, Math.min(60, second))); } };
+const still = new URLSearchParams(location.search).get('still') === '1';
+new MutationObserver((list) => {
+  if (!list.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && n.querySelector?.('[data-play]')))) return;
+  cancelAnimationFrame(running);
+  if (still) return;
+  const began = performance.now();
+  const step = () => {
+    if (!document.querySelector('[data-play]')) return;
+    paint((((performance.now() - began) / 1000) * KB.state.rate) % 60);
+    running = requestAnimationFrame(step);
+  };
+  running = requestAnimationFrame(step);
+}).observe(document.body, { childList: true, subtree: true });
+
+const rest = () => clone();
+/** The shelf with two widgets more: a third row, a fourth on an upright screen. */
+const third = (box) => ({ places: box.ratio === '9x16' ? [...D.SHELF_UP, ['at_work', '2x1', 0, 3], ['just_now', '2x1', 2, 3]] : [...D.SHELVES[box.ratio], ['at_work', '2x1', 0, 2], ['just_now', '2x1', 2, 2]] });
+const thirdBoard = (box) => ({ shelfRows: box.ratio === '9x16' ? 4 : 3 });
+/** No connection: the buttons that answer, close and start are off. */
+const offShelf = () => ({ opts: { your_turn: { off: true }, ready_to_close: { off: true }, next_up: { off: true } } });
+/** HaEmpty: the project of Notes has no change in the period. */
+const emptyCard = (box) => `<div class="empty-card" data-el="empty" data-v="Card, nothing changed" role="status" ${D.xy(box.left, box.head)}><h2 data-v="Heading of the empty card">Nothing changed in 7 days</h2><p data-v="Line of the empty card">4 older tickets in Notes.</p><span><button type="button" class="bt"${at({ v: 'Button, main', to: to('board', 'all') })}>Show all</button><button type="button" class="bt bt-sand"${at({ v: 'Button, quiet', to: to('board', 'new_ticket') })}>New ticket</button></span></div>`;
+const NOTES = { project: 'Notes', other: '1 waits in Kanban Redesign', otherTo: to('board', 'normal') };
+const older = (key, title) => ({ key, title, sub: `${key} · 3 weeks ago`, who: 'AN' });
+const notesColumns = () => [['todo', [older('NOT-2', 'Reading list for the summer'), older('NOT-4', 'Sổ tay công thức nấu ăn của mẹ')], 2], ['in-progress', [older('NOT-3', 'Sort the photos of 2025')], 1], ['review', [], 0], ['testing', [], 0], ['done', [older('NOT-1', 'Back up the old laptop')], 1]];
+/** KAN-158, a half card at rest, once its run asks: the same ticket, whole, and KAN-145 makes room. */
+const WAITS = { ...D.CARDS[158], why: 'waits', whole: true, line: 'Waits for your answer' };
+const moved = () => set(set(rest(), 'in-progress', [140, 158]), 'review', [155, 156, { ...D.CARDS[145], whole: false, why: 'review', sub: 'KAN-145 · to review', who: 'BE' }]);
+/** The column totals of the 60-ticket sample, design/home/home-snapshot-60.json. */
+const SIXTY = () => set(set(set(set(set(rest(), 'todo', many(300, 7), 18), 'in-progress', [140, 145, 158, ...many(700, 3)], 6), 'review', many(400, 7, 'review'), 9), 'testing', many(800, 5), 5), 'done', many(500, 3, 'done'), 22);
+const forty = () => set(set(set(rest(), 'todo', many(600, 5), 14), 'review', many(620, 5, 'review'), 21), 'done', many(640, 3, 'done'), 25);
+
+const SPEC = {
+  'board.loading': () => D.screen((box) => {
+    const names = box.cols >= 12 ? ['Backlog', 'To do', 'In progress', 'Review', 'Testing', 'Done'] : ['To do', 'In progress', 'Review', 'Testing', 'Done'];
+    const heads = names.map((name, i) => { const c = D.column(box, i); return `<div class="col-head" data-v="Column head, loading" ${D.xy(c.x, c.head)}><b>${name}</b></div><div class="tk tk-skel" data-el="skeleton" data-v="Card, loading" aria-hidden="true" ${D.xy(c.x, c.cards)}></div>`; }).join('');
+    return D.header(box, { project: 'Loading', period: '' }) + heads + D.shelf(box, { state: allStates('loading') }) + '<span class="sr">Loading</span>';
+  }),
+  'board.normal': () => home(),
+  'board.empty': () => D.screen((box) => D.header(box, { projectTo: to('menu', 'project'), ...NOTES }) + emptyCard(box) + D.shelf(box)),
+  'board.no_project': () => D.screen((box) => D.header(box, { noProject: true }) + D.noProject(box, to('board', 'normal'))),
+  'board.all': () => home({ header: { ...NOTES, period: 'all time' }, columns: notesColumns() }),
+  'board.new_ticket': () => D.screen((box) => D.header(box, NOTES) + emptyCard(box) + D.shelf(box) + note(box, 'A new ticket opens in the app', { el: 'opening', after: 700 })),
+  'board.failed': () => home({ columns: rest().map(([st]) => [st, [], null]), shelf: { state: allStates('failed') }, extra: (box) => note(box, "Couldn't read the board.", { alert: true, button: `<button type="button"${at({ v: 'Button in the line', to: to('board', 'loading'), focus: true })}>Try again</button>` }) }),
+  'board.offline': () => home({ shelf: offShelf(), extra: (box) => note(box, 'Not connected since 14:32') }),
+  'board.waiting': () => home({ board: { looks: { 'KAN-145': 'hover' } }, extra: (box) => note(box, '1 change waits while the pointer is on the board', { el: 'waiting', button: `<button type="button"${at({ v: 'Button in the line', to: to('card', 'moved') })}>Show now</button>` }) }),
+  'board.third_row': () => D.screen((box) => D.header(box) + D.board(box, thirdBoard(box)) + D.shelf(box, third(box))),
+  'board.many': () => home({ columns: SIXTY() }),
+  'board.forty': () => D.screen((box) => `${D.header(box)}<div data-el="rest">${D.board(box, { columns: forty() })}</div>${D.shelf(box)}`),
+  'board.long': () => home({ header: { project: 'Cửa hàng trực tuyến của gia đình chúng tôi ở Đà Nẵng', period: '30 days' }, columns: set(rest(), 'todo', [{ key: 'KAN-1400', title: D.LONG, sub: 'SHP-1400, changed yesterday', who: 'HM' }], 41) }),
+  'board.other_waits': () => home({ header: { other: '1 waits in Cửa hàng', otherTo: to('board', 'switched') } }),
+  'board.switched': () => home({ header: { project: 'Cửa hàng', other: '', projectFocus: true }, columns: set(set(set(rest(), 'todo', [half('SHP-41', 'Phí giao hàng theo quận', 'HM')], 12), 'in-progress', [{ key: 'SHP-38', title: 'Trang thanh toán', why: 'waits', whole: true, team: 'Frontend team', step: '1 of 3, 1 min', line: 'Waits for your answer', done: 1, total: 3 }]), 'review', []) }),
+  'board.period': () => home({ header: { period: 'today' }, columns: set(rest(), 'done', [138], 1) }),
+  'menu.project': () => home({ header: { projectOpen: true, projectTo: to('board', 'normal') }, extra: (box) => menu(box, 'Project', box.left, [['Kanban Redesign', to('board', 'normal'), true], ['Cửa hàng trực tuyến, 1 waits', to('board', 'switched')], ['Notes'], ['Backlog, 2 tickets', to('head', 'opening')], ['Show changes from: 7 days', to('menu', 'days')]]) }),
+  'menu.days': () => home({ header: { projectOpen: true }, extra: (box) => menu(box, 'Show changes from', box.left, [['Today', to('board', 'period')], ['7 days', to('board', 'normal'), true], ['14 days'], ['30 days']]) }),
+  'card.rest': () => home({ board: { to: { 'KAN-155': to('card', 'opening') } } }),
+  'card.hover': () => home({ board: { looks: { 'KAN-155': 'hover' }, to: { 'KAN-155': to('card', 'opening') } } }),
+  'card.pressed': () => home({ board: { looks: { 'KAN-155': 'pressed' } } }),
+  'card.focus': () => home({ board: { looks: { 'KAN-155': 'focus' }, focus: 'KAN-155', to: { 'KAN-155': to('card', 'opening') } } }),
+  'card.opening': () => home({ board: { looks: { 'KAN-155': 'pressed' } }, extra: (box) => note(box, 'KAN-155 opens in the app', { el: 'opening' }) }),
+  'card.arrived': () => home({ columns: set(rest(), 'todo', [152, 160, NEW]) }),
+  'card.moved': () => home({ columns: moved() }),
+  'card.grown': () => home({ columns: set(rest(), 'in-progress', [140, WAITS, 145]) }),
+  'card.left': () => home({ columns: set(rest(), 'done', [138]) }),
+  'head.hover': () => home({ board: { heads: { review: 'hover' }, headTo: { review: to('head', 'opening') } } }),
+  'head.pressed': () => home({ board: { heads: { review: 'pressed' } } }),
+  'head.focus': () => home({ board: { heads: { review: 'focus' }, headTo: { review: to('head', 'opening') } } }),
+  'head.count': () => home({ columns: SIXTY(), board: { headTo: { todo: to('head', 'opening') } } }),
+  'head.opening': () => home({ extra: (box) => note(box, 'The column opens in the app', { el: 'opening' }) }),
+  'day.start': () => day(0, false),
+  'day.playing': () => day(0, true),
+};
+const render = Object.fromEntries(Object.entries(SPEC).map(([k, v]) => [`home.${k}`, v]));
+KB.start({ screen: 'home', title: 'Home: the board and the shelf', render });
+</script>
+</body>
+</html>

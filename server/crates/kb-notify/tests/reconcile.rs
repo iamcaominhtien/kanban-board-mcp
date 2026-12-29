@@ -371,6 +371,43 @@ async fn an_account_found_signed_out_is_told_once_to_the_people_who_run_the_team
     member(&db, "m2", "p2", "Tuan", "human", "owner").await;
     member(&db, "m3", "p1", "Linh", "human", "member").await;
     let signed_out = at(-60);
+    // the teams first: the server looks for signed-out accounts by itself, also between two of these rows
+    insert(
+        &db,
+        "ai_team",
+        &[
+            ("id", json!("t1")),
+            ("project_id", json!("p1")),
+            ("account_id", json!("acc1")),
+            ("created_at", json!(at(-90))),
+            ("updated_at", json!(at(-90))),
+        ],
+    )
+    .await;
+    insert(
+        &db,
+        "ai_team",
+        &[
+            ("id", json!("t2")),
+            ("project_id", json!("p1")),
+            ("account_id", json!("acc3")),
+            ("created_at", json!(at(-90))),
+            ("updated_at", json!(at(-90))),
+        ],
+    )
+    .await;
+    insert(
+        &db,
+        "ai_team",
+        &[
+            ("id", json!("t3")),
+            ("project_id", json!("p2")),
+            ("account_id", json!("acc3")),
+            ("created_at", json!(at(-90))),
+            ("updated_at", json!(at(-90))),
+        ],
+    )
+    .await;
     insert(
         &db,
         "ai_account",
@@ -404,18 +441,6 @@ async fn an_account_found_signed_out_is_told_once_to_the_people_who_run_the_team
     .await;
     insert(
         &db,
-        "ai_team",
-        &[
-            ("id", json!("t1")),
-            ("project_id", json!("p1")),
-            ("account_id", json!("acc1")),
-            ("created_at", json!(at(-90))),
-            ("updated_at", json!(at(-90))),
-        ],
-    )
-    .await;
-    insert(
-        &db,
         "ai_account",
         &[
             ("id", json!("acc3")),
@@ -424,30 +449,6 @@ async fn an_account_found_signed_out_is_told_once_to_the_people_who_run_the_team
             ("folder", json!("/c")),
             ("status", json!("needs_sign_in")),
             ("signed_out_at", json!(at(-40))),
-            ("created_at", json!(at(-90))),
-            ("updated_at", json!(at(-90))),
-        ],
-    )
-    .await;
-    insert(
-        &db,
-        "ai_team",
-        &[
-            ("id", json!("t2")),
-            ("project_id", json!("p1")),
-            ("account_id", json!("acc3")),
-            ("created_at", json!(at(-90))),
-            ("updated_at", json!(at(-90))),
-        ],
-    )
-    .await;
-    insert(
-        &db,
-        "ai_team",
-        &[
-            ("id", json!("t3")),
-            ("project_id", json!("p2")),
-            ("account_id", json!("acc3")),
             ("created_at", json!(at(-90))),
             ("updated_at", json!(at(-90))),
         ],

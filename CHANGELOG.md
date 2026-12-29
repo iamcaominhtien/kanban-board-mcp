@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 
 ## [Unreleased]
 
+### Added
+
+- **A desktop app for Linux (x64), as an AppImage and a deb.** It needs glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36). It tells you when a new version is out and links to it; it does not update itself.
+
 ### Changed
 
 - **macOS 13 (Ventura) or later is now needed. On macOS 12 (Monterey) do not install this version**: it will not open. Stay on [5.12.2](https://github.com/iamcaominhtien/kanban-board-mcp/releases/tag/v5.12.2).

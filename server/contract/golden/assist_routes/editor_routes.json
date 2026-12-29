@@ -616,8 +616,10 @@
     "json": {
       "acceptance_criteria": [
         {
+          "check": null,
           "done": false,
           "id": "<uuid:1>",
+          "result": null,
           "text": "add(2, 3) returns 5"
         }
       ],
@@ -641,7 +643,7 @@
       "assignee": null,
       "block_done_if_acs_incomplete": false,
       "block_done_if_tcs_incomplete": false,
-        "block_done_if_tester_incomplete": false,
+      "block_done_if_tester_incomplete": false,
       "blocked_by": [],
       "blocks": [],
       "branches": [],

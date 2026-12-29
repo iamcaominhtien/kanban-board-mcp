@@ -47,7 +47,7 @@ pub use error::{NotifyError, Result};
 pub use features::{
     CHAT_OPEN_FOR_SECONDS, CommentFields, chat_in_front, close_passed_question, comment_body, comment_event,
     comment_notice, drain_background, failed_notice, finished_notice, on_comment_event, on_page_published,
-    on_run_ended, on_run_question, on_run_trouble, on_window_urgent, run_end_notice, run_people,
+    on_question_reminder, on_run_ended, on_run_question, on_run_trouble, on_window_urgent, run_end_notice, run_people,
 };
 pub use follow::{
     follow_label, follow_state, follow_to_dict, follows_of, muted_list, mutes, quiet_by_follows, set_follow, unmute,

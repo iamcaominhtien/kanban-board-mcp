@@ -36,6 +36,7 @@ pub mod comments;
 pub mod core;
 pub mod criteria;
 pub mod delete;
+mod findings;
 pub mod links;
 pub mod reopen;
 pub mod schemas;
@@ -58,8 +59,12 @@ pub use branches::{
     get_branch_graph, get_commit_detail, list_branches, update_branch,
 };
 pub use comments::{add_comment, delete_comment, restore_comment, update_comment};
-pub use criteria::{add_acceptance_criterion, delete_acceptance_criterion, toggle_acceptance_criterion};
+pub use criteria::{
+    CheckStatus, NewResult, Recorded, add_acceptance_criterion, clean_commit, delete_acceptance_criterion,
+    record_criterion_result, toggle_acceptance_criterion, update_acceptance_criterion,
+};
 pub use delete::delete_ticket;
+pub use findings::{DECLINE_REFUSED, FindingChange, FindingState, add_finding, list_findings, update_finding};
 pub use links::{VALID_RELATION_TYPES, add_ticket_link, link_tickets, remove_ticket_link};
 pub use reopen::{
     MAX_REASON_LEN, PendingReason, ReopenOptions, clear_pending, reopen_ticket, set_pending, undo_reopen,

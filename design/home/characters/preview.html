@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home characters: all roles, all states</title>
+<style>
+  body { margin: 0; padding: 24px 16px; font: 14px/1.4 system-ui, sans-serif; --ground: #d6e0f5; --ink: #14182b; background: var(--ground); color: var(--ink); }
+  body.dark { --ground: #0f1836; --ink: #eef1fb; }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; margin: 12px 0 20px; }
+  fieldset { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border: 0; margin: 0; padding: 0; }
+  legend { float: left; margin-right: 8px; font-weight: 600; }
+  button, input[type="color"] { font: inherit; height: 32px; }
+  label { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+  button { padding: 0 10px; border: 2px solid transparent; border-radius: 8px; color: #fff; background: var(--swatch, #4a5878); cursor: pointer; }
+  button[aria-pressed="true"] { border-color: var(--ink); }
+  table { border-collapse: collapse; margin: 0 auto; }
+  th, td { padding: 0; text-align: center; font-weight: 600; }
+  th[scope="row"] { text-align: left; padding-right: 8px; font-size: 13px; }
+  th[scope="row"] small { display: block; font-weight: 400; }
+  .sprite { --size: min(144px, 17vw); position: relative; isolation: isolate; width: var(--size); height: var(--size); }
+  .sprite > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .art, .paint { background-repeat: no-repeat; mask-repeat: no-repeat; animation: play var(--loop) steps(var(--frames), jump-none) infinite; }
+  .art { background-size: calc(var(--frames) * 100%) 100%; }
+  .paint { background-color: var(--team); mix-blend-mode: multiply; mask-size: calc(var(--frames) * 100%) 100%; }
+  .strip { overflow: hidden; mix-blend-mode: multiply; }
+  .strip canvas { display: block; width: calc(var(--frames) * 100%); height: 100%; animation: slide var(--loop) steps(var(--frames), jump-none) infinite; }
+  @keyframes slide { to { transform: translateX(calc((1 - var(--frames)) * 100% / var(--frames))); } }
+  @media (prefers-reduced-motion: reduce) { .art, .paint, .strip canvas { animation: none; } }
+  @keyframes play { from { background-position-x: 0%; mask-position: 0% 0; } to { background-position-x: 100%; mask-position: 100% 0; } }
+</style>
+<h1>Home characters</h1>
+<div>15 roles in five states. The team colour is painted through the mask; the letters stay white.</div>
+<div class="controls">
+  <fieldset id="teams"><legend>Team colour</legend></fieldset>
+  <label>Any colour <input type="color" id="any" value="#1b7a45"></label>
+  <fieldset id="grounds"><legend>Ground</legend>
+    <button type="button" data-ground="light" aria-pressed="true">Light</button>
+    <button type="button" data-ground="dark" aria-pressed="false">Dark</button>
+  </fieldset>
+</div>
+<table>
+  <thead><tr id="head"><th scope="col">Role</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+  "use strict";
+  const SHEETS = "../../../ui/src/home/assets/characters/";
+  // letters on the board; roles.json is the list the scripts use
+  const ROLES = { pm: "PM", ba: "BA", ux: "UX", dev: "DEV", qa: "QA", rev: "REV", uat: "UAT", doc: "DOC", ops: "OPS",
+    sec: "SEC", data: "DATA", tri: "TRI", lead: "LEAD", mcp: "MCP", plain: "AI" };
+  // state: [frames, milliseconds for one frame]
+  const STATES = { work: [16, 90], ask: [16, 65], done: [16, 70], rest: [8, 230], stuck: [8, 170] };
+  const TEAMS = { Frontend: "#1B7A45", Backend: "#4F46C8", Docs: "#B8327A", Other: "#4A5878" };
+  // a browser does not let a page opened from a file use an image as a CSS mask, so there the team colour is drawn on a canvas
+  const fromFile = location.protocol === "file:";
+  const drawn = [];
+  let team = TEAMS.Frontend;
+
+  const make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+  const sheet = (role, state, kind) => `${SHEETS}${role}_${state}_${kind}.webp`;
+
+  function layered(role, state) {
+    const art = make("div", { className: "art" });
+    art.style.backgroundImage = `url(${sheet(role, state, "art")})`;
+    const paint = make("div", { className: "paint" });
+    paint.style.maskImage = `url(${sheet(role, state, "mask")})`;
+    return [art, paint];
+  }
+
+  // from a file the paint layer is a strip of its own: the mask filled with the team colour, moved like the art.
+  // Half the size of the sheet is enough here, and keeps 75 strips light.
+  function onCanvas(role, state) {
+    const [art] = layered(role, state);
+    const box = make("div", { className: "strip" });
+    const canvas = make("canvas", { width: STATES[state][0] * 160, height: 160 });
+    const item = { canvas, mask: new Image() };
+    item.mask.onload = () => paint(item);
+    item.mask.src = sheet(role, state, "mask");
+    drawn.push(item);
+    box.append(canvas);
+    return [art, box];
+  }
+
+  function paint({ canvas, mask }) {
+    if (!mask.complete || !mask.naturalWidth) return;
+    const out = canvas.getContext("2d");
+    out.globalCompositeOperation = "copy";
+    out.drawImage(mask, 0, 0, canvas.width, canvas.height);
+    out.globalCompositeOperation = "source-in";
+    out.fillStyle = team;
+    out.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function character(role, state) {
+    const [frames, ms] = STATES[state];
+    const box = make("div", { className: "sprite", title: `${ROLES[role]}, ${state}` });
+    box.dataset.role = role;
+    box.dataset.state = state;
+    box.style.setProperty("--frames", frames);
+    box.style.setProperty("--loop", `${frames * ms}ms`);
+    box.append(...(fromFile ? onCanvas(role, state) : layered(role, state)));
+    return box;
+  }
+
+  function row(role) {
+    const tr = make("tr");
+    const name = make("th", { scope: "row", textContent: role });
+    name.append(make("small", { textContent: ROLES[role] }));
+    tr.append(name);
+    for (const state of Object.keys(STATES)) {
+      const cell = make("td");
+      cell.append(character(role, state));
+      tr.append(cell);
+    }
+    return tr;
+  }
+
+  function setTeam(colour) {
+    team = colour;
+    document.body.style.setProperty("--team", colour);
+    for (const button of document.querySelectorAll("#teams button")) {
+      button.setAttribute("aria-pressed", String(button.dataset.colour === colour));
+    }
+    document.getElementById("any").value = colour.toLowerCase();
+    drawn.forEach(paint);
+  }
+
+  document.getElementById("head").append(...Object.keys(STATES).map((state) => make("th", { scope: "col", textContent: state })));
+  document.getElementById("rows").append(...Object.keys(ROLES).map(row));
+  for (const [name, colour] of Object.entries(TEAMS)) {
+    const button = make("button", { type: "button", textContent: `${name} ${colour}` });
+    button.dataset.colour = colour;
+    button.style.setProperty("--swatch", colour);
+    button.addEventListener("click", () => setTeam(colour));
+    document.getElementById("teams").append(button);
+  }
+  document.getElementById("any").addEventListener("input", (event) => setTeam(event.target.value));
+  document.getElementById("grounds").addEventListener("click", (event) => {
+    const ground = event.target.dataset?.ground;
+    if (!ground) return;
+    document.body.classList.toggle("dark", ground === "dark");
+    for (const button of document.querySelectorAll("#grounds button")) {
+      button.setAttribute("aria-pressed", String(button.dataset.ground === ground));
+    }
+  });
+  setTeam(team);
+</script>
+</html>

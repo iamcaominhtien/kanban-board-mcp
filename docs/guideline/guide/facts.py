@@ -79,7 +79,7 @@ ENV_VARS: dict[str, str] = {
     "KANBAN_AI_ROOTS": "The folders an AI member may be given as its working folder.",
     "KANBAN_MCP_IDEA_TOOLS": "Set to 1 to show the Idea Space tools to MCP agents.",
     "KANBAN_MIN_UI_VERSION": "Forces the update-required screen in a UI older than this version.",
-    "KANBAN_SECRET_STORE": "Where AI API keys are kept (the desktop app uses the system keychain).",
+    "KANBAN_SECRET_STORE": "Where AI API keys are kept (the desktop app uses the system keychain on macOS and Windows).",
     "KANBAN_AI_KEY_FILE": "A file holding the key that encrypts AI API keys, when no keychain is used.",
     "KANBAN_CHROME_PATH": "A Chrome, Chromium or Edge to draw diagram previews with.",
     "KANBAN_DIAGRAM_EXPORT": "off switches diagram preview drawing off; public allows diagrams.net.",

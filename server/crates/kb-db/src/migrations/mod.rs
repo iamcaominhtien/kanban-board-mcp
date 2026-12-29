@@ -37,6 +37,7 @@ mod m_a2b4c6d8e0f1_ai_v2_reset;
 mod m_a3b4c5d6e7f8_ai_where_you_work;
 mod m_a3c5e7f9b1d4_ai_ticket_pace;
 mod m_a4b5c6d7e8f9_diagram_preview_kind;
+mod m_a5c8e1f3b7d2_ticket_check;
 mod m_a6b7c8d9e0f1_ai_ticket_work;
 mod m_a7c1e3f5b9d2_ai_accounts;
 mod m_a7c9e1f3b567_ai_pause_facts;
@@ -52,6 +53,7 @@ mod m_b3e1c9d7a5f2_ai_team_v2_repair;
 mod m_b3e5f7a9c1d2_docs_ai_page_sessions;
 mod m_b5c6d7e8f9a0_docs_edit_policy;
 mod m_b5e7d9f1a3c4_wave5_pinned_wave_and_run_retention;
+mod m_b6d8f0a2c4e7_review_findings_and_board_commits;
 mod m_b7c8d9e0f1a2_ai_auto_trip;
 mod m_b8c2d4e6f801_ai_run_report_back;
 mod m_b8c9d0e1f2a3_canvas;
@@ -88,6 +90,7 @@ mod m_d8e0f2a4b6c8_story_and_decisions;
 mod m_d9e0f1a2b3c4_ai_chat_feedback;
 mod m_e1f3a5c7b9d2_ai_grant_role;
 mod m_e2a4c6e8b0d1_ai_touch_mark;
+mod m_e2a4c6f8b0d3_ai_question;
 mod m_e2f3a4b5c6d7_docs_comments;
 mod m_e4b6d8f0a2c3_docs_rich_tables;
 mod m_e4f5a6b7c8d9_ai_safety_cost;
@@ -334,6 +337,9 @@ async fn apply<C: ConnectionTrait>(conn: &C, id: &str) -> ops::StepResult {
         "a9c3e5b7d1f4" => m_a9c3e5b7d1f4_add_idea_body_rev::upgrade(conn).await,
         "c1e3a5b7d9f2" => m_c1e3a5b7d9f2_idea_weekly_grooming_off::upgrade(conn).await,
         "d4a6c8e0b2f4" => m_d4a6c8e0b2f4_idea_advice_facts::upgrade(conn).await,
+        "b6d8f0a2c4e7" => m_b6d8f0a2c4e7_review_findings_and_board_commits::upgrade(conn).await,
+        "a5c8e1f3b7d2" => m_a5c8e1f3b7d2_ticket_check::upgrade(conn).await,
+        "e2a4c6f8b0d3" => m_e2a4c6f8b0d3_ai_question::upgrade(conn).await,
         other => Err(DatabaseError::Other(format!("Migration {other} is not part of this app."))),
     }
 }
@@ -450,7 +456,10 @@ mod tests {
                 "f8a1b2c3d4e5",
                 "a9c3e5b7d1f4",
                 "c1e3a5b7d9f2",
-                "d4a6c8e0b2f4"
+                "d4a6c8e0b2f4",
+                "b6d8f0a2c4e7",
+                "a5c8e1f3b7d2",
+                "e2a4c6f8b0d3"
             ]
         );
     }
