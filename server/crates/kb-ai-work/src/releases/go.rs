@@ -93,7 +93,7 @@ pub async fn go(key: &str, by: &str) -> Result<Went, Error> {
                 let at = kb_ai::store::parse_iso(Some(at));
                 at.is_some_and(|at| kb_base::time::now().signed_duration_since(at).num_seconds() < 60)
             };
-            return match sent.filter(|sent| just(&sent.at)) {
+            return match sent.filter(|sent| sent.merged && just(&sent.at)) {
                 Some(sent) => Ok(Went::Already(sent.by)),
                 None => Err(Error::Refused(format!("Release {} is out already.", release.version))),
             };
@@ -131,7 +131,7 @@ pub async fn go(key: &str, by: &str) -> Result<Went, Error> {
             return Err(Error::Refused(text));
         }
     };
-    let by = Sent { by: by.to_string(), at: kb_base::time::now_iso() };
+    let by = Sent { by: by.to_string(), at: kb_base::time::now_iso(), merged: matches!(route, Route::Local) };
     let mut change = Change::open(key).await?;
     change.fire(event, None)?;
     if number.is_some() {

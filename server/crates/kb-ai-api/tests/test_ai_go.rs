@@ -210,6 +210,11 @@ async fn test_a_ready_release_is_tried_once_and_goes_out_as_one_pull_request() {
     o.pr_is("MERGED", json!([]));
     until(20, async || o.before().await["state"] == "released").await;
     assert_eq!(o.ticket(&b.key).await["status"], "done");
+    // the pull request took it out, not this press: a Go now is refused, however soon it comes
+    let late = b.act("go", json!({})).await;
+    late.assert_status(409);
+    assert_eq!(late.said(), "Release 5.12 is out already.");
+    assert_eq!(o.created(), 2);
 }
 
 #[tokio::test]
@@ -327,6 +332,12 @@ async fn test_a_local_go_merges_only_into_a_clean_checkout() {
     assert_eq!(o.remote_tip("main"), main, "nothing is pushed");
     assert_eq!(o.created(), 0);
     assert_eq!(o.ticket(&b.key).await["status"], "done");
+    // a second press that lost the race to the merge is told who won it, and nothing is merged again
+    let merged = b.tip("main");
+    let second = b.act("go", json!({})).await;
+    second.assert_status(200);
+    assert!(second.json()["already"].as_str().is_some_and(|name| !name.is_empty()), "{}", second.text());
+    assert_eq!(b.tip("main"), merged);
 }
 
 #[tokio::test]

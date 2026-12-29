@@ -114,6 +114,8 @@ pub(crate) struct Bug {
 pub(crate) struct Sent {
     pub by: String,
     pub at: String,
+    /// That press merged the release itself, so it went out with it and not later with a pull request.
+    pub merged: bool,
 }
 
 /// Why a Go did not work.
