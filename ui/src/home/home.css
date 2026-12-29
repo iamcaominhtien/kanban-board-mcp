@@ -702,6 +702,9 @@ body:has(.desk) {
   font-size: var(--text-14);
   font-weight: var(--weight-700);
   text-decoration: underline;
+  /* room for the ring of a link beside its letters */
+  margin-inline: calc(var(--space-6) * -1);
+  padding-inline: var(--space-6);
 }
 .desk .wg-link:hover {
   text-decoration-thickness: var(--space-3);
@@ -1109,11 +1112,6 @@ body:has(.desk) {
 .desk .wg.t-green :focus-visible,
 .desk .wg.t-paper :focus-visible {
   outline-color: var(--night);
-}
-/* room for the ring of a link beside its letters */
-.desk .wg-link {
-  margin-inline: calc(var(--space-6) * -1);
-  padding-inline: var(--space-6);
 }
 .desk .wg-h span + span {
   font-weight: var(--weight-500);
