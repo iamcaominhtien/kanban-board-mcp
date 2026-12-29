@@ -9,7 +9,10 @@
 //!   [{name, arguments}], "delay": seconds}`, or `fail`, `limit` or `hang`. Unset: it could build every ticket.
 //! - `FAKE_CLAUDE_RELEASE_ANSWER`, the BA: `ask` (it asks the owner first), `nothing`, `fail` or `hang`. Unset: it
 //!   writes an answer into each ticket.
-//! - `FAKE_CLAUDE_RELEASE_LOG`: a file that keeps what the board answered to each call.
+//! - `FAKE_CLAUDE_RELEASE_LAST`, the last pass over a release (issue #499): `{"bugs": [{title, description,
+//!   expected}], "notes": text, "pictures": false}`, or `fail`, `limit` or `hang`. Unset: nothing is wrong, each ticket
+//!   gets a picture and the release ticket its notes.
+//! - `FAKE_CLAUDE_RELEASE_LOG`: a file that keeps what the board answered to each call, and where the last pass ran.
 
 use std::process::exit;
 
@@ -20,6 +23,14 @@ use crate::{append, call_board, crash, emit, env_set, now, sleep};
 const PLAN_MARK: &str = ": write the tickets that reach its goal.";
 const READ_MARK: &str = "and say for each ticket whether you could build it without asking";
 const ANSWER_MARK: &str = "The reader could not build these tickets without asking:";
+const LAST_MARK: &str = "This is the last look at release ";
+/// A picture of one grey pixel.
+const PIXEL: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x00, 0x00, 0x00, 0x00, 0x3a, 0x7e, 0x9b, 0x55, 0x00, 0x00, 0x00, 0x0a, 0x49,
+    0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x68, 0x00, 0x00, 0x00, 0x82, 0x00, 0x81, 0x77, 0xcd, 0x72, 0xb6, 0x00, 0x00,
+    0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
 
 fn scripted(name: &str) -> Option<String> {
     let value = env_set(name)?;
@@ -193,6 +204,50 @@ fn answer(args: &[String], prompt: &str, session: &str) -> Value {
     }
 }
 
+/// Tries the whole release as the script says: cases on the release ticket, a picture for each ticket, the notes.
+fn last_look(args: &[String], prompt: &str) -> Value {
+    let script = scripted("FAKE_CLAUDE_RELEASE_LAST").unwrap_or_else(|| "{}".to_string());
+    fault(&script);
+    let script = if script == "hang" { json!({}) } else { parsed("FAKE_CLAUDE_RELEASE_LAST", &script) };
+    let release = between(prompt, " (", ") before it goes out").unwrap_or_default();
+    let tickets = between(prompt, "every ticket of the release in it: ", ". Try").unwrap_or_default();
+    if let Some(log) = env_set("FAKE_CLAUDE_RELEASE_LOG") {
+        let folder = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        append(&log, &format!("{}\n", json!({"last_look": folder, "tickets": tickets})));
+    }
+    let case = |ticket: &str, title: &str, status: &str, more: Value| {
+        let mut arguments =
+            json!({"item": "test_case", "action": "add", "ticket_id": ticket, "title": title, "status": status});
+        for (key, value) in more.as_object().into_iter().flatten() {
+            arguments[key] = value.clone();
+        }
+        tool(args, "ticket_items", arguments);
+    };
+    case(release, "The whole app, start to end", "pass", json!({"proof": "Tried every screen."}));
+    for bug in script["bugs"].as_array().into_iter().flatten() {
+        let title = bug["title"].as_str().unwrap_or("Something is wrong");
+        let more = json!({"description": bug["description"], "expected_result": bug["expected"]});
+        case(release, title, "fail", more);
+    }
+    if script["pictures"] != false {
+        for ticket in tickets.split(", ").filter(|ticket| !ticket.is_empty()) {
+            let path = format!("last-look-shots/{ticket}.png");
+            if let Err(err) = std::fs::create_dir_all("last-look-shots").and_then(|()| std::fs::write(&path, PIXEL)) {
+                crash(&format!("OSError: {err}"));
+            }
+            case(ticket, "Last look", "pass", json!({"proof": format!("![{ticket} at work]({path})")}));
+        }
+    }
+    let notes = script["notes"].as_str().unwrap_or("Everything the tickets promise is in.");
+    if !notes.is_empty() {
+        let text = format!("Release notes\n\n{notes}");
+        let comment = json!({"item": "comment", "action": "add", "ticket_id": release, "text": text,
+            "author": "Writer"});
+        tool(args, "ticket_items", comment);
+    }
+    json!({"status": "done", "summary": "Tried the whole release."})
+}
+
 /// The report of a run of a release's plan, `None` for every other run.
 pub fn turn(args: &[String], prompt: &str) -> Option<Value> {
     let session = args
@@ -208,7 +263,9 @@ pub fn turn(args: &[String], prompt: &str) -> Option<Value> {
             return Some(write_answers(args, &keys));
         }
     }
-    if prompt.contains(ANSWER_MARK) {
+    if prompt.contains(LAST_MARK) {
+        Some(last_look(args, prompt))
+    } else if prompt.contains(ANSWER_MARK) {
         Some(answer(args, prompt, session))
     } else if prompt.contains(READ_MARK) {
         Some(read(args, prompt))

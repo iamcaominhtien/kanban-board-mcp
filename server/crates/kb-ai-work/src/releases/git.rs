@@ -326,6 +326,101 @@ pub(crate) async fn join(dir: &str, ticket: &str, message: &str) -> Result<Strin
     Ok(made)
 }
 
+/// How many commits the branch `base` has that the commit `tip` of the repository at `repo` does not.
+///
+/// Asked of the repository, not of the release's folder, which may be gone.
+///
+/// # Errors
+/// Git could not be run.
+pub(crate) async fn behind(repo: &str, tip: &str, base: &str) -> Result<u32, worktrees::Error> {
+    let range = format!("{tip}..refs/heads/{base}");
+    let out = git_try(repo, &["rev-list", "--count", &range]).await?;
+    Ok(pytext::strip(&out.stdout).parse().unwrap_or_default())
+}
+
+/// Makes the folder of the branch `branch` again at `dir` when somebody removed it.
+///
+/// # Errors
+/// Git would not make it.
+pub(crate) async fn folder_back(repo: &str, dir: &str, branch: &str) -> Result<(), worktrees::Error> {
+    if Path::new(dir).join(".git").exists() {
+        return Ok(());
+    }
+    git_try(repo, &["worktree", "prune"]).await?;
+    let out = git_try(repo, &["worktree", "add", dir, branch]).await?;
+    if out.returncode == 0 { Ok(()) } else { Err(worktrees::Error::Worktree(pytext::strip(&out.stderr).to_string())) }
+}
+
+/// Merges the branch `base` into the release's folder at `dir`; returns the new commit.
+///
+/// # Errors
+/// A conflict, or something in the way. The folder is as it was.
+pub(crate) async fn bring_base_in(dir: &str, base: &str, message: &str) -> Result<String, Stopped> {
+    // by its commit, not its name: `clean_up` knows a merge a stopped server left open by it
+    let Some(from) = commit(dir, &format!("refs/heads/{base}")).await? else {
+        return stop(format!("The branch {base} is not there."));
+    };
+    merge_open(dir, &from).await?;
+    let head = commit_merge(dir, message).await?;
+    unmark(dir).await;
+    Ok(head)
+}
+
+/// Why `release` did not get onto the base branch in the repository's own checkout. Nothing was changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NotMerged {
+    /// The checkout has changes that are not in a commit, in these files.
+    Dirty(Vec<String>),
+    /// Git would not; its words.
+    Failed(String),
+    /// The base branch has commits the release has not seen: how many, 0 when git cannot say.
+    Moved(u32),
+}
+
+impl From<worktrees::Error> for NotMerged {
+    fn from(err: worktrees::Error) -> Self {
+        NotMerged::Failed(kb_base::secrets::redact(&err.to_string()))
+    }
+}
+
+/// Merges the commit `from` of the release branch into `base` in the repository at `repo` with a merge commit, only
+/// when that checkout is on `base` and holds no change.
+///
+/// # Errors
+/// A dirty checkout, another branch checked out, or a merge git would not make.
+pub(crate) async fn merge_into_base(repo: &str, from: &str, base: &str, message: &str) -> Result<(), NotMerged> {
+    let on = git_try(repo, &["symbolic-ref", "--short", "-q", "HEAD"]).await?;
+    let on = pytext::strip(&on.stdout);
+    if on != base {
+        let there = if on.is_empty() { "a commit by itself" } else { on };
+        return Err(NotMerged::Failed(format!("The repository is on {there}, not on {base}. Switch to {base} first.")));
+    }
+    let seen = changes::look_to_run(Path::new(repo), base).await.map_err(NotMerged::Failed)?;
+    if !seen.files.is_empty() {
+        return Err(NotMerged::Dirty(changes::names(&seen.files)));
+    }
+    if let Err(Stopped::Refused(why)) = spare_ignored(repo, from).await {
+        return Err(NotMerged::Failed(why));
+    }
+    // the last look before the merge: what was checked has to hold everything the base branch has
+    if !holds(repo, from, &format!("refs/heads/{base}")).await? {
+        return Err(NotMerged::Moved(behind(repo, from, base).await?));
+    }
+    let mut args = QUIET.to_vec();
+    args.extend(["merge", "--no-ff", "--no-verify", "-m", message, from]);
+    let out = git_with(repo, &args, MERGE_TIMEOUT_S, false).await?;
+    if out.returncode != 0 {
+        let why = short_problem(&out.problem());
+        if commit(repo, "MERGE_HEAD").await?.is_some() && git_try(repo, &["merge", "--abort"]).await?.returncode != 0 {
+            // Another git process holds the index: the abort needs it too, and nothing was written to the files yet.
+            // Forgetting the merge does not need it.
+            git_try(repo, &["merge", "--quit"]).await?;
+        }
+        return Err(NotMerged::Failed(why));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -399,6 +494,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_base_branch_that_moved_is_not_merged_into() {
+        let (dir, other) = repo();
+        let moved = commit_file(dir.path(), "newer.txt", "newer\n");
+        let why = merge_into_base(&text(&dir), &other, "main", "Merge").await.expect_err("main has moved");
+        assert!(matches!(why, NotMerged::Moved(1)), "{why:?}");
+        assert_eq!(by_hand(dir.path(), &["rev-parse", "HEAD"]), moved);
+    }
+
+    #[tokio::test]
+    async fn a_merge_that_another_git_process_blocks_leaves_no_merge_open() {
+        let (dir, _) = repo();
+        let before = by_hand(dir.path(), &["rev-parse", "HEAD"]);
+        let lock = dir.path().join(".git/index.lock");
+        std::fs::write(&lock, "").expect("lock");
+        let why = merge_into_base(&text(&dir), "other", "main", "Merge").await.expect_err("blocked");
+        assert!(matches!(why, NotMerged::Failed(_)), "{why:?}");
+        assert!(!dir.path().join(".git/MERGE_HEAD").exists(), "no merge is left half made");
+        std::fs::remove_file(lock).expect("unlock");
+        assert_eq!(by_hand(dir.path(), &["rev-parse", "HEAD"]), before);
+        merge_into_base(&text(&dir), "other", "main", "Merge").await.expect("the next try merges");
+    }
+
+    #[tokio::test]
     async fn an_ignored_file_is_not_written_over() {
         let (dir, other) = repo();
         commit_file(dir.path(), ".gitignore", "other.txt\n");
@@ -425,6 +543,28 @@ mod tests {
         by_hand(dir.path(), &["merge", "--no-ff", "--no-commit", "other"]);
         assert_eq!(clean_up(&text(&dir)).await.expect("clean"), Left::Nothing);
         assert!(dir.path().join(".git/MERGE_HEAD").exists(), "a person's merge stays open");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_merge_of_the_base_branch_that_was_stopped_is_taken_back() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, _) = repo();
+        // the signing step stops git in the middle of the commit and leaves its lock, as a server that is stopped would
+        let signer = dir.path().join(".git/stop.sh");
+        let lock = dir.path().join(".git/index.lock");
+        let script = format!("#!/bin/sh\n: > '{}'\nkill -9 $PPID\n", lock.display());
+        std::fs::write(&signer, script).expect("script");
+        std::fs::set_permissions(&signer, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+        by_hand(dir.path(), &["config", "commit.gpgsign", "true"]);
+        // whatever the machine signs with otherwise
+        by_hand(dir.path(), &["config", "gpg.format", "openpgp"]);
+        by_hand(dir.path(), &["config", "gpg.program", signer.to_str().expect("path")]);
+        bring_base_in(&text(&dir), "other", "Bring in").await.expect_err("stopped");
+        assert!(dir.path().join(".git/MERGE_HEAD").exists(), "left open");
+        std::fs::remove_file(&lock).expect("unlock");
+        assert_eq!(clean_up(&text(&dir)).await.expect("clean"), Left::Nothing);
+        assert!(!dir.path().join(".git/MERGE_HEAD").exists(), "the board knows its own merge");
     }
 
     #[tokio::test]

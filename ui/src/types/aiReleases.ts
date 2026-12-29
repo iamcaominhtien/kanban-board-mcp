@@ -242,3 +242,61 @@ export interface NewRelease {
   assignee?: string | null;
   requestKey?: string;
 }
+
+/** One of the six lines before Go (`GET /releases/{key}/before-go`). */
+export interface BeforeGoLine {
+  key: 'checks' | 'tickets' | 'last_pass' | 'notes' | 'findings' | 'pictures';
+  ok: boolean;
+  state: 'done' | 'failed' | 'work' | 'open';
+  text?: string;
+  /** A ticket the line names: its key, and what is said after it. */
+  ticket?: { key: string; title: string };
+  /** It offers "Make a ticket for it". */
+  fix?: boolean;
+  /** It offers "Try again". */
+  retry?: boolean;
+  until?: string;
+  /** A second sentence: what the board does about it. */
+  more?: string;
+}
+
+/** One picture for the demo; `url` is null for a ticket that has none. */
+export interface GoPicture {
+  ticket: string;
+  title: string;
+  url: string | null;
+  seen: boolean;
+}
+
+export interface GoFailure {
+  kind: 'push_failed' | 'pr_failed' | 'merge_failed' | 'dirty';
+  /** The words of git or gh, or the files. */
+  detail: string;
+}
+
+export interface BeforeGo {
+  /** All six lines are ticked and the release is ready: Go may be pressed. */
+  ok: boolean;
+  state: ReleaseState;
+  lines: BeforeGoLine[];
+  /** What Go does, by the project's hand-over setting. */
+  handover: 'pr' | 'local' | 'branch';
+  version: string;
+  branch: string;
+  baseBranch: string;
+  pr: { number: number; url: string | null } | null;
+  /** The titles of the bugs the owner is asked about. */
+  bugs: string[];
+  pictures: GoPicture[];
+  /** The pictures are those of the last pass. */
+  afterPass: boolean;
+  failed: GoFailure | null;
+  /** The pull request that was closed without a merge. */
+  closedPr: number | null;
+  /** The names of the checks that fail on the pull request. */
+  ci: string[];
+  sent: { by: string; at: string } | null;
+  canChange: boolean;
+  /** Who else pressed Go a moment before. */
+  already?: string;
+}

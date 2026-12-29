@@ -7,6 +7,8 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use kb_ai_run::ready;
+use kb_ai_work::releases::go::{self, Went};
+use kb_ai_work::releases::last_look::{self, Bugs};
 use kb_ai_work::releases::{self, Asker, Confirm, Error, Joined, NOT_FOR_A_RUN, Runs};
 use kb_base::error::{Body, OptionalBody, Path, Query};
 use kb_base::{ApiError, ApiResult, Routes, activity, events, pyjson};
@@ -32,6 +34,13 @@ pub fn routes() -> Routes {
         .post("/releases/{key}/plan", post_plan)
         .post("/releases/{key}/plan/stop", post_plan_stop)
         .post("/releases/{key}/check", post_check)
+        .get("/releases/{key}/before-go", get_before_go)
+        .post("/releases/{key}/go", post_go)
+        .post("/releases/{key}/not-yet", post_not_yet)
+        .post("/releases/{key}/fix", post_fix)
+        .post("/releases/{key}/seen", post_seen)
+        .post("/releases/{key}/last-pass", post_last_pass)
+        .post("/releases/{key}/bugs", post_bugs)
         .get("/tickets/{ticket_id}/release", get_release_of_ticket)
 }
 
@@ -56,6 +65,90 @@ fn refused(err: Error) -> ApiError {
         Error::Db(err) => err.into(),
         Error::Other(text) => ApiError::internal(text),
     }
+}
+
+async fn read_before_go(key: &str) -> ApiResult<Json<Value>> {
+    Ok(Json(last_look::before_go(key).await.map_err(refused)?))
+}
+
+/// The six lines before Go, each ticked or with what is missing, and what Go would do.
+async fn get_before_go(Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    read_before_go(&key).await
+}
+
+/// Go: the release goes out by the project's hand-over setting. 409 while a line is open, and with the words of git or
+/// gh when they would not. `already` names who pressed it when somebody else just had.
+async fn post_go(Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    only_a_person()?;
+    let went = go::go(&key, &by()).await.map_err(refused)?;
+    let mut out = read_before_go(&key).await?;
+    if let Went::Already(name) = went {
+        out.0["already"] = json!(name);
+    }
+    Ok(out)
+}
+
+/// `{text, request_key}`: what the owner misses.
+#[derive(Debug, Default, Deserialize)]
+struct NotYetBody {
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    request_key: String,
+}
+
+/// "Not yet": the sentence becomes a ticket of the release. 201 with its key.
+async fn post_not_yet(Path(key): Path<String>, Body(body): Body<NotYetBody>) -> ApiResult<(StatusCode, Json<Value>)> {
+    only_a_person()?;
+    let ticket = last_look::not_yet(&key, &body.text, &body.request_key).await.map_err(refused)?;
+    Ok((StatusCode::CREATED, Json(json!({"ticket": ticket}))))
+}
+
+/// `{line}`: `checks` or `findings`.
+#[derive(Debug, Deserialize)]
+struct FixBody {
+    line: String,
+}
+
+/// "Make a ticket for it" under an open line. 201 with its key.
+async fn post_fix(Path(key): Path<String>, Body(body): Body<FixBody>) -> ApiResult<(StatusCode, Json<Value>)> {
+    only_a_person()?;
+    let ticket = last_look::fix(&key, &body.line).await.map_err(refused)?;
+    Ok((StatusCode::CREATED, Json(json!({"ticket": ticket}))))
+}
+
+/// `{pictures}`: the ones the owner has opened; without it, "Seen" for every picture.
+#[derive(Debug, Default, Deserialize)]
+struct SeenBody {
+    #[serde(default)]
+    pictures: Option<Vec<String>>,
+}
+
+async fn post_seen(Path(key): Path<String>, body: OptionalBody<SeenBody>) -> ApiResult<Json<Value>> {
+    only_a_person()?;
+    let body = body.0.unwrap_or_default();
+    last_look::seen(&key, body.pictures).await.map_err(refused)?;
+    read_before_go(&key).await
+}
+
+/// "Try again" after a last pass that did not finish.
+async fn post_last_pass(Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    only_a_person()?;
+    last_look::try_again(&key).await.map_err(refused)?;
+    read_before_go(&key).await
+}
+
+/// `{choice}`: `build` or `leave`.
+#[derive(Debug, Deserialize)]
+struct BugsBody {
+    choice: Bugs,
+}
+
+/// The owner's answer to the bugs of two last passes.
+async fn post_bugs(Path(key): Path<String>, Body(body): Body<BugsBody>) -> ApiResult<Json<Value>> {
+    only_a_person()?;
+    last_look::decide_bugs(&key, body.choice).await.map_err(refused)?;
+    read_before_go(&key).await
 }
 
 /// A ticket that was not made: what was sent cannot be a release.

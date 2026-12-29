@@ -472,7 +472,7 @@ pub(super) async fn after_the_limit(run_id: &str) -> Result<String, DbErr> {
 }
 
 /// How often in a row a run may meet an AI service that is away before the release is paused.
-const MOST_OUTAGES: u32 = 5;
+pub(super) const MOST_OUTAGES: u32 = 5;
 const SERVICE_AWAY: &str = "The AI service was away five times one after the other. Go on when it is back.";
 
 /// A run ended because the AI service was away: no fault of the ticket, so it is no try. The next one waits 1, 2, 4 and
