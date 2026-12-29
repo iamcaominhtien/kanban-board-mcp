@@ -1929,6 +1929,7 @@ dependencies = [
  "kb-base",
  "kb-board",
  "kb-db",
+ "kb-doctext",
  "regex",
  "serde",
  "serde_json",

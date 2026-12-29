@@ -9,11 +9,12 @@ import { TeamPage } from './TeamPage';
 import { FlowTab } from './FlowTab';
 import { SteppedInTab } from './SteppedInTab';
 import { HealthTab } from './HealthTab';
+import { LogTab } from './LogTab';
 import { useTouches } from '../../api/aiTouches';
 import { OPEN_TIMELINE_EVENT, parseTimelineLink, takePendingTimeline, type TimelineLink } from './timelineLink';
 import './aiTeam.css';
 
-type Tab = 'now' | 'flow' | 'history' | 'stepped' | 'health' | 'resources' | 'memory';
+type Tab = 'now' | 'flow' | 'history' | 'stepped' | 'health' | 'resources' | 'memory' | 'log';
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'now', label: 'Now', hint: 'What each team is doing, and what needs you' },
@@ -32,6 +33,8 @@ const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'resources', label: 'Resources', hint: 'The machine, the runs on it and its limits' },
   // what the AIs remember, and what waits for a person there (issue #274)
   { id: 'memory', label: 'Memory', hint: 'What the AIs learned on this project' },
+  // what every AI did (#538); with #540 it moves to Board AI
+  { id: 'log', label: 'Log', hint: 'What every AI did, newest first' },
 ];
 
 interface Props {
@@ -51,7 +54,11 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
     const link = takePendingTimeline() ?? parseTimelineLink(window.location.search);
     return link ? { link, key: Date.now() } : null;
   });
-  const [tab, setTab] = useState<Tab>(runId ? 'history' : flowLink ? 'flow' : 'now');
+  const [tab, setTab] = useState<Tab>(() => {
+    if (runId) return 'history';
+    if (flowLink) return 'flow';
+    return new URLSearchParams(window.location.search).get('aiteam') === 'log' ? 'log' : 'now';
+  });
   useEffect(() => {
     const open = () => {
       const link = takePendingTimeline();
@@ -176,6 +183,8 @@ export function AiTeamView({ projectId, projectName, onOpenTicket, onOpenMember 
         <div style={{ padding: '4px 0 24px', maxWidth: 920 }} data-testid="at-memory">
           <KnowledgeSection projectId={projectId} initialTab="memory" />
         </div>
+      ) : tab === 'log' ? (
+        <LogTab projectId={projectId} onOpenTicket={onOpenTicket} />
       ) : teamId ? (
         <TeamPage
           projectId={projectId}

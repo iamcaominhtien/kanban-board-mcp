@@ -1,0 +1,257 @@
+//! The log page's reading of the audit: one page of entries under the page's filters, how each ended, the counts of
+//! the endings, and what stands around one entry. It only reads.
+
+use std::collections::{HashMap, HashSet};
+
+use kb_db::Session;
+use kb_db::entities::{ai_audit, ai_run};
+use kb_db::sea_orm::sea_query::{Expr, ExprTrait, SelectStatement};
+use kb_db::sea_orm::{
+    ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter, QueryOrder, QuerySelect, QueryTrait, Select,
+};
+use serde_json::{Map, Value, json};
+
+use crate::audit::{self, Filters};
+
+/// The states of a run that still goes.
+const ACTIVE: [&str; 4] = ["queued", "starting", "running", "needs_input"];
+/// The stored results that mean the board said no.
+const REFUSALS: [&str; 2] = ["denied", "blocked"];
+const QUEUED: &str = "run_queued";
+const FAILED: &str = "run_failed";
+
+/// How an entry ended, as the page says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Ending {
+    /// Every entry that is none of the others.
+    Done,
+    /// The board refused it.
+    Refused,
+    /// A run that failed.
+    Failed,
+    /// What was done was taken back.
+    Undone,
+    /// The start of a run that still goes.
+    AtWork,
+}
+
+impl Ending {
+    /// Every ending.
+    pub const ALL: [Self; 5] = [Self::Done, Self::Refused, Self::Failed, Self::Undone, Self::AtWork];
+
+    /// The word of the route and of `counts`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Done => "done",
+            Self::Refused => "refused",
+            Self::Failed => "failed",
+            Self::Undone => "undone",
+            Self::AtWork => "at_work",
+        }
+    }
+
+    /// The ending of a word.
+    pub fn of_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|ending| ending.word() == word)
+    }
+
+    /// The ending of one entry. `at_work`: it is the start of a run that still goes.
+    pub fn of(entry: &ai_audit::Model, at_work: bool) -> Self {
+        if entry.reverted_at.is_some() {
+            Self::Undone
+        } else if REFUSALS.contains(&entry.result.as_str()) {
+            Self::Refused
+        } else if entry.action == FAILED {
+            Self::Failed
+        } else if at_work {
+            Self::AtWork
+        } else {
+            Self::Done
+        }
+    }
+}
+
+/// The ids of the runs that go on.
+fn going() -> SelectStatement {
+    ai_run::Entity::find()
+        .select_only()
+        .column(ai_run::Column::Id)
+        .filter(ai_run::Column::State.is_in(ACTIVE))
+        .into_query()
+}
+
+/// The entries that are the start of a run that still goes.
+fn at_work() -> Condition {
+    Condition::all()
+        .add(ai_audit::Column::Action.eq(QUEUED))
+        .add(ai_audit::Column::RunId.is_not_null())
+        .add(ai_audit::Column::RunId.in_subquery(going()))
+}
+
+/// The same split as [`Ending::of`], as a condition.
+fn ended(ending: Ending) -> Condition {
+    let kept = Condition::all().add(ai_audit::Column::RevertedAt.is_null());
+    let allowed = ai_audit::Column::Result.is_not_in(REFUSALS);
+    match ending {
+        Ending::Undone => Condition::all().add(ai_audit::Column::RevertedAt.is_not_null()),
+        Ending::Refused => kept.add(ai_audit::Column::Result.is_in(REFUSALS)),
+        Ending::Failed => kept.add(allowed).add(ai_audit::Column::Action.eq(FAILED)),
+        Ending::AtWork => kept.add(allowed).add(at_work()),
+        Ending::Done => kept.add(allowed).add(ai_audit::Column::Action.ne(FAILED)).add(at_work().not()),
+    }
+}
+
+fn of_project(project_id: &str, filters: &Filters) -> Select<ai_audit::Entity> {
+    audit::filtered(ai_audit::Entity::find().filter(ai_audit::Column::ProjectId.eq(project_id)), filters)
+}
+
+/// One page, newest first: the entries under `before_seq`, and whether older ones exist.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn page(
+    session: &Session,
+    project_id: &str,
+    filters: &Filters,
+    ending: Option<Ending>,
+    before_seq: Option<i64>,
+    limit: u64,
+) -> Result<(Vec<ai_audit::Model>, bool), DbErr> {
+    let mut stmt = of_project(project_id, filters);
+    if let Some(ending) = ending {
+        stmt = stmt.filter(ended(ending));
+    }
+    if let Some(before) = before_seq {
+        stmt = stmt.filter(ai_audit::Column::Seq.lt(before));
+    }
+    let mut rows = stmt.order_by_desc(ai_audit::Column::Seq).limit(limit + 1).all(session).await?;
+    let more = rows.len() as u64 > limit;
+    rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    Ok((rows, more))
+}
+
+/// `{total, done, refused, failed, undone, at_work}` of the entries the filters keep.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn counts(
+    session: &Session,
+    project_id: &str,
+    filters: &Filters,
+    ending: Option<Ending>,
+) -> Result<Map<String, Value>, DbErr> {
+    let groups: Vec<(String, String, i64)> = of_project(project_id, filters)
+        .filter(ai_audit::Column::RevertedAt.is_null())
+        .select_only()
+        .column(ai_audit::Column::Action)
+        .column(ai_audit::Column::Result)
+        .column_as(Expr::col(ai_audit::Column::Id).count(), "n")
+        .group_by(ai_audit::Column::Action)
+        .group_by(ai_audit::Column::Result)
+        .into_tuple()
+        .all(session)
+        .await?;
+    let mut by: HashMap<Ending, i64> = HashMap::new();
+    for (action, result, n) in &groups {
+        let key = if REFUSALS.contains(&result.as_str()) {
+            Ending::Refused
+        } else if action == FAILED {
+            Ending::Failed
+        } else {
+            Ending::Done
+        };
+        *by.entry(key).or_default() += n;
+    }
+    let undone = of_project(project_id, filters).filter(ended(Ending::Undone));
+    by.insert(Ending::Undone, counted(session, undone).await?);
+    let working = counted(session, of_project(project_id, filters).filter(ended(Ending::AtWork))).await?;
+    by.insert(Ending::AtWork, working);
+    *by.entry(Ending::Done).or_default() -= working;
+    let mut out = Map::new();
+    let mut total = 0;
+    for one in Ending::ALL {
+        let n = if ending.is_none_or(|wanted| wanted == one) { by.get(&one).copied().unwrap_or(0) } else { 0 };
+        total += n;
+        out.insert(one.word().into(), json!(n));
+    }
+    out.insert("total".into(), json!(total));
+    Ok(out)
+}
+
+async fn counted(session: &Session, stmt: Select<ai_audit::Entity>) -> Result<i64, DbErr> {
+    let n: Option<i64> =
+        stmt.select_only().column_as(Expr::col(ai_audit::Column::Id).count(), "n").into_tuple().one(session).await?;
+    Ok(n.unwrap_or(0))
+}
+
+/// The entries for the API: [`audit::enrich`] with `ending`.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn describe(session: &Session, rows: &[ai_audit::Model]) -> Result<Vec<Map<String, Value>>, DbErr> {
+    let ids: Vec<&str> = rows.iter().filter(|e| e.action == QUEUED).filter_map(|e| e.run_id.as_deref()).collect();
+    let working: HashSet<String> = if ids.is_empty() {
+        HashSet::new()
+    } else {
+        ai_run::Entity::find()
+            .filter(ai_run::Column::Id.is_in(ids))
+            .filter(ai_run::Column::State.is_in(ACTIVE))
+            .all(session)
+            .await?
+            .into_iter()
+            .map(|run| run.id)
+            .collect()
+    };
+    let mut out = audit::enrich(session, rows).await?;
+    for (entry, row) in out.iter_mut().zip(rows) {
+        let at_work = row.action == QUEUED && row.run_id.as_ref().is_some_and(|id| working.contains(id));
+        entry.insert("ending".into(), json!(Ending::of(row, at_work).word()));
+    }
+    Ok(out)
+}
+
+/// How many entries stand around one, on each side.
+const AROUND: u64 = 2;
+
+/// Up to two entries before and two after `entry` that share its ticket, its run or its round, oldest first.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn around(session: &Session, entry: &ai_audit::Model) -> Result<Vec<ai_audit::Model>, DbErr> {
+    let mut shared = Condition::any();
+    if let Some(target) = entry.target.as_deref().filter(|t| !t.is_empty()) {
+        shared = shared.add(ai_audit::Column::Target.eq(target));
+    }
+    if let Some(run) = entry.run_id.as_deref().filter(|r| !r.is_empty()) {
+        shared = shared.add(ai_audit::Column::RunId.eq(run));
+    }
+    let detail = audit::loads_json(Some(&entry.detail), None);
+    if let Some(round) = detail.get("round_id").and_then(Value::as_str) {
+        shared = shared.add(ai_audit::Column::Detail.contains(format!("\"round_id\": \"{round}\"")));
+    }
+    if shared.is_empty() {
+        return Ok(Vec::new());
+    }
+    let near =
+        ai_audit::Entity::find().filter(ai_audit::Column::ProjectId.eq(entry.project_id.as_str())).filter(shared);
+    let mut rows = near
+        .clone()
+        .filter(ai_audit::Column::Seq.lt(entry.seq))
+        .order_by_desc(ai_audit::Column::Seq)
+        .limit(AROUND)
+        .all(session)
+        .await?;
+    rows.reverse();
+    let after = near
+        .filter(ai_audit::Column::Seq.gt(entry.seq))
+        .order_by_asc(ai_audit::Column::Seq)
+        .limit(AROUND)
+        .all(session)
+        .await?;
+    rows.extend(after);
+    Ok(rows)
+}

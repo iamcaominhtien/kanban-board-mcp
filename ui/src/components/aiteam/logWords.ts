@@ -1,0 +1,173 @@
+/**
+ * The log in plain words: one sentence for each action the server may write (`kb_ai::audit::ACTIONS`; a server test
+ * reads this file and finds each name). An action without a sentence shows its stored name.
+ */
+import type { Ending, LogEntry } from '../../api/aiLog';
+
+export interface Words {
+  /** Who it is about, as the line says it. */
+  who: string;
+  /** What follows the name. */
+  did: string;
+  face: 'board' | 'team' | 'person';
+}
+
+export const ENDING_WORDS: Record<Ending, string> = {
+  done: 'Done',
+  refused: 'Refused by the board',
+  failed: 'Failed',
+  undone: 'Undone',
+  at_work: 'At work',
+};
+
+const BOARD = 'The board';
+
+/** The words of a stored value of a field ("in-progress" → "In progress"). */
+export function fieldWords(value: unknown): string {
+  if (value === null || value === undefined || value === '') return 'None';
+  if (Array.isArray(value)) return value.map(fieldWords).join(', ');
+  if (typeof value !== 'string') return String(value);
+  const known: Record<string, string> = {
+    todo: 'To do',
+    'in-progress': 'In progress',
+    wont_do: 'Won’t do',
+    review: 'In review',
+  };
+  return known[value] ?? value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/** The change a row of Board AI kept. */
+export function changeOf(entry: LogEntry): Record<string, unknown> {
+  const change = entry.detail.change;
+  return change && typeof change === 'object' ? (change as Record<string, unknown>) : {};
+}
+
+/** What Board AI did, or wanted to do, to a ticket. */
+function boardVerbs(entry: LogEntry, key: string): { past: string; wish: string } {
+  const change = changeOf(entry);
+  const link = change.link as { ticketId?: string } | undefined;
+  const oldWord = text(change.old);
+  const newWord = fieldWords(change.new);
+  const newName = text(entry.detail.newName) || newWord;
+  switch (entry.action) {
+    case 'board_ai_tag':
+      return { past: `added the tag “${text(change.tag)}” to ${key}`, wish: `add a tag to ${key}` };
+    case 'board_ai_link':
+      return { past: `linked ${key} to ${link?.ticketId ?? 'another ticket'}`, wish: `link ${key}` };
+    case 'board_ai_comment':
+      return { past: `asked for criteria in a comment on ${key}`, wish: `write a comment on ${key}` };
+    case 'board_ai_priority': {
+      const order = ['low', 'medium', 'high', 'critical'];
+      const verb = order.indexOf(text(change.new)) < order.indexOf(oldWord) ? 'lower' : 'raise';
+      return { past: `${verb}ed the priority of ${key}`, wish: `${verb} the priority of ${key}` };
+    }
+    case 'board_ai_due_date':
+      return { past: `set the date of ${key}`, wish: `set the date of ${key}` };
+    case 'board_ai_assign':
+      return { past: `gave ${key} to ${newName}`, wish: `give ${key} to ${newName}` };
+    case 'board_ai_status':
+      return { past: `moved ${key} to ${newWord}`, wish: `move ${key} to ${newWord}` };
+    case 'board_ai_duplicate':
+      return { past: `closed ${key} as a duplicate`, wish: `close ${key} as a duplicate` };
+    case 'board_ai_criteria':
+      return { past: `wrote the criteria of ${key}`, wish: `write the criteria of ${key}` };
+    default:
+      return { past: `started ${newName} on ${key}`, wish: `start ${newName} on ${key}` };
+  }
+}
+
+/** "You" for the person who reads. */
+function person(name: string | null, you: string): string {
+  if (!name) return 'Somebody';
+  return name === you ? 'You' : name;
+}
+
+function boardWords(entry: LogEntry, you: string): Words {
+  const key = entry.target ?? 'a ticket';
+  const { past, wish } = boardVerbs(entry, key);
+  const by = person(entry.onBehalfOf, you);
+  if (entry.result === 'refused') return { who: by, did: `said no to Board AI: ${wish}`, face: 'person' };
+  if (entry.result === 'undone') return { who: by, did: `took back a change of Board AI: ${wish}`, face: 'person' };
+  if (entry.result !== 'approved') return { who: 'Board AI', did: past, face: 'board' };
+  const whose = by === 'You' ? 'your yes' : `the yes of ${by}`;
+  return { who: 'Board AI', did: `${past} after ${whose}`, face: 'board' };
+}
+
+interface Ctx {
+  entry: LogEntry;
+  you: string;
+  /** The team, or its name at that time. */
+  team: string;
+  /** The person who did it. */
+  by: string;
+  /** " on KAN-1", or nothing. */
+  on: string;
+}
+
+const team = (c: Ctx, did: string): Words => ({ who: c.team, did, face: 'team' });
+const by = (c: Ctx, did: string): Words => ({ who: c.by, did, face: 'person' });
+const board = (did: string): Words => ({ who: BOARD, did, face: 'board' });
+
+const SENTENCES: Record<string, (c: Ctx) => Words> = {
+  team_created: (c) => by(c, `created ${c.team}`),
+  team_updated: (c) => by(c, `changed the settings of ${c.team}`),
+  team_paused: (c) => by(c, `paused ${c.team}`),
+  team_resumed: (c) => by(c, `resumed ${c.team}`),
+  team_removed: (c) => by(c, `removed ${c.team}`),
+  team_health: (c) => board(`found ${c.team} ${fieldWords(c.entry.detail.to).toLowerCase()}`),
+  project_paused: (c) => by(c, 'paused every AI of this project'),
+  project_resumed: (c) => by(c, 'let the AI of this project go on'),
+  account_signin: (c) => by(c, `signed in to the AI account ${text(c.entry.detail.account)}`),
+  ticket_edited_during_run: (c) => by(c, `changed ${text(c.entry.detail.what)}${c.on} while ${c.team} worked on it`),
+  ask_person: (c) => team(c, `asked ${person(c.entry.onBehalfOf, c.you) === 'You' ? 'you' : c.by} a question${c.on}`),
+  answer_question: (c) => ({
+    who: person(c.entry.memberName, c.you),
+    did: `answered a question${c.on}`,
+    face: 'person',
+  }),
+  run_queued: (c) => team(c, `started a run${c.on}`),
+  run_restarted: (c) =>
+    c.entry.memberName === 'System'
+      ? board(`started the run of ${c.team}${c.on} again`)
+      : { who: person(c.entry.memberName, c.you), did: `started the run of ${c.team}${c.on} again`, face: 'person' },
+  run_stopped_memory: (c) => board(`stopped the run of ${c.team}${c.on}: out of memory`),
+  run_finished: (c) => team(c, `finished a run${c.on}`),
+  run_failed: (c) => team(c, `failed a run${c.on}`),
+  run_cancelled: (c) => team(c, `had its run${c.on} stopped`),
+  board_ai_tag: (c) => boardWords(c.entry, c.you),
+  board_ai_link: (c) => boardWords(c.entry, c.you),
+  board_ai_comment: (c) => boardWords(c.entry, c.you),
+  board_ai_priority: (c) => boardWords(c.entry, c.you),
+  board_ai_due_date: (c) => boardWords(c.entry, c.you),
+  board_ai_assign: (c) => boardWords(c.entry, c.you),
+  board_ai_status: (c) => boardWords(c.entry, c.you),
+  board_ai_duplicate: (c) => boardWords(c.entry, c.you),
+  board_ai_criteria: (c) => boardWords(c.entry, c.you),
+  board_ai_start: (c) => boardWords(c.entry, c.you),
+};
+
+/** The sentence of one entry, for the person `you`. */
+export function sentenceOf(entry: LogEntry, you: string): Words {
+  const name = entry.memberName || 'A team';
+  const c: Ctx = {
+    entry,
+    you,
+    team: name,
+    by: person(entry.onBehalfOf, you),
+    on: entry.target ? ` on ${entry.target}` : '',
+  };
+  const make = Object.prototype.hasOwnProperty.call(SENTENCES, entry.action) ? SENTENCES[entry.action] : null;
+  if (make) return make(c);
+  return { who: name, did: `: ${entry.action}${entry.target ? `, ${entry.target}` : ''}`, face: 'team' };
+}
+
+/** Which groups the "What" filter offers. */
+export const WHAT: [string, string][] = [
+  ['', 'Everything'],
+  ['tickets', 'Tickets and Docs'],
+  ['runs', 'Runs'],
+  ['teams', 'Teams'],
+  ['board_ai', 'Board AI'],
+];
