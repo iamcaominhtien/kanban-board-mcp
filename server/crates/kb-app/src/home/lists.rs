@@ -11,7 +11,7 @@ use kb_db::entities::{ai_watched_pr, ticket_check};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 
 use super::board::{Board, Ticket, local_hour, stamp, time};
-use super::cards::{COLUMNS, initials, step_of, ticks};
+use super::cards::{COLUMNS, initials, newest_steps, ticks};
 
 /// How many of the tickets others have are listed as waited on.
 const MOST_WAITED_ON: usize = 5;
@@ -246,12 +246,14 @@ pub async fn recent(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
         };
         out.push((moved.at, json!({"at": stamp(moved.at), "kind": kind, "text": text, "key": key})));
     }
+    let running: Vec<&str> = board.runs.iter().filter(|r| r.state == "running").map(|r| r.id.as_str()).collect();
+    let steps = newest_steps(session, &running).await?;
     for run in board.runs.iter().filter(|r| r.state == "running") {
         let Some(key) = run.ticket_id.as_deref() else { continue };
         let Some(team) = board.member(Some(&run.member_id)) else { continue };
-        let Some((title, at)) = step_of(session, &run.id).await? else { continue };
-        let Some(at) = time(&at) else { continue };
-        let text = format!("{}: {title}", team.name);
+        let Some(step) = steps.get(&run.id) else { continue };
+        let Some(at) = time(&step.at) else { continue };
+        let text = format!("{}: {}", team.name, step.title);
         out.push((at, json!({"at": stamp(at), "kind": "step", "text": text, "key": key})));
     }
     // moves of the same moment in the order of their tickets, so that the same board gives the same answer

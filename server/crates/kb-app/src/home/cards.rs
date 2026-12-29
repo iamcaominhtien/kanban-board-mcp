@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use kb_base::ApiResult;
 use kb_db::Session;
 use kb_db::entities::{ai_run_agent, ai_run_step, mcp_client, project};
-use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+use kb_db::sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
 use super::board::{Board, Run, Ticket, stamp, stamp_of, time};
 
@@ -131,40 +131,72 @@ fn why(board: &Board, ticket: &Ticket, work: Work<'_>) -> Why {
     }
 }
 
-struct Step {
-    title: String,
-    at: String,
-}
-
 /// The last thing a run did that a person would call a step.
-async fn newest_step(session: &Session, run_id: &str) -> ApiResult<Option<Step>> {
-    let row: Option<(String, String)> = ai_run_step::Entity::find()
-        .select_only()
-        .columns([ai_run_step::Column::Title, ai_run_step::Column::At])
-        .filter(ai_run_step::Column::RunId.eq(run_id))
-        .filter(ai_run_step::Column::Kind.is_not_in(["hook", "role", "start", "end"]))
-        .order_by_desc(ai_run_step::Column::Seq)
-        .limit(1)
-        .into_tuple()
-        .one(session)
-        .await?;
-    Ok(row.map(|(title, at)| Step { title, at }))
+pub struct Step {
+    pub title: String,
+    pub at: String,
 }
 
-/// The role that works in a run now: the newest one that has not ended, else the lead.
-async fn role(session: &Session, run_id: &str) -> ApiResult<String> {
-    let row = ai_run_agent::Entity::find()
-        .filter(ai_run_agent::Column::RunId.eq(run_id))
-        .filter(ai_run_agent::Column::EndedAt.is_null())
-        .order_by_desc(ai_run_agent::Column::StartedAt)
-        .one(session)
-        .await?;
-    Ok(row.map(|agent| agent.agent_type).filter(|role| !role.is_empty()).unwrap_or_else(|| "lead".to_string()))
+/// How many runs one query asks about: a database takes only so many values and so deep a condition.
+const RUNS_ASKED: usize = 200;
+
+/// The newest step of each of these runs, by run. One reading for all of them: a board shows hundreds of cards.
+pub async fn newest_steps(session: &Session, runs: &[&str]) -> ApiResult<HashMap<String, Step>> {
+    use ai_run_step::Column as C;
+    let mut out = HashMap::new();
+    for part in runs.chunks(RUNS_ASKED) {
+        let last: Vec<(String, i32)> = ai_run_step::Entity::find()
+            .select_only()
+            .column(C::RunId)
+            .column_as(C::Seq.max(), "seq")
+            .filter(C::RunId.is_in(part.iter().copied()))
+            .filter(C::Kind.is_not_in(["hook", "role", "start", "end"]))
+            .group_by(C::RunId)
+            .into_tuple()
+            .all(session)
+            .await?;
+        if last.is_empty() {
+            continue;
+        }
+        let those = last.into_iter().fold(Condition::any(), |any, (run, seq)| {
+            any.add(Condition::all().add(C::RunId.eq(run)).add(C::Seq.eq(seq)))
+        });
+        let rows: Vec<(String, String, String)> = ai_run_step::Entity::find()
+            .select_only()
+            .columns([C::RunId, C::Title, C::At])
+            .filter(those)
+            .into_tuple()
+            .all(session)
+            .await?;
+        out.extend(rows.into_iter().map(|(run, title, at)| (run, Step { title, at })));
+    }
+    Ok(out)
 }
 
-/// The title of the newest step of a run, for the list of what happened.
-pub async fn step_of(session: &Session, run_id: &str) -> ApiResult<Option<(String, String)>> {
-    Ok(newest_step(session, run_id).await?.map(|step| (step.title, step.at)))
+/// The role that works in each of these runs now: the newest one that has not ended. A run without one is its lead's.
+async fn roles(session: &Session, runs: &[&str]) -> ApiResult<HashMap<String, String>> {
+    let mut out = HashMap::new();
+    for part in runs.chunks(RUNS_ASKED) {
+        let rows: Vec<(String, String)> = ai_run_agent::Entity::find()
+            .select_only()
+            .columns([ai_run_agent::Column::RunId, ai_run_agent::Column::AgentType])
+            .filter(ai_run_agent::Column::RunId.is_in(part.iter().copied()))
+            .filter(ai_run_agent::Column::EndedAt.is_null())
+            .order_by_desc(ai_run_agent::Column::StartedAt)
+            .into_tuple()
+            .all(session)
+            .await?;
+        for (run, role) in rows {
+            out.entry(run).or_insert(role);
+        }
+    }
+    Ok(out)
+}
+
+/// What the runs of the shown cards are doing.
+struct Playing {
+    steps: HashMap<String, Step>,
+    roles: HashMap<String, String>,
 }
 
 /// What a team on a card is doing.
@@ -258,13 +290,10 @@ fn first_line(text: &str) -> Option<String> {
 }
 
 /// Who is on the card: the team or the session from outside when an AI has to do with it, else the assignee.
-async fn who(session: &Session, board: &Board, ticket: &Ticket, work: Work<'_>, why: &mut Why) -> ApiResult<Who> {
-    let step = match work.run {
-        Some(run) => newest_step(session, &run.id).await?,
-        None => None,
-    };
+fn who(playing: &Playing, board: &Board, ticket: &Ticket, work: Work<'_>, why: &mut Why) -> Who {
+    let step = work.run.and_then(|run| playing.steps.get(&run.id));
     if *why == Why::Running && work.run.is_some_and(is_working) && work.outside.is_none() {
-        let last = step.as_ref().map(|s| s.at.as_str()).or(work.run.and_then(|r| r.started_at.as_deref()));
+        let last = step.map(|s| s.at.as_str()).or(work.run.and_then(|r| r.started_at.as_deref()));
         let silent = Duration::minutes(QUIET_AFTER_MINUTES);
         if last.and_then(time).is_some_and(|at| board.now - at >= silent) {
             *why = Why::Quiet;
@@ -279,14 +308,14 @@ async fn who(session: &Session, board: &Board, ticket: &Ticket, work: Work<'_>, 
         };
         let worker = json!({"kind": "outside", "name": client.label, "color": null, "role": "guest",
                             "state": state.name()});
-        return Ok(Who {
+        return Who {
             worker,
             person: Value::Null,
             note,
             run_id: Value::Null,
             started_at: stamp_of(Some(&client.first_seen)),
             last_step_at: stamp_of(Some(&client.last_seen)),
-        });
+        };
     }
     let assignee = board.member(ticket.assignee.as_deref());
     let team = assignee.filter(|m| m.kind == "ai");
@@ -302,41 +331,39 @@ async fn who(session: &Session, board: &Board, ticket: &Ticket, work: Work<'_>, 
         State::Ask => Some("Waits for your answer".to_string()),
         _ if *why == Why::Quiet => Some("No step for 25 min".to_string()),
         _ if name.is_none() => None,
-        State::Work => step.as_ref().map(|s| s.title.clone()),
+        State::Work => step.map(|s| s.title.clone()),
         State::Rest => work.run.and_then(|r| r.waiting_reason.clone()),
         State::Stuck => work.run.and_then(|r| r.ended_reason.as_deref()).and_then(first_line),
         State::Done => None,
     };
     let Some(member) = name else {
         let person = assignee.map(|m| json!({"name": m.name, "initials": initials(&m.name)}));
-        return Ok(Who {
+        return Who {
             worker: Value::Null,
             person: person.unwrap_or(Value::Null),
             note,
             run_id: Value::Null,
             started_at: Value::Null,
             last_step_at: Value::Null,
-        });
+        };
     };
-    let playing = match work.run {
-        Some(run) => role(session, &run.id).await?,
-        None => "lead".to_string(),
-    };
-    Ok(Who {
-        worker: json!({"kind": "team", "name": member.name, "color": member.color, "role": playing,
+    let role = work.run.and_then(|run| playing.roles.get(&run.id)).map(String::as_str);
+    let role = role.filter(|role| !role.is_empty()).unwrap_or("lead");
+    Who {
+        worker: json!({"kind": "team", "name": member.name, "color": member.color, "role": role,
                        "state": state.name()}),
         person: Value::Null,
         note,
         run_id: work.run.map_or(Value::Null, |r| json!(r.id)),
         started_at: stamp_of(work.run.and_then(|r| r.started_at.as_deref())),
-        last_step_at: stamp_of(step.as_ref().map(|s| s.at.as_str())),
-    })
+        last_step_at: stamp_of(step.map(|s| s.at.as_str())),
+    }
 }
 
-async fn card(session: &Session, board: &Board, ticket: &Ticket, work: Work<'_>, mut why: Why) -> ApiResult<Value> {
-    let who = who(session, board, ticket, work, &mut why).await?;
+fn card(playing: &Playing, board: &Board, ticket: &Ticket, work: Work<'_>, mut why: Why) -> Value {
+    let who = who(playing, board, ticket, work, &mut why);
     let (done, total) = ticks(&ticket.sub_tasks);
-    Ok(json!({
+    json!({
         "key": ticket.id,
         "title": ticket.title,
         "status": ticket.status,
@@ -352,14 +379,14 @@ async fn card(session: &Session, board: &Board, ticket: &Ticket, work: Work<'_>,
         "run_id": who.run_id,
         "started_at": who.started_at,
         "last_step_at": who.last_step_at,
-    }))
+    })
 }
 
 /// The six columns of `chosen`, none on a board without a project.
 pub async fn columns(session: &Session, board: &Board, chosen: Option<&project::Model>) -> ApiResult<Vec<Value>> {
     let Some(chosen) = chosen else { return Ok(Vec::new()) };
     let work = work_by_ticket(board);
-    let mut out = Vec::new();
+    let mut columns = Vec::new();
     for (status, name) in COLUMNS {
         let mut shown: Vec<(Why, &Ticket, Work<'_>)> = board
             .tickets
@@ -376,13 +403,20 @@ pub async fn columns(session: &Session, board: &Board, chosen: Option<&project::
             .collect();
         shown.sort_by_cached_key(|(why, t, _)| (why.rank(), std::cmp::Reverse(t.changed), t.id.clone()));
         let total = shown.len();
-        let mut cards = Vec::new();
-        for (why, ticket, work) in shown.into_iter().take(MOST_CARDS) {
-            cards.push(card(session, board, ticket, work, why).await?);
-        }
-        out.push(json!({"status": status, "name": name, "total": total, "tickets": cards}));
+        shown.truncate(MOST_CARDS);
+        columns.push((status, name, total, shown));
     }
-    Ok(out)
+    let runs: Vec<&str> = columns
+        .iter()
+        .flat_map(|(.., shown)| shown.iter().filter_map(|(_, _, work)| work.run.map(|run| run.id.as_str())))
+        .collect();
+    let playing = Playing { steps: newest_steps(session, &runs).await?, roles: roles(session, &runs).await? };
+    let out = columns.into_iter().map(|(status, name, total, shown)| {
+        let cards: Vec<Value> =
+            shown.into_iter().map(|(why, ticket, work)| card(&playing, board, ticket, work, why)).collect();
+        json!({"status": status, "name": name, "total": total, "tickets": cards})
+    });
+    Ok(out.collect())
 }
 
 #[cfg(test)]
