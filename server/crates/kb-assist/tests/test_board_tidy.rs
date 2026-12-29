@@ -1382,3 +1382,31 @@ async fn a_priority_raised_by_a_late_yes_does_not_climb_in_the_next_round() {
     full_round(&b.pid, json!([])).await;
     assert_eq!(read(&due).await.priority, "high");
 }
+
+/// A done row speaks of the run its Yes started: once that one is over there is no team of it to stop, whatever else
+/// runs for the ticket, so nothing is asked and nobody is said to work on it.
+#[tokio::test]
+async fn a_row_whose_run_is_over_offers_no_team_to_stop() {
+    let _guard = init().await;
+    let b = board().await;
+    let one = plain(&b.pid, &b.person, "Import data").await;
+    change(&one, |t| t.assignee = Set(None)).await;
+    ahead(7);
+    let row = plant(&b.pid, "start", &one, json!({"field": "assignee", "old": null, "new": b.team})).await;
+    yes(&row).await.unwrap_or_else(|e| panic!("yes: {:?}", api_error(e)));
+    let done = tidy::row(&row).await.expect("the row");
+    let shown = view::one(&database::session(), &done).await.expect("shown");
+    assert_eq!(shown["run_active"], true, "{shown}");
+    assert!(tidy::would_stop_a_team(&done).await.expect("at work"));
+    let run_id = tidy::change_of(&done)["run_id"].as_str().expect("a run started").to_string();
+    let session = database::session();
+    let run = ai_run::Entity::find_by_id(&run_id).one(&session).await.expect("read").expect("run");
+    let mut run = run.into_active_model();
+    run.state = Set("cancelled".into());
+    run.update(&session).await.expect("the run ends");
+    session.commit().await.expect("commit");
+    common::run(&b.pid, &b.team, Some(&one), "needs_input", |_| {}).await;
+    let shown = view::one(&database::session(), &done).await.expect("shown");
+    assert_eq!(shown["run_active"], false, "{shown}");
+    assert!(!tidy::would_stop_a_team(&done).await.expect("over"));
+}

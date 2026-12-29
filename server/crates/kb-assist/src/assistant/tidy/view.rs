@@ -97,6 +97,9 @@ pub fn item(row: &board_action::Model, board: &Board, recent: bool) -> Value {
     let member = matches!(kind, Some(Kind::Assign | Kind::Start));
     let to = if member { name_of(board, change.get("new")) } else { Value::Null };
     let from = if member { name_of(board, change.get("old")) } else { Value::Null };
+    // a change that started a team speaks of that run only; any other row, of whatever works on the ticket
+    let started = change.get("run_id").and_then(Value::as_str);
+    let run_active = started.map_or_else(|| board.has_run(&row.ticket_id), |run| board.goes_on(run));
     json!({
         "id": row.id,
         "project_id": row.project_id,
@@ -118,7 +121,7 @@ pub fn item(row: &board_action::Model, board: &Board, recent: bool) -> Value {
         "recent": recent,
         "to_member": to,
         "from_member": from,
-        "run_active": board.has_run(&row.ticket_id),
+        "run_active": run_active,
         "run_since": board.run_since(&row.ticket_id),
         "had": had(kind, board, &row.ticket_id),
     })

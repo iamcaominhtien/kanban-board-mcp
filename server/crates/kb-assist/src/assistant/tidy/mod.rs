@@ -134,7 +134,6 @@ fn held_back(candidate: &Candidate, rows: &[board_action::Model]) -> bool {
             state::SUGGESTED => true,
             state::REFUSED => after(row.decided_at.as_ref(), quiet),
             state::UNDONE => after(row.undone_at.as_ref(), quiet),
-            // done, and changed back by hand since: that is a No too
             // one step a week: a rule does not raise in the next round what it just raised
             state::DONE
                 if candidate.kind == Kind::Priority
@@ -142,6 +141,7 @@ fn held_back(candidate: &Candidate, rows: &[board_action::Model]) -> bool {
             {
                 true
             }
+            // done, and changed back by hand since: that is a No too
             state::DONE => {
                 let new = |c: &Value| c.get("new").or_else(|| c.get("tag")).cloned();
                 candidate.kind != Kind::Comment
@@ -492,16 +492,15 @@ pub async fn would_start_a_team(row: &board_action::Model) -> Result<bool, DbErr
 ///
 /// When the database fails.
 pub async fn would_stop_a_team(row: &board_action::Model) -> Result<bool, DbErr> {
-    let stops = match row.state.as_str() {
-        state::SUGGESTED => Kind::of(&row.kind) == Some(Kind::Assign),
-        state::DONE => change_of(row).get("run_id").is_some(),
-        _ => false,
-    };
-    if !stops {
+    let change = change_of(row);
+    let ours = change.get("run_id").and_then(Value::as_str);
+    let gives_away = row.state == state::SUGGESTED && Kind::of(&row.kind) == Some(Kind::Assign);
+    let takes_back = row.state == state::DONE && ours.is_some();
+    if !gives_away && !takes_back {
         return Ok(false);
     }
     let board = Board::load(&database::session(), &row.project_id).await?;
-    Ok(board.has_run(&row.ticket_id))
+    Ok(ours.filter(|_| takes_back).map_or_else(|| board.has_run(&row.ticket_id), |run| board.goes_on(run)))
 }
 
 /// Yes: makes the suggested change as the person who asks. `always`: then set its kind to "Does it".

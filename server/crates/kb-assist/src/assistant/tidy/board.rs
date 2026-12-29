@@ -28,6 +28,8 @@ pub struct Board {
     releases: HashMap<String, Release>,
     /// The ticket of each run that goes on, with when that run began.
     running: HashMap<String, String>,
+    /// The ids of the runs that go on.
+    live: HashSet<String>,
     busy_teams: HashSet<String>,
     at: HashMap<String, usize>,
 }
@@ -72,14 +74,16 @@ impl Board {
             .await?;
         let mut running = HashMap::new();
         let mut busy_teams = HashSet::new();
+        let mut live = HashSet::new();
         for run in runs {
+            live.insert(run.id);
             busy_teams.insert(run.member_id);
             if let Some(ticket_id) = run.ticket_id {
                 running.insert(ticket_id, run.started_at.unwrap_or(run.queued_at));
             }
         }
         let at = tickets.iter().enumerate().map(|(i, t)| (t.id.clone(), i)).collect();
-        Ok(Self { tickets, members, releases, running, busy_teams, at })
+        Ok(Self { tickets, members, releases, running, live, busy_teams, at })
     }
 
     /// The ticket of this project with the key `id`.
@@ -100,6 +104,11 @@ impl Board {
     /// When the run that works on the ticket began, or was queued if it has not begun.
     pub fn run_since(&self, id: &str) -> Option<&str> {
         self.running.get(id).map(String::as_str)
+    }
+
+    /// Whether this run still goes on.
+    pub fn goes_on(&self, run_id: &str) -> bool {
+        self.live.contains(run_id)
     }
 
     /// Whether the team has no run that goes on.
