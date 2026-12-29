@@ -89,6 +89,9 @@ pub async fn create_thread(
     let event = record_event(session, &page, &created, Some(&comment), "comment", &actor, &members, false).await?;
     mark_read_of(session, &created.id, &actor).await?;
     session.commit().await?;
+    // before anything that wakes the notification pass: that pass may close a mention because of this comment, and
+    // the comment's own notice is queued first
+    announce(&event);
     if ai.is_some() {
         if kb_draw::comment_streams::mark_replied("doc", &page.id, &created.id) {
             kb_base::events::publish("invalidate", &[]).await;
@@ -110,7 +113,6 @@ pub async fn create_thread(
     }) {
         kb_base::events::publish("invalidate", &[]).await;
     }
-    announce(&event);
     one(session, &created).await
 }
 
@@ -169,6 +171,9 @@ pub async fn add_reply_as(
     let event = record_event(session, &page, &row, Some(&comment), "reply", &comment_author, &members, true).await?;
     mark_read_of(session, &row.id, &actor).await?;
     session.commit().await?;
+    // before anything that wakes the notification pass: that pass may close a mention because of this comment, and
+    // the comment's own notice is queued first
+    announce(&event);
     if ai.is_some() {
         if kb_draw::comment_streams::mark_replied("doc", &page.id, &row.id) {
             kb_base::events::publish("invalidate", &[]).await;
@@ -190,7 +195,6 @@ pub async fn add_reply_as(
     }) {
         kb_base::events::publish("invalidate", &[]).await;
     }
-    announce(&event);
     one(session, &row).await
 }
 
@@ -315,10 +319,12 @@ pub async fn set_status(session: &Session, thread_id: &str, status: &str) -> Res
     )
     .await?;
     session.commit().await?;
+    // before anything that wakes the notification pass: that pass may close a mention because of this comment, and
+    // the comment's own notice is queued first
+    announce(&event);
     if status == "open" {
         kb_draw::api::streams::thread_reopened("doc", &page.id, &row.id).await;
     }
-    announce(&event);
     one(session, &row).await
 }
 

@@ -16,9 +16,11 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
 use crate::db::save_notification;
+use crate::delivery::mark_dirty;
 use crate::delivery::{announce, head_id};
 use crate::error::Result;
-use crate::helpers::{self, dumps, loads_map, local, now_iso, parse, person_key, plural, utcnow};
+use crate::features::CommentFields;
+use crate::helpers::{self, dumps, loads_list, loads_map, local, now_iso, parse, person_key, plural, utcnow};
 use crate::recipients::owners_and_admins;
 use crate::writing::EmitFields;
 use crate::writing::{emit, flush_pending};
@@ -350,20 +352,29 @@ async fn reconcile_inner() -> Result<i64> {
     let firsts: Vec<notification::Model> =
         groups.iter().filter(|g| !closes_by_itself(&g[0])).map(|g| g[0].clone()).collect();
     let alive = alive_targets(&session, &firsts).await?;
+    let mut over = Vec::new();
     for same in groups {
         let why = if closes_by_itself(&same[0]) {
             why_closed(&session, &same[0]).await
         } else {
             Ok(why_gone(&same[0], &alive))
         };
-        let why = match why {
-            Ok(w) => w,
-            Err(e) => {
-                tracing::error!("Could not check notification {}: {e}", same[0].id);
-                continue;
-            }
-        };
-        let Some((reason, by, gone)) = why else { continue };
+        match why {
+            Ok(Some(why)) => over.push((same, why)),
+            Ok(None) => {}
+            Err(e) => tracing::error!("Could not check notification {}: {e}", same[0].id),
+        }
+    }
+    // a reply that came in while the rows were looked at closes its thread's row only after its own notice is
+    // written, so the log tells the two in the order they happened. The next pass does both: writing the notice here
+    // could merge it into a row read before, which is about to be closed
+    let queued: Vec<CommentFields> =
+        crate::delivery::LATER.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect();
+    for (same, (reason, by, gone)) in over {
+        if reply_notice_is_due(&queued, &same[0]) {
+            mark_dirty();
+            continue;
+        }
         if gone {
             // The row says so and offers only Dismiss; it is not closed quietly
             mark_gone(&session, &same, &reason).await?;
@@ -374,6 +385,23 @@ async fn reconcile_inner() -> Result<i64> {
         closed += n;
     }
     Ok(closed)
+}
+
+/// Whether a thread's row waits for the next pass: the notice of its person's own reply is still queued. A queued
+/// event that mentions that person again does not wait: the row closes now, so the new mention gets a row of its own
+/// instead of merging into one that the older reply closes.
+fn reply_notice_is_due(queued: &[CommentFields], row: &notification::Model) -> bool {
+    if row.target_kind.as_deref() != Some("thread") {
+        return false;
+    }
+    let mut due = false;
+    for e in queued.iter().filter(|e| e.thread_id == row.target_id) {
+        if loads_list(Some(&e.mentioned)).iter().any(|n| person_key(n.as_str()) == row.recipient) {
+            return false;
+        }
+        due |= person_key(Some(&e.actor)) == row.recipient;
+    }
+    due
 }
 
 /// A row whose target is gone says so once (`mark_gone`) and then waits for Dismiss: nothing closes it by itself.
@@ -591,4 +619,68 @@ pub async fn user_and_admins_of(session: &Session, project_ids: &[String]) -> Re
         }
     }
     Ok(recipients)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row() -> notification::Model {
+        notification::Model {
+            id: "nt_1".into(),
+            recipient: "user".into(),
+            event_id: 1,
+            last_event_id: 1,
+            project_id: None,
+            kind: "mention".into(),
+            needs: true,
+            group_key: String::new(),
+            count: 1,
+            items: "[]".into(),
+            target_kind: Some("thread".into()),
+            target_id: Some("th".into()),
+            ticket_id: None,
+            page_id: None,
+            member_id: None,
+            actor: None,
+            title: String::new(),
+            body: String::new(),
+            data: "{}".into(),
+            inapp: true,
+            desktop: false,
+            read_at: None,
+            done_at: None,
+            done_reason: None,
+            done_by: None,
+            snoozed_until: None,
+            cleared_at: None,
+            created_at: "2026-01-01T00:00:00+00:00".into(),
+            updated_at: "2026-01-01T00:00:00+00:00".into(),
+        }
+    }
+
+    fn event(thread: &str, actor: &str, mentioned: &str) -> CommentFields {
+        CommentFields {
+            project_id: "p".into(),
+            page_id: None,
+            thread_id: Some(thread.into()),
+            comment_id: None,
+            kind: "reply".into(),
+            actor: actor.into(),
+            mentioned: mentioned.into(),
+            recipients: "[]".into(),
+            page_title: String::new(),
+            snippet: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_row_waits_only_for_the_notice_of_its_persons_own_reply() {
+        let own = event("th", "user", "[]");
+        let again = event("th", "Bo", r#"["user"]"#);
+        assert!(reply_notice_is_due(std::slice::from_ref(&own), &row()));
+        assert!(!reply_notice_is_due(&[event("other", "user", "[]"), event("th", "Bo", "[]")], &row()));
+        // a new mention must not merge into a row the older reply is about to close
+        assert!(!reply_notice_is_due(&[own, again], &row()));
+    }
 }
