@@ -76,10 +76,19 @@ pub enum Went {
 
 /// Sends a release whose list is ticked, for the person who pressed Go.
 ///
+/// It runs in a task of its own: a page that is closed or reloaded must not stop git half way.
+///
 /// # Errors
 /// An unknown release, a person who may only read, a list that is not all ticked, a release that is out already, git
-/// or gh that would not (the release stays ready and the reason is kept for the page), or a database error.
+/// or gh that would not (the release stays ready and the reason is kept for the page), a release that changed while it
+/// was being sent, or a database error.
 pub async fn go(key: &str, by: &str) -> Result<Went, Error> {
+    let (key, by) = (key.to_string(), by.to_string());
+    let task = kb_base::ctx::spawn(async move { send(&key, &by).await });
+    task.await.map_err(|err| Error::Other(err.to_string()))?
+}
+
+async fn send(key: &str, by: &str) -> Result<Went, Error> {
     let turn = last_look::turn(key);
     let _one = turn.lock().await;
     let session = database::session();
@@ -101,52 +110,89 @@ pub async fn go(key: &str, by: &str) -> Result<Went, Error> {
         ReleaseState::Ready => {}
         _ => return Err(Error::Refused("Go opens when the list above is ticked.".into())),
     }
-    let now = last_look::before_go(key).await?;
-    if now["ok"] != true {
+    // what did not work last time says nothing about this press
+    last_look::change(key, |look| look.failed = None).await?;
+    let (now, head) = last_look::list(key).await?;
+    let Some(head) = head.filter(|_| now["ok"] == true) else {
         let checks = &now["lines"][0];
         let moved = checks["text"].as_str().filter(|text| text.contains(" new commit"));
         return Err(Error::Refused(match moved {
             Some(text) => format!("Not sent: {text}. The list was read again."),
             None => "Go opens when the list above is ticked.".into(),
         }));
-    }
+    };
     let route = route(&session, &release).await?;
-    let sent = match route {
+    let done = match route {
         Route::Branch => {
             return Err(Error::Refused(
                 "This project hands over a branch only. Choose a pull request or a local merge to use Go.".into(),
             ));
         }
-        Route::Local => merge(&session, &release).await?,
-        Route::Pr => hand_over(&session, &release).await?,
+        Route::Local => merge(&session, &release, &head).await?,
+        Route::Pr => hand_over(&session, &release, &head).await?,
     };
-    let (event, number, url) = match sent {
-        Ok(pr) => match route {
-            Route::Local => (ReleaseEvent::GoLocal, None, None),
-            _ => (ReleaseEvent::GoPullRequest, pr.0, pr.1),
-        },
+    let (number, url) = match done {
+        Ok(pr) => pr,
         Err(failed) => {
             let text = failed_text(&release, &failed);
             last_look::change(key, |look| look.failed = Some(failed)).await?;
             return Err(Error::Refused(text));
         }
     };
-    let by = Sent { by: by.to_string(), at: kb_base::time::now_iso(), merged: matches!(route, Route::Local) };
-    let mut change = Change::open(key).await?;
-    change.fire(event, None)?;
+    record(
+        &session,
+        &release,
+        &head,
+        Sent { by: by.to_string(), at: kb_base::time::now_iso(), merged: matches!(route, Route::Local) },
+        (number, url),
+    )
+    .await
+}
+
+/// Notes what went out: the commit `head` the list had ticked. When the release moved on while it was sent, it does
+/// not count as sent, and only the pull request is kept.
+async fn record(
+    session: &Session,
+    release: &release::Model,
+    head: &str,
+    by: Sent,
+    (number, url): (Option<i32>, Option<String>),
+) -> Result<Went, Error> {
+    let repo = super::repo_of_release(session, release).await?;
+    let tip = git::tip(&repo, &release.branch).await.map_err(last_look::other)?;
+    let mut change = Change::open(&release.ticket_id).await?;
+    let mut look = last_look::of(&change.release);
+    // also a ticket that joined without moving the branch: the last run never saw it
+    let keys = last_look::joined(&rows::tickets_of(&change.session, &release.ticket_id).await?);
+    let as_checked =
+        change.state()? == ReleaseState::Ready && tip.as_deref() == Some(head) && last_look::tried(&look, &keys);
     if number.is_some() {
         change.release.pr_number = number;
         change.release.pr_url = url;
     }
-    let mut look = last_look::of(&change.release);
-    look.sent = Some(by);
     look.failed = None;
     look.closed_pr = None;
     look.ci = Vec::new();
-    look.bug_passes = 0;
+    if as_checked {
+        let event = if by.merged { ReleaseEvent::GoLocal } else { ReleaseEvent::GoPullRequest };
+        change.fire(event, None)?;
+        look.sent = Some(by.clone());
+        look.bug_passes = 0;
+    }
     change.look(&look);
     change.save().await?;
-    Ok(Went::Sent)
+    if as_checked {
+        return Ok(Went::Sent);
+    }
+    let branch = &release.branch;
+    let there = if by.merged {
+        format!("{} has {branch}", release.base_branch)
+    } else {
+        format!("The pull request has {branch}")
+    };
+    Err(Error::Refused(format!(
+        "{there} as it was checked. The release changed while it was sent: press Go again once the list is ticked."
+    )))
 }
 
 /// The sentence of a Go that did not work, as the page says it.
@@ -165,10 +211,10 @@ fn failed_text(release: &release::Model, failed: &Failed) -> String {
 /// What a route gives: the number and address of the pull request, or why nothing came of it.
 type Outcome = Result<(Option<i32>, Option<String>), Failed>;
 
-async fn merge(session: &Session, release: &release::Model) -> Result<Outcome, Error> {
+async fn merge(session: &Session, release: &release::Model, head: &str) -> Result<Outcome, Error> {
     let repo = super::repo_of_release(session, release).await?;
     let message = format!("Merge release {}", release.version);
-    Ok(match git::merge_into_base(&repo, &release.branch, &release.base_branch, &message).await {
+    Ok(match git::merge_into_base(&repo, head, &release.base_branch, &message).await {
         Ok(()) => Ok((None, None)),
         Err(git::NotMerged::Dirty(files)) => Err(Failed { kind: "dirty".into(), detail: git::named(&files) }),
         Err(git::NotMerged::Failed(why)) => Err(Failed { kind: "merge_failed".into(), detail: why }),
@@ -180,9 +226,11 @@ fn said(text: &str) -> String {
     static LOGIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"://[^/@\s]+@").expect("a fixed pattern"));
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
     let telling = ["remote:", "error:", "fatal:", "gh:"];
+    // ssh writes `ERROR:`, git `error:`
+    let begins = |line: &str, head: &str| line.get(..head.len()).is_some_and(|start| start.eq_ignore_ascii_case(head));
     let line = telling
         .iter()
-        .find_map(|head| lines.iter().find(|line| line.starts_with(head)))
+        .find_map(|head| lines.iter().find(|line| begins(line, head)))
         .or_else(|| lines.last())
         .copied()
         .unwrap_or_default();
@@ -190,12 +238,13 @@ fn said(text: &str) -> String {
     LOGIN.replace_all(&line, "://••••@").chars().take(300).collect()
 }
 
-/// Pushes the release branch and opens its pull request, unless the one of an earlier Go is still open.
-async fn hand_over(session: &Session, release: &release::Model) -> Result<Outcome, Error> {
+/// Pushes the commit `head` to the release branch and opens its pull request, unless the one of an earlier Go is
+/// still open.
+async fn hand_over(session: &Session, release: &release::Model, head: &str) -> Result<Outcome, Error> {
     let repo = super::repo_of_release(session, release).await?;
     let branch = &release.branch;
     let failed = |kind: &str, text: &str| Err(Failed { kind: kind.into(), detail: said(text) });
-    let spec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    let spec = format!("{head}:refs/heads/{branch}");
     match git_with(&repo, &["push", "origin", &spec], PUSH_TIMEOUT_S, false).await {
         Ok(out) if out.returncode == 0 => {}
         Ok(out) => return Ok(failed("push_failed", &out.problem())),
@@ -258,9 +307,19 @@ fn due(key: &str) -> bool {
     due
 }
 
-/// Looks at the pull request of a handed over release, at most once in [`READ_EVERY`]. The caller holds the turn of
-/// the release.
-pub(super) async fn watch(release: &release::Model) -> Result<(), Error> {
+/// Looks at the pull request of a release, at most once in [`READ_EVERY`], in a task of its own: a slow `gh` holds
+/// no release up.
+pub(super) fn watch_apart(release: release::Model) {
+    drop(kb_base::ctx::spawn(async move {
+        if let Err(err) = watch(&release).await {
+            tracing::warn!(target: "kanban.ai.releases", "Release {} was not watched: {err}", release.version);
+        }
+    }));
+}
+
+/// A handed over release follows its pull request. Any other one forgets a pull request that is not open any more, so
+/// that the page does not call it open.
+async fn watch(release: &release::Model) -> Result<(), Error> {
     let key = &release.ticket_id;
     let Some(number) = release.pr_number.filter(|_| due(key)) else { return Ok(()) };
     let session = database::session();
@@ -281,14 +340,21 @@ pub(super) async fn watch(release: &release::Model) -> Result<(), Error> {
         }
     };
     let mut change = Change::open(key).await?;
-    if change.state()? != ReleaseState::HandedOver {
+    // a Go in the meantime may have opened another one
+    if change.release.pr_number != Some(number) {
         return Ok(());
     }
-    change.fire(event, None)?;
+    let handed_over = change.state()? == ReleaseState::HandedOver;
+    if handed_over {
+        change.fire(event, None)?;
+    }
     let mut look = last_look::of(&change.release);
     look.ci = Vec::new();
-    if event == ReleaseEvent::PullRequestClosed {
+    let closed = event == ReleaseEvent::PullRequestClosed;
+    if handed_over && closed {
         look.closed_pr = Some(number);
+    }
+    if closed || !handed_over {
         change.release.pr_number = None;
         change.release.pr_url = None;
     }

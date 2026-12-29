@@ -105,16 +105,16 @@ export function GoPictures({ data, off, onSeen }: Readonly<GoPicturesProps>) {
       </h2>
       {!data.pictures.length && <p className="go-muted">No picture yet. The first comes when a ticket joins.</p>}
       <div className="go-shots">
-        {data.pictures.map((p) =>
-          p.url ? (
+        {data.pictures.map(({ url, ...p }) =>
+          url ? (
             <button
               type="button"
               className={p.seen ? 'go-shot is-seen' : 'go-shot'}
               key={p.ticket}
               data-shot={p.ticket}
-              onClick={() => look(p.url as string)}
+              onClick={() => look(url)}
             >
-              <img src={uploadUrl(p.url, undefined, false, true)} alt="" />
+              <img src={uploadUrl(url, undefined, false, true)} alt="" />
               <span>Picture: {p.title}</span>
               {p.seen && (
                 <span className="go-shot-seen">

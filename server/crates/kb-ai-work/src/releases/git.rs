@@ -356,7 +356,11 @@ pub(crate) async fn folder_back(repo: &str, dir: &str, branch: &str) -> Result<(
 /// # Errors
 /// A conflict, or something in the way. The folder is as it was.
 pub(crate) async fn bring_base_in(dir: &str, base: &str, message: &str) -> Result<String, Stopped> {
-    merge_open(dir, &format!("refs/heads/{base}")).await?;
+    // by its commit, not its name: `clean_up` knows a merge a stopped server left open by it
+    let Some(from) = commit(dir, &format!("refs/heads/{base}")).await? else {
+        return stop(format!("The branch {base} is not there."));
+    };
+    merge_open(dir, &from).await?;
     let head = commit_merge(dir, message).await?;
     unmark(dir).await;
     Ok(head)
@@ -377,12 +381,12 @@ impl From<worktrees::Error> for NotMerged {
     }
 }
 
-/// Merges the branch `release` into `base` in the repository at `repo` with a merge commit, only when that checkout is
-/// on `base` and holds no change.
+/// Merges the commit `from` of the release branch into `base` in the repository at `repo` with a merge commit, only
+/// when that checkout is on `base` and holds no change.
 ///
 /// # Errors
 /// A dirty checkout, another branch checked out, or a merge git would not make.
-pub(crate) async fn merge_into_base(repo: &str, release: &str, base: &str, message: &str) -> Result<(), NotMerged> {
+pub(crate) async fn merge_into_base(repo: &str, from: &str, base: &str, message: &str) -> Result<(), NotMerged> {
     let on = git_try(repo, &["symbolic-ref", "--short", "-q", "HEAD"]).await?;
     let on = pytext::strip(&on.stdout);
     if on != base {
@@ -393,12 +397,11 @@ pub(crate) async fn merge_into_base(repo: &str, release: &str, base: &str, messa
     if !seen.files.is_empty() {
         return Err(NotMerged::Dirty(changes::names(&seen.files)));
     }
-    let from = format!("refs/heads/{release}");
-    if let Err(Stopped::Refused(why)) = spare_ignored(repo, &from).await {
+    if let Err(Stopped::Refused(why)) = spare_ignored(repo, from).await {
         return Err(NotMerged::Failed(why));
     }
     let mut args = QUIET.to_vec();
-    args.extend(["merge", "--no-ff", "--no-verify", "-m", message, &from]);
+    args.extend(["merge", "--no-ff", "--no-verify", "-m", message, from]);
     let out = git_with(repo, &args, MERGE_TIMEOUT_S, false).await?;
     if out.returncode != 0 {
         let why = short_problem(&out.problem());
@@ -525,6 +528,28 @@ mod tests {
         by_hand(dir.path(), &["merge", "--no-ff", "--no-commit", "other"]);
         assert_eq!(clean_up(&text(&dir)).await.expect("clean"), Left::Nothing);
         assert!(dir.path().join(".git/MERGE_HEAD").exists(), "a person's merge stays open");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_merge_of_the_base_branch_that_was_stopped_is_taken_back() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, _) = repo();
+        // the signing step stops git in the middle of the commit and leaves its lock, as a server that is stopped would
+        let signer = dir.path().join(".git/stop.sh");
+        let lock = dir.path().join(".git/index.lock");
+        let script = format!("#!/bin/sh\n: > '{}'\nkill -9 $PPID\n", lock.display());
+        std::fs::write(&signer, script).expect("script");
+        std::fs::set_permissions(&signer, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+        by_hand(dir.path(), &["config", "commit.gpgsign", "true"]);
+        // whatever the machine signs with otherwise
+        by_hand(dir.path(), &["config", "gpg.format", "openpgp"]);
+        by_hand(dir.path(), &["config", "gpg.program", signer.to_str().expect("path")]);
+        bring_base_in(&text(&dir), "other", "Bring in").await.expect_err("stopped");
+        assert!(dir.path().join(".git/MERGE_HEAD").exists(), "left open");
+        std::fs::remove_file(&lock).expect("unlock");
+        assert_eq!(clean_up(&text(&dir)).await.expect("clean"), Left::Nothing);
+        assert!(!dir.path().join(".git/MERGE_HEAD").exists(), "the board knows its own merge");
     }
 
     #[tokio::test]

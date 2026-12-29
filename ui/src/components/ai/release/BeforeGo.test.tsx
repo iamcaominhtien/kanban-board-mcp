@@ -223,6 +223,25 @@ describe('go.list: the six lines', () => {
   });
 });
 
+describe('go.list: after a press', () => {
+  it('a press that changes no line leaves the next change told', async () => {
+    show(open({ checks: { state: 'failed', text: 'The checks failed.', retry: true } }));
+    await shows('The checks failed.');
+    await act(async () => press('Try again'));
+    await waitFor(() => expect(posted('last-pass')).toHaveLength(1));
+    expect(words()).not.toContain('Changed just now');
+    board.now = open({ checks: { ok: true, state: 'done' } });
+    await act(() => client.invalidateQueries({ queryKey: releaseKeys.all }));
+    await shows('Changed just now', '1 of 6');
+  });
+
+  it('says a bug once when two tickets for it have one title', async () => {
+    show(beforeGo({ bugs: ['The filter is lost', 'The filter is lost'] }));
+    await shows('Two last runs found bugs.');
+    expect(screen.getAllByText('The filter is lost')).toHaveLength(1);
+  });
+});
+
 describe('go.send: Go and what follows', () => {
   const PUSH = 'It pushes release/5.12 and opens a pull request to main. Until that is merged, main does not change.';
   const LOCAL = 'It merges release/5.12 into main on this computer, once. Until then main does not change.';
@@ -282,7 +301,8 @@ describe('go.send: Go and what follows', () => {
     expect(screen.queryByRole('button', { name: GO })).toBeNull();
   });
 
-  it('second: says who pressed Go', async () => {
+  it('second: says who pressed Go, for ten seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     http.post.mockImplementation(async () => {
       board.now = ready({ ok: false, state: 'handed_over', pr: PR });
       return { data: { ...board.now, already: 'Ha Nguyen' } };
@@ -293,6 +313,9 @@ describe('go.send: Go and what follows', () => {
     press('Go');
     await shows('Ha Nguyen pressed Go just now.', 'Pull request #812');
     expect(words()).not.toContain('does not have 5.12 yet');
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
+    expect(words()).not.toContain('pressed Go just now');
+    expect(words()).toContain('main does not have 5.12 yet.');
   });
 
   it('refused: the server says why and the list is read again', async () => {
@@ -306,6 +329,11 @@ describe('go.send: Go and what follows', () => {
     press('Go');
     await shows('Not sent: main has 4 new commits. The list was read again.', '0 of 6');
     expect(isOff(button(GO))).toBe(true);
+    // the merge is made: the list is ticked again and the note leaves
+    board.now = ready();
+    await act(() => client.invalidateQueries({ queryKey: releaseKeys.all }));
+    await shows('6 of 6');
+    expect(words()).not.toContain('Not sent:');
   });
 
   it.each([

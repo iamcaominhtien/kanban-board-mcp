@@ -208,6 +208,8 @@ pub async fn create_ticket_once(
         let same = matches!(claim, Claim::Same(_));
         if let Claim::Same(made) | Claim::Other(made) = claim {
             if let Some(ticket) = ticket::Entity::find_by_id(made.as_str().unwrap_or_default()).one(session).await? {
+                // the claim is a write: ended here, or the caller's next one waits for it
+                session.commit().await?;
                 return Ok(if same { CreatedOnce::Again(Box::new(ticket)) } else { CreatedOnce::KeyUsed(ticket.id) });
             }
         }

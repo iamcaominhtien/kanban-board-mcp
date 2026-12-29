@@ -2,7 +2,7 @@
  * "Before it goes out" (design/detail/go.md), under the tickets of a release: the six lines, the pictures, and Go. The
  * board computes all of it (`GET /releases/{key}/before-go`); a person looks, answers, and presses Go.
  */
-import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { releaseApi, releaseKeys, useBeforeGo } from '../../../api/aiReleases';
 import { extractError } from '../../../api/extractError';
@@ -21,8 +21,10 @@ const CHANGED_MS = 10_000;
 interface Said {
   tone: 'plain' | 'warn';
   text: string;
-  /** Somebody else pressed Go a moment before. */
+  /** Somebody else pressed Go a moment before: said for a moment. */
   second?: boolean;
+  /** Said of a list that was not ticked: it leaves once the list is ticked again. */
+  untilTicked?: boolean;
 }
 
 /** The server's own words when it refused, null when nothing came back. */
@@ -31,28 +33,49 @@ function refusal(error: unknown): string | null {
   return [400, 403, 404, 409].includes(status) ? extractError(error) : null;
 }
 
-/** Whether the list changed by itself a moment ago: not at the first look, and not by what was just pressed. */
-function useChangedByItself(data: Data | undefined, mine: MutableRefObject<boolean>) {
+const linesOf = (data: Data) => data.lines.map((l) => `${l.state}:${l.text ?? ''}`).join('|');
+
+/**
+ * Whether the list changed by itself a moment ago: not at the first look, and not by what was just pressed. `press`
+ * is called when a person presses something, `pressed` with the list that the press left, also when it changed
+ * nothing.
+ */
+function useChangedByItself(data: Data | undefined) {
   const [changed, setChanged] = useState(false);
   const before = useRef<string | null>(null);
+  const mine = useRef(false);
   useEffect(() => {
     if (!data) return;
-    const now = data.lines.map((l) => `${l.state}:${l.text ?? ''}`).join('|');
+    const now = linesOf(data);
     const was = before.current;
     before.current = now;
-    if (was === null || was === now) return;
-    if (mine.current) {
-      mine.current = false;
-      return;
-    }
-    setChanged(true);
-  }, [data, mine]);
+    if (was !== null && was !== now && !mine.current) setChanged(true);
+  }, [data]);
   useEffect(() => {
     if (!changed) return;
     const timer = window.setTimeout(() => setChanged(false), CHANGED_MS);
     return () => window.clearTimeout(timer);
   }, [changed]);
-  return changed;
+  const press = () => {
+    mine.current = true;
+  };
+  const pressed = (now: Data | undefined) => {
+    if (now) before.current = linesOf(now);
+    mine.current = false;
+  };
+  return { changed, press, pressed };
+}
+
+/** What the last press said. It goes by itself when it no longer holds. */
+function useSaid(ticked: boolean) {
+  const [said, setSaid] = useState<Said | null>(null);
+  useEffect(() => {
+    if (said?.untilTicked && ticked) setSaid(null);
+    if (!said?.second) return;
+    const timer = window.setTimeout(() => setSaid(null), CHANGED_MS);
+    return () => window.clearTimeout(timer);
+  }, [said, ticked]);
+  return [said, setSaid] as const;
 }
 
 function Line({
@@ -171,7 +194,7 @@ function Bugs({ bugs, onAnswer }: Readonly<{ bugs: string[]; onAnswer: (choice: 
         <b>Two last runs found bugs. What now?</b>
       </p>
       <ul className="go-missing">
-        {bugs.map((bug) => (
+        {[...new Set(bugs)].map((bug) => (
           <li key={bug}>{bug}</li>
         ))}
       </ul>
@@ -206,10 +229,9 @@ export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) 
   const query = useBeforeGo(releaseKey);
   const online = useOnline();
   const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<Said | null>(null);
-  const mine = useRef(false);
   const data = query.data;
-  const changed = useChangedByItself(data, mine);
+  const [said, setSaid] = useSaid(!!data?.ok);
+  const { changed, press, pressed } = useChangedByItself(data);
 
   if (!data) {
     return (
@@ -242,26 +264,33 @@ export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) 
     void qc.invalidateQueries({ queryKey: releaseKeys.all });
     void qc.invalidateQueries({ queryKey: ['tickets'] });
   };
+  const cached = () => qc.getQueryData<Data>(releaseKeys.beforeGo(releaseKey));
   const look = async () => {
     await qc.invalidateQueries({ queryKey: releaseKeys.all });
     void qc.invalidateQueries({ queryKey: ['tickets'] });
   };
+  const refused = (error: unknown, nothing: string) => {
+    const words = refusal(error);
+    setSaid({ tone: 'warn', text: words ?? nothing, untilTicked: !!words?.startsWith('Not sent:') });
+  };
   /** Sends what a person pressed; a refusal is said in the server's words, and the list is read again. */
-  const send = async (what: () => Promise<Data | unknown>, nothing: string) => {
+  const send = async (what: () => Promise<unknown>, nothing: string) => {
     setSaid(null);
-    mine.current = true;
+    press();
     try {
       await what();
       await look();
     } catch (error) {
       await look();
-      setSaid({ tone: 'warn', text: refusal(error) ?? nothing });
+      refused(error, nothing);
+    } finally {
+      pressed(cached());
     }
   };
   const go = async () => {
     setBusy(true);
     setSaid(null);
-    mine.current = true;
+    press();
     try {
       const now = await releaseApi.go(releaseKey);
       keep(now);
@@ -269,18 +298,21 @@ export function BeforeGo({ releaseKey, onOpenTicket }: Readonly<BeforeGoProps>) 
     } catch (error) {
       await look();
       // a push or a merge that failed is said by the list itself
-      if (!qc.getQueryData<Data>(releaseKeys.beforeGo(releaseKey))?.failed) {
-        setSaid({ tone: 'warn', text: refusal(error) ?? "Couldn't send. Nothing was changed." });
-      }
+      if (!cached()?.failed) refused(error, "Couldn't send. Nothing was changed.");
     } finally {
+      pressed(cached());
       setBusy(false);
     }
   };
   const notYet = async (text: string, requestKey: string) => {
-    mine.current = true;
-    const { ticket } = await releaseApi.notYet(releaseKey, text, requestKey);
-    await look();
-    return ticket;
+    press();
+    try {
+      const { ticket } = await releaseApi.notYet(releaseKey, text, requestKey);
+      await look();
+      return ticket;
+    } finally {
+      pressed(cached());
+    }
   };
   const sent = data.state === 'handed_over' || data.state === 'released';
 

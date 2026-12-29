@@ -5,7 +5,6 @@
 //! [`tick`] and queues the run it asks for; [`super::go`] sends the release once every line is ticked.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
@@ -29,6 +28,14 @@ pub const STARTS_PASS: &str = "last_pass";
 const MOST_BUG_PASSES: u32 = 2;
 /// How a comment on the release ticket begins that holds its release notes.
 const NOTES_HEAD: &str = "release notes";
+/// Why a pass stopped after the AI service was away too often.
+const AWAY: &str = "The AI service was away five times one after the other.";
+
+/// How long the last pass waits after the AI service was away `outages` times one after the other (1 for the first):
+/// 1, 2, 4 and then 8 minutes, as a ticket's run waits. `None` when it has been away too often to try by itself.
+fn away_wait(outages: u32) -> Option<chrono::Duration> {
+    (outages < driving::MOST_OUTAGES).then(|| chrono::Duration::minutes(1 << outages.saturating_sub(1)))
+}
 /// The folder in the release's folder where the pass keeps its screenshots until they are on the tickets.
 const SHOTS: &str = "last-look-shots";
 
@@ -91,6 +98,8 @@ pub(crate) struct Pass {
     pub resume_at: Option<String>,
     /// Why it did not finish.
     pub why: String,
+    /// How often one after the other the AI service was away; it rests after each time, a few times at most.
+    pub outages: u32,
     /// What it found.
     pub bugs: Vec<Bug>,
 }
@@ -161,13 +170,14 @@ pub async fn to_look_at(session: &Session) -> Result<Vec<String>, Error> {
         .await?;
     let going = |row: &release::Model| {
         matches!(row.state.as_str(), "ready" | "handed_over")
+            || row.pr_number.is_some()
             || of(row).pass.is_some_and(|pass| pass.state == PassState::Running)
     };
     Ok(found.into_iter().filter(going).map(|row| row.ticket_id).collect())
 }
 
 /// The keys of the tickets that are in the release, in the order they joined.
-fn joined(rows: &[release_ticket::Model]) -> Vec<String> {
+pub(super) fn joined(rows: &[release_ticket::Model]) -> Vec<String> {
     let mut in_it: Vec<&release_ticket::Model> =
         rows.iter().filter(|row| row.state == TicketState::In.name()).collect();
     in_it.sort_by(|one, other| one.joined_at.cmp(&other.joined_at).then(one.position.cmp(&other.position)));
@@ -196,17 +206,20 @@ pub(super) fn other(err: crate::worktrees::Error) -> Error {
 /// An unknown release, git that cannot be asked, or a database error.
 pub async fn tick(key: &str) -> Result<Option<String>, Error> {
     let turn = turn(key);
-    let _one = turn.lock().await;
+    // a Go or an answer of the owner is at work on this release: it is looked at next time, and no other one waits
+    let Ok(_one) = turn.try_lock() else { return Ok(None) };
     let session = database::session();
     let release = release_row(&session, key).await?;
     let state = rows::release_state(&release)?;
+    if release.pr_number.is_some() {
+        super::go::watch_apart(release.clone());
+    }
     if state == ReleaseState::HandedOver {
-        super::go::watch(&release).await?;
         return Ok(None);
     }
     let look = of(&release);
     if look.pass.as_ref().is_some_and(|pass| pass.state == PassState::Running) {
-        finish(&session, &release, &look).await?;
+        Box::pin(finish(&session, &release, &look)).await?;
         return Ok(None);
     }
     if state != ReleaseState::Ready {
@@ -214,14 +227,28 @@ pub async fn tick(key: &str) -> Result<Option<String>, Error> {
     }
     let Some((folder, repo, head)) = standing(&session, &release).await? else { return Ok(None) };
     git::folder_back(&repo, &folder, &release.branch).await.map_err(other)?;
-    if git::behind(&repo, &head, &release.base_branch).await.map_err(other)? > 0 {
-        bring_in(&release, &look, &folder).await?;
+    // what a ticket brought is gone from the branch: nothing is tried or brought in until it is back
+    if super::joining::lost_code(&session, &release).await?.is_some() {
         return Ok(None);
+    }
+    if git::behind(&repo, &head, &release.base_branch).await.map_err(other)? > 0 {
+        set_outputs_aside(&session, key).await?;
+        Box::pin(bring_in(&release, &look, &folder, false)).await?;
+        return Ok(None);
+    }
+    // the base branch is in: a conflict there was is over
+    if look.conflict.is_some() || look.blocked.is_some() {
+        change(key, |look| {
+            look.conflict = None;
+            look.blocked = None;
+        })
+        .await?;
     }
     match checks::verdict(&session, key, &head).await.map_err(|err| Error::Other(err.to_string()))? {
         Verdict::Passed => {}
         Verdict::Unknown => {
-            if let Err(err) = checks::start(key, super::joining::BOARD).await {
+            set_outputs_aside(&session, key).await?;
+            if let Err(err) = Box::pin(checks::start(key, super::joining::BOARD)).await {
                 tracing::warn!(target: "kanban.ai.releases", "The checks of release {key} did not start: {err}");
             }
             return Ok(None);
@@ -242,13 +269,38 @@ pub async fn tick(key: &str) -> Result<Option<String>, Error> {
         }
         Some(pass) => !now.is_subset(&pass.tickets),
     };
-    Ok((due && !keys.is_empty()).then(|| instruction(&release, &keys)))
+    Ok((due && !keys.is_empty()).then(|| instruction(&release, &keys, &left_bugs(&look, &rows))))
+}
+
+/// What a run left in the release's folder goes where its outputs go, as before a join: a file that is in no commit
+/// would stop the checks and the merge of the base branch.
+async fn set_outputs_aside(session: &Session, key: &str) -> Result<(), Error> {
+    let Some(tree) = rows::folder(session, key).await? else { return Ok(()) };
+    crate::worktrees::set_aside(&tree).await.map_err(other)
+}
+
+/// The titles of the bugs that are not to be built: what the owner answered "Leave them" to, and those of the newest
+/// pass whose ticket was taken out of the release.
+fn left_bugs(look: &LastLook, rows: &[release_ticket::Model]) -> Vec<String> {
+    let taken_out = |id: &String| {
+        let out = TicketState::MovedOut.name();
+        !rows.iter().any(|row| &row.ticket_id == id && row.state != out)
+    };
+    let found = look.pass.iter().flat_map(|pass| &pass.bugs);
+    let dropped = found.filter(|bug| bug.ticket.as_ref().is_some_and(taken_out)).map(|bug| &bug.title);
+    let left: BTreeSet<&String> = look.left.iter().chain(dropped).collect();
+    left.into_iter().cloned().collect()
 }
 
 /// What the run of the last pass is told.
-fn instruction(release: &release::Model, keys: &[String]) -> String {
+fn instruction(release: &release::Model, keys: &[String], left: &[String]) -> String {
     let (key, version, branch) = (&release.ticket_id, &release.version, &release.branch);
     let tickets = keys.join(", ");
+    let known = if left.is_empty() {
+        String::new()
+    } else {
+        format!("\n- These are known and left for the next release, do not record them again: {}.", left.join("; "))
+    };
     format!(
         "This is the last look at release {version} ({key}) before it goes out. Your folder holds branch {branch} with \
          every ticket of the release in it: {tickets}. Try the whole app the way the owner will use it: have QA and the \
@@ -260,7 +312,7 @@ fn instruction(release: &release::Model, keys: &[String]) -> String {
          screenshot of it working as its proof, `![what it shows](path)`. Save the screenshots under {SHOTS}/ in your \
          folder.\n\
          - Write the release notes as a comment on {key} whose first line is \"Release notes\".\n\
-         - Change no file that git tracks, commit nothing and push nothing. Do not fix what you find."
+         - Change no file that git tracks, commit nothing and push nothing. Do not fix what you find.{known}"
     )
 }
 
@@ -270,11 +322,15 @@ fn instruction(release: &release::Model, keys: &[String]) -> String {
 /// An unknown release, or a database error.
 pub async fn pass_starts(key: &str) -> Result<(), Error> {
     let session = database::session();
-    let keys = joined(&rows::tickets_of(&session, key).await?);
+    let rows = rows::tickets_of(&session, key).await?;
+    let keys = joined(&rows);
     let at = kb_base::time::now_iso();
     change(key, |look| {
-        look.left.clear();
-        look.pass = Some(Pass { at, tickets: keys.into_iter().collect(), ..Pass::default() });
+        // kept, because the new pass forgets which ticket was made for which bug
+        look.left = left_bugs(look, &rows);
+        let resting = look.pass.as_ref().filter(|pass| pass.state == PassState::Rests);
+        let outages = resting.map_or(0, |pass| pass.outages);
+        look.pass = Some(Pass { at, tickets: keys.into_iter().collect(), outages, ..Pass::default() });
     })
     .await
 }
@@ -312,12 +368,13 @@ async fn finish(session: &Session, release: &release::Model, look: &LastLook) ->
         return Ok(());
     }
     let ended = RunEnd::of(&run);
-    drop_shots(session, &key).await?;
+    Box::pin(drop_shots(session, &key)).await?;
     let rest = |resume_at: String| {
         move |look: &mut LastLook| {
             if let Some(pass) = &mut look.pass {
                 pass.state = PassState::Rests;
                 pass.resume_at = Some(resume_at);
+                pass.outages = 0;
             }
         }
     };
@@ -329,19 +386,33 @@ async fn finish(session: &Session, release: &release::Model, look: &LastLook) ->
             }
         }
     };
-    match ended {
-        RunEnd::Well => found(session, release, look, &pass).await,
-        RunEnd::Limit => change(&key, rest(driving::after_the_limit(&run.id).await?)).await,
+    // one note for every way the run ended: in a build without optimisation each `change` future written out here
+    // would have its own room in this frame, and the frames down to the save of a ticket fill a worker's stack
+    let note: Box<dyn FnOnce(&mut LastLook) + Send> = match ended {
+        RunEnd::Well => return Box::pin(found(session, release, look, &pass)).await,
+        RunEnd::Limit => Box::new(rest(driving::after_the_limit(&run.id).await?)),
         RunEnd::Away => {
-            let at = kb_base::time::now() + chrono::Duration::minutes(2);
-            change(&key, rest(kb_base::time::iso(&at))).await
+            let outages = pass.outages + 1;
+            match away_wait(outages) {
+                None => Box::new(stop(AWAY.into())),
+                Some(wait) => {
+                    let rest = rest(kb_base::time::iso(&(kb_base::time::now() + wait)));
+                    Box::new(move |look: &mut LastLook| {
+                        rest(look);
+                        if let Some(pass) = &mut look.pass {
+                            pass.outages = outages;
+                        }
+                    })
+                }
+            }
         }
-        RunEnd::Closed => change(&key, |look| look.pass = None).await,
-        RunEnd::Failed(why) => change(&key, stop(kb_base::secrets::redact(&why))).await,
-        RunEnd::SignedOut => change(&key, stop("The AI is signed out.".into())).await,
-        RunEnd::Cancelled(by) => change(&key, stop(format!("{by} stopped it."))).await,
-        RunEnd::Asked => change(&key, stop(String::new())).await,
-    }
+        RunEnd::Closed => Box::new(|look: &mut LastLook| look.pass = None),
+        RunEnd::Failed(why) => Box::new(stop(kb_base::secrets::redact(&why))),
+        RunEnd::SignedOut => Box::new(stop("The AI is signed out.".into())),
+        RunEnd::Cancelled(by) => Box::new(stop(format!("{by} stopped it."))),
+        RunEnd::Asked => Box::new(stop(String::new())),
+    };
+    change(&key, note).await
 }
 
 /// The folder the pass kept its screenshots in goes, so that it does not stand in the way of a later merge.
@@ -405,7 +476,8 @@ async fn bugs_of(session: &Session, key: &str, pass: &Pass) -> Result<Vec<Bug>, 
 /// What follows a pass that ended well: the pictures, and what it found.
 async fn found(session: &Session, release: &release::Model, look: &LastLook, pass: &Pass) -> Result<(), Error> {
     let key = &release.ticket_id;
-    let mut bugs = bugs_of(session, key, pass).await?;
+    let mut bugs = Box::pin(bugs_of(session, key, pass)).await?;
+    bugs.retain(|bug| !look.left.contains(&bug.title));
     if bugs.is_empty() {
         return change(key, |look| {
             if let Some(pass) = &mut look.pass {
@@ -420,7 +492,7 @@ async fn found(session: &Session, release: &release::Model, look: &LastLook, pas
     if !asks {
         for bug in &mut bugs {
             let request = format!("{key}:pass:{}:{}", pass.run_id, bug.case);
-            bug.ticket = Some(make(session, release, &bug.title, &bug.steps, &request, true).await?);
+            bug.ticket = Some(Box::pin(make(session, release, &bug.title, &bug.steps, &request, true)).await?);
         }
     }
     change(key, |look| {
@@ -432,6 +504,12 @@ async fn found(session: &Session, release: &release::Model, look: &LastLook, pas
         }
     })
     .await
+}
+
+/// FNV-1a of `text`: the same in every build, as a key that is stored has to be.
+fn mark_of(text: &str) -> u64 {
+    let step = |mark: u64, byte: u8| (mark ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, step)
 }
 
 /// Makes a bug ticket in the release's project, once for one `request` key, and puts it in the release when `inside`.
@@ -453,18 +531,17 @@ async fn make(
         ..NewTicket::new(&title)
     };
     // a long name is not kept, so it is shortened to a mark of it
-    let mut mark = DefaultHasher::new();
-    request.hash(&mut mark);
-    let request = format!("gh499:{:016x}", mark.finish());
-    let made = board_tickets::create_ticket_once(session, &release.project_id, new, Some(&request)).await;
+    let request = format!("gh499:{:016x}", mark_of(request));
+    let made = Box::pin(board_tickets::create_ticket_once(session, &release.project_id, new, Some(&request))).await;
     let id = match made.map_err(|err| Error::Refused(err.to_string()))? {
         CreatedOnce::Made(ticket) | CreatedOnce::Again(ticket) => ticket.id,
         CreatedOnce::KeyUsed(key) => key,
     };
     if inside {
         let rows = rows::tickets_of(session, &release.ticket_id).await?;
-        if !rows.iter().any(|row| row.ticket_id == id) {
-            add(&release.ticket_id, &id, Asker::Person).await?;
+        let there = |row: &release_ticket::Model| row.ticket_id == id && row.state != TicketState::MovedOut.name();
+        if !rows.iter().any(there) {
+            Box::pin(add(&release.ticket_id, &id, Asker::Person)).await?;
         }
     }
     kb_base::events::publish("invalidate", &[]).await;
@@ -472,12 +549,19 @@ async fn make(
 }
 
 /// Brings the base branch into the release's folder. A conflict leaves both branches as they are and becomes a ticket
-/// of the release.
-async fn bring_in(release: &release::Model, look: &LastLook, folder: &str) -> Result<(), Error> {
+/// of the release: one by itself for each time the two clash, and another one only when the owner asks (`again`).
+async fn bring_in(release: &release::Model, look: &LastLook, folder: &str, again: bool) -> Result<(), Error> {
     let key = release.ticket_id.clone();
     let base = &release.base_branch;
-    if let Err(why) = git::ready(folder, &release.branch, "The release folder").await {
-        let why = kb_base::secrets::redact(&why);
+    // a merge this server was stopped in the middle of is taken back first
+    let left = git::clean_up(folder).await;
+    let ready = match left {
+        Ok(_) => git::ready(folder, &release.branch, "The release folder").await.map(|_| ()),
+        Err(git::Stopped::Refused(why)) => Err(why),
+        Err(git::Stopped::Conflict(files)) => Err(format!("A merge is open: {}", files.join(", "))),
+    };
+    if let Err(why) = ready {
+        let why = kb_base::secrets::redact(&format!("{why} The folder is {folder}."));
         return change(&key, |look| look.blocked = Some(why)).await;
     }
     let message = format!("Bring {base} into release {}", release.version);
@@ -492,15 +576,8 @@ async fn bring_in(release: &release::Model, look: &LastLook, folder: &str) -> Re
         }
         Err(git::Stopped::Conflict(files)) => {
             let session = database::session();
-            // one ticket for one conflict: while the one made before is still on its way, none is added
-            if let Some(made) = &look.conflict {
-                let rows = rows::tickets_of(&session, &key).await?;
-                let open = |row: &release_ticket::Model| {
-                    &row.ticket_id == made && row.state != TicketState::MovedOut.name() && row.state != "in"
-                };
-                if rows.iter().any(open) {
-                    return Ok(());
-                }
+            if look.conflict.is_some() && !again {
+                return Ok(());
             }
             let tip = git::tip(folder, base).await.map_err(other)?.unwrap_or_default();
             let title = format!("Bring in {base}: conflict in {}", files.join(", "));
@@ -510,7 +587,8 @@ async fn bring_in(release: &release::Model, look: &LastLook, folder: &str) -> Re
                 release.branch,
                 files.join(", ")
             );
-            let request = format!("{key}:conflict:{tip}");
+            let before = look.conflict.as_deref().unwrap_or_default();
+            let request = format!("{key}:conflict:{tip}:{before}");
             let made = make(&session, release, &title, &steps, &request, true).await?;
             change(&key, |look| {
                 look.conflict = Some(made);
@@ -633,6 +711,8 @@ struct Seen {
     rows: Vec<release_ticket::Model>,
     keys: Vec<String>,
     ticket: ticket::Model,
+    /// The release's folder, its repository and the commit the list is about; see [`standing`].
+    standing: Option<(String, String, String)>,
 }
 
 /// "1 at work, 2 set aside": the tickets that are not in yet.
@@ -684,16 +764,24 @@ async fn checks_line(session: &Session, seen: &Seen) -> Result<Line, Error> {
     if release.base_branch.is_empty() {
         return Ok(Line::with("checks", "open", "No check has run yet"));
     }
-    let Some((_, repo, head)) = standing(session, release).await? else {
+    let Some((_, repo, head)) = seen.standing.clone() else {
         let from = last_joined(&seen.rows).map_or(release.base_branch.as_str(), checks::short);
         let branch = &release.branch;
         let text = format!("The branch {branch} is gone. Bring it back with git branch {branch} {from}.");
         return Ok(Line::with("checks", "failed", text));
     };
+    if let Some(text) = super::joining::lost_code(session, release).await? {
+        return Ok(Line::with("checks", "failed", text));
+    }
     let behind = git::behind(&repo, &head, &release.base_branch).await.map_err(other)?;
     if let Some(made) = look.conflict.as_ref().filter(|_| behind > 0) {
         let mut line = Line::with("checks", "failed", new_commits(&release.base_branch, behind));
-        line.ticket = named(session, made, None).await?;
+        // the ticket while it is on its way; after that, one more when the owner asks for it
+        if on_its_way(&seen.rows, made) {
+            line.ticket = named(session, made, None).await?;
+        } else {
+            line.fix = true;
+        }
         return Ok(line);
     }
     if behind > 0 && seen.state == ReleaseState::Ready {
@@ -753,15 +841,16 @@ async fn named(session: &Session, id: &str, after: Option<&str>) -> Result<Optio
     Ok(found.map(|ticket| json!({"key": ticket.id, "title": after.map_or(ticket.title, str::to_string)})))
 }
 
+/// Whether the ticket `id` is in the release and not in it yet: neither joined nor taken out.
+fn on_its_way(rows: &[release_ticket::Model], id: &str) -> bool {
+    let over = [TicketState::In.name(), TicketState::MovedOut.name()];
+    rows.iter().any(|row| row.ticket_id == id && !over.contains(&row.state.as_str()))
+}
+
 /// An open line offers "Make a ticket for it", or names the ticket that was made and is not in yet.
 async fn fix_or_ticket(session: &Session, seen: &Seen, line: &mut Line) -> Result<(), Error> {
     let made = seen.look.fixes.get(line.key);
-    let open = |id: &&String| {
-        seen.rows.iter().any(|row| {
-            &row.ticket_id == *id && row.state != TicketState::In.name() && row.state != TicketState::MovedOut.name()
-        })
-    };
-    match made.filter(open) {
+    match made.filter(|id| on_its_way(&seen.rows, id)) {
         Some(made) => {
             line.ticket = named(session, made, Some(&format!("is in {} to fix it", seen.release.version))).await?
         }
@@ -770,20 +859,31 @@ async fn fix_or_ticket(session: &Session, seen: &Seen, line: &mut Line) -> Resul
     Ok(())
 }
 
+/// Whether the newest pass looked at every ticket of `keys`.
+pub(super) fn tried(look: &LastLook, keys: &[String]) -> bool {
+    look.pass.as_ref().is_some_and(|pass| keys.iter().all(|key| pass.tickets.contains(key)))
+}
+
 /// Whether the newest pass looked at every ticket that is in now.
 fn covers(seen: &Seen) -> bool {
-    seen.look.pass.as_ref().is_some_and(|pass| seen.keys.iter().all(|key| pass.tickets.contains(key)))
+    tried(&seen.look, &seen.keys)
+}
+
+/// The bugs of the newest pass that still hold the release: not left for the next one, and their ticket not taken out.
+fn held(seen: &Seen) -> Vec<&Bug> {
+    let Some(pass) = &seen.look.pass else { return Vec::new() };
+    let in_release = |id: &String| {
+        let out = TicketState::MovedOut.name();
+        seen.rows.iter().any(|row| &row.ticket_id == id && row.state != out)
+    };
+    let holds = |bug: &&Bug| !seen.look.left.contains(&bug.title) && bug.ticket.as_ref().is_none_or(in_release);
+    pass.bugs.iter().filter(holds).collect()
 }
 
 /// Whether the newest pass is over, has looked at everything and left no bug open.
 fn passed(seen: &Seen) -> bool {
-    covers(seen)
-        && seen.look.ask.is_empty()
-        && seen
-            .look
-            .pass
-            .as_ref()
-            .is_some_and(|pass| pass.state == PassState::Done && (pass.bugs.is_empty() || !seen.look.left.is_empty()))
+    let done = seen.look.pass.as_ref().is_some_and(|pass| pass.state == PassState::Done);
+    done && covers(seen) && seen.look.ask.is_empty() && held(seen).is_empty()
 }
 
 async fn pass_line(session: &Session, seen: &Seen, tickets_ok: bool, checks_ok: bool) -> Result<Line, Error> {
@@ -792,8 +892,7 @@ async fn pass_line(session: &Session, seen: &Seen, tickets_ok: bool, checks_ok: 
     if !look.ask.is_empty() {
         return Ok(Line::with("last_pass", "failed", "Two last runs found bugs."));
     }
-    let bug = look.pass.as_ref().and_then(|pass| pass.bugs.iter().find_map(|bug| bug.ticket.clone()));
-    if let Some(made) = bug.filter(|_| look.left.is_empty()) {
+    if let Some(made) = held(seen).into_iter().find_map(|bug| bug.ticket.clone()) {
         // said until a new pass begins
         if !tickets_ok || !covers(seen) {
             let mut line = Line::with("last_pass", "failed", "Found a bug. The release runs again.");
@@ -808,7 +907,10 @@ async fn pass_line(session: &Session, seen: &Seen, tickets_ok: bool, checks_ok: 
     }
     if passed(seen) {
         let mut line = Line::done("last_pass");
-        let left = look.left.len();
+        // the ones the owner left, and the ones whose ticket the owner took out
+        let mut left: BTreeSet<&String> = look.left.iter().collect();
+        left.extend(look.pass.iter().flat_map(|pass| pass.bugs.iter().map(|bug| &bug.title)));
+        let left = left.len();
         if left > 0 {
             let bugs = if left == 1 { "bug is" } else { "bugs are" };
             line.text = Some(format!("{left} {bugs} left for the next release."));
@@ -819,15 +921,18 @@ async fn pass_line(session: &Session, seen: &Seen, tickets_ok: bool, checks_ok: 
         return Ok(Line::with("last_pass", "open", "Starts when the checks pass"));
     }
     Ok(match &look.pass {
-        Some(pass) if pass.state == PassState::Failed => {
+        // also one that ended and still holds the release: it is not shown at work when no run is
+        Some(pass) if pass.state == PassState::Failed || (pass.state == PassState::Done && covers(seen)) => {
             let mut line = Line::with("last_pass", "failed", "The last pass did not finish.");
             line.retry = true;
+            line.more = (pass.why == AWAY).then_some(AWAY);
             line
         }
         Some(pass) if pass.state == PassState::Rests => {
             let at = pass.resume_at.as_deref().and_then(|at| kb_ai::store::parse_iso(Some(at)));
             let at = at.map(|at| at.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
-            let text = format!("The usage limit is reached. The last pass goes on by itself shortly after {at}.");
+            let why = if pass.outages > 0 { "The AI service is away" } else { "The usage limit is reached" };
+            let text = format!("{why}. The last pass goes on by itself shortly after {at}.");
             let mut line = Line::with("last_pass", "open", text);
             line.until = pass.resume_at.clone();
             line
@@ -841,6 +946,11 @@ async fn pass_line(session: &Session, seen: &Seen, tickets_ok: bool, checks_ok: 
 /// # Errors
 /// An unknown release, git that cannot be asked, or a database error.
 pub async fn before_go(key: &str) -> Result<Value, Error> {
+    Ok(list(key).await?.0)
+}
+
+/// [`before_go`], and the commit of the release branch its lines are about: what a Go sends.
+pub(super) async fn list(key: &str) -> Result<(Value, Option<String>), Error> {
     let session = database::session();
     let release = release_row(&session, key).await?;
     let state = rows::release_state(&release)?;
@@ -849,21 +959,23 @@ pub async fn before_go(key: &str) -> Result<Value, Error> {
     let ticket = ticket::Entity::find_by_id(key).one(&session).await?;
     let ticket = ticket.ok_or_else(|| Error::NotFound(format!("Release {key} not found")))?;
     let look = of(&release);
-    let seen = Seen { release, state, look, rows, keys, ticket };
-    let done = matches!(seen.state, ReleaseState::HandedOver | ReleaseState::Released);
+    let done = matches!(state, ReleaseState::HandedOver | ReleaseState::Released);
+    let standing = if done { None } else { standing(&session, &release).await? };
+    let head = standing.as_ref().map(|(_, _, head)| head.clone());
+    let seen = Seen { release, state, look, rows, keys, ticket, standing };
     let lines = if done {
         ["checks", "tickets", "last_pass", "notes", "findings", "pictures"].map(Line::done).to_vec()
     } else {
         lines(&session, &seen).await?
     };
-    let after = done || seen.look.pass.as_ref().is_some_and(|pass| pass.state == PassState::Done) && covers(&seen);
+    let after = done || passed(&seen);
     let pictures = pictures(&session, &seen.keys, &seen.look, after).await?;
     let ok = seen.state == ReleaseState::Ready && lines.iter().all(|line| line.ok);
     let route = super::go::route(&session, &seen.release).await?;
     let look = &seen.look;
     let can_change = super::may_change(&session, &seen.release.project_id).await.is_ok();
     let bugs: Vec<&str> = look.ask.iter().map(|bug| bug.title.as_str()).collect();
-    Ok(json!({
+    let data = json!({
         "ok": ok,
         "state": seen.state.name(),
         "lines": lines,
@@ -880,18 +992,24 @@ pub async fn before_go(key: &str) -> Result<Value, Error> {
         "ci": if seen.state == ReleaseState::HandedOver { look.ci.clone() } else { Vec::new() },
         "sent": look.sent.as_ref().filter(|_| done),
         "can_change": can_change,
-    }))
+    });
+    Ok((data, head))
 }
 
 async fn lines(session: &Session, seen: &Seen) -> Result<Vec<Line>, Error> {
     let checks = checks_line(session, seen).await?;
     let tickets = tickets_line(seen);
     let pass = pass_line(session, seen, tickets.ok, checks.ok).await?;
-    let fresh = |pass: &&Pass| pass.state == PassState::Done && covers(seen) && has_notes(&seen.ticket, &pass.at);
-    let notes = if seen.look.pass.as_ref().filter(fresh).is_some() {
-        Line::done("notes")
-    } else {
-        Line::with("notes", "open", "The writer drafts them as tickets join")
+    let over = seen.look.pass.as_ref().filter(|pass| pass.state == PassState::Done && covers(seen));
+    let notes = match over {
+        Some(pass) if has_notes(&seen.ticket, &pass.at) => Line::done("notes"),
+        Some(_) => {
+            let mut line = Line::with("notes", "failed", "The last pass wrote no release notes.");
+            line.more = Some("A comment on the release ticket that begins with “Release notes” counts too.");
+            line.retry = true;
+            line
+        }
+        None => Line::with("notes", "open", "The writer drafts them as tickets join"),
     };
     let mut all: Vec<String> = seen.keys.clone();
     all.extend(
@@ -951,7 +1069,7 @@ pub async fn try_again(key: &str) -> Result<(), Error> {
     let _one = turn.lock().await;
     for_change(&database::session(), key).await?;
     change(key, |look| {
-        if look.pass.as_ref().is_some_and(|pass| matches!(pass.state, PassState::Failed | PassState::Rests)) {
+        if look.pass.as_ref().is_some_and(|pass| pass.state != PassState::Running) {
             look.pass = None;
         }
     })
@@ -1030,6 +1148,12 @@ pub async fn not_yet(key: &str, text: &str, request: &str) -> Result<String, Err
     Ok(made)
 }
 
+/// A Markdown fence that no run of backticks in `text` closes.
+fn fence_for(text: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or_default();
+    "`".repeat(longest.max(2) + 1)
+}
+
 /// "Make a ticket for it" under an open line (`checks` or `findings`). Returns the ticket's key.
 ///
 /// # Errors
@@ -1045,11 +1169,23 @@ pub async fn fix(key: &str, line: &str) -> Result<String, Error> {
         return Err(Error::NotFound(format!("The list before Go has no line {line}")));
     };
     // a second press finds the ticket the first one made
-    if let Some(made) = of(&release).fixes.get(line).filter(|_| !found["ticket"].is_null()) {
+    let look = of(&release);
+    let conflict = look.conflict.clone().filter(|_| line == "checks");
+    if let Some(made) = conflict.as_ref().or_else(|| look.fixes.get(line)).filter(|_| !found["ticket"].is_null()) {
         return Ok(made.clone());
     }
     if found["fix"] != true {
         return Err(Error::Refused("There is nothing to make a ticket for.".into()));
+    }
+    if conflict.is_some() {
+        // the clash with the base branch has its own ticket, told what to merge
+        let Some((folder, _, _)) = standing(&session, &release).await? else {
+            return Err(Error::Refused("There is nothing to make a ticket for.".into()));
+        };
+        Box::pin(bring_in(&release, &look, &folder, true)).await?;
+        change(key, |look| look.bug_passes = 0).await?;
+        let made = of(&release_row(&database::session(), key).await?).conflict;
+        return made.ok_or_else(|| Error::Refused("There is nothing to make a ticket for.".into()));
     }
     let text = found["text"].as_str().unwrap_or_default();
     let head = standing(&session, &release).await?.map(|(_, _, head)| head).unwrap_or_default();
@@ -1057,7 +1193,8 @@ pub async fn fix(key: &str, line: &str) -> Result<String, Error> {
     let mut steps = format!("Release {} cannot go out: {text}\n", release.version);
     if line == "checks" {
         for row in checks::latest(&session, key).await?.into_iter().filter(|row| row.state == "failed") {
-            steps.push_str(&format!("\n`{}` ended with:\n\n```\n{}\n```\n", row.command, row.tail));
+            let fence = fence_for(&row.tail);
+            steps.push_str(&format!("\n`{}` ended with:\n\n{fence}\n{}\n{fence}\n", row.command, row.tail));
         }
     }
     let request = format!("{key}:fix:{line}:{head}:{text}");
@@ -1114,6 +1251,29 @@ mod tests {
         let rows = [joined("A", "2026-01-03T00:00:00"), joined("B", "2026-01-02T00:00:00")];
         assert_eq!(last_joined(&rows), Some("merge-A"));
         assert_eq!(last_joined(&[row("C", TicketState::Waiting)]), None);
+    }
+
+    #[test]
+    fn the_wait_after_an_outage_doubles_and_the_fifth_stops_it() {
+        let minutes = |outages| away_wait(outages).map(|wait| wait.num_minutes());
+        assert_eq!([1, 2, 3, 4, 5].map(minutes), [Some(1), Some(2), Some(4), Some(8), None]);
+    }
+
+    #[test]
+    fn a_bug_whose_ticket_was_taken_out_is_left_like_one_the_owner_left() {
+        let bug = |title: &str, ticket: Option<&str>| Bug {
+            title: title.into(),
+            ticket: ticket.map(str::to_string),
+            ..Bug::default()
+        };
+        let bugs = vec![bug("out", Some("A")), bug("in", Some("B")), bug("no ticket", None)];
+        let look = LastLook {
+            left: vec!["answered".into()],
+            pass: Some(Pass { bugs, ..Pass::default() }),
+            ..LastLook::default()
+        };
+        let rows = [row("A", TicketState::MovedOut), row("B", TicketState::In)];
+        assert_eq!(left_bugs(&look, &rows), ["answered", "out"]);
     }
 
     #[test]

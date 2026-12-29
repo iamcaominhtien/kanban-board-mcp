@@ -110,14 +110,14 @@ async fn pass() -> Result<(), Error> {
     if idle || !kb_ai_work::releases::ready().await? {
         return Ok(());
     }
-    if let Err(err) = answers::carry_out().await {
+    if let Err(err) = Box::pin(answers::carry_out()).await {
         tracing::error!(target: "kanban.ai.releases", "The answers were not read: {err}");
     }
     for release in driving::running(&session).await? {
         if closing() || !lock::hold().await? {
             return Ok(());
         }
-        if let Err(err) = drive(&release).await {
+        if let Err(err) = Box::pin(drive(&release)).await {
             tracing::error!(target: "kanban.ai.releases", "Release {} was not driven: {err}", release.version);
         }
     }
@@ -125,7 +125,8 @@ async fn pass() -> Result<(), Error> {
         if closing() || !lock::hold().await? {
             return Ok(());
         }
-        if let Err(err) = look_at(&key).await {
+        // boxed, like the steps of the look itself: their futures are large, and a worker's stack is 2 MB
+        if let Err(err) = Box::pin(look_at(&key)).await {
             tracing::error!(target: "kanban.ai.releases", "Release {key} was not looked at: {err}");
         }
     }
