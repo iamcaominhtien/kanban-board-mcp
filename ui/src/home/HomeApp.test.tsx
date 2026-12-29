@@ -260,12 +260,12 @@ describe('Home', () => {
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
     const before = get.mock.calls.length;
     await wait(20_000);
-    expect(get.mock.calls.length).toBe(before);
+    expect(get.mock.calls).toHaveLength(before);
     expect(screen.getByRole('main').className).toBe('desk');
     visibility.mockReturnValue('visible');
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
     await wait();
-    expect(get.mock.calls.length).toBe(before + 1);
+    expect(get.mock.calls).toHaveLength(before + 1);
     expect(screen.getByRole('main').className).toBe('desk is-live');
   });
 });

@@ -2,7 +2,7 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppCommand } from '../../utils/appCommands';
-import { DesktopMenuHost } from './DesktopMenuHost';
+import { DesktopMenuHost, type MenuView } from './DesktopMenuHost';
 
 vi.mock('../Toast', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('../assist/AssistContext', () => ({ useAssist: () => null }));
@@ -26,9 +26,9 @@ function inDesktop() {
   return { send: (msg: AppCommand) => send(msg), appCommandsReady };
 }
 
-function show() {
+function show(view: MenuView = 'board') {
   const on = { onSettings: vi.fn(), onNewTicket: vi.fn(), onHome: vi.fn(), onView: vi.fn() };
-  render(<DesktopMenuHost view="board" {...on} />);
+  render(<DesktopMenuHost view={view} {...on} />);
   return on;
 }
 
@@ -58,5 +58,20 @@ describe('what Home asks of the app window', () => {
     desktop.send({ command: 'new-ticket' });
     expect(on.onNewTicket).toHaveBeenCalledTimes(1);
     expect(on.onHome).not.toHaveBeenCalled();
+  });
+});
+
+describe('the view a screen command is answered on', () => {
+  it.each<[MenuView, string, MenuView]>([
+    ['docs', 'find-board', 'board'],
+    ['schedules', 'find-board', 'board'],
+    ['timeline', 'find-board', 'timeline'],
+    ['docs', 'new-project', 'docs'],
+    ['board', 'new-doc', 'docs'],
+  ])('from %s, %s shows %s', (from, command, to) => {
+    const desktop = inDesktop();
+    const on = show(from);
+    desktop.send({ command });
+    expect(on.onView).toHaveBeenCalledWith(to);
   });
 });

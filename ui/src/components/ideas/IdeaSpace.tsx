@@ -33,6 +33,16 @@ interface ScopeState {
 }
 
 const STORAGE_KEY = 'ideaSpaceScope';
+const SCOPES: readonly IdeaScope[] = ['project', 'all', 'none'];
+
+/** Remembers the scope and the project it was chosen in; only a scope the app knows is stored. */
+function keepScope(scope: IdeaScope, at: string): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ scope: SCOPES.find((s) => s === scope), at }));
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 /**
  * Where Idea Space opens: on the project you are in. "All projects" and "No project" are remembered, until you go to
@@ -53,12 +63,7 @@ export function loadScope(currentProjectId: string): ScopeState {
 /** Opening a ticket of another project from here is no visit to it: "All projects" and "No project" stay. */
 export function carryScope(from: string, to: string): void {
   const { scope } = loadScope(from);
-  if (scope === 'project') return;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ scope, at: to }));
-  } catch {
-    /* storage unavailable */
-  }
+  if (scope !== 'project') keepScope(scope, to);
 }
 
 const VIEWS: { id: View; label: string; icon: IdeaIconName }[] = [
@@ -314,13 +319,7 @@ export function IdeaSpace({
   // Desktop menu: Edit › Find in Board
   useAppCommand('find-board', () => searchRef.current?.focus());
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ scope: scope.scope, at: currentProjectId }));
-    } catch {
-      /* storage unavailable */
-    }
-  }, [scope, currentProjectId]);
+  useEffect(() => keepScope(scope.scope, currentProjectId), [scope, currentProjectId]);
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query.trim()), 250);
     return () => clearTimeout(t);
