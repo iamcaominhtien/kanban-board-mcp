@@ -60,6 +60,7 @@
   --layer-widget: 2;
   --leading-big: 1.12;
   --leading-body: 1.3;
+  --leading-help: 1.4;
   --leading-tight: 1.25;
   --line-paper: #d9cca0;
   --navy: #13224a;
@@ -181,4 +182,26 @@
   --text-18: 18px;
   --text-50: 50px;
   --text-74: 74px;
+
+  /* the gallery and arranging (gh-511) */
+  --size-42: 42px;
+  --size-134: 134px;
+  --size-150: 150px;
+  --size-196: 196px;
+  --size-232: 232px;
+  --size-360: 360px;
+  --space-36: 36px;
+  --space-44: 44px;
+  --opacity-dim: 0.4;
+  --drop: rgba(248, 208, 74, 0.22);
+  --red-ink: #8f2a12;
+  --leading-note: 1.35;
+  --tracking-head: -0.03em;
+  --layer-moving: 8;
+  --lift: -24px;
+  --lift-tilt: -3deg;
+  --quiet: #45506b;
+  --curve-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --curve-in: cubic-bezier(0.4, 0, 1, 1);
+  --curve-settle: cubic-bezier(0.2, 0.9, 0.3, 1);
 }

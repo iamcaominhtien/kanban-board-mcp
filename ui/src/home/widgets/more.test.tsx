@@ -75,7 +75,8 @@ describe('Next up', () => {
     await click('Not now');
     expect(said()).toContain('Jump between columns');
     await click(START);
-    fireEvent.keyDown(button('Start'), { key: 'Escape' });
+    // the widget used the key, so it closes nothing else
+    expect(fireEvent.keyDown(button('Start'), { key: 'Escape' })).toBe(false);
     await wait();
     expect(said()).toContain('High, nothing blocks it');
     expect(post).not.toHaveBeenCalled();
@@ -147,7 +148,8 @@ describe('Board AI', () => {
     show('board_ai', ready);
     await click('Ask about this board');
     await click('Send');
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+    // the widget used the key, so it closes nothing else
+    expect(fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' })).toBe(false);
     await wait();
     expect(ask).not.toHaveBeenCalled();
     await click('Ask about this board');

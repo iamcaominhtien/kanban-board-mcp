@@ -1,9 +1,10 @@
 /**
  * What Home remembers on this computer, in `localStorage` under `kb.home.v1`. Every window of Home follows a change
  * made in another one. Text this version cannot read is kept under `kb.home.v1.bak` (the next one under `.bak.2`, and
- * so on), and the defaults are used.
+ * so on), and the defaults are used. Where only some stored places cannot be read, the rest stays.
  */
 import { useCallback, useEffect, useState } from 'react';
+import type { Place, Ratio, WidgetSize } from './layout';
 import type { Period } from './types';
 
 /**
@@ -16,8 +17,24 @@ export const MOVEMENTS: readonly Movement[] = ['full', 'calm', 'still'];
 export const SETTINGS_KEY = 'kb.home.v1';
 export const BACKUP_KEY = 'kb.home.v1.bak';
 
+/** The layout the widgets stand in. More of them come with the ready layouts. */
+export type Layout = 'board-shelf';
+
+/** The ratio as the file names it. */
+export type RatioKey = '16:10' | '16:9' | '21:9' | '9:16';
+
+/** The name a ratio has in the file. */
+export const ratioKey = (ratio: Ratio): RatioKey => ratio.replace('x', ':') as RatioKey;
+
+/** The places the person chose, for each layout and each screen ratio. */
+export type Own = Partial<Record<Layout, Partial<Record<RatioKey, Place[]>>>>;
+
 export interface HomeSettings {
   version: 1;
+  /** Missing until a widget was arranged: "Board and shelf". */
+  layout?: Layout;
+  /** Missing until a widget was arranged: the ratio without an entry has the default places. */
+  own?: Own;
   /** The project Home shows; `null` lets the server pick. */
   project: string | null;
   days: Period;
@@ -27,22 +44,70 @@ export interface HomeSettings {
 export const DEFAULTS: HomeSettings = { version: 1, project: null, days: 7, movement: 'full' };
 export const PERIODS: readonly Period[] = [1, 7, 14, 30];
 
-function isSettings(value: unknown): value is HomeSettings {
+const SIZES: ReadonlySet<string> = new Set<WidgetSize>(['1x1', '2x1', '3x1', '2x2', '4x1', '6x1', '6x2']);
+
+const isCount = (n: unknown): boolean => Number.isInteger(n) && (n as number) >= 0;
+
+const isText = (value: unknown): boolean => value === undefined || typeof value === 'string';
+
+function isPlace(value: unknown): value is Place {
   if (typeof value !== 'object' || value === null) return false;
+  const p = value as Partial<Place>;
+  return (
+    typeof p.id === 'string' &&
+    SIZES.has(p.size as string) &&
+    isCount(p.col) &&
+    isCount(p.row) &&
+    isText(p.ticket) &&
+    isText(p.column) &&
+    isText(p.columnName)
+  );
+}
+
+type Entries = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Entries =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The entries of `value` as `read` gives them, without those it gives nothing for. */
+function readEach(value: Entries, read: (entry: unknown) => unknown): Entries {
+  const entries = Object.entries(value).map(([name, entry]) => [name, read(entry)]);
+  return Object.fromEntries(entries.filter(([, entry]) => entry !== undefined));
+}
+
+const readPlaces = (value: unknown) => (Array.isArray(value) ? value.filter(isPlace) : undefined);
+const readRatios = (value: unknown) => (isObject(value) ? readEach(value, readPlaces) : undefined);
+
+function isSettings(value: unknown): value is HomeSettings {
+  if (!isObject(value)) return false;
   const v = value as Partial<HomeSettings>;
   return (
     v.version === 1 &&
     (v.project === null || typeof v.project === 'string') &&
     (v.days === 'all' || PERIODS.includes(v.days as Period)) &&
-    MOVEMENTS.includes(v.movement as Movement)
+    MOVEMENTS.includes(v.movement as Movement) &&
+    (v.layout === undefined || v.layout === 'board-shelf')
   );
 }
 
+/** What a text holds: the settings, and whether all of it could be read. */
+interface Found {
+  settings: HomeSettings;
+  whole: boolean;
+}
+
 /** The settings in `text`; `null` when this version cannot read it. */
-export function parseSettings(text: string): HomeSettings | null {
+export function parseSettings(text: string): Found | null {
   try {
     const value: unknown = JSON.parse(text);
-    return isSettings(value) ? value : null;
+    if (!isObject(value) || value.version !== 1) return null;
+    const { own, ...rest } = value;
+    // what a file does not name is as it is without a file
+    const settings: unknown = { ...DEFAULTS, ...rest };
+    if (!isSettings(settings)) return null;
+    if (own === undefined) return { settings, whole: true };
+    const kept = isObject(own) ? readEach(own, readRatios) : undefined;
+    return { settings: { ...settings, own: kept as Own }, whole: JSON.stringify(kept) === JSON.stringify(own) };
   } catch {
     return null;
   }
@@ -59,23 +124,35 @@ function setAside(storage: Storage, text: string) {
   storage.setItem(key, text);
 }
 
+/** Sets `text` aside when not all of it can be read, so that nothing is written over it without a backup. */
+function keepUnread(storage: Storage) {
+  const text = storage.getItem(SETTINGS_KEY);
+  if (text !== null && !parseSettings(text)?.whole) setAside(storage, text);
+}
+
 /** Reads the settings; what cannot be read is set aside under the backup key first, so it is not written over. */
 export function loadSettings(storage: Storage = window.localStorage): HomeSettings {
+  let found: Found | null = null;
   try {
     const text = storage.getItem(SETTINGS_KEY);
     if (text === null) return DEFAULTS;
-    const found = parseSettings(text);
-    if (found) return found;
-    setAside(storage, text);
-    storage.removeItem(SETTINGS_KEY);
+    found = parseSettings(text);
+    if (!found?.whole) {
+      setAside(storage, text);
+      if (found) storage.setItem(SETTINGS_KEY, JSON.stringify(found.settings));
+      else storage.removeItem(SETTINGS_KEY);
+    }
   } catch {
-    // storage that is off or full: Home works with the defaults and remembers nothing
+    // storage that is off or full: what was read is shown, else the defaults
   }
-  return DEFAULTS;
+  return found?.settings ?? DEFAULTS;
 }
 
-/** The settings and a way to change some of them; a change in another window of Home arrives here too. */
-export function useHomeSettings(): [HomeSettings, (change: Partial<HomeSettings>) => void] {
+/**
+ * The settings and a way to change some of them; a change in another window of Home arrives here too. The change
+ * returns whether it was stored.
+ */
+export function useHomeSettings(): [HomeSettings, (change: Partial<HomeSettings>) => boolean] {
   const [settings, setSettings] = useState(() => loadSettings());
 
   useEffect(() => {
@@ -89,12 +166,16 @@ export function useHomeSettings(): [HomeSettings, (change: Partial<HomeSettings>
   const change = useCallback((part: Partial<HomeSettings>) => {
     // from what is stored now, so a change made in another window is not undone
     const next = { ...loadSettings(), ...part };
+    let stored = true;
     try {
+      keepUnread(window.localStorage);
       window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
     } catch {
-      // not remembered, still shown
+      stored = false;
     }
+    // shown also when it could not be remembered
     setSettings(next);
+    return stored;
   }, []);
 
   return [settings, change];

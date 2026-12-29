@@ -30,6 +30,9 @@ const RATIOS: Record<Ratio, readonly [number, number, number]> = {
   '9x16': [1080, 1920, 6],
 };
 
+/** How many squares across the design of a ratio has. */
+export const designCols = (ratio: Ratio): number => RATIOS[ratio][2];
+
 /** The design box of one window. */
 export interface Box {
   ratio: Ratio;
@@ -85,7 +88,19 @@ export interface Place {
   size: WidgetSize;
   col: number;
   row: number;
+  /** The key of the ticket, for a Ticket widget that was asked for one. */
+  ticket?: string;
+  /** The status of the column, for a One column widget that was asked for one. */
+  column?: string;
+  /** The name of that column, as the board called it. */
+  columnName?: string;
 }
+
+/** What tells two places apart: Ticket and One column may stand more than once, with another ticket or column. */
+export const keyOf = (place: Pick<Place, 'id' | 'ticket' | 'column'>): string => {
+  const about = place.ticket ?? place.column;
+  return about === undefined ? place.id : `${place.id}:${about}`;
+};
 
 const squares = (size: WidgetSize): [number, number] => {
   const [a, b] = size.split('x').map(Number);

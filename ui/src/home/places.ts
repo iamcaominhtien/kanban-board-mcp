@@ -2,7 +2,8 @@
  * The default layout, "Board and shelf": eleven places from the left, row 0 at the bottom, on each ratio
  * (`design/detail/desk.js`). A place whose widget is not built yet stays free.
  */
-import type { Place, Ratio } from './layout';
+import { merged, type Grid } from './arrange/grid';
+import { keyOf, type Place, type Ratio } from './layout';
 import { widgetOf } from './widgets';
 
 type Line = readonly [string, Place['size'], number, number];
@@ -71,16 +72,57 @@ const SHELVES: Record<Ratio, Line[]> = {
  */
 const KEPT = new Set(['new_ticket', 'open_board']);
 
+/** What a window of `cols` squares shows of a list: the `KEPT` widgets moved in, and what they cover left out. */
+export function narrowed(list: readonly Place[], cols: number): Place[] {
+  const inward = (place: Place) => Math.min(place.col, cols - Number(place.size[0]));
+  const kept = list.filter((place) => KEPT.has(place.id));
+  // those that fit where they are keep their squares; the others move in around them
+  const taken = kept.filter((place) => inward(place) === place.col);
+  const moved = new Map<Place, Place>();
+  for (const place of kept.filter((one) => inward(one) !== one.col)) {
+    let col = inward(place);
+    while (col > 0 && taken.some((other) => overlap({ ...place, col }, other))) col -= 1;
+    moved.set(place, { ...place, col });
+    taken.push({ ...place, col });
+  }
+  const covers = (place: Place) => [...moved.values()].some((other) => overlap(place, other));
+  return list.map((place) => moved.get(place) ?? place).filter((place) => KEPT.has(place.id) || !covers(place));
+}
+
+/**
+ * What a change made in a window of `cols` squares means for the whole list, so that the window then draws what the
+ * change left: a `KEPT` widget that would be drawn elsewhere is stored where it was drawn.
+ * @param design - The squares of the ratio's design.
+ * @param whole - The list as it is stored.
+ * @param before - What the window showed of it.
+ * @param after - What it shows now.
+ * @param cols - How many squares across the window has.
+ */
+export function carried(
+  design: Grid,
+  whole: readonly Place[],
+  before: readonly Place[],
+  after: readonly Place[],
+  cols: number,
+): Place[] {
+  const pinned = new Set<string>();
+  for (;;) {
+    const from = before.filter((p) => !pinned.has(keyOf(p)));
+    const next = merged(design, whole, from, after);
+    const drawn = new Map(narrowed(next, cols).map((p) => [keyOf(p), p]));
+    const slid = after.filter((p) => {
+      const now = drawn.get(keyOf(p));
+      return KEPT.has(p.id) && !pinned.has(keyOf(p)) && (now?.col !== p.col || now.row !== p.row);
+    });
+    if (!slid.length) return next;
+    slid.forEach((p) => pinned.add(keyOf(p)));
+  }
+}
+
 /** The places of a ratio, in a window of `cols` squares. */
 export function defaultPlaces(ratio: Ratio, cols: number): Place[] {
-  const places: Place[] = SHELVES[ratio].map(([id, size, col, row]) => ({
-    id,
-    size,
-    col: KEPT.has(id) ? Math.min(col, cols - Number(size[0])) : col,
-    row,
-  }));
-  const kept = places.filter((place) => KEPT.has(place.id));
-  return places.filter((place) => KEPT.has(place.id) || !kept.some((other) => overlap(place, other)));
+  const places: Place[] = SHELVES[ratio].map(([id, size, col, row]) => ({ id, size, col, row }));
+  return narrowed(places, cols);
 }
 
 /** Whether two places share a square. */

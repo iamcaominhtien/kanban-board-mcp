@@ -65,7 +65,9 @@ function Field({ off, onSend, onClose }: FieldProps) {
     if (text.trim()) onSend(text.trim());
   };
   const escape = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') onClose();
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    onClose();
   };
   return (
     <form className="field-row" onSubmit={submit}>

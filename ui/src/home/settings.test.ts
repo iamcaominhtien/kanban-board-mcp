@@ -20,6 +20,55 @@ describe('what Home remembers', () => {
     expect(localStorage.getItem(BACKUP_KEY)).toBeNull();
   });
 
+  it('opens a file written before widgets could be arranged, unchanged', () => {
+    const today = '{"version":1,"project":"p1","days":7,"movement":"full"}';
+    localStorage.setItem(SETTINGS_KEY, today);
+    expect(loadSettings()).toEqual(JSON.parse(today));
+    expect(localStorage.getItem(SETTINGS_KEY)).toBe(today);
+    expect(localStorage.getItem(BACKUP_KEY)).toBeNull();
+  });
+
+  it('keeps arranged places beside the rest, and reads a file that names only some things', () => {
+    const own = { 'board-shelf': { '16:10': [{ id: 'review', size: '1x1', col: 0, row: 0 }] } };
+    stored({ ...DEFAULTS, layout: 'board-shelf', own });
+    expect(loadSettings()).toEqual({ ...DEFAULTS, layout: 'board-shelf', own });
+    stored({ version: 1, layout: 'board-shelf', own });
+    expect(loadSettings()).toEqual({ ...DEFAULTS, layout: 'board-shelf', own });
+    expect(localStorage.getItem(BACKUP_KEY)).toBeNull();
+  });
+
+  it('drops only the places it cannot read, keeps the rest, and sets the old text aside', () => {
+    const good = { id: 'review', size: '1x1', col: 0, row: 0 };
+    const rest = { version: 1, project: 'p2', days: 30, movement: 'calm', layout: 'board-shelf' };
+    const own = { 'board-shelf': { '16:10': [good, { ...good, id: 'x', col: 'left' }], '16:9': 'none' } };
+    const text = JSON.stringify({ ...rest, own });
+    localStorage.setItem(SETTINGS_KEY, text);
+    const kept = { ...rest, own: { 'board-shelf': { '16:10': [good] } } };
+    expect(loadSettings()).toEqual(kept);
+    expect(localStorage.getItem(BACKUP_KEY)).toBe(text);
+    expect(loadSettings()).toEqual(kept);
+  });
+
+  it('shows what it could read, and writes over nothing, while there is no room for a backup', () => {
+    const rest = { version: 1, project: 'p2', days: 30, movement: 'calm', layout: 'board-shelf' };
+    const bad = { id: 'x', size: '9x9', col: 0, row: 0 };
+    const text = JSON.stringify({ ...rest, own: { 'board-shelf': { '16:10': [bad] } } });
+    localStorage.setItem(SETTINGS_KEY, text);
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key.startsWith(BACKUP_KEY)) throw new Error('full');
+      real.call(this, key, value);
+    });
+    expect(loadSettings()).toEqual({ ...rest, own: { 'board-shelf': { '16:10': [] } } });
+    const { result } = renderHook(() => useHomeSettings());
+    let stored = true;
+    act(() => {
+      stored = result.current[1]({ days: 1 });
+    });
+    expect(stored).toBe(false);
+    expect(localStorage.getItem(SETTINGS_KEY)).toBe(text);
+  });
+
   it.each(['full', 'calm', 'still'] as const)('keeps the movement "%s"', (movement) => {
     stored({ version: 1, project: null, days: 7, movement });
     expect(loadSettings().movement).toBe(movement);

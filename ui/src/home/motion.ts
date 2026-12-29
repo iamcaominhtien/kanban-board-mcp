@@ -24,6 +24,13 @@ export const MOVE = {
   fadeIn: { ms: 180, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
   /** A button takes its colour, its ring or its shadow. */
   tint: { ms: 120, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+  /** A row of widgets is given or taken back: the cards go, then come. */
+  rowOut: { ms: 600, easing: 'cubic-bezier(0.4, 0, 1, 1)' },
+  rowIn: { ms: 600, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+  /** A widget that was moved comes to rest. */
+  drop: { ms: 280, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)' },
+  /** A widget added to the shelf comes down into its place. */
+  place: { ms: 600, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
 } as const;
 
 /** This many changes at once cross-fade instead of travelling. */

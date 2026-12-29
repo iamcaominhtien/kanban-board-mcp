@@ -95,7 +95,9 @@ function Confirm({ ticket, team, also, off, onStart, onKeep }: ConfirmProps) {
     button.current?.focus();
   }, []);
   const escape = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') onKeep();
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    onKeep();
   };
   return (
     <>

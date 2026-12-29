@@ -158,3 +158,19 @@ function closeUp(before: Spots, after: Spots, changed: ReadonlySet<string>, dela
     play(now.el, [from, { transform: 'none' }], MOVE.settle, delay);
   });
 }
+
+/**
+ * A row of widgets was given or taken back: the cards that no longer fit fade out, then those that now do fade in
+ * (`home.board.third_row`, 600 ms each).
+ * @param before - The cards as they stood.
+ * @param after - The cards on the page now.
+ */
+export function fadeRows(root: HTMLElement, before: Spots, after: Spots): void {
+  endMoves(root);
+  before.forEach(({ el }, key) => {
+    if (!after.has(key)) leave(root, el, MOVE.rowOut);
+  });
+  after.forEach(({ el }, key) => {
+    if (!before.has(key)) play(el, [{ opacity: 0 }, { opacity: 1 }], MOVE.rowIn, MOVE.rowOut.ms);
+  });
+}
