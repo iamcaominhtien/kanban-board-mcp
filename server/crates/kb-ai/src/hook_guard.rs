@@ -109,6 +109,8 @@ pushes_base() {
       -o | --push-option | --receive-pack | --exec) [ $# -gt 0 ] && shift; continue ;;
       -* | '#'*) continue ;;
       *'>'*)
+        # a bare `>` or `2>` takes the next word as its file
+        case "$t" in *'>') [ $# -gt 0 ] && shift ;; esac
         t="${t%%>*}"
         case "$t" in '' | [0-9]) continue ;; esac
         ;;
@@ -224,6 +226,7 @@ words() {
 check_words() {
   unit=$(printf '\037')
   stack=""
+  start=$(pwd)
   words | while IFS= read -r one; do
     case "$one" in
       "(") stack="$(pwd)$unit$stack"; continue ;;
@@ -238,8 +241,12 @@ check_words() {
       cd | pushd)
         to="${2:-}"
         case "$to" in "~"*) to="${HOME}${to#?}" ;; esac
-        # a folder that cannot be read leaves the one before
-        [ -n "$to" ] && cd "$to" 2>/dev/null
+        # a folder that cannot be read leaves the one before; one named by a variable is taken for the run's own.
+        # `cd` must print nothing here: what this function prints refuses the command
+        case "$to" in
+          *'$'*) cd "$start" >/dev/null 2>&1 ;;
+          ?*) cd "$to" >/dev/null 2>&1 ;;
+        esac
         continue
         ;;
     esac

@@ -138,6 +138,7 @@ function Before({ question, actions, noRight, offlineSince }: BodyProps & Questi
     ) : null;
   }
   if (failure?.kind === 'send') return <SendFailed actions={actions} body={failure.body} />;
+  if (failure?.kind === 'joined') return <Note tone="bad">{failure.words}</Note>;
   if (failure?.kind === 'later') return <Note tone="bad">Couldn't set the reminder. Nothing was changed.</Note>;
   if (notice !== 'undone') return null;
   return (

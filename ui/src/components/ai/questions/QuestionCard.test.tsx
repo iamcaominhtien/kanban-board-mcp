@@ -392,6 +392,14 @@ describe('answering', () => {
     expect(await screen.findByText(/Answered by Ha Nguyen, /)).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('says where to change a choice that is built into joined work', async () => {
+    await open(question());
+    const why = 'KAN-205 has joined already: change this from “Chosen for you” on the ticket.';
+    http.post.mockImplementationOnce(() => refused(why));
+    fireEvent.click(button(SUGGESTED));
+    expect(await screen.findByText(why)).toBeTruthy();
+  });
 });
 
 const taken = (over: Partial<Question> = {}) =>
