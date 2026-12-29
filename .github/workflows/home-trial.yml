@@ -6,12 +6,6 @@ name: Home trial
 
 on:
   workflow_dispatch:
-  push: # only while the trial is being built
-    branches: [claude/run-gh-505]
-    paths:
-      - 'desktop/trial/**'
-      - 'desktop/native/**'
-      - '.github/workflows/home-trial.yml'
 
 concurrency:
   group: home-trial-${{ github.ref }}

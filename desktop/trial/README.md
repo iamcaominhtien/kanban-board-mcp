@@ -46,8 +46,8 @@ window, press Return, and open the app again.
 The window lists five steps. Go from top to bottom: read what to look at, press **Start**, look, press **Yes** or **No**. A
 note is optional. Each answer is saved at once. You can close the app and go on later; it remembers.
 
-**You did all of it with an earlier build?** Then only **Corner** and **Cost** are new: about 15 minutes. The app goes on with the
-file it has and keeps your answers.
+**You did all of it with an earlier build?** Take the new download instead of the old app, and do only **Corner** and **Cost**:
+about 15 minutes. If the old folder is gone or macOS was updated since, the app starts a new file; that is fine.
 
 | Step | Time | What happens |
 |---|---|---|
@@ -137,6 +137,6 @@ makes the parts of the cost test shorter than their 120 seconds.
 
 `npm test` runs the unit tests, `cargo test` in `../native` those of the addon. The workflow
 [home-trial.yml](../../.github/workflows/home-trial.yml) builds the two Mac apps and tries the Apple silicon one on GitHub's Mac. It
-publishes nothing. GitHub shows its **Run workflow** button only once the file is in `main`; before that it runs on a push
-to the branch of gh-505. Anyone who may write to this repository can press it: Actions > Home trial > Run workflow. The files
+publishes nothing. GitHub shows its **Run workflow** button only once the file is in `main`.
+Anyone who may write to this repository can press it: Actions > Home trial > Run workflow. The files
 of a run are gone after 30 days. The Intel app is built and checked there, but never started.
