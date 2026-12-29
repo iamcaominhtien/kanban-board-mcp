@@ -83,6 +83,16 @@ fn attachments() -> Value {
     json!({"folder": folder.to_string_lossy(), "files": files, "size": size})
 }
 
+/// Puts `text` in the file at `path` in one step, so that a reader finds the old content or the new, never a part.
+fn replace_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let written = path.with_extension("tmp");
+    std::fs::write(&written, text)?;
+    // the text may hold the target's password, encrypted: nothing of it stays behind
+    std::fs::rename(&written, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&written);
+    })
+}
+
 fn state_path() -> PathBuf {
     database::get_data_dir().join(STATE_FILE)
 }
@@ -236,18 +246,31 @@ impl Job {
 
     /// Remember where the copy is, for a resume after a restart.
     pub fn save(&self) {
-        let (id, state, current) = self.inner(|i| (i.id.clone(), i.state, i.current.clone()));
-        if matches!(state, "cancelled" | "switched" | "new" | "ready") {
+        self.settle(|_| {});
+    }
+
+    /// Changes what the job knows and writes it down before anyone can read the change: whoever sees the new state
+    /// finds it in the state file too.
+    fn settle(&self, change: impl FnOnce(&mut Inner)) {
+        let tables = self.tables();
+        self.inner(|i| {
+            change(i);
+            self.write_state(i, &tables);
+        });
+    }
+
+    fn write_state(&self, i: &Inner, tables: &[TableState]) {
+        if matches!(i.state, "cancelled" | "switched" | "new" | "ready") {
             let _ = std::fs::remove_file(state_path());
             return;
         }
-        let done: Vec<&str> = self.tables().iter().filter(|t| t.state == "done").map(|t| t.name).collect();
+        let done: Vec<&str> = tables.iter().filter(|t| t.state == "done").map(|t| t.name).collect();
         let mut data = Map::new();
-        data.insert("id".into(), json!(id));
-        data.insert("state".into(), json!(state));
+        data.insert("id".into(), json!(i.id));
+        data.insert("state".into(), json!(i.state));
         data.insert("target".into(), Value::Object(self.target.public()));
         data.insert("done".into(), json!(done));
-        data.insert("stopped_in".into(), json!(current));
+        data.insert("stopped_in".into(), json!(i.current));
         data.insert("saved_at".into(), json!(time::epoch()));
         if let Some(password) = self.target.password.as_deref().filter(|p| !p.is_empty()) {
             match secrets::encrypt(password) {
@@ -260,7 +283,7 @@ impl Job {
                 }
             }
         }
-        if let Err(err) = std::fs::write(state_path(), pyjson::Dumps::new().indent(2).dump(&Value::Object(data))) {
+        if let Err(err) = replace_file(&state_path(), &pyjson::Dumps::new().indent(2).dump(&Value::Object(data))) {
             tracing::warn!(target: "kanban.dbmove", "Could not save the move's progress: {err}");
         }
     }
@@ -334,7 +357,7 @@ impl Job {
             Ok(()) => {}
             Err(move_db::Error::Stopped(stop)) => {
                 tracing::warn!(target: "kanban.dbmove", "The copy stopped at {}: {}", stop.table, stop.error);
-                self.inner(|i| {
+                self.settle(|i| {
                     i.state = "stopped";
                     i.resume_at = Some(stop.table.clone());
                     i.stop = Some(*stop);
@@ -349,7 +372,7 @@ impl Job {
                         error.insert(key, value);
                     }
                 }
-                self.inner(|i| {
+                self.settle(|i| {
                     i.state = "failed";
                     i.error = Some(Value::Object(error));
                 });
@@ -358,7 +381,7 @@ impl Job {
             Err(exc) => {
                 tracing::error!(target: "kanban.dbmove", "The move failed: {exc}");
                 let (message, code) = clean_any(&exc);
-                self.inner(|i| {
+                self.settle(|i| {
                     i.state = "failed";
                     i.error = Some(
                         json!({"code": if code.is_empty() { "error".to_string() } else { code }, "message": message}),
@@ -412,7 +435,7 @@ impl Job {
         let fingerprint = m.source_fingerprint().await?;
         self.inner(|i| i.fingerprint = Some(fingerprint));
         if self.inner(|i| i.mode == "empty") {
-            self.inner(|i| {
+            self.settle(|i| {
                 i.state = "verifying";
                 i.verify = Some(json!({
                     "ok": true,
@@ -432,7 +455,7 @@ impl Job {
         m.copy(start_at.as_deref(), None).await?;
         if m.is_paused() {
             let cancelled = m.stop_reason() == Some("cancel");
-            self.inner(|i| {
+            self.settle(|i| {
                 i.state = if cancelled { "cancelled" } else { "paused" };
                 i.resume_at = i.current.clone();
             });
@@ -441,7 +464,7 @@ impl Job {
         self.inner(|i| i.state = "verifying");
         let verify = m.verify(None).await?;
         let ok = verify["ok"] == json!(true);
-        self.inner(|i| {
+        self.settle(|i| {
             i.verify = Some(verify);
             i.state = if ok { "verified" } else { "verified_with_differences" };
         });
@@ -516,8 +539,7 @@ impl Job {
             mover.close().await;
         }
         drop(guard);
-        self.inner(|i| i.state = "cancelled");
-        self.save();
+        self.settle(|i| i.state = "cancelled");
     }
 
     /// Ask an AI about the stop, in the background.
@@ -579,19 +601,17 @@ impl Job {
         }
         self.inner(|i| i.state = "switching");
         let switched = self.switch_now(force).await;
-        let outcome = match switched {
+        match switched {
             Ok(()) => {
-                self.inner(|i| i.state = "switched");
+                self.settle(|i| i.state = "switched");
                 Ok(())
             }
             Err(Failure::Job(exc)) => Err(exc),
             Err(exc) => {
-                self.inner(|i| i.state = "verified");
+                self.settle(|i| i.state = "verified");
                 Err(JobError::new("switch", format!("The switch did not happen: {exc}")).status(500))
             }
-        };
-        self.save();
-        outcome
+        }
     }
 
     async fn switch_now(&self, force: bool) -> Result<(), Failure> {
@@ -608,7 +628,7 @@ impl Job {
                 let ok = verify["ok"] == json!(true);
                 self.inner(|i| i.verify = Some(verify));
                 if !ok {
-                    self.inner(|i| i.state = "verified_with_differences");
+                    self.settle(|i| i.state = "verified_with_differences");
                     return Err(JobError::new("verify", "The latest changes did not copy cleanly.").into());
                 }
             }
@@ -740,4 +760,32 @@ pub async fn forget() -> Result<(), JobError> {
 /// The move the request is about.
 pub fn require() -> Result<Arc<Job>, JobError> {
     job().ok_or_else(|| JobError::new("none", "No move is in progress.").status(404))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    // Windows may refuse either side for a moment while a file is renamed over
+    #[cfg(unix)]
+    #[test]
+    fn a_reader_of_the_state_file_never_sees_half_of_it() {
+        let folder = tempfile::tempdir().expect("tmp");
+        let path = folder.path().join(super::STATE_FILE);
+        let text = |mark: &str| mark.repeat(1 << 20);
+        super::replace_file(&path, &text("a")).expect("written");
+        let over = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for turn in 0..200 {
+                    super::replace_file(&path, &text(if turn % 2 == 0 { "b" } else { "a" })).expect("written");
+                }
+                over.store(true, Ordering::Release);
+            });
+            while !over.load(Ordering::Acquire) {
+                let read = std::fs::read_to_string(&path).expect("there");
+                assert!(read == text("a") || read == text("b"), "half a file: {} bytes", read.len());
+            }
+        });
+    }
 }
