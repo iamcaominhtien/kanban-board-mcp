@@ -769,7 +769,8 @@ body:has(.desk) {
   margin-top: calc(var(--cut-top, 0px) - var(--mark-room));
 }
 /* the words of a widget stand at its foot (`.low`): the margin that pushes them there stays */
-.desk .wg-b.low {
+.desk .wg-b.low,
+.desk .wg-s.wg-one.low {
   margin-top: auto;
 }
 /*
@@ -935,6 +936,7 @@ body:has(.desk) {
 }
 /* on a strong ground the dark words are the ones that read; what they say names the failure */
 .desk .wg.t-orange .t-red,
+.desk .wg.t-orange .t-brown,
 .desk .wg.t-green .t-red {
   color: var(--night);
 }
@@ -1516,6 +1518,7 @@ body:has(.desk) {
   -webkit-line-clamp: 2;
   overflow: hidden;
   margin-top: auto;
+  --mark-room: var(--space-4);
   padding-top: var(--mark-room);
   clip-path: inset(0 0 0.09em);
 }

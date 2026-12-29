@@ -100,10 +100,12 @@ function Confirm({ ticket, team, also, off, onStart, onKeep }: ConfirmProps) {
   return (
     <>
       <Head right={ticket}>Start with {team.name}?</Head>
-      <span className="wg-s" title={also || undefined}>
-        It uses your Claude plan.
-      </span>
-      {also && <span className="wg-s wg-one">{also}</span>}
+      <span className="wg-s">It uses your Claude plan.</span>
+      {also && (
+        <span className="wg-s wg-one" title={also}>
+          {also}
+        </span>
+      )}
       <span className="wg-grow" />
       <span className="wg-btns">
         <button ref={button} type="button" className="an" disabled={off} onClick={onStart} onKeyDown={escape}>
@@ -175,9 +177,10 @@ export function NextUp(props: WidgetProps) {
     next?.projectId && next.projectId !== snapshot?.project?.id
       ? (snapshot?.projects.find((p) => p.id === next.projectId)?.name ?? null)
       : null;
+  // the line may be cut: who loses the ticket comes first
   const also = [
-    team?.paused && `${team.name} is paused: it starts later.`,
-    next?.assignee && `${next.assignee} is taken off it.`,
+    next?.assignee && `Takes it off ${next.assignee}.`,
+    team?.paused && 'Paused: starts later.',
     elsewhere && `In ${elsewhere}.`,
   ]
     .filter(Boolean)
@@ -193,7 +196,7 @@ export function NextUp(props: WidgetProps) {
     open = opener(props, started.key);
     body = <Started snapshot={snapshot} started={started} />;
   } else if (confirming) {
-    const go = () => void starting.start(confirming.key, confirming.team);
+    const go = () => void starting.start(confirming.key, { ...confirming.team, paused: team?.paused });
     body = (
       <Confirm
         ticket={confirming.key}

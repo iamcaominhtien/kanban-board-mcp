@@ -11,7 +11,7 @@ import { Art, Empty, Frame, Head, type Tone } from './Widget';
 
 const TONES: Record<Stroke, Tone> = {
   working: 'work',
-  waits: 'waiting',
+  waits: 'orange',
   own: 'own',
   quiet: 'sky',
   failed: 'failed',

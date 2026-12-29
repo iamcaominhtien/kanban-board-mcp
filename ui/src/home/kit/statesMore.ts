@@ -94,9 +94,12 @@ const BOARD = [
     card('KAN-160', 'Shortcut to jump between columns', 'todo'),
   ]),
   column('in-progress', [FILTER, IMPORT, GUIDE]),
-  column('review', [card('KAN-155', 'Attach files to a test case', 'review')]),
+  column('review', [
+    card('KAN-155', 'Attach files to a test case', 'review'),
+    card('KAN-156', 'Keyboard reorder for columns', 'review'),
+  ]),
   column('testing', []),
-  column('done', [card('KAN-139', 'Export with filters', 'done')]),
+  column('done', [card('KAN-139', 'Export with filters', 'done'), card('KAN-138', 'Archive old tickets', 'done')]),
 ];
 
 const titles = (status: Status, count: number) => list(count, (i) => card(`KAN-${status}-${i}`, LONG, status));
@@ -183,13 +186,25 @@ function ticket(): KitState[] {
         }),
       ],
       empty: [inProgress()],
-      waits: [inProgress(FILTER)],
-      own: [inProgress(GUIDE)],
+      // one ticket in every state, as on the design
+      waits: [is({ why: 'waits', worker: team('Backend team', 'ask') })],
+      own: [is({ worker: outside, note: 'Editing docs/filters.md' })],
       quiet: [is({ why: 'quiet', note: 'No step for 25 min' })],
       failed_run: [is({ why: 'failed', note: 'Tests did not start', worker: team('Backend team', 'stuck') })],
       finished: [
         snapshot({
-          columns: [column('review', [{ ...IMPORT, status: 'review', worker: team('Backend team', 'done') }])],
+          columns: [
+            column('review', [
+              {
+                ...IMPORT,
+                status: 'review',
+                worker: team('Backend team', 'done'),
+                tasksDone: 5,
+                tasksTotal: 5,
+                startedAt: null,
+              },
+            ]),
+          ],
         }),
       ],
     },
@@ -307,8 +322,8 @@ function releases(): KitState[] {
       normal: [full],
       long: [release(road(7, 1, 2, 1), { version: '5.13', name: 'Bản phát hành mùa đông của cửa hàng' })],
       empty: [snapshot({ release: null })],
-      many: [release(road(14, 3, 4, 1))],
-      too_many: [release(road(24, 6, 9, 2))],
+      many: [release(road(14, 3, 5, 0))],
+      too_many: [release(road(24, 6, 11, 0))],
       ready: [release(road(11, 0, 0, 0))],
       two_releases: [release(road(7, 1, 2, 1), { also: ['Release 6.0, A new look'] })],
     },
@@ -407,7 +422,17 @@ export const MORE_STATES: readonly KitState[] = [
     'one_column',
     '2x2',
     inProgress(FILTER, IMPORT, GUIDE),
-    snapshot({ columns: [column('in-progress', titles('in-progress', 3), 1234)] }),
+    snapshot({
+      columns: [
+        column(
+          'in-progress',
+          [team('Nhóm Giao diện người dùng'), team('Backend team'), outside].map((worker, i) =>
+            card(`KAN-${1400 + i}`, LONG, 'in-progress', { worker }),
+          ),
+          1234,
+        ),
+      ],
+    }),
     inProgress(),
   ),
   ...simple('done_today', '1x1', snapshot({ doneToday: 2 }), snapshot({ doneToday: 1234 }), snapshot({ doneToday: 0 })),

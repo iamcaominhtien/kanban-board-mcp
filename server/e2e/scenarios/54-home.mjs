@@ -271,6 +271,11 @@ c.commit()`;
       await home();
       const next = widget('Next up');
       await next.getByText('Ship the page').waitFor({ timeout: 15000 });
+      // what makes it next stands at the foot of the widget, not under the title
+      const foot = await next.boundingBox();
+      const meta = await next.locator('.wg-s.low').boundingBox();
+      const gap = foot.y + foot.height - (meta.y + meta.height);
+      if (gap > 24) throw new Error(`the line of Next up stands ${Math.round(gap)}px above the foot`);
       const runs = async () => {
         const list = await api('get', `/tickets/${free.id}/ai/runs`);
         return (Array.isArray(list) ? list : list.runs).length;

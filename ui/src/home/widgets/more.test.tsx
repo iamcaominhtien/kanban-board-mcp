@@ -245,16 +245,32 @@ describe('Next up, what else it does', () => {
     show('next_up', snapshot({ projects: [alpha], nextUp: next({ projectId: 'p2', assignee: 'An Nguyen' }) }));
     expect(said()).toContain('High, in Alpha');
     await click(START);
-    expect(said()).toContain('An Nguyen is taken off it. In Alpha.');
+    expect(said()).toContain('Takes it off An Nguyen. In Alpha.');
   });
 
   it('says before and after a start that a paused team starts it later', async () => {
     const team = { id: 'team1', name: 'Frontend team', paused: true };
     show('next_up', snapshot({ nextUp: next({ team }) }));
     await click(START);
-    expect(said()).toContain('Frontend team is paused: it starts later.');
+    expect(said()).toContain('Paused: starts later.');
     await click('Start');
     expect(said()).toContain('Frontend team will start it.');
+    expect(said()).toContain('When AI is resumed.');
+  });
+
+  it('keeps who loses the ticket first on the cut line, whose tooltip has it all', async () => {
+    const team = { id: 'team1', name: 'Frontend team', paused: true };
+    show('next_up', snapshot({ projects: [alpha], nextUp: next({ team, projectId: 'p2', assignee: 'An Nguyen' }) }));
+    await click(START);
+    const line = 'Takes it off An Nguyen. Paused: starts later. In Alpha.';
+    expect(screen.getByTitle(line).textContent).toBe(line);
+  });
+
+  it('counts a team paused after the question was asked', async () => {
+    const rerender = show('next_up', snapshot({ nextUp: next() }));
+    await click(START);
+    rerender(snapshot({ nextUp: next({ team: { id: 'team1', name: 'Frontend team', paused: true } }) }));
+    await click('Start');
     expect(said()).toContain('When AI is resumed.');
   });
 

@@ -369,7 +369,6 @@
   "team": {
    "id": "team1",
    "name": "Frontend team",
-   "paused": false,
    "paused": false
   },
   "teams": 1

@@ -1594,8 +1594,10 @@ async fn next_up_passes_over_a_ticket_somebody_is_on_and_says_whose_it_is() {
     assert_eq!(h.home("Minh Le", "").await["next_up"]["team"]["paused"], json!(true));
     assert_eq!(next["team"]["paused"], json!(false));
 
-    // a start would only queue the run: Home says so before anybody clicks
-    h.run("UPDATE ai_team SET paused = 1 WHERE id = 'team1'").await;
+    // the same when the project's AI is paused as a whole
+    h.run("UPDATE ai_team SET paused = 0 WHERE id = 'team1'").await;
+    h.add("ai_project_settings", vec![json!({"project_id": "p1", "paused_all": true, "board_max_parallel": 1, "board_at_cap": "pause",
+        "run_memory_limit_mb": 0, "permission_mode": "ask", "deny_list": "[]", "lessons_mode": "auto", "lessons_max": 0, "ops": "{}"})]).await;
     tokio::time::sleep(Duration::from_millis(1100)).await;
     assert_eq!(h.home("Minh Le", "").await["next_up"]["team"]["paused"], json!(true));
 }
