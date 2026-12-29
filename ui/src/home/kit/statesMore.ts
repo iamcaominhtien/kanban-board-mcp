@@ -99,7 +99,10 @@ const BOARD = [
     card('KAN-156', 'Keyboard reorder for columns', 'review'),
   ]),
   column('testing', []),
-  column('done', [card('KAN-139', 'Export with filters', 'done'), card('KAN-138', 'Archive old tickets', 'done')]),
+  column('done', [
+    card('KAN-138', 'Drag ghost offset on Retina', 'done'),
+    card('KAN-131', 'Clear unused column styles', 'done'),
+  ]),
 ];
 
 const titles = (status: Status, count: number) => list(count, (i) => card(`KAN-${status}-${i}`, LONG, status));
@@ -157,7 +160,13 @@ function nextUp(): KitState[] {
       pressed: [full, { play: mark(start, 'is-pressed') }],
       focus: [full, { play: focus(start) }],
       confirm: [full, { play: press(start) }],
-      started: [full, { play: press(start, 'Start') }],
+      started: [
+        {
+          ...full,
+          columns: [column('in-progress', [card('KAN-160', 'Shortcut to jump between columns', 'in-progress')])],
+        },
+        { play: press(start, 'Start') },
+      ],
       start_failed: [next('Shortcut to jump between columns', UNSTARTED), { play: press(start, 'Start') }],
       no_team: [next('Shortcut to jump between columns', 'KAN-160', { team: null, teams: 0 })],
     },
@@ -223,13 +232,19 @@ const queued = (count: number, title?: string) =>
             after: null,
             at: at(14, 16, 40),
           }
-        : { key: `KAN-${162 + i}`, title: title ?? 'Release notes', reason: 'after', after: 'KAN-158', at: null },
+        : {
+            key: `KAN-${162 + i}`,
+            title: title ?? 'Release notes',
+            reason: 'after',
+            after: title ? 'KAN-1400' : 'KAN-158',
+            at: null,
+          },
     ),
   });
 
-const happened = (...texts: string[]) =>
+const happened = (texts: string[], minutes = [31, 29, 20]) =>
   snapshot({
-    recent: texts.map((text, i) => ({ at: at(14, 14, [31, 29, 20][i]), kind: 'step', text, key: `KAN-${145 + i}` })),
+    recent: texts.map((text, i) => ({ at: at(14, 14, minutes[i]), kind: 'step', text, key: `KAN-${145 + i}` })),
   });
 
 const day = (...names: string[]) =>
@@ -246,8 +261,11 @@ const day = (...names: string[]) =>
     },
   });
 
-const rings = (...percents: number[]) =>
-  snapshot({ context: percents.map((percent, i) => ({ key: `KAN-${145 + i}`, percent })) });
+const rings = (...percents: number[]) => {
+  // the keys of the design's samples; the runs beyond the three rings only count
+  const keys = percents.length > 1 ? [1400, 145, 158] : [145];
+  return snapshot({ context: percents.map((percent, n) => ({ key: `KAN-${keys[n] ?? 200 + n}`, percent })) });
+};
 
 const person = (name: string, initials: string, key: string) => ({ name, initials, key, since: ago(300) });
 
@@ -367,7 +385,7 @@ function yourTurnSizes(): KitState[] {
       answer_failed: [one('answer_failed'), { play: press('In memory') }],
       text_field: [
         one('text_field', {
-          ticketId: 'KAN-141',
+          ticketId: 'KAN-145',
           asker: { kind: 'team', team: 'Backend team' },
           text: 'What should the file be called?',
           options: [],
@@ -404,11 +422,11 @@ export const MORE_STATES: readonly KitState[] = [
   ...simple(
     'just_now',
     '2x1',
-    happened('Backend started its tests', 'An asks for your review', 'Your Claude Code took KAN-158'),
-    happened(LONG, 'Nhóm Giao diện người dùng started its tests', 'An asks for your review'),
-    happened(),
+    happened(['Backend started its tests', 'An asks for your review', 'Your Claude Code took KAN-158']),
+    happened([LONG, 'Nhóm Giao diện người dùng started its tests', 'An asks for your review'], [31, 31, 31]),
+    happened([]),
   ),
-  ...simple('day_so_far', '4x1', day('Frontend', 'Backend', 'You'), day('Nhóm Giao diện', 'Backend', 'You'), day()),
+  ...simple('day_so_far', '4x1', day('Frontend'), day('Nhóm Giao diện', 'Backend', 'You'), day()),
   ...simple('claude_usage', '1x1', uses(account('main', 62)), uses(account('main', 100)), uses()),
   ...simple('context', '2x1', rings(84), rings(100, 84, 31, ...list(11, () => 10)), rings()),
   ...simple(

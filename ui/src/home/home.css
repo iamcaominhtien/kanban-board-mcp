@@ -1511,14 +1511,18 @@ body:has(.desk) {
 .desk .wg-b.up-6 {
   margin-top: var(--space-6);
 }
+/* the title of Next up stands where the design has it: the room for its marks is not part of the gap */
+.desk .wg-k-next_up .wg-b.up-8 {
+  margin-top: calc(var(--space-8) - var(--space-4));
+}
 /* why something did not happen: two lines at most, the whole words in the tooltip */
 .desk .wg-s.wg-two-lines {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  margin-top: auto;
   --mark-room: var(--space-4);
+  margin-top: calc(-1 * var(--mark-room));
   padding-top: var(--mark-room);
   clip-path: inset(0 0 0.09em);
 }

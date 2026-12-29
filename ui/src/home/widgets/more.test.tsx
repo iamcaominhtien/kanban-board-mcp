@@ -238,6 +238,15 @@ describe('Day so far', () => {
   });
 });
 
+describe('Ticket', () => {
+  it('stands on orange while it waits for an answer', () => {
+    const waiting = { key: 'KAN-1', title: 'a', why: 'waits', worker: { kind: 'team', name: 'Frontend team' } };
+    const column = { status: 'in-progress', name: 'In progress', total: 1, tickets: [waiting] };
+    show('ticket', snapshot({ columns: [column] } as unknown as Partial<HomeSnapshot>));
+    expect(document.querySelector('section')!.className).toContain('t-orange');
+  });
+});
+
 describe('Next up, what else it does', () => {
   const alpha = { id: 'p2', name: 'Alpha' } as HomeSnapshot['projects'][number];
 

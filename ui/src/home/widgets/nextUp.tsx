@@ -121,7 +121,7 @@ function Confirm({ ticket, team, also, off, onStart, onKeep }: ConfirmProps) {
 
 /** The line under the title: why it did not start, why it cannot, or what makes it next. */
 function Under({ next, why, project }: { next: NextTicket; why: string | null; project: string | null }) {
-  if (why) return <Why words={why} className="wg-two-lines w-200" />;
+  if (why) return <Why words={why} className="wg-two-lines" />;
   if (!next.team) {
     return (
       <span className="wg-s low">{next.teams ? 'Pick its team in the app.' : 'No team can take it: set one up.'}</span>
@@ -215,7 +215,7 @@ export function NextUp(props: WidgetProps) {
       <>
         <Art size="2x1">{ARROW_ART}</Art>
         <Head>Next up</Head>
-        <span className={`wg-b b-20 up-8 w-200${why ? ' wg-b-one' : ''}`}>{next.title}</span>
+        <span className="wg-b b-20 up-8 w-200">{next.title}</span>
         <Under next={next} why={why} project={elsewhere} />
       </>
     );

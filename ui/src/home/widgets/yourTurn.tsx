@@ -428,7 +428,7 @@ interface AnsweredProps {
   next: () => void;
 }
 
-function Answered({ question, row, why, more, next }: AnsweredProps) {
+function Answered({ question, row, why, more, next, wide }: AnsweredProps & { wide: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
   // the focus comes along only when nobody took it elsewhere meanwhile
   useEffect(() => {
@@ -440,7 +440,9 @@ function Answered({ question, row, why, more, next }: AnsweredProps) {
       <Head right={more > 0 ? `${short(more)} more` : null}>Your turn</Head>
       <span className="wg-grow" />
       {why && <Why words={why} />}
-      <span className="wg-b wg-done">{goesOn(question, row)}</span>
+      <span className={`wg-b ${wide ? 'wg-b-one' : 'wg-done'}`} title={wide ? goesOn(question, row) : undefined}>
+        {goesOn(question, row)}
+      </span>
       <button ref={button} type="button" className="wg-link wg-over" onClick={next}>
         Show the next question
       </button>
@@ -557,7 +559,7 @@ function Turn(props: WidgetProps) {
   let body: ReactNode;
   if (!shown) body = <NothingToAnswer done={snapshot?.doneToday ?? 0} why={why} wide={wide} />;
   else if (flow?.phase === 'answered')
-    body = <Answered question={shown} row={flow.row} why={why} more={more} next={answer.next} />;
+    body = <Answered question={shown} row={flow.row} why={why} more={more} next={answer.next} wide={wide} />;
   else if (flow) {
     body = (
       <QuestionBody question={shown} more={more} wide={wide} why={wide ? why : null}>
