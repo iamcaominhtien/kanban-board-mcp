@@ -440,9 +440,7 @@ function Answered({ question, row, why, more, next, wide }: AnsweredProps & { wi
       <Head right={more > 0 ? `${short(more)} more` : null}>Your turn</Head>
       <span className="wg-grow" />
       {why && <Why words={why} />}
-      <span className={`wg-b ${wide ? 'wg-b-one' : 'wg-done'}`} title={wide ? goesOn(question, row) : undefined}>
-        {goesOn(question, row)}
-      </span>
+      <span className={`wg-b${wide ? '' : ' wg-done'}`}>{goesOn(question, row)}</span>
       <button ref={button} type="button" className="wg-link wg-over" onClick={next}>
         Show the next question
       </button>
@@ -595,7 +593,8 @@ function Turn(props: WidgetProps) {
       tone={answered ? 'paper' : 'orange'}
       what="your questions"
       face={`${shown?.id}/${flow?.phase}`}
-      title={shown?.text}
+      // once answered, the tooltip holds what happens now: the line may be cut
+      title={shown && answered ? goesOn(shown, flow.row) : shown?.text}
       empty={empty}
       holds={holds}
       onOpen={shown?.ticketId && !flow ? openTicket : undefined}
