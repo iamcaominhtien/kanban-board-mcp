@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { useStartAnyway } from '../release/useStartAnyway';
 import { aiApi, isActive, useAiMutation, useAiSettings, useTicketRuns } from '../../../api/ai';
 import { useRestartRun } from '../../../api/aiResources';
 import { extractError } from '../../../api/extractError';
@@ -388,6 +389,11 @@ export function StopNotice({ ticketId, onOpenRun }: { ticketId: string; onOpenRu
   const run = useNewestRun(ticketId);
   const toast = useToast();
   const retry = useAiMutation((id: string) => aiApi.retry(id));
+  const restarter = useStartAnyway(
+    { id: ticketId },
+    () => retry.mutateAsync(run?.id ?? ''),
+    (problem) => toast.error("Couldn't retry", problem.text),
+  );
   if (!run || run.stopCode !== 'memory' || isActive(run.state)) return null;
   const restarts = (run.restarts ?? []).filter((r) => r.by === 'system');
   const limitMb = restarts[restarts.length - 1]?.limitMb ?? null;
@@ -440,13 +446,12 @@ export function StopNotice({ ticketId, onOpenRun }: { ticketId: string; onOpenRu
               type="button"
               className="st-btn st-btn-primary st-btn-sm"
               data-testid="memory-stop-retry"
-              disabled={retry.isPending}
-              onClick={() =>
-                retry.mutate(run.id, { onError: (err) => toast.error("Couldn't retry", extractError(err)) })
-              }
+              disabled={restarter.busy}
+              onClick={() => void restarter.start()}
             >
               Retry
             </button>
+            {restarter.window}
             <RaiseLimitButton projectId={run.projectId} />
             {onOpenRun && (
               <button type="button" className="st-btn st-btn-sm" onClick={onOpenRun}>

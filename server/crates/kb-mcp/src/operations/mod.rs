@@ -12,6 +12,7 @@ pub mod docs_page;
 pub mod docs_rich;
 pub mod docs_sites;
 pub mod findings;
+pub mod goal;
 pub mod ideas;
 pub mod members;
 pub mod memory;
@@ -46,6 +47,7 @@ pub use docs::{
 };
 pub use docs_page::{export_docs, list_docs_templates, set_docs_settings};
 pub use findings::{add_finding, list_findings, update_finding};
+pub use goal::{read_goal, write_goal};
 pub use ideas::{
     create_idea_ticket, get_idea_activity_trail, get_idea_ticket, list_idea_assumptions, list_idea_tickets,
 };

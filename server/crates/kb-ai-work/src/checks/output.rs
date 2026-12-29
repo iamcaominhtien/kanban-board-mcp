@@ -17,6 +17,24 @@ static ESCAPES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[ -/]*[0-~]").expect("a fixed pattern")
 });
 
+/// A word that a test runner, a linter or a compiler begins its bad news with.
+static BAD_NEWS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:fail(?:ed|ure|s)?|errors?|panicked)\b|[✗✕×✘]").expect("a fixed pattern"));
+/// The good news in the same words: "0 failed".
+static NONE_FAILED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:0|no) (?:fail|error)").expect("a fixed pattern"));
+/// The most characters of [`what_failed`].
+const MOST_SAID: usize = 160;
+
+/// The line of an output that says what failed: the first one with a word for it, else the last one that says anything.
+pub(super) fn what_failed(tail: &str) -> Option<String> {
+    let lines = || tail.lines().map(str::trim).filter(|line| !line.is_empty());
+    let line =
+        lines().find(|line| BAD_NEWS.is_match(line) && !NONE_FAILED.is_match(line)).or_else(|| lines().next_back())?;
+    let said: String = line.chars().take(MOST_SAID).collect();
+    Some(if said.len() < line.len() { format!("{}…", said.trim_end()) } else { said })
+}
+
 /// Collects the end of an output that arrives in pieces.
 #[derive(Debug, Default)]
 pub struct Tail {
@@ -106,6 +124,24 @@ mod tests {
             tail.push(chunk);
         }
         tail.finish()
+    }
+
+    #[test]
+    fn the_line_that_says_what_failed_is_found() {
+        for (tail, line) in [
+            (
+                " RUN  v2\n FAIL  filters.test.ts > opens the same filters\nTests 1 failed",
+                "FAIL  filters.test.ts > opens the same filters",
+            ),
+            ("test a ... ok\ntest result: 4 passed; 0 failed\ntest b ... FAILED", "test b ... FAILED"),
+            ("  ✗ giữ bộ lọc\nerror: 1 test", "✗ giữ bộ lọc"),
+            ("one\nit does not fit\n\n", "it does not fit"),
+        ] {
+            assert_eq!(what_failed(tail).as_deref(), Some(line), "{tail}");
+        }
+        assert_eq!(what_failed(" \n"), None);
+        let long = what_failed(&format!("error {}", "ệ".repeat(400))).expect("a line");
+        assert_eq!((long.chars().count(), long.ends_with('…')), (161, true));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../Toast';
@@ -9,6 +9,7 @@ vi.mock('../../api/client', () => ({ client: http }));
 
 import { question } from '../ai/questions/fixtures';
 import { AiTeamView } from './AiTeamView';
+import { openNeedsYou } from './runLink';
 import { AiBoardContext } from '../ai/aiUi';
 
 const team = {
@@ -117,6 +118,15 @@ describe('AI Team › Now', () => {
     expect(screen.getByTestId('at-needs-you').textContent).toContain('Needs you · 1');
     expect((await screen.findAllByTestId('active-run')).length).toBe(2);
     expect((await screen.findByTestId('live-steps')).textContent).toContain('Ran the tests');
+  });
+
+  it('comes back to what waits for you when another page asks for it', async () => {
+    mount();
+    await screen.findByTestId('at-needs-you');
+    fireEvent.click(screen.getByRole('tab', { name: /Resources/ }));
+    expect(screen.queryByTestId('at-needs-you')).toBeNull();
+    act(() => openNeedsYou());
+    expect(await screen.findByText('Which database?')).toBeTruthy();
   });
 });
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { OutsideAvatar, OutsideBadge, OutsideName } from './outside/OutsideName';
 import type { Comment, Member } from '../types/ticket';
 import { useToast } from './Toast';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -13,6 +14,7 @@ import { ThreadQuestion, isCardedNote } from './ai/questions/ThreadQuestion';
 import { useTicketCards } from './ai/questions/TicketQuestions';
 import { AnswerTransitions, ThreadChip, AiBadge, RoleChip, RunWorkingRow, type ThreadState } from './ai/AiThread';
 import type { AiRun } from '../types/ai';
+import type { Question } from '../types/questions';
 
 const AI_KIND: Record<string, string> = {
   summary: 'AI summary',
@@ -79,6 +81,12 @@ interface Failed {
   why?: string;
 }
 
+/** The run shown as working in the thread: one that asks shows its cards instead. */
+function workingRun(active: AiRun | undefined, questions: Question[]): AiRun | undefined {
+  const asks = active?.state === 'needs_input' && questions.some((q) => q.runId === active.id);
+  return asks ? undefined : active;
+}
+
 /** `text` without the full stops and white space it ends with. */
 function withoutStops(text: string): string {
   let end = text.length;
@@ -112,6 +120,21 @@ const STYLE = `
 @keyframes cm-sk { to { background-position: -200% 0; } }
 .cm-sort-btn:hover { background: #F6FAF7; border-color: #C7D2CB; color: #1E2A22; }
 `;
+
+/** The face beside a comment: an outside AI's, a team AI's, or the person's. */
+function CommentAvatar({
+  outside,
+  ai,
+  person,
+}: {
+  outside: boolean;
+  ai?: { color?: string; name: string };
+  person: Person;
+}) {
+  if (outside) return <OutsideAvatar size={24} />;
+  if (ai) return <AiAvatar color={ai.color} size={28} title={ai.name} />;
+  return <Avatar person={person} />;
+}
 
 function Avatar({ person, dashed }: { person: Person; dashed?: boolean }) {
   return (
@@ -235,9 +258,7 @@ export function CommentsSection({
   // the team at work on this ticket, shown in the thread while its run is queued, working or asking
   const activeRun = aiRuns.find((r) => ['queued', 'starting', 'running', 'needs_input'].includes(r.state));
   const { query: questionsQuery, rows: questions } = useTicketCards(projectId, ticketId);
-  // a run that asks shows its cards instead of the working row
-  const working =
-    activeRun?.state === 'needs_input' && questions.some((q) => q.runId === activeRun.id) ? undefined : activeRun;
+  const working = workingRun(activeRun, questions);
   const askRef = useRef<HTMLDivElement>(null);
   const firstOpen = questions.find((q) => q.state === 'open' && q.level === 'stops');
   useAnswerFocus(firstOpen ? ticketId : null, askRef);
@@ -532,6 +553,8 @@ export function CommentsSection({
     const aiAuthor =
       (authorMember ? aiMembers.get(authorMember.id) : undefined) ??
       (c.ai ? [...aiMembers.values()].find((a) => a.name === c.author) : undefined);
+    // written over MCP by an AI the board did not start: its own name, whatever it signed as
+    const outside = c.ai ? undefined : c.clientLabel;
     const mine = isMine(c);
     // where this comment stands in a thread: an answer to the lead's question
     const threadState: { state: ThreadState; label?: string } | null = c.answerToRun ? { state: 'answer' } : null;
@@ -571,11 +594,20 @@ export function CommentsSection({
           borderRadius: 10,
         }}
       >
-        {aiAuthor ? <AiAvatar color={aiAuthor.color} size={28} title={aiAuthor.name} /> : <Avatar person={p} />}
+        <CommentAvatar outside={!!outside} ai={aiAuthor} person={p} />
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: '#1E2A22' }}>{p.name}</span>
-            {(aiAuthor || c.ai) && (
+            {outside ? (
+              <>
+                <OutsideName label={outside} />
+                <span style={{ alignSelf: 'center', display: 'inline-flex' }}>
+                  <OutsideBadge />
+                </span>
+              </>
+            ) : (
+              <span style={{ fontSize: 13, fontWeight: 700, color: '#1E2A22' }}>{p.name}</span>
+            )}
+            {!outside && (aiAuthor || c.ai) && (
               <span style={{ alignSelf: 'center', display: 'inline-flex' }}>
                 <AiBadge />
               </span>

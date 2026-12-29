@@ -40,7 +40,8 @@ impl Change {
         String::from_utf8_lossy(&self.path).into_owned()
     }
 
-    fn untracked(&self) -> bool {
+    /// Whether git does not know the file.
+    pub fn untracked(&self) -> bool {
         self.status == *b"??"
     }
 
@@ -208,12 +209,39 @@ pub fn was_ignored(change: &Change, ignored: &[Vec<u8>]) -> bool {
 /// Git fails.
 pub async fn backup(dir: &Path, id: &str, list: &[Change]) -> Result<Vec<String>, String> {
     let index = std::env::temp_dir().join(format!("kanban-check-{id}.index"));
-    let kept = backup_through(dir, &index, id, list).await;
+    let kept = backup_through(dir, &index, id, list, Staged::Kept).await;
     let _ = tokio::fs::remove_file(&index).await;
     kept
 }
 
-async fn backup_through(dir: &Path, index: &Path, id: &str, list: &[Change]) -> Result<Vec<String>, String> {
+/// [`backup`] of the files alone, for a folder with a merge of the board that did not get to its end: what is staged
+/// there is the merge itself, and while there is a conflict git cannot write it as a tree.
+///
+/// # Errors
+/// Git fails.
+pub async fn backup_files(dir: &Path, id: &str, list: &[Change]) -> Result<Vec<String>, String> {
+    let index = std::env::temp_dir().join(format!("kanban-check-{id}.index"));
+    let kept = backup_through(dir, &index, id, list, Staged::Left).await;
+    let _ = tokio::fs::remove_file(&index).await;
+    kept
+}
+
+/// What a copy does with what is staged and is not the same as the file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Staged {
+    /// It gets a copy of its own.
+    Kept,
+    /// It is left out.
+    Left,
+}
+
+async fn backup_through(
+    dir: &Path,
+    index: &Path,
+    id: &str,
+    list: &[Change],
+    staged: Staged,
+) -> Result<Vec<String>, String> {
     let board = OsStr::new("Kanban board");
     let mail = OsStr::new("board@kanban.invalid");
     let env = [
@@ -241,7 +269,7 @@ async fn backup_through(dir: &Path, index: &Path, id: &str, list: &[Change]) -> 
     }
     let tree = git_fed(dir, &words(&["write-tree"]), &env, &[]).await?;
     let mut kept = vec![keep(dir, &env, &tree, id).await?];
-    if list.iter().any(Change::staged_apart) {
+    if staged == Staged::Kept && list.iter().any(Change::staged_apart) {
         // git refuses to write a tree while there is a conflict: then there is no copy, and nothing is put back
         let staged = git(dir, &words(&["write-tree"])).await?;
         kept.push(keep(dir, &env, &staged, &format!("{id}.staged")).await?);

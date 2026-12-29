@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
+import { OutsideAvatar, OutsideName } from './outside/OutsideName';
 import type { WorkLogEntry, DebugEntryKind, DebugAttachment } from '../types';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { TicketRefSuggester } from './docs/RefSuggester';
@@ -725,12 +726,21 @@ export function DebugSpaceSection({
                     <span className={styles.dbgKindBadge} style={{ background: cfg.bg, color: cfg.color }}>
                       {cfg.label}
                     </span>
-                    <div className={styles.dbgAvatar} style={{ background: roleCfg.bg, color: roleCfg.color }}>
-                      {getInitials(entry.author || (entry as any).author_name)}
-                    </div>
-                    <span className={styles.authorName}>
-                      {entry.author || (entry as any).author_name || 'Developer'}
-                    </span>
+                    {entry.clientLabel ? (
+                      <>
+                        <OutsideAvatar size={24} />
+                        <OutsideName label={entry.clientLabel} />
+                      </>
+                    ) : (
+                      <>
+                        <div className={styles.dbgAvatar} style={{ background: roleCfg.bg, color: roleCfg.color }}>
+                          {getInitials(entry.author || (entry as any).author_name)}
+                        </div>
+                        <span className={styles.authorName}>
+                          {entry.author || (entry as any).author_name || 'Developer'}
+                        </span>
+                      </>
+                    )}
                     <span className={styles.dbgRoleBadge} style={{ background: roleCfg.bg, color: roleCfg.color }}>
                       {entry.role}
                     </span>

@@ -1228,6 +1228,11 @@
 }
 
 .newModalBody {
+  /* the line that says what to correct opens as the notes of a release do */
+  --ck-gap: 20px;
+  --ck-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ck-in: cubic-bezier(0.4, 0, 1, 1);
+
   padding: 22px 24px;
   display: flex;
   flex-direction: column;
@@ -1281,8 +1286,24 @@
 }
 
 .typeButtonsGrid {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
+}
+
+@media (max-width: 480px) {
+  .typeButtonsGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.ntInput[aria-invalid='true'] {
+  border-color: #a5321e;
+}
+
+.ntHint {
+  color: #5b6b60;
+  font-size: 13px;
 }
 
 .ntTypeBtn {

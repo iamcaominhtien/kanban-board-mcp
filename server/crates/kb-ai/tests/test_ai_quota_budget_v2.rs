@@ -88,6 +88,41 @@ async fn test_record_keeps_the_latest_reading_and_a_rejected_window_holds() {
 }
 
 #[test]
+fn test_an_old_reading_says_nothing_of_the_5_hours_and_the_week_counts_until_its_reset() {
+    let now = Utc::now();
+    let at = |hours: i64| Some(time::iso(&(now + Duration::hours(hours))));
+    let mut row = quota::default_state("a");
+    row.five_hour_used = Some(0.99.into());
+    row.five_hour_resets_at = at(12);
+    row.seven_day_used = Some(0.91.into());
+    row.seven_day_resets_at = at(72);
+    row.updated_at = at(0);
+    let window = |hours: i64| quota::rests(&row, now + Duration::hours(hours)).map(|rest| rest.window);
+    assert_eq!(window(1), Some("seven_day"), "the one that opens later");
+    assert_eq!(window(6), Some("seven_day"), "what is used of a week only grows");
+    assert_eq!(window(73), None, "it was reset");
+    row.seven_day_used = Some(0.2.into());
+    assert_eq!(quota::rests(&row, now).map(|rest| rest.window), Some("five_hour"));
+    assert_eq!(quota::rests(&row, now + Duration::hours(6)), None);
+    row.seven_day_used = Some(0.91.into());
+    row.seven_day_resets_at = None;
+    assert_eq!(quota::rests(&row, now + Duration::hours(6)), None, "nobody knows when that week ends");
+}
+
+#[tokio::test]
+async fn test_a_hold_is_no_new_reading() {
+    let _g = common::init().await;
+    let read = quota::record("old", &reading(event("allowed", json!(1_900_000_000), "five_hour", 0.2, 0.1))).await;
+    let read = read.expect("recorded").updated_at;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    quota::hold_until("old", &in_seconds(600), None).await.expect("held");
+    let session = database::session();
+    let row = quota::state_or_default(&session, "old").await.expect("read");
+    assert!(row.held_until.is_some());
+    assert_eq!(row.updated_at, read);
+}
+
+#[test]
 fn test_held_is_the_reset_time_only_while_it_lies_ahead() {
     let (future, past) = (in_seconds(600), in_seconds(-600));
     assert_eq!(quota::held(None, None), None);
@@ -314,6 +349,24 @@ async fn test_a_team_on_its_own_login_is_not_held_by_the_boards_runs_per_day() {
     let (label, reason) =
         budget::blocked(&session, &profile, &settings, Some("schedule")).await.expect("blocked").expect("a hit");
     assert!(label == "Runs per day used up" && reason.contains("Board"), "{reason}");
+}
+
+#[test]
+fn test_times_go_out_with_their_zone_also_when_they_were_stored_without_one() {
+    let now = Utc::now();
+    let stored = |at: chrono::DateTime<Utc>| Some(at.format("%Y-%m-%d %H:%M:%S%.6f").to_string());
+    let row = kb_db::entities::ai_account_state::Model {
+        five_hour_used: Some(0.95.into()),
+        five_hour_resets_at: stored(now + Duration::hours(2)),
+        updated_at: stored(now),
+        ..quota::default_state("local")
+    };
+    let usage = quota::usage(&row, now);
+    let resets_at = usage.five_hour.and_then(|window| window.resets_at);
+    for text in [resets_at, usage.read_at, quota::rests(&row, now).and_then(|rest| rest.until)] {
+        let text = text.expect("a time");
+        assert!(text.contains('T') && text.ends_with("+00:00"), "{text}");
+    }
 }
 
 #[tokio::test]

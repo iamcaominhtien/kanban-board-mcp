@@ -40,6 +40,8 @@ export interface WorktreeList {
 export interface WorktreeWithRoute extends Worktree {
   /** The route that will be used: the ticket's choice, else the project's, else the guess from the repository. */
   route: HandoverRoute;
+  /** Why the board hands the branch over to nobody (it holds other tickets' code of a release); absent when it does. */
+  heldBack?: string;
 }
 
 export interface MergeResult {

@@ -27,13 +27,30 @@ export interface QuestionAnswer {
   change?: boolean;
 }
 
+/** What a question of the board is about, and what came of its answer. */
+export interface BoardAction {
+  /** `release_ticket`: a ticket that was set aside; `release_blocked`: nothing is left that can start. */
+  kind?: string;
+  /** The key of the release, and its version. */
+  release?: string;
+  version?: string;
+  ticket?: string;
+  missing?: string[];
+  /** What the board did with the answer, as a sentence. */
+  result?: string;
+  /** The board could not do it. */
+  failed?: boolean;
+  /** The release is ready: the answer cannot be changed any more. */
+  closed?: boolean;
+}
+
 export interface Question {
   id: string;
   projectId: string;
   ticketId: string | null;
   runId: string | null;
   asker: QuestionAsker;
-  action: { kind?: string; release?: string; missing?: string[] } | null;
+  action: BoardAction | null;
   level: 'stops' | 'can_wait';
   reversible: boolean;
   text: string;
@@ -49,10 +66,16 @@ export interface Question {
   answeredAt: string | null;
   answeredBy: string | null;
   undoUntil: string | null;
+  /** What was left to take the answer back when the server gave this row; `null`: nothing to take back. */
+  undoLeftMs: number | null;
+  /** The end of that time on this computer's clock, which may differ from the server's. Set when the row arrives. */
+  undoEndsAt?: number;
   waitsForOther: boolean;
   /** The answer is given; the run goes on when a check in its folder has ended. */
   waitsForCheck: boolean;
   ticketDeleted?: boolean;
+  /** The AI from outside that asked was gone when the answer went out: the answer is a comment on the ticket. */
+  askerGone?: boolean;
 }
 
 /** What a person sends: an option's `key`, own words, or both when the option needs a reason. */
