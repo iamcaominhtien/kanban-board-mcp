@@ -313,9 +313,21 @@ export function personName(by: string, actor: string): string {
   return by === 'user' ? 'Somebody' : by;
 }
 
+/**
+ * Why Board AI asks. What a check-in says of its times is written again here: the stored sentence has them by the
+ * server's clock, and the ticket beside it tells them by this computer's.
+ */
+export function reasonText(item: BoardAction): string {
+  const { askedAt, answeredAt } = item.change;
+  if (!ofCheckIn(item) || !askedAt) return item.reason;
+  const asked = `I asked at ${clockText(new Date(askedAt))}`;
+  if (item.kind === 'restart') return `${asked}, and there was no answer for 15 minutes.`;
+  return answeredAt ? `${asked}. It answered at ${clockText(new Date(answeredAt))}:` : item.reason;
+}
+
 /** Under a row of "Done for you": the reason, or who said yes and when. `actor`: the person looking. */
 export function doneWhy(item: BoardAction, actor: string, now: Date = new Date()): string {
-  if (!item.decidedBy || !item.decidedAt) return item.reason;
+  if (!item.decidedBy || !item.decidedAt) return reasonText(item);
   const at = new Date(item.decidedAt);
   const day = dayText(at, now);
   const who = personName(item.decidedBy, actor);

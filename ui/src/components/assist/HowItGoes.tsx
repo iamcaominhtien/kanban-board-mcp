@@ -38,6 +38,9 @@ const minutesSince = (iso: string, now: Date) => Math.max(0, Math.round((now.get
 
 const sentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
+/** A step without its closing period, to go on after it with a comma. */
+const unended = (text: string) => (text.endsWith('.') ? text.slice(0, -1) : text);
+
 const going = (line: CheckinLine) =>
   !!line.run && !['finished', 'failed', 'cancelled', 'timed_out'].includes(line.run.state);
 
@@ -65,7 +68,7 @@ function ended(line: CheckinLine): string {
 
 function noAnswer(line: CheckinLine, askedAt: string): Told {
   const since = `no answer from the ${teamName(line.team ?? '')} since ${clock(askedAt)}.`;
-  const step = line.lastStep ? ` Its last step: ${line.lastStep.text}, ${clock(line.lastStep.at)}.` : '';
+  const step = line.lastStep ? ` Its last step: ${unended(line.lastStep.text)}, ${clock(line.lastStep.at)}.` : '';
   const noticed = new Date(Date.parse(askedAt) + NO_ANSWER_MINUTES * 60_000);
   return { face: 'board', who: 'Board AI', when: clockText(noticed), words: `${since}${step}` };
 }

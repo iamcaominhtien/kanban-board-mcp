@@ -104,6 +104,12 @@ describe('what "How it goes" says', () => {
     );
   });
 
+  it('puts one mark after a last step that ends in a period', () => {
+    const lastStep = { text: 'Working on it.', at: at(9, 20) };
+    const said = told(line({ checkin: checkin({ state: 'no_answer' }), lastStep }), NOW);
+    expect(said.words).toContain(`Its last step: Working on it, ${clock(9, 20)}.`);
+  });
+
   it('says when a question did not reach the team, and when the team waits for the person', () => {
     const lost = checkin({ state: 'not_needed', reason: 'not_live' });
     expect(told(line({ checkin: lost }), NOW).note).toContain('did not reach it');

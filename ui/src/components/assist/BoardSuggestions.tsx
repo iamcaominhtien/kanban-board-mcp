@@ -32,6 +32,7 @@ import {
   notAgain,
   personName,
   question,
+  reasonText,
   standsNow,
   startsTeam,
   stopsWork,
@@ -235,7 +236,7 @@ function AlwaysLink({ item, answers }: { item: BoardAction; answers: SuggestionA
 
 /** The reason of a row, or what a team said, before "Why?". */
 function reasonOf(item: BoardAction): ReactNode {
-  return item.kind === 'answer' ? <span className="bh-said">“{item.change.answer}”</span> : item.reason;
+  return item.kind === 'answer' ? <span className="bh-said">“{item.change.answer}”</span> : reasonText(item);
 }
 
 /** One row of "Needs your yes". */
@@ -937,7 +938,7 @@ export function SuggestionOpen({
           </button>
         </div>
         <h4 className="bh-part">Why</h4>
-        <p>{item.reason}</p>
+        <p>{reasonText(item)}</p>
         <Evidence item={item} onLeave={onLeave} />
         <Ask item={item} canChange={canChange} paused={paused} answers={answers} onLeave={onLeave} />
       </section>

@@ -14,7 +14,7 @@ import type {
 } from '../../types/assist';
 import { AiBoardContext, type AiBoardState } from '../ai/aiUi';
 import { BoardHealthPanel, BoardHealthToast } from './BoardHealth';
-import { dayText, everyText, fullRoundText, modelText, sidebarUnseen, whenText } from './roundText';
+import { clockText, dayText, everyText, fullRoundText, modelText, sidebarUnseen, whenText } from './roundText';
 import { afterUndo, afterYes } from './suggestionText';
 import { currentActor } from '../notifications/notificationUi';
 
@@ -1722,6 +1722,24 @@ describe('what a check-in suggests', () => {
     expect(one).toContain('2 of 4 criteria ticked');
     expect(one).toContain('The board saw no step, no command and no answer.');
     expect(one).toContain('it is left alone. I do not ask this run again for 2 hours.');
+  });
+
+  it('tells when it asked by the clock of this computer, not of the server', async () => {
+    const asked = { ...restart.change, askedAt: at(14, 7, 30) };
+    withActions([{ ...restart, change: asked, reason: 'I asked at 02:30, and there was no answer for 15 minutes.' }]);
+    const own = `I asked at ${clockText(new Date(at(14, 7, 30)))}, and there was no answer for 15 minutes.`;
+    expect(text()).toContain(own);
+    await press(/^Why: /);
+    expect(screen.getByTestId('suggestion-open').textContent).toContain(own);
+  });
+
+  it('tells when a blocked team was asked and answered by the same clock', async () => {
+    const change = { ...answer.change, askedAt: at(14, 7, 30), answeredAt: at(14, 7, 41) };
+    withActions([{ ...answer, change, reason: 'I asked at 02:30. It answered at 02:41:' }]);
+    await press(/^Why: /);
+    expect(screen.getByTestId('suggestion-open').textContent).toContain(
+      `I asked at ${clockText(new Date(at(14, 7, 30)))}. It answered at ${clockText(new Date(at(14, 7, 41)))}:`,
+    );
   });
 
   it('keeps a done check-in in the list without an Undo', () => {
