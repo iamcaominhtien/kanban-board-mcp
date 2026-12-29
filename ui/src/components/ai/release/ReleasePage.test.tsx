@@ -11,7 +11,7 @@ const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../../api/client', () => ({ client: http }));
 
 import { applyAiEvent } from '../../../api/aiRunCache';
-import { OPEN_DIALOG } from '../../../utils/openDialogs';
+import { OPEN_DIALOG, ROLE_DIALOG } from '../../../utils/openDialogs';
 import { OPEN_NEEDS_YOU_EVENT } from '../../aiteam/runLink';
 import { OPEN_SETTINGS_EVENT } from '../../aiteam/settingsLink';
 import { ToastProvider } from '../../Toast';
@@ -1160,6 +1160,19 @@ describe('release.ask', () => {
     expect(screen.queryByRole('dialog', { name: 'Close release 5.12?' })).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(focused()).toBe(close);
+  });
+
+  it('the page counts as an open dialog, and with a window over it there are two', async () => {
+    show(release());
+    await shows('Running');
+    const releasePage = dialog('Release KAN-200');
+    expect(releasePage).toBe(screen.getByTestId('release-page'));
+    expect([...document.querySelectorAll(OPEN_DIALOG)]).toEqual([releasePage]);
+    expect(releasePage.matches(ROLE_DIALOG)).toBe(true);
+    // the chat beside the page stays in use
+    expect(releasePage.hasAttribute('aria-modal')).toBe(false);
+    fireEvent.click(button('Close'));
+    expect(document.querySelectorAll(OPEN_DIALOG)).toHaveLength(2);
   });
 
   it('the copy of a window that fades away is no open window any more', async () => {
