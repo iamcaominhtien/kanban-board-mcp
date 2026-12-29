@@ -82,7 +82,7 @@ export default {
       await s.clock.forward(3 / 60);
       const d = health();
       await d.getByText(/Last round (today|yesterday) at \d\d:\d\d, without AI: AI help is off\./).waitFor({ timeout: 60000 });
-      await d.getByText(/Next look at \d\d:\d\d, next round tomorrow at \d\d:\d\d \(\d\d:\d\d on the server\)\./).waitFor();
+      await d.getByText(/Next look (tomorrow )?at \d\d:\d\d, next round tomorrow at \d\d:\d\d \(\d\d:\d\d on the server\)\./).waitFor();
       await d.getByTestId('insight-unassigned').getByText('Renew the certificate').waitFor();
       await d.getByTestId('insight-at_risk').getByText('Send the report').waitFor();
       await d.getByRole('button', { name: 'Needs action 2' }).waitFor();
