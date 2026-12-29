@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn test_late_only_when_the_computer_started_after_the_time() {
-        let now = Utc::now();
+        let now = kb_base::time::now();
         let ago = |minutes| now - chrono::Duration::minutes(minutes);
         assert!(late(72, now, ago(1)));
         assert!(!late(72, now, ago(600)), "the time was set after it had passed");
