@@ -691,3 +691,106 @@ describe('after the first review', () => {
     expect(storedPlaces()).toBeUndefined();
   });
 });
+
+describe('after the first test round', () => {
+  const full = () =>
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+
+  it.each(['the gallery', 'arranging'])(
+    'keeps the warning after "Done" in %s until the layout is stored',
+    async (from) => {
+      keep([at('review', '1x1', 0, 0)]);
+      await (from === 'arranging' ? arrange() : gallery());
+      const set = full();
+      if (from === 'arranging') await key('ArrowRight');
+      else {
+        await press('.cat:nth-of-type(3)');
+        await press('[data-focus="add:at_work"]');
+      }
+      await button('Done');
+      expect(said("Couldn't save Home.")).toBeTruthy();
+      set.mockRestore();
+      await button('Try again');
+      expect(said("Couldn't save Home.")).toBeNull();
+      expect(focused()).toBe('widgets');
+      const added = from === 'arranging' ? storedAt('review') : storedAt('at_work');
+      expect(added).toEqual(from === 'arranging' ? [1, 0, '1x1'] : [1, 0, '2x1']);
+    },
+  );
+
+  it('says it again when the gallery is opened before the layout is stored', async () => {
+    keep([at('review', '1x1', 0, 0)]);
+    await arrange();
+    full();
+    await key('ArrowRight');
+    await button('Done');
+    await press('[data-focus="widgets"]');
+    expect(find('.gallery [role="alert"]')?.textContent).toContain("Couldn't save Home.");
+  });
+
+  it('gives "Try again" the focus when the layout cannot be read, and the find field after it', async () => {
+    const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('no storage');
+    });
+    await gallery();
+    expect(document.activeElement?.textContent).toBe('Try again');
+    read.mockRestore();
+    await button('Try again');
+    expect(focused()).toBe('find');
+  });
+
+  it('leaves the focus where the person left it, on nothing, when nothing was taken away', async () => {
+    keep([at('review', '1x1', 0, 0)]);
+    await arrange();
+    (document.activeElement as HTMLElement).blur();
+    const [x, y] = slot(BOX, at('review', '1x1', 0, 0));
+    await carry(get$('[data-grab="review"]'), [x + 10, y + 10], [5 * 154, 0]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('gives the focus back to the widget when "Delete" of the last one is undone', async () => {
+    keep([at('review', '1x1', 0, 0)]);
+    await arrange();
+    await key('Delete');
+    expect(focused()).toBe('add-widgets');
+    await key('z', { ctrlKey: true });
+    expect(focused()).toBe('rm:review');
+  });
+
+  it('fades a widget in when its size changes', async () => {
+    const animate = vi.fn();
+    Element.prototype.animate = animate;
+    keep([at('review', '1x1', 0, 0)]);
+    localStorage.setItem(SETTINGS_KEY, localStorage.getItem(SETTINGS_KEY)!.replace('"still"', '"full"'));
+    await arrange();
+    animate.mockClear();
+    await key('ArrowRight', { shiftKey: true });
+    expect(animate).toHaveBeenCalledWith([{ opacity: 0 }, { opacity: 1 }], expect.objectContaining({ duration: 180 }));
+    delete (Element.prototype as Partial<Element>).animate;
+  });
+});
+
+describe('what the design draws', () => {
+  it('leaves the squares under the drop mark to it, and keeps the carried widget’s button on the widget', async () => {
+    keep([at('review', '1x1', 0, 0)]);
+    await arrange();
+    const [x, y] = slot(BOX, at('review', '1x1', 0, 0));
+    await carry(get$('[data-grab="review"]'), [x + 10, y + 10], [5 * 154, 0], false);
+    const mark = get$('.drop').style;
+    const free = [...root.querySelectorAll<HTMLElement>('.free')].map((f) => `${f.style.left} ${f.style.top}`);
+    expect(free).not.toContain(`${mark.left} ${mark.top}`);
+    expect(get$('[data-focus="rm:review"]').style.left).toBe(
+      `${parseFloat(get$('.place.is-carried').style.left) - 20}px`,
+    );
+    fireEvent(window, new MouseEvent('pointerup'));
+  });
+
+  it('opens a search without a match on "Show all again"', async () => {
+    const found = render(<HomeApp scene={{ mode: 'gallery', start: { query: 'calendar', showAllFocused: true } }} />);
+    await wait();
+    expect(document.activeElement?.textContent).toBe('Show all again');
+    found.unmount();
+  });
+});

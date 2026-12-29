@@ -34,8 +34,13 @@ export interface GalleryStart {
   category?: CategoryId;
   query?: string;
   picks?: Record<string, WidgetSize>;
+  /**
+   * "Show all again" has the focus, as the design draws a search without a match. While someone types, the focus stays
+   * in the field.
+   */
+  showAllFocused?: boolean;
   /** A category drawn as under the pointer, held down or reached by Tab. */
-  look?: { category: CategoryId; name: 'is-hover' | 'is-pressed' | 'is-focus' };
+  look?: { category: CategoryId; name: 'is-hover' | 'is-pressed' | 'is-tabbed' };
 }
 
 export interface GalleryProps {
@@ -152,7 +157,7 @@ export function RetryButton({ retry }: { retry: () => void }) {
     button.current?.focus();
   }, []);
   return (
-    <button ref={button} type="button" className="bt bt-sand" onClick={retry}>
+    <button ref={button} type="button" className="bt bt-sand" data-focus="retry" onClick={retry}>
       Try again
     </button>
   );
@@ -258,7 +263,15 @@ export function Gallery(props: GalleryProps) {
             </button>
           </span>
         </div>
-        {layout === 'failed' && <Unread onRead={props.onRead} />}
+        {layout === 'failed' && (
+          <Unread
+            onRead={() => {
+              props.onRead();
+              // its button goes with the failure
+              field.current?.focus();
+            }}
+          />
+        )}
         {layout === 'loading' && loading}
         {arranging.note && <GalleryLine note={arranging.note} arranging={arranging} shown={shown} />}
         <div className="gal-grid" key={searching ? `find ${items.length}` : category}>
@@ -286,7 +299,8 @@ export function Gallery(props: GalleryProps) {
               <div className="btns">
                 <button
                   type="button"
-                  className="bt bt-sand"
+                  className="bt"
+                  autoFocus={start?.showAllFocused}
                   onClick={() => {
                     setQuery('');
                     field.current?.focus();

@@ -26,6 +26,8 @@ export interface Store {
   places: Place[];
   /** The whole list, as it is stored. */
   whole: Place[];
+  /** What is shown could not be stored: it is gone when Home closes. */
+  unsaved: boolean;
   /** Stores what a change of `places` means for the whole list; `false` when it could not be stored. */
   save: (places: Place[]) => boolean;
   /** Stores a whole list, to go back to one; `false` when it could not be stored. */
@@ -101,7 +103,7 @@ export function useStoredPlaces(options: StoreOptions): Store {
 
   const save = (next: Place[]) => restore(merged(design, whole, places, next));
 
-  return { places, whole, save, restore };
+  return { places, whole, unsaved: !sample && kept?.ratio === ratio, save, restore };
 }
 
 /** Whether the stored layout can be read at all. */

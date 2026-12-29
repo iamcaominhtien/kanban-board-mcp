@@ -18,8 +18,6 @@ import type { Arrangement, Note } from './useArrange';
 const GAP = 14;
 /** The width of the bar where the window has room for it. */
 const BAR = 820;
-/** How far up and left a carried widget is lifted, as `--lift` has it. */
-const LIFT = 24;
 
 const written = (size: WidgetSize) => size.replace('x', ' × ');
 
@@ -68,7 +66,7 @@ interface MarksProps {
 function Marks({ box, place, kind, arranging, onPress, held }: MarksProps) {
   const described = useId();
   const key = keyOf(place);
-  const [x, y] = held ? [held.left - LIFT, held.top - LIFT] : slot(box, place);
+  const [x, y] = held ? [held.left, held.top] : slot(box, place);
   const [width, height] = spanOf(place.size);
   const about = place.ticket ?? place.columnName;
   const name = about ? `${kind.name} ${about}` : kind.name;
@@ -205,13 +203,15 @@ export function ArrangeLayer({ box, arranging, snapshot, carried, onPress }: Arr
   const shown = shelfRows(box, rowsAsked(box, others));
   // while a widget is carried, one row more
   const rows = Math.min(carried ? shown + 1 : shown, arranging.grid.rows);
+  const mark = carried?.square && { id: '', size: carried.size, ...carried.square };
   const at = (col: number, row: number, size: WidgetSize = '1x1') => {
     const [left, top] = slot(box, { id: '', size, col, row });
     return { left, top };
   };
   return (
     <>
-      {freeSquares(box.cols, rows, others).map(([col, row]) => (
+      {/* the squares under the drop mark are its own */}
+      {freeSquares(box.cols, rows, mark ? [...others, mark] : others).map(([col, row]) => (
         <span key={`${col},${row}`} className="free" aria-hidden="true" style={at(col, row)}>
           <b>+</b>
         </span>

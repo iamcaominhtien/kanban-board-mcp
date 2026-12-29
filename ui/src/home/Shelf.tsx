@@ -19,10 +19,17 @@ export interface ShelfProps extends Omit<WidgetProps, 'size'> {
   carried?: { key: string; place: Place; left: number; top: number } | null;
 }
 
+/** Where a widget was drawn, and at which size. */
+interface Spot {
+  x: number;
+  y: number;
+  widget: string;
+}
+
 /** Plays each widget's way from where it stood at the last drawing. */
 function useShelfMoves(box: Box, live: boolean) {
   const root = useRef<HTMLDivElement>(null);
-  const last = useRef<{ size: string; spots: Map<string, [number, number]> } | null>(null);
+  const last = useRef<{ size: string; spots: Map<string, Spot> } | null>(null);
   useLayoutEffect(() => {
     const size = `${box.ratio} ${box.width} ${box.height}`;
     const elements = [...(root.current?.querySelectorAll<HTMLElement>('.place[data-key]') ?? [])];
@@ -30,14 +37,14 @@ function useShelfMoves(box: Box, live: boolean) {
     const spots = new Map(
       elements.map((el) => [
         el.dataset.key as string,
-        [Number(el.dataset.x), Number(el.dataset.y)] as [number, number],
+        { x: Number(el.dataset.x), y: Number(el.dataset.y), widget: el.dataset.size as string },
       ]),
     );
     last.current = { size, spots };
     // a window of another size has other places, and the first drawing has nowhere to come from
     if (!live || reducedMotion() || before?.size !== size || !before.spots.size) return;
     elements.forEach((el) => {
-      const [x, y] = spots.get(el.dataset.key as string) as [number, number];
+      const { x, y, widget } = spots.get(el.dataset.key as string) as Spot;
       const old = before.spots.get(el.dataset.key as string);
       if (!old) {
         const frames = [
@@ -45,8 +52,11 @@ function useShelfMoves(box: Box, live: boolean) {
           { opacity: 1, transform: 'none' },
         ];
         el.animate?.(frames, { duration: MOVE.place.ms, easing: MOVE.place.easing });
-      } else if (old[0] !== x || old[1] !== y) {
-        const frames = [{ transform: `translate(${old[0] - x}px, ${old[1] - y}px)` }, { transform: 'none' }];
+      } else if (old.widget !== widget) {
+        // another size is another picture of it: it fades in where it now stands
+        el.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: MOVE.fadeIn.ms, easing: MOVE.fadeIn.easing });
+      } else if (old.x !== x || old.y !== y) {
+        const frames = [{ transform: `translate(${old.x - x}px, ${old.y - y}px)` }, { transform: 'none' }];
         el.animate?.(frames, { duration: MOVE.drop.ms, easing: MOVE.drop.easing });
       }
     });
@@ -76,7 +86,7 @@ export function Shelf({ box, places, live = false, arranged, ring, carried, ...p
         const classes = ['place', held && 'is-carried', ring === key && 'is-seen'].filter(Boolean).join(' ');
         const style: CSSProperties = { left: x, top: y };
         return (
-          <div key={key} className={classes} data-key={key} data-x={x} data-y={y} style={style}>
+          <div key={key} className={classes} data-key={key} data-x={x} data-y={y} data-size={place.size} style={style}>
             <Guard answer={props.snapshot} fallback={<Body {...its} snapshot={null} state="failed" />}>
               <Body {...its} />
             </Guard>

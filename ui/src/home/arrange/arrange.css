@@ -74,7 +74,8 @@
   background-color: var(--navy);
   color: var(--cream);
 }
-.desk .panel .cat.is-focus {
+/* not `is-focus`: the app has a class of that name */
+.desk .panel .cat.is-tabbed {
   outline: var(--space-3) solid var(--ring);
   outline-offset: var(--space-3);
 }
@@ -114,6 +115,10 @@
   left: var(--space-0);
   transform-origin: bottom left;
   pointer-events: none;
+}
+/* who works stands on top of "Ticket": in a picture that would cover the words above it */
+.desk .gal-live .cast-at-ticket {
+  display: none;
 }
 .desk .gal-live > .wg {
   left: var(--space-0);
@@ -192,11 +197,11 @@
   font-size: var(--text-16);
 }
 .desk .gal-none .ask-line {
-  margin: var(--space-10) var(--space-0) var(--space-14);
+  margin: var(--space-10) var(--space-0) var(--space-0);
+  line-height: var(--leading-help);
 }
 .desk .gal-loading {
   display: block;
-  width: var(--size-360);
 }
 
 /* over the shelf while arranging */
@@ -352,4 +357,14 @@
   width: var(--size-134);
   padding: var(--space-0);
   gap: var(--space-8);
+}
+
+/* a category takes its colour, as `motion.ts` times a tint */
+.desk.is-live .gallery .cat {
+  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk.is-live .gallery .cat {
+    transition: none;
+  }
 }

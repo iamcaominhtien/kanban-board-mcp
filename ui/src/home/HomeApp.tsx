@@ -138,10 +138,12 @@ interface LineProps {
   pointer: boolean;
   hold: HoldHandlers;
   onShowNow: () => void;
+  /** Set while the layout could not be stored: stores it. */
+  onSave?: () => void;
 }
 
 /** The one line beside the project, the most pressing first; the orange button of `Header` counts as one. */
-function Lines({ reading, opening, otherWaits, waiting, pointer, hold, onShowNow }: LineProps) {
+function Lines({ reading, opening, otherWaits, waiting, pointer, hold, onShowNow, onSave }: LineProps) {
   // one key for each kind of line: a new one rises while the old one fades
   if (reading.state === 'offline' && reading.since !== null) {
     return <Line key="offline">Not connected since {clock(reading.since)}</Line>;
@@ -151,6 +153,16 @@ function Lines({ reading, opening, otherWaits, waiting, pointer, hold, onShowNow
       <Line key="failed" alert>
         Couldn't read the board.
         <TryAgain retry={reading.retry} />
+      </Line>
+    );
+  }
+  if (onSave) {
+    return (
+      <Line key="unsaved" alert>
+        Couldn't save Home.
+        <button type="button" onClick={onSave}>
+          Try again
+        </button>
       </Line>
     );
   }
@@ -448,6 +460,7 @@ export default function HomeApp({ movement: forced, sample = false, scene }: Hom
                 pointer: held.pointer,
                 hold: held.handlers,
                 onShowNow: showNow,
+                onSave: mode === 'closed' && arranging.unsaved ? arranging.retry : undefined,
               }}
               onWidgets={() => arranging.enter('gallery')}
             />

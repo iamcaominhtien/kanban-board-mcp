@@ -201,5 +201,27 @@ export default {
       await p.locator('.place[data-key="apps"] > .wg').waitFor();
       await apart();
     });
+    await s.step('a layout that cannot be stored stays said after "Done", until it is stored', async () => {
+      await p.evaluate(() => {
+        window.realSetItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => {
+          throw new Error('full');
+        };
+      });
+      await button('Widgets').click();
+      await category('Needs you').click();
+      await button('Take off Review').click();
+      await line("Couldn't save Home. Your change is still here.");
+      await button('Done').click();
+      // beside the project now that the gallery is closed
+      const unsaved = p.getByRole('alert').filter({ hasText: "Couldn't save Home." });
+      await unsaved.waitFor();
+      await p.evaluate(() => {
+        Storage.prototype.setItem = window.realSetItem;
+      });
+      await button('Try again').click();
+      await unsaved.waitFor({ state: 'detached' });
+      await at('review', 'off');
+    });
   },
 };

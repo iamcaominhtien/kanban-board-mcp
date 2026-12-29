@@ -35,7 +35,7 @@ const OPEN: Record<string, Scene> = {
   board: gallery({ start: { category: 'board' } }),
   computer: gallery({ start: { category: 'pc' } }),
   results: gallery({ start: { query: 'review' } }),
-  no_match: gallery({ start: { query: 'calendar' } }),
+  no_match: gallery({ start: { query: 'calendar', showAllFocused: true } }),
   added: gallery({ places: away, note: said('While you were away is on Home. The board gave it a row.') }),
   added_ticket: gallery({
     start: { category: 'work' },
@@ -59,7 +59,7 @@ const OPEN: Record<string, Scene> = {
   which: gallery({ start: { category: 'work' }, note: { text: '', ask: { id: 'ticket', size: '2x1' } } }),
   hover: gallery({ start: { look: { category: 'you', name: 'is-hover' } } }),
   pressed: gallery({ start: { look: { category: 'you', name: 'is-pressed' } } }),
-  focus: gallery({ start: { look: { category: 'you', name: 'is-focus' } } }),
+  focus: gallery({ start: { look: { category: 'you', name: 'is-tabbed' } } }),
 };
 
 /** Checks carried to the square over Claude usage. */

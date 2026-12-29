@@ -172,12 +172,14 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
     return () => clearTimeout(timer);
   }, [ring, sample]);
 
-  /** Says `words` once the places are stored, else that they could not be. */
-  const tell = (stored: boolean, words: Note, inGallery = mode === 'gallery') => {
-    if (stored) return say(words);
+  const unstored = (words: Note, inGallery: boolean): Note => {
     const text = inGallery ? "Couldn't save Home. Your change is still here." : "Couldn't save Home.";
-    return say({ text, bad: true, retry: words });
+    return { text, bad: true, retry: words };
   };
+
+  /** Says `words` once the places are stored, else that they could not be. */
+  const tell = (stored: boolean, words: Note, inGallery = mode === 'gallery') =>
+    say(stored ? words : unstored(words, inGallery));
 
   const remember = () => {
     history.current = [...history.current, store.whole].slice(-UNDO_STEPS);
@@ -275,6 +277,10 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
   const undo = () => {
     const before = history.current.pop();
     if (!before) return say({ text: 'Nothing to undo.' });
+    // "Delete" of the last widget left the focus on "Add widgets": the one that comes back takes it
+    const back = before.find((p) => !store.whole.some((q) => keyOf(q) === keyOf(p)));
+    const from = document.activeElement as HTMLElement | null;
+    if (back && from?.dataset.focus === 'add-widgets') setFocus(`rm:${keyOf(back)}`);
     return tell(store.restore(before), { text: 'Undone.' });
   };
 
@@ -286,8 +292,11 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
     return tell(store.restore(baseline.current), words);
   };
 
+  /** "Try again", in the gallery, while arranging, and beside the project once both are closed. */
   const retry = () => {
-    if (note?.retry && store.restore(store.whole)) say(note.retry);
+    if (!store.restore(store.whole)) return;
+    say(note?.retry ?? null);
+    if (mode === 'closed') setFocus('widgets');
   };
 
   /** Opens the gallery or arranging; from closed there is nothing to take back yet. */
@@ -300,7 +309,8 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
       arranged.current = true;
       baseline.current = store.whole;
     }
-    say(null);
+    // what could not be stored is still to be said
+    say(store.unsaved ? unstored({ text: '' }, to === 'gallery') : null);
     setMode(to);
     setFocus(to === 'gallery' ? 'find' : takeOffAt(drawn(box, places), 0));
   };
@@ -323,6 +333,7 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
   return {
     mode,
     places,
+    unsaved: store.unsaved,
     grid,
     note,
     ring,

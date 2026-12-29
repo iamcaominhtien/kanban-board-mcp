@@ -23,13 +23,23 @@ const named = (focus: string) =>
 function useFocus({ focus, setFocus, mode, places, note }: Arrangement) {
   // what stands where, as one text: the list itself is new at every drawing
   const stands = places.map((p) => `${keyOf(p)} ${p.col} ${p.row} ${p.size}`).join();
+  /** What had the focus last: nothing is moved for a focus the person let go of. */
+  const held = useRef<Element | null>(null);
+  useEffect(() => {
+    const seen = (e: FocusEvent) => (held.current = e.target as Element);
+    document.addEventListener('focusin', seen);
+    return () => document.removeEventListener('focusin', seen);
+  }, []);
   useEffect(() => {
     if (!focus) return;
-    named(focus)?.focus();
+    // a failure the gallery opens with comes first
+    const first = focus === 'find' ? named('retry') : undefined;
+    (first ?? named(focus))?.focus();
     setFocus(null);
   }, [focus, setFocus]);
   useEffect(() => {
     if (mode === 'closed' || document.activeElement !== document.body) return;
+    if (held.current?.isConnected !== false) return;
     named(mode === 'arrange' ? 'add-widgets' : 'find')?.focus();
   }, [focus, mode, stands, note]);
 }
