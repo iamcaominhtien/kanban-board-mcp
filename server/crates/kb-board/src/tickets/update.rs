@@ -13,7 +13,7 @@ use super::schemas::TicketUpdate;
 use super::validate::{
     check_date_order, clean_date, clean_estimate, clean_tags, clean_title, doc_ref_entries, validate_parent,
 };
-use super::{Error, clear_pending_flags, dumps, for_edit, keep_files_early, loads, save, value_error};
+use super::{Error, clear_pending_flags, dumps, for_edit, keep_files_early, loads, releases, save, value_error};
 use crate::ticket_waves::clean_pin;
 use crate::{git_repo, hooks};
 
@@ -125,6 +125,64 @@ fn text_of<'a>(update_data: &'a Map<String, Value>, key: &str) -> Option<&'a str
     update_data.get(key).and_then(Value::as_str)
 }
 
+/// The rules for Done that `ticket` does not meet, one text each. `changes` are the fields sent with the move, which
+/// may switch a rule on or off (null when nothing is sent); blockers in `without` do not count.
+pub(super) async fn done_violations(
+    session: &Session,
+    ticket: &ticket::Model,
+    changes: &Value,
+    without: &[String],
+) -> Result<Vec<String>, Error> {
+    let effective = |key: &str, stored: bool| match changes.get(key) {
+        Some(value) => pyjson::truthy(value),
+        None => stored,
+    };
+    let effective_block_acs = effective("block_done_if_acs_incomplete", ticket.block_done_if_acs_incomplete);
+    let effective_block_tcs = effective("block_done_if_tcs_incomplete", ticket.block_done_if_tcs_incomplete);
+    let effective_block_tester = effective("block_done_if_tester_incomplete", ticket.block_done_if_tester_incomplete);
+    let mut violations: Vec<String> = Vec::new();
+    if effective_block_acs {
+        let acs = loads(&ticket.acceptance_criteria)?;
+        if acs.is_empty() || acs.iter().any(|ac| !ac.get("done").is_some_and(pyjson::truthy)) {
+            violations.push("not all Acceptance Criteria are passed".to_string());
+        }
+    }
+    if effective_block_tcs {
+        let tcs = loads(&ticket.test_cases)?;
+        if tcs.is_empty() || tcs.iter().any(|tc| tc.get("status").and_then(Value::as_str) != Some("pass")) {
+            violations.push("Test Cases are missing or not all passed".to_string());
+        }
+    }
+    if effective_block_tester {
+        let tcs = loads(&ticket.test_cases)?;
+        let all_tester_passed = !tcs.is_empty()
+            && tcs.iter().all(|tc| {
+                tc.get("tester_result").and_then(|r| r.get("status")).and_then(Value::as_str) == Some("pass")
+            });
+        if !all_tester_passed {
+            violations.push("Test Cases are missing or not all passed by a tester".to_string());
+        }
+    }
+    if ticket.status != "done" {
+        // a ticket another one still blocks is not done: finish the blocker, or remove the block if it no longer holds
+        let mut open_blockers: Vec<String> = Vec::new();
+        for bid in loads(&ticket.blocked_by)? {
+            let Some(bid) = bid.as_str().filter(|bid| !without.iter().any(|one| one == bid)) else { continue };
+            let blocker = ticket::Entity::find_by_id(bid).one(session).await?;
+            if let Some(b) = blocker.filter(|b| b.status != "done" && b.status != "wont_do") {
+                open_blockers.push(format!("{} ({})", b.id, b.status));
+            }
+        }
+        if !open_blockers.is_empty() {
+            let names = open_blockers.join(", ");
+            violations.push(format!(
+                "it is blocked by {names}; finish that first, or remove the block if it no longer holds"
+            ));
+        }
+    }
+    Ok(violations)
+}
+
 /// Apply a partial update and log the changes; return None if missing.
 ///
 /// `data` holds the fields to change; unset fields are left alone. Fails with `ValueError` if "wont_do" lacks a
@@ -143,6 +201,11 @@ pub async fn update_ticket(
     let Some(stored) = for_edit(session, ticket_id).await? else {
         return Ok(None);
     };
+    // the goal of a release is its description
+    let new_goal = text_of(&data.fields, "description").is_some_and(|text| text != stored.description);
+    if stored.r#type == "release" && new_goal {
+        releases::keep_approved(session, ticket_id).await?;
+    }
     let mut ticket = stored.clone();
 
     // `data.model_dump(exclude_unset=True)`
@@ -160,6 +223,16 @@ pub async fn update_ticket(
         return value_error(
             "A ticket cannot become a Story, and a Story stays a Story: make a new ticket of type Story.",
         );
+    }
+
+    if new_type.is_some_and(|t| (t == "release") != (ticket.r#type == "release")) {
+        return value_error("A ticket cannot become a release, and a release stays a release: make a new ticket.");
+    }
+    if ticket.r#type == "release" && text_of(&update_data, "parent_id").is_some_and(|p| !p.is_empty()) {
+        return value_error("A release cannot have a parent.");
+    }
+    if let Some(status) = new_status {
+        releases::check_status(session, &ticket, status).await?;
     }
 
     if let Some(title) = update_data.get("title") {
@@ -219,54 +292,7 @@ pub async fn update_ticket(
 
     // When transitioning to "done", enforce block guards
     if new_status == Some("done") {
-        let effective = |key: &str, stored: bool| match update_data.get(key) {
-            Some(value) => pyjson::truthy(value),
-            None => stored,
-        };
-        let effective_block_acs = effective("block_done_if_acs_incomplete", ticket.block_done_if_acs_incomplete);
-        let effective_block_tcs = effective("block_done_if_tcs_incomplete", ticket.block_done_if_tcs_incomplete);
-        let effective_block_tester =
-            effective("block_done_if_tester_incomplete", ticket.block_done_if_tester_incomplete);
-        let mut violations: Vec<String> = Vec::new();
-        if effective_block_acs {
-            let acs = loads(&ticket.acceptance_criteria)?;
-            if acs.is_empty() || acs.iter().any(|ac| !ac.get("done").is_some_and(pyjson::truthy)) {
-                violations.push("not all Acceptance Criteria are passed".to_string());
-            }
-        }
-        if effective_block_tcs {
-            let tcs = loads(&ticket.test_cases)?;
-            if tcs.is_empty() || tcs.iter().any(|tc| tc.get("status").and_then(Value::as_str) != Some("pass")) {
-                violations.push("Test Cases are missing or not all passed".to_string());
-            }
-        }
-        if effective_block_tester {
-            let tcs = loads(&ticket.test_cases)?;
-            let all_tester_passed = !tcs.is_empty()
-                && tcs.iter().all(|tc| {
-                    tc.get("tester_result").and_then(|r| r.get("status")).and_then(Value::as_str) == Some("pass")
-                });
-            if !all_tester_passed {
-                violations.push("Test Cases are missing or not all passed by a tester".to_string());
-            }
-        }
-        if ticket.status != "done" {
-            // a ticket another one still blocks is not done: finish the blocker, or remove the block if it no longer holds
-            let mut open_blockers: Vec<String> = Vec::new();
-            for bid in loads(&ticket.blocked_by)? {
-                let Some(bid) = bid.as_str() else { continue };
-                let blocker = ticket::Entity::find_by_id(bid).one(session).await?;
-                if let Some(b) = blocker.filter(|b| b.status != "done" && b.status != "wont_do") {
-                    open_blockers.push(format!("{} ({})", b.id, b.status));
-                }
-            }
-            if !open_blockers.is_empty() {
-                let names = open_blockers.join(", ");
-                violations.push(format!(
-                    "it is blocked by {names}; finish that first, or remove the block if it no longer holds"
-                ));
-            }
-        }
+        let violations = done_violations(session, &ticket, &Value::Object(update_data.clone()), &[]).await?;
         if !violations.is_empty() {
             return value_error(format!("Cannot move to Done: {}.", violations.join(" and ")));
         }
@@ -380,6 +406,11 @@ pub async fn update_ticket(
     }
 
     session.commit().await?;
+    if ticket.r#type == "release" && ticket.description != stored.description {
+        if let Some(ai) = hooks::ai_runs() {
+            ai.release_goal_changed(&ticket.id).await;
+        }
+    }
     if let Some(status) = new_status.filter(|status| !status.is_empty() && *status != previous_status) {
         // hand the code over: Review pushes and opens the draft PR, Done merges, only when a person moved it (D7)
         if let Some(ai) = hooks::ai_runs() {

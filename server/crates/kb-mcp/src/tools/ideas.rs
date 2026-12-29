@@ -29,6 +29,9 @@ pub async fn get_idea_activity_trail(args: Map<String, Value>) -> ToolResult {
 
 /// Suggest an idea: it lands in the Inbox of the Idea Space for a person to sort.
 pub async fn create_idea_ticket(args: Map<String, Value>) -> ToolResult {
+    if let Some(run) = crate::common::resolve().await? {
+        run.may_write()?;
+    }
     let description = arg_str(&args, "description");
     let (project_id, why, ticket_id) =
         (arg_str(&args, "project_id"), arg_str(&args, "why"), arg_str(&args, "ticket_id"));

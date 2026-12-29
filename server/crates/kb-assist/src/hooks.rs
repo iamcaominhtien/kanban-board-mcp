@@ -317,7 +317,11 @@ impl AssignHook for Assign {
 /// The text of a failed ticket call (`str(exc)`).
 fn ticket_message(err: tickets::Error) -> String {
     match err {
-        tickets::Error::Value(message) | tickets::Error::NoResult(message) | tickets::Error::Other(message) => message,
+        tickets::Error::Value(message)
+        | tickets::Error::Conflict(message)
+        | tickets::Error::Forbidden(message)
+        | tickets::Error::NoResult(message)
+        | tickets::Error::Other(message) => message,
         tickets::Error::Db(err) => err.to_string(),
     }
 }

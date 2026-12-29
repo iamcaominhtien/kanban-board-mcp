@@ -60,6 +60,7 @@ const TYPE_OPTIONS: { value: IssueType | 'all'; label: string }[] = [
   { value: 'feature', label: 'Feature' },
   { value: 'chore', label: 'Chore' },
   { value: 'story', label: 'Story' },
+  { value: 'release', label: 'Release' },
 ];
 
 const PRIORITY_OPTIONS: { value: Priority | 'all'; label: string }[] = [

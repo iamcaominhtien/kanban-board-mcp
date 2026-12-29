@@ -87,7 +87,9 @@ impl From<kb_board::tickets::Error> for Error {
     fn from(err: kb_board::tickets::Error) -> Self {
         match err {
             // `AssistError` is a `ValueError`, and so is what the tickets raise: callers that catch one catch both
-            kb_board::tickets::Error::Value(message) => Error::Value(message),
+            kb_board::tickets::Error::Value(message)
+            | kb_board::tickets::Error::Conflict(message)
+            | kb_board::tickets::Error::Forbidden(message) => Error::Value(message),
             kb_board::tickets::Error::Db(err) => Error::Db(err),
             kb_board::tickets::Error::NoResult(message) | kb_board::tickets::Error::Other(message) => {
                 Error::Other(message)

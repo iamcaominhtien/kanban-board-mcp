@@ -18,6 +18,8 @@ export type NotificationKind =
   | 'budget_warning'
   | 'access_request'
   | 'day_card'
+  /** Once a day: what joined, what is next and what was chosen; `data.blocks` holds one part for each release. */
+  | 'morning_note'
   /** A workflow step cannot start, or a ticket reached its token cap (target: the flag; `data.flag` says which). */
   | 'workflow_blocked';
 

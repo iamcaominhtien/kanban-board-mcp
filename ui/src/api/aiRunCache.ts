@@ -4,6 +4,7 @@ import type { AiMessageEvent, AiRun, AiRunEvent, AiRunFull, AiStepEvent, BoardRu
 import { aiKeys, type AiBoardData } from './ai';
 import { checkKeys } from './aiChecks';
 import { readQuestionsAgain } from './questions';
+import { releaseKeys } from './aiReleases';
 import { resetRunCounters, setRunCounter } from './runCounters';
 
 /** Steps by seq, oldest first, each seq once (a later copy replaces an earlier one: its output may have arrived). */
@@ -229,6 +230,15 @@ function refreshChecks(qc: QueryClient, data: string) {
   }
 }
 
+/** `release`: a release or one of its tickets changed; whatever shows one is read again at once. */
+function refreshReleases(qc: QueryClient, data: string): boolean {
+  if (!RELEASE_TYPED.test(data)) return false;
+  void qc.invalidateQueries({ queryKey: releaseKeys.all });
+  return true;
+}
+
+const RELEASE_TYPED = /^\{\s*"type"\s*:\s*"release"/;
+
 // `{"type": "ai.…"` at the start: how the server writes a typed AI event (events.publish_typed)
 const AI_TYPED = /^\{\s*"type"\s*:\s*"ai\./;
 const AI_QUESTION = /^\{\s*"type"\s*:\s*"ai\.question"/;
@@ -247,6 +257,7 @@ export function applyAiEvent(qc: QueryClient, data: string): boolean {
   }
   const ev = parseAiEvent(data);
   if (!ev) {
+    if (refreshReleases(qc, data)) return true;
     refreshChecks(qc, data);
     return AI_TYPED.test(data);
   }

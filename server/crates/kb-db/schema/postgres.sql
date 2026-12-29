@@ -34,6 +34,8 @@ CREATE TABLE ai_account_state (
 	held_until VARCHAR, 
 	held_reason VARCHAR, 
 	updated_at VARCHAR, 
+	keep_five_hour INTEGER NOT NULL, 
+	keep_week INTEGER NOT NULL, 
 	PRIMARY KEY (key)
 );
 
@@ -1809,3 +1811,48 @@ CREATE INDEX ix_ai_question_project_id ON ai_question (project_id);
 CREATE INDEX ix_ai_question_run_id ON ai_question (run_id);
 
 CREATE INDEX ix_ai_question_ticket_id ON ai_question (ticket_id);
+
+CREATE TABLE "release" (
+	ticket_id VARCHAR NOT NULL, 
+	project_id VARCHAR NOT NULL, 
+	version VARCHAR NOT NULL, 
+	branch VARCHAR NOT NULL, 
+	base_branch VARCHAR NOT NULL, 
+	state VARCHAR NOT NULL, 
+	pause_reason VARCHAR NOT NULL, 
+	approved_by VARCHAR, 
+	approved_at VARCHAR, 
+	pr_number INTEGER, 
+	pr_url VARCHAR, 
+	created_at VARCHAR NOT NULL, 
+	goal VARCHAR, 
+	points VARCHAR, 
+	last_look VARCHAR, 
+	PRIMARY KEY (ticket_id)
+);
+
+CREATE INDEX ix_release_project_id ON "release" (project_id);
+
+CREATE TABLE release_ticket (
+	id VARCHAR NOT NULL, 
+	release_id VARCHAR NOT NULL, 
+	ticket_id VARCHAR NOT NULL, 
+	position INTEGER NOT NULL, 
+	state VARCHAR NOT NULL, 
+	attempts INTEGER NOT NULL, 
+	reason VARCHAR NOT NULL, 
+	joined_commit VARCHAR, 
+	joined_at VARCHAR, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_release_ticket_release_id ON release_ticket (release_id);
+
+CREATE INDEX ix_release_ticket_ticket_id ON release_ticket (ticket_id);
+
+CREATE TABLE release_driver (
+	id VARCHAR NOT NULL, 
+	owner VARCHAR NOT NULL, 
+	expires_at VARCHAR NOT NULL, 
+	PRIMARY KEY (id)
+);

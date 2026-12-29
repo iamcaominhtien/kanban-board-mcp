@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 use super::reply::{self, Detail};
 use super::routing::{Op, batch, params_of, route};
-use crate::common::{self, ToolError, ToolResult, arg_bool, arg_str, arg_text};
+use crate::common::{self, ToolError, ToolResult, arg_bool, arg_list, arg_object, arg_str, arg_text};
 use crate::operations as ops;
 
 /// The parameters of `add_work_log` as Pydantic's `validate_call` reads them: the role is one of the board's, where
@@ -284,6 +284,23 @@ pub const ITEM_OPS: &[((&str, &str), Op)] = &[
             &["note", "commit"],
         )
         .rename(&[("item_id", "criterion_id")]),
+    ),
+    (
+        ("goal", "read"),
+        Op::new(|a| Box::pin(async move { ops::read_goal(&arg_text(&a, "ticket_id")).await }), &["ticket_id"], &[]),
+    ),
+    (
+        ("goal", "write"),
+        Op::new(
+            |a| {
+                Box::pin(async move {
+                    let (fields, said, points) = (arg_object(&a, "goal"), arg_str(&a, "said"), arg_list(&a, "points"));
+                    ops::write_goal(&arg_text(&a, "ticket_id"), fields, said, points).await
+                })
+            },
+            &["ticket_id"],
+            &["goal", "said", "points"],
+        ),
     ),
     (
         ("finding", "add"),

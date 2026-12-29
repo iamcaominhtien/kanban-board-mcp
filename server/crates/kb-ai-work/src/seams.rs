@@ -21,6 +21,9 @@ pub trait Runs: Send + Sync {
     /// (a running one gets it as a message, else a run starts). The dict it returns holds `run_id` (a run that was
     /// started or reached) and `delivered` (how); the error is the text of the exception Python would raise.
     async fn deliver_to_ticket(&self, ticket_id: &str, text: &str, by: &str, trigger: &str) -> Result<Value, String>;
+
+    /// `runs.cancel_for_ticket(ticket_id, by, reason)`: cancels every run of the ticket that has not ended.
+    async fn cancel_for_ticket(&self, ticket_id: &str, by: &str, reason: &str) -> Result<(), String>;
 }
 
 static RUNS: RwLock<Option<Arc<dyn Runs>>> = RwLock::new(None);

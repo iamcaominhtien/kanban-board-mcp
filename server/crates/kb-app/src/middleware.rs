@@ -110,16 +110,28 @@ pub async fn record_activity_actor(request: Request, next: Next) -> Response {
         };
         // on the ticket routes a run's token says it is that run, as on the MCP endpoint: it may not decline a
         // must-fix finding there either, and what it records carries its name
-        let run_token =
-            guard::request_token_of(&header("authorization")).filter(|_| request.uri().path().starts_with("/tickets/"));
+        // (and on the routes of a release: it may not accept a ticket or approve anything; and where a person says how
+        // much a team may use while it works alone: it may not give itself more; and it answers no question of a person)
+        let path = request.uri().path();
+        let of_a_run = path.starts_with("/tickets/")
+            || path == "/releases"
+            || path.starts_with("/releases/")
+            || path.starts_with("/questions/")
+            || (path.starts_with("/projects/") && (path.ends_with("/ai/alone") || path.ends_with("/ai/settings")));
+        let run_token = guard::request_token_of(&header("authorization")).filter(|_| of_a_run);
         (actor_name(&header("x-actor")), header("x-origin"), run_token)
     };
+    let changes = !matches!(request.method().as_str(), "GET" | "HEAD" | "OPTIONS");
     ctx::scope(async move {
         let token = activity::set_actor(Some(if actor.is_empty() { activity::HUMAN_ACTOR } else { &actor }));
         let origin_token = activity::set_origin(Some(origin.as_str()));
         let response = match run_token {
             None => next.run(request).await,
             Some(run_token) => match guard::context_for_token(&run_token).await {
+                // a run that only reads changes nothing here either
+                Ok(context) if changes && context.only_reads() => {
+                    (StatusCode::FORBIDDEN, Json(json!({"detail": guard::ONLY_READS}))).into_response()
+                }
                 Ok(context) => {
                     let entered = guard::enter(&context);
                     let response = next.run(request).await;

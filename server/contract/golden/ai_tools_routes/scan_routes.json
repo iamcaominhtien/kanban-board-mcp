@@ -690,6 +690,21 @@
         "knowledge_shared": false,
         "lessons_in_prompt": 20,
         "live_messages": true,
+        "max_tickets": 1,
+        "may_decide": {
+         "decides": [
+          "Names in the code, the order of the work",
+          "Which role to call, and how often",
+          "Wording, spacing, a colour from the design",
+          "Joining a ticket into the release branch, after the Done check"
+         ],
+         "defaults": [
+          "Then it goes on with the suggestion",
+          "Every ticket built on it carries the mark",
+          "These choices come first in the demo"
+         ]
+        },
+        "morning_note": "08:00",
         "question_wait_minutes": 10,
         "worktrees": {
           "base_branch": null,
@@ -740,6 +755,21 @@
         "knowledge_shared": false,
         "lessons_in_prompt": 20,
         "live_messages": true,
+        "max_tickets": 1,
+        "may_decide": {
+         "decides": [
+          "Names in the code, the order of the work",
+          "Which role to call, and how often",
+          "Wording, spacing, a colour from the design",
+          "Joining a ticket into the release branch, after the Done check"
+         ],
+         "defaults": [
+          "Then it goes on with the suggestion",
+          "Every ticket built on it carries the mark",
+          "These choices come first in the demo"
+         ]
+        },
+        "morning_note": "08:00",
         "question_wait_minutes": 10,
         "worktrees": {
           "base_branch": null,

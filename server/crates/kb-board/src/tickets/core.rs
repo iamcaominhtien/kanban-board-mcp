@@ -15,7 +15,7 @@ use super::search::rank;
 use super::validate::{
     MAX_AC_TEXT, check_date_order, clean_date, clean_estimate, clean_tags, clean_text, clean_title, validate_parent,
 };
-use super::{Error, dumps, value_error};
+use super::{Error, dumps, releases, value_error};
 
 /// List a project's tickets with optional status, priority and text filters.
 ///
@@ -125,6 +125,8 @@ pub struct NewTicket<'a> {
     /// Criteria to start with, one checkable condition each. Written with the ticket, so the AI team's intake (which
     /// may take a new ticket at once) never sees it without them.
     pub acceptance_criteria: Option<&'a [String]>,
+    /// The version of a ticket of type "release", which needs one; no other type has it.
+    pub version: Option<&'a str>,
 }
 
 impl<'a> NewTicket<'a> {
@@ -144,6 +146,7 @@ impl<'a> NewTicket<'a> {
             created_by: None,
             assignee: None,
             acceptance_criteria: None,
+            version: None,
         }
     }
 }
@@ -180,7 +183,7 @@ pub async fn create_ticket_once(
     new: NewTicket<'_>,
     request_key: Option<&str>,
 ) -> Result<CreatedOnce, Error> {
-    let content = json!([
+    let mut content = json!([
         new.title,
         new.r#type,
         new.priority,
@@ -195,12 +198,18 @@ pub async fn create_ticket_once(
         new.created_by,
         new.acceptance_criteria,
     ]);
+    if let (Some(version), Some(fields)) = (new.version, content.as_array_mut()) {
+        // only a release has one: the keys of the other tickets stay what they were
+        fields.push(json!(version));
+    }
     let key = RequestKey::new(&format!("ticket:{project_id}"), request_key, &content);
     if let Some(key) = &key {
         let claim = requests::claim(session, key).await?;
         let same = matches!(claim, Claim::Same(_));
         if let Claim::Same(made) | Claim::Other(made) = claim {
             if let Some(ticket) = ticket::Entity::find_by_id(made.as_str().unwrap_or_default()).one(session).await? {
+                // the claim is a write: ended here, or the caller's next one waits for it
+                session.commit().await?;
                 return Ok(if same { CreatedOnce::Again(Box::new(ticket)) } else { CreatedOnce::KeyUsed(ticket.id) });
             }
         }
@@ -219,6 +228,14 @@ pub async fn create_ticket_once(
 /// As [`create_ticket`].
 pub async fn insert_ticket(session: &Session, project_id: &str, new: NewTicket<'_>) -> Result<ticket::Model, Error> {
     let title = clean_title(Some(new.title))?;
+    let version = match (new.r#type, new.version) {
+        ("release", None) => return value_error("A release needs a version: make it with POST /api/releases."),
+        ("release", version) => Some(releases::clean_version(version)?),
+        _ => None,
+    };
+    if version.is_some() && new.parent_id.is_some_and(|p| !p.is_empty()) {
+        return value_error("A release cannot have a parent.");
+    }
     let tags = clean_tags(new.tags)?;
     let estimate = clean_estimate(new.estimate)?;
     let due_date = clean_date(new.due_date, "Due date")?;
@@ -309,6 +326,9 @@ pub async fn insert_ticket(session: &Session, project_id: &str, new: NewTicket<'
         row.project_id = Set(project_id.to_string());
         row.created_by = Set(created_by);
         row.insert(session).await?;
+    }
+    if let Some(version) = version {
+        releases::insert_release(session, &ticket, &version).await?;
     }
     Ok(ticket)
 }

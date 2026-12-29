@@ -367,12 +367,17 @@ pub async fn remove(
         let rows = impact.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
         rows.iter().filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string)).collect()
     };
+    // before its tickets go to somebody else: a release that counted on it is paused
+    if let Err(err) = kb_ai_work::releases::team_gone(session, &member).await {
+        return Err(Error::Other(err.to_string()));
+    }
     let assignee = if tickets == "reassign" { json!(reassign_to) } else { Value::Null };
     for ticket_id in ids("open_tickets") {
         tickets::update_ticket(session, &ticket_id, &TicketUpdate::of("assignee", assignee.clone())).await.map_err(
             |err| match err {
                 tickets::Error::Value(message) => Error::Value(message),
                 tickets::Error::Db(err) => Error::Db(err),
+                tickets::Error::Conflict(message) | tickets::Error::Forbidden(message) => Error::Value(message),
                 tickets::Error::NoResult(message) | tickets::Error::Other(message) => Error::Other(message),
             },
         )?;

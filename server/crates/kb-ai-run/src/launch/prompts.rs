@@ -5,16 +5,17 @@ use std::collections::HashSet;
 
 use kb_ai::context::{RunContext, TicketBlockOptions, instruction_block, ticket_block};
 use kb_ai::providers::merged_config;
-use kb_ai::store::{ai_names, loads};
+use kb_ai::store::{ai_names, get_settings, loads};
 use kb_ai_know::knowledge;
 use kb_ai_know::roles::Role;
+use kb_ai_work::releases;
 use kb_base::{pyjson, pytext};
 use kb_db::Session;
 use kb_db::entities::{ai_run, ai_team, member, project, ticket};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
 
-use super::{Error, run_note};
+use super::{ASK_NOTE, Error, GOAL_NOTE, PLANNING_NOTE, run_note};
 use crate::seams;
 
 /// roles that change the repository's code
@@ -193,6 +194,37 @@ pub fn board_rules(
     lines.join("\n")
 }
 
+/// Puts `more` lines at the end of the trusted block the rules are in.
+fn add_to_rules(rules: &mut String, more: &[String]) {
+    const END: &str = "</board trusted>";
+    if more.is_empty() || !rules.ends_with(END) {
+        return;
+    }
+    rules.truncate(rules.len() - END.len());
+    for line in more {
+        rules.push_str(line);
+        rules.push('\n');
+    }
+    rules.push_str(END);
+}
+
+/// What the lead is told when its ticket is, or is in, a release: what it may decide alone and what waits for a person.
+async fn release_rules(session: &Session, run: &ai_run::Model) -> Result<Vec<String>, Error> {
+    use kb_board::tickets::releases as board;
+    let Some(ticket_id) = run.ticket_id.as_deref() else { return Ok(Vec::new()) };
+    let leads = board::release_of(session, ticket_id).await?.is_some();
+    if !leads && board::open_release_with(session, ticket_id).await?.is_none() {
+        return Ok(Vec::new());
+    }
+    let settings = get_settings(session, &run.project_id).await?;
+    let mut lines = vec![String::new()];
+    lines.extend(kb_ai::ops::decide_rules(&kb_ai::ops::get(Some(&settings))));
+    if leads {
+        lines.push("At the end of this release keep at most 3 lessons.".to_string());
+    }
+    Ok(lines)
+}
+
 /// The trusted rules every role (subagent) of a run gets.
 pub fn subagent_rules(ctx: &RunContext, workspace: Option<&str>) -> String {
     let mut lines: Vec<String> = vec![
@@ -299,6 +331,7 @@ pub async fn build_prompt(
     };
     let mut system =
         board_rules(&ctx, project.as_ref().map_or("", |p| p.name.as_str()), opts.team_roles, opts.live, opts.workspace);
+    add_to_rules(&mut system, &release_rules(session, run).await?);
     let known = knowledge::for_run(session, run, profile).await?;
     if !known.is_empty() {
         system.push_str(&format!("\n\n{known}"));
@@ -355,6 +388,17 @@ pub async fn build_prompt(
     }
     if let Some(note) = opts.note.filter(|n| !n.is_empty()) {
         parts.push(note.to_string());
+    }
+    if let Some(ticket) = ticket.as_ref().filter(|_| run.mode == "work") {
+        if releases::is_planning(session, ticket).await? {
+            let asks_goal = run.instruction.starts_with(kb_board::tickets::goal::ASK_LEAD);
+            parts.push(if asks_goal { GOAL_NOTE } else { PLANNING_NOTE }.to_string());
+        } else if run.trigger != releases::driving::ASKS {
+            parts.extend(releases::told_to_run(session, &ticket.id).await?);
+        }
+    }
+    if run.mode == "ask" {
+        parts.push(ASK_NOTE.to_string());
     }
     parts.push(instruction_block(&ctx, &run.instruction, !names.contains(&run.started_by)));
     if let Some(note) = run_note(&run.trigger) {

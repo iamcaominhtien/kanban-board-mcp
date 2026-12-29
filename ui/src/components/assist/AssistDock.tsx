@@ -12,6 +12,7 @@ import { PanelResizer, panelSizing } from '../PanelResizer';
 import './assist.css';
 import { ContextMeter } from './ContextMeter';
 import { LineIcon } from '../ui/LineIcon';
+import { ROLE_DIALOG } from '../../utils/openDialogs';
 import { ReplyTray, SelectToReply, UserText, composeReplies, useQuoteReplies } from './quoteReplies';
 
 /** `size` is said in the description; `warn` is the one cost that is drawn as an orange chip (design B8). */
@@ -276,7 +277,7 @@ export function AssistDock() {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || panel.maximized) return;
       const target = e.target instanceof Element ? e.target : null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
-      if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+      if (document.querySelector(`${ROLE_DIALOG}, [aria-modal="true"]`)) return;
       closeDock();
     };
     window.addEventListener('keydown', onKey);

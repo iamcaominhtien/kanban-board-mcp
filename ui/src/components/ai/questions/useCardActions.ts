@@ -6,13 +6,14 @@ import type { AnswerBody, Question } from '../../../types/questions';
 export const NOTICE_MS = 10_000;
 
 /** What did not reach the board; an answer keeps its body for "Try again". */
-export type Failure = { kind: 'send'; body: AnswerBody } | { kind: 'undo' } | { kind: 'later' };
+export type Failure =
+  { kind: 'send'; body: AnswerBody } | { kind: 'joined'; words: string } | { kind: 'undo' } | { kind: 'later' };
 
 export type Notice = 'undone' | 'late';
 
 const conflict = (err: unknown) => (err as { response?: { status?: number } })?.response?.status === 409;
-const sentAlready = (err: unknown) =>
-  (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail === 'Already sent';
+const detailOf = (err: unknown) => (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+const sentAlready = (err: unknown) => detailOf(err) === 'Already sent';
 
 /** An answer this card sent: `landed` once the row has moved on. */
 interface Sent {
@@ -35,7 +36,7 @@ export function useCardActions(question: Question) {
   // the row comes back a moment after the request: until then the card stays on its way
   if (sent && !sent.landed && sent.from !== state) setSent({ ...sent, landed: true });
   // taken back in another window: the next answer is not this one
-  if (sent?.landed && state === 'open') setSent(null);
+  if (sent?.landed && (state === 'open' || state === 'defaulted')) setSent(null);
   if (undoing && state !== 'answering') setUndoing(false);
 
   useEffect(() => {
@@ -53,8 +54,11 @@ export function useCardActions(question: Question) {
         keep(await questionsApi.answer(id, body));
       } catch (err) {
         setSent(null);
+        const words = conflict(err) ? detailOf(err) : undefined;
+        // the work is built in: the board says where to change it, and the row alone would not
+        if (words?.includes('has joined already')) setFailure({ kind: 'joined', words });
         // someone else was first, or it is withdrawn: the row says which
-        if (conflict(err)) refresh();
+        else if (conflict(err)) refresh();
         else setFailure({ kind: 'send', body });
       }
     },

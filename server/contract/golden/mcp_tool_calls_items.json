@@ -30,7 +30,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool ticket_items: 1 validation error for ticket_itemsArguments\nitem\n  Input should be 'comment', 'work_log', 'criterion', 'sub_task', 'test_case', 'attachment' or 'finding' [type=literal_error, input_value='label', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/literal_error"
+        "text": "Error executing tool ticket_items: 1 validation error for ticket_itemsArguments\nitem\n  Input should be 'comment', 'work_log', 'criterion', 'sub_task', 'test_case', 'attachment', 'finding' or 'goal' [type=literal_error, input_value='label', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/literal_error"
       }
     ],
     "isError": true
@@ -39,7 +39,7 @@
     "content": [
       {
         "type": "text",
-        "text": "Error executing tool ticket_items: 1 validation error for ticket_itemsArguments\naction\n  Input should be 'add', 'update', 'delete', 'toggle', 'restore', 'record_run', 'record_result' or 'list' [type=literal_error, input_value='like', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/literal_error"
+        "text": "Error executing tool ticket_items: 1 validation error for ticket_itemsArguments\naction\n  Input should be 'add', 'update', 'delete', 'toggle', 'restore', 'record_run', 'record_result', 'list', 'read' or 'write' [type=literal_error, input_value='like', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/literal_error"
       }
     ],
     "isError": true

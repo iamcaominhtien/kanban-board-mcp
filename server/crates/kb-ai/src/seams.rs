@@ -15,7 +15,7 @@
 //! | `TicketRuns::on_status` | `ai_worktrees.on_status(...)` | `worktrees` |
 //! | `TeamNames::check_name` | `teams.check_name(...)` (the board's `AiTeamsHook`) | `teams` |
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 
 /// `runs.BOARD_CLOSED`: the stop code of a run ended because the board (or the computer) closed under it.
 pub const BOARD_CLOSED: &str = "board_closed";
@@ -65,6 +65,27 @@ pub trait TicketRuns: Send + Sync {
     async fn wake_new_assignee(&self, ticket_id: &str, assignee_id: &str, by: &str) -> kb_base::ApiResult<()>;
     /// `ai_worktrees.on_status(ticket_id, status, previous, by_ai=)`: started in the background.
     fn on_status(&self, ticket_id: &str, status: &str, previous: &str, by_ai: bool);
+}
+
+/// What the board's ticket code asks of the releases (`kb_ai_work::releases`, issue #494).
+#[async_trait::async_trait]
+pub trait Releases: Send + Sync {
+    /// The goal of a release was changed: a running one waits until it is approved again.
+    async fn goal_changed(&self, release_id: &str);
+    /// A ticket these open releases listed was deleted: each is looked at again.
+    async fn lost_ticket(&self, release_ids: &[String]);
+}
+
+static RELEASES: RwLock<Option<Arc<dyn Releases>>> = RwLock::new(None);
+
+/// Fill the releases seam (a later call replaces the earlier one).
+pub fn set_releases(releases: Option<Arc<dyn Releases>>) {
+    *RELEASES.write().unwrap_or_else(PoisonError::into_inner) = releases;
+}
+
+/// The releases seam, when `kb-ai-work` is registered.
+pub fn releases() -> Option<Arc<dyn Releases>> {
+    RELEASES.read().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
 static TICKET_RUNS: RwLock<Option<Arc<dyn TicketRuns>>> = RwLock::new(None);

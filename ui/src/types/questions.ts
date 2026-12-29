@@ -27,13 +27,30 @@ export interface QuestionAnswer {
   change?: boolean;
 }
 
+/** What a question of the board is about, and what came of its answer. */
+export interface BoardAction {
+  /** `release_ticket`: a ticket that was set aside; `release_blocked`: nothing is left that can start. */
+  kind?: string;
+  /** The key of the release, and its version. */
+  release?: string;
+  version?: string;
+  ticket?: string;
+  missing?: string[];
+  /** What the board did with the answer, as a sentence. */
+  result?: string;
+  /** The board could not do it. */
+  failed?: boolean;
+  /** The release is ready: the answer cannot be changed any more. */
+  closed?: boolean;
+}
+
 export interface Question {
   id: string;
   projectId: string;
   ticketId: string | null;
   runId: string | null;
   asker: QuestionAsker;
-  action: { kind?: string; release?: string; missing?: string[] } | null;
+  action: BoardAction | null;
   level: 'stops' | 'can_wait';
   reversible: boolean;
   text: string;

@@ -38,6 +38,9 @@ pub async fn startup() -> Result<Running, DatabaseError> {
     kb_notify::start();
     // what the last run of the board left checking is stopped and marked as cancelled
     kb_ai_work::checks::recover().await.map_err(DatabaseError::from)?;
+    kb_ai_work::releases::start();
+    kb_ai_work::releases::morning::start();
+    kb_ai_run::driver::start();
     kb_ai_work::github::start();
     let rescans = tokio::spawn(rescan_loop());
     let docs_convert = tokio::spawn(docs_convert_loop());
@@ -107,7 +110,10 @@ async fn rescan_loop() {
 
 /// Stop the background work, in the reverse order of `startup`.
 pub async fn shutdown(running: Running) {
+    // first what starts work, then what works
+    kb_ai_run::driver::shutdown().await;
     kb_ai_work::checks::shutdown().await;
+    kb_ai_work::releases::shutdown().await;
     kb_ai_work::github::stop().await;
     running.rescans.abort();
     running.docs_convert.abort();

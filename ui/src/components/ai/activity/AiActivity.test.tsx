@@ -51,6 +51,7 @@ function wire({ runs = [] as AiRun[], worktree = null as unknown, questions = []
   http.get.mockImplementation(async (url: string) => {
     if (url === '/tickets/KAN-1/ai/runs') return { data: runs };
     if (url === '/tickets/KAN-1/ai/worktree') return { data: worktree };
+    if (url === '/tickets/KAN-1/release') return { data: null };
     if (url === '/tickets/KAN-1') return { data: ticket };
     if (url === '/projects/p/ai/settings') return { data: { projectId: 'p', runMemoryLimitMb: 2048, ops: {} } };
     if (url === '/projects/p/ai/board') return { data: { tickets: {} } };

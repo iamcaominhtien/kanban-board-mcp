@@ -180,6 +180,34 @@ async function releaseChecks(s) {
   );
 
   await s.step(
+    "a long output is reached and scrolled with the keyboard alone",
+    async () => {
+      const lines = Array.from({ length: 60 }, (_, at) => `line ${at + 1}`);
+      commit(`${lines.join("\n")}\nok: the last line\n`);
+      const { d, section } = await checks();
+      await section.getByRole("button", { name: "Run the checks" }).click();
+      await state(section, "test", "Passed");
+      await section
+        .getByRole("button", { name: "Show output of Tests" })
+        .focus();
+      await p.keyboard.press("Enter");
+      const output = section.getByLabel("End of the output");
+      await output.getByText("ok: the last line").waitFor();
+      const top = () => output.evaluate((el) => el.scrollTop);
+      const reached = () =>
+        output.evaluate((el) => el === document.activeElement);
+      for (let at = 0; at < 3 && !(await reached()); at += 1)
+        await p.keyboard.press("Tab");
+      if (!(await reached())) throw new Error("Tab does not reach the output");
+      const before = await top();
+      await p.keyboard.press("PageUp");
+      await until(async () => (await top()) < before, "the output scrolls up");
+      await shot(section, "checks-output-keyboard");
+      await d.getByRole("button", { name: "Close", exact: true }).click();
+    },
+  );
+
+  await s.step(
     "journey 2: break a test, commit, run again: failed, with the failing line visible",
     async () => {
       const head = commit("✗ add() returns the difference\n");
@@ -744,6 +772,428 @@ export default {
       for (const key of ["ALP-6", "ALP-7"]) {
         if ((await rowOf(key)).state !== "open") throw new Error(`a press beside the choice answered ${key}`);
       }
+    });
+
+    // The goal of a release (issue #495), journey 1: one sentence, the PM, two clicks, and it may be planned.
+    let goalRelease = "";
+    // the release of three tickets that goes by itself, taken to Go at the end
+    let aloneRelease = "";
+    await s.step("goal: type one sentence, ask the PM, answer two points, and Plan it turns on", async () => {
+      const point = (text, yes, no) => ({
+        text,
+        options: [
+          { label: yes, suggested: true, line: `Decided: ${yes}` },
+          { label: no, line: `Decided: ${no}` },
+        ],
+      });
+      const written = {
+        goal: { for_whom: "People who open the same board every day.", done_when: ["Reload: the filters are on"] },
+        said: "The board remembers how you left it.",
+        points: [
+          point("Are filters kept for each project?", "For each project", "One for all"),
+          point("Someone may not see the board. What do they get?", "A clear message", "The sign-in page"),
+        ],
+      };
+      const made = await api("GET", "/projects");
+      const pid = (made.projects ?? made)[0].id;
+      await api("POST", `/projects/${pid}/ai/teams`, {
+        name: "Product team",
+        working_dir: s.server.dirs.repo,
+        pack_key: "feature_ui",
+      });
+      const release = await api("POST", "/releases", { project_id: pid, title: "Filters that stay", version: "7.0" });
+      s.server.fake({ FAKE_CLAUDE_MODE: "v2", FAKE_CLAUDE_GOAL: JSON.stringify(written) });
+      const page = p.getByTestId("release-page");
+      const off = async (button) => (await button.getAttribute("aria-disabled")) === "true";
+      const open = async () => {
+        await home(s);
+        await p
+          .getByRole("button", { name: new RegExp(`${release.key} `) })
+          .first()
+          .click();
+        await page.getByRole("heading", { name: "Release 7.0, Filters that stay" }).waitFor();
+      };
+      await open();
+      await page.getByText("No goal yet").waitFor();
+      const plan = page.getByRole("button", { name: "Plan it" });
+      if (!(await off(plan))) throw new Error("an empty goal can be planned");
+      const goal = page.getByRole("textbox", { name: "The goal" });
+      await goal.fill("People keep their filters when they come back tomorrow.");
+      await goal.press("Enter");
+      await page.getByText("Not asked yet", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Ask the PM" }).click();
+      await page.getByText("2 points are not clear yet").waitFor({ timeout: 40000 });
+      await page.getByText("Works when both points are answered.").waitFor();
+      await page.getByRole("button", { name: /For each project/ }).click();
+      await page.getByText("1 point is not clear yet").waitFor();
+      await page.getByRole("button", { name: /A clear message/ }).click();
+      await page.getByText("Nothing is open. Smaller choices are taken for you and marked.").waitFor();
+      await open();
+      await page.getByText("Clear", { exact: true }).waitFor();
+      for (const line of ["Reload: the filters are on", "Decided: For each project", "Decided: A clear message"]) {
+        await page.getByRole("button", { name: line }).waitFor();
+      }
+      if (await off(plan)) throw new Error("Plan it is off although no point is open");
+      // opened from its card with the keyboard: Tab goes on in the page, not on the board behind it
+      await home(s);
+      const card = p.getByRole("button", { name: new RegExp(`${release.key} `) }).first();
+      await card.focus();
+      await p.keyboard.press("Enter");
+      await page.getByText("Clear", { exact: true }).waitFor();
+      await p.keyboard.press("Tab");
+      const inPage = () =>
+        p.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="release-page"]')));
+      if (!(await inPage())) throw new Error("Tab goes to the board behind the release page");
+      goalRelease = release.key;
+    });
+
+    await s.step("the release page covers the board, keeps its keys away, and Esc closes it", async () => {
+      const page = p.getByTestId("release-page");
+      const covers = await page.evaluate((el) => {
+        const [box, home] = [el, el.offsetParent].map((one) => one.getBoundingClientRect());
+        return ["left", "top", "width", "height"].every((side) => Math.abs(box[side] - home[side]) < 3);
+      });
+      if (!covers) throw new Error("the page does not cover the board");
+      await p.getByRole("region", { name: `Release ${goalRelease}` }).waitFor();
+      // a click on plain text gives the focus to nothing: the keyboard scrolls the page and goes on from there
+      const size = p.viewportSize();
+      await p.setViewportSize({ width: size.width, height: 420 });
+      await page.getByText("Clear", { exact: true }).click();
+      const at = () =>
+        page.evaluate(() => {
+          const now = document.activeElement;
+          return { free: now === document.body, crumb: Boolean(now?.closest("nav")) };
+        });
+      if (!(await at()).free) throw new Error("a click on plain text gives the focus to the page");
+      await p.keyboard.press("PageDown");
+      await p.waitForFunction(() =>
+        [...document.querySelectorAll('[data-testid="release-page"] *')].some((one) => one.scrollTop > 0),
+      );
+      await p.keyboard.press("Tab");
+      if ((await at()).crumb) throw new Error("Tab after a click goes back to the top of the page");
+      await p.setViewportSize(size);
+      // the page keeps the board's own keys away: N would open the notifications
+      await page.getByRole("button", { name: "More" }).focus();
+      await p.keyboard.press("n");
+      if (await p.getByRole("dialog", { name: "Notifications" }).isVisible()) throw new Error("N reached the board");
+      // with the chat of the board open beside it, one Esc closes both: a fault of the app, older than this step
+      await p.keyboard.press("Escape");
+      await page.waitFor({ state: "detached" });
+      const card = p.getByRole("button", { name: new RegExp(`${goalRelease} `) }).first();
+      await p.waitForFunction((el) => el === document.activeElement, await card.elementHandle());
+      await card.click();
+      await page.getByText("Clear", { exact: true }).waitFor();
+    });
+
+    // A line is saved over itself or over nothing, whatever happens to the list meanwhile (issue #495).
+    await s.step("goal: two open lines keep their words while somebody else changes the list", async () => {
+      const url = `/releases/${goalRelease}`;
+      const texts = async () => (await api("GET", url)).goal.done_when;
+      const same = async (wanted) => {
+        const now = await texts();
+        if (JSON.stringify(now) !== JSON.stringify(wanted)) throw new Error(`the lines are ${JSON.stringify(now)}`);
+      };
+      const page = p.getByTestId("release-page");
+      const [first, second, third] = (await api("GET", url)).lines;
+      await page.getByRole("button", { name: first.text }).click();
+      await page.getByRole("button", { name: second.text }).click();
+      const fields = page.getByRole("textbox", { name: "Line of “Done when”" });
+      await fields.nth(0).fill("My first line");
+      await fields.nth(1).fill("My second line");
+      // somebody else takes the first line away and puts a new one on top
+      await api("PUT", `${url}/goal/lines/${first.id}`, { text: "", was: first.text });
+      await api("PUT", `${url}/goal/lines/theirs`, { text: "Their new line", was: null, at: 0 });
+      await page.getByRole("button", { name: "Their new line" }).waitFor();
+      await fields.nth(1).press("Enter");
+      await page.getByRole("button", { name: "My second line" }).waitFor();
+      await same(["Their new line", "My second line", third.text]);
+      if ((await fields.inputValue()) !== "My first line") throw new Error("the other open line lost its words");
+      await fields.press("Enter");
+      await page.getByText("The line was removed meanwhile.").waitFor();
+      // the focus is on the refused words, and a second Enter saves nothing: what is there now has not been read
+      await p.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Your words");
+      await p.keyboard.press("Enter");
+      await same(["Their new line", "My second line", third.text]);
+      await page.getByRole("button", { name: "Save mine" }).click();
+      await page.getByRole("button", { name: "My first line" }).waitFor();
+      // back where it stood
+      await same(["My first line", "Their new line", "My second line", third.text]);
+    });
+
+    // The plan of a release (issue #496), journey 1: "Plan it", the team writes the tickets, one Approve.
+    const plannedTickets = (count) =>
+      JSON.stringify(
+        Array.from({ length: count }, (_, i) => ({
+          title: `Keep filter number ${i + 1}`,
+          description: described("Reload the board and the filter is on."),
+          criteria: [1, 2, 3].map((n) => ({ text: `It stays ${n}`, check: "npx vitest run filters" })),
+          sub_tasks: ["Store it"],
+          waits_for: i === 1 ? [0] : [],
+        })),
+      );
+    const described = (example) =>
+      `## Why\nIt is lost.\n## In\nThe filter.\n## Not in\nNone\n## Example\n${example}\n` +
+      "## Where\nui/board\n## Edge cases\nNone\n## Waits for\nNone";
+    const releasePage = () => p.getByTestId("release-page");
+    const openRelease = async (key) => {
+      await home(s);
+      await p
+        .getByRole("button", { name: new RegExp(`${key} `) })
+        .first()
+        .click();
+      await releasePage().waitFor();
+    };
+
+    const git = (...args) => execFileSync("git", args, { cwd: s.server.dirs.repo, encoding: "utf8" }).trim();
+
+    await s.step("plan: Plan it writes three tickets, all ready, and one Approve starts the release", async () => {
+      const page = releasePage();
+      // slow enough for a person to see the plan being written, then read
+      s.server.fake({
+        FAKE_CLAUDE_MODE: "v2",
+        FAKE_CLAUDE_RELEASE_PLAN: plannedTickets(3),
+        FAKE_CLAUDE_RELEASE_PACE: "3",
+        // the reader has one question, which the BA answers: that ticket counts as ready
+        FAKE_CLAUDE_RELEASE_READ: JSON.stringify({ delay: 8, questions: { "number 2": ["What does a deleted tag show?"] } }),
+      });
+      const main = git("rev-parse", "main");
+      const changes = git("status", "--porcelain");
+      await openRelease(goalRelease);
+      await page.getByRole("button", { name: "Plan it" }).click();
+      await page.getByRole("heading", { name: "The plan of release 7.0" }).waitFor({ timeout: 40000 });
+      await page.getByText("PM and BA are writing the plan").waitFor();
+      await page.getByText("You can close the page.").waitFor();
+      await page.getByRole("button", { name: "Stop" }).waitFor();
+      // left and opened again, it shows what is true and the run goes on
+      await openRelease(goalRelease);
+      await page.getByText("The reader is reading all 3 tickets").waitFor({ timeout: 60000 });
+      await page.getByText("This run only reads: it changes no ticket and no file.").waitFor();
+      const off = await page.getByRole("button", { name: "Approve", exact: true }).getAttribute("aria-disabled");
+      if (off !== "true") throw new Error("Approve is on while the reader reads");
+      await page.getByText("3 tickets, all ready").waitFor({ timeout: 60000 });
+      await page.getByText("The BA answered the question. The reader does not read a second time.").waitFor();
+      if (await page.getByText("The reader asks:").count()) throw new Error("an answered question is still asked");
+      await page.getByText("The first ticket is the thinnest slice that works.").waitFor();
+      await s.shot("plan-all-ready");
+
+      const view = await api("GET", `/releases/${goalRelease}`);
+      const states = view.tickets.map((t) => t.state);
+      if (String(states) !== "waiting,waiting,waiting") throw new Error(`tickets are ${states}`);
+      const [first, second] = await Promise.all(view.tickets.map((t) => api("GET", `/tickets/${t.key}`)));
+      if (first.acceptance_criteria.some((c) => !c.check)) throw new Error("a criterion has no check");
+      if (!first.sub_tasks.length) throw new Error("a ticket has no sub-task");
+      if (!JSON.stringify(second.blocked_by).includes(view.tickets[0].key)) throw new Error("the order is not stored");
+
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      // a project with no checks asks once more
+      const anyway = p.getByRole("button", { name: "Approve anyway" });
+      const approved = async () => (await api("GET", `/releases/${goalRelease}`)).state !== "draft";
+      const t0 = Date.now();
+      while (!(await approved())) {
+        if (await anyway.isVisible()) await anyway.click();
+        if (Date.now() - t0 > 30000) throw new Error("the plan was not approved");
+        await p.waitForTimeout(200);
+      }
+      if (!git("branch", "--list", "release/7.0").includes("release/7.0")) throw new Error("no release branch");
+      if (git("rev-parse", "main") !== main) throw new Error("approve moved main");
+      if (git("status", "--porcelain") !== changes) throw new Error("approve left changes in the folder");
+      // two teams and no ticket given to one: the board does not guess, it pauses and says which ticket (issue #497)
+      await openRelease(goalRelease);
+      await page.getByText(/has no AI team/).waitFor({ timeout: 30000 });
+      await page.getByRole("button", { name: "Open the teams" }).waitFor();
+      await page.getByRole("button", { name: "Go on" }).waitFor();
+      const started = (await api("GET", `/releases/${goalRelease}`)).tickets.filter((t) => t.run_id || t.working);
+      if (started.length) throw new Error("a run started on a ticket");
+    });
+
+    // Journey 2: a ticket is spoiled, the page says what is missing, and it turns ready once it is fixed.
+    await s.step("plan: a spoiled ticket says what is missing, asks on Approve, and turns ready when fixed", async () => {
+      const made = await api("GET", "/projects");
+      const pid = (made.projects ?? made)[0].id;
+      const release = await api("POST", "/releases", { project_id: pid, title: "Filters in links", version: "7.1" });
+      await api("PUT", `/releases/${release.key}/goal`, {
+        field: "goal",
+        value: "A link opens the same filters.",
+        was: "",
+      });
+      s.server.fake({ FAKE_CLAUDE_MODE: "v2", FAKE_CLAUDE_RELEASE_PLAN: plannedTickets(4) });
+      await api("POST", `/releases/${release.key}/plan`);
+      const page = releasePage();
+      await openRelease(release.key);
+      await page.getByText("4 tickets, all ready").waitFor({ timeout: 60000 });
+      const last = (await api("GET", `/releases/${release.key}`)).tickets[3].key;
+      const whole = await api("GET", `/tickets/${last}`);
+      // the title opens the ticket, and its release link is the way back to the plan
+      await page.getByRole("button", { name: "Keep filter number 4" }).click();
+      const ticket = p.getByRole("dialog", { name: `Ticket ${last}` });
+      await ticket.getByRole("button", { name: "Release 7.1" }).waitFor();
+      const third = whole.acceptance_criteria[2];
+      const criterion = `/tickets/${last}/acceptance-criteria/${third.id}`;
+      await api("PATCH", `/tickets/${last}`, { description: described("") });
+      await api("PATCH", criterion, { check: "" });
+      await ticket.getByRole("button", { name: "Release 7.1" }).click();
+      await page.getByText("3 ready, 1 not ready").waitFor();
+      await page.getByText("“Example” is empty").waitFor();
+      await page.getByText("Criterion 3 has no check").waitFor();
+      // the pictures are taken once nothing is fading in any more
+      const still = () =>
+        p.evaluate(() =>
+          Promise.allSettled(
+            document
+              .getAnimations()
+              .filter((a) => a.effect.getTiming().iterations !== Infinity)
+              .map((a) => a.finished),
+          ),
+        );
+      await still();
+      await s.shot("plan-not-ready");
+      await page.getByRole("button", { name: "Approve", exact: true }).click();
+      const ask = p.getByRole("dialog", { name: "Approve with 1 ticket not ready?" });
+      await ask.getByText(`${last} Keep filter number 4`).waitFor();
+      await still();
+      await s.shot("plan-confirm");
+      await ask.getByRole("button", { name: "Cancel" }).click();
+      if ((await api("GET", `/releases/${release.key}`)).state !== "draft") throw new Error("Cancel approved");
+      await api("PATCH", `/tickets/${last}`, { description: whole.description });
+      await api("PATCH", criterion, { check: third.check });
+      await page.getByText("4 tickets, all ready").waitFor({ timeout: 30000 });
+
+      // a half-written ticket stays while somebody else adds one and the reader reads it
+      s.server.fake({ FAKE_CLAUDE_MODE: "v2", FAKE_CLAUDE_RELEASE_READ: JSON.stringify({ delay: 5 }) });
+      await page.getByRole("button", { name: "Add a ticket" }).click();
+      const field = page.getByLabel("The ticket in one sentence");
+      await field.fill("My half written ticket");
+      await api("POST", `/releases/${release.key}/tickets`, { title: "Somebody else adds this one" });
+      await page.getByText("The reader is reading the new ticket").waitFor({ timeout: 30000 });
+      if ((await field.inputValue()) !== "My half written ticket") throw new Error("the written words are gone");
+      const send = page.getByRole("button", { name: "Add the ticket" });
+      if ((await send.getAttribute("aria-disabled")) !== "true") throw new Error("a ticket can be added during the read");
+      await page.getByRole("button", { name: "Cancel" }).click();
+    });
+
+    // Issue #497, journey 1: after Approve the board starts each ticket by itself, in the order of what waits for what.
+    await s.step("journey 1: approve three tickets, leave, and all three are in without a click", async () => {
+      const release = await api("POST", "/releases", { project_id: project, title: "It goes by itself", version: "7.2" });
+      const url = `/releases/${release.key}`;
+      const keys = [];
+      for (const title of ["Alone one", "Alone two", "Alone three"]) {
+        const { id } = await api("POST", `/projects/${project}/tickets`, { title, status: "todo" });
+        await api("PATCH", `/tickets/${id}?start=false`, { assignee: team });
+        await api("POST", `${url}/tickets`, { key: id });
+        keys.push(id);
+      }
+      const [one, two, three] = keys;
+      await api("POST", `/tickets/${two}/blocks/${one}`, {});
+      // each run commits one file; the first one waits until the page was seen
+      const go = path.join(s.server.dirs.root, "alone-go");
+      fs.writeFileSync(
+        path.join(s.server.dirs.root, "fake.env"),
+        [
+          "export FAKE_CLAUDE_MODE=v2",
+          'branch="$(git branch --show-current 2>/dev/null)"',
+          'case "$branch" in ai/*)',
+          `  while [ ! -e "${go}" ]; do sleep 0.2; done`,
+          '  key="$(echo "$branch" | cut -d/ -f2 | cut -d- -f1,2)"; echo done > "$key.txt"; git add -A',
+          '  git -c user.name=E2E -c user.email=e2e@example.com commit -q -m "$key" >/dev/null 2>&1 || true ;;',
+          "esac",
+          "",
+        ].join("\n"),
+      );
+      const page = releasePage();
+      await openRelease(release.key);
+      await page.getByRole("button", { name: "Release", exact: true }).click();
+      await page.getByText("3 tickets", { exact: true }).waitFor();
+      await api("POST", `${url}/approve`);
+      await page.getByText(`${two} is at work. ${one} waits for ${two}.`).waitFor({ timeout: 30000 });
+      await s.shot("alone-at-work");
+      // the person leaves
+      await home(s);
+      fs.writeFileSync(go, "");
+      const t0 = Date.now();
+      while ((await api("GET", url)).state !== "ready") {
+        if (Date.now() - t0 > 90000) throw new Error(`not finished: ${JSON.stringify((await api("GET", url)).tickets)}`);
+        await p.waitForTimeout(300);
+      }
+      await openRelease(release.key);
+      await page.getByText("3 of 3 in").waitFor();
+      await page.getByText("Every ticket is in.").waitFor();
+      await s.shot("alone-all-in");
+      const starts = [];
+      for (const key of keys) {
+        const runs = await api("GET", `/tickets/${key}/ai/runs`);
+        if (runs.length !== 1) throw new Error(`${key} had ${runs.length} runs`);
+        starts.push([runs[0].started_at, key]);
+      }
+      const order = starts.sort(([a], [b]) => a.localeCompare(b)).map(([, key]) => key);
+      if (String(order) !== String([two, one, three])) throw new Error(`the order was ${order}`);
+      const files = git("ls-tree", "-r", "--name-only", "release/7.2").split("\n");
+      for (const key of keys) if (!files.includes(`${key}.txt`)) throw new Error(`${key} is not in the branch`);
+      aloneRelease = release.key;
+    });
+
+    // Its settings: what the person keeps of the two limits, the wait for an answer and the tickets at a time.
+    await s.step("the settings of the work alone: Change what you keep, a wrong number, save, and they stay", async () => {
+      await home(s);
+      await p.getByRole("button", { name: "Settings" }).first().click();
+      const pages = p.getByRole("navigation", { name: "Settings pages" });
+      await pages.getByRole("button", { name: "AI", exact: true }).click();
+      const five = p.getByLabel(/of the 5 hours/);
+      await five.waitFor();
+      if ((await five.inputValue()) !== "25") throw new Error("the 5 hours do not keep 25%");
+      // The unit stands beside its field, not under it.
+      const [box, unit] = [await five.boundingBox(), await five.locator("xpath=following-sibling::span").boundingBox()];
+      if (unit.x < box.x + box.width || unit.y > box.y + box.height) throw new Error("the % is not beside its field");
+      await five.fill("95");
+      await p.getByText("Type a number from 0 to 90.").waitFor();
+      await five.fill("10");
+      await p.getByLabel(/Tickets at a time/).fill("2");
+      await five.press("Enter");
+      await p.getByText("Saved. It counts from the next start.").waitFor();
+      await s.shot("alone-settings");
+      const stored = await api("GET", `/projects/${project}/ai/alone`);
+      if (stored.accounts[0].keep_five_hour !== 10 || stored.max_tickets !== 2)
+        throw new Error(`stored: ${JSON.stringify(stored)}`);
+    });
+
+    // The last look and Go (issue #499): the board tries the whole release by itself, the person looks at the pictures
+    // and presses Go. This repository has no remote, so Go is a merge on this computer.
+    await s.step("journey 4: the list is ticked after the last pass, and Go merges the release into main once", async () => {
+      s.server.fake({ FAKE_CLAUDE_MODE: "v2" });
+      await openRelease(aloneRelease);
+      const page = releasePage();
+      await page.getByRole("button", { name: "Before it goes out" }).click();
+      await page.getByRole("heading", { name: "Before it goes out, 5 of 6" }).waitFor({ timeout: 120000 });
+      await page.getByText("Open each picture, or press “Seen”.").waitFor();
+      await s.shot("go-pictures");
+      await page.getByRole("button", { name: "Seen", exact: true }).click();
+      await page.getByRole("heading", { name: "Before it goes out, 6 of 6" }).waitFor();
+      await page.getByText("You have seen the pictures.", { exact: true }).waitFor();
+      const go = page.getByRole("button", { name: "Go, release 7.2" });
+      const confirm = async () => {
+        await go.click();
+        const ask = p.getByRole("dialog", { name: "Go, release 7.2?" });
+        await ask.getByText("release/7.2 is merged into main on this computer. Nothing is pushed.").waitFor();
+        await ask.getByRole("button", { name: "Go", exact: true }).click();
+      };
+      // a change that is not committed stops the merge, and nothing is changed
+      const changes = git("status", "--porcelain");
+      if (changes) git("stash", "push", "--include-untracked");
+      const main = git("rev-parse", "main");
+      const tracked = path.join(s.server.dirs.repo, "result.txt");
+      fs.appendFileSync(tracked, "not committed\n");
+      await confirm();
+      await page.getByText("Couldn't merge: main has changes that are not committed. Nothing was changed.").waitFor();
+      if (git("rev-parse", "main") !== main) throw new Error("a refused Go moved main");
+      await s.shot("go-dirty");
+      git("checkout", "--", "result.txt");
+      await confirm();
+      await page.getByText("Release 7.2 is in main. Nothing was published.").waitFor({ timeout: 30000 });
+      await s.shot("go-released");
+      const parents = git("rev-list", "--parents", "-n", "1", "main").split(" ");
+      if (parents.length !== 3 || parents[1] !== main) throw new Error(`main is not one merge commit: ${parents}`);
+      const state = (await api("GET", `/releases/${aloneRelease}`)).state;
+      if (state !== "released") throw new Error(`the release is ${state}`);
+      if (changes) git("stash", "pop");
     });
   },
 };

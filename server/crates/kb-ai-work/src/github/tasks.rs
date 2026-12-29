@@ -210,6 +210,10 @@ pub async fn act(project_id: &str, changes: &[Value]) -> Result<(), Error> {
             // the Dev went round this pull request enough today: the signal waits for a person
             continue;
         }
+        if kb_board::tickets::releases::no_handover(&kb_db::session(), ticket_id).await?.is_some() {
+            // its code goes on with a release: a pull request it had before starts nothing
+            continue;
+        }
         let kind = change.get("kind").and_then(Value::as_str).unwrap_or("");
         let result = if kind == "review_comments" {
             comments_to_dev(ticket_id).await.map(|_| ())

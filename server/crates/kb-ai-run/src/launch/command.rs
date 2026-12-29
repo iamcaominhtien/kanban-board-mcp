@@ -13,7 +13,7 @@ use kb_ai::{mcp_sources, ops, pictures};
 use kb_ai_know::{board_skills, plugins, roles};
 use kb_base::{ctx, pyjson, pytext};
 use kb_db::Session;
-use kb_db::entities::{ai_account, ai_run, ai_team, member};
+use kb_db::entities::{ai_account, ai_run, ai_team, member, ticket};
 use kb_db::sea_orm::EntityTrait;
 use serde_json::{Map, Value, json};
 
@@ -21,6 +21,7 @@ use super::{
     DEFAULT_DENY, Error, Launch, PromptOpts, REPORT_SCHEMA, RUN_TOKEN_SHOWN, board_plugin_dir, build_prompt, data_root,
     path_text, run_dir,
 };
+use crate::ready;
 use crate::{accounts, cli};
 
 /// `str(value)`.
@@ -300,6 +301,35 @@ pub struct PrepareOpts<'a> {
     pub workspace: Option<&'a str>,
 }
 
+/// The tools a planning run of a release does without: it reads in the project's own folder, where a person works, so
+/// it writes no file and runs no command there.
+const PLANNING_DISALLOWED: [&str; 6] = ["Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Monitor"];
+
+/// The tools a run that only reads (mode `ask`) does without: nothing that writes a file or runs a command.
+const READ_ONLY_DISALLOWED: [&str; 7] =
+    ["Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Monitor", "EnterWorktree"];
+
+/// Adds the tools a run does without for what it is: one that only reads, or one that plans a release.
+fn disallow_for(disallowed: &mut Vec<String>, mode: &str, planning: bool) {
+    let also: &[&str] = match (mode, planning) {
+        ("ask", _) => &READ_ONLY_DISALLOWED,
+        (_, true) => &PLANNING_DISALLOWED,
+        _ => &[],
+    };
+    for tool in also {
+        if !disallowed.iter().any(|known| known == tool) {
+            disallowed.push((*tool).to_string());
+        }
+    }
+}
+
+/// Whether the run works on a release that was not approved yet.
+async fn plans_a_release(session: &Session, run: &ai_run::Model) -> Result<bool, Error> {
+    let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) else { return Ok(false) };
+    let Some(ticket) = ticket::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(false) };
+    Ok(kb_ai_work::releases::is_planning(session, &ticket).await?)
+}
+
 /// Everything the CLI of this run is started with. Writes the run's folder (agents, prompts, log).
 pub async fn prepare(
     session: &Session,
@@ -385,6 +415,13 @@ pub async fn prepare(
     set_env(&mut env, "KANBAN_RUN_TOKEN", opts.token);
     set_env(&mut env, "KANBAN_RUN_ID", &run.id);
     set_env(&mut env, "KANBAN_WORKTREE", opts.cwd); // the PreToolUse hook keeps `rm -r` inside it
+    // and a run of a release away from its base branch; never one left over from the board's own environment
+    env.retain(|(name, _)| name != "KANBAN_BASE_BRANCH");
+    if let Some(ticket_id) = run.ticket_id.as_deref() {
+        if let Some(base) = kb_ai_work::releases::base_of(session, ticket_id).await? {
+            set_env(&mut env, "KANBAN_BASE_BRANCH", &base);
+        }
+    }
     let mut deny: Vec<String> = DEFAULT_DENY.iter().map(|rule| rule.to_string()).collect();
     if let Value::Array(rules) = loads(Some(&settings.deny_list), json!([])) {
         deny.extend(rules.iter().filter(|r| pyjson::truthy(r)).map(text_of));
@@ -398,13 +435,23 @@ pub async fn prepare(
         return Err(Error::Runtime(cli::missing("claude", profile.cli_path.as_deref()).await));
     };
     let debug_file = path_text(&folder.join("debug.log"));
-    let mcp_shown = mcp_config(&config, RUN_TOKEN_SHOWN, Some(opts.cwd), config_dir.as_deref(), opts.board_url);
+    let mut mcp_shown = mcp_config(&config, RUN_TOKEN_SHOWN, Some(opts.cwd), config_dir.as_deref(), opts.board_url);
+    // the board can refuse what a run that only reads asks of it, and of no other server: it gets the board alone
+    if run.mode == "ask"
+        && let Some(servers) = mcp_shown["mcpServers"].as_object_mut()
+    {
+        servers.retain(|name, _| name == "kanban");
+    }
     let mut mcp_real = mcp_shown.clone();
     mcp_real["mcpServers"]["kanban"]["headers"]["Authorization"] = json!(format!("Bearer {}", opts.token));
-    let disallowed: Vec<String> = match config.get("disallowed_tools").filter(|v| pyjson::truthy(v)) {
+    let mut disallowed: Vec<String> = match config.get("disallowed_tools").filter(|v| pyjson::truthy(v)) {
         Some(Value::Array(tools)) => tools.iter().map(text_of).collect(),
         _ => Vec::new(),
     };
+    // a run of a plan writes no file, also on a release that was approved and waits for its goal again
+    let step = ready::step_of(run);
+    let planning = step.is_some() || plans_a_release(session, run).await?;
+    disallow_for(&mut disallowed, &run.mode, planning);
     let effort = [run.effort.clone(), profile.effort.clone()]
         .into_iter()
         .flatten()
@@ -422,7 +469,10 @@ pub async fn prepare(
         agents_file: (!agents.is_empty()).then_some(agents_file.as_str()),
         mcp: mcp_real,
         settings: settings_json(&deny),
-        schema: (run.kind == "team").then_some(&*REPORT_SCHEMA),
+        schema: (run.kind == "team").then_some(match step {
+            Some(ready::Step::Read) => &*ready::READ_SCHEMA,
+            _ => &*REPORT_SCHEMA,
+        }),
         plugin_dirs: &plugin_dirs,
         permission_mode: mode,
         tools: None,

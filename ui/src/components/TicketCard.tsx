@@ -36,6 +36,7 @@ const TYPE_LABELS: Record<IssueType, string> = {
   task: 'Task',
   chore: 'Chore',
   story: 'Story',
+  release: 'Release',
 };
 
 function getDueDateDisplay(dueDate: string | null): { label: string; overdue: boolean } | null {

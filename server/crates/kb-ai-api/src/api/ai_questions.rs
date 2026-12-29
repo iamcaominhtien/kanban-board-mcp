@@ -5,7 +5,7 @@ use axum::Json;
 use kb_ai_run::questions::{self, Error};
 use kb_ai_run::schedules::role_of;
 use kb_base::error::{Body, Path, Query};
-use kb_base::{ApiError, ApiResult, Routes, activity};
+use kb_base::{ApiError, ApiResult, Routes, activity, pyjson};
 use kb_db::entities::{ai_question, project};
 use kb_db::sea_orm::EntityTrait;
 use serde::Deserialize;
@@ -20,6 +20,8 @@ pub fn routes() -> Routes {
         .post("/questions/{question_id}/answer", post_answer)
         .post("/questions/{question_id}/undo", post_undo)
         .post("/questions/{question_id}/later", post_later)
+        .post("/questions/{question_id}/change-joined", post_change_joined)
+        .get("/tickets/{ticket_id}/chosen", get_chosen)
 }
 
 /// `state` is one state (default: the open ones); `ticket` narrows to one ticket, then in every state unless `state`
@@ -90,6 +92,9 @@ async fn get_questions(Query(query): Query<ListQuery>) -> ApiResult<Json<Value>>
 
 /// Refuses a person who may only read the question's project (`403`).
 async fn may_answer(question_id: &str) -> Result<(), ApiError> {
+    if activity::current_ai().as_ref().is_some_and(pyjson::truthy) {
+        return Err(ApiError::forbidden("Only a person can answer a question."));
+    }
     let session = kb_db::session();
     let Some(row) = ai_question::Entity::find_by_id(question_id).one(&session).await? else {
         return Err(ApiError::not_found("Question not found"));
@@ -109,6 +114,27 @@ async fn post_answer(Path(question_id): Path<String>, Body(body): Body<AnswerBod
     may_answer(&question_id).await?;
     let row = questions::answer(&question_id, &by(), body.key.as_deref(), body.text.as_deref()).await;
     view(row.map_err(failure)?).await
+}
+
+/// The choices a ticket is built on that the board took by default.
+async fn get_chosen(Path(ticket_id): Path<String>) -> ApiResult<Json<Value>> {
+    let list = questions::chosen::of_ticket(&ticket_id).await.map_err(|err| match err {
+        Error::NotFound => ApiError::not_found("Ticket not found"),
+        other => failure(other),
+    })?;
+    Ok(Json(json!({"choices": list})))
+}
+
+#[derive(Debug, Deserialize)]
+struct ChangeBody {
+    key: String,
+}
+
+/// Changes a choice whose ticket has joined: a new ticket joins the release.
+async fn post_change_joined(Path(question_id): Path<String>, Body(body): Body<ChangeBody>) -> ApiResult<Json<Value>> {
+    may_answer(&question_id).await?;
+    let made = questions::chosen::change_joined(&question_id, &by(), &body.key).await;
+    Ok(Json(made.map_err(failure)?))
 }
 
 async fn post_undo(Path(question_id): Path<String>) -> ApiResult<Json<Value>> {

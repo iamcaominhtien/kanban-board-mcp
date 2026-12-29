@@ -667,7 +667,7 @@ fn message_of(row: &ai_question::Model) -> Option<(String, String)> {
 }
 
 /// A comment on a ticket about a question.
-async fn comment(ticket_id: Option<&str>, by: &str, text: &str, question_id: &str) -> Result<(), RunError> {
+pub(crate) async fn comment(ticket_id: Option<&str>, by: &str, text: &str, question_id: &str) -> Result<(), RunError> {
     let Some(ticket_id) = ticket_id else { return Ok(()) };
     let session = database::session();
     let mut meta = Map::new();

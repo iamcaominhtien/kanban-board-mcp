@@ -119,6 +119,19 @@ describe('the list of the AIs from outside', () => {
     expect(await screen.findByTestId('outside-row')).toBeTruthy();
   });
 
+  it('leaves the focus in the field a person is typing in when the load fails', async () => {
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    http.get.mockImplementation(() => Promise.reject(new Error('down')));
+    try {
+      open();
+      expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+      expect(document.activeElement).toBe(field);
+    } finally {
+      field.remove();
+    }
+  });
+
   it('keeps what the board last said while it cannot be reached', async () => {
     answer([ai()]);
     const client = open();

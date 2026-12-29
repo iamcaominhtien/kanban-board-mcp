@@ -1,0 +1,320 @@
+/* "Before it goes out", with the values of the board's look (`.home`) in design/detail/tokens.css and parts.css. Its
+   buttons, notes and windows are those of the release screen (release.css). */
+
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-weight: 200 800;
+  font-display: swap;
+  src: url(../../release/fonts/bricolage-grotesque-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212;
+}
+
+.go {
+  --go-ink: #0e1a3a;
+  --go-muted: #45506b;
+  --go-line: #eadfbc;
+  --go-line-strong: #7a7258;
+  --go-dashed: #a89c72;
+  --go-tint: #fbf3da;
+  --go-pressed: #efe3bc;
+
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 24px;
+  color: var(--go-ink);
+  font-size: 15px;
+}
+
+.rl .go-h2,
+.rl .go-h3 {
+  margin: 0;
+  font-family: 'Bricolage Grotesque', var(--font-body);
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.rl .go-h2 {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.rl .go-h3 {
+  font-size: 19px;
+}
+
+/* the ring of the design, on everything of the section; a window keeps the app's own */
+.rl .go :is(button, a, textarea, [tabindex='-1']):focus-visible {
+  outline-color: #2f55b0;
+}
+
+.go-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.go-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.go-grow {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.go-muted {
+  color: var(--go-muted);
+}
+
+.rl ul.go-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.go-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.go-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--go-line-strong);
+  border-radius: 50%;
+}
+
+.go-line-done .go-mark {
+  border-color: #a5cba0;
+  background-color: #a5cba0;
+  color: var(--go-ink);
+}
+
+.go-line-failed .go-mark {
+  border-color: #7d1f10;
+  background-color: #f9d3cc;
+  color: #7d1f10;
+}
+
+.go-line-work .go-mark {
+  border-color: transparent;
+}
+
+.go-line-why {
+  display: block;
+  color: var(--go-muted);
+  font-size: 13px;
+}
+
+.go-line-failed .go-line-why {
+  color: #7d1f10;
+}
+
+.go-detail {
+  padding: 4px 10px 0;
+  overflow-wrap: anywhere;
+}
+
+.rl button.go-link,
+.rl a.go-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--go-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.rl .go-line-failed button.go-link {
+  color: #7d1f10;
+}
+
+.go-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  border: 1.5px solid #f4a02c;
+  border-radius: 22px;
+  background-color: #fff;
+}
+
+.rl ul.go-missing {
+  padding-left: 16px;
+  list-style: disc;
+}
+
+.go-shots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.go-shot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 128px;
+  padding: 12px;
+  border: 2px dashed var(--go-dashed);
+  border-radius: 16px;
+  background-color: transparent;
+  color: #5a5338;
+  font: inherit;
+  font-size: 13px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+button.go-shot {
+  cursor: pointer;
+}
+
+button.go-shot:hover {
+  background-color: var(--go-tint);
+}
+
+button.go-shot:active {
+  background-color: var(--go-pressed);
+}
+
+.go-shot.is-seen {
+  border-style: solid;
+}
+
+.go-shot img {
+  width: 100%;
+  height: 72px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.go-shot-seen {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+}
+
+.go-viewer {
+  margin: 0;
+  text-align: center;
+}
+
+.go-viewer img {
+  max-width: 100%;
+  max-height: 50vh;
+}
+
+.go-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.go-go {
+  display: flex;
+  flex: 1;
+}
+
+.rl .go-go > .rl-btn,
+.rl .go-not-yet > .rl-btn {
+  justify-content: center;
+  min-height: 56px;
+  padding: 10px 24px;
+  border: 1px solid var(--go-line);
+  border-radius: 16px;
+  background-color: #fff;
+  color: var(--go-ink);
+  font-family: 'Bricolage Grotesque', var(--font-body);
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.rl .go-go > .rl-btn {
+  flex: 1;
+  border-color: var(--go-ink);
+  background-color: var(--go-ink);
+  color: #fff6dc;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease,
+    border-color 180ms ease;
+}
+
+.rl .go-go > .rl-btn:hover {
+  background-color: #1c2b55;
+}
+
+.rl .go-go > .rl-btn[aria-disabled='true'],
+.rl .go-not-yet > .rl-btn[aria-disabled='true'] {
+  border-color: var(--go-line);
+  background-color: #e9e1c2;
+  color: #545a6b;
+}
+
+/* Go off: "Not yet" is the one thing to press, so it is the dark one */
+.go-bar:has(.go-go > [aria-disabled='true']) .go-not-yet > .rl-btn:not([aria-disabled='true']) {
+  border-color: var(--go-ink);
+  background-color: var(--go-ink);
+  color: #fff6dc;
+}
+
+.go-why {
+  display: block;
+  color: var(--go-muted);
+  font-size: 13px;
+}
+
+.go-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.go-field {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--go-line-strong);
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+
+@media (max-width: 600px) {
+  .go-shots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rl button.go-link,
+  .rl a.go-link {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rl .go-go > .rl-btn {
+    transition: none;
+  }
+}
