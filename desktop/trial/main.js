@@ -41,6 +41,8 @@ function costSeconds() {
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class Trial {
+  /** The try that runs now; null between two tries.
+   *  @type {{step: string, attempt: string} | null} */
   running = null;
   text = '';
 
