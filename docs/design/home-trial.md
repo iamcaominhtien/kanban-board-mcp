@@ -11,7 +11,7 @@ and the ticket allows 5%.** ["What it costs"](#what-it-costs) says why, and what
 
 | System | Layer | Clicks with icons | Lock | Corner | CPU visible / covered | Chosen way |
 |---|---|---|---|---|---|---|
-| KDE Plasma 5.27, X11 | our own code works, over the icons; the library ends up under KDE's wallpaper, so nobody sees it | each click counts once; the icons are covered, so they get none | only a picture | ok | 5.6% / 0.9% | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
+| KDE Plasma 5.27, X11 | our own code works, over the icons; the library ends up under KDE's wallpaper, so nobody sees it | each click counts once; the icons are covered, so they get none | only a picture | ok | 5.6 to 6.5% / 0.6 to 1.7% | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
 | KDE Plasma 5.27, Wayland (the app through XWayland) | our own code and the library both work, over the icons | as on X11 | only a picture | ok, with a KWin script | 5.7% / 0.3% | layer: **reduced** (own code, icons covered) · lock: **reduced** (a picture) · corner: **own code** |
 | macOS 27.3, Apple M2, 8 GB | our own code and the library both work, under the icons | each click counts once and the icons stay usable; the click also moves all windows aside | shown after 0.1 s, with private calls only | typing ok; did **not** go away in full screen. A second sign was added since; not tried on the owner's Mac | 11.2% / 1.9% | layer: **own code** (under the icons) · lock: **own code** with private calls, behind a switch · corner: **own code** |
 
@@ -37,7 +37,7 @@ painting that nothing covers, as a share of one core, averaged over 2 minutes. T
 | macOS 27.3, Apple M2, 8 GB, figures drawn anew at each step | **11.2%** | not measured | 39.3% | 1.9%, 0 frames |
 | GitHub's virtual Mac, the same build, two runs | 6.8 and 8.3% | not measured | 25 and 26% | 2.7 and 2.6%, 0 frames |
 | GitHub's virtual Mac, figures drawn once, two runs | 4.5 and 4.2% | 2.7 and 2.9% | 10.5 and 7.7% | 1.4 and 0.6%, 0 frames |
-| KDE X11, container, figures drawn once | 5.6% | 3.4% | 17.7% | 0.9%, 0 frames |
+| KDE X11, container, figures drawn once, several runs | 5.6 to 6.5% | 3.3 to 3.8% | 17.1 to 20.6% | 0.6 to 1.7%, 0 frames |
 | KDE Wayland, container, figures drawn once | 5.7% | 3.1% | 18.4% | 0.3%, 0 frames |
 
 On the owner's Mac no fan was heard, the Mac did not get warm, and macOS called its heat "nominal" throughout. The KDE numbers
@@ -64,7 +64,21 @@ The cost follows the number of frames first, then what is drawn anew in each. Dr
 costs 38% of what the owner's build cost there (first time: 2.6 of 6.8%). On the owner's Mac that would be about 4.3%. **That
 is a calculation, not a measurement.** At 12 steps it would be about 8%, still too much.
 
-@@LAB@@
+**The approved animation is faster than that.** `design/detail/cast.css` shows a figure at work with about 11 pictures a second,
+one that asks with 15, a resting one with 4. The same kind of animation, measured in the KDE container for 10 seconds each (not on
+a Mac, so compare only within this table):
+
+| Figures of 118 px over the painting | CPU |
+|---|---|
+| six, moved by CSS as in the design, 11 pictures a second | 7.4% |
+| one, the same | 6.2% |
+| six, moved by one clock of the page, 11 a second | 8.9% |
+| one, the same | 7.3% |
+| six, moved by one clock, 6 a second | 5.0% |
+
+**Fewer figures save little; fewer frames save much.** So "at most six move at once" does not make Home light by itself. Showing
+every second picture of the work, ask and done sheets does, and it changes the look, so **the owner decides about it before
+B9 and B10 start**. We advise it. The other way is to allow more than 5% on a charger.
 
 **What is cut, and what B10 has to hold:**
 
@@ -76,8 +90,9 @@ is a calculation, not a measurement.** At 12 steps it would be about 8%, still t
 - When nothing moves, draw nothing.
 - No clock, counter or number that changes each second, also while covered. The trial's own line with CPU and memory changes
   every 2 seconds and is part of every visible number here; Home does not need one. The 1.9% on the owner's Mac came with 0
-  frames painted. The likely cause is the trial's own window, which counted the seconds down. It does that only every 10 seconds
-  now, and the covered part on KDE X11 went from 1.0 and 1.1% to 0.6 and 0.7% (the figures changed in the same build).
+  frames painted. The likely cause is the trial's own window, which counted the seconds down. It does that only every 10
+  seconds now, and two pairs of runs on KDE X11 went from 1.0 and 1.1% to 0.6 and 0.7% while covered (the figures changed in
+  the same build, and two later runs by hand gave 1.6 and 1.7%).
 - Stop drawing on every sign of full screen, also the one named under "The corner window": on the owner's Mac the window list
   alone did not notice an app in full screen.
 
@@ -102,7 +117,7 @@ could sit under the icons, is the other way. It was not tried: it is a program o
 **Two criteria of B10 do not fit KDE as they stand.** "Home is behind the icons" and "a double click on an icon opens the
 icon" cannot be met: Home lies over them (`design/detail/desktop.md`, state `on`, has the same words). The owner decides
 about them before B10 starts. A third one, "under 0.5% CPU while covered", is possible but tight: the trial used 0.3% on
-Wayland and 0.6 to 0.9% on X11, with its own window open beside it.
+Wayland and 0.6 to 1.7% on X11, with its own window open beside it.
 
 What our own code does, with documented window properties only (`desktop/native/src/linux.rs`):
 
@@ -219,10 +234,11 @@ The page removes itself after 9 seconds, or at once when the Mac is unlocked or 
 its own in the addon ends the whole app after 10, and macOS takes the window with it. The owner's run also ends the app on
 purpose while the Mac is locked.
 
-**On the owner's Mac the private way worked in all three tries.** The page showed 115 to 137 ms after the lock and removed
-itself after 9 seconds. The password field could be seen the whole time, and the password unlocked the Mac. After the app had
-ended itself on purpose, the page was gone too and the Mac could be used as always. The whole page covered the screen except
-the gap it leaves in the lower middle, and macOS showed the account's picture and the password field in that gap.
+**On the owner's Mac the private way worked in all three tries.** The page showed 115 to 137 ms after the lock. Twice it
+removed itself after 9 seconds; in the third try the app ended itself on purpose. The password field could be seen the whole
+time, and the password unlocked the Mac. After that end the page was gone too and the Mac could be used as always. The whole
+page covered the screen except the gap it leaves in the lower middle, and macOS showed the account's picture and the password
+field in that gap.
 
 **For B18:** `lock_show` and `put_above_lock` in `desktop/native/src/macos.rs`. Start the clock first, then the space at
 level 400 (the lock screen is at 300), and take the window off before the clock is stopped. **Keep the gap in the lower

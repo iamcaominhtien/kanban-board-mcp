@@ -35,6 +35,8 @@ test('the small window is away in full screen, whichever sign tells it, and come
     native.now = nothing;
     context.mock.timers.tick(1500);
     assert.deepEqual([win.shown, corner.seen.cameBack], [true, 1], sign);
+    const kinds = process.platform === 'darwin' ? [false, ...(sign === 'fullScreenSpace' ? [true] : [])] : undefined;
+    assert.deepEqual(corner.seen.fullScreenSpace, kinds, 'only macOS has this sign');
     corner.close();
   }
 });

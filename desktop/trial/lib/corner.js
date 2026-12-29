@@ -53,7 +53,7 @@ class Corner {
       backgroundColor: '#fdf6e7',
     });
     this.win = win;
-    this.seen = { focusTaken: 0, hiddenForFullScreen: 0, cameBack: 0, fullScreenSpace: [], sharing: [], doNotDisturb: [] };
+    this.seen = { focusTaken: 0, hiddenForFullScreen: 0, cameBack: 0, ...(mac && { fullScreenSpace: [] }), sharing: [], doNotDisturb: [] };
     if (mac) win.setVisibleOnAllWorkspaces(true, { skipTransformProcessType: true });
     win.on('focus', () => {
       this.seen.focusTaken += 1;
@@ -89,7 +89,7 @@ class Corner {
     const { bounds } = screen.getDisplayMatching(this.win.getBounds());
     const signs = this.native.signs(systemRect(bounds));
     this.remember('sharing', signs.sharing ?? null);
-    if (process.platform === 'darwin') this.remember('fullScreenSpace', signs.fullScreenSpace ?? null);
+    if (this.seen.fullScreenSpace) this.remember('fullScreenSpace', signs.fullScreenSpace ?? null);
     // either sign is enough: a game can fill the display without a Space of its own
     const fullScreen = this.kwin?.windows ? fills(this.kwin.windows, bounds) : signs.fullScreen || signs.fullScreenSpace === true;
     if (fullScreen === !this.win.isVisible()) return;
