@@ -2,9 +2,11 @@
  * Every time and curve of what moves on Home, in this one place: how the figures move is not settled yet, so a change
  * to it is made here.
  *
- * Nothing moves by itself on battery, with "Calm", with reduced motion or on a hidden page.
+ * Nothing moves by itself on battery, with reduced motion or on a hidden page, whatever is chosen. With "Calm" only a
+ * character that something happened to moves (`characters/`); "Still" stops that too.
  */
 import { useEffect, useState } from 'react';
+import type { Movement } from './settings';
 
 /** The loop of a star and the moon: the approved motion, all strips on one beat (`desk.css`). */
 export const STAR_LOOP = { frames: 16, ms: 2000 } as const;
@@ -43,10 +45,11 @@ interface Battery extends EventTarget {
 type WithBattery = Navigator & { getBattery?: () => Promise<Battery> };
 
 /**
- * Whether Home has to stand still by itself.
- * @param calm - The person chose "Calm".
+ * How Home may move now.
+ * @param chosen - What the person chose.
+ * @returns `still` on battery, on a hidden page and with reduced motion, else the choice.
  */
-export function useStill(calm: boolean): boolean {
+export function useStill(chosen: Movement): Movement {
   const [hidden, setHidden] = useState(() => document.visibilityState === 'hidden');
   const [battery, setBattery] = useState(false);
   const [reduced, setReduced] = useState(reducedMotion);
@@ -82,5 +85,5 @@ export function useStill(calm: boolean): boolean {
     };
   }, []);
 
-  return calm || hidden || battery || reduced;
+  return hidden || battery || reduced ? 'still' : chosen;
 }

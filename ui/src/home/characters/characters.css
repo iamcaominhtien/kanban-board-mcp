@@ -1,0 +1,207 @@
+/* The characters: one sheet of frames, moved one frame at a time (`design/detail/cast.css`). */
+.desk .cast {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  width: var(--cast-size);
+  height: var(--cast-size);
+  transform-origin: 50% 90%;
+}
+.desk .cast-body {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  transform-origin: 50% 90%;
+}
+/* a sitting sheet is drawn so much higher that its feet stand where the standing ones do */
+.desk .cast.pose-rest .cast-body,
+.desk .cast.pose-stuck .cast-body {
+  translate: -1.5625% -2.5%;
+}
+.desk .cast-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  max-width: none;
+  pointer-events: none;
+}
+.desk .cast-strip.is-moving.strip-16 {
+  animation-name: cast-16;
+  animation-timing-function: steps(16, jump-none);
+}
+.desk .cast-strip.is-moving.strip-8 {
+  animation-name: cast-8;
+  animation-timing-function: steps(8, jump-none);
+}
+.desk .cast-strip.is-held {
+  transform: translateX(-93.75%);
+}
+@keyframes cast-16 {
+  to {
+    transform: translateX(-93.75%);
+  }
+}
+@keyframes cast-8 {
+  to {
+    transform: translateX(-87.5%);
+  }
+}
+.desk .cast-body.cast-hop {
+  animation: cast-hop 700ms var(--ease-out);
+}
+@keyframes cast-hop {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+.desk .cast-body.cast-swap {
+  animation: cast-swap 180ms var(--ease-out);
+}
+@keyframes cast-swap {
+  from {
+    transform: scale(0.92);
+  }
+}
+
+.desk .face {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  position: relative;
+  width: var(--cast-size);
+  height: var(--cast-size);
+  border-radius: 50%;
+  overflow: hidden;
+  background-color: var(--sky);
+  color: var(--night);
+  font-weight: var(--weight-800);
+}
+.desk .face .cast-body {
+  translate: none;
+}
+.desk .face-letter {
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background-color: var(--sky);
+  color: var(--night);
+  font-size: calc(var(--cast-size) * 0.373);
+  font-weight: var(--weight-800);
+}
+
+/* on a card */
+.desk .tk.tk-whole.tk-cast {
+  overflow: visible;
+  padding-right: var(--size-118);
+}
+.desk .tk.tk-face {
+  overflow: visible;
+  padding-right: var(--space-64);
+}
+.desk .tk-cast > .cast,
+.desk .tk-cast > .face-letter {
+  position: absolute;
+  right: var(--space-4);
+  bottom: 0;
+}
+.desk .tk-face > .face {
+  position: absolute;
+  right: var(--space-10);
+  top: var(--space-8);
+}
+
+/* on a widget and on the road */
+.desk .cast-stand {
+  position: absolute;
+  z-index: var(--layer-widget);
+}
+/* who asks stands at the upper right of "Your turn", who works on top of "Ticket" */
+.desk .cast-asks {
+  left: 156px;
+  top: -4px;
+}
+.desk .cast-at-ticket {
+  left: 208px;
+  top: -62px;
+}
+.desk .cast-lead {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: var(--layer-widget);
+}
+.desk .cast-lead.cast-walks {
+  transition: transform 600ms cubic-bezier(0.45, 0, 0.2, 1);
+}
+
+/* the teams that rest, on the widgets at the right */
+.desk button.cast-free {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: var(--size-168);
+  padding: 0;
+  z-index: var(--layer-widget);
+}
+.desk .cast-free b {
+  position: relative;
+  max-width: 100%;
+  margin-top: -14px;
+  padding: var(--space-4) var(--space-12);
+  border-radius: var(--radius-12);
+  background-color: var(--navy);
+  color: var(--cream);
+  font-size: var(--text-14);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+.desk button.cast-free:hover b {
+  background-color: var(--navy-hover);
+}
+.desk button.cast-free:active b {
+  background-color: var(--paper);
+  color: var(--night);
+}
+.desk .cast-more {
+  position: absolute;
+  padding: var(--space-6) var(--space-12);
+  border-radius: var(--radius-12);
+  background-color: var(--navy);
+  color: var(--cream);
+  font-size: var(--text-14);
+  font-weight: var(--weight-700);
+  z-index: var(--layer-widget);
+}
+/* a shelf row comes down when a team stops working */
+.desk.is-live .cast-free,
+.desk.is-live .cast-more {
+  animation: cast-arrive 240ms var(--ease-out);
+}
+@keyframes cast-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-24px);
+  }
+}
+
+/* the page of every character */
+.desk.cast-page {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  padding: var(--space-20);
+  background-color: var(--paper);
+  color: var(--night);
+}
+.desk .cast-page ul,
+.desk.cast-page ul {
+  columns: 4;
+}
+.desk .cast-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-12);
+  margin-bottom: var(--space-12);
+}

@@ -1,5 +1,7 @@
 /** What a card says and looks like, worked out from one ticket (`design/detail/desk.js`, `home.md`). */
 import { STEP } from './layout';
+import { hasRun } from './characters/stage';
+import type { CastState } from './characters/cast';
 import type { HomeTicket, Status } from './types';
 
 /** The card's colour, which says why it is there; `''` is the plain cream card. */
@@ -22,6 +24,8 @@ export interface CardView {
   done: number;
   total: number;
   startedAt: string | null;
+  /** The character on the card; `null` without a run. */
+  cast: { role: string; color: string | null; state: CastState } | null;
 }
 
 const TEAM_BADGES: Record<string, string> = { 'Frontend team': 'FE', 'Backend team': 'BE' };
@@ -85,6 +89,7 @@ export function cardOf(t: HomeTicket, reviewAsked: ReadonlySet<string>): CardVie
     done: t.tasksDone,
     total: t.tasksTotal,
     startedAt: t.startedAt,
+    cast: hasRun(t) ? { role: t.worker!.role, color: t.worker!.color, state: t.worker!.state } : null,
   };
 }
 
@@ -118,18 +123,70 @@ export function cardLabel(card: CardView, whole: boolean): string {
 /** Done shows at most this many cards. */
 const DONE_SHOWN = 3;
 
+/** One column as `staying` reads it. */
+export interface Room {
+  cards: readonly CardView[];
+  /** The height between the first card and the floor. */
+  room: number;
+  status: Status;
+}
+
+/** A ticket's number, for ties. */
+const numberOf = (key: string): number => Number(/\d+$/.exec(key)?.[0] ?? Number.MAX_SAFE_INTEGER);
+
+/** Whether the chosen places of one column can all be whole cards: each takes one step more than a half one. */
+const allFit = (places: readonly number[], room: number): boolean =>
+  [...places].sort((a, b) => a - b).every((place, before) => (place + before + 2) * STEP <= room);
+
+/**
+ * The cards with a run that keep a whole card also where a column is too full for it, so that their character can move:
+ * those that changed last, at most `most` over the whole board (`design/detail/cast.md`).
+ * @param changedAt - When the run of a ticket last changed.
+ */
+export function staying(columns: readonly Room[], changedAt: (key: string) => number, most: number): Set<string> {
+  const running = columns.flatMap((column, at) =>
+    column.cards
+      .slice(0, column.status === 'done' ? DONE_SHOWN : undefined)
+      .map((card, place) => ({ card, at, place }))
+      .filter(({ card }) => card.cast && card.grows),
+  );
+  running.sort((a, b) => changedAt(b.card.key) - changedAt(a.card.key) || numberOf(a.card.key) - numberOf(b.card.key));
+  const taken = columns.map((): number[] => []);
+  const kept = new Set<string>();
+  for (const { card, at, place } of running) {
+    if (kept.size === most) break;
+    if (!allFit([...taken[at], place], columns[at].room)) continue;
+    taken[at].push(place);
+    kept.add(card.key);
+  }
+  return kept;
+}
+
 /**
  * Which of a column's cards are drawn: as many half cards as fit, then the ones that may grow do so from the top while
- * all of them still fit.
+ * all of them still fit. Those that stay whole are counted first, so fewer half cards follow them.
  * @param cards - The column's cards in their order.
  * @param room - The height between the first card and the floor.
  * @param status - The column.
+ * @param stay - The keys `staying` chose.
  */
-export function fill(cards: readonly CardView[], room: number, status: Status): [CardView, boolean][] {
+export function fill(
+  cards: readonly CardView[],
+  room: number,
+  status: Status,
+  stay: ReadonlySet<string> = new Set(),
+): [CardView, boolean][] {
   const max = status === 'done' ? DONE_SHOWN : Infinity;
-  const shown = cards.slice(0, Math.min(max, Math.floor(Math.max(0, room) / STEP)));
-  let used = shown.length * STEP;
+  const shown: CardView[] = [];
+  let used = 0;
+  for (const card of cards.slice(0, max)) {
+    const height = stay.has(card.key) ? 2 * STEP : STEP;
+    if (used + height > room) break;
+    shown.push(card);
+    used += height;
+  }
   return shown.map((card) => {
+    if (stay.has(card.key)) return [card, true];
     // a whole card is one step taller than a half one
     const whole = card.grows && used + STEP <= room;
     if (whole) used += STEP;

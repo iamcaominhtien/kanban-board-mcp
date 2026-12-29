@@ -1,5 +1,7 @@
 /** One ticket on the board, half or whole (`design/detail/desk.js`, `BoardRules`). */
 import { Fragment } from 'react';
+import { nameOf } from './characters/cast';
+import { Character } from './characters/Character';
 import { cardLabel, secondLine, stepLine, type CardView } from './cards';
 
 const STAR = (
@@ -49,7 +51,9 @@ function Whole({ card, now }: { card: CardView; now: number }) {
 }
 
 function Half({ card }: { card: CardView }) {
-  const second = secondLine(card, false);
+  // beside a face there is room for one thing under the title: that the card waits
+  let second = secondLine(card, false);
+  if (card.cast && card.tone !== 'waits') second = '';
   const running = card.tone === 'running' || card.tone === 'own';
   return (
     <>
@@ -57,7 +61,7 @@ function Half({ card }: { card: CardView }) {
         <span className={second ? 'tt' : 'tt tt-two'}>{card.title}</span>
         {second && <span className="ts">{second}</span>}
       </span>
-      {card.who && (
+      {card.who && !card.cast && (
         <span className={`dc dc-${card.who}`} title={card.whoName} aria-hidden="true">
           {card.who === 'CC' ? '>_' : card.who}
         </span>
@@ -87,20 +91,34 @@ export interface CardProps {
 /** A card at `x`, `y`; a click opens its ticket in the app. */
 export function Card({ card, whole, x, y, now, off, onOpen }: CardProps) {
   const tone = card.tone ? ` tk-${card.tone}` : '';
+  const { cast } = card;
+  const who = cast ? nameOf(cast.role, card.team, cast.state) : undefined;
+  let shape = whole ? ' tk-whole' : '';
+  if (cast) shape += whole ? ' tk-cast' : ' tk-face';
   return (
     <button
       type="button"
-      className={`tk${tone}${whole ? ' tk-whole' : ''}`}
+      className={`tk${tone}${shape}`}
       style={{ left: x, top: y }}
       data-key={card.key}
       data-x={x}
       data-y={y}
       data-whole={whole || undefined}
-      aria-label={cardLabel(card, whole)}
+      aria-label={who ? `${cardLabel(card, whole)}. ${who}` : cardLabel(card, whole)}
+      title={who}
       disabled={off}
       onClick={() => onOpen(card.key)}
     >
       {whole ? <Whole card={card} now={now} /> : <Half card={card} />}
+      {cast && (
+        <Character
+          role={cast.role}
+          team={{ name: card.team, color: cast.color }}
+          state={cast.state}
+          size={whole ? 118 : 48}
+          subject={`ticket:${card.key}`}
+        />
+      )}
     </button>
   );
 }

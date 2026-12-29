@@ -154,7 +154,7 @@ const SPEC = {
   'card.offline': () => state('work', { cast: { still: true } }, (box) => `<span class="cast-note" data-el="cast-note" data-v="Line under the board" role="status" style="left:${box.left}px;top:${box.H - 150}px">Not connected. Trying again. As of 14:32.</span>`),
   'card.moved': () => state('work', { place: 'testing' }),
   'card.outside': () => state('work', { outside: true }),
-  'card.held': () => state('work', { cast: { still: true } }, (box) => note0(box, 'Calm, on battery or a hidden page: every character holds still')),
+  'card.held': () => state('work', { cast: { still: true } }, (box) => note0(box, 'Still, on battery or a hidden page: every character holds still')),
   'card.turn_widget': () => onWidget({ kind: 'your_turn', size: '2x2', who: { role: 'pm', team: 'Frontend team', state: 'ask', size: 138 }, at: [156, -4] }),
   'card.ticket_widget': () => onWidget({ kind: 'ticket', size: '2x1', who: { role: 'dev', team: 'Backend team', state: 'work', size: 72 }, at: [208, -62] }),
   'shelf.resting': () => shelf(),

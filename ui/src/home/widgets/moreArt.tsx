@@ -1,9 +1,8 @@
 /**
  * The drawings of the widgets of B7b (`design/detail/art.js` and `desk.js`): each colour is a name of the tokens.
- * Characters stand on their first frame; moving them is B9.
+ * The characters on top of them are `characters/`.
  */
 import type { DaySpan, Stone } from '../types';
-import leadArt from '../assets/characters/lead_work_art.webp';
 
 export const ARROW_ART = (
   <>
@@ -622,17 +621,21 @@ export function timeline(from: string, rows: readonly { name: string; spans: Day
   );
 }
 
-/** The side of the drawing of who leads, in pixels of the widget. */
-const LEAD = 72;
 const ROAD_LENGTH = 790;
 /** Above this many tickets the stones are small; above the second the road is one bar. */
 const SMALL_FROM = 14;
-const BAR_FROM = 30;
+export const BAR_FROM = 30;
+
+/** Where stone `i` of `total` stands on the road, in pixels of the widget. */
+export function stoneAt(i: number, total: number): readonly [number, number] {
+  const step = ROAD_LENGTH / Math.max(total - 1, 1);
+  return [Math.round(34 + step * i), Math.round(93 + 8 * Math.sin(i / 1.4))];
+}
 
 /** The road of a release: a stone for each ticket, ticked when it is in, and the flag at its end. */
 export function road(stones: readonly Stone[], total: number) {
   const step = ROAD_LENGTH / Math.max(total - 1, 1);
-  const at = (i: number) => [Math.round(34 + step * i), Math.round(93 + 8 * Math.sin(i / 1.4))] as const;
+  const at = (i: number) => stoneAt(i, total);
   const done = stones.filter((s) => s === 'in').length;
   const tones: Record<Stone, string> = {
     in: done === total ? 'cream' : 'green',
@@ -645,7 +648,6 @@ export function road(stones: readonly Stone[], total: number) {
     const y = Math.round(93 + 8 * Math.sin((20 * i - 14) / (1.4 * step)));
     return `L${20 + 20 * i} ${y}`;
   }).join('');
-  const lead = total <= BAR_FROM ? stones.indexOf('at_work') : -1;
   return (
     <>
       <path d={`M20 ${at(0)[1]}${band}`} fill="none" stroke="var(--road-band)" strokeWidth="28" strokeLinecap="round" />
@@ -675,11 +677,6 @@ export function road(stones: readonly Stone[], total: number) {
       )}
       <path d="M862 104V52" stroke="var(--paint-sand)" strokeWidth="4" strokeLinecap="round" />
       <path d="M864 52l30 9l-30 10Z" fill="var(--yellow)" />
-      {lead >= 0 && (
-        <svg x={at(lead)[0] - 36} y={at(lead)[1] - 66} width={LEAD} height={LEAD} viewBox="0 0 320 320">
-          <image href={leadArt} width="5120" height="320" />
-        </svg>
-      )}
     </>
   );
 }

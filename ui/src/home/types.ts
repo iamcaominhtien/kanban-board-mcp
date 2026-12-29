@@ -90,6 +90,8 @@ export interface HomeSnapshot {
   /** How full each running team's context is, in percent. */
   context?: { key: string; percent: number }[];
   release?: HomeRelease | null;
+  /** The project's teams that have no run, by name. */
+  restingTeams?: { id: string; name: string; color: string | null }[];
   /** What changed since the time Home asked about; `null` when it asked about none. */
   away?: { since: string; moved: number; questions: number; failedRuns: number } | null;
   boardAi?: { ready: boolean; account: string | null };

@@ -15,6 +15,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { client } from '../../api/client';
+import { AsksOnTop } from '../characters/standing';
 import { questionsApi } from '../../api/questions';
 import type { AnswerBody, Question, QuestionOption } from '../../types/questions';
 import { sentLine } from '../../components/ai/questions/words';
@@ -586,21 +587,24 @@ function Turn(props: WidgetProps) {
   }
 
   return (
-    <Frame
-      {...props}
-      id="your_turn"
-      name="Your turn"
-      tone={answered ? 'paper' : 'orange'}
-      what="your questions"
-      face={`${shown?.id}/${flow?.phase}`}
-      // once answered, the tooltip holds what happens now: the line may be cut
-      title={shown && answered ? goesOn(shown, flow.row) : shown?.text}
-      empty={empty}
-      holds={holds}
-      onOpen={shown?.ticketId && !flow ? openTicket : undefined}
-      openLabel="Open Your turn"
-    >
-      {body}
-    </Frame>
+    <>
+      <Frame
+        {...props}
+        id="your_turn"
+        name="Your turn"
+        tone={answered ? 'paper' : 'orange'}
+        what="your questions"
+        face={`${shown?.id}/${flow?.phase}`}
+        // once answered, the tooltip holds what happens now: the line may be cut
+        title={shown && answered ? goesOn(shown, flow.row) : shown?.text}
+        empty={empty}
+        holds={holds}
+        onOpen={shown?.ticketId && !flow ? openTicket : undefined}
+        openLabel="Open Your turn"
+      >
+        {body}
+      </Frame>
+      {!wide && !flow && shown && props.state === 'ready' && <AsksOnTop question={shown} snapshot={snapshot} />}
+    </>
   );
 }

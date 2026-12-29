@@ -1,0 +1,115 @@
+/** The sheets, loaded when first needed and kept decoded, at most `KEPT` of them. */
+import { useEffect, useState } from 'react';
+import type { CastState, Sheet } from './cast';
+import { compose } from './compose';
+
+const FILES = import.meta.glob<string>('../assets/characters/*.webp', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+
+const file = (sheet: Sheet, state: CastState, what: 'art' | 'mask') =>
+  FILES[`../assets/characters/${sheet}_${state}_${what}.webp`];
+
+/** How many finished sheets stay: one that nobody shows is freed first, the longest unused one before the others. */
+export const KEPT = 24;
+
+interface Entry {
+  url: Promise<string>;
+  users: number;
+}
+
+const kept = new Map<string, Entry>();
+
+function drop(key: string, entry: Entry) {
+  kept.delete(key);
+  entry.url.then((url) => URL.revokeObjectURL(url)).catch(() => undefined);
+}
+
+function trim() {
+  for (const [key, entry] of kept) {
+    if (kept.size <= KEPT) return;
+    if (entry.users === 0) drop(key, entry);
+  }
+}
+
+/** For the page of states: no sheet arrives (`hang`) or none can be loaded (`fail`). */
+let blocked: 'hang' | 'fail' | null = null;
+
+/** Makes sheets hang or fail; `null` lets them load again. */
+export function blockSheets(how: typeof blocked) {
+  blocked = how;
+}
+
+function drawn(sheet: Sheet, state: CastState, color: string): Promise<string> {
+  if (blocked === 'hang') return new Promise(() => undefined);
+  if (blocked === 'fail') return Promise.reject(new Error('blocked'));
+  return compose(file(sheet, state, 'art'), file(sheet, state, 'mask'), color);
+}
+
+function take(sheet: Sheet, state: CastState, color: string): [Entry, () => void] {
+  const key = `${sheet}_${state}_${color}`;
+  let entry = kept.get(key);
+  if (entry) kept.delete(key);
+  else entry = { url: drawn(sheet, state, color), users: 0 };
+  // the last used one is last in the map
+  kept.set(key, entry);
+  entry.users += 1;
+  const held = entry;
+  // a failure is not kept: the next reading tries again
+  held.url.catch(() => kept.get(key) === held && kept.delete(key));
+  trim();
+  return [held, () => release(held)];
+}
+
+function release(entry: Entry) {
+  entry.users -= 1;
+  trim();
+}
+
+/** For tests: how many sheets are kept. */
+export const keptSheets = (): number => kept.size;
+
+/** Forgets every sheet. */
+export function forgetSheets() {
+  for (const [key, entry] of kept) drop(key, entry);
+}
+
+export interface Loaded {
+  /** The finished sheet; `null` while it loads or when it failed. */
+  url: string | null;
+  failed: boolean;
+}
+
+const LOADING: Loaded = { url: null, failed: false };
+
+/**
+ * The sheet of a role and state in a team's colour.
+ * @param wanted - `false` draws nothing and loads nothing.
+ * @param reading - Changes with each answer of the board: a sheet that failed is tried again then.
+ */
+export function useSheet(sheet: Sheet, state: CastState, color: string, wanted: boolean, reading: string): Loaded {
+  const key = `${sheet}_${state}_${color}`;
+  const [found, setFound] = useState<Loaded & { key: string }>({ key, ...LOADING });
+  const [seen, setSeen] = useState(reading);
+  const [again, setAgain] = useState(0);
+  if (seen !== reading) {
+    setSeen(reading);
+    if (found.failed) setAgain(again + 1);
+  }
+  useEffect(() => {
+    if (!wanted) return undefined;
+    let live = true;
+    const [entry, done] = take(sheet, state, color);
+    entry.url.then(
+      (url) => live && setFound({ key, url, failed: false }),
+      () => live && setFound({ key, url: null, failed: true }),
+    );
+    return () => {
+      live = false;
+      done();
+    };
+  }, [sheet, state, color, key, wanted, again]);
+  return found.key === key ? found : LOADING;
+}

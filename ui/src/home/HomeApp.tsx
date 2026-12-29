@@ -13,6 +13,8 @@ import { useBackendStatus } from '../hooks/useBackendStatus';
 import { askApp, type HomeAction } from './actions';
 import './assets/fonts/fonts.css';
 import { Board, type BoardProps } from './Board';
+import { RestingTeams } from './characters/RestingTeams';
+import { CastContext, useCastLog } from './characters/stage';
 import './home.css';
 import { Header } from './Header';
 import { floorOf, rowsAsked, shelfRows, shownColumns, type Box } from './layout';
@@ -20,7 +22,7 @@ import { MOVE, OPENING_MS, STAR_LOOP, useStill } from './motion';
 import { Line, NoProject, Nothing } from './notices';
 import { Painting } from './Painting';
 import { defaultPlaces, placesAsked } from './places';
-import { useHomeSettings } from './settings';
+import { useHomeSettings, type Movement } from './settings';
 import { Shelf } from './Shelf';
 import './tokens.css';
 import type { HomeColumn, HomeSnapshot, Period } from './types';
@@ -245,8 +247,12 @@ const deskStyle = (box: Box) =>
     '--ease-out': MOVE.fadeIn.easing,
   }) as CSSProperties;
 
-/** The Home screen. */
-export default function HomeApp() {
+/**
+ * The Home screen.
+ * @param props.movement - Stands in for the chosen setting, for the page of character states.
+ * @param props.sample - The board is made up: its project is not one to keep.
+ */
+export default function HomeApp({ movement: forced, sample = false }: { movement?: Movement; sample?: boolean }) {
   useNoSplash();
   const { status } = useBackendStatus();
   const [settings, change] = useHomeSettings();
@@ -256,10 +262,15 @@ export default function HomeApp() {
   const reading = useSnapshot({ project: chosen, days, since: away?.since }, status === 'ready', gone);
   const { data, state } = reading;
   const box = useBox();
-  const still = useStill(settings.movement === 'calm');
+  const allowed = useStill(forced ?? settings.movement);
+  // without a connection the pictures of the last reading stand
+  const movement = state === 'offline' ? 'still' : allowed;
+  // nothing but a character moves by itself with "Calm"
+  const still = movement !== 'full';
+  const cast = useCastLog(data, movement);
   const now = useNow(data);
   const { opening, ask } = useAsk();
-  useKeepProject(settings.project, data?.project?.id, change);
+  useKeepProject(settings.project, sample ? undefined : data?.project?.id, change);
 
   const project = data?.project ?? null;
   const question = `${project?.id}/${data?.days}`;
@@ -284,77 +295,85 @@ export default function HomeApp() {
   const otherWaits = Boolean(data?.projects.some((p) => p.id !== project?.id && p.waits > 0));
 
   return (
-    <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
-      <Painting box={box} />
-      {/* the project and, in one row with it, what there is to say: a long name pushes the rest along */}
-      <div className="dtop" style={{ marginLeft: box.left, maxWidth: box.right - box.left, paddingTop: box.head - 62 }}>
-        {!noProject && boardState !== 'failed' ? (
-          <Header
-            box={box}
-            project={project}
-            projects={data?.projects ?? []}
-            days={period}
-            quiet={off || opening !== null}
-            off={off}
-            hidden={hidden}
-            onColumn={(status) => ask({ command: 'open-column', project: project?.id ?? '', status })}
-            onProject={(id) => change({ project: id })}
-            onDays={(days) => change({ days })}
+    <CastContext.Provider value={cast}>
+      <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
+        <Painting box={box} />
+        {/* the project and, in one row with it, what there is to say: a long name pushes the rest along */}
+        <div
+          className="dtop"
+          style={{ marginLeft: box.left, maxWidth: box.right - box.left, paddingTop: box.head - 62 }}
+        >
+          {!noProject && boardState !== 'failed' ? (
+            <Header
+              box={box}
+              project={project}
+              projects={data?.projects ?? []}
+              days={period}
+              quiet={off || opening !== null}
+              off={off}
+              hidden={hidden}
+              onColumn={(status) => ask({ command: 'open-column', project: project?.id ?? '', status })}
+              onProject={(id) => change({ project: id })}
+              onDays={(days) => change({ days })}
+            />
+          ) : (
+            <span className="dtop-chip" />
+          )}
+          <Lines
+            reading={reading}
+            opening={opening}
+            otherWaits={otherWaits}
+            waiting={held.waiting}
+            pointer={held.pointer}
+            hold={held.handlers}
+            onShowNow={showNow}
           />
-        ) : (
-          <span className="dtop-chip" />
+        </div>
+        {noProject && <NoProject box={box} off={off} onAdd={() => ask({ command: 'new-project' })} />}
+        {project && nothing && (
+          <Nothing
+            box={box}
+            days={period}
+            project={project.name}
+            older={older}
+            off={off}
+            onShowAll={() => change({ days: 'all' })}
+            onNewTicket={() => ask({ command: 'new-ticket', project: project.id })}
+          />
         )}
-        <Lines
-          reading={reading}
-          opening={opening}
-          otherWaits={otherWaits}
-          waiting={held.waiting}
-          pointer={held.pointer}
-          hold={held.handlers}
-          onShowNow={showNow}
-        />
-      </div>
-      {noProject && <NoProject box={box} off={off} onAdd={() => ask({ command: 'new-project' })} />}
-      {project && nothing && (
-        <Nothing
-          box={box}
-          days={period}
-          project={project.name}
-          older={older}
-          off={off}
-          onShowAll={() => change({ days: 'all' })}
-          onNewTicket={() => ask({ command: 'new-ticket', project: project.id })}
-        />
-      )}
-      {!noProject && !nothing && (
-        <BoardArea
-          data={data}
-          held={held.handlers}
-          ask={ask}
-          box={box}
-          columns={held.columns}
-          state={boardState}
-          rows={rows}
-          now={now}
-          off={off}
-          question={question}
-          still={still}
-        />
-      )}
-      {!noProject && (
-        <Shelf
-          box={box}
-          places={places}
-          snapshot={data}
-          state={boardState}
-          now={now}
-          off={off}
-          backAt={away?.backAt}
-          otherProject={otherThanApps(project, appShows)}
-          ask={ask}
-          retry={reading.retry}
-        />
-      )}
-    </main>
+        {!noProject && !nothing && (
+          <BoardArea
+            data={data}
+            held={held.handlers}
+            ask={ask}
+            box={box}
+            columns={held.columns}
+            state={boardState}
+            rows={rows}
+            now={now}
+            off={off}
+            question={question}
+            still={still}
+          />
+        )}
+        {!noProject && (
+          <Shelf
+            box={box}
+            places={places}
+            snapshot={data}
+            state={boardState}
+            now={now}
+            off={off}
+            backAt={away?.backAt}
+            otherProject={otherThanApps(project, appShows)}
+            ask={ask}
+            retry={reading.retry}
+          />
+        )}
+        {!noProject && !nothing && data && (
+          <RestingTeams box={box} snapshot={data} columns={held.columns} places={places} rows={rows} ask={ask} />
+        )}
+      </main>
+    </CastContext.Provider>
   );
 }
