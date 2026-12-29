@@ -190,14 +190,15 @@ pub async fn update_lesson(
         return Err(Error::Lookup("Lesson not found.".into()));
     };
     let before = row.text.clone();
+    let from_a_run = row.source_run_id.is_some();
     let mut active = kb_db::edit(row);
     if let Some(text) = text {
         let clean = lesson_text(text);
         if clean.is_empty() {
             return Err(Error::Value("A lesson cannot be empty.".into()));
         }
-        // whoever rewrites a lesson has made it theirs
-        if clean != before {
+        // whoever rewrites the lesson of a run has made it theirs, so it no longer leaves by itself
+        if from_a_run && clean != before {
             active.kept_by = Set(Some(by.to_string()));
         }
         active.text = Set(clean);
