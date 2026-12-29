@@ -93,7 +93,7 @@ describe('Home', () => {
     expect(screen.getByRole('button', { name: /^KAN last 7 days/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'todo, 1' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /^KAN-1, Title of KAN-1/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open Open board' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open board' })).toBeTruthy();
     expect(stored()).toMatchObject({ project: 'p1', days: 7 });
     expect(asked()[0]).toEqual({ project: undefined, days: 7 });
   });
@@ -108,9 +108,9 @@ describe('Home', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'review, 0' }));
     expect(homeAction).toHaveBeenLastCalledWith({ command: 'open-column', project: 'p1', status: 'review' });
-    fireEvent.click(screen.getByRole('button', { name: 'Open Open board' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open board' }));
     expect(homeAction).toHaveBeenLastCalledWith({ command: 'open-board', project: 'p1' });
-    fireEvent.click(screen.getByRole('button', { name: 'Open New ticket' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New ticket' }));
     expect(homeAction).toHaveBeenLastCalledWith({ command: 'new-ticket', project: 'p1' });
     await wait(3000);
     expect(screen.queryByRole('status')).toBeNull();
@@ -172,8 +172,8 @@ describe('Home', () => {
       });
     await open();
     expect(screen.getByRole('heading', { name: 'Nothing changed in 7 days' })).toBeTruthy();
-    expect(screen.getByText('2 older tickets in KAN.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'New ticket' }));
+    const card = within(screen.getByText('2 older tickets in KAN.').closest('section') as HTMLElement);
+    fireEvent.click(card.getByRole('button', { name: 'New ticket' }));
     expect(homeAction).toHaveBeenLastCalledWith({ command: 'new-ticket', project: 'p1' });
     fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
     await wait();
@@ -193,7 +193,7 @@ describe('Home', () => {
     board = () => snapshot({ project: null, projects: [], columns: columns() });
     await open();
     expect(screen.getByRole('heading', { name: 'No project yet' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Open Open board' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open board' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add a project' }));
     expect(homeAction).toHaveBeenLastCalledWith({ command: 'new-project' });
   });
@@ -227,7 +227,7 @@ describe('Home', () => {
     await wait(5000);
     expect(screen.getByRole('status').textContent).toBe('Not connected since 14:32');
     expect(screen.getByRole('button', { name: /^KAN-1,/ }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Open New ticket' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'New ticket' }).hasAttribute('disabled')).toBe(true);
     board = () => snapshot();
     await wait(5000);
     expect(screen.queryByRole('status')).toBeNull();

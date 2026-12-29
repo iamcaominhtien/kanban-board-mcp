@@ -2,15 +2,27 @@
 import { useRef, type ReactNode } from 'react';
 import type { Box } from './layout';
 import type { Period } from './types';
+import type { HoldHandlers } from './useHeld';
 import { useLeave } from './useLeave';
 
-/** The one line beside the project. */
-export function Line({ alert, children }: { alert?: boolean; children: ReactNode }) {
+type HoldFocus = Pick<HoldHandlers, 'onFocus' | 'onBlur'>;
+
+/**
+ * The one line beside the project.
+ * @param hold - Set on the line of the changes that wait: the focus on it holds them as on the board itself.
+ */
+export function Line({ alert, hold, children }: { alert?: boolean; hold?: HoldFocus; children: ReactNode }) {
   const Tag = alert ? 'div' : 'output';
   const ref = useRef<HTMLDivElement & HTMLOutputElement>(null);
   useLeave(ref);
   return (
-    <Tag ref={ref} className="hello hello-top" role={alert ? 'alert' : undefined}>
+    <Tag
+      ref={ref}
+      className="hello hello-top"
+      role={alert ? 'alert' : undefined}
+      data-hold={hold ? '' : undefined}
+      {...hold}
+    >
       {children}
     </Tag>
   );

@@ -92,8 +92,9 @@ export function useHeld(latest: HomeColumn[], question: string, off = false) {
     },
     onFocus: (e) => setFocus(byKeyboard(e.target)),
     onBlur: (e) => {
-      if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false);
+      // the board and the line about what waits are one place: "Show now" is reached from a card
+      if (!(e.relatedTarget as Element | null)?.closest('[data-hold]')) setFocus(false);
     },
   };
-  return { columns: shown.current.columns, waiting: holding ? waiting : 0, showNow: release, handlers };
+  return { columns: shown.current.columns, waiting: holding ? waiting : 0, pointer, showNow: release, handlers };
 }

@@ -1,6 +1,7 @@
 /**
  * What Home remembers on this computer, in `localStorage` under `kb.home.v1`. Every window of Home follows a change
- * made in another one. Text this version cannot read is kept under `kb.home.v1.bak`, and the defaults are used.
+ * made in another one. Text this version cannot read is kept under `kb.home.v1.bak` (the next one under `.bak.2`, and
+ * so on), and the defaults are used.
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { Period } from './types';
@@ -41,6 +42,13 @@ export function parseSettings(text: string): HomeSettings | null {
   }
 }
 
+/** Keeps `text` aside without writing over another one kept before. */
+function setAside(storage: Storage, text: string) {
+  let key = BACKUP_KEY;
+  for (let n = 2; ![null, text].includes(storage.getItem(key)); n++) key = `${BACKUP_KEY}.${n}`;
+  storage.setItem(key, text);
+}
+
 /** Reads the settings; what cannot be read is set aside under the backup key first, so it is not written over. */
 export function loadSettings(storage: Storage = window.localStorage): HomeSettings {
   try {
@@ -48,7 +56,7 @@ export function loadSettings(storage: Storage = window.localStorage): HomeSettin
     if (text === null) return DEFAULTS;
     const found = parseSettings(text);
     if (found) return found;
-    storage.setItem(BACKUP_KEY, text);
+    setAside(storage, text);
     storage.removeItem(SETTINGS_KEY);
   } catch {
     // storage that is off or full: Home works with the defaults and remembers nothing

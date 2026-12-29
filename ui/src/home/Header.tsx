@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Box } from './layout';
 import { PERIODS } from './settings';
-import type { HomeProject, Period } from './types';
+import type { HomeColumn, HomeProject, Period } from './types';
 import { useLeave } from './useLeave';
 
 /** The words of a period, in the menu. */
@@ -75,7 +75,10 @@ function Menu({ label, rows, box, onClose }: { label: string; rows: Row[]; box: 
     root.current?.querySelector('button')?.focus();
     const outside = (e: Event) => {
       const target = e.target as Element;
-      if (!root.current?.contains(target) && !target.closest?.('[aria-haspopup]')) close.current();
+      if (root.current?.contains(target) || target.closest?.('[aria-haspopup]')) return;
+      // a click on nothing would take the focus off the chip that closing gives it to
+      if (!target.closest?.('button, a, input, select, textarea, [tabindex]')) e.preventDefault();
+      close.current();
     };
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
@@ -89,10 +92,10 @@ function Menu({ label, rows, box, onClose }: { label: string; rows: Row[]; box: 
     }
     const items = [...(root.current?.querySelectorAll('button') ?? [])];
     const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (step === undefined) return;
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (to === undefined) return;
     e.preventDefault();
-    items[(at + step + items.length) % items.length]?.focus();
+    items[(to + items.length) % items.length]?.focus();
   };
 
   return (
@@ -133,16 +136,16 @@ export interface HeaderProps {
   quiet: boolean;
   /** The server is not there: nothing can be changed. */
   off: boolean;
-  /** The tickets in Backlog when this window has no column for it, else 0. */
-  backlog: number;
-  onBacklog: () => void;
+  /** The columns this window has no room for that hold tickets. */
+  hidden: Pick<HomeColumn, 'status' | 'name' | 'total'>[];
+  onColumn: (status: string) => void;
   onProject: (id: string) => void;
   onDays: (days: Period) => void;
 }
 
 /** The chip `project · period`, its menus and the orange button. */
 export function Header(props: HeaderProps) {
-  const { box, project, projects, days, quiet, off, backlog, onBacklog, onProject, onDays } = props;
+  const { box, project, projects, days, quiet, off, hidden, onColumn, onProject, onDays } = props;
   const [menu, setMenu] = useState<'project' | 'days' | null>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const close = () => {
@@ -161,15 +164,11 @@ export function Header(props: HeaderProps) {
       checked: p.id === project?.id,
       choose: choose(() => onProject(p.id)),
     })),
-    ...(backlog
-      ? [
-          {
-            key: 'backlog',
-            words: `Backlog, ${backlog} ${backlog === 1 ? 'ticket' : 'tickets'}`,
-            choose: choose(onBacklog),
-          },
-        ]
-      : []),
+    ...hidden.map((c) => ({
+      key: c.status,
+      words: `${c.name}, ${c.total} ${c.total === 1 ? 'ticket' : 'tickets'}`,
+      choose: choose(() => onColumn(c.status)),
+    })),
     { key: 'days', words: `Show changes from: ${NAMES[String(days)]}`, more: true, choose: () => setMenu('days') },
   ];
   const dayRows: Row[] = PERIODS.map((p) => ({

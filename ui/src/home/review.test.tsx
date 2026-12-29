@@ -7,6 +7,7 @@ import { doFromHome, type AppSurface } from './fromHome';
 import HomeApp from './HomeApp';
 import { Line } from './notices';
 import { SETTINGS_KEY } from './settings';
+import { widgetOf, WIDGETS } from './widgets';
 import type { HomeColumn, HomeProject, HomeSnapshot, HomeTicket, Status } from './types';
 import { changesBetween, useHeld } from './useHeld';
 
@@ -37,10 +38,13 @@ const KAN: HomeProject = { id: 'p1', name: 'KAN', prefix: 'KAN', open: 2, waits:
 const NHA: HomeProject = { id: 'p2', name: 'NHÀ BẾP', prefix: 'NHA', open: 1, waits: 0 };
 const STATUSES: Status[] = ['backlog', 'todo', 'in-progress', 'review', 'testing', 'done'];
 
+// as the server names them
+const NAMES: Partial<Record<Status, string>> = { backlog: 'Backlog', testing: 'Testing' };
+
 const columns = (...tickets: HomeTicket[]): HomeColumn[] =>
   STATUSES.map((status) => {
     const own = tickets.filter((t) => t.status === status);
-    return { status, name: status, total: own.length, tickets: own };
+    return { status, name: NAMES[status] ?? status, total: own.length, tickets: own };
   });
 
 const snapshot = (over: Partial<HomeSnapshot> = {}): HomeSnapshot => ({
@@ -57,7 +61,7 @@ interface Ask {
   params: { project?: string; days: unknown };
 }
 
-let board: (params: Ask['params']) => HomeSnapshot | Error | 'never';
+let board: (params: Ask['params']) => HomeSnapshot | Error | 'never' | 'a page';
 const homeAction = vi.fn();
 
 beforeEach(() => {
@@ -69,6 +73,7 @@ beforeEach(() => {
   get.mockImplementation((_path: string, { params }: Ask) => {
     const answer = board(params);
     if (answer === 'never') return new Promise(() => undefined);
+    if (answer === 'a page') return Promise.resolve({ status: 200, data: '<!doctype html>', headers: {} });
     if (answer instanceof Error) return Promise.reject(answer);
     return Promise.resolve({ status: 200, data: answer, headers: {} });
   });
@@ -155,7 +160,7 @@ describe('a project whose tickets are all in Backlog', () => {
     await open();
     fireEvent.click(chip());
     expect(screen.queryByRole('menuitem', { name: /^Backlog,/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'backlog, 2' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Backlog, 2' })).toBeTruthy();
   });
 });
 
@@ -250,6 +255,8 @@ describe('what Home asks the app', () => {
       openTicket: say('ticket'),
       closeTicket: say('close'),
       showBoard: say('board'),
+      hasProject: (id) => id !== 'nope',
+      projectGone: say('gone'),
       newTicket: say('new'),
       showColumn: say('column'),
     };
@@ -284,6 +291,27 @@ describe('what Home asks the app', () => {
     expect(run({ command: 'new-project' })).toEqual(['add']);
   });
 
+  it('opens nothing of a project that is not there, instead of doing it in another one', () => {
+    expect(run({ command: 'new-ticket', project: 'nope' })).toEqual(['gone']);
+    expect(run({ command: 'open-column', project: 'nope', status: 'review' })).toEqual(['gone']);
+    expect(run({ command: 'open-board', project: 'nope' })).toEqual(['gone']);
+  });
+
+  it('keeps the column in sight while the board is still growing', async () => {
+    const column = document.createElement('div');
+    column.dataset.columnId = 'done';
+    column.scrollIntoView = vi.fn();
+    document.body.append(column);
+    showColumn('done');
+    await wait(400);
+    expect(vi.mocked(column.scrollIntoView).mock.calls.length).toBeGreaterThan(3);
+    await wait(10_000);
+    const looked = vi.mocked(column.scrollIntoView).mock.calls.length;
+    await wait(10_000);
+    expect(column.scrollIntoView).toHaveBeenCalledTimes(looked);
+    expect(looked).toBeLessThan(15);
+  });
+
   it('scrolls to a column that is drawn a moment later', async () => {
     const scrolled = vi.fn();
     showColumn('review');
@@ -293,8 +321,96 @@ describe('what Home asks the app', () => {
     column.scrollIntoView = scrolled;
     document.body.append(column);
     await wait(200);
-    expect(scrolled).toHaveBeenCalledTimes(1);
-    await wait(10_000);
-    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(scrolled).toHaveBeenCalled();
+  });
+});
+
+describe('an answer that is not the board', () => {
+  it('counts as no answer: the last board stays and is said to be old', async () => {
+    await open();
+    board = () => 'a page';
+    await wait(5000);
+    expect(screen.getByRole('button', { name: /^KAN-1,/ })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('Not connected since');
+  });
+
+  it('says the board could not be read when there was none before', async () => {
+    board = () => 'a page';
+    await open();
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't read the board.");
+  });
+});
+
+describe('a double click', () => {
+  it('asks once, and a later click asks again', async () => {
+    await open();
+    const card = screen.getByRole('button', { name: /^KAN-1,/ });
+    fireEvent.click(card);
+    fireEvent.click(card);
+    expect(homeAction).toHaveBeenCalledTimes(1);
+    await wait(1000);
+    fireEvent.click(card);
+    expect(homeAction).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the keyboard and the mouse in the menu', () => {
+  it('keeps the focus on the chip after a click on nothing', async () => {
+    await open();
+    fireEvent.click(chip());
+    // not prevented, the click would take the focus to the page
+    expect(fireEvent.pointerDown(document.body)).toBe(false);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(chip());
+  });
+
+  it('goes to the first and the last row with Home and End', async () => {
+    await open();
+    fireEvent.click(chip());
+    const menu = screen.getByRole('menu');
+    const rows = [...menu.querySelectorAll('button')];
+    fireEvent.keyDown(menu, { key: 'End' });
+    expect(document.activeElement).toBe(rows[rows.length - 1]);
+    fireEvent.keyDown(menu, { key: 'Home' });
+    expect(document.activeElement).toBe(rows[0]);
+  });
+});
+
+describe('columns a small window does not show', () => {
+  it('each have a row in the menu when they hold tickets', async () => {
+    window.innerWidth = 1024;
+    window.innerHeight = 640;
+    board = () => snapshot({ columns: columns(ticket('KAN-1'), ticket('KAN-2', { status: 'testing' })) });
+    await open();
+    fireEvent.click(chip());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Testing, 1 ticket' }));
+    expect(homeAction).toHaveBeenLastCalledWith({ command: 'open-column', project: 'p1', status: 'testing' });
+  });
+});
+
+describe('changes that wait for the keyboard', () => {
+  it('say so without naming a pointer, and Show now can be reached from the board', async () => {
+    const matches = Element.prototype.matches;
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return selector === ':focus-visible' || matches.call(this, selector);
+    });
+    await open();
+    const card = screen.getByRole('button', { name: /^KAN-1,/ });
+    act(() => card.focus());
+    board = () => snapshot({ columns: columns(ticket('KAN-1'), ticket('KAN-2')) });
+    await wait(5000);
+    expect(screen.getByRole('status').textContent).toBe('1 change waitsShow now');
+    act(() => screen.getByRole('button', { name: 'Show now' }).focus());
+    expect(screen.getByRole('button', { name: 'Show now' })).toBeTruthy();
+    act(() => chip().focus());
+    expect(screen.queryByRole('button', { name: 'Show now' })).toBeNull();
+  });
+});
+
+describe('the widgets this version draws', () => {
+  it('are found by their id, and one of a newer version leaves its place free', () => {
+    expect(WIDGETS.map((w) => w.id)).toEqual(['open_board', 'new_ticket']);
+    for (const widget of WIDGETS) expect(widgetOf(widget.id)).toBe(widget);
+    expect(widgetOf('claude_usage')).toBeUndefined();
   });
 });

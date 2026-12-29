@@ -35,6 +35,9 @@ const OPENING: Record<HomeAction['command'], (action: HomeAction) => string> = {
   'new-project': () => 'The app opens to add a project',
 };
 
+/** The second click of a double click comes within this. */
+const TWICE_MS = 600;
+
 /** Asks the app and says so, until the app comes to the front or a few seconds pass. */
 function useAsk() {
   const [opening, setOpening] = useState<string | null>(null);
@@ -48,9 +51,14 @@ function useAsk() {
       window.removeEventListener('blur', done);
     };
   }, [opening]);
+  const last = useRef({ asked: '', at: 0 });
   const ask = useCallback((action: HomeAction) => {
+    const asked = JSON.stringify(action);
+    // a double click asks once: a browser would open two tabs
+    const twice = asked === last.current.asked && Date.now() - last.current.at < TWICE_MS;
+    last.current = { asked, at: Date.now() };
     setOpening(OPENING[action.command](action));
-    askApp(action);
+    if (!twice) askApp(action);
   }, []);
   return { opening, ask };
 }
@@ -106,11 +114,14 @@ interface LineProps {
   opening: string | null;
   otherWaits: boolean;
   waiting: number;
+  /** The pointer is what holds the changes, not only the keyboard. */
+  pointer: boolean;
+  hold: HoldHandlers;
   onShowNow: () => void;
 }
 
 /** The one line beside the project, the most pressing first; the orange button of `Header` counts as one. */
-function Lines({ reading, opening, otherWaits, waiting, onShowNow }: LineProps) {
+function Lines({ reading, opening, otherWaits, waiting, pointer, hold, onShowNow }: LineProps) {
   // one key for each kind of line: a new one rises while the old one fades
   if (reading.state === 'offline' && reading.since !== null) {
     return <Line key="offline">Not connected since {clock(reading.since)}</Line>;
@@ -126,8 +137,9 @@ function Lines({ reading, opening, otherWaits, waiting, onShowNow }: LineProps) 
   if (opening) return <Line key="opening">{opening}</Line>;
   if (otherWaits || !waiting) return null;
   return (
-    <Line key="waiting">
-      {waiting === 1 ? '1 change waits' : `${waiting} changes wait`} while the pointer is on the board
+    <Line key="waiting" hold={hold}>
+      {waiting === 1 ? '1 change waits' : `${waiting} changes wait`}
+      {pointer && ' while the pointer is on the board'}
       <button type="button" onClick={onShowNow}>
         Show now
       </button>
@@ -174,7 +186,7 @@ function BoardArea({ data, held, ask, ...board }: BoardAreaProps) {
   const project = data?.project?.id ?? '';
   const floor = floorOf(box, box.ratio === '9x16' ? 3 : 0, rows);
   return (
-    <div {...held}>
+    <div data-hold="" {...held}>
       <div
         className="board-area"
         style={{ left: box.left, top: box.head, width: box.right - box.left, height: floor - box.head }}
@@ -229,7 +241,7 @@ export default function HomeApp() {
   // the card says why it is empty, so it waits until it knows whether older tickets exist
   const nothing = empty && (data?.days === 'all' || older !== null);
   const columnsShown = shownColumns(box, held.columns);
-  const unseen = held.columns.find((c) => c.status === 'backlog' && !columnsShown.includes(c));
+  const hidden = held.columns.filter((c) => c.total > 0 && !columnsShown.includes(c));
   // what is on screen is the last answer: its period is the one to name
   const period = off && data ? (data.days as Period) : settings.days;
   const otherWaits = Boolean(data?.projects.some((p) => p.id !== project?.id && p.waits > 0));
@@ -247,8 +259,8 @@ export default function HomeApp() {
             days={period}
             quiet={off || opening !== null}
             off={off}
-            backlog={unseen?.total ?? 0}
-            onBacklog={() => ask({ command: 'open-column', project: project?.id ?? '', status: 'backlog' })}
+            hidden={hidden}
+            onColumn={(status) => ask({ command: 'open-column', project: project?.id ?? '', status })}
             onProject={(id) => change({ project: id })}
             onDays={(days) => change({ days })}
           />
@@ -260,6 +272,8 @@ export default function HomeApp() {
           opening={opening}
           otherWaits={otherWaits}
           waiting={held.waiting}
+          pointer={held.pointer}
+          hold={held.handlers}
           onShowNow={held.showNow}
         />
       </div>

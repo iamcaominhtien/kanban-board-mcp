@@ -34,6 +34,16 @@ describe('what Home remembers', () => {
     expect(localStorage.getItem(BACKUP_KEY)).toBe(text);
   });
 
+  it('never writes over a text it set aside before', () => {
+    for (const text of ['first', 'second', 'first', 'third']) {
+      localStorage.setItem(SETTINGS_KEY, text);
+      loadSettings();
+    }
+    expect(
+      [BACKUP_KEY, `${BACKUP_KEY}.2`, `${BACKUP_KEY}.3`, `${BACKUP_KEY}.4`].map((k) => localStorage.getItem(k)),
+    ).toEqual(['first', 'second', 'third', null]);
+  });
+
   it('keeps a change and follows one made in another window', () => {
     const { result } = renderHook(() => useHomeSettings());
     act(() => result.current[1]({ project: 'p2', days: 30 }));
@@ -50,7 +60,7 @@ describe('asking the app', () => {
   const ticket = { command: 'open-ticket', project: 'p 1', ticket: 'KAN-140' } as const;
 
   it('has an address for each thing', () => {
-    expect(addressOf(ticket)).toBe('?proj=p+1&ticket=KAN-140');
+    expect(addressOf(ticket)).toBe('?proj=p+1&ticket=KAN-140&from=home');
     expect(addressOf({ command: 'open-board', project: 'p1' })).toBe('?proj=p1');
     expect(addressOf({ command: 'open-column', project: 'p1', status: 'in-progress' })).toBe(
       '?proj=p1&column=in-progress',
@@ -69,6 +79,10 @@ describe('asking the app', () => {
     });
     expect(takeAsked(new URL('http://localhost/?new=project'))).toEqual({ command: 'new-project' });
     expect(takeAsked(new URL('http://localhost/?proj=p1&ticket=KAN-1'))).toBeNull();
+    // a card of Home: the app is asked, so it can say when the ticket is not there any more
+    const card = new URL('http://localhost/?proj=p1&ticket=KAN-1&from=home');
+    expect(takeAsked(card)).toEqual({ command: 'open-ticket', project: 'p1', ticket: 'KAN-1' });
+    expect(card.search).toBe('?proj=p1&ticket=KAN-1');
   });
 
   it('asks the desktop app, or opens a new tab in a browser', () => {

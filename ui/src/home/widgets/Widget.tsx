@@ -32,7 +32,7 @@ export function Frame({ id, name, tone, size, state, off, retry, onOpen, childre
   return (
     <section className={`wg wg-${size} wg-k-${id} t-${ground}`} aria-label={name}>
       {state === 'ready' && (
-        <button type="button" className="wg-hit" aria-label={`Open ${name}`} disabled={off} onClick={onOpen} />
+        <button type="button" className="wg-hit" aria-label={name} disabled={off} onClick={onOpen} />
       )}
       <div className="wg-p">
         {state === 'ready' && children}

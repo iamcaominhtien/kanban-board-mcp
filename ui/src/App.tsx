@@ -975,7 +975,21 @@ export default function App() {
         toast.warning('A new ticket is not finished', 'Create it or close it, then click on Home again.');
       },
       addProject: () => emitAppCommand({ ...action }),
-      openTicket: openTicketFromNotification,
+      // the app's own way says nothing about a ticket that is not there
+      openTicket: (ticket) =>
+        void getTicket(ticket).then(
+          () => openTicketFromNotification(ticket),
+          () => {
+            closeModal();
+            showMenuView('board');
+            toast.warning(`${ticket} could not be opened`, 'It may have been deleted.');
+          },
+        ),
+      hasProject: (project) => apiProjects.some((p) => p.id === project),
+      projectGone: () => {
+        showMenuView('board');
+        toast.warning('That project is not there any more', 'Nothing was opened.');
+      },
       closeTicket: () => {
         if (modalState) closeModal();
       },

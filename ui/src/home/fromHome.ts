@@ -11,6 +11,9 @@ export interface AppSurface {
   /** Closes the ticket window over the board. */
   closeTicket: () => void;
   showBoard: (project: string) => void;
+  hasProject: (project: string) => boolean;
+  /** Says that the project asked for is not there any more. */
+  projectGone: () => void;
   newTicket: () => void;
   showColumn: (status: string) => void;
 }
@@ -21,6 +24,8 @@ export function doFromHome(action: HomeAction, app: AppSurface): void {
   if (app.draft) return app.keepDraft();
   if (action.command === 'new-project') return app.addProject();
   if (action.command === 'open-ticket') return app.openTicket(action.ticket);
+  // the app would show its first project in its place, and write the new ticket there
+  if (!app.hasProject(action.project)) return app.projectGone();
   app.closeTicket();
   app.showBoard(action.project);
   if (action.command === 'new-ticket') app.newTicket();

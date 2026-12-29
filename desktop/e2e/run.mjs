@@ -441,11 +441,11 @@ try {
     const smallest = await app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Home').getMinimumSize());
     assert.deepEqual(smallest, [1024, 640]);
 
-    await homePage.getByRole('button', { name: 'Open New ticket' }).click();
+    await homePage.getByRole('button', { name: 'New ticket' }).click();
     const title = app.page.getByPlaceholder('Ticket title…');
     await title.fill('Half written');
     // the widgets take no click while the last one is being opened
-    await homePage.getByRole('button', { name: 'Open Open board' }).click();
+    await homePage.getByRole('button', { name: 'Open board' }).click();
     await app.page.getByText('A new ticket is not finished').waitFor({ timeout: 10000 });
     assert.equal(await title.inputValue(), 'Half written', 'the typed title is still there');
     await app.page.getByRole('button', { name: 'Cancel' }).click();

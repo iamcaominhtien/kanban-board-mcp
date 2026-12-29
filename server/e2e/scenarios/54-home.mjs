@@ -40,8 +40,8 @@ export default {
       await chip('Alpha last 7 days').waitFor();
       await card(column('In progress'), 'ALP-1').waitFor();
       await card(column('To do'), 'ALP-2').waitFor();
-      await p.getByRole('button', { name: 'Open Open board' }).waitFor();
-      await p.getByRole('button', { name: 'Open New ticket' }).waitFor();
+      await p.getByRole('button', { name: 'Open board' }).waitFor();
+      await p.getByRole('button', { name: 'New ticket' }).waitFor();
       const painting = await p.locator('img.desk-paint').evaluate((img) => img.naturalWidth);
       if (!painting) throw new Error('the painting did not load');
       await s.shot('board');
@@ -55,7 +55,7 @@ export default {
     });
     await s.step('"New ticket" opens the app with its new-ticket form', async () => {
       await newTab(
-        () => p.getByRole('button', { name: 'Open New ticket' }).click(),
+        () => p.getByRole('button', { name: 'New ticket' }).click(),
         (tab) => tab.getByPlaceholder('Ticket title…').waitFor({ timeout: 20000 }),
       );
     });
@@ -64,7 +64,7 @@ export default {
       await api('patch', `/projects/${alpha.id}`, { name: 'Alpha, the shop of the whole family on the old harbour street' });
       await chip('Alpha, the shop').waitFor();
       await newTab(
-        () => p.getByRole('button', { name: 'Open Open board' }).click(),
+        () => p.getByRole('button', { name: 'Open board' }).click(),
         (tab) => tab.getByRole('heading', { name: /^Alpha, the shop/, level: 1 }).waitFor({ timeout: 20000 }),
       );
       const name = await chip('Alpha, the shop').boundingBox();
@@ -100,6 +100,38 @@ export default {
       const done = await card(column('Done'), 'ALP-1').boundingBox();
       if (Math.round(head.x) !== Math.round(done.x)) throw new Error(`the card is at ${done.x}, the column at ${head.x}`);
       await s.shot('moved');
+    });
+    await s.step('an address for something that is not there says so and opens nothing in its place', async () => {
+      const [alpha] = (await api('get', '/projects')).filter((x) => x.name === 'Alpha');
+      const tab = await s.context.newPage();
+      try {
+        await tab.goto(`${s.server.base}/?proj=${alpha.id}&ticket=ALP-999&from=home`);
+        await tab.getByText('ALP-999 could not be opened').waitFor({ timeout: 20000 });
+        await tab.goto(`${s.server.base}/?proj=nope&new=ticket`);
+        await tab.getByText('That project is not there any more').waitFor({ timeout: 20000 });
+        if (await tab.getByPlaceholder('Ticket title…').count()) throw new Error('a new ticket form opened in another project');
+        // the column asked for stays in sight in a narrow window, also while the board fills
+        await tab.setViewportSize({ width: 1280, height: 800 });
+        await tab.goto(`${s.server.base}/?proj=${alpha.id}&column=done`);
+        await tab.locator('[data-column-id="done"]').getByText('Draw the board').waitFor({ timeout: 20000 });
+        await tab.waitForFunction(() => document.querySelector('[data-column-id="done"]').getBoundingClientRect().right <= window.innerWidth + 1);
+      } finally {
+        await tab.close();
+      }
+    });
+    await s.step('a click beside the menu closes it and leaves the focus on its button; a page instead of the data keeps the board', async () => {
+      await chip('Alpha last 30 days').click();
+      await p.getByRole('menu').waitFor();
+      await p.mouse.click(1500, 500);
+      await p.getByRole('menu').waitFor({ state: 'detached' });
+      const focused = await p.evaluate(() => document.activeElement?.className);
+      if (!focused?.includes('dchip-proj')) throw new Error(`the focus is on ${focused}`);
+      // what a sign-in page of a network would answer
+      await p.route('**/api/home*', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html>' }));
+      await p.getByText('Not connected since').waitFor({ timeout: 15000 });
+      await card(column('Done'), 'ALP-1').waitFor();
+      await p.unroute('**/api/home*');
+      await p.getByText('Not connected since').waitFor({ state: 'detached', timeout: 15000 });
     });
     await s.step('a project whose only ticket is in Backlog is not called empty, and the menu leads to it', async () => {
       const gamma = await api('post', '/projects', { name: 'Gamma', prefix: 'GAM', color: '#22c55e' });

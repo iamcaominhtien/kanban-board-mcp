@@ -18,4 +18,20 @@ describe('the styles of Home', () => {
     ]);
     expect([...used].filter((name) => !defined.has(name))).toEqual([]);
   });
+
+  // Vietnamese capitals carry two marks (Ỗ, Ẩ) and stand higher than the line: a text that is cut to its
+  // box loses the upper one, and a title of two lines shows the marks of the third as dashes.
+  it('leaves room above every text it cuts, and cuts the third line of a title off', () => {
+    const rules = [...readFileSync(join(HOME, 'home.css'), 'utf8').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(
+      ([, selector, body]) => ({ selectors: selector.replace(/\/\*[\s\S]*?\*\//g, '').split(','), body }),
+    );
+    const trimmed = (test: (body: string) => boolean) =>
+      rules.filter((r) => test(r.body)).flatMap((r) => r.selectors.map((s) => s.trim()));
+    const cut = trimmed((body) => /text-overflow: ellipsis|-webkit-line-clamp/.test(body));
+    const roomy = new Set(trimmed((body) => body.includes('padding-top: var(--mark-room)')));
+    expect(cut.filter((s) => !roomy.has(s))).toEqual([]);
+    const clamped = trimmed((body) => body.includes('-webkit-line-clamp'));
+    const below = new Set(trimmed((body) => body.includes('clip-path: inset(0 0 0.09em)')));
+    expect(clamped.filter((s) => !below.has(s))).toEqual([]);
+  });
 });

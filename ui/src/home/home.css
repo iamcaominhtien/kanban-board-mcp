@@ -401,7 +401,7 @@ body:has(.desk) {
 }
 .desk .tk .ts {
   display: block;
-  margin-top: var(--space-2);
+  --cut-top: var(--space-2);
   font-size: var(--text-13);
   font-weight: var(--weight-500);
   white-space: nowrap;
@@ -480,12 +480,12 @@ body:has(.desk) {
 }
 .desk .tk-whole .tt {
   flex-shrink: 0;
-  margin-top: var(--space-6);
+  --cut-top: var(--space-6);
   font-size: var(--text-17);
 }
 .desk .tk .tl {
   display: block;
-  margin-top: var(--space-3);
+  --cut-top: var(--space-3);
   font-size: var(--text-13);
   font-weight: var(--weight-600);
   white-space: nowrap;
@@ -733,4 +733,36 @@ body:has(.desk) {
 }
 .desk .t-blue .wg-skel i {
   background-color: var(--navy-hover);
+}
+
+/*
+ * Every text that is cut to its box keeps room above it: Vietnamese capitals carry two marks (Ỗ, Ẩ) and stand
+ * higher than the line. The margin takes the room back, so nothing moves.
+ */
+.desk .dchip-alert b,
+.desk .dchip-proj b,
+.desk .sel span:first-child,
+.desk .tk .tt,
+.desk .tk .tt.tt-two,
+.desk .tk-whole .tt,
+.desk .tk .ts,
+.desk .tk-row b,
+.desk .tk .tl,
+.desk .wg-h span:first-child,
+.desk .wg-s.wg-one,
+.desk .wg-b,
+.desk .wg-b.wg-b-one {
+  --mark-room: var(--space-4);
+  padding-top: var(--mark-room);
+  margin-top: calc(var(--cut-top, 0px) - var(--mark-room));
+}
+/*
+ * The marks of the line after the last one stand above its box, so the foot of the box is cut: as far as the
+ * descenders of the last line allow. A capital with two marks on that hidden line still leaves its tip.
+ */
+.desk .tk .tt.tt-two,
+.desk .tk-whole .tt,
+.desk .wg-b,
+.desk .wg-b.wg-b-one {
+  clip-path: inset(0 0 0.09em);
 }

@@ -35,6 +35,12 @@ interface Question {
 const statusOf = (error: unknown): number | undefined =>
   (error as { response?: { status?: number } } | null)?.response?.status;
 
+/** A 200 from something that is not this server (a sign-in page of a network, a proxy's page) is no answer. */
+function isBoard(data: unknown): data is HomeSnapshot {
+  const answer = data as Partial<HomeSnapshot> | null;
+  return Array.isArray(answer?.columns) && Array.isArray(answer?.projects);
+}
+
 type Shown = Omit<Reading, 'retry'>;
 type Show = (next: (shown: Shown) => Shown) => void;
 
@@ -101,6 +107,10 @@ function watch({ project, days }: Question, set: Show, gone: () => void) {
         timeout: TIMEOUT_MS,
       });
       if (!live) return;
+      if (response.status === 200 && !isBoard(response.data)) {
+        etag = '';
+        return set(unanswered(good));
+      }
       const at = Date.now();
       good = at;
       if (response.status !== 200) return set(unchanged(at));
