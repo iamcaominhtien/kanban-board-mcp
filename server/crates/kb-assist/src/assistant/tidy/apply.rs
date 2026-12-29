@@ -294,6 +294,12 @@ async fn active_runs(ticket_id: &str) -> Result<Vec<String>, ApiError> {
     Ok(active.into_iter().map(|run| run.id).collect())
 }
 
+/// Whether the run the change started still goes on, so that an Undo has a team to stop.
+pub(super) async fn stops_a_run(ticket_id: &str, change: &Value) -> Result<bool, ApiError> {
+    let ours = text(change, "run_id");
+    Ok(!ours.is_empty() && active_runs(ticket_id).await?.iter().any(|run| run == ours))
+}
+
 /// Cancels a run, keeping its work.
 async fn stop_run(run_id: &str) -> Result<(), ApiError> {
     match runs::cancel(run_id, &person(), Some("Taken back from Board AI"), None, false).await {
@@ -302,6 +308,16 @@ async fn stop_run(run_id: &str) -> Result<(), ApiError> {
         Err(err) if err.is_run_error() => Ok(()),
         Err(err) => Err(run_refused(err)),
     }
+}
+
+/// Takes back an assignment that started no run. A new assignee stops the runs of others, and one that goes on now was
+/// started since: it is theirs, so nothing changes.
+async fn take_back_assignment(ticket_id: &str, change: &Value) -> Result<Option<Kept>, ApiError> {
+    if !active_runs(ticket_id).await?.is_empty() {
+        let t = read(ticket_id).await?;
+        return Ok(Some(Kept::Changed(last_by(&t, "assignee"))));
+    }
+    put_back(ticket_id, "assignee", change).await
 }
 
 /// Whether a person set the status after the change: an entry that neither a run nor Board AI wrote.
@@ -433,7 +449,7 @@ async fn take_back(kind: Kind, ticket_id: &str, change: &Value) -> Result<Option
         Kind::DueDate => put_back(ticket_id, "due_date", change).await,
         Kind::Status => put_back(ticket_id, "status", change).await,
         Kind::Assign if change.get("run_id").is_some() => give_back(ticket_id, change).await,
-        Kind::Assign => put_back(ticket_id, "assignee", change).await,
+        Kind::Assign => take_back_assignment(ticket_id, change).await,
         Kind::Start => give_back(ticket_id, change).await,
         Kind::Duplicate => {
             let t = read(ticket_id).await?;

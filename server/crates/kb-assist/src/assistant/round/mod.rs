@@ -243,8 +243,12 @@ async fn running(project_id: &str) -> Result<Option<String>, DbErr> {
     drop(session);
     let Some(row) = row else { return Ok(None) };
     let id = row.id.clone();
-    // one that ended while we looked was being made: whoever asks joins it
-    Ok(dead_among(vec![row]).await?.is_empty().then_some(id))
+    if !dead_among(vec![row]).await?.is_empty() {
+        return Ok(None);
+    }
+    // one that ended while we looked was being made: whoever asks joins it, unless it was closed as interrupted
+    let now = board_round::Entity::find_by_id(id.as_str()).one(&database::session()).await?;
+    Ok(now.filter(|now| now.error.as_deref() != Some(INTERRUPTED)).map(|_| id))
 }
 
 /// Inserts the row of a round. False: somebody else already has this id.

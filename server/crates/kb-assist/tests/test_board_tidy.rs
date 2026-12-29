@@ -1309,3 +1309,76 @@ async fn undo_of_a_comment_is_written_in_the_activity() {
     assert_eq!((entry["field"].as_str(), entry["actor"].as_str()), (Some("comment"), Some(BY)));
     assert_eq!((entry["from"].as_str(), entry["to"].clone()), (Some("Who takes it?"), Value::Null));
 }
+
+/// A run somebody started after an assignment is theirs: Undo would cancel it, so it changes nothing.
+#[tokio::test]
+async fn undo_of_an_assignment_leaves_a_run_started_since() {
+    let _guard = init().await;
+    let b = board().await;
+    let one = plain(&b.pid, &b.person, "Import data").await;
+    change(&one, |t| t.assignee = Set(None)).await;
+    ahead(7);
+    let row = plant(&b.pid, "assign", &one, json!({"field": "assignee", "old": null, "new": b.person})).await;
+    yes(&row).await.unwrap_or_else(|e| panic!("yes: {:?}", api_error(e)));
+    let run = common::run(&b.pid, &b.team, Some(&one), "needs_input", |_| {}).await;
+    let refused = as_person(BY, tidy::undo(&row, BY)).await.expect_err("their run");
+    let Failed::Taken(body) = refused else { panic!("a 409") };
+    assert_eq!(body["reason"], "changed", "{body}");
+    let still = ai_run::Entity::find_by_id(&run.id).one(&database::session()).await.expect("read").expect("run");
+    assert_eq!(still.state, "needs_input");
+    assert_eq!(read(&one).await.assignee.as_deref(), Some(b.person.as_str()));
+}
+
+/// Taking a ticket from a team at work stops it, so a Yes to that is asked once more.
+#[tokio::test]
+async fn a_yes_that_takes_the_ticket_from_a_team_at_work_stops_it() {
+    let _guard = init().await;
+    let b = board().await;
+    let one = plain(&b.pid, &b.team, "Import data").await;
+    ahead(7);
+    let row = plant(&b.pid, "assign", &one, json!({"field": "assignee", "old": b.team, "new": b.person})).await;
+    let waiting = tidy::row(&row).await.expect("the row");
+    assert!(!tidy::would_stop_a_team(&waiting).await.expect("idle"));
+    common::run(&b.pid, &b.team, Some(&one), "needs_input", |_| {}).await;
+    assert!(tidy::would_stop_a_team(&waiting).await.expect("at work"));
+}
+
+/// A run that is over is not stopped again, so the release rule holds for the rest of the Undo.
+#[tokio::test]
+async fn undo_of_a_start_whose_run_is_over_leaves_a_release_ticket() {
+    let _guard = init().await;
+    let b = board().await;
+    let one = plain(&b.pid, &b.person, "Import data").await;
+    change(&one, |t| t.assignee = Set(None)).await;
+    ahead(7);
+    let row = plant(&b.pid, "start", &one, json!({"field": "assignee", "old": null, "new": b.team})).await;
+    yes(&row).await.unwrap_or_else(|e| panic!("yes: {:?}", api_error(e)));
+    let done = tidy::row(&row).await.expect("the row");
+    let run_id = tidy::change_of(&done)["run_id"].as_str().expect("a run started").to_string();
+    let session = database::session();
+    let run = ai_run::Entity::find_by_id(&run_id).one(&session).await.expect("read").expect("run");
+    let mut run = run.into_active_model();
+    run.state = Set("done".into());
+    run.update(&session).await.expect("the run ends");
+    session.commit().await.expect("commit");
+    in_release(&b.pid, &one, "approved").await;
+    let (status, detail) = api_error(as_person(BY, tidy::undo(&row, BY)).await.expect_err("in a release"));
+    assert_eq!((status, detail), (409, format!("{one} is in a release that is approved.")));
+    assert_eq!(read(&one).await.assignee.as_deref(), Some(b.team.as_str()));
+}
+
+/// The week of a priority counts from the Yes, not from when the suggestion was made.
+#[tokio::test]
+async fn a_priority_raised_by_a_late_yes_does_not_climb_in_the_next_round() {
+    let _guard = init().await;
+    let b = board().await;
+    all_does(&b.pid).await;
+    let due = plain(&b.pid, &b.person, "Release notes").await;
+    change(&due, |t| t.due_date = Set(Some(date(6)))).await;
+    let row = plant(&b.pid, "priority", &due, json!({"field": "priority", "old": "medium", "new": "high"})).await;
+    ahead(8);
+    yes(&row).await.unwrap_or_else(|e| panic!("yes: {:?}", api_error(e)));
+    ahead(9);
+    full_round(&b.pid, json!([])).await;
+    assert_eq!(read(&due).await.priority, "high");
+}

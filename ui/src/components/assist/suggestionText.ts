@@ -405,7 +405,7 @@ export const alwaysMeans = (kind: BoardActionKind) =>
   `${WHEN[kind] ?? 'I do this by myself'} and show it under “Done for you”. Turn it off in Settings.`;
 
 /** Whether a Yes takes the ticket from a team that is at work on it. */
-export const stopsWork = (item: BoardAction) => item.runActive && (item.kind === 'assign' || item.kind === 'duplicate');
+export const stopsWork = (item: BoardAction) => item.runActive && item.kind === 'assign';
 
 /** What a Yes does, in the open suggestion. */
 export function yesMeans(item: BoardAction): string {

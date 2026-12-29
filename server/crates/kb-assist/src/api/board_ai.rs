@@ -118,6 +118,9 @@ async fn post_yes(Path(action_id): Path<String>, OptionalBody(body): OptionalBod
     if !body.confirmed && tidy::would_start_a_team(&row).await? {
         return Err(Failure::Api(ApiError::conflict(CONFIRM_START)));
     }
+    if !body.confirmed && tidy::would_stop_a_team(&row).await? {
+        return Err(Failure::Api(ApiError::conflict(CONFIRM_STOP)));
+    }
     let row = tidy::yes(&action_id, &by(), body.always).await.map_err(failed)?;
     Ok(Json(view::one(&kb_db::session(), &row).await?))
 }

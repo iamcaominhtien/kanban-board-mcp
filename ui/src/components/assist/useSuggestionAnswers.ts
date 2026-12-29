@@ -5,7 +5,7 @@ import { assistApi } from '../../api/assist';
 import { extractError } from '../../api/extractError';
 import type { BoardAction, BoardActionKind } from '../../types/assist';
 import { clockText } from './roundText';
-import { startsTeam } from './suggestionText';
+import { startsTeam, stopsWork } from './suggestionText';
 
 export type Doing = 'yes' | 'no' | 'undo';
 
@@ -127,7 +127,8 @@ export function useSuggestionAnswers(refetch: () => Promise<unknown>) {
       setBusy((before) => ({ ...before, [id]: doing }));
       setProblems((before) => Object.fromEntries(Object.entries(before).filter(([key]) => key !== id)));
       try {
-        if (doing === 'yes') await assistApi.boardYes(id, always, confirmed);
+        // a Yes that stops a team is confirmed by itself: the row and the open suggestion both say so beforehand
+        if (doing === 'yes') await assistApi.boardYes(id, always, confirmed || stopsWork(item));
         else if (doing === 'no') await assistApi.boardNo(id);
         else {
           const { learned: kind } = await assistApi.boardUndo(id, confirmed);

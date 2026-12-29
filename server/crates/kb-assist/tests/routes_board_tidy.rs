@@ -141,6 +141,19 @@ async fn a_team_is_started_and_stopped_only_with_confirmed() {
     let done = c.post(&format!("/board-ai/actions/{id}/yes"), json!({"confirmed": true})).await;
     done.assert_status(200);
     assert_eq!(done.json()["state"], "done");
+    // a Yes that takes the ticket from the team at work stops it, so it is asked once more too
+    let taken = json!({"field": "assignee", "old": team["id"], "new": null});
+    let mut second = row.clone();
+    second["id"] = json!("planted-assign");
+    second["kind"] = json!("assign");
+    second["change"] = json!(taken.to_string());
+    f.insert("board_action", &second).await;
+    let refused = c.post("/board-ai/actions/planted-assign/yes", json!({})).await;
+    refused.assert_status(409);
+    assert_eq!(
+        refused.detail(),
+        "A team is at work. It stops only after you were asked once more. Send \"confirmed\"."
+    );
     let refused = c.post_empty(&format!("/board-ai/actions/{id}/undo")).await;
     refused.assert_status(409);
     assert_eq!(

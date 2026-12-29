@@ -724,7 +724,14 @@ function atWork(item: BoardAction): string {
 /** The question asked once more before a team starts, or before an Undo stops one. */
 export function AskOnce({ asking, answers }: { asking: Asking; answers: SuggestionAnswers }) {
   const notNow = useRef<HTMLButtonElement>(null);
-  useEffect(() => notNow.current?.focus(), []);
+  useEffect(() => {
+    const asker = document.activeElement;
+    notNow.current?.focus();
+    // closed again, the focus goes back to the button that asked, if it is still there
+    return () => {
+      if (asker instanceof HTMLElement && asker.isConnected) asker.focus();
+    };
+  }, []);
   const { item, what } = asking;
   const team = whoGets(item);
   let title: string;

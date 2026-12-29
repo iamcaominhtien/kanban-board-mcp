@@ -874,6 +874,21 @@ describe('what Board AI did and asks', () => {
     expect(api.boardYes).toHaveBeenCalledWith('ba-3', false, true);
   });
 
+  it.each(['Not now', 'Esc'])(
+    'gives the focus back to the button that asked, when %s closes the question',
+    async (how) => {
+      withActions([start]);
+      const yes = button('Yes: Start the Frontend team on KAN-174?');
+      yes.focus();
+      await press('Yes: Start the Frontend team on KAN-174?');
+      expect(document.activeElement).toBe(button('Not now'));
+      if (how === 'Esc') escape();
+      else await press('Not now');
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(document.activeElement).toBe(yes);
+    },
+  );
+
   it('opens one suggestion from Why, with the tickets it counts, and offers to always do it', async () => {
     withActions([priority]);
     await press('Why: Give KAN-162 a higher priority?');
@@ -1234,6 +1249,27 @@ describe('what Board AI did and asks', () => {
     expect(screen.getByTestId('suggestion-open').textContent).toContain(
       'The team now at work on it stops, and its work is kept in its branch.',
     );
+  });
+
+  it('says it was told, when the Yes to a row stops a team', async () => {
+    const busy = action({
+      kind: 'assign',
+      change: { field: 'assignee', old: 'team-1', new: 'm-2' },
+      toMember: { id: 'm-2', name: 'Ha My', kind: 'human' },
+      runActive: true,
+      evidence: [],
+    });
+    withActions([busy]);
+    await press(/^Yes/);
+    expect(api.boardYes).toHaveBeenCalledWith(busy.id, false, true);
+  });
+
+  it('claims no stop for a duplicate, which leaves the team at work', async () => {
+    const change = { oldStatus: 'todo', duplicateOf: 'KAN-12' };
+    withActions([action({ kind: 'duplicate', change, runActive: true, evidence: [] })]);
+    expect(screen.getByTestId('suggestion-duplicate').textContent).not.toContain('Stops the team');
+    await press(/^Why: /);
+    expect(screen.getByTestId('suggestion-open').textContent).not.toContain('now at work on it stops');
   });
 
   it('claims no team at work when the Yes started none', () => {

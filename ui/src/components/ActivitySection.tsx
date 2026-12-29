@@ -1,7 +1,7 @@
 import { boardSentence } from './assist/boardActivity';
 import { AiAvatar, useAiBoardState } from './ai/aiUi';
 import { OutsideAvatar, OutsideName } from './outside/OutsideName';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { ActivityEntry, Member } from '../types';
 import { getAvatarColors } from './MemberAvatar';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -603,6 +603,55 @@ function DocRefsRows({ entry, projectId, prefix }: { entry: DocRefsEntry; projec
       {row('removed', 0, removed.length, true)}
       {row('added', removed.length, removed.length + added.length, false)}
       <span style={{ fontSize: 11.5, color: '#9AA8A0' }}>in {entry.ref ?? 'description'}</span>
+    </div>
+  );
+}
+
+/** An entry that reads as one sentence: it says itself who did it, so no name stands beside the time. */
+function SentenceRow({
+  face,
+  field,
+  refText,
+  sentence,
+  reason,
+  time,
+  fullDate,
+  age,
+}: Readonly<{
+  face: ReactNode;
+  field: string;
+  refText?: string | null;
+  sentence: string;
+  reason?: string | null;
+  time: string;
+  fullDate: string;
+  age: string;
+}>) {
+  return (
+    <div className={styles.acRow}>
+      {face}
+      <div className={styles.acMain}>
+        <span className={styles.acField}>
+          {field}
+          {refText && <span className={styles.acRef}> · {refText}</span>}
+        </span>
+        <div className={styles.acChange}>
+          <span style={{ fontSize: '12.5px', color: '#3A4A3E' }}>{sentence}</span>
+        </div>
+        {reason && <p className={styles.acReason}>{reason}</p>}
+      </div>
+      <span className={styles.acTime}>
+        {time}
+        <span className={styles.acTt}>
+          {fullDate}
+          {age && (
+            <>
+              <br />
+              <span style={{ opacity: 0.7 }}>{age}</span>
+            </>
+          )}
+        </span>
+      </span>
     </div>
   );
 }
@@ -1355,12 +1404,25 @@ export function ActivitySection({
                       actorLabel(entry.actor, members) ?? 'Someone',
                       (id) => members.find((m) => m.id === id)?.name ?? id,
                     );
-                    const sentenceLine = sentence && (
-                      <span style={{ fontSize: '12.5px', color: '#3A4A3E' }}>{sentence}</span>
-                    );
                     const diffData = isDescription ? computeLineDiff(entry.from, entry.to) : null;
                     const isDiffExpanded = expandedDiffs[rowKey] ?? false;
                     const { fullDate, age } = formatFullTooltip(entry.at);
+
+                    if (sentence) {
+                      return (
+                        <SentenceRow
+                          key={rowKey}
+                          face={faceOf(entry) ?? renderBubble(entry.field)}
+                          field={fieldName}
+                          refText={entry.field === 'comment' || entry.field === 'doc_refs' ? undefined : entry.ref}
+                          sentence={sentence}
+                          reason={entry.reason}
+                          time={isToday ? formatRelative(entry.at) : formatClockTime(entry.at)}
+                          fullDate={fullDate}
+                          age={age}
+                        />
+                      );
+                    }
 
                     return (
                       <div key={rowKey} className={`${styles.acRow} ${isDescription ? styles.acRowTop : ''}`}>
@@ -1442,8 +1504,6 @@ export function ActivitySection({
                                 </div>
                               )}
                             </>
-                          ) : sentence ? (
-                            <div className={styles.acChange}>{sentenceLine}</div>
                           ) : entry.field === 'doc_refs' ? (
                             <DocRefsRows
                               entry={entry as DocRefsEntry}
@@ -1504,8 +1564,7 @@ export function ActivitySection({
                         </div>
 
                         <span className={styles.acTime} style={isDescription ? { paddingTop: '2px' } : undefined}>
-                          {!sentence &&
-                            (entry.clientLabel || actorLabel(entry.actor, members)) &&
+                          {(entry.clientLabel || actorLabel(entry.actor, members)) &&
                             entry.field !== 'ai_schedule' &&
                             !isReopenField(entry.field) &&
                             !isPendingField(entry.field) && (

@@ -24719,7 +24719,7 @@
      "ai-assistant"
     ],
     "summary": "Yes Board Action",
-    "description": "Makes a suggested change in the name of the person who says yes. A team starts only with \"confirmed\".",
+    "description": "Makes a suggested change in the name of the person who says yes. A team starts, or stops, only with \"confirmed\".",
     "operationId": "yes_board_action_board_ai_actions__action_id__yes_post",
     "parameters": [
      {

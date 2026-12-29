@@ -136,7 +136,10 @@ fn held_back(candidate: &Candidate, rows: &[board_action::Model]) -> bool {
             state::UNDONE => after(row.undone_at.as_ref(), quiet),
             // done, and changed back by hand since: that is a No too
             // one step a week: a rule does not raise in the next round what it just raised
-            state::DONE if candidate.kind == Kind::Priority && after(Some(&row.created_at), since(PRIORITY_DAYS)) => {
+            state::DONE
+                if candidate.kind == Kind::Priority
+                    && after(row.decided_at.as_ref().or(Some(&row.created_at)), since(PRIORITY_DAYS)) =>
+            {
                 true
             }
             state::DONE => {
@@ -256,33 +259,14 @@ pub async fn round(project_id: &str, round_id: &str, actions: &[Value], paused: 
         }
         let may_alone = choice == Choice::Does && (!candidate.by_ai || kind.ai_may_do()) && !paused;
         if may_alone && done < DONE_MAX {
-            // somebody may have paused, or changed the setting, while the AI was answering
-            let (paused, choice) = now_allowed(project_id, kind).await?;
-            if choice == Choice::Leaves {
-                continue;
-            }
-            // the changes made before this one count
-            let board = Board::load(&database::session(), project_id).await?;
-            let fits = plan::fits(&board, kind, &candidate.ticket_id, &candidate.change);
-            if !fits {
-                continue;
-            }
-            let alone = choice == Choice::Does && !paused;
-            if alone && plan::verdict(&board, kind, &candidate.ticket_id, &candidate.change, true).is_ok() {
-                let reason = view::sentence(&candidate.reason, &board);
-                match by_itself(&candidate, &reason).await {
-                    Ok(change) => {
-                        let row = insert(row_of(project_id, round_id, &candidate, state::DONE, &change)).await?;
-                        note(&row, "done").await?;
-                        made.push(row.id);
-                        done += 1;
-                    }
-                    Err(err) => tracing::warn!(
-                        target: "kanban.ai.tidy",
-                        "Board AI could not change {} ({}): {err}", candidate.ticket_id, kind.word()
-                    ),
+            match on_its_own(project_id, round_id, &candidate).await? {
+                Alone::Done(id) => {
+                    made.push(id);
+                    done += 1;
+                    continue;
                 }
-                continue;
+                Alone::Dropped => continue,
+                Alone::Ask => {}
             }
         }
         if new < NEW_MAX && open < OPEN_MAX {
@@ -296,6 +280,51 @@ pub async fn round(project_id: &str, round_id: &str, actions: &[Value], paused: 
         tell(project_id, &id).await;
     }
     Ok(())
+}
+
+/// What became of a change Board AI might make by itself.
+enum Alone {
+    /// It was made; the id of its row.
+    Done(String),
+    /// Nothing is made and nothing is asked: the owner leaves this kind, the ticket no longer fits, or the board
+    /// refused the change.
+    Dropped,
+    /// It waits for a Yes.
+    Ask,
+}
+
+/// Makes the candidate's change by itself, if that is still allowed now.
+async fn on_its_own(project_id: &str, round_id: &str, candidate: &Candidate) -> Result<Alone, DbErr> {
+    let kind = candidate.kind;
+    // somebody may have paused, or changed the setting, while the AI was answering
+    let (paused, choice) = now_allowed(project_id, kind).await?;
+    if choice == Choice::Leaves {
+        return Ok(Alone::Dropped);
+    }
+    // the changes made before this one count
+    let board = Board::load(&database::session(), project_id).await?;
+    if !plan::fits(&board, kind, &candidate.ticket_id, &candidate.change) {
+        return Ok(Alone::Dropped);
+    }
+    let alone = choice == Choice::Does && !paused;
+    if !alone || plan::verdict(&board, kind, &candidate.ticket_id, &candidate.change, true).is_err() {
+        return Ok(Alone::Ask);
+    }
+    let reason = view::sentence(&candidate.reason, &board);
+    match by_itself(candidate, &reason).await {
+        Ok(change) => {
+            let row = insert(row_of(project_id, round_id, candidate, state::DONE, &change)).await?;
+            note(&row, "done").await?;
+            Ok(Alone::Done(row.id))
+        }
+        Err(err) => {
+            tracing::warn!(
+                target: "kanban.ai.tidy",
+                "Board AI could not change {} ({}): {err}", candidate.ticket_id, kind.word()
+            );
+            Ok(Alone::Dropped)
+        }
+    }
 }
 
 /// Whether everything AI of the project is paused right now, and its choice for this kind of change.
@@ -456,13 +485,19 @@ pub async fn would_start_a_team(row: &board_action::Model) -> Result<bool, DbErr
     Ok(Kind::of(&row.kind).is_some_and(|kind| starts_a_team(kind, &change_of(row), &board)))
 }
 
-/// Whether an Undo of this change stops a team at work, which is asked once more.
+/// Whether answering this stops a team at work, which is asked once more: a Yes that gives the ticket to somebody
+/// else, or an Undo of a change that started a run.
 ///
 /// # Errors
 ///
 /// When the database fails.
 pub async fn would_stop_a_team(row: &board_action::Model) -> Result<bool, DbErr> {
-    if row.state != state::DONE || change_of(row).get("run_id").is_none() {
+    let stops = match row.state.as_str() {
+        state::SUGGESTED => Kind::of(&row.kind) == Some(Kind::Assign),
+        state::DONE => change_of(row).get("run_id").is_some(),
+        _ => false,
+    };
+    if !stops {
         return Ok(false);
     }
     let board = Board::load(&database::session(), &row.project_id).await?;
@@ -574,7 +609,7 @@ pub async fn undo(id: &str, by: &str) -> Result<(board_action::Model, Option<Kin
     }
     let change = change_of(&before);
     // stopping a team is always possible; a ticket of a release that is approved or runs is not changed, also not back
-    if change.get("run_id").is_none() {
+    if !apply::stops_a_run(&before.ticket_id, &change).await? {
         refuse_in_release(&before, kind, &change).await?;
     }
     // the lines the Activity gets now say that they put something back

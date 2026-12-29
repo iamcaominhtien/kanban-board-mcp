@@ -731,3 +731,27 @@ async fn a_finding_that_went_and_came_again_is_new() {
     assert_eq!(panel["needs_action"][0]["ticket_id"], gone_for_good.as_str());
     assert!(kinds(&panel, "snoozed").is_empty() && kinds(&panel, "dismissed").is_empty(), "{panel:?}");
 }
+
+/// A round found dead and closed while a press waits for its last beat is not joined: the press makes one.
+#[tokio::test]
+async fn a_press_makes_a_round_when_the_one_it_waited_for_was_interrupted() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    set_clock(at(monday(2), 6, 0));
+    round::check_now(&pid, BY).await.expect("a round to copy");
+    let session = database::session();
+    let mut open = rounds(&pid, "full").await[0].clone().into_active_model().reset_all();
+    open.id = Set(format!("full-gone-{pid}"));
+    open.ended_at = Set(None);
+    open.beat_at = Set(Some((kb_base::time::now() - Duration::minutes(5)).to_rfc3339()));
+    open.insert(&session).await.expect("a round whose server is gone");
+    session.commit().await.expect("commit");
+    let project = pid.clone();
+    let press = tokio::spawn(async move { round::check_now(&project, BY).await });
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    // another board starts meanwhile and closes it
+    round::recover().await.expect("recover");
+    press.await.expect("the task").expect("the press");
+    let made = rounds(&pid, "full").await;
+    assert_eq!(made.len(), 3, "{made:?}");
+}
