@@ -497,6 +497,18 @@
 .bh-card.is-done {
   background: #a5cba0;
 }
+.bh-card.is-plain {
+  border: 1px solid #e6d9ae;
+  background: #fff;
+}
+/* how a suggestion ended: the mark beside the words */
+.bh-card.bh-ended {
+  flex-direction: row;
+  align-items: flex-start;
+}
+.bh-ended .bh-words {
+  gap: 8px;
+}
 .bh-card .bh-rows > .bh-row {
   border-color: rgba(14, 26, 58, 0.22);
 }
@@ -868,4 +880,11 @@
   background: #e9e1c2;
   color: #545a6b;
   cursor: default;
+}
+.bh-paper-only {
+  margin-left: auto;
+}
+.bh-paper .bh-lines,
+.bh-paper .bh-quote {
+  flex: 1;
 }

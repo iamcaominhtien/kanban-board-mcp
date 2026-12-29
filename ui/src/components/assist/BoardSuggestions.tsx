@@ -71,17 +71,9 @@ function Key({ id, onLeave }: { id: string; onLeave: () => void }) {
   );
 }
 
-/** The words a comment or the criteria would add. */
+/** The words a comment would add. */
 function Written({ item }: { item: BoardAction }) {
-  if (item.kind === 'comment') return <blockquote className="bh-quote">“{item.change.comment}”</blockquote>;
-  if (item.kind !== 'criteria') return null;
-  return (
-    <ul className="bh-lines">
-      {(item.change.criteria ?? []).map((line) => (
-        <li key={line}>{line}</li>
-      ))}
-    </ul>
-  );
+  return <blockquote className="bh-quote">“{item.change.comment}”</blockquote>;
 }
 
 /** One row of "Needs your yes". */
@@ -277,22 +269,62 @@ export function SuggestionCards({
 
 /** The tickets a reason counts: the ticket itself, and those that make it urgent. */
 function Evidence({ item, onLeave }: { item: BoardAction; onLeave: () => void }) {
-  if (!item.evidence.length) return null;
   const own = item.evidence.find((e) => e.ticketId === item.ticketId);
   const others = item.evidence.filter((e) => e !== own);
   const card = (ticket: { ticketId: string; title: string; line: string }) => (
     <div className="bh-ticket" key={ticket.ticketId}>
       <Key id={ticket.ticketId} onLeave={onLeave} />
       <p className="bh-name">{ticket.title}</p>
-      <p className="bh-small-text">{ticket.line}</p>
+      {ticket.line && <p className="bh-small-text">{ticket.line}</p>}
     </div>
   );
   return (
     <div className={others.length ? 'bh-evidence has-others' : 'bh-evidence'}>
-      {card(own ?? { ticketId: item.ticketId, title: item.ticketTitle ?? '', line: '' })}
+      {card(
+        own ?? {
+          ticketId: item.ticketId,
+          title: item.ticketTitle ?? '',
+          line: item.kind === 'criteria' ? 'Not started, no criteria' : '',
+        },
+      )}
       {others.length > 0 && <div className="bh-evidence-others">{others.map(card)}</div>}
     </div>
   );
+}
+
+/** The white card that shows what a Yes would write; nothing else is touched. */
+function Paper({ item }: { item: BoardAction }) {
+  if (item.kind === 'criteria') {
+    return (
+      <div className="bh-paper">
+        <ol className="bh-lines">
+          {(item.change.criteria ?? []).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ol>
+      </div>
+    );
+  }
+  if (item.kind === 'comment') {
+    return (
+      <div className="bh-paper">
+        <Written item={item} />
+      </div>
+    );
+  }
+  const rows = changes(item);
+  return rows.map((change) => (
+    <div key={change.field} className="bh-paper">
+      <span className="bh-name">
+        {change.field} of {item.ticketId}
+      </span>
+      <span className="bh-paper-old">{change.from}</span>
+      <span className="bh-sr">becomes</span>
+      <LineIcon name="chevronRight" size={18} />
+      <span className="bh-paper-new">{change.to}</span>
+      {rows.length === 1 && <span className="bh-small-text bh-paper-only">Nothing else</span>}
+    </div>
+  ));
 }
 
 /** What the change does, and the buttons that answer it. */
@@ -305,18 +337,7 @@ function Ask({ item, canChange, answers }: { item: BoardAction; canChange: boole
     <>
       <h4 className="bh-part">What changes</h4>
       <p className="bh-small-text">Nothing has changed yet.</p>
-      {changes(item).map((change) => (
-        <div key={change.field} className="bh-paper">
-          <span className="bh-name">
-            {change.field} of {item.ticketId}
-          </span>
-          <span className="bh-paper-old">{change.from}</span>
-          <span className="bh-sr">becomes</span>
-          <LineIcon name="chevronRight" size={18} />
-          <span className="bh-paper-new">{change.to}</span>
-        </div>
-      ))}
-      <Written item={item} />
+      <Paper item={item} />
       {problem && (
         <p className="bh-problem" role="alert">
           {problem.text}
@@ -361,7 +382,9 @@ function Ask({ item, canChange, answers }: { item: BoardAction; canChange: boole
             </div>
           )}
           {alwaysAsks(item.kind) && (
-            <p className="bh-small-text">This one always asks you. You cannot turn that off.</p>
+            <p className="bh-lock">
+              <LineIcon name="lock" size={14} /> This one always asks you. You cannot turn that off.
+            </p>
           )}
         </>
       )}
@@ -392,39 +415,46 @@ function Ended({
     gone: 'This no longer fits',
     suggested: '',
   }[item.state];
+  // what was not done, or was taken back, has another mark than what was done
+  const off = item.state !== 'done';
   return (
     <>
-      <h3 className="bh-open-title">{heading}</h3>
-      {item.state === 'done' && item.decidedBy && (
-        <p>
-          {item.decidedBy === currentActor() ? 'You' : item.decidedBy} said yes at {at}. The activity of the ticket says
-          so, suggested by Board AI.
-        </p>
-      )}
-      {item.state === 'done' && always && (
-        <p>
-          {fromNowOn(item.kind)}{' '}
-          <button type="button" className="bh-why" onClick={onSettings}>
-            Change this in Settings
-          </button>
-        </p>
-      )}
-      {item.state === 'refused' && <p>{noMeans(item)}</p>}
-      {item.state === 'gone' && <p>{item.ticketId} changed meanwhile. Nothing was changed.</p>}
-      {problem && (
-        <p className="bh-problem" role="alert">
-          {problem.text}
-        </p>
-      )}
-      <div className="bh-acts">
-        <button ref={back} type="button" className="bh-btn bh-btn-main" onClick={answers.close}>
-          Back to the list
-        </button>
-        {item.state === 'done' && (
-          <button type="button" className="bh-btn" aria-disabled={!!busy} onClick={() => !busy && answers.undo(item)}>
-            <LineIcon name="undo" size={13} /> {busy ? 'Undoing' : 'Undo'}
-          </button>
+      <span className={off ? 'bh-tick is-off' : 'bh-tick'} aria-hidden="true">
+        <LineIcon name={off ? 'minus' : 'check'} size={14} />
+      </span>
+      <div className="bh-words">
+        <h3 className="bh-open-title">{heading}</h3>
+        {item.state === 'done' && item.decidedBy && (
+          <p>
+            {item.decidedBy === currentActor() ? 'You' : item.decidedBy} said yes at {at}. The activity of the ticket
+            says so, suggested by Board AI.
+          </p>
         )}
+        {item.state === 'done' && always && (
+          <p>
+            {fromNowOn(item.kind)}{' '}
+            <button type="button" className="bh-why" onClick={onSettings}>
+              Change this in Settings
+            </button>
+          </p>
+        )}
+        {item.state === 'refused' && <p>{noMeans(item)}</p>}
+        {item.state === 'gone' && <p>{item.ticketId} changed meanwhile. Nothing was changed.</p>}
+        {problem && (
+          <p className="bh-problem" role="alert">
+            {problem.text}
+          </p>
+        )}
+        <div className="bh-acts">
+          <button ref={back} type="button" className="bh-btn bh-btn-main" onClick={answers.close}>
+            Back to the list
+          </button>
+          {item.state === 'done' && (
+            <button type="button" className="bh-btn" aria-disabled={!!busy} onClick={() => !busy && answers.undo(item)}>
+              <LineIcon name="undo" size={13} /> {busy ? 'Undoing' : 'Undo'}
+            </button>
+          )}
+        </div>
       </div>
     </>
   );
@@ -445,8 +475,9 @@ export function SuggestionOpen({
   onSettings: () => void;
 }) {
   if (item.state !== 'suggested') {
+    const tone = item.state === 'done' || item.state === 'undone' ? 'is-done' : 'is-plain';
     return (
-      <section className="bh-card is-need bh-open" data-testid="suggestion-open">
+      <section className={`bh-card ${tone} bh-open bh-ended`} data-testid="suggestion-open">
         <Ended item={item} answers={answers} onSettings={onSettings} />
       </section>
     );

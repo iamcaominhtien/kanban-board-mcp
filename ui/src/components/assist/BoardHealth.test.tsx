@@ -770,6 +770,57 @@ describe('what Board AI did and asks', () => {
     expect(screen.getByTestId('suggestion-open').textContent).toContain('This one always asks you.');
   });
 
+  it('says Nothing else under one change, and shows the ticket of a suggestion nothing else counts', async () => {
+    const twin = action({
+      id: 'ba-4',
+      kind: 'duplicate',
+      ticketId: 'KAN-180',
+      change: { oldStatus: 'todo', duplicateOf: 'KAN-12' },
+      evidence: [],
+      by: 'ai',
+    });
+    withActions([date, twin]);
+    await press('Why: Move KAN-120 to Friday?');
+    const shownOne = () => screen.getByTestId('suggestion-open');
+    expect(shownOne().textContent).toContain('Nothing else');
+    // nothing counts for it, yet its own ticket is shown and can be opened
+    expect(shownOne().querySelector('.bh-ticket')?.textContent).toContain('Print a board on one page');
+    await act(async () => {
+      fireEvent.click(within(shownOne()).getByRole('button', { name: 'Close' }));
+    });
+    await press(/^Why: Close KAN-180/);
+    expect(shownOne().textContent).not.toContain('Nothing else');
+  });
+
+  it('numbers the criteria it would write, on the paper', async () => {
+    const lines = ['Select several tickets.', 'One menu gives all of them away.'];
+    withActions([action({ kind: 'criteria', change: { criteria: lines }, evidence: [], by: 'ai' })]);
+    await press('Read them: Add 2 criteria to KAN-162?');
+    const shownOne = screen.getByTestId('suggestion-open');
+    const listed = [...shownOne.querySelectorAll('.bh-paper ol > li')].map((li) => li.textContent);
+    expect(listed).toEqual(lines);
+    expect(shownOne.textContent).not.toContain('Criteria of KAN-162');
+    expect(shownOne.textContent).toContain('Not started, no criteria');
+    expect(shownOne.querySelector('.bh-lock')?.textContent).toContain('This one always asks you.');
+  });
+
+  it.each([
+    ['Yes, make it high', 'done', 'is-done', 'KAN-162 is High now'],
+    ['No', 'refused', 'is-plain', 'KAN-162 stays Medium'],
+  ] as const)('ends "%s" on a card with its mark', async (press_, state, card, title) => {
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...priority, state, decidedBy: 'user' }], canChange: true };
+      return {};
+    });
+    withActions([priority]);
+    await press('Why: Give KAN-162 a higher priority?');
+    await press(press_);
+    const ended = screen.getByTestId('suggestion-open');
+    expect(ended.textContent).toContain(title);
+    expect(ended.classList.contains(card)).toBe(true);
+    expect(ended.querySelector('.bh-tick')?.classList.contains('is-off')).toBe(state === 'refused');
+  });
+
   it('says that somebody else answered first, and keeps the row without its buttons', async () => {
     api.boardYes.mockRejectedValueOnce(refused({ state: 'done', decided_by: 'An Nguyen', decided_at: at(14, 8, 13) }));
     shown.refetchActions.mockImplementationOnce(async () => {
