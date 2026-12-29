@@ -10,6 +10,7 @@ import { NoChecksWindow } from '../ai/release/ReleaseWindows';
 import { TicketQuestions } from '../ai/questions/TicketQuestions';
 import { NotReadyWindow } from './NotReadyWindow';
 import { PlanRow } from './PlanRow';
+import { FADE_IN, FRESH, Leaves, RISE, useChange } from './moves';
 import {
   FAILED_NOTE,
   GOAL_CHANGED_NOTE,
@@ -140,6 +141,7 @@ function Notes({
   approvedBy,
   changedBy,
   canAct,
+  adding,
   onReadAgain,
 }: Readonly<{
   release: Release;
@@ -147,6 +149,7 @@ function Notes({
   approvedBy: string | null;
   changedBy: string | null;
   canAct: boolean;
+  adding: boolean;
   onReadAgain: (key: string | null) => void;
 }>) {
   const { problem } = actions;
@@ -168,10 +171,14 @@ function Notes({
         </Note>
       )}
       {approvedBy && <Note>{personWords(approvedBy)} approved the plan just now.</Note>}
-      {changedBy && <Note>Changed by {personWords(changedBy)} just now.</Note>}
+      {changedBy && (
+        <Leaves>
+          <Note>Changed by {personWords(changedBy)} just now.</Note>
+        </Leaves>
+      )}
       {saysGoalChanged(release) && <Note>{GOAL_CHANGED_NOTE}</Note>}
       {state === 'failed' && <Note tone="bad">{FAILED_NOTE}</Note>}
-      {state === 'idle' && !planned(release).length && openForPlan(release) && (
+      {state === 'idle' && !adding && !planned(release).length && openForPlan(release) && (
         <Note tone="warn">{NO_TICKET_NOTE}</Note>
       )}
       {saysNotRead(release) && (
@@ -230,41 +237,43 @@ function AddTicket({
       </div>
     );
   return (
-    <form
-      className="gl-stack"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void add();
-      }}
-    >
-      <label className="rl-label">
-        <span>The ticket in one sentence</span>
-        <input
-          className="rl-field"
-          ref={focusNow}
-          autoComplete="off"
-          maxLength={LONGEST_TITLE}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
-            // Esc leaves the form, not the page
-            e.preventDefault();
-            e.stopPropagation();
-            show(false);
-          }}
-        />
-      </label>
-      {title.length >= LONGEST_TITLE && <p className="gl-muted">A title holds {LONGEST_TITLE} characters here.</p>}
-      <div className="gl-row">
-        <Button primary small submit busy={busy} why={title.trim() ? off : 'Write the ticket in one sentence first.'}>
-          Add the ticket
-        </Button>
-        <Button small onClick={() => show(false)}>
-          Cancel
-        </Button>
-      </div>
-    </form>
+    <Leaves grows>
+      <form
+        className="gl-stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void add();
+        }}
+      >
+        <label className="rl-label">
+          <span>The ticket in one sentence</span>
+          <input
+            className="rl-field"
+            ref={focusNow}
+            autoComplete="off"
+            maxLength={LONGEST_TITLE}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
+              // Esc leaves the form, not the page
+              e.preventDefault();
+              e.stopPropagation();
+              show(false);
+            }}
+          />
+        </label>
+        {title.length >= LONGEST_TITLE && <p className="gl-muted">A title holds {LONGEST_TITLE} characters here.</p>}
+        <div className="gl-row">
+          <Button primary small submit busy={busy} why={title.trim() ? off : 'Write the ticket in one sentence first.'}>
+            Add the ticket
+          </Button>
+          <Button small onClick={() => show(false)}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </Leaves>
   );
 }
 
@@ -298,6 +307,8 @@ function Acts({
 }>) {
   const { state } = release.planning;
   const busy = actions.busy.has('approve');
+  const approving = useRef<HTMLDivElement>(null);
+  useChange(approving, busy, () => FADE_IN);
   const planAgain = (primary: boolean, why: string | null) => (
     <Button primary={primary} busy={actions.busy.has('plan')} why={why} onClick={() => void actions.plan()}>
       Plan it again
@@ -319,7 +330,7 @@ function Acts({
   return (
     <div className="gl-stack">
       {state === 'checking' && goalChanged(release) && <Working>{readingWords(release)}</Working>}
-      <div className="gl-stack gl-plan">
+      <div className="gl-stack gl-plan" ref={approving}>
         <Button primary busy={busy} why={why} onClick={onApprove}>
           Approve
         </Button>
@@ -354,8 +365,15 @@ function Tickets({
   onOpenTicket: (key: string) => void;
 }>) {
   const tickets = planned(release);
+  const { state, again } = release.planning;
+  const list = useRef<HTMLOListElement>(null);
+  const taken = tickets.filter((t) => t.ready?.accepted).length;
+  useChange(list, `${state} ${taken}`, (before) => {
+    // the first tickets rise into place; tickets a new planning changed stand out for a moment
+    if (!before.startsWith('planning') || state !== 'checking') return FADE_IN;
+    return again ? FRESH : RISE;
+  });
   if (!tickets.length) return null;
-  const { state } = release.planning;
   const changed = goalChanged(release);
   // while the line above says the tickets were not read, nothing is accepted and no ticket has a link of its own
   const canAccept = editable && !changed && state !== 'planning' && !saysNotRead(release);
@@ -386,7 +404,11 @@ function Tickets({
       />
     );
   };
-  return <ol className="pl-list">{tickets.map(row)}</ol>;
+  return (
+    <ol className="pl-list" ref={list}>
+      {tickets.map(row)}
+    </ol>
+  );
 }
 
 /** The window "Approve" opens first: about the tickets, or about a project with nothing to check with. */
@@ -395,7 +417,7 @@ function ApproveWindows({ release, actions }: Readonly<{ release: Release; actio
   if (actions.asking === 'checks')
     return <NoChecksWindow onClose={close} onApprove={() => void actions.approve(true)} />;
   if (actions.asking !== 'tickets') return null;
-  return <NotReadyWindow release={release} onClose={close} onApprove={() => void actions.approve(false, true)} />;
+  return <NotReadyWindow quick release={release} onClose={close} onApprove={() => void actions.approve(false, true)} />;
 }
 
 /** Whether "Add a ticket" is offered: a draft the person can change, with nothing running or unread on it. */
@@ -449,6 +471,8 @@ export function PlanPage({
   const changedBy = useByOther(release.changed?.by ?? null, release.changed?.at ?? null, true);
 
   const off = online ? null : LOST;
+  const page = useRef<HTMLDivElement>(null);
+  useChange(page, release.planning.state === 'planning', () => FADE_IN);
   const editable = release.canChange && openForPlan(release);
 
   const approve = () => {
@@ -469,10 +493,18 @@ export function PlanPage({
   };
 
   return (
-    <div className="gl-home">
+    <div className="gl-home" ref={page}>
       <div className="gl-head">
-        {!online && <Note tone="warn">Not connected. This is what the board last said, at {hourWords(since)}.</Note>}
-        {!release.canChange && <Note icon="lock">{NO_RIGHT}</Note>}
+        {!online && (
+          <Leaves>
+            <Note tone="warn">Not connected. This is what the board last said, at {hourWords(since)}.</Note>
+          </Leaves>
+        )}
+        {!release.canChange && (
+          <Leaves>
+            <Note icon="lock">{NO_RIGHT}</Note>
+          </Leaves>
+        )}
         {nav}
         <div className="gl-title">
           <h1>The plan of release {release.version}</h1>
@@ -490,6 +522,7 @@ export function PlanPage({
           approvedBy={approvedBy}
           changedBy={changedBy}
           canAct={editable && !off}
+          adding={adding}
           onReadAgain={(key) => void readAgain(key)}
         />
         <Doing release={release} onceMore={!!onceMore} />

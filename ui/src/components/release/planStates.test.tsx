@@ -13,7 +13,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import states from '../../../../design/detail/states.json';
 import type { PlanStanding, Readiness, Release, ReleaseTicket } from '../../types/aiReleases';
 import type { Ticket } from '../../types';
 import { PlanPage } from './PlanPage';
@@ -430,8 +429,17 @@ const STATES: Record<string, () => void | Promise<void>> = {
       }),
     );
   },
-  'plan.list.offline': () => {
-    show(release(), true);
+  'plan.list.offline': async () => {
+    // as in the app: a client with its own retries, and the event stream asking again
+    client = new QueryClient();
+    let up = true;
+    showWhole(() => (up ? Promise.resolve({ data: release() }) : Promise.reject(new Error('down'))));
+    await waitFor(() => check({ chips: ['4 tickets, all ready'] }));
+    up = false;
+    act(() => {
+      void client.invalidateQueries();
+    });
+    await waitFor(() => check({ says: ['Not connected'] }), { timeout: 2500 });
     check({
       says: ['Not connected. This is what the board last said', 'Not connected. Try again when the board answers.'],
       buttons: ['Approve'],
@@ -490,6 +498,9 @@ const STATES: Record<string, () => void | Promise<void>> = {
     const before = release({ tickets: four(UNREAD) });
     http.post.mockResolvedValue({ data: before });
     const page = show(before);
+    http.post.mockResolvedValue({
+      data: release({ tickets: four(READING), planning: standing({ state: 'checking' }) }),
+    });
     await act(async () => press('Read again'));
     page.change(release({ tickets: four(READING), planning: standing({ state: 'checking' }) }));
     check({ says: ['Checking', CHECKS_THEN, 'The reader is reading 1 ticket'] });
@@ -518,7 +529,12 @@ const STATES: Record<string, () => void | Promise<void>> = {
   },
 };
 
-const drawn = (states as { id: string; screen?: string }[]).filter((s) => s.screen === 'plan').map((s) => s.id);
+// the UI's own CI job checks out ui/ alone: there the design folder is absent and this check cannot run
+const found = import.meta.glob<{ id: string; screen?: string }[]>('../../../../design/detail/states.json', {
+  eager: true,
+  import: 'default',
+});
+const design = Object.values(found)[0];
 
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -529,7 +545,8 @@ afterEach(() => {
 });
 
 describe('the states of the plan screen', () => {
-  it('has a row for every one that is drawn', () => {
+  it.skipIf(!design)('has a row for every one that is drawn', () => {
+    const drawn = (design ?? []).filter((s) => s.screen === 'plan').map((s) => s.id);
     expect(drawn.length).toBeGreaterThan(40);
     expect(Object.keys(STATES).sort()).toEqual([...drawn].sort());
   });

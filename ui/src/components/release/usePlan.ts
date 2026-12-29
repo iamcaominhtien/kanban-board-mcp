@@ -94,7 +94,16 @@ export function usePlanActions(key: string, onApproved: () => void) {
     approve,
     plan: () => send('plan', 'plan it again', () => releaseApi.plan(key)),
     stop: () => send('stop', 'stop it', () => releaseApi.stopPlan(key)),
-    check: () => send('check', 'read again', () => releaseApi.check(key)),
+    /** Answers whether the reader is on it now: it may be held, and then nothing is being read. */
+    check: async () => {
+      let started = false;
+      const done = await send('check', 'read again', async () => {
+        const release = await releaseApi.check(key);
+        started = release.planning.state === 'checking';
+        return release;
+      });
+      return done && started;
+    },
     add: (title: string) => send('add', 'add the ticket', () => releaseApi.addByTitle(key, title)),
     accept: (ticket: string) => send(`accept-${ticket}`, 'accept it', () => releaseApi.acceptAnyway(key, ticket)),
   };

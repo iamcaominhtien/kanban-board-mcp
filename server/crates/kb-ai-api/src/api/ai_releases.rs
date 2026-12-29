@@ -83,7 +83,11 @@ async fn get_releases(Query(query): Query<OfProject>) -> ApiResult<Json<Value>> 
     let mut open = releases::open_ones(&query.project_id).await.map_err(refused)?;
     for one in &mut open {
         let planned = match one["key"].as_str().filter(|_| one["state"] == "draft") {
-            Some(key) => ready::has_plan(key).await.map_err(refused)?,
+            // one release that cannot be told (deleted meanwhile) must not take the whole list with it
+            Some(key) => ready::has_plan(key).await.unwrap_or_else(|err| {
+                tracing::warn!(target: "kanban.ai.releases", "Whether {key} has a plan could not be told: {err}");
+                false
+            }),
             None => false,
         };
         one["planned"] = json!(planned);

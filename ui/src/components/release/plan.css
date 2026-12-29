@@ -28,6 +28,21 @@
   background-color: var(--gl-tint);
 }
 
+/* the whole ticket is pressed while its title is */
+.gl .pl-row:has(.pl-title:active) {
+  background-color: #efe3bc;
+}
+
+.pl-chip {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gl .pl-row {
+    transition: background-color 120ms var(--ck-out);
+  }
+}
+
 .gl .pl-more {
   display: flex;
   flex-direction: column;
@@ -74,10 +89,6 @@
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
-}
-
-.gl .pl-title:hover {
-  text-decoration: underline;
 }
 
 .gl .pl-title:active {

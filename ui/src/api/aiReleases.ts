@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NewRelease, OpenRelease, Release, ReleaseOfTicket } from '../types/aiReleases';
 import { client } from './client';
 
@@ -112,7 +112,11 @@ function pollMs(release: Release | undefined): number | false {
 
 /** One release; asked again every few seconds while it is on its way, in case an event was lost. */
 export function useRelease(key: string) {
+  // One retry, not three: the event stream asks again every few seconds while the board is down, and each time starts
+  // the retries over, so with three of them the page would never learn that the board does not answer.
+  const retry = useQueryClient().getDefaultOptions().queries?.retry ?? 1;
   return useQuery({
+    retry,
     queryKey: releaseKeys.one(key),
     queryFn: () => releaseApi.get(key),
     refetchInterval: (q) => pollMs(q.state.data),

@@ -167,6 +167,7 @@ function NotAsked({ release, actions, onPlan, onOpenTeams }: Readonly<SideProps>
               Ask the PM
             </Button>
           </div>
+          {!empty && teamWhy(release) && <p className="gl-muted">{teamWhy(release)}</p>}
         </>
       ) : (
         <Note tone="warn" action={<TextLink onClick={onOpenTeams}>Open the teams</TextLink>}>

@@ -5,6 +5,7 @@ import type { Chip } from '../ai/release/releaseLogic';
 import { Button, StateChip, TextLink } from '../ai/release/releaseParts';
 import { TicketQuestions } from '../ai/questions/TicketQuestions';
 import { ANSWERED_WORDS, READY_WORDS, UNREAD_WORDS } from './planLogic';
+import { FADE_IN, FRESH, GROW, SETTLED, play, useChange } from './moves';
 
 export interface PlanRowProps {
   ticket: ReleaseTicket;
@@ -127,9 +128,19 @@ export function PlanRow(props: Readonly<PlanRowProps>) {
   const title = useRef<HTMLButtonElement>(null);
   const pressed = useRef(false);
   const accepted = !!ticket.ready?.accepted;
+  const row = useRef<HTMLLIElement>(null);
+  const mark = useRef<HTMLSpanElement>(null);
+  const more = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (takeFocus) title.current?.focus();
+    if (!takeFocus) return;
+    title.current?.focus();
+    play(row.current, FRESH);
   }, [takeFocus]);
+  // a ticket that was fixed stands out for a moment; one the reader has answered for comes to rest
+  useChange(row, chip.text, (before) => (before === 'Not ready' && chip.text === 'Ready' ? FRESH : null));
+  useChange(mark, chip.text, (before) => (before === 'Checking' && chip.text === 'Ready' ? SETTLED : null));
+  const { fixing, asks, reading, read } = ticket.ready ?? {};
+  useChange(more, [fixing, asks, reading, read, accepted].join(), () => (asks ? GROW : FADE_IN));
   useEffect(() => {
     // "Accept anyway" is gone with what it did: the focus stays on its ticket
     if (accepted && pressed.current) title.current?.focus();
@@ -139,7 +150,7 @@ export function PlanRow(props: Readonly<PlanRowProps>) {
     props.onAccept();
   };
   return (
-    <li className="pl-row" data-testid={`plan-row-${ticket.key}`}>
+    <li className="pl-row" data-testid={`plan-row-${ticket.key}`} ref={row}>
       <span className="pl-n">{number}</span>
       <span className="rl-mono rl-muted">{ticket.key}</span>
       <span className="pl-name">
@@ -147,10 +158,10 @@ export function PlanRow(props: Readonly<PlanRowProps>) {
           {ticket.title}
         </button>
       </span>
-      <span>
+      <span className="pl-chip" ref={mark}>
         <StateChip chip={chip} mark={chip.text} />
       </span>
-      <div className="pl-more">
+      <div className="pl-more" ref={more}>
         <More {...props} onAccept={accept} />
       </div>
     </li>

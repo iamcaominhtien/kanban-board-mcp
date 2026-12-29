@@ -9,7 +9,8 @@ export function NotReadyWindow({
   release,
   onClose,
   onApprove,
-}: Readonly<{ release: Release; onClose: () => void; onApprove: () => void }>) {
+  quick,
+}: Readonly<{ release: Release; onClose: () => void; onApprove: () => void; quick?: boolean }>) {
   const [words, setWords] = useState(() => confirmWords(release));
   // the server refused before this page had heard what is not ready: the words come with the next look
   const late = words ? null : confirmWords(release);
@@ -18,6 +19,7 @@ export function NotReadyWindow({
   return (
     <Dialog
       title={words.title}
+      quick={quick}
       onClose={onClose}
       buttons={
         <>

@@ -726,6 +726,10 @@ textarea.rl-field {
     animation: ck-fade-away 180ms var(--ck-in) forwards;
   }
 
+  .rl-scrim.rl-quick.rl-gone {
+    animation-duration: 120ms;
+  }
+
   .rl-gone .rl-dialog {
     animation: none;
   }
