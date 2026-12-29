@@ -203,7 +203,6 @@ pub async fn create_run(session: &Session, new: NewRun<'_>) -> Result<ai_run::Mo
     Ok(run)
 }
 
-/// Why a queued run cannot start yet, or None.
 /// Moves the queued runs of an AI member to the account the member runs as now.
 ///
 /// A run keeps the account it was queued with so that a started run finishes where it began; one that has not started
@@ -229,6 +228,43 @@ pub async fn follow_member_account(session: &Session, member_id: &str, account_i
     Ok(())
 }
 
+/// Why the ticket of a queued run holds it: its folder is in use by the checks, or its release has it already or is
+/// paused. `None` when nothing does, or the run has no ticket.
+async fn ticket_reason(session: &Session, run: &ai_run::Model) -> Result<Option<String>, DbErr> {
+    let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) else { return Ok(None) };
+    // the checks' commands change files and put them back: an AI in the same folder would be mixed with them
+    if kb_ai_work::checks::holds_folder(session, ticket_id).await? {
+        return Ok(Some("Waiting for the checks in this ticket's folder to end".to_string()));
+    }
+    if run.mode != "work" {
+        return Ok(None);
+    }
+    // it joined between the request for this run and now
+    if let Some(why) = releases::is_joined(session, ticket_id).await? {
+        return Ok(Some(why));
+    }
+    let paused = releases::paused_for(session, ticket_id).await?;
+    Ok(paused.map(|version| format!("Waiting until release {version} goes on")))
+}
+
+/// How long a run that is tried again still waits, or `None` when its time has come or it has none.
+fn retry_reason(run: &ai_run::Model) -> Option<String> {
+    let own_retry = parse_iso(run.retry_at.as_deref())?;
+    let now = kb_base::time::now();
+    if own_retry <= now {
+        return None;
+    }
+    let left = own_retry.with_timezone(&Utc) - now;
+    let secs = (left.num_milliseconds() / 1000).max(1);
+    Some(if secs < 120 {
+        format!("Retrying in about {secs} s")
+    } else {
+        // `round(secs / 60)`: halves go to the even number
+        format!("Retrying in about {} min", (secs as f64 / 60.0).round_ties_even() as i64)
+    })
+}
+
+/// Why a queued run cannot start yet, or None.
 async fn blocking_reason(
     session: &Session,
     run: &ai_run::Model,
@@ -254,20 +290,8 @@ async fn blocking_reason(
         "runner_missing" => return Ok(Some("Runner not detected".to_string())),
         _ => {}
     }
-    // the checks' commands change files and put them back: an AI in the same folder would be mixed with them
-    if let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) {
-        if kb_ai_work::checks::holds_folder(session, ticket_id).await? {
-            return Ok(Some("Waiting for the checks in this ticket's folder to end".to_string()));
-        }
-        if run.mode == "work" {
-            // it joined between the request for this run and now
-            if let Some(why) = releases::is_joined(session, ticket_id).await? {
-                return Ok(Some(why));
-            }
-            if let Some(version) = releases::paused_for(session, ticket_id).await? {
-                return Ok(Some(format!("Waiting until release {version} goes on")));
-            }
-        }
+    if let Some(why) = ticket_reason(session, run).await? {
+        return Ok(Some(why));
     }
     // the driver leaves a person the part of a usage window they keep; a run that has begun goes on to its end
     if run.trigger == driving::STARTS && run.started_at.is_none() {
@@ -275,18 +299,8 @@ async fn blocking_reason(
             return Ok(Some(resting(&rest)));
         }
     }
-    if let Some(own_retry) = parse_iso(run.retry_at.as_deref()) {
-        let now = kb_base::time::now();
-        if own_retry > now {
-            let left = own_retry.with_timezone(&Utc) - now;
-            let secs = (left.num_milliseconds() / 1000).max(1);
-            return Ok(Some(if secs < 120 {
-                format!("Retrying in about {secs} s")
-            } else {
-                // `round(secs / 60)`: halves go to the even number
-                format!("Retrying in about {} min", (secs as f64 / 60.0).round_ties_even() as i64)
-            }));
-        }
+    if let Some(why) = retry_reason(run) {
+        return Ok(Some(why));
     }
     // quota is advice, never a reason to stall forever
     let window = quota::blocking(session, run, profile).await.unwrap_or(None);
