@@ -199,6 +199,23 @@ async fn rest_restored(path: &Path) -> Result<(), String> {
     rested.map_err(|err| err.to_string())
 }
 
+/// Rests the uploaded file of an SQLite board before it is swapped in (see `rest_restored`); on the server databases
+/// that is done after the file was brought up to date (`import_into_server`).
+///
+/// # Errors
+/// When the file cannot be changed: it is removed and the board stays as it was.
+async fn rest_incoming(incoming: &Path) -> ApiResult<()> {
+    if !db::is_sqlite() {
+        return Ok(());
+    }
+    if let Err(problem) = rest_restored(incoming).await {
+        let _ = tokio::fs::remove_file(incoming).await;
+        return Err(ApiError::code(500, format!("Import failed: {problem}. Previous data restored.")));
+    }
+    remove_wal_files(incoming);
+    Ok(())
+}
+
 /// A clock that a test moved is not for the rows of a backup. Said before they are there: the AI runner sees them as
 /// soon as they are, and starts what waits for a time.
 fn end_moved_clock() {
@@ -472,14 +489,7 @@ async fn import_data(multipart: Result<Multipart, MultipartRejection>) -> ApiRes
         let _ = std::fs::remove_file(&incoming_db);
         return Err(ApiError::bad_request(format!("kanban.db in the ZIP is not a valid database: {problem}")));
     }
-    // on the server databases it is done after the file was brought up to date (`import_into_server`)
-    if db::is_sqlite() {
-        if let Err(problem) = rest_restored(&incoming_db).await {
-            let _ = std::fs::remove_file(&incoming_db);
-            return Err(ApiError::code(500, format!("Import failed: {problem}. Previous data restored.")));
-        }
-        remove_wal_files(&incoming_db);
-    }
+    rest_incoming(&incoming_db).await?;
 
     if !db::is_sqlite() {
         // PostgreSQL or MySQL: the file's tables replace the server's, with a copy of what was there to fall back on
