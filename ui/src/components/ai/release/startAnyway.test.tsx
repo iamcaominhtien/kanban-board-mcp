@@ -91,6 +91,16 @@ it('asks, names the blocker, and Cancel has the focus and starts nothing', async
   expect(starts()).toBe(0);
 });
 
+it('no_right: a person who may only read sees why Run is off', async () => {
+  localStorage.setItem('kanbanActor', 'Vi');
+  board.members = [{ id: 'm1', name: 'Vi', kind: 'person', role: 'viewer' }];
+  showHead();
+  expect(await screen.findByText('You can read this project, not change it.')).toBeTruthy();
+  expect(button(RUN).getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button(RUN));
+  expect(starts()).toBe(0);
+});
+
 it('starting, started: Run turns until the board has it, then the run opens', async () => {
   let done: (v: unknown) => void = () => undefined;
   http.post.mockReturnValue(new Promise((resolve) => (done = resolve)));

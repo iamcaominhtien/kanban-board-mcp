@@ -103,7 +103,7 @@ async fn pass() -> Result<(), Error> {
     // the lock is a write: a board on which no release goes on leaves its database as it is
     let session = database::session();
     let idle = driving::running(&session).await?.is_empty() && !asks::waits_for_the_driver(&session).await?;
-    if idle || !lock::hold().await? {
+    if idle || !kb_ai_work::releases::ready().await? {
         return Ok(());
     }
     if let Err(err) = answers::carry_out().await {

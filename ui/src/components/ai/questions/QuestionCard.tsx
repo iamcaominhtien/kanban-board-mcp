@@ -49,6 +49,8 @@ export interface QuestionCardProps {
   justNow?: boolean;
   /** Set on a card that was opened by hand in a list: a click on its text folds it again. */
   onFold?: () => void;
+  /** Without its heading and its text: what stands above it says them. */
+  bare?: boolean;
   /** When the board last answered, shown while offline. A list says it once itself and leaves this out. */
   offlineSince?: string;
   /** Told when the card has something left to say (`true`) and when it has not: a list must not let it go. */
@@ -433,8 +435,12 @@ export function QuestionCard(props: QuestionCardProps) {
       data-question={q.id}
       {...steady}
     >
-      <Head question={q} done={done} justNow={justNow} />
-      <QuestionText text={q.text} onFold={props.onFold} />
+      {!props.bare && (
+        <>
+          <Head question={q} done={done} justNow={justNow} />
+          <QuestionText text={q.text} onFold={props.onFold} />
+        </>
+      )}
       {justNow && !done && (
         <div>
           <span className={`${css.chip} ${css.chipWork}`}>New</span>

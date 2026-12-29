@@ -6,7 +6,7 @@
 use axum::Json;
 use kb_ai::store::get_settings;
 use kb_ai::{ops, quota};
-use kb_ai_work::releases::{self, NOT_FOR_A_RUN};
+use kb_ai_work::releases;
 use kb_base::error::{Body, Path};
 use kb_base::{ApiError, ApiResult, Routes, activity, events, pyjson, time};
 use kb_db::entities::project;
@@ -123,7 +123,7 @@ pub(super) const PROJECT_VALUES: [&str; 2] = ["question_wait_minutes", "max_tick
 /// 403 for a run, which may not give itself more, and for a person who only reads the project.
 pub(super) async fn may_change(session: &Session, project_id: &str) -> ApiResult<()> {
     if activity::current_ai().as_ref().is_some_and(pyjson::truthy) {
-        return Err(ApiError::forbidden(NOT_FOR_A_RUN));
+        return Err(ApiError::forbidden("Only a person can change this."));
     }
     if releases::may_change(session, project_id).await.is_err() {
         return Err(ApiError::forbidden("You can read this project, not change it."));

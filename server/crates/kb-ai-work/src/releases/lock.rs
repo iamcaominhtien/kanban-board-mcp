@@ -14,6 +14,9 @@ use kb_db::sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition,
 const ROW: &str = "driver";
 /// How long the lock of a server that says nothing any more holds the others off.
 const HOLDS_SECONDS: i64 = 30;
+/// A lock that holds for longer than this was written before a clock was set back: it counts as run out. The clocks of
+/// two computers may differ by the rest of it.
+const HOLDS_AT_MOST_SECONDS: i64 = 2 * HOLDS_SECONDS;
 /// The lock is written again when it holds for less than this.
 const RENEW_SECONDS: i64 = 20;
 
@@ -58,18 +61,26 @@ pub(super) async fn turn() -> Result<Option<u64>, DbErr> {
         if mine.closed {
             return Ok(None);
         }
-        if mine.until.is_some_and(|until| until - now > Duration::seconds(RENEW_SECONDS)) {
+        let left = mine.until.map(|until| (until - now).num_seconds());
+        if left.is_some_and(|left| (RENEW_SECONDS + 1..=HOLDS_SECONDS).contains(&left)) {
             return Ok(Some(mine.turn));
         }
     }
     let until = now + Duration::seconds(HOLDS_SECONDS);
     let taken = write(now, until).await?;
-    let mut mine = mine();
-    mine.until = taken.map(|_| until);
-    if taken == Some(Taken::New) {
-        mine.turn += 1;
+    {
+        let mut mine = mine();
+        if !mine.closed {
+            mine.until = taken.map(|_| until);
+            if taken == Some(Taken::New) {
+                mine.turn += 1;
+            }
+            return Ok(taken.map(|_| mine.turn));
+        }
     }
-    Ok(taken.map(|_| mine.turn))
+    // it was given back while this was written
+    delete().await?;
+    Ok(None)
 }
 
 /// How this server came to have the lock.
@@ -84,7 +95,10 @@ async fn write(now: DateTime<Utc>, until: DateTime<Utc>) -> Result<Option<Taken>
     let session = database::session();
     let until = kb_base::time::iso(&until);
     let is_mine = Condition::all().add(release_driver::Column::Owner.eq(ME.as_str()));
-    let is_over = Condition::all().add(release_driver::Column::ExpiresAt.lt(kb_base::time::iso(&now)));
+    let at_most = now + Duration::seconds(HOLDS_AT_MOST_SECONDS);
+    let is_over = Condition::any()
+        .add(release_driver::Column::ExpiresAt.lt(kb_base::time::iso(&now)))
+        .add(release_driver::Column::ExpiresAt.gt(kb_base::time::iso(&at_most)));
     for (free, how) in [(is_mine, Taken::Kept), (is_over, Taken::New)] {
         let taken = release_driver::Entity::update_many()
             .col_expr(release_driver::Column::Owner, Expr::value(ME.as_str()))
@@ -124,6 +138,11 @@ pub(super) async fn free() -> Result<(), DbErr> {
         mine.closed = true;
         mine.until = None;
     }
+    delete().await
+}
+
+/// Deletes the row when it is this server's.
+async fn delete() -> Result<(), DbErr> {
     let session = database::session();
     release_driver::Entity::delete_many()
         .filter(release_driver::Column::Id.eq(ROW))

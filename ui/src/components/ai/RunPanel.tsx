@@ -80,7 +80,7 @@ export function RunHeaderButton({ ticket, active, onClick }: { ticket: Ticket; a
           borderRadius: '8px 0 0 8px',
           border: border(active),
           background: active ? '#F1F8F3' : '#fff',
-          color: '#2E6F40',
+          color: canRun && readOnly ? '#5B6B60' : '#2E6F40',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -129,6 +129,11 @@ export function RunHeaderButton({ ticket, active, onClick }: { ticket: Ticket; a
             border: '1.5px solid #fff',
           }}
         />
+      )}
+      {canRun && readOnly && (
+        <span className="rl-run-off">
+          <LineIcon name="lock" size={14} /> {NO_RIGHT}
+        </span>
       )}
       {starter.window}
       {starter.problem && (

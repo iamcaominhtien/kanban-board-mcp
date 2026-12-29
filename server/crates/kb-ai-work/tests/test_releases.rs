@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use kb_ai_work::releases::{self, Asker, Confirm, Error, Joined, RunEnd, Runs, driving};
 use kb_board::tickets::{self, NewTicket};
 use kb_db::database;
-use kb_db::entities::{ai_worktree, member, release, review_finding, ticket};
+use kb_db::entities::{ai_worktree, member, release, release_driver, review_finding, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
-use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
+use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter};
 use serde_json::{Value, json};
 
 const ME: &str = "An Nguyen";
@@ -414,8 +414,8 @@ async fn test_everything_that_is_missing_is_said_at_once() {
     let head = tip(&b.folder_of(0).await, "HEAD");
     let tests = format!("Tests failed on {}", &head[..7]);
     let wanted = [
-        "Criterion 1 has no fresh result",
-        "Criterion 2 has no fresh result",
+        "Criterion 1 has no fresh result: It works",
+        "Criterion 2 has no fresh result: Fast",
         tests.as_str(),
         "1 open must-fix finding",
     ];
@@ -1135,13 +1135,73 @@ async fn test_the_word_of_a_person_is_only_for_the_code_as_it_was() {
     again(&b, "merge is open").await;
     common::git(&folder, &["merge", "--quit"]);
     // nor over a restart of the board
-    b.note(0, json!({"accept": {"by": ME, "reason": "Fine.", "given": "x"}})).await;
+    b.note(0, json!({"accept": {"by": ME, "reason": "Fine.", "given": "2026-01-01T00:00:00+00:00"}})).await;
     releases::start();
     common::until(20, async || b.view().await["tickets"][0]["accepted"].is_null()).await;
     again(&b, "accept it again").await;
 
     accept().await.expect("joined");
     assert!(b.on_release().contains(&"later.txt".to_string()));
+}
+
+/// Gives the lock of the releases to another server until `expires`.
+async fn lock_of_another(expires: chrono::DateTime<chrono::Utc>) {
+    let session = database::session();
+    release_driver::Entity::delete_many().exec(&session).await.expect("deleted");
+    let row = release_driver::ActiveModel {
+        id: Set("driver".into()),
+        owner: Set("another".into()),
+        expires_at: Set(kb_base::time::iso(&expires)),
+    };
+    row.insert(&session).await.expect("written");
+    session.commit().await.expect("commit");
+}
+
+#[tokio::test]
+async fn test_a_word_given_while_a_killed_server_has_the_lock_holds() {
+    let _g = common::init().await;
+    let b = running("rel_word_lock", 1, "false").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    b.place(0, "set_aside").await;
+    releases::start();
+    let soon = || kb_base::time::now() + chrono::Duration::seconds(30);
+    lock_of_another(soon()).await;
+    // until this server writes its lock again it does not know that it lost it
+    common::until(20, async || !releases::ready().await.expect("read")).await;
+    let said = releases::join(&b.key, b.id(0), ME, Asker::Person, Some("Fine.")).await.expect("written down");
+    assert_eq!(said, Joined::Going);
+    let row = b.view().await["tickets"][0].clone();
+    assert_eq!((&row["state"], &row["accepted"]["text"]), (&json!("set_aside"), &json!("Fine.")));
+
+    // the other server was killed; its time says 'for years' because the clock was set back since
+    lock_of_another(soon() + chrono::Duration::days(900)).await;
+    common::until(20, async || b.at(0).await.0 == "in").await;
+
+    // a board that closes gives the lock back
+    releases::shutdown().await;
+    let left = release_driver::Entity::find().all(&database::session()).await.expect("read");
+    assert_eq!(left, []);
+    // the tests after this one share the process
+    releases::start();
+}
+
+#[tokio::test]
+async fn test_a_release_of_a_later_version_takes_no_lock_and_holds_up_no_other() {
+    let _g = common::init().await;
+    let odd = running("rel_odd", 1, "true").await;
+    let session = database::session();
+    let later = release::ActiveModel { state: Set("state 1".into()), ..Default::default() };
+    release::Entity::update_many()
+        .set(later)
+        .filter(release::Column::TicketId.eq(odd.key.as_str()))
+        .exec(&session)
+        .await
+        .expect("written");
+    session.commit().await.expect("commit");
+    let b = running("rel_beside_odd", 1, "true").await;
+    releases::start();
+    b.work(0, &[("a.txt", "a")]).await;
+    common::until(20, async || b.at(0).await.0 == "in").await;
 }
 
 #[tokio::test]

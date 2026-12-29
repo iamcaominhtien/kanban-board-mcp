@@ -127,7 +127,10 @@ impl Note {
         }
         self.goes_without(&before.without);
         self.last_began.clone_from(&before.last_began);
-        self.began.clone_from(&before.began);
+        // the note of a run that starts says itself when its try began
+        if event != TicketEvent::RunStarted || to.attempts > from.attempts {
+            self.began.clone_from(&before.began);
+        }
         if event == TicketEvent::RunStarted {
             self.resume_at = None;
         }

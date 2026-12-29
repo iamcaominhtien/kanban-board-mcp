@@ -248,7 +248,7 @@ async fn test_what_only_a_person_may_do_is_not_done_by_a_run_or_a_viewer() {
     let settings = format!("/projects/{}/ai/settings", b.pid);
     for ops in [json!({"max_tickets": 2}), json!({"question_wait_minutes": 0})] {
         let r = as_run.patch(&settings, json!({"ops": ops})).await;
-        assert_eq!((r.status, r.said()), (403, "Only a person can do this with a release.".into()));
+        assert_eq!((r.status, r.said()), (403, "Only a person can change this.".into()));
     }
     as_run.patch(&settings, json!({"ops": {"check_minutes": 7}})).await.assert_status(200);
     let plain = as_run.post(&url(&join), json!({})).await;

@@ -17,7 +17,8 @@ async fn test_the_usage_of_each_account_is_told_in_whole_percent() {
     assert_eq!(f.c.get("/ai/usage").await.json(), json!([none("main"), none(own)]));
 
     let now = chrono::Utc::now();
-    let at = |minutes: i64| (now + chrono::Duration::minutes(minutes)).to_rfc3339();
+    let at =
+        |minutes: i64| (now + chrono::Duration::minutes(minutes)).to_rfc3339_opts(chrono::SecondsFormat::Micros, false);
     let row = json!({
         "key": main["id"], "max_parallel": 2, "move_urgent": false, "five_hour_used": 0.62,
         "five_hour_resets_at": at(60), "seven_day_used": 0.41, "seven_day_resets_at": at(600), "updated_at": at(0),
@@ -48,7 +49,8 @@ async fn test_the_usage_of_each_account_is_told_in_whole_percent() {
     // it reads what is kept, and cannot give itself more
     let url = format!("/projects/{pid}/ai/alone");
     as_run.get(&url).await.assert_status(200);
-    as_run.patch(&url, json!({"max_tickets": 2})).await.assert_status(403);
+    let refused = as_run.patch(&url, json!({"max_tickets": 2})).await;
+    assert_eq!((refused.status, &refused.json()["detail"]), (403, &json!("Only a person can change this.")));
 }
 
 #[tokio::test]

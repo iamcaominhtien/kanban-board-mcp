@@ -351,6 +351,24 @@ async fn test_a_team_on_its_own_login_is_not_held_by_the_boards_runs_per_day() {
     assert!(label == "Runs per day used up" && reason.contains("Board"), "{reason}");
 }
 
+#[test]
+fn test_times_go_out_with_their_zone_also_when_they_were_stored_without_one() {
+    let now = Utc::now();
+    let stored = |at: chrono::DateTime<Utc>| Some(at.format("%Y-%m-%d %H:%M:%S%.6f").to_string());
+    let row = kb_db::entities::ai_account_state::Model {
+        five_hour_used: Some(0.95.into()),
+        five_hour_resets_at: stored(now + Duration::hours(2)),
+        updated_at: stored(now),
+        ..quota::default_state("local")
+    };
+    let usage = quota::usage(&row, now);
+    let resets_at = usage.five_hour.and_then(|window| window.resets_at);
+    for text in [resets_at, usage.read_at, quota::rests(&row, now).and_then(|rest| rest.until)] {
+        let text = text.expect("a time");
+        assert!(text.contains('T') && text.ends_with("+00:00"), "{text}");
+    }
+}
+
 #[tokio::test]
 async fn test_spend_and_tokens_add_up_metered_runs_of_today_only() {
     let _lock = fresh().await;

@@ -199,16 +199,18 @@ async fn test_nobody_answers_so_it_moves_out_and_a_later_change_accepts_it() {
 
 #[tokio::test]
 async fn test_a_try_that_does_not_say_what_is_different_is_asked_once() {
-    let Some(b) = approved("driver_asks_why", 2, &[], &[]).await else { return };
+    let Some(b) = approved("driver_asks_why", 3, &[], &[]).await else { return };
     let t = &b.tickets;
-    // the first ticket answers when it is asked, the second one says nothing
+    // the first ticket answers when it is asked, the second one says nothing, the third one answers each time and fails
     let once = b.repo.with_file_name("once");
     let first = format!(
         "export FAKE_CLAUDE_V2_NOTE_ASKED='The filter is read from the link now'\n\
          [ -f '{0}' ] || {{ touch '{0}' red.txt; git add -A; git -c user.email=t@t -c user.name=T commit -qm red; }}",
         once.display()
     );
-    b.ctl.write(&[], &script(&[(&t[0], Work::And(&first)), (&t[1], Work::RedAndSilent)]));
+    let each = "export FAKE_CLAUDE_V2_NOTE_ASKED='Another way this time'; date +%s%N > red.txt; git add -A; \
+                git -c user.email=t@t -c user.name=T commit -qm red";
+    b.ctl.write(&[], &script(&[(&t[0], Work::And(&first)), (&t[1], Work::RedAndSilent), (&t[2], Work::And(each))]));
     approve(&b).await;
 
     until(60, async || b.state(0).await == "in").await;
@@ -220,6 +222,11 @@ async fn test_a_try_that_does_not_say_what_is_different_is_asked_once() {
     assert_eq!(column(&b.f.server, asks, &[json!(t[1])]).await, ["release", "release_ask"]);
     let text = format!("{} did not say what it does differently, so it is set aside. What now?", t[1]);
     assert_eq!(asked(&b).await["text"], json!(text));
+
+    // what it answered was about its second try: before the third one it is asked again
+    until(60, async || b.state(2).await == "set_aside").await;
+    let runs = ["release", "release_ask", "release", "release_ask", "release"];
+    assert_eq!(column(&b.f.server, asks, &[json!(t[2])]).await, runs);
 }
 
 #[tokio::test]
@@ -356,6 +363,8 @@ async fn test_an_ai_service_that_is_away_is_tried_again_a_little_later() {
     until(40, async || !b.view().await["tickets"][0]["queued_why"].is_null()).await;
     a_few_looks().await;
     assert_eq!(starts(&b).await, keys(&b, &[0]), "not at once");
+    let code = scalar(&b.f.server, "SELECT stop_code FROM ai_run", &[]).await;
+    assert_eq!(code, "service_away", "told by the status, whatever the words are");
     b.ctl.write(&[], &script(&[(&t[0], Work::Good)]));
     b.f.server.clock().set_seconds(90);
     until(60, async || b.view().await["state"] == "ready").await;
@@ -457,8 +466,9 @@ async fn test_a_server_without_the_lock_joins_nothing_until_it_has_run_out() {
     let (server, t) = (&b.f.server, &b.tickets);
     let lock =
         |expires: &str| format!("INSERT OR REPLACE INTO release_driver VALUES ('driver', 'another', '{expires}')");
-    exec(server, &lock("2999-01-01T00:00:00+00:00"), &[]).await;
     server.clock().set_seconds(40);
+    let soon = chrono::Utc::now() + chrono::Duration::seconds(40 + 55);
+    exec(server, &lock(&soon.to_rfc3339()), &[]).await;
     b.ctl.write(&[], &script(&[(&t[0], Work::Good)]));
     approve(&b).await;
     let run = json!({"assignee": b.team["id"]});
@@ -501,7 +511,9 @@ async fn test_a_team_that_cannot_work_pauses_the_release_with_the_reason() {
     until(20, async || b.view().await["state"] == "paused").await;
     let why = b.view().await["pause_reason"].clone();
     assert_eq!(why["code"], "team_unwell");
-    assert_eq!(why["text"], "The Backend team is signed out. Sign in, then go on.");
+    let text = "The Backend team is signed out. Sign in, then go on. \
+                It uses the login of this computer: run “claude auth login” in a terminal.";
+    assert_eq!(why["text"], text);
     assert!(starts(&b).await.is_empty());
 
     // two teams and a ticket of nobody: it says which one

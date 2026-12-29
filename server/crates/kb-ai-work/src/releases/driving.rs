@@ -221,7 +221,7 @@ impl Seen {
         };
         let the_team = the_team(&member.name);
         if team.health == "not_logged_in" || account.is_some_and(|account| account.status == "needs_sign_in") {
-            return Ok(Some(signed_out(&member.name)));
+            return Ok(Some(signed_out(&member.name, Some(team))));
         }
         if team.health == "runner_missing" {
             return Ok(Some(format!(
@@ -239,8 +239,15 @@ pub(super) fn the_team(name: &str) -> String {
     format!("The {name}{team}")
 }
 
-fn signed_out(name: &str) -> String {
-    format!("{} is signed out. Sign in, then go on.", the_team(name))
+/// A team without an account of its own uses the login of the computer, which no page of the board can renew.
+fn signed_out(name: &str, team: Option<&ai_team::Model>) -> String {
+    let account = team.map(|team| team.account_id.as_deref().unwrap_or_default());
+    let how = if account != Some("") {
+        ""
+    } else {
+        " It uses the login of this computer: run “claude auth login” in a terminal."
+    };
+    format!("{} is signed out. Sign in, then go on.{how}", the_team(name))
 }
 
 /// The releases that run, the oldest first.
@@ -504,12 +511,14 @@ pub(super) async fn pause_signed_out(ticket_id: &str, run_id: &str) -> Result<()
     let Some((release, _)) = kb_board::tickets::releases::open_release_with(&session, ticket_id).await? else {
         return Ok(());
     };
-    let team = match ai_run::Entity::find_by_id(run_id).one(&session).await? {
-        Some(run) => member::Entity::find_by_id(run.member_id.as_str()).one(&session).await?,
-        None => None,
-    };
-    let name = team.map_or_else(|| "AI".to_string(), |team| team.name);
-    pause_because(&release.ticket_id, "team_unwell", &signed_out(&name)).await
+    let (mut name, mut team) = ("AI".to_string(), None);
+    if let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? {
+        if let Some(member) = member::Entity::find_by_id(run.member_id.as_str()).one(&session).await? {
+            name = member.name;
+        }
+        team = ai_team::Entity::find_by_id(run.member_id.as_str()).one(&session).await?;
+    }
+    pause_because(&release.ticket_id, "team_unwell", &signed_out(&name, team.as_ref())).await
 }
 
 /// Why a release that was paused because a team was removed cannot go on yet: a ticket of it still has none.

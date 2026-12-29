@@ -246,7 +246,10 @@ async fn ticket_view(
     let note = note_of(row);
     let over = [TicketState::In.name(), TicketState::MovedOut.name()].contains(&row.state.as_str());
     let mut now = if over { Standing::default() } else { standing(session, &row.ticket_id).await? };
-    if now.run_id.is_none() && now.waits.is_none() && seen.is_some_and(|seen| seen.outages > 0) {
+    if now.run_id.is_none()
+        && now.waits.is_none()
+        && seen.is_some_and(|seen| seen.outages > 0 && seen.resume_at.is_some())
+    {
         now.why = Some(AWAY.to_string());
     }
     let reason = (!note.code.is_empty()).then(|| json!({"code": note.code, "by": note.by, "text": note.text}));

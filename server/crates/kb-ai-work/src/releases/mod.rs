@@ -32,7 +32,7 @@ use kb_db::entities::{ai_run, ai_team, ai_worktree, member, project, release, re
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
 
-pub use joining::{Joined, accept, join, shutdown, start};
+pub use joining::{Joined, accept, join, ready, shutdown, start};
 pub use view::{asked_run, of_ticket, open_ones, pm_teams, view};
 
 use crate::checks;
@@ -44,6 +44,8 @@ use states::{Refusal, ReleaseEvent, ReleaseState, TicketEvent, TicketState, move
 pub const NO_RIGHT: &str = "You can read this project, not change it.";
 /// What a run is told that wants more than reading, joining a ticket or adding a new one.
 pub const NOT_FOR_A_RUN: &str = "Only a person can do this with a release.";
+/// The stop code of a run that ended because the AI service answered with an error of its own (a status from 500 on).
+pub const SERVICE_AWAY: &str = "service_away";
 /// What approving a project without checks is answered until it is confirmed.
 pub const NO_CHECKS: &str = "The board checks nothing here. Only the team's own word counts";
 const ADD_FIRST: &str = "Add a ticket first";
@@ -861,6 +863,7 @@ impl RunEnd {
         match (run.state.as_str(), run.stop_code.as_deref()) {
             (_, Some("board_closed" | "reassigned" | "board_fault")) => RunEnd::Closed,
             ("failed", Some("rate_limited")) => RunEnd::Limit,
+            ("failed", Some(SERVICE_AWAY)) => RunEnd::Away,
             ("cancelled", _) => RunEnd::Cancelled(run.ended_by.clone().unwrap_or_default()),
             ("failed", _) if says_signed_out(&reason) => RunEnd::SignedOut,
             ("failed", _) if says_away(&reason) => RunEnd::Away,
@@ -882,12 +885,22 @@ fn says_signed_out(reason: &str) -> bool {
         .any(|words| reason.contains(words))
 }
 
-/// Whether a run's last words say that the AI service did not answer: no fault of the work.
+/// Whether a run's last words say that the AI service did not answer: no fault of the work. These are the words of the
+/// CLI for an error that has no number.
 fn says_away(reason: &str) -> bool {
     let reason = reason.to_lowercase();
-    ["api error: 5", "api error: connection", "api error: request timed out", "overloaded_error"]
-        .iter()
-        .any(|words| reason.contains(words))
+    let said = [
+        "api error: 5",
+        "api error: connection",
+        "api error: overloaded",
+        "api error: repeated 5",
+        "api error: request timed out",
+        "api error: no response",
+        "unable to connect to api",
+        "is experiencing high load",
+        "overloaded_error",
+    ];
+    reason.starts_with("request timed out") || said.iter().any(|words| reason.contains(words))
 }
 
 /// A change to the row of a ticket in its open release, from what happened to its run. What the table refuses changes
@@ -938,9 +951,16 @@ pub fn run_started<'a>(ticket_id: &'a str, run_id: &'a str) -> BoxFuture<'a, Res
 
 async fn run_started_inner(ticket_id: &str, run_id: &str) -> Result<(), Error> {
     // the word of a person was for the code as it was before
-    let without = driving::started_without(&database::session(), ticket_id, run_id).await?;
+    let session = database::session();
+    let without = driving::started_without(&session, ticket_id, run_id).await?;
+    let only_asks =
+        ai_run::Entity::find_by_id(run_id).one(&session).await?.is_some_and(|run| run.trigger == driving::ASKS);
     let note = |before| {
         let mut note = Note { run: Some(run_id.to_string()), accept: None, ..before };
+        if note.asked && !only_asks {
+            // what it was asked to say is said of this try, not of the one after it
+            note.began = Some(kb_base::time::now_iso());
+        }
         note.goes_without(&without);
         note
     };
@@ -1147,10 +1167,38 @@ mod tests {
             assert_eq!(end("failed", Some(code), "{}"), RunEnd::Closed, "{code}");
         }
         assert_eq!(end("failed", Some("rate_limited"), "{}"), RunEnd::Limit);
+        assert_eq!(end("failed", Some(SERVICE_AWAY), "{}"), RunEnd::Away);
         assert_eq!(end("failed", None, "{}"), RunEnd::Failed("why".into()));
         assert_eq!(end("cancelled", None, "{}"), RunEnd::Cancelled("An".into()));
         assert_eq!(end("finished", None, r#"{"status": "blocked"}"#), RunEnd::Failed("why".into()));
         assert_eq!(end("finished", None, r#"{"status": "done"}"#), RunEnd::Well);
         assert_eq!(end("finished", None, ""), RunEnd::Well);
+    }
+
+    #[test]
+    fn the_words_of_a_cli_whose_service_is_away_are_known() {
+        for said in [
+            "API Error: 529 Overloaded",
+            "API Error: 500 {\"type\":\"error\"}",
+            "API Error: Repeated 529 Overloaded errors",
+            "API Error: Overloaded",
+            "API Error: Connection error.",
+            "API Error: Unable to connect to API (ECONNREFUSED)",
+            "Unable to connect to API due to poor internet connection",
+            "API Error: Request timed out.",
+            "Request timed out",
+            "API Error: No response from API",
+            "Opus is experiencing high load, please use /model to switch to Sonnet",
+        ] {
+            assert!(says_away(said), "{said}");
+        }
+        for said in [
+            "API Error: 400 the prompt is too long",
+            "The test failed: request timed out after 5 s",
+            "Claude Code exited with code 1",
+            "why",
+        ] {
+            assert!(!says_away(said), "{said}");
+        }
     }
 }

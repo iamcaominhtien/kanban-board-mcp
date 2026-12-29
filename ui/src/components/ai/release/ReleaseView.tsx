@@ -31,7 +31,7 @@ import {
   type Standing,
 } from './releaseLogic';
 import { Button, Note, StateChip, TextLink } from './releaseParts';
-import { ReleaseRow } from './ReleaseRow';
+import { AskedRow } from './AskedRow';
 import { AcceptWindow, AddWindow, CloseWindow, NoChecksWindow, StopWindow, openCommands } from './ReleaseWindows';
 import { useJustNow } from './useJustNow';
 import { useReleaseActions, type ReleaseActions } from './useReleaseActions';
@@ -350,8 +350,10 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
   const list = release.tickets.length ? (
     <ul className="rl-tickets" key="list">
       {release.tickets.map((t) => (
-        <ReleaseRow
+        <AskedRow
           key={t.key}
+          projectId={ticket.projectId}
+          release={release}
           ticket={t}
           view={rowView(t, release, viewer)}
           justNow={justNow[t.key] ?? null}

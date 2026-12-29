@@ -6,6 +6,7 @@ import {
   ensureProject,
   createTicket,
   dragCard,
+  pick,
 } from "../lib/ui.mjs";
 
 // A release and its tickets (issues #494, #497): make one, add tickets, approve; the board starts the first ticket by
@@ -115,7 +116,7 @@ export default {
         await add.getByRole("button", { name: "Add team" }).click();
         await p.getByRole("heading", { name: TEAM, level: 1 }).waitFor();
         const test =
-          "if [ -f d.txt ] && [ ! -f d2.txt ]; then echo 'd2.txt is missing'; exit 1; fi; echo ok";
+          "if [ -f e.txt ]; then echo 'e.txt is not wanted'; exit 1; fi; if [ -f d.txt ] && [ ! -f d2.txt ]; then echo 'd2.txt is missing'; exit 1; fi; echo ok";
         await call("PATCH", `/projects/${pid}/ai/settings`, {
           ops: {
             worktrees: {
@@ -267,6 +268,38 @@ export default {
             throw new Error(`${name} is not in the release`);
         if (git("rev-parse", "main") !== main)
           throw new Error("main was changed");
+      },
+    );
+
+    await s.step(
+      "a ticket that is set aside is answered in its row, and the answer can be taken back",
+      async () => {
+        const title = "Add e";
+        const { version, project_id: projectId } = await call("GET", `/releases/${release}`);
+        const made = await call("POST", `/projects/${projectId}/tickets`, { title });
+        // it fails its check and never says what it would do differently
+        work({ [made.id]: ["echo e >> e.txt"] });
+        await openRelease();
+        await page().getByRole("button", { name: "Add ticket" }).click();
+        await p.getByRole("combobox", { name: "Find a ticket" }).fill(title);
+        await p.getByRole("option", { name: new RegExp(title) }).click();
+        await says(made.id, /^Set aside/, 90000);
+        const leave = row(made.id).getByRole("button", { name: /^Leave it for later/ });
+        await leave.waitFor();
+        await shot("release-set-aside");
+        await pick(leave);
+        const undo = row(made.id).getByRole("button", { name: /Undo/ });
+        await undo.waitFor();
+        await shot("release-undo");
+        await undo.click();
+        await leave.waitFor();
+        await says(made.id, /^Set aside/);
+        await pick(leave);
+        await says(made.id, "Moved out", 40000);
+        const { tickets } = await call("GET", `/releases/${release}`);
+        if (tickets.find((t) => t.key === made.id)?.state !== "moved_out")
+          throw new Error(`${made.id} is still in ${version}`);
+        if (files().includes("e.txt")) throw new Error("work that was left out is in the release");
       },
     );
 

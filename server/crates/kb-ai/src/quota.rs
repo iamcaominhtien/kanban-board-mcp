@@ -336,6 +336,11 @@ fn moment(text: Option<&str>) -> Option<DateTime<Utc>> {
     crate::store::parse_iso(text.filter(|t| !t.is_empty())).map(|t| t.with_timezone(&Utc))
 }
 
+/// A stored time as it goes out: in UTC and with its zone, also when it was stored without one.
+fn with_zone(text: Option<&str>) -> Option<String> {
+    moment(text).map(|at| kb_base::time::iso(&at))
+}
+
 fn window(used: Option<f64>, resets_at: Option<&str>, now: DateTime<Utc>) -> Option<Window> {
     let used = used?;
     if moment(resets_at).is_some_and(|at| at <= now) {
@@ -343,14 +348,14 @@ fn window(used: Option<f64>, resets_at: Option<&str>, now: DateTime<Utc>) -> Opt
     }
     // a share is stored as a part of 1
     let percent = (used * 100.0).round().clamp(0.0, 100.0) as i64;
-    Some(Window { used: percent, resets_at: resets_at.map(str::to_string) })
+    Some(Window { used: percent, resets_at: with_zone(resets_at) })
 }
 
 /// How much of the windows of an account is used at `now`.
 pub fn usage(row: &ai_account_state::Model, now: DateTime<Utc>) -> Usage {
     let five_hour = window(row.five_hour_used.map(Into::into), row.five_hour_resets_at.as_deref(), now);
     let seven_day = window(row.seven_day_used.map(Into::into), row.seven_day_resets_at.as_deref(), now);
-    let read_at = row.updated_at.clone().filter(|_| five_hour.is_some() || seven_day.is_some());
+    let read_at = with_zone(row.updated_at.as_deref()).filter(|_| five_hour.is_some() || seven_day.is_some());
     Usage { five_hour, seven_day, read_at }
 }
 

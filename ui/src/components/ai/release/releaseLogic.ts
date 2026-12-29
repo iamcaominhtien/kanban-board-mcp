@@ -44,7 +44,7 @@ export interface RowView {
   quote: string | null;
   /** The buttons in the row, with why one of them is off. */
   acts: { action: RowAction; why: string | null }[];
-  /** What "Leave it" does, under the buttons. */
+  /** What "Leave it for later" does, under the buttons. */
   hint: string | null;
   asks: boolean;
   /** What More offers, empty when there is no More. */
@@ -288,7 +288,7 @@ function asideView(t: ReleaseTicket, release: Release, me: string): Partial<RowV
       { action: 'leave', why: null },
       { action: 'accept', why: off },
     ],
-    hint: `Leave it moves it out of ${release.version}. Its branch stays.${rest}`,
+    hint: `Leave it for later moves it out of ${release.version}. Its branch stays.${rest}`,
   };
 }
 
@@ -298,6 +298,12 @@ function inView(t: ReleaseTicket, me: string): Partial<RowView> {
     chip: { text: taken ? `In, ${who(taken.by, me)} accepted it` : 'In', tone: 'ok', icon: 'check' },
     quote: taken?.text || null,
   };
+}
+
+/** Why a ticket that has not begun does not: what holds its run in the queue, or the ticket it waits for. */
+function waitingSaid(t: ReleaseTicket): string[] {
+  if (t.queuedWhy) return [sentence(t.queuedWhy)];
+  return t.waitsFor?.length ? [`Waits for ${andWords(t.waitsFor)}.`] : [];
 }
 
 function viewOf(t: ReleaseTicket, release: Release, viewer: Viewer): Partial<RowView> {
@@ -324,7 +330,7 @@ function viewOf(t: ReleaseTicket, release: Release, viewer: Viewer): Partial<Row
       };
     default:
       return {
-        say: t.waitsFor?.length ? [`Waits for ${andWords(t.waitsFor)}.`] : [],
+        say: waitingSaid(t),
         menu: [{ action: 'out', why: null }],
       };
   }

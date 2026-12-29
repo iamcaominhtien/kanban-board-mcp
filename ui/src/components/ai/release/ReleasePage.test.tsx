@@ -5,6 +5,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenRelease, PauseReason, Release, ReleaseTicket, TicketReason } from '../../../types/aiReleases';
 import type { Ticket } from '../../../types';
+import type { Question } from '../../../types/questions';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../../../api/client', () => ({ client: http }));
@@ -15,6 +16,7 @@ import { OPEN_NEEDS_YOU_EVENT } from '../../aiteam/runLink';
 import { OPEN_SETTINGS_EVENT } from '../../aiteam/settingsLink';
 import { ToastProvider } from '../../Toast';
 import { AiBoardContext } from '../aiUi';
+import { answering, option, question } from '../questions/fixtures';
 import { ReleasePage } from './ReleasePage';
 
 const TITLES = [
@@ -152,8 +154,9 @@ const ALL = [
   ticket('KAN-217', 'An old one', { status: 'done' }),
 ];
 
-const board: { release: Release; others: OpenRelease[]; down: boolean } = {
+const board: { release: Release; others: OpenRelease[]; questions: Question[]; down: boolean } = {
   release: release(),
+  questions: [],
   others: [],
   down: false,
 };
@@ -235,10 +238,12 @@ beforeEach(() => {
     { key: 'KAN-200', version: '5.12', state: 'running', tickets: ['KAN-207'], planned: false },
     { key: 'KAN-300', version: '5.13', state: 'running', tickets: ['KAN-215'], planned: false },
   ];
+  board.questions = [];
   board.down = false;
   http.get.mockImplementation(async (url: string) => {
     if (board.down) throw new Error('down');
     if (url === '/releases/KAN-200') return { data: board.release };
+    if (url === '/projects/kan/questions') return { data: board.questions };
     if (url === '/releases') return { data: board.others };
     return { data: url.includes('members') ? [] : { id: 'kan', name: 'Kanban' } };
   });
@@ -274,9 +279,9 @@ describe('release.head', () => {
       'Paused by you. The tickets at work end their run; nothing joins and nothing new starts until you go on.',
       'The other two can be used when the release goes on.',
     );
-    expect(isOff(button('Try once more'))).toBe(true);
+    expect(isOff(await screen.findByRole('button', { name: 'Try once more' }))).toBe(true);
     expect(button('Accept anyway').title).toBe('The release is paused');
-    expect(isOff(button('Leave it'))).toBe(false);
+    expect(isOff(button('Leave it for later'))).toBe(false);
     http.post.mockImplementation(answers(release()));
     const go = button('Go on');
     go.focus();
@@ -332,6 +337,11 @@ describe('release.head', () => {
     await shows('Closed by you.');
     expect(words()).not.toContain('is still there');
   });
+});
+
+it('waiting: says what holds its run in the queue', async () => {
+  show(one({ state: 'waiting', attempts: 0, queuedWhy: 'Waiting for a free slot on the account (2 of 2 in use)' }));
+  await shows('Waiting for a free slot on the account (2 of 2 in use).');
 });
 
 /** KAN-209 at work, two that wait for the one that is set aside, as the board of A8 draws it. */
@@ -727,16 +737,57 @@ describe('release.ticket and release.row', () => {
       'Set aside, needs you',
       'Three tries did not do it. This is still missing:',
       ...MISSING,
-      'Leave it moves it out of 5.12. Its branch stays.',
+      'Leave it for later moves it out of 5.12. Its branch stays.',
     );
-    expect(buttonsOf('KAN-207').slice(1)).toEqual(['Try once more', 'Leave it', 'Accept anyway']);
+    await waitFor(() =>
+      expect(buttonsOf('KAN-207').slice(1)).toEqual(['Try once more', 'Leave it for later', 'Accept anyway']),
+    );
+  });
+
+  const asks = (over: Partial<Question> = {}) =>
+    question({
+      ticketId: 'KAN-207',
+      runId: null,
+      asker: { kind: 'board' },
+      action: { kind: 'release_ticket', release: 'KAN-200' },
+      text: 'Three tries did not do it.',
+      options: [
+        option('leave', 'Leave it for later', { suggested: true }),
+        option('again', 'Try once more'),
+        option('accept', 'Accept anyway', { needsReason: true }),
+      ],
+      ...over,
+    });
+
+  it("set_aside: the board's question is answered in the row, and can be taken back", async () => {
+    board.questions = [asks({ id: 'old', state: 'answered', askedAt: '2026-11-04T10:00:00Z' }), asks()];
+    show(one({ state: 'set_aside', attempts: 3, reason: why('missing'), missing: MISSING }));
+    await shows('Three tries did not do it. This is still missing:', 'Leave it for later');
+    http.post.mockImplementation(async () => {
+      const row = answering({ ...asks(), answer: { key: 'leave', label: 'Leave it for later' } });
+      board.questions = [row];
+      return { data: row };
+    });
+    press(within(rowOf('KAN-207')).getByText('Leave it for later'));
+    await waitFor(() => expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'leave' }));
+    await waitFor(() => expect(within(rowOf('KAN-207')).getByRole('button', { name: /Undo/ })).toBeTruthy());
+    http.post.mockImplementation(async () => ({ data: asks() }));
+    press(within(rowOf('KAN-207')).getByRole('button', { name: /Undo/ }));
+    await waitFor(() => expect(http.post).toHaveBeenLastCalledWith('/questions/q1/undo'));
+  });
+
+  it('set_aside: an answer the board has carried out leaves the direct buttons', async () => {
+    const action = { kind: 'release_ticket', release: 'KAN-200', result: 'It got one more try.' } as const;
+    board.questions = [asks({ state: 'answered', action })];
+    show(one({ state: 'set_aside', attempts: 4, reason: why('missing'), missing: MISSING }));
+    await waitFor(() => expect(buttonsOf('KAN-207')).toContain('Try once more'));
   });
 
   it('moved_out: can be tried once more', async () => {
     show(one({ state: 'moved_out' }));
     await shows('Moved out');
     http.post.mockImplementation(answers(one({ state: 'waiting' })));
-    press(button('Try once more'));
+    press(await screen.findByRole('button', { name: 'Try once more' }));
     await waitFor(() => expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/tickets', { key: 'KAN-207' }));
     await shows('Waiting');
     // the button is gone: the focus stays with the ticket
@@ -847,14 +898,14 @@ describe('release.ticket and release.row', () => {
   it('stopped', async () => {
     show(one({ state: 'set_aside', reason: why('stopped', '', 'user') }));
     await shows('Stopped by you');
-    expect(buttonsOf('KAN-207')).toContain('Try once more');
+    await waitFor(() => expect(buttonsOf('KAN-207')).toContain('Try once more'));
   });
 
   it('once_more: the row says that this is one more try', async () => {
     show(one({ state: 'set_aside', attempts: 3, reason: why('missing'), missing: MISSING }));
     await shows('Set aside, needs you');
     http.post.mockImplementation(answers(one({ state: 'at_work', attempts: 4 })));
-    press(button('Try once more'));
+    press(await screen.findByRole('button', { name: 'Try once more' }));
     await shows('At work, one more try');
     expect(focused().textContent).toBe('A link opens the same filters');
   });
@@ -873,7 +924,7 @@ describe('release.ticket and release.row', () => {
   it('accept_conflict: it was accepted and cannot join', async () => {
     show(one({ state: 'set_aside', reason: why('accept_conflict', '', 'user'), files: [FILES[0]] }));
     await shows(`You accepted it, but it cannot join: both branches change ${FILES[0]}. The release was not changed.`);
-    expect(buttonsOf('KAN-207').slice(1)).toEqual(['Try once more', 'Leave it']);
+    await waitFor(() => expect(buttonsOf('KAN-207').slice(1)).toEqual(['Try once more', 'Leave it for later']));
   });
 
   it('accepted: who took it, and why', async () => {
@@ -1172,7 +1223,7 @@ describe('release.ask', () => {
   it('accept and accept_ready: needs a reason, keeps the words when it fails, and closes when it is taken', async () => {
     show(one({ state: 'set_aside', attempts: 3, reason: why('missing'), missing: MISSING }));
     await shows('Set aside');
-    fireEvent.click(button('Accept anyway'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept anyway' }));
     const window = dialog('Accept KAN-207 anyway?');
     for (const line of MISSING) expect(window.textContent).toContain(line);
     expect(window.textContent).toContain('Write a reason first. It is kept with the ticket.');
