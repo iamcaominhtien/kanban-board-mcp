@@ -42,7 +42,9 @@ function fact(entry: ActivityEntry, memberName: (id: string) => string): string 
       return putBack ? `the priority is ${is} again, not ${was}` : `the priority is ${is}, it was ${was}`;
     case 'due_date': {
       if (putBack) return is ? `due on ${is} again, not ${was}` : `no date again, not ${was}`;
-      return `${is ? `due on ${is}` : 'no date'}, ${was ? `it was ${was}` : 'it had no date'}`;
+      const now = is ? `due on ${is}` : 'no date';
+      const before = was ? `it was ${was}` : 'it had no date';
+      return `${now}, ${before}`;
     }
     case 'status':
       return putBack ? `it is in ${is} again, not ${was}` : `it is in ${is}, it was in ${was}`;

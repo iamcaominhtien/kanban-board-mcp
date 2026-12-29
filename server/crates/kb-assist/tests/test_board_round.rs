@@ -603,6 +603,47 @@ async fn a_clock_jump_does_not_end_the_round_that_goes_on() {
     assert_eq!(runs(&pid).await.len(), 1);
 }
 
+/// The same when another server makes the round: it is given one more beat before it is taken for dead.
+#[tokio::test]
+async fn a_clock_jump_starts_no_round_beside_the_one_of_another_server() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    set_clock(at(monday(2), 6, 0));
+    round::check_now(&pid, BY).await.expect("a round to copy");
+    let session = database::session();
+    let mut open = rounds(&pid, "full").await[0].clone().into_active_model().reset_all();
+    let id = format!("full-elsewhere-{pid}");
+    open.id = Set(id.clone());
+    open.ended_at = Set(None);
+    open.beat_at = Set(Some(kb_base::time::now_iso()));
+    open.insert(&session).await.expect("another server's round");
+    session.commit().await.expect("commit");
+    set_clock(at(monday(2), 6, 10));
+
+    let theirs = id.clone();
+    let other = tokio::spawn(async move {
+        for ended in [false, true] {
+            tokio::time::sleep(std::time::Duration::from_secs(if ended { 12 } else { 3 })).await;
+            let session = database::session();
+            let row = board_round::Entity::find_by_id(&theirs).one(&session).await.expect("read").expect("theirs");
+            let mut row = row.into_active_model();
+            row.beat_at = Set(Some(kb_base::time::now_iso()));
+            if ended {
+                row.ended_at = Set(Some(kb_base::time::now_iso()));
+            }
+            row.update(&session).await.expect("their beat");
+            session.commit().await.expect("commit");
+        }
+    });
+    round::tick().await.expect("the loop");
+    let open = rounds(&pid, "full").await;
+    assert!(open.iter().find(|r| r.id == id).is_some_and(|r| r.error.is_none()), "{open:?}");
+    round::check_now(&pid, BY).await.expect("the press joins");
+    other.await.expect("the other server");
+    let full = rounds(&pid, "full").await;
+    assert_eq!(full.len(), 2, "{full:?}");
+}
+
 /// A finding the AI has not read goes before the ones it outscores, and the panel says how many it leaves out.
 #[tokio::test]
 async fn a_new_urgent_finding_is_not_sorted_behind_the_ai_order() {

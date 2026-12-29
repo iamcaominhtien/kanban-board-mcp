@@ -97,6 +97,31 @@ const count = (item: BoardAction) => {
 
 const linked = (item: BoardAction) => item.change.link?.ticketId ?? '';
 
+/** How the words of a comment are told: it asks for criteria alone, for several things, or says something else. */
+function commentAsks(item: BoardAction): 'criteria' | 'missing' | 'other' {
+  const words = item.change.comment ?? '';
+  if (words.startsWith('This ticket has no criteria.')) return 'criteria';
+  return words.startsWith('This ticket is missing ') ? 'missing' : 'other';
+}
+
+const COMMENT_TEXT = {
+  criteria: {
+    ask: (key: string) => `Ask for criteria on ${key}?`,
+    after: (key: string) => `${key} has a comment that asks for criteria`,
+    done: 'Asked for criteria in a comment',
+  },
+  missing: {
+    ask: (key: string) => `Ask for what is missing on ${key}?`,
+    after: (key: string) => `${key} has a comment that asks for what is missing`,
+    done: 'Asked for what is missing in a comment',
+  },
+  other: {
+    ask: (key: string) => `Comment on ${key}?`,
+    after: (key: string) => `${key} has the comment`,
+    done: 'Wrote a comment',
+  },
+};
+
 /** The question a suggestion asks. */
 export function question(item: BoardAction, now: Date = new Date()): string {
   const key = item.ticketId;
@@ -106,7 +131,7 @@ export function question(item: BoardAction, now: Date = new Date()): string {
     case 'link':
       return `Link ${key} to ${linked(item)}?`;
     case 'comment':
-      return item.change.comment?.includes('criteria') ? `Ask for criteria on ${key}?` : `Comment on ${key}?`;
+      return COMMENT_TEXT[commentAsks(item)].ask(key);
     case 'priority':
       return `Give ${key} a ${raises(item) ? 'higher' : 'lower'} priority?`;
     case 'due_date':
@@ -200,17 +225,17 @@ export function afterYes(item: BoardAction): string {
     case 'link':
       return `${key} is linked to ${linked(item)} now`;
     case 'comment':
-      return item.change.comment?.includes('criteria')
-        ? `${key} has a comment that asks for criteria`
-        : `${key} has the comment`;
+      return COMMENT_TEXT[commentAsks(item)].after(key);
     case 'priority':
       return `${key} is ${word(PRIORITY_NAMES, item.change.new)} now`;
     case 'due_date':
       return `${key} is due on ${longDate(item.change.new ?? '')} now`;
-    case 'assign':
-      return toTeam(item)
-        ? `The ${teamName(memberName(item))} has ${key} and works on it`
-        : `${key} is with ${memberName(item)} now`;
+    case 'assign': {
+      if (!toTeam(item)) return `${key} is with ${memberName(item)} now`;
+      const has = `The ${teamName(memberName(item))} has ${key}`;
+      // the start may have been refused, or the run is over
+      return item.runActive ? `${has} and works on it` : `${has} now`;
+    }
     case 'status': {
       const to = word(STATUS_NAMES, item.change.new);
       return goesForward(item) ? `${key} is ${to} now` : `${key} is in ${to} again`;
@@ -220,7 +245,9 @@ export function afterYes(item: BoardAction): string {
     case 'duplicate':
       return `${key} is closed, and ${item.change.duplicateOf} goes on`;
     case 'start':
-      return `The ${teamName(memberName(item))} works on ${key}`;
+      return item.runActive
+        ? `The ${teamName(memberName(item))} works on ${key}`
+        : `The ${teamName(memberName(item))} was started on ${key}`;
   }
 }
 
@@ -232,7 +259,7 @@ export function doneText(item: BoardAction): string {
     case 'link':
       return `Linked to ${linked(item)}`;
     case 'comment':
-      return item.change.comment?.includes('criteria') ? 'Asked for criteria in a comment' : 'Wrote a comment';
+      return COMMENT_TEXT[commentAsks(item)].done;
     case 'priority':
       return `${raises(item) ? 'Raised' : 'Lowered'} the priority to ${word(PRIORITY_NAMES, item.change.new)}`;
     case 'due_date':
@@ -256,7 +283,8 @@ export function doneWhy(item: BoardAction, actor: string, now: Date = new Date()
   const at = new Date(item.decidedAt);
   const day = dayText(at, now);
   const who = item.decidedBy === actor ? 'You' : item.decidedBy;
-  return `${who} said yes ${day === 'today' ? '' : `${day} `}at ${clockText(at)}.`;
+  const on = day === 'today' ? '' : `${day} `;
+  return `${who} said yes ${on}at ${clockText(at)}.`;
 }
 
 /** What stands after a No. */
@@ -305,10 +333,12 @@ function putBack(item: BoardAction, name: string): string {
       return item.fromMember ? `${item.fromMember.name} has ${name}` : `nobody has ${name}`;
     case 'status':
       return `${name} is in ${word(STATUS_NAMES, item.change.old)} again`;
-    case 'criteria':
-      return 'the criteria are gone';
+    case 'criteria': {
+      const { n } = count(item);
+      return n === 1 ? 'the criterion is gone' : `the ${n} criteria are gone`;
+    }
     case 'duplicate':
-      return `${name} is open again`;
+      return `${name} is in ${word(STATUS_NAMES, item.change.oldStatus)} again`;
     case 'start':
       return `nobody has ${name}`;
   }
@@ -322,7 +352,7 @@ export function afterUndo(item: BoardAction): string {
 /** Under that title: that the team stopped, and that it is not asked again. */
 export function undoneWords(item: BoardAction): string {
   const again = `I do not ask this about ${item.ticketId} again for 30 days.`;
-  return startsTeam(item) ? `The team stopped, and its work is kept in its branch. ${again}` : again;
+  return ranTeam(item) ? `The team stopped, and its work is kept in its branch. ${again}` : again;
 }
 
 /** What Board AI no longer does by itself after an Undo, for the kinds it does by itself. */
@@ -335,7 +365,7 @@ const AGAIN: Partial<Record<BoardActionKind, string>> = {
 
 /** Under an undone row of "Done for you". `learned` replaces what it says about next time. */
 export function undoneRow(item: BoardAction, actor: string, learned?: string): string {
-  const fact = startsTeam(item) ? STOPPED : putBack(item, item.kind === 'priority' ? 'the priority' : 'it');
+  const fact = ranTeam(item) ? STOPPED : putBack(item, item.kind === 'priority' ? 'the priority' : 'it');
   const by = item.change.undoneBy;
   if (by && by !== actor && item.undoneAt) {
     return `Put back by ${by} at ${clockText(new Date(item.undoneAt))}: ${fact}.`;
@@ -368,8 +398,16 @@ const WHEN: Partial<Record<BoardActionKind, string>> = {
 export const alwaysMeans = (kind: BoardActionKind) =>
   `${WHEN[kind] ?? 'I do this by myself'} and show it under “Done for you”. Turn it off in Settings.`;
 
+/** Whether a Yes takes the ticket from a team that is at work on it. */
+export const stopsWork = (item: BoardAction) => item.runActive && (item.kind === 'assign' || item.kind === 'duplicate');
+
 /** What a Yes does, in the open suggestion. */
 export function yesMeans(item: BoardAction): string {
+  const does = yesDoes(item);
+  return stopsWork(item) ? `${does} The team now at work on it stops, and its work is kept in its branch.` : does;
+}
+
+function yesDoes(item: BoardAction): string {
   const key = item.ticketId;
   switch (item.kind) {
     case 'link':
@@ -391,8 +429,39 @@ export function yesMeans(item: BoardAction): string {
   }
 }
 
+/** What a No leaves, before the words about next time; empty where those say it all. */
+function noLeaves(item: BoardAction): string {
+  switch (item.kind) {
+    case 'due_date':
+      return 'the date stays. ';
+    case 'assign':
+      return item.fromMember ? `${item.fromMember.name} keeps it. ` : 'nobody gets it. ';
+    case 'status':
+      return `it stays ${word(STATUS_NAMES, item.change.old)}. `;
+    case 'duplicate':
+      return 'both stay as they are. ';
+    case 'criteria':
+      return 'the ticket stays as it is. ';
+    case 'comment':
+      return 'nothing is written. ';
+    case 'start':
+      return 'the team stays free. ';
+    default:
+      return '';
+  }
+}
+
+/** That a refused suggestion does not come back for a while. */
+export function notAgain(item: BoardAction): string {
+  const about = item.kind === 'link' || item.kind === 'duplicate' ? 'them' : item.ticketId;
+  return `I do not ask this about ${about} again for 30 days.`;
+}
+
 /** What a No does, in the open suggestion. */
-export const noMeans = (item: BoardAction) => `I do not ask this about ${item.ticketId} again for 30 days.`;
+export const noMeans = (item: BoardAction) => `${noLeaves(item)}${notAgain(item)}`;
 
 /** Whether the Yes starts a team, which is asked once more. */
 export const startsTeam = (item: BoardAction) => item.kind === 'start' || (item.kind === 'assign' && toTeam(item));
+
+/** Whether making the change did start a run. */
+const ranTeam = (item: BoardAction) => startsTeam(item) && !!item.change.runId;

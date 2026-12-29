@@ -660,22 +660,29 @@
   gap: 10px;
 }
 .bh-evidence.has-others {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 34px;
+  grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr);
 }
 .bh-evidence-others {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
-/* the tickets that wait point at the one they wait for */
-.bh-evidence-others::before {
-  content: '←';
-  position: absolute;
-  top: 50%;
-  left: -28px;
-  transform: translateY(-50%);
+.bh-wire {
+  align-self: stretch;
+  width: 24px;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bh-means {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bh-ended .bh-open-title {
   font-size: 22px;
 }
 .bh-ticket {
@@ -823,8 +830,8 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
-  .bh-evidence-others::before {
-    content: none;
+  .bh-wire {
+    display: none;
   }
   .bh-seg {
     grid-template-columns: repeat(3, minmax(0, 1fr));

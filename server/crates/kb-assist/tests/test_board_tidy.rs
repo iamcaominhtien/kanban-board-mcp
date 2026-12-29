@@ -469,6 +469,9 @@ async fn every_item_of_both_lists_as_an_answer_of_the_ai() {
     let mut suggested = suggested;
     suggested.sort();
     assert_eq!(suggested, want);
+    let (_, items) = view::list(&database::session(), &b.pid, Some("suggested")).await.expect("list");
+    let written = items.iter().find(|i| i["kind"] == "criteria").expect("the criteria suggestion");
+    assert_eq!(written["evidence"][0]["line"], "To do, no criteria", "{written}");
 }
 
 // Step 4: each entry of the two lists has a test of its own that tries it three ways: through the rule, as an answer
@@ -948,6 +951,194 @@ async fn undo_of_a_start_stops_the_run_and_frees_the_ticket() {
         assert_eq!(run.state, "cancelled", "{kind}");
         assert_eq!(seen(&read(&id).await), before, "{kind}");
     }
+}
+
+/// Pauses everything AI of the project, as "Pause all" does.
+async fn pause(project_id: &str) {
+    let session = database::session();
+    let row = ai_project_settings::Entity::find_by_id(project_id).one(&session).await.expect("read").expect("settings");
+    let mut row = row.into_active_model();
+    row.paused_all = Set(true);
+    row.update(&session).await.expect("pause");
+    session.commit().await.expect("commit");
+}
+
+async fn by_hand(name: &str, ticket_id: &str, field: &str, value: Value) {
+    let id = ticket_id.to_string();
+    let data = kb_board::tickets::TicketUpdate::of(field, value);
+    as_person(name, async {
+        let session = database::session();
+        kb_board::tickets::update_ticket(&session, &id, &data).await.expect("by hand");
+        session.commit().await.expect("commit");
+    })
+    .await;
+}
+
+async fn kept(id: &str) -> String {
+    let Failed::Taken(body) = as_person(BY, tidy::undo(id, BY)).await.expect_err("kept") else { panic!("409") };
+    body["reason"].as_str().unwrap_or_default().to_string()
+}
+
+/// A link a person made is not Board AI's to take away with an Undo.
+#[tokio::test]
+async fn undo_of_a_duplicate_keeps_a_link_made_by_hand() {
+    let _guard = init().await;
+    let b = board().await;
+    let keeps = plain(&b.pid, &b.person, "Keeps").await;
+    let closes = plain(&b.pid, &b.person, "Closes").await;
+    as_person("Ha My", async {
+        let session = database::session();
+        kb_board::tickets::links::link_tickets(&session, &closes, &keeps, "duplicates").await.expect("by hand");
+        session.commit().await.expect("commit");
+    })
+    .await;
+    ahead(7);
+    let before = seen(&read(&closes).await);
+    let id = plant(&b.pid, "duplicate", &closes, json!({"duplicate_of": keeps, "old_status": "todo"})).await;
+    yes(&id).await.unwrap_or_else(|e| panic!("yes: {:?}", api_error(e)));
+    as_person(BY, tidy::undo(&id, BY)).await.unwrap_or_else(|e| panic!("undo: {:?}", api_error(e)));
+    assert_eq!(seen(&read(&closes).await), before);
+}
+
+/// The value alone does not say that nobody touched it: it may have been changed and changed back.
+#[tokio::test]
+async fn undo_is_refused_after_a_later_change_even_when_the_value_came_back() {
+    let _guard = init().await;
+    let b = board().await;
+    let one = plain(&b.pid, &b.person, "Priority").await;
+    let two = plain(&b.pid, &b.person, "Tag").await;
+    ahead(7);
+    let priority = plant(&b.pid, "priority", &one, json!({"field": "priority", "old": "medium", "new": "high"})).await;
+    let tag = plant(&b.pid, "tag", &two, json!({"tag": "data"})).await;
+    for id in [&priority, &tag] {
+        yes(id).await.unwrap_or_else(|e| panic!("yes: {:?}", api_error(e)));
+    }
+    by_hand("Ha My", &one, "priority", json!("low")).await;
+    by_hand("Ha My", &one, "priority", json!("high")).await;
+    by_hand("Ha My", &two, "tags", json!([])).await;
+    by_hand("Ha My", &two, "tags", json!(["data"])).await;
+    assert_eq!(kept(&priority).await, "changed");
+    assert_eq!(kept(&tag).await, "changed");
+    assert_eq!(read(&one).await.priority, "high");
+}
+
+/// Another tag added since is no reason to keep this one.
+#[tokio::test]
+async fn undo_of_a_tag_goes_through_after_another_tag() {
+    let _guard = init().await;
+    let b = board().await;
+    let one = plain(&b.pid, &b.person, "Tag").await;
+    ahead(7);
+    let tag = plant(&b.pid, "tag", &one, json!({"tag": "data"})).await;
+    yes(&tag).await.unwrap_or_else(|e| panic!("yes: {:?}", api_error(e)));
+    by_hand("Ha My", &one, "tags", json!(["data", "mine"])).await;
+    as_person(BY, tidy::undo(&tag, BY)).await.unwrap_or_else(|e| panic!("undo: {:?}", api_error(e)));
+    assert_eq!(list_of(&read(&one).await.tags), vec![json!("mine")]);
+}
+
+/// A comment the person went on writing under stays.
+#[tokio::test]
+async fn undo_keeps_a_comment_that_its_own_author_followed_up() {
+    let _guard = init().await;
+    let b = board().await;
+    let one = plain(&b.pid, &b.person, "Comment").await;
+    ahead(7);
+    let comment = plant(&b.pid, "comment", &one, json!({"comment": "Who takes it?"})).await;
+    yes(&comment).await.unwrap_or_else(|e| panic!("yes: {:?}", api_error(e)));
+    let session = database::session();
+    kb_board::tickets::comments::add_comment(&session, &one, "And by when?", BY, None).await.expect("more");
+    session.commit().await.expect("commit");
+    assert_eq!(kept(&comment).await, "answered");
+}
+
+/// A status somebody moved after the start is theirs.
+#[tokio::test]
+async fn undo_of_a_start_leaves_a_status_moved_by_hand() {
+    let _guard = init().await;
+    let b = board().await;
+    let one = plain(&b.pid, &b.person, "Start").await;
+    change(&one, |t| {
+        t.assignee = Set(None);
+        t.status = Set("backlog".into());
+    })
+    .await;
+    ahead(7);
+    let start = plant(&b.pid, "start", &one, json!({"field": "assignee", "old": null, "new": b.team})).await;
+    yes(&start).await.unwrap_or_else(|e| panic!("yes: {:?}", api_error(e)));
+    by_hand("Ha My", &one, "status", json!("review")).await;
+    by_hand("Ha My", &one, "status", json!("todo")).await;
+    as_person(BY, tidy::undo(&start, BY)).await.unwrap_or_else(|e| panic!("undo: {:?}", api_error(e)));
+    let after = read(&one).await;
+    assert_eq!((after.status.as_str(), after.assignee), ("todo", None));
+}
+
+/// Closing a parent clears what its children wait for, and no Undo could write that back.
+#[tokio::test]
+async fn a_ticket_with_open_children_is_not_closed_as_a_duplicate() {
+    let _guard = init().await;
+    let b = board().await;
+    let keeps = plain(&b.pid, &b.person, "Keeps").await;
+    let parent = plain(&b.pid, &b.person, "Has a child").await;
+    let child = plain(&b.pid, &b.person, "The child").await;
+    change(&child, |t| t.parent_id = Set(Some(parent.clone()))).await;
+    ahead(7);
+    full_round(&b.pid, json!([action("duplicate", &parent, keeps.as_str())])).await;
+    assert!(rows(&b.pid).await.iter().all(|r| r.kind != "duplicate"));
+    let id = plant(&b.pid, "duplicate", &parent, json!({"duplicate_of": keeps, "old_status": "todo"})).await;
+    let Failed::Taken(body) = yes(&id).await.expect_err("gone") else { panic!("409") };
+    assert_eq!(body["state"], "gone");
+}
+
+/// "Pause all" pressed while the AI was still answering: the round changes nothing by itself.
+#[tokio::test]
+async fn a_pause_during_the_round_stops_what_it_would_do_by_itself() {
+    let _guard = init().await;
+    let b = board().await;
+    all_does(&b.pid).await;
+    let one = plain(&b.pid, &b.person, "Import data").await;
+    change(&one, |t| t.tags = Set(json!(["data"]).to_string())).await;
+    let two = plain(&b.pid, &b.person, "Export data").await;
+    ahead(7);
+    pause(&b.pid).await;
+    let actions = [action("tag", &two, "data")];
+    tidy::round(&b.pid, "full-test", &actions, false).await.expect("the rest of the round");
+    assert!(states(&b.pid, "done").await.is_empty());
+    assert_eq!(list_of(&read(&two).await.tags), Vec::<Value>::new());
+}
+
+/// While everything AI is paused, no Yes starts a team.
+#[tokio::test]
+async fn a_yes_starts_no_team_while_paused() {
+    let _guard = init().await;
+    let b = board().await;
+    let one = plain(&b.pid, &b.person, "Start").await;
+    change(&one, |t| t.assignee = Set(None)).await;
+    ahead(7);
+    pause(&b.pid).await;
+    for kind in ["start", "assign"] {
+        let id = plant(&b.pid, kind, &one, json!({"field": "assignee", "old": null, "new": b.team})).await;
+        let (status, detail) = api_error(yes(&id).await.expect_err("paused"));
+        assert_eq!((status, detail.as_str()), (409, "Everything AI is paused. Resume it, then say Yes."), "{kind}");
+        assert_eq!(tidy::row(&id).await.expect("the row").state, "suggested");
+    }
+    assert_eq!(read(&one).await.assignee, None);
+}
+
+/// The list leads with what counts most, not with what was asked first.
+#[tokio::test]
+async fn the_more_urgent_suggestion_is_listed_first() {
+    let _guard = init().await;
+    let b = board().await;
+    let later = plain(&b.pid, &b.person, "Due next week").await;
+    let seed = plain(&b.pid, &b.person, "Import data").await;
+    change(&seed, |t| t.tags = Set(json!(["data"]).to_string())).await;
+    ahead(7);
+    full_round(&b.pid, json!([action("tag", &later, "data")])).await;
+    let urgent = plain(&b.pid, &b.person, "Due yesterday").await;
+    change(&urgent, |t| t.due_date = Set(Some(date(6)))).await;
+    full_round(&b.pid, json!([])).await;
+    let (_, items) = view::list(&database::session(), &b.pid, Some("suggested")).await.expect("list");
+    assert_eq!(items[0]["ticket_id"], json!(urgent), "{items:?}");
 }
 
 /// Edge cases of Undo: a field somebody changed since, a ticked criterion, an answered comment.

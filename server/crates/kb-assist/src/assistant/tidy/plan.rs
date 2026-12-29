@@ -24,7 +24,7 @@ const CRITERION_MAX: usize = 300;
 /// The most tickets a suggestion shows as its evidence.
 const EVIDENCE_MAX: usize = 4;
 /// The score of what the AI proposed, when nothing says more.
-const AI_SCORE: f64 = 50.0;
+pub const AI_SCORE: f64 = 50.0;
 /// The kind of link Board AI makes between two tickets.
 pub const RELATION: &str = "relates_to";
 
@@ -108,7 +108,8 @@ pub fn fits(board: &Board, kind: Kind, ticket_id: &str, change: &Value) -> bool 
         Kind::Start => still(t.assignee.as_deref()) && board::not_started(t) && !board.has_run(ticket_id),
         Kind::Duplicate => {
             let keeps = other_ticket(kind, change).and_then(|o| board.ticket(o));
-            t.status == text(change, "old_status") && keeps.is_some_and(is_open)
+            // closing a parent clears what its children wait for, which no Undo could write back
+            t.status == text(change, "old_status") && keeps.is_some_and(is_open) && !board.has_open_children(&t.id)
         }
         Kind::Criteria => board::not_started(t) && board::list(&t.acceptance_criteria).is_empty(),
     }
@@ -284,6 +285,11 @@ fn member_of<'a>(board: &'a Board, new: &str) -> Option<&'a kb_db::entities::mem
     board.members.get(new)
 }
 
+/// The words of the AI without control characters; line breaks stay.
+fn printable(words: &str) -> String {
+    words.chars().filter(|c| *c == '\n' || !c.is_control()).collect()
+}
+
 fn moved(field: &str, old: Value, new: &str) -> Value {
     json!({"field": field, "old": old, "new": new})
 }
@@ -321,7 +327,7 @@ fn read(board: &Board, kind: Kind, t: &ticket::Model, new: &Value) -> Result<(Va
                 return Err("a comment was written in the last 7 days");
             }
             // the words of the AI mention nobody
-            (json!({"comment": word.replace("](member:", "] (member:")}), vec![])
+            (json!({"comment": printable(word).replace("](member:", "] (member:")}), vec![])
         }
         Kind::Priority => {
             if !PRIORITIES.contains(&word) {
@@ -364,7 +370,8 @@ fn read(board: &Board, kind: Kind, t: &ticket::Model, new: &Value) -> Result<(Va
                 return Err("the ticket that would go on is closed");
             }
             // closing takes a pending mark and a child ticket cannot be dropped: neither could be taken back
-            if t.pending || parent.is_some_and(|p| p.r#type != "story") || t.r#type == "release" {
+            let child = parent.is_some_and(|p| p.r#type != "story");
+            if t.pending || child || t.r#type == "release" || board.has_open_children(&t.id) {
                 return Err("this ticket cannot be closed by Board AI");
             }
             if !matches!(t.status.as_str(), "backlog" | "todo" | "in-progress") {
@@ -380,7 +387,7 @@ fn read(board: &Board, kind: Kind, t: &ticket::Model, new: &Value) -> Result<(Va
             let criteria: Vec<String> = lines
                 .iter()
                 .filter_map(Value::as_str)
-                .map(|line| line.trim().chars().take(CRITERION_MAX).collect::<String>())
+                .map(|line| printable(line).trim().chars().take(CRITERION_MAX).collect::<String>())
                 .filter(|line| !line.is_empty())
                 .take(CRITERIA_MAX)
                 .collect();
@@ -432,6 +439,10 @@ pub fn from_ai(board: &Board, actions: &[Value]) -> Vec<Candidate> {
         }
         let said: String = text(item, "reason").trim().chars().take(REASON_MAX).collect();
         let reason = if said.is_empty() { "The AI suggests it.".to_string() } else { said };
+        // the small card of the ticket says why criteria can be written at all
+        let status = if t.status == "todo" { "To do" } else { "Backlog" };
+        let evidence = (kind == Kind::Criteria)
+            .then(|| json!({"ticket_id": t.id, "title": t.title, "line": format!("{status}, no criteria")}));
         out.push(Candidate {
             kind,
             ticket_id: t.id.clone(),
@@ -439,7 +450,7 @@ pub fn from_ai(board: &Board, actions: &[Value]) -> Vec<Candidate> {
             reason: Value::String(reason),
             by_ai: true,
             finding_id: None,
-            evidence: Vec::new(),
+            evidence: evidence.into_iter().collect(),
             checked,
             score: AI_SCORE,
         });

@@ -601,7 +601,7 @@ export function BoardHealthToast() {
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 700 }}>Board health is ready</div>
           <div className="ai-hint">
-            {unseen} thing{unseen !== 1 ? 's need' : ' needs'} attention. Nothing has been changed.
+            {unseen} thing{unseen !== 1 ? 's need' : ' needs'} attention.
           </div>
         </div>
         <button type="button" className="ai-icobtn" aria-label="Close" onClick={done}>

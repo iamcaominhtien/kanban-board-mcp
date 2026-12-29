@@ -158,8 +158,8 @@ async fn patch_assist(Path(project_id): Path<String>, Body(body): Body<AssistSet
         Some(Some(health)) => Some(svc_round::config::check(health)?),
         _ => None,
     };
-    // what Board AI may do is a person's choice, one who may change the project
-    if round.as_ref().is_some_and(|values| values.contains_key("may") || values.contains_key("learned")) {
+    // Board health says what Board AI may do and what it spends: a person's choice, one who may change the project
+    if round.as_ref().is_some_and(|values| !values.is_empty()) {
         board_ai::refuse_unless_may_change(&session, &project_id).await?;
     }
     let mut data = Map::new();

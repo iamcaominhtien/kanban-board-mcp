@@ -22,8 +22,10 @@ import {
   fromNowOn,
   mayAlways,
   noMeans,
+  notAgain,
   question,
   startsTeam,
+  stopsWork,
   undoneRow,
   undoneWords,
   whoGets,
@@ -128,7 +130,7 @@ function AskRow({ item, canChange, answers }: { item: BoardAction; canChange: bo
               <span>{change.field}</span>
               <span className="bh-old">{change.from}</span>
               <span className="bh-sr">becomes</span>
-              <LineIcon name="chevronRight" size={14} />
+              <LineIcon name="arrow" size={14} />
               <span className="bh-new">{change.to}</span>
             </span>
           ))}
@@ -139,6 +141,7 @@ function AskRow({ item, canChange, answers }: { item: BoardAction; canChange: bo
             </span>
           )}
           {startsTeam(item) && <span className="bh-plan">Uses your Claude plan</span>}
+          {stopsWork(item) && <span className="bh-lock">Stops the team at work</span>}
         </div>
         {problem && (
           <p className="bh-problem" role="alert">
@@ -272,7 +275,14 @@ export function SuggestionCards({
   onSettings: () => void;
 }) {
   const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
   const cards = useListFocus();
+  useEffect(() => {
+    // "Show all": the focus goes to the first of those that just appeared
+    if (!all) return;
+    const row = list.current?.querySelectorAll<HTMLElement>('[data-row]')[SHOWN];
+    (row?.querySelector<HTMLElement>('[data-key="y"]') ?? row?.querySelector('button'))?.focus();
+  }, [all]);
   const asks = waiting(data, answers);
   const done = doneLately(data);
   const canChange = data?.canChange ?? false;
@@ -299,7 +309,7 @@ export function SuggestionCards({
         )}
         {asks.length > 0 && !canChange && <p className="bh-small-text bh-name">{READ_ONLY}</p>}
         {asks.length > 0 && (
-          <ul className="bh-rows">
+          <ul className="bh-rows" ref={list}>
             {(all ? asks : asks.slice(0, SHOWN)).map((item) => (
               <AskRow key={item.id} item={item} canChange={canChange} answers={answers} />
             ))}
@@ -379,10 +389,18 @@ function Evidence({ item, onLeave }: { item: BoardAction; onLeave: () => void })
         own ?? {
           ticketId: item.ticketId,
           title: item.ticketTitle ?? '',
-          line: item.kind === 'criteria' ? 'Not started, no criteria' : '',
+          line: item.kind === 'criteria' ? 'No criteria' : '',
         },
       )}
-      {others.length > 0 && <div className="bh-evidence-others">{others.map(card)}</div>}
+      {others.length > 0 && (
+        <>
+          {/* the tickets that wait point at the one they wait for */}
+          <svg className="bh-wire" viewBox="0 0 24 100" preserveAspectRatio="none" aria-hidden="true">
+            <path vectorEffect="non-scaling-stroke" d="M24 25H12V75H24M12 50H2M7 45L2 50L7 55" />
+          </svg>
+          <div className="bh-evidence-others">{others.map(card)}</div>
+        </>
+      )}
     </div>
   );
 }
@@ -415,7 +433,7 @@ function Paper({ item }: { item: BoardAction }) {
       </span>
       <span className="bh-paper-old">{change.from}</span>
       <span className="bh-sr">becomes</span>
-      <LineIcon name="chevronRight" size={18} />
+      <LineIcon name="arrow" size={18} />
       <span className="bh-paper-new">{change.to}</span>
       {rows.length === 1 && <span className="bh-small-text bh-paper-only">Nothing else</span>}
     </div>
@@ -458,12 +476,14 @@ function Ask({ item, canChange, answers }: { item: BoardAction; canChange: boole
               {buttonWord('no', 'No', busy, problem)}
             </button>
           </div>
-          <p className="bh-small-text">
-            <b>Yes:</b> {yesMeans(item)}
-          </p>
-          <p className="bh-small-text">
-            <b>No:</b> {noMeans(item)}
-          </p>
+          <div className="bh-means">
+            <p className="bh-small-text">
+              <b>Yes:</b> {yesMeans(item)}
+            </p>
+            <p className="bh-small-text">
+              <b>No:</b> {noMeans(item)}
+            </p>
+          </div>
           {mayAlways(item) && (
             <div className="bh-always">
               <p className="bh-small-text">
@@ -502,7 +522,7 @@ function EndedWords({ item, problem }: { item: BoardAction; problem?: Problem })
     );
   }
   if (item.state === 'undone') return <p>{undoneWords(item)}</p>;
-  if (item.state === 'refused') return <p>{noMeans(item)}</p>;
+  if (item.state === 'refused') return <p>{notAgain(item)}</p>;
   if (item.state === 'gone') return <p>{item.ticketId} changed meanwhile. Nothing was changed.</p>;
   if (!item.decidedBy) return null;
   const who = item.decidedBy === currentActor() ? 'You' : item.decidedBy;
@@ -653,8 +673,12 @@ export function AskOnce({ asking, answers }: { asking: Asking; answers: Suggesti
   }
   if (asking.sending) yes = what === 'start' ? 'Starting' : 'Stopping';
   return (
-    <div className="bh-ask-over" onClick={answers.cancelAsk} role="presentation">
-      <div className="bh-ask-box" role="alertdialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
+    <div
+      className="bh-ask-over"
+      onClick={(e) => e.target === e.currentTarget && answers.cancelAsk()}
+      role="presentation"
+    >
+      <div className="bh-ask-box" role="alertdialog" aria-label={title}>
         <h3 className="bh-h">{title}</h3>
         <p>{words}</p>
         {what === 'start' && <span className="bh-plan">Uses your Claude plan</span>}

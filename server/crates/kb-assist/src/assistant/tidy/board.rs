@@ -87,6 +87,11 @@ impl Board {
         self.at.get(id).map(|i| &self.tickets[*i])
     }
 
+    /// Whether a ticket under this one is still open, or still waits for something.
+    pub fn has_open_children(&self, id: &str) -> bool {
+        self.tickets.iter().any(|t| t.parent_id.as_deref() == Some(id) && (is_open(t) || t.pending))
+    }
+
     /// Whether a run works on the ticket.
     pub fn has_run(&self, id: &str) -> bool {
         self.running.contains_key(id)

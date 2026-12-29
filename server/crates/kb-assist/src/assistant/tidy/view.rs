@@ -1,17 +1,19 @@
 //! A change as the API shows it, and the sentence of a rule's reason, filled when it is read so that "due on Friday"
 //! is still true a day later.
 
+use std::collections::HashMap;
+
 use chrono::NaiveDate;
 use kb_ai::store::loads;
 use kb_base::time;
 use kb_db::Session;
-use kb_db::entities::board_action;
+use kb_db::entities::{ai_insight, board_action};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
 
 use super::board::{self, Board, is_open, when};
 use super::may::Kind;
-use super::state;
+use super::{plan, state};
 use crate::assistant::round::{self, rules};
 
 /// The most rows one list gives.
@@ -159,8 +161,30 @@ pub async fn list(session: &Session, project_id: &str, wanted: Option<&str>) -> 
         query.order_by_asc(board_action::Column::CreatedAt).order_by_asc(board_action::Column::Id).all(session).await?;
     let recent = since_last_round(session, project_id).await?;
     let total = rows.len();
-    let skip = total.saturating_sub(LIST_MAX);
-    Ok((total, rows.iter().skip(skip).map(|row| item(row, &board, recent(row))).collect()))
+    let rows = urgent_first(session, rows.into_iter().skip(total.saturating_sub(LIST_MAX)).collect()).await?;
+    Ok((total, rows.iter().map(|row| item(row, &board, recent(row))).collect()))
+}
+
+/// The same rows, with what waits for an answer in the order of how much it counts: the score of its finding, or
+/// what an AI's proposal counts. The other rows keep their places.
+async fn urgent_first(session: &Session, rows: Vec<board_action::Model>) -> Result<Vec<board_action::Model>, DbErr> {
+    let findings: Vec<&str> = rows.iter().filter_map(|row| row.finding_id.as_deref()).collect();
+    let scores: HashMap<String, f64> = ai_insight::Entity::find()
+        .filter(ai_insight::Column::Id.is_in(findings))
+        .all(session)
+        .await?
+        .into_iter()
+        .map(|finding| (finding.id, f64::from(finding.score)))
+        .collect();
+    let score = |row: &board_action::Model| {
+        row.finding_id.as_ref().and_then(|id| scores.get(id)).copied().unwrap_or(plan::AI_SCORE)
+    };
+    let waits = |row: &&board_action::Model| row.state == state::SUGGESTED;
+    let mut waiting: Vec<board_action::Model> = rows.iter().filter(waits).cloned().collect();
+    // a stable sort: among equals the oldest stays first
+    waiting.sort_by(|a, b| score(b).total_cmp(&score(a)));
+    let mut waiting = waiting.into_iter();
+    Ok(rows.into_iter().filter_map(|row| if waits(&&row) { waiting.next() } else { Some(row) }).collect())
 }
 
 /// One row as [`list`] gives it.

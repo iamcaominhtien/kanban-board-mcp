@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use super::board;
 use super::may::Kind;
 use crate::assistant::receipt;
+use crate::assistant::round::rules::BOARD_AI;
 
 /// Why an Undo is not made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,12 +124,8 @@ async fn make(kind: Kind, ticket_id: &str, change: &Value) -> Result<Value, ApiE
         }
         Kind::Link => {
             let link = change.get("link").cloned().unwrap_or_default();
-            let session = database::session();
-            let made = links::link_tickets(&session, ticket_id, text(&link, "ticket_id"), text(&link, "type"))
-                .await
-                .map_err(refused)?;
-            session.commit().await?;
-            done.insert("link_id".into(), made.get("id").cloned().unwrap_or(Value::Null));
+            let made = link_new(ticket_id, text(&link, "ticket_id"), text(&link, "type")).await?;
+            done.extend(made.map(|id| ("link_id".to_string(), id)));
         }
         Kind::Comment => {
             let id = comment(ticket_id, text(change, "comment")).await?;
@@ -167,10 +164,8 @@ async fn make(kind: Kind, ticket_id: &str, change: &Value) -> Result<Value, ApiE
             let mut data = TicketUpdate::status("wont_do");
             data.fields.insert("wont_do_reason".into(), json!(duplicate_reason(keeps)));
             write(ticket_id, data).await?;
-            let session = database::session();
-            let made = links::link_tickets(&session, ticket_id, keeps, "duplicates").await.map_err(refused)?;
-            session.commit().await?;
-            done.insert("link_id".into(), made.get("id").cloned().unwrap_or(Value::Null));
+            let made = link_new(ticket_id, keeps, "duplicates").await?;
+            done.extend(made.map(|id| ("link_id".to_string(), id)));
         }
         Kind::Criteria => {
             let lines = change.get("criteria").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -187,7 +182,53 @@ async fn make(kind: Kind, ticket_id: &str, change: &Value) -> Result<Value, ApiE
             done.insert("criterion_ids".into(), Value::Array(ids));
         }
     }
+    // how far the Activity of the field had got: Undo keeps what somebody wrote there after this
+    if let Some(field) = field_of(kind) {
+        let t = read(ticket_id).await?;
+        done.insert(SEEN.into(), json!(entries(&t, field).len()));
+        if done.contains_key("run_id") {
+            done.insert(SEEN_STATUS.into(), json!(entries(&t, "status").len()));
+        }
+    }
     Ok(Value::Object(done))
+}
+
+const SEEN: &str = "seen";
+const SEEN_STATUS: &str = "seen_status";
+
+/// The field of the ticket a change of this kind writes, for the kinds that write one.
+fn field_of(kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Tag => Some("tags"),
+        Kind::Priority => Some("priority"),
+        Kind::DueDate => Some("due_date"),
+        Kind::Status | Kind::Duplicate => Some("status"),
+        Kind::Assign | Kind::Start => Some("assignee"),
+        Kind::Link | Kind::Comment | Kind::Criteria => None,
+    }
+}
+
+/// The Activity entries of one field, the oldest first.
+fn entries(t: &ticket::Model, field: &str) -> Vec<Value> {
+    board::list(&t.activity_log).into_iter().filter(|e| text(e, "field") == field).collect()
+}
+
+/// The entries of `field` written after the change was made. A change that kept no mark has none.
+fn later(t: &ticket::Model, field: &str, change: &Value, mark: &str) -> Vec<Value> {
+    let Some(seen) = change.get(mark).and_then(Value::as_u64) else { return Vec::new() };
+    entries(t, field).into_iter().skip(usize::try_from(seen).unwrap_or(usize::MAX)).collect()
+}
+
+/// Links the two tickets and returns the id of the link this call made; `None` when they had it already, so that
+/// Undo leaves a link somebody made.
+async fn link_new(ticket_id: &str, target: &str, relation: &str) -> Result<Option<Value>, ApiError> {
+    let had = board::list(&read(ticket_id).await?.links)
+        .iter()
+        .any(|l| text(l, "target_id") == target && text(l, "relation_type") == relation);
+    let session = database::session();
+    let made = links::link_tickets(&session, ticket_id, target, relation).await.map_err(refused)?;
+    session.commit().await?;
+    Ok(made.get("id").filter(|_| !had).cloned())
 }
 
 fn duplicate_reason(keeps: &str) -> String {
@@ -233,15 +274,16 @@ async fn put_back(ticket_id: &str, field: &str, change: &Value) -> Result<Option
     if receipt::same(&now, old) {
         return Ok(Some(Kept::Already(last_by(&t, field))));
     }
-    if !receipt::same(&now, new) {
+    // the value may be there again after somebody changed it and changed it back
+    if !receipt::same(&now, new) || !later(&t, field, change, SEEN).is_empty() {
         return Ok(Some(Kept::Changed(last_by(&t, field))));
     }
     write(ticket_id, TicketUpdate::of(field, old.clone())).await?;
     Ok(None)
 }
 
-/// Cancels the runs that go on for the ticket, keeping their work.
-async fn stop_runs(ticket_id: &str) -> Result<(), ApiError> {
+/// The runs that go on for the ticket, the assistants apart.
+async fn active_runs(ticket_id: &str) -> Result<Vec<String>, ApiError> {
     let session = database::session();
     let active = ai_run::Entity::find()
         .filter(ai_run::Column::TicketId.eq(ticket_id))
@@ -249,20 +291,26 @@ async fn stop_runs(ticket_id: &str) -> Result<(), ApiError> {
         .filter(ai_run::Column::State.is_in(["queued", "starting", "running", "needs_input"]))
         .all(&session)
         .await?;
-    drop(session);
-    let by = person();
-    for run in active {
-        match runs::cancel(&run.id, &by, Some("Taken back from Board AI"), None, false).await {
-            Ok(_) => {}
-            // it ended meanwhile
-            Err(err) if err.is_run_error() => {}
-            Err(err) => return Err(run_refused(err)),
-        }
-    }
-    Ok(())
+    Ok(active.into_iter().map(|run| run.id).collect())
 }
 
-/// Takes back a start, or an assignment that started a team: the run stops, the ticket has whom it had.
+/// Cancels a run, keeping its work.
+async fn stop_run(run_id: &str) -> Result<(), ApiError> {
+    match runs::cancel(run_id, &person(), Some("Taken back from Board AI"), None, false).await {
+        Ok(_) => Ok(()),
+        // it ended meanwhile
+        Err(err) if err.is_run_error() => Ok(()),
+        Err(err) => Err(run_refused(err)),
+    }
+}
+
+/// Whether a person set the status after the change: an entry that neither a run nor Board AI wrote.
+fn moved_by_hand(t: &ticket::Model, change: &Value) -> bool {
+    let by_person = |e: &Value| !e.get("ai").is_some_and(pyjson::truthy) && text(e, "actor") != BOARD_AI;
+    later(t, "status", change, SEEN_STATUS).iter().any(by_person)
+}
+
+/// Takes back a start, or an assignment that started a team: its run stops, the ticket has whom it had.
 async fn give_back(ticket_id: &str, change: &Value) -> Result<Option<Kept>, ApiError> {
     let t = read(ticket_id).await?;
     let (old, new) = (change.get("old").unwrap_or(&Value::Null), change.get("new").unwrap_or(&Value::Null));
@@ -271,15 +319,23 @@ async fn give_back(ticket_id: &str, change: &Value) -> Result<Option<Kept>, ApiE
         let kept = if receipt::same(&now, old) { Kept::Already } else { Kept::Changed };
         return Ok(Some(kept(last_by(&t, "assignee"))));
     }
+    let ours = text(change, "run_id");
+    let active = active_runs(ticket_id).await?;
+    // somebody gave it away and back, or started another run: that is theirs
+    if !later(&t, "assignee", change, SEEN).is_empty() || active.iter().any(|run| run != ours) {
+        return Ok(Some(Kept::Changed(last_by(&t, "assignee"))));
+    }
     // the team moved it on to the people: that is not taken back
     if matches!(t.status.as_str(), "review" | "testing" | "done" | "wont_do") {
         return Ok(Some(Kept::Changed(last_by(&t, "status"))));
     }
-    stop_runs(ticket_id).await?;
+    if !active.is_empty() {
+        stop_run(ours).await?;
+    }
     let t = read(ticket_id).await?;
     let mut data = TicketUpdate::of("assignee", old.clone());
     let was = text(change, "old_status");
-    if !was.is_empty() && t.status != was {
+    if !was.is_empty() && t.status != was && !moved_by_hand(&t, change) {
         data.fields.insert("status".into(), json!(was));
     }
     write(ticket_id, data).await?;
@@ -295,8 +351,8 @@ async fn undo_comment(ticket_id: &str, change: &Value) -> Result<Option<Kept>, A
     if !live(&written[at]) {
         return Ok(Some(Kept::Already(None)));
     }
-    let author = text(&written[at], "author");
-    let answer = written[at + 1..].iter().find(|c| live(c) && text(c, "author") != author);
+    // whoever wrote under it, Board AI's own next comment too: taking it away would leave that hanging
+    let answer = written[at + 1..].iter().find(|c| live(c));
     if let Some(answer) = answer {
         return Ok(Some(Kept::Answered(Some(text(answer, "author").to_string()))));
     }
@@ -359,6 +415,11 @@ async fn take_back(kind: Kind, ticket_id: &str, change: &Value) -> Result<Option
             if !tags.iter().any(|have| have == tag) {
                 return Ok(Some(Kept::Already(last_by(&t, "tags"))));
             }
+            // taken off and put back since: it is the person's tag now
+            let has = |v: Option<&Value>| v.and_then(Value::as_array).is_some_and(|l| l.contains(&json!(tag)));
+            if later(&t, "tags", change, SEEN).iter().any(|e| has(e.get("from")) != has(e.get("to"))) {
+                return Ok(Some(Kept::Changed(last_by(&t, "tags"))));
+            }
             tags.retain(|have| have != tag);
             write(ticket_id, TicketUpdate::of("tags", json!(tags))).await?;
             Ok(None)
@@ -377,12 +438,15 @@ async fn take_back(kind: Kind, ticket_id: &str, change: &Value) -> Result<Option
         Kind::Duplicate => {
             let t = read(ticket_id).await?;
             let ours = duplicate_reason(text(change, "duplicate_of"));
-            if t.status != "wont_do" || t.wont_do_reason.as_deref() != Some(ours.as_str()) {
+            let theirs = !later(&t, "status", change, SEEN).is_empty();
+            if t.status != "wont_do" || t.wont_do_reason.as_deref() != Some(ours.as_str()) || theirs {
                 let kept = if t.status == text(change, "old_status") { Kept::Already } else { Kept::Changed };
                 return Ok(Some(kept(last_by(&t, "status"))));
             }
             write(ticket_id, TicketUpdate::status(text(change, "old_status"))).await?;
-            remove_link(ticket_id, change).await?;
+            if change.get("link_id").is_some() {
+                remove_link(ticket_id, change).await?;
+            }
             Ok(None)
         }
         Kind::Criteria => undo_criteria(ticket_id, change).await,

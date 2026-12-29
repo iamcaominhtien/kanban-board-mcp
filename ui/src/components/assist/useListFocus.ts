@@ -35,14 +35,29 @@ function step(cards: HTMLElement, row: HTMLElement, by: number) {
   if (to) buttonOf(to)?.focus();
 }
 
+/** The row a key is meant for: the one the focus is in, or from the heading of a card its first one. */
+function rowFor(at: HTMLElement): { row: HTMLElement; fromHeading: boolean } | null {
+  const own = at.closest<HTMLElement>('[data-row]');
+  if (own) return { row: own, fromHeading: false };
+  const first = at.matches('h3') ? at.closest('section')?.querySelector<HTMLElement>('[data-row]') : null;
+  return first ? { row: first, fromHeading: true } : null;
+}
+
+/** Moves or presses for one key; false for a key that is not of the list. */
+function act(cards: HTMLElement, { row, fromHeading }: { row: HTMLElement; fromHeading: boolean }, key: string) {
+  const letter = key.toLowerCase();
+  if (LETTERS.has(letter)) row.querySelector<HTMLButtonElement>(`[data-key="${letter}"]`)?.click();
+  else if (key === 'ArrowDown' && fromHeading) buttonOf(row)?.focus();
+  else if (key === 'ArrowDown') step(cards, row, 1);
+  else if (key === 'ArrowUp') step(cards, row, -1);
+  else return false;
+  return true;
+}
+
 function onKey(cards: HTMLElement, event: KeyboardEvent) {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
-  const row = (event.target as HTMLElement).closest<HTMLElement>('[data-row]');
-  if (!row) return;
-  const letter = event.key.toLowerCase();
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') step(cards, row, event.key === 'ArrowDown' ? 1 : -1);
-  else if (LETTERS.has(letter)) row.querySelector<HTMLButtonElement>(`[data-key="${letter}"]`)?.click();
-  else return;
+  const found = rowFor(event.target as HTMLElement);
+  if (!found || !act(cards, found, event.key)) return;
   event.preventDefault();
   // the board has keys of its own: these stay in the list
   event.stopPropagation();

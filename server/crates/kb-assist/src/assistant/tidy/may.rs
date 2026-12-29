@@ -236,7 +236,9 @@ pub fn may_act(act: Act<'_>, ticket_id: &str, held: Held, by_itself: bool) -> Re
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::json;
+
+    use super::{Act, Choice, Held, Kind, Refused, Release, choices, may_act};
 
     const FREE: Held = Held { release: None, goal: false, run: false, fresh: false };
 

@@ -101,6 +101,11 @@ async fn somebody_who_only_reads_answers_nothing_and_changes_no_setting() {
     }
     let patch = json!({"health": {"may": {"tag": "does"}}});
     vera.patch(&format!("/projects/{pid}/ai/assist"), patch.clone()).await.assert_status(403);
+    // nor the other choices of Board health, which decide what is spent and when
+    for health in [json!({"ai": false}), json!({"model": "opus"}), json!({"every_minutes": 15})] {
+        let refused = vera.patch(&format!("/projects/{pid}/ai/assist"), json!({"health": health})).await;
+        refused.assert_status(403);
+    }
     let kept = f.c.get(&format!("/projects/{pid}/ai/assist")).await.json();
     assert_eq!(kept["health"]["may"]["tag"], "asks", "{kept}");
     assert_eq!(f.c.get(&format!("/tickets/{ticket}")).await.json()["priority"], "critical");

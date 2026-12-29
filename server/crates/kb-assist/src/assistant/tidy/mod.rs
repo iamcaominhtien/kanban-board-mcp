@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use kb_ai::audit;
-use kb_ai::store::{loads, now_iso};
+use kb_ai::store::{get_settings, loads, now_iso};
 use kb_base::{ApiError, activity, ctx, events, pyjson, time};
 use kb_db::entities::{ai_insight, board_action};
 use kb_db::sea_orm::ActiveValue::Set;
@@ -250,13 +250,19 @@ pub async fn round(project_id: &str, round_id: &str, actions: &[Value], paused: 
         }
         let may_alone = choice == Choice::Does && (!candidate.by_ai || kind.ai_may_do()) && !paused;
         if may_alone && done < DONE_MAX {
+            // somebody may have paused, or changed the setting, while the AI was answering
+            let (paused, choice) = now_allowed(project_id, kind).await?;
+            if choice == Choice::Leaves {
+                continue;
+            }
             // the changes made before this one count
             let board = Board::load(&database::session(), project_id).await?;
             let fits = plan::fits(&board, kind, &candidate.ticket_id, &candidate.change);
             if !fits {
                 continue;
             }
-            if plan::verdict(&board, kind, &candidate.ticket_id, &candidate.change, true).is_ok() {
+            let alone = choice == Choice::Does && !paused;
+            if alone && plan::verdict(&board, kind, &candidate.ticket_id, &candidate.change, true).is_ok() {
                 let reason = view::sentence(&candidate.reason, &board);
                 match by_itself(&candidate, &reason).await {
                     Ok(change) => {
@@ -284,6 +290,14 @@ pub async fn round(project_id: &str, round_id: &str, actions: &[Value], paused: 
         tell(project_id, &id).await;
     }
     Ok(())
+}
+
+/// Whether everything AI of the project is paused right now, and its choice for this kind of change.
+async fn now_allowed(project_id: &str, kind: Kind) -> Result<(bool, Choice), DbErr> {
+    let session = database::session();
+    let paused = get_settings(&session, project_id).await?.paused_all;
+    let choice = choices(&session, project_id).await?.get(&kind).copied().unwrap_or(Choice::Asks);
+    Ok((paused, choice))
 }
 
 // --------------------------------------------------------------------------- what a person answers
@@ -351,14 +365,17 @@ async fn claim(id: &str, by: &str) -> Result<board_action::Model, Failed> {
     if taken.rows_affected == 0 { Err(answered(&now)) } else { Ok(now) }
 }
 
-/// Gives a claimed suggestion back: the change was refused, so it waits again.
-async fn release(id: &str) -> Result<(), DbErr> {
+/// Gives a claimed suggestion back: the change was refused, so it waits again. A claim somebody else has taken over
+/// since stays theirs.
+async fn release(claimed: &board_action::Model) -> Result<(), DbErr> {
+    let Some(at) = claimed.decided_at.as_deref() else { return Ok(()) };
     let session = database::session();
     board_action::Entity::update_many()
         .col_expr(board_action::Column::DecidedBy, Expr::value(Option::<String>::None))
         .col_expr(board_action::Column::DecidedAt, Expr::value(Option::<String>::None))
-        .filter(board_action::Column::Id.eq(id))
+        .filter(board_action::Column::Id.eq(claimed.id.as_str()))
         .filter(board_action::Column::State.eq(state::SUGGESTED))
+        .filter(board_action::Column::DecidedAt.eq(at))
         .exec(&session)
         .await?;
     session.commit().await
@@ -397,6 +414,15 @@ pub async fn still_fits(board: &Board, row: &board_action::Model) -> Result<bool
     Ok(fits)
 }
 
+/// What a Yes that would start a team answers while everything AI is paused.
+const PAUSED: &str = "Everything AI is paused. Resume it, then say Yes.";
+
+/// Whether making the change starts a team's run.
+fn starts_a_team(kind: Kind, change: &Value, board: &Board) -> bool {
+    let team = || change.get("new").and_then(Value::as_str).and_then(|id| board.members.get(id));
+    matches!(kind, Kind::Start | Kind::Assign) && team().is_some_and(|m| m.kind == "ai")
+}
+
 /// Yes: makes the suggested change as the person who asks. `always`: then set its kind to "Does it".
 ///
 /// # Errors
@@ -412,8 +438,13 @@ pub async fn yes(id: &str, by: &str, always: bool) -> Result<board_action::Model
     let Some(kind) = Kind::of(&claimed.kind) else { return Err(answered(&claimed)) };
     let change = change_of(&claimed);
     if let Err(Refused::Never(why)) = plan::verdict(&board, kind, &claimed.ticket_id, &change, false) {
-        release(id).await?;
+        release(&claimed).await?;
         return Err(ApiError::conflict(why).into());
+    }
+    if starts_a_team(kind, &change, &board) && get_settings(&database::session(), &claimed.project_id).await?.paused_all
+    {
+        release(&claimed).await?;
+        return Err(ApiError::conflict(PAUSED).into());
     }
     let reason = view::sentence(&loads(Some(&claimed.reason), Value::Null), &board);
     let ticket_id = claimed.ticket_id.clone();
@@ -426,7 +457,7 @@ pub async fn yes(id: &str, by: &str, always: bool) -> Result<board_action::Model
     let change = match made {
         Ok(change) => change,
         Err(err) => {
-            release(id).await?;
+            release(&claimed).await?;
             return Err(err.into());
         }
     };
