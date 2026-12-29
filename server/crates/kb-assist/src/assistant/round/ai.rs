@@ -2,7 +2,7 @@
 //! belong together and writes the two sentences of the day. It is left out, and the round still counts, when AI is
 //! off, not ready, held by a limit, or has nothing new to read.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::PoisonError;
 use std::time::Duration;
 
@@ -10,7 +10,7 @@ use chrono::Utc;
 use kb_ai::quota;
 use kb_base::secrets::redact;
 use kb_db::database;
-use kb_db::entities::{ai_account, ai_insight, ai_team};
+use kb_db::entities::{ai_account, ai_insight, ai_team, ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Map, Value, json};
 
@@ -18,6 +18,7 @@ use super::config::Config;
 use super::rules::{Facts, Finding};
 use crate::assistant::engine::{self, Access, Schema, TurnOpts};
 use crate::assistant::errors::{AssistError, Error};
+use crate::assistant::tidy::board;
 use crate::assistant::{health, sessions, settings as svc_settings, skills};
 
 /// The longest the whole AI part may take.
@@ -26,6 +27,10 @@ const LIMIT: Duration = Duration::from_secs(300);
 const SILENT_S: f64 = 180.0;
 /// The most tickets the turn is told about.
 const TICKETS: usize = 40;
+/// The most changes read from one answer.
+const ACTIONS: usize = 50;
+/// The longest description of a ticket the turn reads, in characters.
+const DESCRIPTION_MAX: usize = 500;
 /// The longest summary kept, in characters.
 const SUMMARY_MAX: usize = 400;
 
@@ -65,6 +70,8 @@ pub struct Answer {
     pub added: Vec<Finding>,
     /// The two sentences of the day.
     pub summary: String,
+    /// The changes it proposes, as it wrote them: [`crate::assistant::tidy`] checks each one.
+    pub actions: Vec<Value>,
     /// What the turn cost.
     pub cost: f64,
     /// The tokens of the turn.
@@ -126,7 +133,21 @@ pub async fn limited(project_id: &str) -> Result<bool, DbErr> {
     Ok(quota::held(Some(&state), Some(now)).is_some() || quota::rests(&state, now).is_some())
 }
 
-/// The findings and the tickets the turn reads: the strongest findings, naming at most [`TICKETS`] tickets.
+/// One ticket as the turn reads it.
+fn told(t: &ticket::Model, facts: &Facts) -> Value {
+    let who = t.assignee.as_deref().and_then(|id| facts.members.get(id)).map(|m| m.name.as_str());
+    let description: String = t.description.chars().take(DESCRIPTION_MAX).collect();
+    json!({
+        "id": t.id, "title": t.title, "status": t.status, "priority": t.priority,
+        "due_date": t.due_date, "assignee": who, "description": description,
+        "tags": board::tags_of(t),
+        "links": board::list(&t.links).iter().filter_map(|l| l.get("target_id").cloned()).collect::<Vec<_>>(),
+        "criteria": board::list(&t.acceptance_criteria).len(),
+    })
+}
+
+/// The findings and the tickets the turn reads: the strongest findings, naming at most [`TICKETS`] tickets, then other
+/// open tickets up to that number.
 fn inputs(project_id: &str, rows: &[ai_insight::Model], facts: &Facts) -> (Map<String, Value>, HashSet<String>) {
     let by_id: HashMap<&str, _> = facts.tickets.iter().map(|t| (t.id.as_str(), t)).collect();
     let mut named: HashSet<String> = HashSet::new();
@@ -139,11 +160,7 @@ fn inputs(project_id: &str, rows: &[ai_insight::Model], facts: &Facts) -> (Map<S
                     continue;
                 }
                 named.insert(t.id.clone());
-                let who = t.assignee.as_deref().and_then(|id| facts.members.get(id)).map(|m| m.name.as_str());
-                tickets.push(json!({
-                    "id": t.id, "title": t.title, "status": t.status, "priority": t.priority,
-                    "due_date": t.due_date, "assignee": who,
-                }));
+                tickets.push(told(t, facts));
             }
         }
         findings.push(json!({
@@ -151,8 +168,20 @@ fn inputs(project_id: &str, rows: &[ai_insight::Model], facts: &Facts) -> (Map<S
             "detail": row.detail, "score": f64::from(row.score).round() as i64,
         }));
     }
+    let rest = facts.tickets.iter().filter(|t| board::is_open(t) && !named.contains(&t.id));
+    let rest: Vec<&ticket::Model> = rest.take(TICKETS.saturating_sub(named.len())).collect();
+    for t in rest {
+        named.insert(t.id.clone());
+        tickets.push(told(t, facts));
+    }
+    let tags: BTreeSet<String> = facts.tickets.iter().flat_map(board::tags_of).collect();
+    let mut members: Vec<_> = facts.members.values().collect();
+    members.sort_by(|a, b| a.id.cmp(&b.id));
+    let members: Vec<Value> = members.iter().map(|m| json!({"id": m.id, "name": m.name, "kind": m.kind})).collect();
     let mut inputs = Map::new();
     inputs.insert("project_id".into(), json!(project_id));
+    inputs.insert("tags".into(), json!(tags));
+    inputs.insert("members".into(), Value::Array(members));
     inputs.insert("findings".into(), Value::Array(findings));
     inputs.insert("tickets".into(), Value::Array(tickets));
     (inputs, named)
@@ -203,6 +232,14 @@ fn read(structured: &Map<String, Value>, named: &HashSet<String>, have: &[ai_ins
         groups: groups.iter().map(|g| strings(Some(g))).collect(),
         added: items.iter().filter_map(|item| added(item, named, have)).collect(),
         summary: summary.chars().take(SUMMARY_MAX).collect(),
+        actions: structured
+            .get("actions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .take(ACTIONS)
+            .cloned()
+            .collect(),
         cost: 0.0,
         tokens: 0,
     })

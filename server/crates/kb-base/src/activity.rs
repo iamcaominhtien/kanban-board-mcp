@@ -6,6 +6,8 @@ use crate::{ctx, pyjson, time};
 
 pub const HUMAN_ACTOR: &str = "user";
 pub const AGENT_ACTOR: &str = "agent";
+/// The actor of what the board's own Board AI writes on a ticket.
+pub const BOARD_AI: &str = "Board AI";
 pub const MAX_TEXT: usize = 200;
 
 /// Where the request came from when it is not a person at the board: "mcp" for a tool acting for a person (MCP full
@@ -26,6 +28,12 @@ struct Origin(Option<String>);
 /// Set while an AI from outside the board's teams acts: the name it shows.
 #[derive(Clone)]
 struct Client(Option<String>);
+/// Set while Board AI changes a ticket: the sentence that says why, kept on every entry.
+#[derive(Clone)]
+struct Reason(Option<String>);
+/// Set while an Undo of Board AI writes: the entries say that something was put back.
+#[derive(Clone)]
+struct PutBack;
 
 /// Mark the changes of the current task as made by the AI from outside called `label`; returns a token for
 /// `ctx::reset`.
@@ -51,6 +59,21 @@ pub fn current_origin() -> Option<String> {
 /// Mark the changes of the current task as suggested by the Board AI; returns a token for `ctx::reset`.
 pub fn set_suggested(name: Option<&str>) -> ctx::Token {
     ctx::set(Suggested(name.map(str::to_string)))
+}
+
+/// Keep `reason` on the changes of the current task; returns a token for `ctx::reset`.
+pub fn set_reason(reason: Option<&str>) -> ctx::Token {
+    ctx::set(Reason(reason.map(str::to_string)))
+}
+
+/// Mark the changes of the current task as putting back what Board AI changed; returns a token for `ctx::reset`.
+pub fn set_put_back() -> ctx::Token {
+    ctx::set(PutBack)
+}
+
+/// Whether the change being made takes an earlier one back.
+pub fn putting_back() -> bool {
+    ctx::get::<PutBack>().is_some()
 }
 
 /// Mark the current task as acting for an AI member; returns a token for `ctx::reset`.
@@ -127,6 +150,12 @@ pub fn entry(
     }
     if let Some(label) = current_client() {
         out.insert("client_label".into(), json!(label));
+    }
+    if let Some(reason) = ctx::get::<Reason>().and_then(|r| r.0).filter(|r| !r.is_empty()) {
+        out.insert("reason".into(), json!(clip_str(&reason)));
+    }
+    if putting_back() {
+        out.insert("put_back".into(), json!(true));
     }
     Value::Object(out)
 }

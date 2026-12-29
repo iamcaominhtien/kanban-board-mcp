@@ -13,7 +13,7 @@ use kb_db::sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::api::{Failure, Res, assist_error, assist_failure, bool_map, by, put, sent};
+use crate::api::{Failure, Res, assist_error, assist_failure, board_ai, bool_map, by, put, sent};
 use crate::assistant::chat::{self as svc_chat, NewChat, SendOpts};
 use crate::assistant::errors::AssistError;
 use crate::assistant::{
@@ -158,6 +158,10 @@ async fn patch_assist(Path(project_id): Path<String>, Body(body): Body<AssistSet
         Some(Some(health)) => Some(svc_round::config::check(health)?),
         _ => None,
     };
+    // Board health says what Board AI may do and what it spends: a person's choice, one who may change the project
+    if round.as_ref().is_some_and(|values| !values.is_empty()) {
+        board_ai::refuse_unless_may_change(&session, &project_id).await?;
+    }
     let mut data = Map::new();
     put(&mut data, "features", &body.features);
     put(&mut data, "language", &body.language);

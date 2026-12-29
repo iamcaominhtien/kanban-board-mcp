@@ -1,10 +1,22 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BoardRound, HealthConfig, HealthPanel, Insight } from '../../types/assist';
+import type {
+  BoardAction,
+  BoardActionKind,
+  BoardActions,
+  BoardChange,
+  BoardRound,
+  HealthConfig,
+  HealthPanel,
+  Insight,
+} from '../../types/assist';
 import { AiBoardContext, type AiBoardState } from '../ai/aiUi';
 import { BoardHealthPanel, BoardHealthToast } from './BoardHealth';
 import { dayText, everyText, fullRoundText, modelText, sidebarUnseen, whenText } from './roundText';
+import { afterUndo, afterYes } from './suggestionText';
+import { currentActor } from '../notifications/notificationUi';
 
 const api = vi.hoisted(() => ({
   runHealth: vi.fn(async () => ({})),
@@ -12,13 +24,22 @@ const api = vi.hoisted(() => ({
   snoozeAll: vi.fn(async () => {}),
   insight: vi.fn(async () => ({})),
   updateSettings: vi.fn(async () => ({})),
+  boardYes: vi.fn(async () => ({})),
+  boardNo: vi.fn(async () => ({})),
+  boardUndo: vi.fn(async (): Promise<{ learned: string | null }> => ({ learned: null })),
 }));
 const shown = vi.hoisted(() => ({
   panel: undefined as unknown,
   failed: null as Error | null,
   state: undefined as unknown,
   refetch: vi.fn(async () => ({})),
+  actions: undefined as unknown,
+  actionsError: null as Error | null,
+  actionsPending: false,
+  refetchActions: vi.fn(async () => ({})),
   event: undefined as ((data: string) => void) | undefined,
+  ticket: undefined as unknown,
+  members: [] as { id: string; name: string }[],
 }));
 const openTicket = vi.hoisted(() => vi.fn());
 
@@ -26,6 +47,22 @@ vi.mock('../../api/assist', () => ({
   assistApi: api,
   useHealth: () => ({ data: shown.panel, isError: !!shown.failed, error: shown.failed, refetch: shown.refetch }),
   useAssistState: () => ({ data: shown.state }),
+  useBoardActions: () => ({
+    data: shown.actions,
+    isPending: shown.actionsPending,
+    isError: !!shown.actionsError,
+    error: shown.actionsError,
+    dataUpdatedAt: NOW.getTime(),
+    refetch: shown.refetchActions,
+  }),
+}));
+vi.mock('../../api/tickets', async (original) => ({
+  ...(await original<typeof import('../../api/tickets')>()),
+  useTicket: () => ({ data: shown.ticket }),
+}));
+vi.mock('../../api/members', async (original) => ({
+  ...(await original<typeof import('../../api/members')>()),
+  useMembers: () => ({ data: shown.members }),
 }));
 vi.mock('../../hooks/sseEvents', () => ({
   subscribeSSE: (listener: (data: string) => void) => {
@@ -60,6 +97,19 @@ const cfg: HealthConfig = {
   ai: true,
   model: 'haiku',
   effort: 'low',
+  may: {
+    tag: 'does',
+    link: 'does',
+    comment: 'does',
+    priority: 'asks',
+    dueDate: 'asks',
+    assign: 'asks',
+    status: 'asks',
+    criteria: 'asks',
+    duplicate: 'asks',
+    start: 'asks',
+  },
+  learned: null,
 };
 
 const round = (over: Partial<BoardRound> = {}): BoardRound => ({
@@ -125,14 +175,18 @@ const panel = (over: Partial<HealthPanel> = {}): HealthPanel => ({
 const openAiTab = vi.fn();
 const close = vi.fn();
 
-function open(over: Partial<HealthPanel> = {}) {
-  shown.panel = panel(over);
+function tree() {
   const board = { projectId: 'p1', members: new Map(), settings: null, runsByTicket: new Map(), openAiTab };
-  return render(
+  return (
     <AiBoardContext.Provider value={board as unknown as AiBoardState}>
       <BoardHealthPanel onClose={close} />
-    </AiBoardContext.Provider>,
+    </AiBoardContext.Provider>
   );
+}
+
+function open(over: Partial<HealthPanel> = {}) {
+  shown.panel = panel(over);
+  return render(tree());
 }
 
 const text = () => screen.getByRole('dialog', { name: 'Board health' }).textContent ?? '';
@@ -205,12 +259,13 @@ describe('the Board health panel', () => {
     ['off', 'Last round today at 08:00, without AI: AI help is off.'],
     ['nothing_new', 'Last round today at 08:00, without AI: nothing was new.'],
   ] as const)('a round whose AI part was %s says so', (ai, line) => {
-    open({ rounds: [round({ ai })] });
+    open({ rounds: [round({ ai })], schedule: { ...cfg, ai: ai !== 'off' } });
     expect(text()).toContain(`${line} Next look at 09:00, next round tomorrow at 08:00.`);
   });
 
   it('without an account says so and leads to the accounts', () => {
-    open({ rounds: [round({ ai: 'not_ready' })] });
+    const why = 'The Claude account of the team is signed out.';
+    open({ rounds: [round({ ai: 'not_ready' })], notReady: { why, account: true } });
     expect(text()).toContain('No Claude account is connected, so I can only count.');
     expect(text()).toContain('Last round today at 08:00, without AI.');
     fireEvent.click(button('Connect an account'));
@@ -478,7 +533,9 @@ describe('the Board health panel', () => {
     expect(screen.queryByTestId('health-toast')).toBeNull();
     shown.state = { health: cfg, unseenInsights: 2, lastCheck: at(15, 8) };
     view.rerender(<BoardHealthToast />);
-    expect(screen.getByTestId('health-toast').textContent).toContain('2 things need attention');
+    expect(screen.getByTestId('health-toast').textContent).toContain('2 things need attention.');
+    // Board AI may have changed something in that round: the toast does not say it did not
+    expect(screen.getByTestId('health-toast').textContent).not.toContain('Nothing has been changed');
   });
 });
 
@@ -573,6 +630,12 @@ describe('the words of a round', () => {
     expect(whenText(off, NOW)).toBe('Last round today at 08:00, with AI. Looks are off. Next round tomorrow at 08:00.');
     const paused = panel({ nextLook: null, nextFull: null });
     expect(whenText(paused, NOW)).toBe('Last round today at 08:00, with AI.');
+    // "AI help is off" only when the owner switched it off: a paused project leaves it out too
+    const without = (over: Partial<HealthPanel>) =>
+      whenText(panel({ rounds: [round({ ai: 'off' })], nextLook: null, nextFull: null, ...over }), NOW);
+    expect(without({ schedule: { ...cfg, ai: false } })).toBe('Last round today at 08:00, without AI: AI help is off.');
+    expect(without({ paused: true })).toBe('Last round today at 08:00, without AI: the project is paused.');
+    expect(without({})).toBe('Last round today at 08:00, without AI.');
     expect(whenText(panel({ rounds: [], nextLook: null, nextFull: null }), NOW)).toBe('No round yet.');
   });
 
@@ -589,5 +652,1003 @@ describe('the words of a round', () => {
     expect(fullRoundText([2, 0], '08:00', false)).toBe('Mon, Wed at 08:00');
     expect(fullRoundText([], '08:00', true)).toBe('Weekends at 08:00');
     expect(fullRoundText([], '08:00', false)).toBe('No day');
+  });
+});
+
+const action = (over: Partial<BoardAction>): BoardAction => ({
+  id: 'ba-1',
+  projectId: 'p1',
+  kind: 'priority',
+  ticketId: 'KAN-162',
+  ticketTitle: 'Export with files',
+  change: { field: 'priority', old: 'medium', new: 'high' },
+  reason: 'It is due on Friday and two tickets wait for it.',
+  by: 'rule',
+  evidence: [
+    { ticketId: 'KAN-162', title: 'Export with files', line: 'Due Friday 16 Oct, not started' },
+    { ticketId: 'KAN-170', title: 'Share an export by link', line: 'Waits for KAN-162' },
+  ],
+  state: 'suggested',
+  decidedBy: null,
+  createdAt: at(14, 8),
+  decidedAt: null,
+  undoneAt: null,
+  recent: true,
+  toMember: null,
+  fromMember: null,
+  runActive: false,
+  runSince: null,
+  had: [],
+  ...over,
+});
+
+const priority = action({});
+const date = action({
+  id: 'ba-2',
+  kind: 'due_date',
+  ticketId: 'KAN-120',
+  ticketTitle: 'Print a board on one page',
+  change: { field: 'due_date', old: '2026-10-12', new: '2026-10-16' },
+  reason: 'It was due on Monday and nobody has started it.',
+  evidence: [],
+  by: 'ai',
+});
+const start = action({
+  id: 'ba-3',
+  kind: 'start',
+  ticketId: 'KAN-174',
+  change: { field: 'assignee', old: null, new: 'team-1' },
+  toMember: { id: 'team-1', name: 'Frontend team', kind: 'ai' },
+  evidence: [],
+  by: 'ai',
+});
+const tagged = action({
+  id: 'ba-9',
+  kind: 'tag',
+  ticketId: 'KAN-145',
+  change: { tag: 'import' },
+  reason: 'Its title says import.',
+  state: 'done',
+  evidence: [],
+});
+
+function withActions(items: BoardAction[], over: Partial<BoardActions> = {}, panelOver: Partial<HealthPanel> = {}) {
+  shown.actions = { total: items.length, items, canChange: true, ...over };
+  return open(panelOver);
+}
+
+/** What the client raises for a refused request. */
+const refused = (detail: unknown, status = 409) => ({ isAxiosError: true, response: { status, data: { detail } } });
+
+const press = async (name: string | RegExp) => {
+  await act(async () => {
+    fireEvent.click(button(name));
+  });
+};
+
+const escape = () => {
+  fireEvent.keyDown(document, { key: 'Escape' });
+};
+
+describe('what Board AI did and asks', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.clearAllMocks();
+    shown.actions = undefined;
+  });
+
+  it('shows neither card before the first round', () => {
+    withActions([], {}, { rounds: [] });
+    expect(screen.queryByTestId('needs-yes')).toBeNull();
+    expect(screen.queryByTestId('done-for-you')).toBeNull();
+  });
+
+  it('says after a round that nothing waits, with the number 0', () => {
+    withActions([]);
+    expect(screen.getByTestId('needs-yes').textContent).toBe('Needs your yes0Nothing waits for you.');
+    expect(screen.queryByTestId('done-for-you')).toBeNull();
+  });
+
+  it('says that the project is paused, and lets no team start', async () => {
+    withActions([start, priority], {}, { paused: true, usesPlan: false });
+    expect(text()).toContain(
+      'This project is paused. I look, and I change nothing by myself until it goes on. Your yes still counts.',
+    );
+    const row = screen.getByTestId('suggestion-start');
+    expect(row.textContent).toContain('This project is paused, so no team can start');
+    const yes = within(row).getByRole('button', { name: /^Yes/ });
+    expect(yes.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => {
+      fireEvent.click(yes);
+    });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await press('Yes: Give KAN-162 a higher priority?');
+    expect(api.boardYes).toHaveBeenCalledWith('ba-1', false, false);
+  });
+
+  it('puts the focus back on Why? when the open suggestion is closed', async () => {
+    withActions([priority, date]);
+    await press('Why: Give KAN-162 a higher priority?');
+    await act(async () => {
+      escape();
+    });
+    expect(document.activeElement).toBe(button('Why: Give KAN-162 a higher priority?'));
+  });
+
+  it('calls a person without a name Somebody', () => {
+    localStorage.setItem('kanbanActor', 'Ha My');
+    withActions([{ ...priority, state: 'done', decidedBy: 'user', decidedAt: at(14, 8, 10) }]);
+    expect(screen.getByTestId('done-priority').textContent).toContain('Somebody said yes');
+  });
+
+  it('asks with the question, the reason and the change, and marks what always asks', () => {
+    const found = { ...finding, ticketId: 'KAN-162' };
+    withActions([priority, date], {}, { needsAction: [found] });
+    const [first, second] = [screen.getByTestId('suggestion-priority'), screen.getByTestId('suggestion-due_date')];
+    expect(first.textContent).toContain('Give KAN-162 a higher priority?');
+    expect(first.textContent).toContain('It is due on Friday and two tickets wait for it.');
+    expect(first.textContent).toMatch(/Priority.*Medium.*becomes.*High/);
+    expect(first.textContent).not.toContain('Always asks you');
+    expect(second.textContent).toContain('Move KAN-120 to Friday?');
+    expect(second.textContent).toMatch(/Due.*12 Oct.*becomes.*16 Oct/);
+    expect(second.textContent).toContain('Always asks you');
+    expect(screen.getByTestId('needs-yes').textContent).toContain('Nothing here has happened yet.');
+    expect(screen.getByTestId('insight-stuck').textContent).toContain('I ask above.');
+  });
+
+  it('sends Yes and No for the row that was pressed', async () => {
+    withActions([priority, date]);
+    await press('Yes: Give KAN-162 a higher priority?');
+    expect(api.boardYes).toHaveBeenCalledWith('ba-1', false, false);
+    await press('No: Move KAN-120 to Friday?');
+    expect(api.boardNo).toHaveBeenCalledWith('ba-2');
+    expect(shown.refetchActions).toHaveBeenCalled();
+  });
+
+  it('moves between the rows with the arrows, and answers or undoes with Y, N and U', async () => {
+    withActions([priority, date, tagged]);
+    const key = async (name: string) => {
+      await act(async () => {
+        fireEvent.keyDown(document.activeElement as HTMLElement, { key: name });
+      });
+    };
+    button('Yes: Give KAN-162 a higher priority?').focus();
+    await key('ArrowDown');
+    expect(document.activeElement).toBe(button('Yes: Move KAN-120 to Friday?'));
+    await key('ArrowUp');
+    expect(document.activeElement).toBe(button('Yes: Give KAN-162 a higher priority?'));
+    await key('n');
+    expect(api.boardNo).toHaveBeenCalledWith('ba-1');
+    button('Yes: Move KAN-120 to Friday?').focus();
+    await key('Y');
+    expect(api.boardYes).toHaveBeenCalledWith('ba-2', false, false);
+    button(/^Undo: /).focus();
+    await key('u');
+    expect(api.boardUndo).toHaveBeenCalledWith('ba-9', false);
+    // with a modifier the key belongs to the browser or the board
+    api.boardNo.mockClear();
+    button('Yes: Move KAN-120 to Friday?').focus();
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'n', ctrlKey: true });
+    });
+    expect(api.boardNo).not.toHaveBeenCalled();
+  });
+
+  it('keeps the focus in the list when the pressed button goes away', async () => {
+    const leaves = (items: BoardAction[]) =>
+      shown.refetchActions.mockImplementationOnce(async () => {
+        shown.actions = { total: items.length, items, canChange: true };
+        return {};
+      });
+    const second = { ...tagged, id: 'ba-10', ticketId: 'KAN-146' };
+    withActions([priority, date, tagged, second]);
+    leaves([{ ...priority, state: 'refused' }, date, tagged, second]);
+    button('No: Give KAN-162 a higher priority?').focus();
+    await press('No: Give KAN-162 a higher priority?');
+    expect(document.activeElement).toBe(button('Yes: Move KAN-120 to Friday?'));
+    leaves([date, tagged, { ...second, state: 'undone' }]);
+    button('Undo: Added the tag “import”, KAN-146').focus();
+    await press('Undo: Added the tag “import”, KAN-146');
+    expect(document.activeElement).toBe(button('Undo: Added the tag “import”, KAN-145'));
+  });
+
+  it('puts the focus on the Undo of the row a Yes moved down', async () => {
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...priority, state: 'done', decidedBy: 'user' }], canChange: true };
+      return {};
+    });
+    withActions([priority]);
+    button('Yes: Give KAN-162 a higher priority?').focus();
+    await press('Yes: Give KAN-162 a higher priority?');
+    expect(document.activeElement).toBe(button(/^Undo: /));
+  });
+
+  it('says that a ticked criterion keeps the written criteria', async () => {
+    api.boardUndo.mockRejectedValueOnce(refused({ reason: 'ticked', by: 'Ha My' }));
+    withActions([tagged]);
+    await press(/^Undo: /);
+    expect(screen.getByRole('alert').textContent).toBe('Somebody ticked one of them. Nothing was changed.');
+  });
+
+  it('asks once more before a Yes starts a team, and Esc closes only that question', async () => {
+    withActions([start]);
+    await press('Yes: Start the Frontend team on KAN-174?');
+    const box = screen.getByRole('alertdialog');
+    expect(box.textContent).toContain('The team starts at once');
+    expect(api.boardYes).not.toHaveBeenCalled();
+    escape();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(close).not.toHaveBeenCalled();
+    await press('Yes: Start the Frontend team on KAN-174?');
+    await press('Start the team');
+    expect(api.boardYes).toHaveBeenCalledWith('ba-3', false, true);
+  });
+
+  it.each(['Not now', 'Esc'])(
+    'gives the focus back to the button that asked, when %s closes the question',
+    async (how) => {
+      withActions([start]);
+      const yes = button('Yes: Start the Frontend team on KAN-174?');
+      yes.focus();
+      await press('Yes: Start the Frontend team on KAN-174?');
+      expect(document.activeElement).toBe(button('Not now'));
+      if (how === 'Esc') escape();
+      else await press('Not now');
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(document.activeElement).toBe(yes);
+    },
+  );
+
+  it('opens one suggestion from Why, with the tickets it counts, and offers to always do it', async () => {
+    withActions([priority]);
+    await press('Why: Give KAN-162 a higher priority?');
+    const shownOne = screen.getByTestId('suggestion-open');
+    expect(shownOne.textContent).toContain('Waits for KAN-162');
+    expect(shownOne.textContent).toContain('What changes');
+    expect(shownOne.textContent).toContain('Priority of KAN-162');
+    expect(shownOne.textContent).toContain('I do not ask this about KAN-162 again for 30 days.');
+    expect(document.activeElement).toBe(button('Yes, make it high'));
+    await press('Always do this');
+    expect(api.boardYes).toHaveBeenCalledWith('ba-1', true, false);
+    escape();
+    expect(screen.queryByTestId('suggestion-open')).toBeNull();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('never offers Always for what only asks, nor for a priority the AI proposed', async () => {
+    withActions([action({ by: 'ai' }), date]);
+    await press('Why: Give KAN-162 a higher priority?');
+    expect(screen.queryByRole('button', { name: 'Always do this' })).toBeNull();
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('suggestion-open')).getByRole('button', { name: 'Close' }));
+    });
+    await press('Why: Move KAN-120 to Friday?');
+    expect(screen.queryByRole('button', { name: 'Always do this' })).toBeNull();
+    expect(screen.getByTestId('suggestion-open').textContent).toContain('This one always asks you.');
+  });
+
+  it('says Nothing else under one change, and shows the ticket of a suggestion nothing else counts', async () => {
+    const twin = action({
+      id: 'ba-4',
+      kind: 'duplicate',
+      ticketId: 'KAN-180',
+      change: { oldStatus: 'todo', duplicateOf: 'KAN-12' },
+      evidence: [],
+      by: 'ai',
+    });
+    withActions([date, twin]);
+    await press('Why: Move KAN-120 to Friday?');
+    const shownOne = () => screen.getByTestId('suggestion-open');
+    expect(shownOne().textContent).toContain('Nothing else');
+    // nothing counts for it, yet its own ticket is shown and can be opened
+    expect(shownOne().querySelector('.bh-ticket')?.textContent).toContain('Print a board on one page');
+    await act(async () => {
+      fireEvent.click(within(shownOne()).getByRole('button', { name: 'Close' }));
+    });
+    await press(/^Why: Close KAN-180/);
+    expect(shownOne().textContent).not.toContain('Nothing else');
+  });
+
+  it('numbers the criteria it would write, on the paper', async () => {
+    const lines = ['Select several tickets.', 'One menu gives all of them away.'];
+    withActions([action({ kind: 'criteria', change: { criteria: lines }, evidence: [], by: 'ai' })]);
+    await press('Read them: Add 2 criteria to KAN-162?');
+    const shownOne = screen.getByTestId('suggestion-open');
+    const listed = [...shownOne.querySelectorAll('.bh-paper ol > li')].map((li) => li.textContent);
+    expect(listed).toEqual(lines);
+    expect(shownOne.textContent).not.toContain('Criteria of KAN-162');
+    expect(shownOne.textContent).toContain('No criteria');
+    expect(shownOne.textContent).toContain('the ticket stays as it is. I do not ask this about KAN-162 again');
+    expect(shownOne.querySelector('.bh-lock')?.textContent).toContain('This one always asks you.');
+  });
+
+  it.each([
+    ['Yes, make it high', 'done', 'is-done', 'KAN-162 is High now'],
+    ['No', 'refused', 'is-plain', 'KAN-162 stays Medium'],
+  ] as const)('ends "%s" on a card with its mark', async (press_, state, card, title) => {
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...priority, state, decidedBy: 'user' }], canChange: true };
+      return {};
+    });
+    withActions([priority]);
+    await press('Why: Give KAN-162 a higher priority?');
+    await press(press_);
+    const ended = screen.getByTestId('suggestion-open');
+    expect(ended.textContent).toContain(title);
+    expect(ended.classList.contains(card)).toBe(true);
+    expect(ended.querySelector('.bh-tick')?.classList.contains('is-off')).toBe(state === 'refused');
+  });
+
+  it('says that somebody else answered first, and keeps the row without its buttons', async () => {
+    api.boardYes.mockRejectedValueOnce(refused({ state: 'done', decided_by: 'An Nguyen', decided_at: at(14, 8, 13) }));
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 0, items: [], canChange: true };
+      return {};
+    });
+    withActions([priority]);
+    await press('Yes: Give KAN-162 a higher priority?');
+    const row = screen.getByTestId('suggestion-priority');
+    expect(within(row).getByRole('alert').textContent).toBe(
+      'An Nguyen already said yes to KAN-162, at 08:13. Your click changed nothing.',
+    );
+    expect(within(row).queryByRole('button', { name: /^Yes/ })).toBeNull();
+  });
+
+  it('says what the board refused and keeps the suggestion', async () => {
+    api.boardYes.mockRejectedValueOnce(refused('KAN-162 is in a release that runs.'));
+    withActions([priority]);
+    await press('Yes: Give KAN-162 a higher priority?');
+    expect(screen.getByRole('alert').textContent).toBe(
+      'The board says no: KAN-162 is in a release that runs. Nothing was changed.',
+    );
+    expect(button('Yes: Give KAN-162 a higher priority?')).toBeTruthy();
+  });
+
+  it('undoes what was done, and says when the kind asks again from now on', async () => {
+    api.boardUndo.mockResolvedValueOnce({ learned: 'tag' });
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...tagged, state: 'undone' }], canChange: true };
+      return {};
+    });
+    withActions([tagged]);
+    expect(screen.getByTestId('done-tag').textContent).toContain('Added the tag “import”');
+    await press('Undo: Added the tag “import”, KAN-145');
+    expect(api.boardUndo).toHaveBeenCalledWith('ba-9', false);
+    expect(screen.getByTestId('done-tag').textContent).toContain(
+      'Put back: the tag “import” is gone. Three tags were undone in 14 days, so from now on I ask before I add one. Change this in Settings',
+    );
+    expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
+    expect(screen.getByTestId('needs-yes').textContent).toContain('Nothing waits for you.');
+  });
+
+  it('says who changed the ticket when an Undo is not possible', async () => {
+    api.boardUndo.mockRejectedValueOnce(refused({ reason: 'changed', by: 'Ha My' }));
+    withActions([tagged]);
+    await press(/^Undo: /);
+    expect(screen.getByRole('alert').textContent).toBe('Changed by Ha My since. Nothing was changed.');
+    // it cannot be undone any more, so nothing offers it
+    expect(screen.queryByRole('button', { name: /^Undo: / })).toBeNull();
+  });
+
+  it('asks before an Undo stops a team at work', async () => {
+    withActions([{ ...start, state: 'done', runActive: true, runSince: at(14, 8, 9) }]);
+    await press(/^Undo: /);
+    const box = screen.getByRole('alertdialog', { name: 'Undo, and stop the Frontend team?' });
+    expect(box.textContent).toContain('The team is at work on KAN-174 for 3 minutes.');
+    expect(api.boardUndo).not.toHaveBeenCalled();
+    await press('Stop the team');
+    expect(api.boardUndo).toHaveBeenCalledWith('ba-3', true);
+  });
+
+  it('says under an undone row that it does not do it again, or who else put it back', () => {
+    const gone = { ...tagged, state: 'undone' as const };
+    const raised = action({ id: 'ba-5', state: 'undone', decidedBy: 'user', change: priority.change });
+    const hers = action({
+      id: 'ba-6',
+      ticketId: 'KAN-9',
+      state: 'undone',
+      decidedBy: 'user',
+      undoneAt: at(14, 8, 20),
+      change: { ...priority.change, undoneBy: 'Ha My' },
+    });
+    withActions([gone, raised, hers]);
+    const rows = screen.getByTestId('done-for-you').textContent;
+    expect(rows).toContain('Put back: the tag “import” is gone. I do not add it again for 30 days.');
+    expect(rows).toContain('Put back: the priority is Medium again. I do not ask this again for 30 days.');
+    expect(rows).toContain('Put back by Ha My at 08:20: the priority is Medium again.');
+  });
+
+  it.each([
+    ['boardYes', priority, 'Yes: Give KAN-162 a higher priority?', "Couldn't change KAN-162. Nothing was changed."],
+    ['boardNo', priority, 'No: Give KAN-162 a higher priority?', "Couldn't keep your No. Nothing was changed."],
+    ['boardUndo', tagged, 'Undo: Added the tag “import”, KAN-145', "Couldn't undo this. Nothing was changed."],
+  ] as const)('says when %s did not reach the board, and offers to try again', async (call, item, pressed, said) => {
+    api[call].mockRejectedValueOnce(new Error('No connection'));
+    withActions([item]);
+    await press(pressed);
+    expect(screen.getByRole('alert').textContent).toBe(said);
+    await press(/^Try again/);
+    expect(api[call]).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the question up while a team starts, and says when it could not', async () => {
+    let fail: (error: Error) => void = () => {};
+    api.boardYes.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    withActions([start]);
+    await press('Yes: Start the Frontend team on KAN-174?');
+    await press('Start the team');
+    expect(screen.getByRole('alertdialog').textContent).toContain('Starting');
+    escape();
+    expect(screen.queryByRole('alertdialog')).not.toBeNull();
+    await act(async () => fail(new Error('down')));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe("Couldn't start the team. Nothing was changed.");
+  });
+
+  it('says when a team could not be stopped', async () => {
+    api.boardUndo.mockRejectedValueOnce(new Error('down'));
+    withActions([{ ...start, state: 'done', runActive: true }]);
+    await press(/^Undo: /);
+    await press('Stop the team');
+    expect(screen.getByRole('alert').textContent).toBe("Couldn't stop the team. It works on.");
+  });
+
+  it('says after a No what it will not ask again, and when a suggestion is gone', async () => {
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...priority, state: 'refused' }], canChange: true };
+      return {};
+    });
+    withActions([priority]);
+    await press('No: Give KAN-162 a higher priority?');
+    expect(screen.getByTestId('needs-yes').textContent).toContain(
+      'KAN-162 stays as it is, and I do not ask this about it again for 30 days.',
+    );
+    cleanup();
+    api.boardYes.mockRejectedValueOnce(refused({ state: 'gone' }));
+    withActions([date]);
+    await press('Yes: Move KAN-120 to Friday?');
+    expect(screen.getByRole('alert').textContent).toBe(
+      'KAN-120 changed meanwhile, so this no longer fits. Nothing was changed.',
+    );
+  });
+
+  const team = action({
+    id: 'ba-7',
+    kind: 'assign',
+    ticketId: 'KAN-176',
+    change: { field: 'assignee', old: null, new: 'team-2', runId: 'run-1' },
+    toMember: { id: 'team-2', name: 'Backend team', kind: 'ai' },
+    evidence: [],
+    by: 'ai',
+  });
+
+  it('says what Undo does after a team got a ticket, and what it did', async () => {
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...team, state: 'done', decidedBy: 'user' }], canChange: true };
+      return {};
+    });
+    withActions([team]);
+    await press('Why: Give KAN-176 to the Backend team?');
+    await press('Yes, give it to the team');
+    await press('Give it to the team');
+    const ended = () => screen.getByTestId('suggestion-open').textContent;
+    expect(ended()).toContain(
+      'Undo stops the team and takes the ticket back from it; what it wrote so far stays in its branch.',
+    );
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...team, state: 'undone', decidedBy: 'user' }], canChange: true };
+      return {};
+    });
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('suggestion-open')).getByRole('button', { name: /Undo/ }));
+    });
+    expect(ended()).toContain('Put back: nobody has KAN-176');
+    expect(ended()).toContain(
+      'The team stopped, and its work is kept in its branch. I do not ask this about KAN-176 again for 30 days.',
+    );
+  });
+
+  it('says in the open suggestion that somebody else answered first', async () => {
+    api.boardYes.mockRejectedValueOnce(refused({ state: 'done', decided_by: 'An Nguyen', decided_at: at(14, 8, 13) }));
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = {
+        total: 1,
+        items: [{ ...priority, state: 'done', decidedBy: 'An Nguyen', decidedAt: at(14, 8, 13) }],
+        canChange: true,
+      };
+      return {};
+    });
+    withActions([priority]);
+    await press('Why: Give KAN-162 a higher priority?');
+    await press('Yes, make it high');
+    const ended = screen.getByTestId('suggestion-open').textContent;
+    expect(ended).toContain('An Nguyen already said yes');
+    expect(ended).toContain('KAN-162 is High since 08:13. Your click changed nothing.');
+  });
+
+  it('takes no answer while offline, and says since when the list stands', async () => {
+    onlineManager.setOnline(false);
+    withActions([priority]);
+    expect(screen.getByTestId('needs-yes').textContent).toContain(
+      'Not connected. This is what the board last said, at 08:12.',
+    );
+    await press('Yes: Give KAN-162 a higher priority?');
+    expect(api.boardYes).not.toHaveBeenCalled();
+    onlineManager.setOnline(true);
+  });
+
+  it('shows its place while the list loads, and offers to try again when it cannot', async () => {
+    shown.actionsPending = true;
+    open();
+    expect(screen.getByTestId('needs-yes-loading').textContent).toBe('Needs your yes');
+    cleanup();
+    shown.actionsPending = false;
+    shown.actionsError = new Error('down');
+    open();
+    const card = screen.getByTestId('needs-yes-failed');
+    expect(card.textContent).toContain("Couldn't load what needs your yes.");
+    await press('Try again');
+    expect(shown.refetchActions).toHaveBeenCalled();
+    shown.actionsError = null;
+  });
+
+  it('says in the settings what a choice means, and when a choice was not saved', async () => {
+    api.updateSettings.mockRejectedValueOnce(new Error('No connection'));
+    withActions([]);
+    await press('Settings');
+    const settings = screen.getByTestId('may-settings');
+    const choose = async (name: string, choice: string) => {
+      await act(async () => {
+        fireEvent.click(within(within(settings).getByRole('group', { name })).getByRole('radio', { name: choice }));
+      });
+    };
+    await choose('Change a priority', 'Leaves it');
+    // in the row of that choice, not at the top
+    const row = within(settings).getByRole('group', { name: 'Change a priority' }).closest('.bh-row');
+    expect(row?.textContent ?? '').toContain("Couldn't save this. Nothing was changed.");
+  });
+
+  it.each([
+    [{ priority: 'does' }, 'Only when the board’s own count shows that it is wrong.'],
+    [{ priority: 'leaves' }, 'What waits for your yes now stays. Nothing new of this kind comes.'],
+  ] as const)('explains the choice %o under its kind', async (may, note) => {
+    shown.actions = { total: 0, items: [], canChange: true };
+    open({ schedule: { ...cfg, may: { ...cfg.may, ...may } } });
+    await press('Settings');
+    expect(screen.getByTestId('may-settings').textContent).toContain(note);
+  });
+
+  it('says since when a kind asks again, and why', async () => {
+    shown.actions = { total: 0, items: [], canChange: true };
+    open({ schedule: { ...cfg, may: { ...cfg.may, tag: 'asks' }, learned: { kind: 'tag', at: at(14, 8) } } });
+    await press('Settings');
+    expect(screen.getByTestId('may-settings').textContent).toContain(
+      'It asks since 14 October: three tags were undone in 14 days.',
+    );
+  });
+
+  it('shows somebody who only reads what waits, with nothing to press', () => {
+    withActions([priority, tagged], { canChange: false });
+    expect(screen.getByTestId('needs-yes').textContent).toContain(
+      'You can read this project, not change it. A member who can change it answers here.',
+    );
+    expect(screen.queryByRole('button', { name: /^(Yes|No|Undo)/ })).toBeNull();
+    expect(button('Why: Give KAN-162 a higher priority?')).toBeTruthy();
+  });
+
+  it.each([
+    ['This ticket has no criteria. Can you add what must be true when it is done?', 'Ask for criteria on KAN-162?'],
+    ['This ticket is missing criteria and a date. Can you add them?', 'Ask for what is missing on KAN-162?'],
+    ['Nobody has this ticket. Can you say who takes it?', 'Comment on KAN-162?'],
+    ['Do we still need the criteria from last year?', 'Comment on KAN-162?'],
+  ])('asks about the comment "%s" with a title that says what it asks for', (comment, title) => {
+    withActions([action({ kind: 'comment', change: { comment }, evidence: [] })]);
+    expect(screen.getByTestId('suggestion-comment').querySelector('h4')?.textContent).toBe(title);
+  });
+
+  it('says that a Yes stops the team that is at work', async () => {
+    const person = { id: 'm-2', name: 'Ha My', kind: 'human' };
+    const busy = action({
+      kind: 'assign',
+      change: { field: 'assignee', old: 'team-1', new: 'm-2' },
+      toMember: person,
+      runActive: true,
+      evidence: [],
+    });
+    withActions([busy]);
+    expect(screen.getByTestId('suggestion-assign').textContent).toContain('Stops the team at work');
+    await press(/^Why: /);
+    expect(screen.getByTestId('suggestion-open').textContent).toContain(
+      'The team now at work on it stops, and its work is kept in its branch.',
+    );
+  });
+
+  it('says it was told, when the Yes to a row stops a team', async () => {
+    const busy = action({
+      kind: 'assign',
+      change: { field: 'assignee', old: 'team-1', new: 'm-2' },
+      toMember: { id: 'm-2', name: 'Ha My', kind: 'human' },
+      runActive: true,
+      evidence: [],
+    });
+    withActions([busy]);
+    await press(/^Yes/);
+    expect(api.boardYes).toHaveBeenCalledWith(busy.id, false, true);
+  });
+
+  it('claims no stop for a duplicate, which leaves the team at work', async () => {
+    const change = { oldStatus: 'todo', duplicateOf: 'KAN-12' };
+    withActions([action({ kind: 'duplicate', change, runActive: true, evidence: [] })]);
+    expect(screen.getByTestId('suggestion-duplicate').textContent).not.toContain('Stops the team');
+    await press(/^Why: /);
+    expect(screen.getByTestId('suggestion-open').textContent).not.toContain('now at work on it stops');
+  });
+
+  it('claims no team at work when the Yes started none', () => {
+    const idle = { ...team, state: 'undone' as const, decidedBy: 'user', change: { ...team.change, runId: undefined } };
+    withActions([idle]);
+    const rows = screen.getByTestId('done-for-you').textContent;
+    expect(rows).toContain('nobody has it');
+    expect(rows).not.toContain('The team stopped');
+    expect(afterYes(team)).toBe('The Backend team has KAN-176 now');
+    expect(afterYes({ ...team, runActive: true })).toBe('The Backend team has KAN-176 and works on it');
+  });
+
+  it.each<[BoardActionKind, BoardChange, string]>([
+    ['duplicate', { oldStatus: 'backlog', duplicateOf: 'KAN-12' }, 'KAN-162 is in Backlog again'],
+    ['criteria', { criteria: ['a', 'b', 'c'] }, 'the 3 criteria are gone'],
+    ['criteria', { criteria: ['a'] }, 'the criterion is gone'],
+  ])('says what an Undo of "%s" put back', (kind, change, fact) => {
+    expect(afterUndo(action({ kind, change }))).toBe(`Put back: ${fact}`);
+  });
+
+  it('takes the keys from the heading of a card too', async () => {
+    withActions([priority, date]);
+    const heading = screen.getByRole('heading', { name: 'Needs your yes' });
+    await act(async () => {
+      fireEvent.keyDown(heading, { key: 'ArrowDown' });
+    });
+    expect(document.activeElement).toBe(button('Yes: Give KAN-162 a higher priority?'));
+    await act(async () => {
+      fireEvent.keyDown(heading, { key: 'n' });
+    });
+    expect(api.boardNo).toHaveBeenCalledWith('ba-1');
+  });
+
+  it('closes the question before a team starts by a click beside it, not inside it', async () => {
+    withActions([start]);
+    await press(/^Yes: /);
+    const box = screen.getByRole('alertdialog');
+    fireEvent.click(box);
+    expect(screen.queryByRole('alertdialog')).not.toBeNull();
+    await act(async () => {
+      fireEvent.click(box.parentElement as HTMLElement);
+    });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('shows five and the rest on demand', async () => {
+    const many = Array.from({ length: 7 }, (_, i) => action({ id: `ba-${i}`, ticketId: `KAN-${i}` }));
+    withActions(many);
+    expect(screen.getAllByTestId('suggestion-priority')).toHaveLength(5);
+    await press('Show all 7');
+    expect(screen.getAllByTestId('suggestion-priority')).toHaveLength(7);
+    // the focus goes to the first one that just appeared
+    expect(document.activeElement).toBe(within(screen.getAllByTestId('suggestion-priority')[5]).getByText('Yes'));
+    await press('Show 5');
+    expect(screen.getAllByTestId('suggestion-priority')).toHaveLength(5);
+  });
+
+  it('looks again when another window answers a suggestion', () => {
+    withActions([priority]);
+    act(() => shown.event?.('{"type":"board_ai.action","project_id":"p1","id":"ba-1"}'));
+    expect(shown.refetchActions).toHaveBeenCalledTimes(1);
+    expect(shown.refetch).not.toHaveBeenCalled();
+  });
+
+  it('lets the owner say what it may do, and locks what it may only ask about', async () => {
+    withActions([]);
+    await press('Settings');
+    const settings = screen.getByTestId('may-settings');
+    expect(settings.textContent).toContain('It can ask you, but never does it by itself.');
+    const row = (name: string) => within(within(settings).getByRole('group', { name }));
+    const choice = (name: string, value: string | RegExp) =>
+      row(name).getByRole<HTMLInputElement>('radio', { name: value });
+    expect(choice('Add a tag', 'Does it').checked).toBe(true);
+    expect(choice('Set or move a date', /^Does it\./).disabled).toBe(true);
+    await act(async () => {
+      fireEvent.click(choice('Change a priority', 'Does it'));
+    });
+    expect(api.updateSettings).toHaveBeenLastCalledWith('p1', { health: { may: { priority: 'does' } } });
+    await act(async () => {
+      fireEvent.click(choice('Set or move a date', 'Leaves it'));
+    });
+    expect(api.updateSettings).toHaveBeenLastCalledWith('p1', { health: { may: { dueDate: 'leaves' } } });
+  });
+
+  it('lets somebody who only reads change none of it', async () => {
+    withActions([], { canChange: false });
+    await press('Settings');
+    const group = within(screen.getByTestId('may-settings')).getByRole<HTMLFieldSetElement>('group', {
+      name: 'Add a tag',
+    });
+    expect(group.disabled).toBe(true);
+  });
+});
+
+describe('the states of the design', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.clearAllMocks();
+    shown.actions = undefined;
+    shown.ticket = undefined;
+    shown.members = [];
+  });
+
+  const bot = { id: 'team-1', name: 'Frontend team', kind: 'ai' };
+  const opened = async (item: BoardAction) => {
+    withActions([item]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Why: / }));
+    });
+    return screen.getByTestId('suggestion-open');
+  };
+
+  it.each([
+    ['due_date', {}, 'Yes: the date changes at once and you can undo it.No:'],
+    ['tag', { change: { tag: 'import' } }, 'Yes: it changes at once and you can undo it.No:'],
+    ['status', { holder: 'Tran Vu' }, 'Yes: it moves at once and you can undo it. Tran Vu keeps it.No:'],
+    ['status', {}, 'Yes: it moves at once and you can undo it.No:'],
+    ['start', { toMember: bot }, 'Yes: I ask once more, because the team starts to work at once.No:'],
+    ['assign', { toMember: bot }, 'Yes: I ask once more, because the team starts to work at once.No:'],
+  ] as const)('says what a Yes to %s does (suggestion.open.%s)', async (kind, over, words) => {
+    const card = await opened(action({ kind, ...over }));
+    expect(card.textContent).toContain(words);
+    const startsTeam = 'toMember' in over;
+    expect(card.textContent?.includes('Uses your Claude plan')).toBe(startsTeam);
+  });
+
+  it.each([
+    ['done', 'KAN-162 changed meanwhile: it is done. Nothing was changed.'],
+    ['review', 'KAN-162 changed meanwhile: it is in Review. Nothing was changed.'],
+    ['todo', 'KAN-162 changed meanwhile. Nothing was changed.'],
+    [null, 'KAN-162 changed meanwhile: it is deleted. Nothing was changed.'],
+  ])('says what became of a ticket whose suggestion is gone: %s (suggestion.open.gone)', async (status, words) => {
+    api.boardYes.mockRejectedValueOnce(refused({ state: 'gone' }));
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...priority, state: 'gone', ticketStatus: status }], canChange: true };
+      return {};
+    });
+    await opened(priority);
+    await press('Yes, make it high');
+    expect(screen.getByTestId('suggestion-open').textContent).toContain(words);
+  });
+
+  const raised = action({ state: 'done', decidedBy: 'user', decidedAt: at(14, 8, 14), now: 'low' });
+  const kept = () => api.boardUndo.mockRejectedValueOnce(refused({ reason: 'changed', by: 'Ha My' }));
+
+  it('says on the row of a Yes what somebody made of it since (desk.done.changed_since_yes)', async () => {
+    kept();
+    withActions([raised]);
+    await press(/^Undo: /);
+    expect(screen.getByRole('alert').textContent).toBe('Ha My made it Low since. Nothing was changed.');
+  });
+
+  it('says on a row done by itself only who changed it (desk.done.changed_since)', async () => {
+    kept();
+    withActions([{ ...raised, decidedBy: null, decidedAt: null }]);
+    await press(/^Undo: /);
+    expect(screen.getByRole('alert').textContent).toBe('Changed by Ha My since. Nothing was changed.');
+  });
+
+  it('heads the open card with what stands now (suggestion.open.changed_since)', async () => {
+    kept();
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...raised, now: 'high' }], canChange: true };
+      return {};
+    });
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [raised], canChange: true };
+      return {};
+    });
+    await opened(priority);
+    await press('Yes, make it high');
+    await press('Undo');
+    const card = screen.getByTestId('suggestion-open');
+    expect(within(card).getByRole('heading').textContent).toBe('KAN-162 is Low now');
+    expect(card.textContent).toContain('Changed by Ha My since. Nothing was changed.');
+  });
+
+  it('takes the line about a No away after ten seconds (desk.ask.refused)', async () => {
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 2, items: [{ ...priority, state: 'refused' }, date], canChange: true };
+      return {};
+    });
+    withActions([priority, date]);
+    await press('No: Give KAN-162 a higher priority?');
+    const card = () => screen.getByTestId('needs-yes').textContent;
+    const line = 'KAN-162 stays as it is. I do not ask this about it again for 30 days.';
+    expect(card()).toContain(line);
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(card()).not.toContain(line);
+  });
+
+  it('lets a row somebody else answered leave after ten seconds (desk.ask.taken)', async () => {
+    api.boardYes.mockRejectedValueOnce(refused({ state: 'done', decided_by: 'An Nguyen', decided_at: at(14, 8, 13) }));
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [date], canChange: true };
+      return {};
+    });
+    withActions([priority, date]);
+    await press('Yes: Give KAN-162 a higher priority?');
+    expect(screen.getByRole('alert').textContent).toContain('An Nguyen already said yes to KAN-162');
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getAllByTestId(/^suggestion-/)).toHaveLength(1);
+  });
+
+  it.each([
+    ['due_date', '2026-10-15', 'moved the date to 15 Oct'],
+    ['due_date', null, 'removed the date'],
+    ['priority', 'high', 'made the priority High'],
+    ['status', 'in-progress', 'moved it to In progress'],
+    ['assignee', 'm-1', 'gave it to Ha My'],
+    ['acceptance_criterion', 'x', 'changed the acceptance criterion'],
+  ])('says for a short while what somebody just did: %s (suggestion.open.changed)', async (field, to, deed) => {
+    shown.members = [{ id: 'm-1', name: 'Ha My' }];
+    const entry = (actor: string, after: number) => ({
+      field,
+      from: null,
+      to,
+      actor,
+      at: new Date(NOW.getTime() + after).toISOString(),
+    });
+    // what was there when it opened is not news, and neither is what the person looking does
+    shown.ticket = { activityLog: [entry('An Nguyen', -60_000), entry(currentActor(), 2000)] };
+    const view = withActions([priority]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Why: / }));
+    });
+    expect(text()).not.toContain('Changed just now');
+    shown.ticket = { activityLog: [entry('An Nguyen', 1000), entry(currentActor(), 2000)] };
+    view.rerender(tree());
+    const line = `An Nguyen ${deed} · Changed just now`;
+    expect(text()).toContain(line);
+    // above the card, where the drawing has it
+    expect(screen.getByTestId('suggestion-open').textContent).not.toContain(line);
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(text()).not.toContain(line);
+  });
+
+  it('reads the list again when a ticket changes while a suggestion is open, and not otherwise', async () => {
+    // the server's announcement of a ticket names no project
+    const tickets = JSON.stringify({ type: 'invalidate', topics: ['tickets'] });
+    const send = async () => {
+      await act(async () => {
+        shown.event?.(tickets);
+        shown.event?.(tickets);
+      });
+      act(() => void vi.advanceTimersByTime(200));
+    };
+    withActions([priority]);
+    await send();
+    expect(shown.refetchActions).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Why: / }));
+    });
+    await send();
+    expect(shown.refetchActions).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the focus on the Undo of the team just started, not on the row that moves out', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    const started = { ...start, state: 'done' as const, decidedBy: 'user', decidedAt: at(14, 8, 14), runActive: true };
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 2, items: [started, priority], canChange: true };
+      return {};
+    });
+    withActions([start, priority]);
+    const yes = 'Yes: Start the Frontend team on KAN-174?';
+    button(yes).focus();
+    await press(yes);
+    await press('Start the team');
+    act(() => void vi.advanceTimersByTime(200));
+    expect(document.activeElement).toBe(button('Undo: Started the Frontend team, KAN-174'));
+    vi.unstubAllGlobals();
+  });
+
+  const yesRaised = 'Yes: Give KAN-162 a higher priority?';
+  const thenList = (items: BoardAction[]) =>
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: items.length, items, canChange: true };
+      return {};
+    });
+
+  it('offers to always do it on the row, and says what follows (desk.ask.list, desk.ask.always)', async () => {
+    const tag = { ...tagged, state: 'suggested' as const, by: 'ai' as const };
+    thenList([{ ...tag, state: 'done', decidedBy: 'user', decidedAt: at(14, 8, 14) }]);
+    withActions([tag, { ...priority, by: 'ai' }]);
+    // a priority the AI read has no such link
+    expect(screen.queryByRole('button', { name: /^Yes, and always do this: Give/ })).toBeNull();
+    await press(/^Yes, and always do this: /);
+    expect(api.boardYes).toHaveBeenLastCalledWith(tag.id, true, false);
+    expect(screen.getByTestId('needs-yes').textContent).toContain(
+      'From now on I add a tag by myself when it fits and the project already uses it. Each one stands under “Done for you”. Change this in Settings',
+    );
+  });
+
+  it('says which keys answer, only to somebody who may answer (desk.ask.list, desk.done.list)', () => {
+    withActions([priority, tagged]);
+    expect(screen.getByTestId('needs-yes').textContent).toContain('↑ ↓ move, Y yes, N no');
+    expect(text()).toContain('U undo');
+    cleanup();
+    withActions([priority, tagged], { canChange: false });
+    expect(text()).not.toContain('Y yes, N no');
+    expect(text()).not.toContain('U undo');
+  });
+
+  it('keeps a row somebody else answered in its place (desk.ask.taken)', async () => {
+    api.boardYes.mockRejectedValueOnce(refused({ state: 'done', decided_by: 'An Nguyen', decided_at: at(14, 8, 13) }));
+    thenList([date]);
+    withActions([priority, date]);
+    await press(yesRaised);
+    expect(screen.getAllByTestId(/^suggestion-/).map((row) => row.getAttribute('data-testid'))).toEqual([
+      'suggestion-priority',
+      'suggestion-due_date',
+    ]);
+  });
+
+  it('goes on to the next one after a No (suggestion.open.done)', async () => {
+    thenList([{ ...priority, state: 'refused', decidedBy: 'user' }, date]);
+    withActions([priority, date]);
+    await press('Why: Give KAN-162 a higher priority?');
+    await press('No');
+    await press('Open the next one');
+    expect(within(screen.getByTestId('suggestion-open')).getByRole('heading', { level: 3 }).textContent).toContain(
+      'KAN-120',
+    );
+  });
+
+  it('offers no Undo of a Yes somebody else gave (suggestion.open.taken)', async () => {
+    api.boardYes.mockRejectedValueOnce(refused({ state: 'done', decided_by: 'An Nguyen', decided_at: at(14, 8, 13) }));
+    thenList([{ ...priority, state: 'done', decidedBy: 'An Nguyen', decidedAt: at(14, 8, 13) }]);
+    await opened(priority);
+    await press('Yes, make it high');
+    const ended = screen.getByTestId('suggestion-open');
+    expect(ended.textContent).toContain('An Nguyen already said yes');
+    expect(within(ended).queryByRole('button', { name: /Undo/ })).toBeNull();
+    expect(ended.textContent).toContain('Nothing else waits for you.');
+  });
+
+  it('shows a reader the answers, off, with the reason above the card (suggestion.open.no_right)', async () => {
+    withActions([priority], { canChange: false });
+    await press(/^Why: /);
+    const card = screen.getByTestId('suggestion-open');
+    const yes = within(card).getByRole('button', { name: 'Yes, make it high' });
+    expect(yes.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(yes);
+    const always = within(card).getByRole('button', { name: 'Always do this' });
+    expect(always.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(always);
+    fireEvent.click(within(card).getByRole('button', { name: 'No' }));
+    expect(api.boardYes).not.toHaveBeenCalled();
+    expect(api.boardNo).not.toHaveBeenCalled();
+    expect(card.textContent).toContain('No: I do not ask this about KAN-162 again');
+    expect(text()).toContain('You can read this project, not change it. A member who can change it answers here.');
+  });
+
+  it('stands the tickets of any other kind than a priority side by side (suggestion.open.duplicate)', async () => {
+    const card = await opened(action({ kind: 'duplicate', change: { duplicateOf: 'KAN-170' } }));
+    expect(card.querySelectorAll('.bh-evidence.is-pairs > *')).toHaveLength(2);
   });
 });

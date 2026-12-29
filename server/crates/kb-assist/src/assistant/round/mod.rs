@@ -176,12 +176,47 @@ fn beat(id: String) -> Beat {
     Beat { id, said }
 }
 
+/// Which of the open rounds that look dead are dead. A beat that looks old may be a clock that jumped (a laptop that
+/// slept) while another server makes the round, so each gets the time of one more beat to say it is alive.
+async fn dead_among(open: Vec<board_round::Model>) -> Result<Vec<board_round::Model>, DbErr> {
+    let stale: Vec<_> = open.into_iter().filter(|row| !alive_now(row)).collect();
+    if stale.is_empty() {
+        return Ok(stale);
+    }
+    tokio::time::sleep(BEAT_EVERY + Duration::from_secs(1)).await;
+    let session = database::session();
+    let mut dead = Vec::new();
+    for row in stale {
+        let now = board_round::Entity::find_by_id(row.id.as_str()).one(&session).await?;
+        // it said something, or whoever made it has ended it
+        if now.is_some_and(|now| now.beat_at == row.beat_at && now.ended_at.is_none()) {
+            dead.push(row);
+        }
+    }
+    Ok(dead)
+}
+
+/// How sure [`close_dead`] makes itself before it closes a round that looks dead.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    /// The loop: waits for one more beat.
+    Waits,
+    /// The start of a board, which nobody should wait for.
+    Once,
+}
+
 /// Closes the open rounds nobody makes any more, so no page waits for them.
-async fn close_dead() -> Result<(), DbErr> {
+async fn close_dead(look: Look) -> Result<(), DbErr> {
     let session = database::session();
     let open = board_round::Entity::find().filter(board_round::Column::EndedAt.is_null()).all(&session).await?;
+    drop(session);
+    let dead = match look {
+        Look::Waits => dead_among(open).await?,
+        Look::Once => open.into_iter().filter(|row| !alive_now(row)).collect(),
+    };
+    let session = database::session();
     let mut closed = false;
-    for row in open.into_iter().filter(|r| !alive_now(r)) {
+    for row in dead {
         let mut row = kb_db::edit(row);
         row.ended_at = Set(Some(now_iso()));
         row.error = Set(Some(INTERRUPTED.to_string()));
@@ -205,7 +240,15 @@ async fn running(project_id: &str) -> Result<Option<String>, DbErr> {
         .order_by_desc(board_round::Column::StartedAt)
         .one(&session)
         .await?;
-    Ok(row.filter(alive_now).map(|r| r.id))
+    drop(session);
+    let Some(row) = row else { return Ok(None) };
+    let id = row.id.clone();
+    if !dead_among(vec![row]).await?.is_empty() {
+        return Ok(None);
+    }
+    // one that ended while we looked was being made: whoever asks joins it, unless it was closed as interrupted
+    let now = board_round::Entity::find_by_id(id.as_str()).one(&database::session()).await?;
+    Ok(now.filter(|now| now.error.as_deref() != Some(INTERRUPTED)).map(|_| id))
 }
 
 /// Inserts the row of a round. False: somebody else already has this id.
@@ -332,7 +375,7 @@ async fn has_news(project_id: &str, id: &str, facts: &Facts, changes: Changes, f
     };
     let full = || rounds().filter(board_round::Column::Kind.eq("full"));
     let last_full = full().filter(board_round::Column::EndedAt.is_not_null()).one(&session).await?;
-    if last_full.is_some_and(|r| r.error.is_some()) {
+    if last_full.as_ref().is_some_and(|r| r.error.is_some()) {
         return Ok(true);
     }
     let read = full()
@@ -340,15 +383,19 @@ async fn has_news(project_id: &str, id: &str, facts: &Facts, changes: Changes, f
         .filter(board_round::Column::Ai.is_in(["used", "nothing_new"]))
         .one(&session)
         .await?;
-    let Some(baseline) = read else { return Ok(found > 0) };
+    let written_since = |started_at: &str| {
+        let since = parse_iso(Some(started_at)).map(|at| at.with_timezone(&Utc));
+        facts.tickets.iter().any(|t| rules::written_at(t) > since)
+    };
+    // no round has asked yet: what was written since the last round is new to the AI, with a finding or without
+    let Some(baseline) = read else { return Ok(found > 0 || last_full.is_some_and(|r| written_since(&r.started_at))) };
     if changes != Changes::default() {
         return Ok(true);
     }
-    let since = parse_iso(Some(&baseline.started_at)).map(|at| at.with_timezone(&Utc));
     let moved = Condition::any().add(board_round::Column::New.gt(0)).add(board_round::Column::Resolved.gt(0));
     let later = rounds().filter(board_round::Column::StartedAt.gt(baseline.started_at.as_str())).filter(moved);
     let came_or_went = later.one(&session).await?.is_some();
-    Ok(came_or_went || facts.tickets.iter().any(|t| rules::written_at(t) > since))
+    Ok(came_or_went || written_since(&baseline.started_at))
 }
 
 /// The tickets that were moved to done yesterday, in progress, and blocked.
@@ -476,6 +523,9 @@ async fn work(project_id: &str, id: &str, by: &str) -> Result<Ended, DbErr> {
         ended.changes = changes;
         ended.found = found.saturating_add(i32::try_from(said.added.len()).unwrap_or(0));
     }
+    // only a full round changes or suggests anything (issue #536)
+    let actions = answer.as_ref().map(|said| said.actions.as_slice()).unwrap_or_default();
+    Box::pin(super::tidy::round(project_id, id, actions, paused)).await?;
     write_digest(project_id, &facts, ended.found, answer.as_ref()).await?;
     Ok(ended)
 }
@@ -653,7 +703,7 @@ pub async fn next_times(session: &Session, project_id: &str) -> Result<(Value, V
 
 /// Closes the dead rounds, then makes every round that is due, one project after the other.
 pub async fn tick() -> Result<(), DbErr> {
-    close_dead().await?;
+    close_dead(Look::Waits).await?;
     let projects: Vec<String> = project::Entity::find()
         .select_only()
         .column(project::Column::Id)
@@ -689,7 +739,7 @@ async fn tick_project(project_id: &str) -> Result<(), DbErr> {
 
 /// At the start: closes the rounds a board that stopped left open. One another server is making stays.
 pub async fn recover() -> Result<(), DbErr> {
-    close_dead().await
+    close_dead(Look::Once).await
 }
 
 /// Makes the rounds for as long as the board runs.

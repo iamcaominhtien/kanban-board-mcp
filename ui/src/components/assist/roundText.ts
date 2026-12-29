@@ -71,11 +71,18 @@ function nextText(panel: HealthPanel, now: Date): string {
 
 const HOW: Record<BoardRound['ai'], string> = {
   used: 'with AI',
-  off: 'without AI: AI help is off',
+  off: 'without AI',
   nothing_new: 'without AI: nothing was new',
   not_ready: 'without AI',
   limit: 'without AI',
 };
+
+/** How a round went. A round leaves the AI out without saying why both when AI help is off and in a paused project. */
+function howText(panel: HealthPanel, ai: BoardRound['ai']): string {
+  if (ai === 'off' && !panel.schedule.ai) return `${HOW.off}: AI help is off`;
+  if (ai === 'off' && panel.paused) return `${HOW.off}: the project is paused`;
+  return HOW[ai];
+}
 
 /** The line that says when the board looked and when it looks next. */
 export function whenText(panel: HealthPanel, now: Date = new Date()): string {
@@ -89,7 +96,9 @@ export function whenText(panel: HealthPanel, now: Date = new Date()): string {
   // a failed round is told by its own note, so the line only looks ahead
   if (last.error) return next;
   const at = new Date(last.endedAt);
-  return [`Last round ${dayText(at, now)} at ${clockText(at)}, ${HOW[last.ai]}.`, next].filter(Boolean).join(' ');
+  return [`Last round ${dayText(at, now)} at ${clockText(at)}, ${howText(panel, last.ai)}.`, next]
+    .filter(Boolean)
+    .join(' ');
 }
 
 const EFFORT_MODEL: Record<string, string> = { haiku: 'Small', sonnet: 'Medium', opus: 'Large' };

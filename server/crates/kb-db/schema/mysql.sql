@@ -1874,3 +1874,27 @@ CREATE TABLE board_round (
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 
 CREATE INDEX ix_board_round_project_id ON board_round (project_id, kind, started_at);
+
+CREATE TABLE board_action (
+	id VARCHAR(255) NOT NULL, 
+	project_id VARCHAR(255) NOT NULL, 
+	round_id VARCHAR(255), 
+	finding_id VARCHAR(255), 
+	kind VARCHAR(255) NOT NULL, 
+	ticket_id VARCHAR(255) NOT NULL, 
+	`change` LONGTEXT NOT NULL, 
+	reason LONGTEXT NOT NULL, 
+	`by` VARCHAR(255) NOT NULL, 
+	evidence LONGTEXT NOT NULL, 
+	checked LONGTEXT NOT NULL, 
+	state VARCHAR(255) NOT NULL, 
+	decided_by VARCHAR(255), 
+	created_at VARCHAR(255) NOT NULL, 
+	decided_at VARCHAR(255), 
+	undone_at VARCHAR(255), 
+	PRIMARY KEY (id)
+)ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE INDEX ix_board_action_project_id ON board_action (project_id, state, created_at);
+
+CREATE INDEX ix_board_action_ticket_id ON board_action (ticket_id, kind);

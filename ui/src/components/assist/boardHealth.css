@@ -1,6 +1,8 @@
 /* The panel Board health as design/detail/desk.html draws it (desk.panel.*): the head in the app's colours, the body
    on Board AI's paper. */
 .bh-panel {
+  /* the question before a team starts lies over the panel */
+  position: relative;
   --bh-ink: #0e1a3a;
   --bh-muted: #45506b;
   --bh-paper: #fffbee;
@@ -480,6 +482,363 @@
   }
 }
 
+/* "Needs your yes", "Done for you" and one suggestion opened (desk.panel.* and suggestion.panel.*) */
+/* holds the two cards for their keys, and takes no place of its own in the panel */
+.bh-lists {
+  display: contents;
+}
+.bh-lists > * {
+  flex-shrink: 0;
+}
+.bh-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+  border-radius: 22px;
+  color: var(--bh-ink);
+}
+.bh-card.is-need {
+  background: #f4a02c;
+}
+.bh-card.is-done {
+  background: #a5cba0;
+}
+.bh-card.is-plain {
+  border: 1px solid #e6d9ae;
+  background: #fff;
+}
+/* how a suggestion ended: the mark beside the words */
+.bh-card.bh-ended {
+  flex-direction: row;
+  align-items: flex-start;
+}
+.bh-ended .bh-words {
+  gap: 8px;
+}
+.bh-card .bh-rows > .bh-row {
+  border-color: rgba(14, 26, 58, 0.22);
+}
+/* a muted colour would not be read on orange or green */
+.bh-card .bh-muted,
+.bh-card .bh-key {
+  color: var(--bh-ink);
+}
+.bh-question {
+  margin: 0;
+  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+.bh-small-text {
+  font-size: 14px;
+}
+.bh-why {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.bh-change-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-top: 6px;
+  font-size: 14px;
+}
+.bh-change {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.bh-old,
+.bh-new {
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+.bh-old {
+  background: rgba(255, 251, 238, 0.55);
+}
+.bh-new {
+  background: var(--bh-paper);
+  font-weight: 800;
+}
+.bh-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.bh-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.bh-quote {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.bh-lines {
+  margin: 0;
+  padding-left: 20px;
+}
+.bh-lines > li {
+  padding: 4px 0;
+}
+.bh-acts {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bh-card .bh-btn {
+  border-color: var(--bh-ink);
+  color: var(--bh-ink);
+}
+.bh-card .bh-btn-main {
+  color: var(--bh-paper);
+}
+.bh-btn[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+.bh-problem {
+  font-size: 14px;
+  font-weight: 700;
+}
+.bh-line {
+  display: block;
+}
+.bh-tick {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #1f7a46;
+  color: #fff;
+}
+.bh-tick.is-off {
+  background: #eef3ef;
+  color: #5b6b60;
+}
+.bh-open-title {
+  margin: 0;
+  flex: 1;
+  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 27px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+.bh-part {
+  margin: 0;
+  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.bh-evidence {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.bh-evidence.has-others {
+  grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr);
+}
+.bh-evidence-others {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bh-wire {
+  align-self: stretch;
+  width: 24px;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bh-means {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bh-ended .bh-open-title {
+  font-size: 22px;
+}
+.bh-ticket {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bh-paper);
+  overflow-wrap: anywhere;
+}
+.bh-paper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bh-paper);
+}
+.bh-paper-old {
+  color: var(--bh-muted);
+  font-size: 20px;
+  font-weight: 600;
+}
+.bh-paper-new {
+  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 27px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.bh-always {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(14, 26, 58, 0.22);
+}
+.bh-always > p {
+  flex: 1 1 320px;
+}
+.bh-ask-over {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  border-radius: inherit;
+  background: rgba(30, 42, 34, 0.45);
+}
+.bh-ask-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  width: min(440px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 24px;
+  border-radius: 16px;
+  background: var(--bh-paper);
+  color: var(--bh-ink);
+}
+.bh-ask-box > p {
+  margin: 0;
+}
+.bh-ask-box .bh-h {
+  flex: none;
+}
+
+/* Does it, Asks me, Leaves it */
+.bh-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 84px);
+  flex-shrink: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: 10px;
+  background: #e6d9ae;
+}
+.bh-seg label {
+  position: relative;
+  display: flex;
+}
+.bh-seg input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.bh-seg input:disabled {
+  cursor: default;
+}
+.bh-seg span {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.bh-seg label:hover input:enabled:not(:checked) + span {
+  background: #fbf3da;
+}
+.bh-seg input:checked + span {
+  background: var(--bh-ink);
+  color: #fff;
+  font-weight: 700;
+}
+.bh-seg input:focus-visible + span {
+  outline: 2px solid var(--bh-on);
+  outline-offset: 1px;
+}
+.bh-seg input:disabled + span {
+  color: var(--bh-muted);
+  font-weight: 400;
+}
+.bh-seg input:disabled:checked + span {
+  background: #e9e1c2;
+  font-weight: 700;
+}
+
+@media (max-width: 820px) {
+  .bh-seg span {
+    min-height: 44px;
+  }
+}
+@media (max-width: 480px) {
+  .bh-card {
+    padding: 16px 14px;
+  }
+  .bh-evidence.has-others {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .bh-wire {
+    display: none;
+  }
+  .bh-seg {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+}
+
 @media (max-width: 820px) {
   .bh-row {
     flex-wrap: wrap;
@@ -535,4 +894,169 @@
   background: #e9e1c2;
   color: #545a6b;
   cursor: default;
+}
+.bh-paper-only {
+  margin-left: auto;
+}
+.bh-paper .bh-lines,
+.bh-paper .bh-quote {
+  flex: 1;
+}
+/* the place of the card while the list is read: seen only when that takes long */
+.bh-card.bh-loading {
+  animation: bh-late 1ms linear 400ms backwards;
+}
+@keyframes bh-late {
+  from {
+    opacity: 0;
+  }
+}
+
+/* pressed looks, and the moves of the design (desk.*, suggestion.*) */
+.bh-btn:active {
+  background: #e8efea;
+}
+.bh-btn-main:active {
+  border-color: #45598f;
+  background: #45598f;
+}
+.bh-why:active {
+  background: #e8efea;
+}
+.bh-btn[aria-disabled='true']:active {
+  background: #fff;
+}
+.bh-btn.bh-btn-main[aria-disabled='true']:active {
+  background: #e9e1c2;
+}
+
+.bh-panel {
+  view-transition-name: board-health;
+}
+:root {
+  view-transition-name: none;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(board-health) {
+  animation: bh-out 120ms ease-in both;
+}
+::view-transition-new(board-health) {
+  animation: bh-fade 180ms ease-out both;
+}
+.bh-lists > *,
+.bh-card.bh-ended {
+  animation: bh-fade 180ms ease-out;
+}
+.bh-card.bh-open:not(.bh-ended),
+.bh-ask-box {
+  animation: bh-rise 240ms ease-out;
+}
+.bh-ask-over {
+  animation: bh-fade 180ms ease-out;
+}
+.bh-rows > .bh-row,
+.bh-line,
+.bh-problem {
+  animation: bh-fade 240ms ease-out;
+}
+.bh-rows > .bh-row.is-leaving {
+  overflow: hidden;
+  pointer-events: none;
+  animation:
+    bh-collapse 180ms ease-in forwards,
+    bh-out 120ms ease-in forwards;
+}
+/* a row that arrives in "Done for you" grows to its height */
+.bh-card.is-done .bh-rows > .bh-row:not(.is-leaving) {
+  animation: bh-grow 240ms ease-out;
+}
+@keyframes bh-grow {
+  from {
+    max-height: 0;
+    opacity: 0;
+  }
+  to {
+    max-height: 240px;
+  }
+}
+@keyframes bh-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes bh-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes bh-collapse {
+  from {
+    max-height: 240px;
+  }
+  to {
+    max-height: 0;
+    margin: 0;
+    padding-block: 0;
+    border-block-width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(board-health),
+  ::view-transition-new(board-health),
+  .bh-lists > *,
+  .bh-card.bh-ended,
+  .bh-card.bh-open:not(.bh-ended),
+  .bh-ask-box,
+  .bh-ask-over,
+  .bh-rows > .bh-row,
+  .bh-rows > .bh-row.is-leaving,
+  .bh-card.is-done .bh-rows > .bh-row:not(.is-leaving),
+  .bh-line,
+  .bh-problem {
+    animation: none;
+  }
+}
+
+/* a single ticket takes half the width; tickets that do not wait for each other stand side by side */
+.bh-evidence:not(.has-others) > .bh-ticket:only-child {
+  width: 50%;
+  min-width: 220px;
+}
+.bh-evidence.is-pairs:not(:has(> :only-child)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.bh-keys kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 251, 238, 0.55);
+  font:
+    600 11px/1.6 ui-monospace,
+    monospace;
+}
+.bh-banner {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fbf3da;
+  color: #0e1a3a;
+  font-weight: 700;
+}
+.bh-banner.is-bad {
+  background: #fbe3e1;
+  color: #8c1d18;
+}
+.bh-skeleton {
+  height: 56px;
+  border-radius: 10px;
+  background: rgba(255, 251, 238, 0.55);
+}
+@media (max-width: 520px) {
+  .bh-evidence:not(.has-others) > .bh-ticket:only-child {
+    width: 100%;
+  }
+  .bh-evidence.is-pairs:not(:has(> :only-child)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

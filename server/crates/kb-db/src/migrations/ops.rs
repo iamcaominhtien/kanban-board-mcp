@@ -170,7 +170,7 @@ impl Types {
 
     /// A column or table name as Alembic wrote it: quoted when it is a reserved word.
     pub fn spell(&self, name: &str) -> String {
-        if matches!(name, "trigger" | "key" | "release") { self.q(name) } else { name.to_string() }
+        if matches!(name, "trigger" | "key" | "release" | "by" | "change") { self.q(name) } else { name.to_string() }
     }
 
     /// A column added with a default: MySQL wants `NOT NULL` before `DEFAULT`, as Alembic wrote it there.

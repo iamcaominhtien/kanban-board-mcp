@@ -48,6 +48,19 @@
         "ai": false,
         "badge_toast": true,
         "chosen": null,
+        "learned": null,
+        "may": {
+         "tag": "asks",
+         "link": "asks",
+         "comment": "asks",
+         "priority": "asks",
+         "due_date": "asks",
+         "assign": "asks",
+         "status": "asks",
+         "duplicate": "asks",
+         "criteria": "asks",
+         "start": "asks"
+        },
         "days": [
           0,
           1,
@@ -134,6 +147,19 @@
         "ai": false,
         "badge_toast": true,
         "chosen": null,
+        "learned": null,
+        "may": {
+         "tag": "asks",
+         "link": "asks",
+         "comment": "asks",
+         "priority": "asks",
+         "due_date": "asks",
+         "assign": "asks",
+         "status": "asks",
+         "duplicate": "asks",
+         "criteria": "asks",
+         "start": "asks"
+        },
         "days": [
           0,
           1,
@@ -213,6 +239,19 @@
         "ai": false,
         "badge_toast": true,
         "chosen": null,
+        "learned": null,
+        "may": {
+         "tag": "asks",
+         "link": "asks",
+         "comment": "asks",
+         "priority": "asks",
+         "due_date": "asks",
+         "assign": "asks",
+         "status": "asks",
+         "duplicate": "asks",
+         "criteria": "asks",
+         "start": "asks"
+        },
         "days": [
           0,
           1,
@@ -292,6 +331,19 @@
         "ai": false,
         "badge_toast": true,
         "chosen": null,
+        "learned": null,
+        "may": {
+         "tag": "asks",
+         "link": "asks",
+         "comment": "asks",
+         "priority": "asks",
+         "due_date": "asks",
+         "assign": "asks",
+         "status": "asks",
+         "duplicate": "asks",
+         "criteria": "asks",
+         "start": "asks"
+        },
         "days": [
           0,
           1,
@@ -378,6 +430,19 @@
         "ai": false,
         "badge_toast": true,
         "chosen": null,
+        "learned": null,
+        "may": {
+         "tag": "asks",
+         "link": "asks",
+         "comment": "asks",
+         "priority": "asks",
+         "due_date": "asks",
+         "assign": "asks",
+         "status": "asks",
+         "duplicate": "asks",
+         "criteria": "asks",
+         "start": "asks"
+        },
         "days": [
           0,
           1,

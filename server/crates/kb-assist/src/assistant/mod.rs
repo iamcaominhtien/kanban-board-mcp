@@ -20,5 +20,6 @@ pub mod round;
 pub mod sessions;
 pub mod settings;
 pub mod skills;
+pub mod tidy;
 
 pub use errors::AssistError;

@@ -25,6 +25,74 @@ export interface HealthConfig {
   ai: boolean;
   model: 'haiku' | 'sonnet' | 'opus';
   effort: 'low' | 'medium' | 'high';
+  /** What Board AI may do with each kind of change. */
+  may: Record<MayKey, MayChoice>;
+  /** The kind that went back to "Asks me" because it was undone often, and when; null while none did. */
+  learned: { kind: BoardActionKind; at: string } | null;
+}
+
+export type BoardActionKind =
+  'tag' | 'link' | 'comment' | 'priority' | 'due_date' | 'assign' | 'status' | 'criteria' | 'duplicate' | 'start';
+
+export type MayChoice = 'does' | 'asks' | 'leaves';
+
+/** A kind as `may` is keyed: the client writes every key of an answer in camel case. */
+export type MayKey = Exclude<BoardActionKind, 'due_date'> | 'dueDate';
+
+/** The change of one row; which fields are set hangs on the kind. */
+export interface BoardChange {
+  field?: string;
+  old?: string | null;
+  new?: string;
+  tag?: string;
+  link?: { ticketId: string; type: string };
+  comment?: string;
+  criteria?: string[];
+  duplicateOf?: string;
+  oldStatus?: string;
+  runId?: string;
+  undoneBy?: string;
+}
+
+/** One thing Board AI changed, or suggests to change. */
+export interface BoardAction {
+  id: string;
+  projectId: string;
+  kind: BoardActionKind;
+  ticketId: string;
+  ticketTitle: string | null;
+  change: BoardChange;
+  reason: string;
+  by: 'rule' | 'ai';
+  /** The tickets the reason counts, with one line each. */
+  evidence: { ticketId: string; title: string; line: string }[];
+  state: 'suggested' | 'done' | 'undone' | 'refused' | 'gone';
+  /** Who said yes or no; null for what Board AI did by itself. */
+  decidedBy: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  undoneAt: string | null;
+  /** The last full round made it, or somebody answered or undid it since then. */
+  recent: boolean;
+  toMember: { id: string; name: string; kind: string } | null;
+  fromMember: { id: string; name: string; kind: string } | null;
+  runActive: boolean;
+  runSince: string | null;
+  /** The tags, or the linked tickets, the ticket has now; only for those two kinds. */
+  had: string[];
+  /** The ticket's status now; null once it is deleted. */
+  ticketStatus?: string | null;
+  /** The value the ticket has now in the field the kind changes: a priority, a date or a status. */
+  now?: string | null;
+  /** Who has the ticket now. */
+  holder?: string | null;
+}
+
+export interface BoardActions {
+  total: number;
+  items: BoardAction[];
+  /** Whether the person may answer, undo and say what Board AI may do. */
+  canChange: boolean;
 }
 
 /** One look or full round of Board AI, newest first in the panel. */
@@ -451,6 +519,8 @@ export interface HealthPanel {
   notReady?: { why: string; account: boolean };
   /** A round of this project would ask the AI now, on the person's Claude plan. */
   usesPlan?: boolean;
+  /** Everything AI of the project is paused. */
+  paused?: boolean;
   schedule: HealthConfig;
   rounds: BoardRound[];
   nextLook: string | null;

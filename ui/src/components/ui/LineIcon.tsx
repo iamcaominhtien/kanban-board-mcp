@@ -49,6 +49,7 @@ const PATHS = {
   chevronUp: <path d="M6 15l6-6 6 6" />,
   /** ▸ ▷ (as a disclosure) */
   chevronRight: <path d="M9 6l6 6-6 6" />,
+  arrow: <path d="M5 12h14M13 6l6 6-6 6" />,
   chevronLeft: <path d="M15 6l-6 6 6 6" />,
   /** ▷ run, start */
   play: <path d="M8 5.5v13l10-6.5z" />,

@@ -24659,6 +24659,217 @@
     }
    }
   },
+  "/projects/{project_id}/board-ai/actions": {
+   "get": {
+    "tags": [
+     "ai-assistant"
+    ],
+    "summary": "Get Board Actions",
+    "description": "What Board AI changed and what it suggests on this board, newest first.",
+    "operationId": "get_board_actions_projects__project_id__board_ai_actions_get",
+    "parameters": [
+     {
+      "name": "project_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Project Id"
+      }
+     },
+     {
+      "name": "state",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "title": "State"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Get Board Actions Projects  Project Id  Board Ai Actions Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/board-ai/actions/{action_id}/yes": {
+   "post": {
+    "tags": [
+     "ai-assistant"
+    ],
+    "summary": "Yes Board Action",
+    "description": "Makes a suggested change in the name of the person who says yes. A team starts, or stops, only with \"confirmed\".",
+    "operationId": "yes_board_action_board_ai_actions__action_id__yes_post",
+    "parameters": [
+     {
+      "name": "action_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Action Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Data"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Yes Board Action Board Ai Actions  Action Id  Yes Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/board-ai/actions/{action_id}/no": {
+   "post": {
+    "tags": [
+     "ai-assistant"
+    ],
+    "summary": "No Board Action",
+    "description": "Refuses a suggestion; it is not made again for 30 days.",
+    "operationId": "no_board_action_board_ai_actions__action_id__no_post",
+    "parameters": [
+     {
+      "name": "action_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Action Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response No Board Action Board Ai Actions  Action Id  No Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/board-ai/actions/{action_id}/undo": {
+   "post": {
+    "tags": [
+     "ai-assistant"
+    ],
+    "summary": "Undo Board Action",
+    "description": "Takes back a change that Board AI made, if nobody touched it since. A team at work is stopped only with \"confirmed\".",
+    "operationId": "undo_board_action_board_ai_actions__action_id__undo_post",
+    "parameters": [
+     {
+      "name": "action_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Action Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Data"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "additionalProperties": true,
+         "title": "Response Undo Board Action Board Ai Actions  Action Id  Undo Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/projects/{project_id}/ai/assist/health": {
    "get": {
     "tags": [

@@ -308,6 +308,24 @@ async fn a_failed_ai_part_keeps_what_was_counted() {
     assert_eq!((full[1].ai.as_str(), full[1].error.as_deref()), ("used", None));
 }
 
+/// AI help turned on after a round without it: what came since that round is new to the AI, also with no finding.
+#[tokio::test]
+async fn the_first_round_with_ai_reads_what_changed_since_the_round_without_it() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    let start = at(monday(5), 8, 0);
+    set_clock(start);
+    round::check_now(&pid, BY).await.expect("without AI");
+    set_clock(start + Duration::hours(1));
+    common::ticket(&pid, "Just written", "backlog").await;
+    set(&pid, json!({"ai": true})).await;
+    two_sentences();
+    set_clock(start + Duration::hours(2));
+    round::check_now(&pid, BY).await.expect("with AI");
+    let full = rounds(&pid, "full").await;
+    assert_eq!([full[0].ai.as_str(), full[1].ai.as_str()], ["off", "used"]);
+}
+
 /// The team of `member_id` works on the account, which is signed out.
 async fn sign_out(account_id: &str, member_id: &str) {
     let session = database::session();
@@ -337,9 +355,11 @@ async fn nobody_to_ask_and_a_reached_limit_leave_the_ai_out() {
     let why = "The Claude account of the team is signed out.";
     assert_eq!(panel["not_ready"], json!({"why": why, "account": true}));
     assert!(panel.get("uses_plan").is_none(), "{panel:?}");
-    // signed in again: the last round still could not ask anybody, so the panel promises nothing until one can
+    // signed in again: a press now asks, so the panel says before it that the plan is used
     sign_in(&account.id).await;
-    assert!(!uses_plan(&nobody).await);
+    let panel = health::panel(&database::session(), &nobody).await.expect("panel");
+    assert!(panel.get("not_ready").is_none(), "{panel:?}");
+    assert!(uses_plan(&nobody).await);
 
     let (pid, _team) = common::board().await;
     set(&pid, json!({"ai": true})).await;
@@ -361,7 +381,11 @@ async fn nobody_to_ask_and_a_reached_limit_leave_the_ai_out() {
     assert!(uses_plan(&pid).await);
     set_paused(&pid, true).await;
     assert!(!uses_plan(&pid).await, "paused");
+    let panel = health::panel(&database::session(), &pid).await.expect("panel");
+    assert_eq!(panel.get("paused"), Some(&json!(true)));
     set_paused(&pid, false).await;
+    let panel = health::panel(&database::session(), &pid).await.expect("panel");
+    assert!(panel.get("paused").is_none(), "{panel:?}");
     set(&pid, json!({"ai": false})).await;
     assert!(!uses_plan(&pid).await, "AI help is off");
 }
@@ -603,6 +627,47 @@ async fn a_clock_jump_does_not_end_the_round_that_goes_on() {
     assert_eq!(runs(&pid).await.len(), 1);
 }
 
+/// The same when another server makes the round: it is given one more beat before it is taken for dead.
+#[tokio::test]
+async fn a_clock_jump_starts_no_round_beside_the_one_of_another_server() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    set_clock(at(monday(2), 6, 0));
+    round::check_now(&pid, BY).await.expect("a round to copy");
+    let session = database::session();
+    let mut open = rounds(&pid, "full").await[0].clone().into_active_model().reset_all();
+    let id = format!("full-elsewhere-{pid}");
+    open.id = Set(id.clone());
+    open.ended_at = Set(None);
+    open.beat_at = Set(Some(kb_base::time::now_iso()));
+    open.insert(&session).await.expect("another server's round");
+    session.commit().await.expect("commit");
+    set_clock(at(monday(2), 6, 10));
+
+    let theirs = id.clone();
+    let other = tokio::spawn(async move {
+        for ended in [false, true] {
+            tokio::time::sleep(std::time::Duration::from_secs(if ended { 12 } else { 3 })).await;
+            let session = database::session();
+            let row = board_round::Entity::find_by_id(&theirs).one(&session).await.expect("read").expect("theirs");
+            let mut row = row.into_active_model();
+            row.beat_at = Set(Some(kb_base::time::now_iso()));
+            if ended {
+                row.ended_at = Set(Some(kb_base::time::now_iso()));
+            }
+            row.update(&session).await.expect("their beat");
+            session.commit().await.expect("commit");
+        }
+    });
+    round::tick().await.expect("the loop");
+    let open = rounds(&pid, "full").await;
+    assert!(open.iter().find(|r| r.id == id).is_some_and(|r| r.error.is_none()), "{open:?}");
+    round::check_now(&pid, BY).await.expect("the press joins");
+    other.await.expect("the other server");
+    let full = rounds(&pid, "full").await;
+    assert_eq!(full.len(), 2, "{full:?}");
+}
+
 /// A finding the AI has not read goes before the ones it outscores, and the panel says how many it leaves out.
 #[tokio::test]
 async fn a_new_urgent_finding_is_not_sorted_behind_the_ai_order() {
@@ -665,4 +730,28 @@ async fn a_finding_that_went_and_came_again_is_new() {
     assert_eq!(kinds(&panel, "needs_action"), ["unassigned"], "{panel:?}");
     assert_eq!(panel["needs_action"][0]["ticket_id"], gone_for_good.as_str());
     assert!(kinds(&panel, "snoozed").is_empty() && kinds(&panel, "dismissed").is_empty(), "{panel:?}");
+}
+
+/// A round found dead and closed while a press waits for its last beat is not joined: the press makes one.
+#[tokio::test]
+async fn a_press_makes_a_round_when_the_one_it_waited_for_was_interrupted() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    set_clock(at(monday(2), 6, 0));
+    round::check_now(&pid, BY).await.expect("a round to copy");
+    let session = database::session();
+    let mut open = rounds(&pid, "full").await[0].clone().into_active_model().reset_all();
+    open.id = Set(format!("full-gone-{pid}"));
+    open.ended_at = Set(None);
+    open.beat_at = Set(Some((kb_base::time::now() - Duration::minutes(5)).to_rfc3339()));
+    open.insert(&session).await.expect("a round whose server is gone");
+    session.commit().await.expect("commit");
+    let project = pid.clone();
+    let press = tokio::spawn(async move { round::check_now(&project, BY).await });
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    // another board starts meanwhile and closes it
+    round::recover().await.expect("recover");
+    press.await.expect("the task").expect("the press");
+    let made = rounds(&pid, "full").await;
+    assert_eq!(made.len(), 3, "{made:?}");
 }
