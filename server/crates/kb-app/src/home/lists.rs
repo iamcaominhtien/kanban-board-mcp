@@ -136,7 +136,11 @@ pub fn next_up(board: &Board) -> Value {
         let assignee = board.named_on(t.assignee.as_deref()).filter(|m| m.kind == "human" && !board.person.is(&m.name));
         json!({"key": t.id, "title": t.title, "priority": t.priority, "due": due(t), "project_id": t.project_id,
                "assignee": assignee.map(|m| &m.name),
-               "team": team.map(|m| json!({"id": m.id, "name": m.name})), "teams": teams.len()})
+               "team": team.map(|m| {
+                   // a run of it would wait in the queue until somebody resumes it
+                   let paused = board.paused_all.contains(&t.project_id) || board.teams.get(&m.id).is_some_and(|p| p.paused);
+                   json!({"id": m.id, "name": m.name, "paused": paused})
+               }), "teams": teams.len()})
     })
 }
 

@@ -148,7 +148,7 @@ function nextUp(): KitState[] {
     '2x1',
     {
       normal: [full],
-      long: [next(LONG)],
+      long: [next(LONG, 'KAN-160', { priority: 'medium' })],
       empty: [snapshot({ nextUp: null })],
       hover: [full, { play: mark(start, 'is-hover') }],
       pressed: [full, { play: mark(start, 'is-pressed') }],
@@ -197,18 +197,24 @@ function ticket(): KitState[] {
   );
 }
 
-const queued = (count: number) =>
+const queued = (count: number, title?: string) =>
   snapshot({
     queue: list(count, (i) =>
       i % 2 === 0
-        ? { key: `KAN-${162 + i}`, title: 'Export with files', reason: 'limit', after: null, at: at(14, 16, 40) }
-        : { key: `KAN-${162 + i}`, title: 'Release notes', reason: 'after', after: 'KAN-158', at: null },
+        ? {
+            key: `KAN-${162 + i}`,
+            title: title ?? 'Export with files',
+            reason: 'limit',
+            after: null,
+            at: at(14, 16, 40),
+          }
+        : { key: `KAN-${162 + i}`, title: title ?? 'Release notes', reason: 'after', after: 'KAN-158', at: null },
     ),
   });
 
 const happened = (...texts: string[]) =>
   snapshot({
-    recent: texts.map((text, i) => ({ at: at(14, 14, 31 - i), kind: 'step', text, key: `KAN-${145 + i}` })),
+    recent: texts.map((text, i) => ({ at: at(14, 14, [31, 29, 20][i]), kind: 'step', text, key: `KAN-${145 + i}` })),
   });
 
 const day = (...names: string[]) =>
@@ -342,7 +348,7 @@ function yourTurnSizes(): KitState[] {
       empty: [nothing],
       sent: [one('sent'), { play: press('In the URL') }],
       sending: [one('sending'), { play: press('In the URL') }],
-      answered: [one('answered'), { play: press('In the URL') }],
+      answered: [asks(question('answered'), question('next')), { play: press('In the URL') }],
       answer_failed: [one('answer_failed'), { play: press('In memory') }],
       text_field: [
         one('text_field', {
@@ -379,7 +385,7 @@ export const MORE_STATES: readonly KitState[] = [
   ...ticket(),
   ...simple('at_work', '2x1', inProgress(FILTER, IMPORT, GUIDE), busy(1234, {}), inProgress()),
   ...simple('at_work', '2x2', inProgress(FILTER, IMPORT, GUIDE), busy(1234, {}), inProgress()),
-  ...simple('waiting_to_start', '2x1', queued(2), queued(1234), queued(0)),
+  ...simple('waiting_to_start', '2x1', queued(2), queued(1234, LONG), queued(0)),
   ...simple(
     'just_now',
     '2x1',
@@ -389,7 +395,7 @@ export const MORE_STATES: readonly KitState[] = [
   ),
   ...simple('day_so_far', '4x1', day('Frontend', 'Backend', 'You'), day('Nhóm Giao diện', 'Backend', 'You'), day()),
   ...simple('claude_usage', '1x1', uses(account('main', 62)), uses(account('main', 100)), uses()),
-  ...simple('context', '2x1', rings(84, 46, 31), rings(100, 84, 31, ...list(11, () => 10)), rings()),
+  ...simple('context', '2x1', rings(84), rings(100, 84, 31, ...list(11, () => 10)), rings()),
   ...simple(
     'board',
     '6x2',
@@ -411,7 +417,7 @@ export const MORE_STATES: readonly KitState[] = [
     snapshot({ people: [person('Ha My', 'HM', 'KAN-152'), person('An Nguyen', 'AN', 'KAN-160')] }),
     snapshot({
       people: [
-        person('Nguyễn Thị Phương Thảo', 'NT', 'KAN-1400'),
+        person('Nguyễn Thị Phương Thảo', 'HM', 'KAN-1400'),
         person('An Nguyen', 'AN', 'KAN-160'),
         person('Tran Vu', 'TV', 'KAN-138'),
       ],

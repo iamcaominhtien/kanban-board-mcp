@@ -124,8 +124,10 @@ describe('Next up', () => {
   it('offers no start without a team, and opens the ticket where the team is to be picked', async () => {
     show('next_up', snapshot({ nextUp: next({ team: null, teams: 0 }) }));
     expect(said()).toContain('No team can take it: set one up.');
-    expect(screen.queryByRole('button')).toBeNull();
+    await click('Open Next up');
+    expect(ask).toHaveBeenCalledWith({ command: 'open-ticket', project: 'p1', ticket: 'KAN-160' });
     cleanup();
+    ask.mockClear();
     show('next_up', snapshot({ nextUp: next({ team: null, teams: 2 }) }));
     expect(said()).toContain('Pick its team in the app.');
     await click('Open Next up');
@@ -244,6 +246,16 @@ describe('Next up, what else it does', () => {
     expect(said()).toContain('High, in Alpha');
     await click(START);
     expect(said()).toContain('An Nguyen is taken off it. In Alpha.');
+  });
+
+  it('says before and after a start that a paused team starts it later', async () => {
+    const team = { id: 'team1', name: 'Frontend team', paused: true };
+    show('next_up', snapshot({ nextUp: next({ team }) }));
+    await click(START);
+    expect(said()).toContain('Frontend team is paused: it starts later.');
+    await click('Start');
+    expect(said()).toContain('Frontend team will start it.');
+    expect(said()).toContain('When AI is resumed.');
   });
 
   it('asks again when the team changed under the question', async () => {

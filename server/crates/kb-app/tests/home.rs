@@ -635,7 +635,7 @@ async fn the_lists_beside_the_board_follow_their_rules() {
     assert_eq!(body["overdue"], json!([{"key": "KAN-5", "title": "Title of KAN-5", "due": date(-2)}]));
     assert_eq!(body["next_up"]["key"], "KAN-16", "KAN-4 is more urgent and blocked, KAN-3 has a run waiting its turn");
     // a person has it, so a run would go to the project's only team
-    assert_eq!(body["next_up"]["team"], json!({"id": "team1", "name": "Frontend team"}));
+    assert_eq!(body["next_up"]["team"], json!({"id": "team1", "name": "Frontend team", "paused": false}));
     assert_eq!(body["next_up"]["teams"], 1);
     assert_eq!(
         body["ready_to_close"],
@@ -1566,6 +1566,14 @@ async fn next_up_passes_over_a_ticket_somebody_is_on_and_says_whose_it_is() {
         ("me", "p1", "Minh Le", "human"),
     ])
     .await;
+    h.add(
+        "ai_team",
+        vec![json!({"id": "team1", "project_id": "p1", "provider": "claude-code", "connection": "local",
+            "description": "", "persona": "", "config": "{}", "permission_mode": "bypass", "max_parallel": 2,
+            "scope": "assigned", "paused": false, "health": "unknown", "created_at": days(30),
+            "updated_at": days(30)})],
+    )
+    .await;
     // the urgent one has a run waiting its turn: a second "Start" must not be offered for it
     h.add(
         "ticket",
@@ -1578,4 +1586,16 @@ async fn next_up_passes_over_a_ticket_somebody_is_on_and_says_whose_it_is() {
         (&next["key"], &next["assignee"], &next["project_id"]),
         (&json!("KAN-2"), &json!("An Nguyen"), &json!("p1"))
     );
+    assert_eq!(next["team"]["paused"], json!(false));
+
+    // a start would only queue the run: Home says so before anybody clicks
+    h.run("UPDATE ai_team SET paused = 1 WHERE id = 'team1'").await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(h.home("Minh Le", "").await["next_up"]["team"]["paused"], json!(true));
+    assert_eq!(next["team"]["paused"], json!(false));
+
+    // a start would only queue the run: Home says so before anybody clicks
+    h.run("UPDATE ai_team SET paused = 1 WHERE id = 'team1'").await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(h.home("Minh Le", "").await["next_up"]["team"]["paused"], json!(true));
 }

@@ -1,4 +1,5 @@
 /** "Context used": a ring for how full each run's context is, the fullest first. */
+import { short } from './format';
 import { rings } from './moreArt';
 import { opener } from './open';
 import type { WidgetProps } from './types';
@@ -24,7 +25,7 @@ export function ContextUsed(props: WidgetProps) {
       {first ? (
         <>
           <Art size="2x1">{rings(runs.slice(0, 3))}</Art>
-          <Head right="%">{runs.length > 3 ? `Context used, ${runs.length} runs` : 'Context used'}</Head>
+          <Head right="%">{runs.length > 3 ? `Context used, ${short(runs.length)} runs` : 'Context used'}</Head>
           <span className="sr">{said}</span>
         </>
       ) : (

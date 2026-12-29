@@ -107,7 +107,7 @@ export interface NextTicket {
   title: string;
   priority: string;
   due: string | null;
-  team?: { id: string; name: string } | null;
+  team?: { id: string; name: string; paused?: boolean } | null;
   /** How many teams the ticket's project has. */
   teams?: number;
   /** The project it is in: the board's next one may not be in the project Home shows. */

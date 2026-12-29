@@ -1,5 +1,6 @@
 /** "Release": the road of the release that goes on, a stone for each ticket. A click opens it in the app. */
 import type { HomeRelease } from '../types';
+import { short } from './format';
 import { road } from './moreArt';
 import { opener } from './open';
 import type { WidgetProps } from './types';
@@ -9,8 +10,8 @@ const isReady = (r: HomeRelease) => r.total > 0 && r.in === r.total;
 
 /** "7 of 11 in, 1 at work, 1 set aside". */
 export function counts(r: HomeRelease): string {
-  if (isReady(r)) return `${r.in} of ${r.total} in. Go can start.`;
-  return `${r.in} of ${r.total} in, ${r.atWork} at work, ${r.setAside} set aside`;
+  const of = `${short(r.in)} of ${short(r.total)} in`;
+  return isReady(r) ? `${of}. Go can start.` : `${of}, ${short(r.atWork)} at work, ${short(r.setAside)} set aside`;
 }
 
 /** The road of the release that goes on. */

@@ -15,6 +15,7 @@ type Team = NonNullable<NextTicket['team']>;
 interface Started {
   key: string;
   team: string;
+  paused: boolean;
 }
 
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
@@ -58,7 +59,7 @@ function useStart(next: NextTicket | null) {
     setBusy(true);
     try {
       await client.post(`/tickets/${key}/ai/run`, { teamId: team.id }, { timeout: 15_000 });
-      setStarted({ key, team: team.name });
+      setStarted({ key, team: team.name, paused: Boolean(team.paused) });
     } catch (error) {
       setWhy({ words: `Not started: ${detailOf(error) ?? 'the board did not answer.'}`, key });
     }
@@ -131,7 +132,8 @@ function Under({ next, why, project }: { next: NextTicket; why: string | null; p
   );
 }
 
-function afterwards(held: boolean, moved: boolean | undefined): string {
+function afterwards(paused: boolean, held: boolean, moved: boolean | undefined): string {
+  if (paused) return 'When AI is resumed.';
   if (held) return 'When the usage limit opens.';
   return moved ? 'The card moved to In progress.' : 'The run is on its way.';
 }
@@ -153,9 +155,9 @@ function Started({ snapshot, started }: { snapshot: WidgetProps['snapshot']; sta
       <Head right={started.key}>Next up</Head>
       <span className="wg-grow" />
       <output ref={line} className="wg-b">
-        {started.team} {held ? 'will start it.' : 'started.'}
+        {started.team} {held || started.paused ? 'will start it.' : 'started.'}
       </output>
-      <span className="wg-s">{afterwards(held, moved)}</span>
+      <span className="wg-s">{afterwards(started.paused, held, moved)}</span>
     </>
   );
 }
@@ -173,7 +175,11 @@ export function NextUp(props: WidgetProps) {
     next?.projectId && next.projectId !== snapshot?.project?.id
       ? (snapshot?.projects.find((p) => p.id === next.projectId)?.name ?? null)
       : null;
-  const also = [next?.assignee && `${next.assignee} is taken off it.`, elsewhere && `In ${elsewhere}.`]
+  const also = [
+    team?.paused && `${team.name} is paused: it starts later.`,
+    next?.assignee && `${next.assignee} is taken off it.`,
+    elsewhere && `In ${elsewhere}.`,
+  ]
     .filter(Boolean)
     .join(' ');
 
@@ -200,7 +206,8 @@ export function NextUp(props: WidgetProps) {
     );
   } else if (next) {
     if (team) open = () => starting.ask(next.key, team);
-    else if (next.teams) open = opener(props, next.key);
+    // with no team to start it, the ticket is where one is picked or set up
+    else open = opener(props, next.key);
     body = (
       <>
         <Art size="2x1">{ARROW_ART}</Art>

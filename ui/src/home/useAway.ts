@@ -48,9 +48,7 @@ function beat(now: number): void {
   const before = read();
   const seen: Seen = { ...before, seenAt: now };
   if (before && now - before.seenAt > AWAY_MS) {
-    // gone again before the last news was over: what it told has not been read for long, so it is told on
-    const unread = before.backAt !== undefined && before.seenAt - before.backAt < AWAY_MS;
-    seen.awayFrom = unread ? before.awayFrom : before.seenAt;
+    seen.awayFrom = before.seenAt;
     seen.backAt = now;
   }
   try {

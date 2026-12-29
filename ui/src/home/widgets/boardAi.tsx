@@ -119,7 +119,8 @@ export function BoardAi(props: WidgetProps) {
     >
       {ready ? (
         <>
-          <Art size="2x1">{RINGS_AI}</Art>
+          {/* the count stands where the rings are */}
+          {yes === 0 && <Art size="2x1">{RINGS_AI}</Art>}
           {yes > 0 ? (
             <h2 className="wg-h">
               <span>Board AI</span>

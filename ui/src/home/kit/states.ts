@@ -177,7 +177,13 @@ function yourTurn(): KitState[] {
 /** The board with so many reviews. */
 export const reviews = (count: number) =>
   snapshot({
-    reviews: Array.from({ length: count }, (_, i) => ({ key: `KAN-${i + 1}`, title: '', by: '', since: null })),
+    reviews: Array.from({ length: count }, (_, i) => ({
+      key: `KAN-${i + 1}`,
+      // the two that are listed, the last first, as the design's long sample has them
+      title: i === count - 1 ? LONG : 'Keyboard reorder for columns',
+      by: i === count - 1 ? 'Nguyễn Thị Phương Thảo' : 'Tran Vu',
+      since: at(i === count - 1 ? -82 : 13, 14, 32),
+    })),
   });
 
 const overdue = (count: number) =>

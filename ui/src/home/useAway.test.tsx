@@ -54,14 +54,15 @@ describe('a sign of the person', () => {
     expect(view.result.current?.since).toBe(new Date(NOW).toISOString());
   });
 
-  it('keeps the long absence when a short one cuts its news short', async () => {
+  it('does not bring back news that has left, after a later absence', async () => {
     window.localStorage.setItem(SEEN_KEY, JSON.stringify({ seenAt: NOW - 120 * MINUTE }));
     const view = renderHook(useAway);
-    await wait(MINUTE);
+    await wait(2 * MINUTE);
     here();
-    await wait(7 * MINUTE);
+    await wait(8 * MINUTE);
+    expect(view.result.current).toBeNull();
     here();
-    expect(view.result.current?.since).toBe(new Date(NOW - 120 * MINUTE).toISOString());
+    expect(view.result.current?.since).toBe(new Date(NOW + 2 * MINUTE).toISOString());
   });
 
   it('forgets an absence it cannot read', () => {
