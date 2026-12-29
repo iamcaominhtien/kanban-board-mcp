@@ -155,7 +155,8 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
       {open && (
         <>
           <h3>Chosen for you, easy to change</h3>
-          <ul className="ch-list">
+          {/* the question takes the list's place */}
+          <ul className="ch-list" hidden={again !== null}>
             {(data ?? []).map((choice) => (
               <li key={choice.questionId}>
                 <div>

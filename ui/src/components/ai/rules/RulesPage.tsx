@@ -231,11 +231,17 @@ function NoteTime({
   onSave,
 }: Readonly<{ stored: string; off: boolean; busy: boolean; onSave: (time: string) => void }>) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
   const time = draft ?? stored;
   const dirty = draft !== null && draft !== stored;
   const good = time === '' || /^([01]?\d|2[0-3]):[0-5]\d$/.test(time);
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    // a time that is none is not kept: the old one comes back, and a line says why
+    if (!off && dirty && !good) {
+      setRefused(true);
+      setDraft(null);
+    }
     if (!off && dirty && good) {
       // the server wants two digits for the hour
       onSave(time && time.padStart(5, '0'));
@@ -260,7 +266,10 @@ function NoteTime({
           inputMode="numeric"
           readOnly={off}
           aria-invalid={good ? undefined : true}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setRefused(false);
+            setDraft(e.target.value);
+          }}
         />
       </label>
       {dirty && (
@@ -270,6 +279,7 @@ function NoteTime({
           </Button>
         </div>
       )}
+      {refused && <p role="alert">Write a time such as 08:00. Nothing was changed.</p>}
       {time === '' && <p>Off. No note is sent.</p>}
     </form>
   );

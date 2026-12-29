@@ -125,6 +125,7 @@ struct Facts {
     seen: Seen,
     joined: usize,
     newly_aside: Vec<String>,
+    taken_out: Vec<String>,
     next: Vec<String>,
     asked: Vec<String>,
     chosen: Vec<(String, usize)>,
@@ -151,6 +152,7 @@ async fn facts(
         .collect();
     let mut seen = Seen { state: release.state.clone(), ..Seen::default() };
     let (mut joined, mut newly_aside, mut next) = (0, Vec::new(), Vec::new());
+    let mut taken_out = Vec::new();
     for row in &rows {
         seen.tickets.insert(row.ticket_id.clone(), row.state.clone());
         if row.state == "in" && row.joined_at.as_deref().is_some_and(|at| at > since) {
@@ -159,6 +161,10 @@ async fn facts(
         let was = before.and_then(|b| b.tickets.get(&row.ticket_id));
         if row.state == "set_aside" && was.is_none_or(|was| was != "set_aside") {
             newly_aside.push(row.ticket_id.clone());
+        }
+        // set aside and left for later before a note could say so: it was in the release at the last one
+        if row.state == "moved_out" && was.is_some_and(|was| !["moved_out", "set_aside"].contains(&was.as_str())) {
+            taken_out.push(row.ticket_id.clone());
         }
     }
     for state in ["at_work", "checking", "waiting"] {
@@ -213,7 +219,7 @@ async fn facts(
             project::Entity::find_by_id(&release.project_id).one(session).await?.map(|p| p.name).unwrap_or_default()
         }
     };
-    Ok(Facts { release: release.clone(), team, seen, joined, newly_aside, next, asked, chosen })
+    Ok(Facts { release: release.clone(), team, seen, joined, newly_aside, taken_out, next, asked, chosen })
 }
 
 fn label_of(q: &ai_question::Model) -> String {
@@ -250,6 +256,9 @@ fn lines(f: &Facts, several: bool) -> Vec<String> {
     };
     for key in &f.newly_aside {
         first.push_str(&format!(" {key} was set aside."));
+    }
+    for key in &f.taken_out {
+        first.push_str(&format!(" {key} was taken out of the release."));
     }
     let next = match (f.next.as_slice(), f.release.state.as_str()) {
         ([a, b, ..], _) => format!("Next: {a}, then {b}."),
@@ -397,7 +406,8 @@ mod tests {
         .expect("a release row");
         let newly_aside = aside.iter().map(ToString::to_string).collect();
         let (seen, team) = (Seen::default(), "Frontend team".to_string());
-        Facts { release, team, seen, joined, newly_aside, next: Vec::new(), asked: Vec::new(), chosen: Vec::new() }
+        let (taken_out, next, asked, chosen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        Facts { release, team, seen, joined, newly_aside, taken_out, next, asked, chosen }
     }
 
     #[test]

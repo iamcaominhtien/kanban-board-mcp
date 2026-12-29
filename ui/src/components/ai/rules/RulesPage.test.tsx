@@ -197,3 +197,13 @@ it('note_time: an hour of one digit is sent with two', async () => {
   await waitFor(() => expect(http.patch).toHaveBeenCalled());
   expect(Object.values(sent())).toContain('08:30');
 });
+
+it('note_time: a time that is none brings the old one back and says why', async () => {
+  await show();
+  const time = screen.getByLabelText('Sent once a day, at') as HTMLInputElement;
+  fireEvent.change(time, { target: { value: '25:00' } });
+  fireEvent.submit(time.closest('form') as HTMLFormElement);
+  expect(time.value).toBe('08:00');
+  expect(words()).toContain('Write a time such as 08:00. Nothing was changed.');
+  expect(http.patch).not.toHaveBeenCalled();
+});

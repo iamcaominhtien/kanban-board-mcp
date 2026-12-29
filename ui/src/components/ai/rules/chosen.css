@@ -15,6 +15,10 @@
   font-weight: 700;
 }
 
+.ch .ch-list[hidden] {
+  display: none;
+}
+
 .ch .ch-list {
   display: flex;
   flex-direction: column;
@@ -29,7 +33,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 8px 0;
-  border-top: 1px dashed currentcolor;
+  border-top: 1px solid var(--rl-line, #c9d6cd);
 }
 
 .ch .ch-list li > div {
@@ -60,6 +64,7 @@
 
 .ch .ch-option[aria-pressed='true'] {
   border-color: currentcolor;
+  background: color-mix(in srgb, #2c6e49 12%, transparent);
   cursor: default;
 }
 

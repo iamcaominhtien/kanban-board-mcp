@@ -53,6 +53,12 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         "git push \\\n  origin HEAD:main",
         "git push origin heads/main",
         "git push origin :",
+        "/usr/bin/git push origin main",
+        "git push origin main>log",
+        "git push origin refs/heads/*:refs/heads/*",
+        "bash -c \"git push origin main\"",
+        "sh -c 'git push origin main'",
+        "echo $(git push origin main)",
     ];
     for command in refused {
         let out = said(&script, &ticket, Some("main"), command);
@@ -60,6 +66,10 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
     }
     for command in ["git push", "git push origin", "git push origin HEAD"] {
         assert!(said(&script, &on_main, Some("main"), command).contains("deny"), "{command} on main");
+    }
+    // the owner's own checkout, on the base branch, named from the run's worktree
+    for command in ["git -C ../base push", "git -C ../base push origin HEAD"] {
+        assert!(said(&script, &ticket, Some("main"), command).contains("deny"), "{command}");
     }
     assert!(said(&script, &ticket, Some("develop"), "git push origin develop").contains("develop"));
     let allowed = [
@@ -70,6 +80,7 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         "git push origin feature/main",
         "git commit -m \"push to main\"",
         "git stash push -m main",
+        "git push 2>errors.log",
         "git commit -m \"note: git push origin main is refused\"",
     ];
     for command in allowed {

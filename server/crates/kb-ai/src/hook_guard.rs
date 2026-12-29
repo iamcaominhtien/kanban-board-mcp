@@ -63,13 +63,21 @@ check_rm() {
 
 base="${KANBAN_BASE_BRANCH:-}"
 
+# the branch checked out where a command runs: the folder `-C` names, else this one, else the run's worktree
+branch_of() {
+  here=$(git -C "${1:-.}" symbolic-ref --short HEAD 2>/dev/null)
+  if [ -z "$here" ] && [ -z "$1" ]; then here="$branch"; fi
+  printf '%s' "$here"
+}
+
 # whether a `git push` command line has the base branch of the run's release among what it pushes to
 pushes_base() {
   seen=0
   n=0
   git=0
+  dir=""
   while [ $# -gt 0 ]; do
-    t=$(printf '%s' "$1" | tr -d "\"'()")
+    t=$(printf '%s' "$1" | tr -d "\"'()\$\`")
     shift
     if [ "$seen" = 0 ]; then
       # `push` counts only as the command of git itself, after git's own options
@@ -78,7 +86,8 @@ pushes_base() {
         continue
       fi
       case "$t" in
-        -C | -c | --git-dir | --work-tree | --namespace) [ $# -gt 0 ] && shift ;;
+        -C) [ $# -gt 0 ] && dir=$(printf '%s' "$1" | tr -d "\"'()") && shift ;;
+        -c | --git-dir | --work-tree | --namespace) [ $# -gt 0 ] && shift ;;
         -*) ;;
         push) seen=1 ;;
         *) return 1 ;;
@@ -88,7 +97,11 @@ pushes_base() {
     case "$t" in
       --all | --mirror | --branches | : | +:) return 0 ;;
       -o | --push-option | --receive-pack | --exec) [ $# -gt 0 ] && shift; continue ;;
-      -* | *'>'* | '#'*) continue ;;
+      -* | '#'*) continue ;;
+      *'>'*)
+        t="${t%%>*}"
+        case "$t" in '' | [0-9]) continue ;; esac
+        ;;
     esac
     n=$((n + 1))
     [ "$n" = 1 ] && continue
@@ -96,10 +109,12 @@ pushes_base() {
     case "$dst" in *:*) dst="${dst##*:}" ;; esac
     dst="${dst#refs/}"
     dst="${dst#heads/}"
-    case "$dst" in HEAD | @) dst="$branch" ;; esac
-    [ "$dst" = "$base" ] && return 0
+    case "$dst" in HEAD | @) dst=$(branch_of "$dir") ;; esac
+    # a pattern such as refs/heads/* takes the base branch with it
+    # shellcheck disable=SC2254
+    case "$base" in $dst) return 0 ;; esac
   done
-  [ "$seen" = 1 ] && [ "$n" -le 1 ] && [ "$branch" = "$base" ] && return 0
+  [ "$seen" = 1 ] && [ "$n" -le 1 ] && [ "$(branch_of "$dir")" = "$base" ] && return 0
   return 1
 }
 
@@ -110,11 +125,18 @@ check_line() {
   # shellcheck disable=SC2086
   set -- $line
   [ "$1" = sudo ] && shift
-  if printf '%s' "$line" | grep -Eq '(^|[[:space:](])git[[:space:]].*push([[:space:])]|$)'; then
-    if [ -n "$base" ] && pushes_base "$@"; then
-      echo "git push to $base, the base branch of this release: only a person joins a release into it"
-      return 0
+  if [ -n "$base" ]; then
+    # what a shell started with -c runs is looked at as a command of its own
+    inner=$(printf '%s' "$line" | sed -E "s/(^|[[:space:]\/])(ba|da|z)?sh[[:space:]]+-l?c[[:space:]]+[\"']/\1/")
+    if printf '%s' "$inner" | grep -Eq '(^|[[:space:](/])git[[:space:]].*push([[:space:])>"'\'']|$)'; then
+      # shellcheck disable=SC2086
+      if (set -- $inner; pushes_base "$@"); then
+        echo "git push to $base, the base branch of this release: only a person joins a release into it"
+        return 0
+      fi
     fi
+  fi
+  if printf '%s' "$line" | grep -Eq '(^|[[:space:](])git[[:space:]].*push([[:space:])]|$)'; then
     if printf '%s' "$line" | grep -Eq '(^|[[:space:]])(--force([[:space:]=]|$)|--force-with-lease|-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|$)|\+[^[:space:]])'; then
       if printf '%s' "$line" | grep -Eq '(^|[[:space:]:/+])(main|master)([[:space:]]|$)' || [ "$branch" = main ] || [ "$branch" = master ]; then
         echo "git push --force to the main branch"
@@ -164,30 +186,38 @@ try {
   foreach ($line in ($joined -split '[;&|\r\n]+')) {
     $line = $line.Trim()
     if (-not $line) { continue }
-    if ($line -match '(^|\s|\()git\s.*push(\s|\)|$)') {
+    $inner = $line -replace '(^|[\s/\\])(ba|da|z)?sh\s+-l?c\s+["'']', '$1'
+    if ($inner -match '(^|\s|\(|/|\\)git(\.exe)?\s.*push(\s|\)|>|"|''|$)') {
       $base = [string]$env:KANBAN_BASE_BRANCH
       if ($base) {
-        $seen = $false; $n = 0; $git = $false; $hit = $false; $skip = $false
-        foreach ($raw1 in ($line -split '\s+')) {
-          $t = $raw1 -replace '["''()]', ''
+        $seen = $false; $n = 0; $git = $false; $hit = $false; $skip = $false; $dir = ''; $atDir = $false
+        foreach ($raw1 in ($inner -split '\s+')) {
+          $t = $raw1 -replace '["''()$`]', ''
+          if ($atDir) { $atDir = $false; $dir = $t; continue }
           if ($skip) { $skip = $false; continue }
           if (-not $seen) {
             if (-not $git) { $git = $t -match '(^|[\\/])git(\.exe)?$' }
-            elseif ($t -cin @('-C', '-c', '--git-dir', '--work-tree', '--namespace')) { $skip = $true }
+            elseif ($t -ceq '-C') { $atDir = $true }
+            elseif ($t -cin @('-c', '--git-dir', '--work-tree', '--namespace')) { $skip = $true }
             elseif ($t -eq 'push') { $seen = $true }
             elseif ($t -notmatch '^-') { break }
             continue
           }
           if ($t -in @('--all', '--mirror', '--branches', ':', '+:')) { $hit = $true; continue }
           if ($t -in @('-o', '--push-option', '--receive-pack', '--exec')) { $skip = $true; continue }
-          if ($t -match '^-|>|^#') { continue }
+          if ($t -match '^-|^#') { continue }
+          $t = $t -replace '>.*$', ''
+          if ($t -match '^\d?$') { continue }
           $n++
           if ($n -eq 1) { continue }
           $dst = ($t -replace '^\+', '') -replace '^.*:', '' -replace '^(refs/)?heads/', ''
-          if ($dst -in @('HEAD', '@')) { $dst = $branch }
-          if ($dst -ceq $base) { $hit = $true }
+          if ($dst -in @('HEAD', '@')) { $dst = if ($dir) { & git -C $dir symbolic-ref --short HEAD 2>$null } else { & git symbolic-ref --short HEAD 2>$null } }
+          # a pattern such as refs/heads/* takes the base branch with it
+          if ($dst -and $base -clike $dst) { $hit = $true }
         }
-        if ($seen -and $n -le 1 -and $branch -ceq $base) { $hit = $true }
+        $here = if ($dir) { & git -C $dir symbolic-ref --short HEAD 2>$null } else { & git symbolic-ref --short HEAD 2>$null }
+        if (-not $here -and -not $dir) { $here = $branch }
+        if ($seen -and $n -le 1 -and $here -ceq $base) { $hit = $true }
         if ($hit) { $reason = "git push to $base, the base branch of this release: only a person joins a release into it"; break }
       }
       $forced = $line -match '(^|\s)(--force(\s|=|$)|--force-with-lease|-[a-zA-Z]*f[a-zA-Z]*(\s|$)|\+\S)'
