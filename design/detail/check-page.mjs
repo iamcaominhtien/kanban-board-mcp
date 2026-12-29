@@ -18,7 +18,13 @@ export function audit({ width, words, touch, typed }) {
     const layers = [];
     for (let n = el; n; n = n.parentElement) {
       // the painting of Home is a picture under everything: nothing may stand on it without a ground of its own
-      if (n.classList.contains('desk')) { faults.push(`${name(el)} stands straight on the painting: it needs a ground of its own`); break; }
+      if (n.classList.contains('desk')) {
+        // The one exception is the bare clock of the lock screen (LkNames): its halo, a text shadow, is its ground
+        const halo = el.closest('[data-halo]') && style(el).textShadow.match(/rgba?\([^)]*\)/)?.[0];
+        if (halo) layers.push({ ...parse(halo), a: 1 });
+        else faults.push(`${name(el)} stands straight on the painting: it needs a ground of its own`);
+        break;
+      }
       if (style(n).backgroundImage !== 'none') faults.push(`${name(n)} has a picture as its ground: the contrast cannot be checked`);
       layers.push(parse(style(n).backgroundColor));
       if (layers.at(-1).a === 1) break;
@@ -44,6 +50,8 @@ export function audit({ width, words, touch, typed }) {
     const el = node.parentElement;
     if (!node.textContent.trim() || hidden(el) || behind(el)) continue;
     legible(el);
+    // what a script writes when it has nothing to say; a page that writes about such a word quotes it
+    if (/(?<![“"])(?:\bundefined\b|\bNaN\b|\[object )/.test(node.textContent)) faults.push(`${name(el)} says what no person wrote`);
     // text of a control that no rule gives a type is in the browser's own small one, which no table says
     if (typed && style(el).fontSize === '13.3333px') faults.push(`${name(el)} is drawn in the browser’s own type size, not in one of tokens.css`);
     const range = document.createRange();
@@ -55,12 +63,16 @@ export function audit({ width, words, touch, typed }) {
       letters.setEnd(node, index + word.length);
       if (new Set([...letters.getClientRects()].map((b) => Math.round(b.top))).size > 1) { faults.push(`the word “${word}” of ${name(el)} is broken in the middle`); break; }
     }
-    let cut = false, floats = false;
+    let cut = false, floats = false, shown = boxes;
     for (let n = el; n && n !== stage.parentElement; n = n.parentElement) {
       const s = style(n);
       if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && s.display !== 'inline') { if (n.scrollWidth > n.clientWidth + 1 && n.clientWidth < 60) faults.push(`the text ${name(el)} is cut to ${n.clientWidth} px, which nobody can read`); cut = true; break; }
       if (s.webkitLineClamp !== 'none' && s.overflowY !== 'visible') { cut = true; break; } // cut after so many lines, on purpose
-      if (/auto|scroll/.test(`${s.overflowY} ${s.overflowX}`) ) { if (n.scrollWidth > n.clientWidth + 1) faults.push(`${name(n)} scrolls sideways`); if (n.scrollHeight > n.clientHeight + 1 && n.clientHeight < 40) faults.push(`the text ${name(el)} scrolls in a box of ${n.clientHeight} px, which nobody can read`); cut = true; break; }
+      if (/auto|scroll/.test(`${s.overflowY} ${s.overflowX}`) ) { if (n.scrollWidth > n.clientWidth + 1) faults.push(`${name(n)} scrolls sideways`); if (n.scrollHeight > n.clientHeight + 1 && n.clientHeight < 40) faults.push(`the text ${name(el)} scrolls in a box of ${n.clientHeight} px, which nobody can read`);
+        // what the box shows of the text can still stand on another text
+        const port = n.getBoundingClientRect();
+        shown = boxes.map((b) => ({ left: Math.max(b.left, port.left), right: Math.min(b.right, port.right), top: Math.max(b.top, port.top), bottom: Math.min(b.bottom, port.bottom) })).filter((b) => b.right > b.left && b.bottom > b.top);
+        cut = true; break; }
       if (s.display === 'inline' || s.display === 'contents') continue;
       const box = n.getBoundingClientRect();
       const bad = boxes.find((b) => b.left < box.left - 1 || b.right > box.right + 1 || b.top < box.top - 4 || b.bottom > box.bottom + 4);
@@ -68,7 +80,8 @@ export function audit({ width, words, touch, typed }) {
       if (s.position === 'absolute') { floats = true; break; }
     }
     if (!cut && boxes.some((b) => b.left < 0 || b.right > width + 1)) faults.push(`the text ${name(el)} is outside the window`);
-    if (!cut) texts.push({ el, boxes, layer: el.closest('.pop, .dialog, .toast, .panel, .tray, .screen-num'), floats });
+    if (!cut && el.closest('.desk') && !el.closest('[inert]') && boxes.some((b) => b.bottom > stage.getBoundingClientRect().bottom + 1)) faults.push(`the text ${name(el)} runs off the foot of the window`);
+    if (!cut || shown !== boxes) texts.push({ el, boxes: shown, layer: el.closest('.pop, .dialog, .toast, .panel, .tray, .screen-num, .ask, .take-all, .waiter, .calm-row, .card-tag, .toast-call, .sys-note, .more-tile'), floats });
   }
   for (let i = 0; i < texts.length; i += 1) for (let j = i + 1; j < texts.length; j += 1) {
     const [a, b] = [texts[i], texts[j]];
@@ -92,6 +105,40 @@ export function audit({ width, words, touch, typed }) {
   for (const svg of stage.querySelectorAll('svg')) { const box = svg.getBoundingClientRect(); const s = style(svg); if (s.display !== 'none' && s.visibility !== 'hidden' && svg.checkVisibility() && (box.width < 1 || box.height < 1)) faults.push(`a drawing of ${name(svg.parentElement)} has no size, so nobody sees it`); }
   if (document.documentElement.scrollWidth > width) faults.push(`the page is ${document.documentElement.scrollWidth} px wide, more than the window`);
 
+  // ---- what stands in front of Home: each control takes the click on itself, and nobody who waits covers a number
+  const FRONT = '.ask, .take-all, .waiter, .more-tile, .toast-call, .calm-row, .panel, .call-tab, .sys-note';
+  const usable = (el) => el.closest(FRONT) && !el.closest('[inert]') && !hidden(el) && el.getAttribute('aria-disabled') !== 'true' && !el.disabled;
+  const scroller = (el) => { let node = el.parentElement; while (node && node !== stage && !/auto|scroll/.test(style(node).overflowY)) node = node.parentElement; return node === stage ? null : node; };
+  for (const el of stage.querySelectorAll('.desk button, .desk input')) {
+    if (!usable(el)) continue;
+    const box = el.getBoundingClientRect();
+    // what a scrolling box hides is not covered: the person scrolls to it
+    const port = scroller(el)?.getBoundingClientRect() ?? all;
+    const points = [0.5, 0.12, 0.88].flatMap((x) => [0.5, 0.2, 0.8].map((y) => [box.left + box.width * x, box.top + box.height * y]))
+      .filter(([x, y]) => x > port.left && x < port.right && y > port.top && y < port.bottom && x >= 0 && y >= 0 && x < innerWidth && y < innerHeight);
+    const cover = points.map(([x, y]) => document.elementFromPoint(x, y)).find((top) => top && !el.contains(top) && !top.contains(el) && !top.closest('[role="listbox"], [role="menu"]')); // an open list lies over what is under it
+    if (cover) faults.push(`the control ${name(el)} is partly under ${name(cover.closest('[data-v]') ?? cover)}: a click there does something else`);
+  }
+  // the figure of one who waits lets a click through to what lies under it, which then cannot be seen: measured, not clicked
+  for (const figure of stage.querySelectorAll('.waiter > .cast')) for (const el of stage.querySelectorAll('.ask button, .ask input, .take-all')) {
+    if (!usable(el)) continue;
+    const [p, q] = [figure.getBoundingClientRect(), el.getBoundingClientRect()];
+    const shared = Math.max(0, Math.min(p.right, q.right) - Math.max(p.left, q.left)) * Math.max(0, Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top));
+    if (shared > 0.12 * q.width * q.height) faults.push(`${name(figure)} stands on the control ${name(el)}: nobody sees what it says`);
+  }
+  // a line that says what just happened, scrolled out of sight
+  for (const el of stage.querySelectorAll('.panel .line')) {
+    const port = scroller(el)?.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    if (port && !hidden(el) && (box.bottom > port.bottom + 1 || box.top < port.top - 1)) faults.push(`${name(el)} is below what can be seen: the person has to scroll to it`);
+  }
+  const waiting = [...stage.querySelectorAll('.lock-asks, .lock-face')].filter((el) => !el.closest('.lock-mini'));
+  const behindThem = [...stage.querySelectorAll('.wg, .tk, .lock-time, .lock-pass')].filter((el) => !el.closest('.lock-mini'));
+  for (const el of waiting) for (const other of behindThem) {
+    const [p, q] = [el.getBoundingClientRect(), other.getBoundingClientRect()];
+    if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) faults.push(`${name(el)} covers ${name(other)}`);
+  }
+
   // ---- the area that can be clicked
   if (touch) for (const el of stage.querySelectorAll('button, input, textarea, a, [tabindex="0"]')) {
     if (behind(el) || hidden(el)) continue;
@@ -114,7 +161,7 @@ export function audit({ width, words, touch, typed }) {
     faults: [...new Set(faults)], fields: [...new Set([...stage.querySelectorAll('[data-f]')].flatMap((el) => el.dataset.f.split(', ')))], parts: [...new Set([...stage.querySelectorAll('[data-el]')].map((el) => el.dataset.el))],
     goals: [...new Set([...stage.querySelectorAll('[data-to]')].map((el) => el.dataset.to))],
     goOff: stage.querySelector('[data-el="go"] > [aria-disabled]') !== null,
-    picture: stage.innerHTML.replace(/ data-(?:to|focus|el|f|v)(?:="[^"]*")?/g, ''),
+    picture: stage.innerHTML.replace(/ data-(?:to|pick|then|focus|el|f|v)(?:="[^"]*")?/g, ''),
   };
 }
 
@@ -192,8 +239,8 @@ export function measure({ rows }) {
   return [...done.values()].map((d) => ({ part: d.part, cells: [d.name, d.v.size, d.v.padding, d.v.gap, d.v.radius, d.v.colours, d.v.type, d.v.layer, d.v.cursor || 'default', d.area || 'not clickable', d.tab ? 'in reading order' : 'not reached', d.says, [...d.fields].join(', ') || 'fixed words', d.shift || 'none'] }));
 }
 
-/** Plays every move of this page fast, to its end and then again with a jump in the middle. Returns the ones that end wrong. */
-export async function play() {
+/** Plays every move of this page fast, to its end and then again with a jump in the middle. Returns the ones that end wrong. `part` of `of`: only every so manieth state, for several pages at once. */
+export async function play({ part = 0, of = 1 } = {}) {
   const { KB, STATES } = window;
   const stage = document.querySelector('.stage');
   const wrong = [];
@@ -201,7 +248,7 @@ export async function play() {
   const drawn = () => stage.innerHTML;
   const left = () => stage.getAnimations({ subtree: true }).length;
   KB.state.rate = 60;
-  for (const row of STATES.filter((r) => ids.has(r.id))) for (const m of row.moves.filter((x) => ids.has(x.to))) {
+  for (const row of STATES.filter((r) => ids.has(r.id)).filter((_, i) => i % of === part)) for (const m of row.moves.filter((x) => ids.has(x.to))) {
     KB.show(m.to);
     const goal = drawn();
     KB.show(row.id);
@@ -215,6 +262,18 @@ export async function play() {
   }
   KB.state.rate = 1;
   return wrong;
+}
+
+/** The moves of a clock that fade in, a second time, a part that is already there with the same words: it would blink. */
+export function twice() {
+  const { KB, STATES } = window;
+  const stage = document.querySelector('.stage');
+  const ids = new Set(KB.ids());
+  const words = (id, part) => { KB.show(id); return [...stage.querySelectorAll(`[data-el="${part}"]`)].map((n) => n.textContent).join('|'); };
+  return STATES.filter((r) => ids.has(r.id)).flatMap((r) => r.moves.filter((m) => ids.has(m.to) && /\bpass(?:es)?\b|\bends\b/.test(m.start)).flatMap((m) => m.changes
+    .filter((c) => c.on === 'to' && c.property === 'opacity' && Number(c.from) === 0 && !m.changes.some((x) => x.on === 'from' && x.part === c.part))
+    .filter((c) => { const now = words(r.id, c.part); return now !== '' && now === words(m.to, c.part); })
+    .map((c) => `${r.id} → ${m.to}: “${c.part}”`)));
 }
 
 /** Plays each move that a click or a key on a control starts, with the focus on that control. Returns the ones after which nothing on the page has the focus. */
@@ -241,4 +300,55 @@ export async function focused() {
   }
   KB.state.rate = 1;
   return lost;
+}
+
+/** The ground point of a sheet: the lowest visible row of its first frame (320 px), and the middle of what stands on it. */
+export async function feet(url) {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const ground = (frame) => {
+    const g = new OffscreenCanvas(320, 320).getContext('2d');
+    g.drawImage(img, -320 * frame, 0);
+    const { data } = g.getImageData(0, 0, 320, 320);
+    const solid = (x, y) => data[(y * 320 + x) * 4 + 3] > 128;
+    const across = (y) => Array.from({ length: 320 }, (_, x) => x).filter((x) => solid(x, y));
+    let y = 320;
+    while (y > 1 && !across(y - 1).length) y -= 1;
+    const low = Array.from({ length: 6 }, (_, i) => across(Math.max(0, y - 1 - i))).flat();
+    // an empty frame has no ground point: NaN, which the rule reports
+    return low.length ? { x: (Math.min(...low) + Math.max(...low) + 1) / 2, y } : { x: NaN, y: NaN };
+  };
+  return { first: ground(0), last: ground(img.width / 320 - 1) };
+}
+
+/**
+ * What a call shows just now, read from the page alone: who is in front, how many stand in the row, are being sent or
+ * wait for later, and the controls a person can press, with those that do nothing. `press` presses the control of that
+ * number first; `clock` lets the time of the state be over.
+ */
+export async function onCall({ press = null, clock = false } = {}) {
+  const stage = document.querySelector('.stage');
+  const FRONT = '.ask, .take-all, .waiter, .more-tile, .toast-call, .calm-row, .panel, .call-tab, .sys-note, .lock-face';
+  const usable = () => [...stage.querySelectorAll('button')].filter((b) => b.closest(FRONT) && !b.closest('[inert], .is-busy') && b.getAttribute('aria-disabled') !== 'true');
+  if (press !== null) usable()[press].click();
+  if (clock) await window.KB.over();
+  // a click is over after its own microtasks: motion is off here
+  await new Promise((done) => { setTimeout(done, 0); });
+  const count = (css) => stage.querySelectorAll(css).length;
+  const number = (el) => Number(/\d+/.exec(el?.textContent ?? '')?.[0] ?? 0);
+  const later = [...stage.querySelectorAll('.calm-chip, .panel .ask-line')].find((el) => /for later/.test(el.textContent));
+  const list = stage.querySelector('[data-modal]');
+  const tab = stage.querySelector('.call-badge');
+  const controls = usable();
+  // the window over another app shows only the one in front: the page says who else waits (corner.html)
+  const told = stage.querySelector('[data-moment]');
+  const moment = told ? JSON.parse(told.dataset.moment) : null;
+  const waits = { row: count('.waiter') + number(stage.querySelector('.more-tile')) + number(tab), later: number(later) };
+  return {
+    state: stage.dataset.state, listed: Boolean(list),
+    front: stage.querySelector('.ask .ask-head b')?.textContent ?? '', news: Boolean(stage.querySelector('.ask')) && !stage.querySelector('.ask-later'),
+    row: moment && !tab ? moment.row.length : waits.row, lines: count('[data-line]'), later: moment ? moment.later.length : waits.later,
+    controls: controls.map((b) => ({ words: b.getAttribute('aria-label') ?? b.textContent, el: b.dataset.el ?? '', leads: Boolean(b.dataset.to) })),
+  };
 }

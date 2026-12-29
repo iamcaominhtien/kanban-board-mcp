@@ -7,11 +7,12 @@
 //   node design/detail/check.mjs --lists         only the lists and the source text, no browser
 // It needs Playwright with Chromium: installed for the project, or found through NODE_PATH.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { measure, audit, play, focused } from './check-page.mjs';
-import { blinks, knownField } from './rules.mjs';
+import { measure, audit, play, twice, focused, feet, onCall } from './check-page.mjs';
+import { blinks, again, late, flashes, soundFaults, groundFaults, knownField } from './rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -22,15 +23,17 @@ const file = (name) => path.join(HERE, name);
 const sample = () => JSON.parse(fs.readFileSync(path.join(HERE, '..', 'home', 'home-snapshot.json'), 'utf8'));
 const read = (name) => fs.readFileSync(file(name), 'utf8');
 
-const SCREENS = { criteria: 'A2', question: 'A3', outside: 'A4', checks: 'A5', release: 'A6', goal: 'A7a', plan: 'A7b', drive: 'A8', rules: 'A9', go: 'A10a', releasepage: 'A10b', home: 'B6', widgets: 'B7a', gallery: 'B8a', layouts: 'B8b', desktop: 'B10', apps: 'B15', screens: 'B20' };
+const SCREENS = { criteria: 'A2', question: 'A3', outside: 'A4', checks: 'A5', release: 'A6', goal: 'A7a', plan: 'A7b', drive: 'A8', rules: 'A9', go: 'A10a', releasepage: 'A10b', home: 'B6', widgets: 'B7a', gallery: 'B8a', layouts: 'B8b', desktop: 'B10', apps: 'B15', screens: 'B20', cast: 'B9', call: 'B13', corner: 'B14', lock: 'B11' };
 const WIDTHS = [1280, 820, 390];
 /** The pages of Home (B0a): they fill the window at the design size of its ratio and have one look, the painting's. */
-export const HOME = ['home', 'widgets', 'gallery', 'layouts', 'desktop', 'apps', 'screens'];
+export const HOME = ['home', 'widgets', 'gallery', 'layouts', 'desktop', 'apps', 'screens', 'cast', 'call', 'corner', 'lock'];
 /** The windows a screen is looked at in. `main` is the one its parts, clicks and values are read in; `shot` names its picture. */
 const view = (width, height, o = {}) => ({ width, height, theme: 'light', zoom: null, touch: false, shot: null, main: false, ...o });
 export const viewsOf = (screen) => (HOME.includes(screen)
   ? [view(1600, 1000, { main: true, touch: true }), view(2560, 1080, { shot: 'png', touch: true }), view(1280, 800, { shot: 'small.png', touch: true }),
-    view(1920, 1080, { touch: true }), view(1080, 1920, { touch: true }), view(1920, 1080, { zoom: 1.25, touch: true }), view(1920, 1080, { zoom: 1.5, touch: true })]
+    view(1920, 1080, { touch: true }), view(1080, 1920, { touch: true }), view(1920, 1080, { zoom: 1.25, touch: true }), view(1920, 1080, { zoom: 1.5, touch: true }),
+    // the corner window is also drawn at the 200% scale of a display
+    ...(screen === 'corner' ? [view(1920, 1080, { zoom: 2, touch: true })] : [])]
   : WIDTHS.flatMap((width) => ['light', 'dark'].map((theme) => view(width, 480, {
     theme, touch: width < 1100, main: width === 1280 && theme === 'light', shot: { '1280 light': 'png', '390 light': '390.png', '1280 dark': 'dark.png' }[`${width} ${theme}`] ?? null,
   }))));
@@ -78,7 +81,7 @@ set_aside | Leave it or Move out | moved_out
 set_aside | Accept anyway | in
 checking | Accept anyway | in`.split('\n');
 
-const faults = [];
+export const faults = [];
 const fault = (where, rule) => faults.push(`${where}: ${rule}`);
 
 // ---- names of tokens.css
@@ -93,7 +96,7 @@ function tokens() {
 const text = (v) => typeof v === 'string' && v.trim() !== '';
 const describe = (c) => `${c.part}: ${c.property} ${c.from} → ${c.to}, ${c.ms} ms${c.delay ? ` after ${c.delay} ms` : ''}, ${c.curve}`;
 export const motionOf = (row) => {
-  const moves = (row.moves ?? []).map((m) => `${m.start} → ${m.to}: ${(m.changes ?? []).map(describe).join('; ')}; reduced: ${m.reduced}`);
+  const moves = (row.moves ?? []).map((m) => `${m.start} → ${m.to}: ${(m.changes ?? []).map(describe).join('; ')}${m.sound ? `; sound: ${m.sound}` : ''}; reduced: ${m.reduced}`);
   const runs = (row.runs ?? []).map((c) => `goes on: ${describe(c)}${c.repeat ? ', again and again' : ''}`);
   return [...runs, ...moves].join(' / ') || 'nothing moves';
 };
@@ -159,9 +162,10 @@ function checkRows(rows, names) {
       for (const c of m.changes ?? []) checkChange(where, c, names);
     }
     for (const c of r.runs ?? []) checkChange(`${at}, goes on`, c, names);
-    if (HOME.includes(r.screen)) for (const f of blinks(r)) fault(at, f);
+    if (HOME.includes(r.screen)) for (const f of [...blinks(r), ...again(r), ...late(r), ...flashes(r)]) fault(at, f);
     if (r.motion !== motionOf(r)) fault(at, 'the field motion is not the text of its moves: run check.mjs --write');
   }
+  for (const [id, f] of soundFaults(rows)) fault(id, f);
   for (const [screen, ticket] of Object.entries(SCREENS)) if (!rows.some((r) => r.screen === screen && r.tickets?.includes(ticket))) fault(screen, `no state names ${ticket}`);
 }
 /** The states and the moves of the release and of its tickets are the tables of A6, no more and no less. */
@@ -262,30 +266,106 @@ async function browser() {
   }
   throw new Error('Playwright was not found. Install it for the project, or name its folder: NODE_PATH=$(npm root -g) node design/detail/check.mjs');
 }
-/** Opens one screen and looks at each of its states in every width and both looks. */
+/** The ground point of every character sheet, measured on its first and last frame, against the rule of rules.mjs. */
+async function ground(chromium, names) {
+  const dir = file('../../ui/src/home/assets/characters');
+  const page = await chromium.newPage();
+  try {
+    const points = {};
+    for (const art of fs.readdirSync(dir).filter((f) => f.endsWith('_art.webp')).sort((a, b) => a.localeCompare(b))) {
+      const [role, state] = art.split('_');
+      points[role] ??= {};
+      points[role][state] = await page.evaluate(feet, `data:image/webp;base64,${fs.readFileSync(path.join(dir, art)).toString('base64')}`);
+    }
+    // --foot-sit is a `translate` in shares of the 320 px frame
+    const [x = 0, y = 0] = (names.get('--foot-sit') ?? '').split(/\s+/).map((v) => (Number.parseFloat(v) * 320) / 100 || 0);
+    // the shift counts only if the pages apply it to the sitting sheets
+    const applied = fs.readFileSync(file('cast.css'), 'utf8').split('}').some((rule) => ['is-rest', 'is-stuck', 'translate: var(--foot-sit)'].every((part) => rule.includes(part)));
+    const unused = applied ? [] : ['cast.css does not move the sitting sheets by --foot-sit'];
+    return [...unused, ...groundFaults(points, { x, y })];
+  } finally { await page.close(); }
+}
+
+/** The screens on which one click leads to a moment that no list names: they are clicked through, `walks` times. */
+const WALKED = { call: ['call.caller.asking', 'call.row.eight', 'call.take_all.two', 'call.take_all.sent'], corner: ['corner.window.shown', 'corner.tab.three', 'corner.tab.nine'] };
+/** Numbers from 0 to 1 that look random and are the same in every run. */
+function dice(seed) {
+  let at = seed;
+  return () => { at = (at * 48271) % 2147483647; return at / 2147483647; };
+}
+/** Whether a click lost a question: as many are on the page after it as before, but for news that was read and what was sent. */
+export function lost(before, after, pressed) {
+  if (before.listed || after.listed) return null;
+  const all = (v) => (v.front ? 1 : 0) + v.row + v.lines + v.later;
+  const read = before.news && /^opt-/.test(pressed.el) ? 1 : 0;
+  const sent = /\.sent/.test(before.state) ? before.lines : 0; // its 10 s can end while it is looked at
+  const gone = all(before) - all(after) - read;
+  return gone === 0 || (sent > 0 && gone === sent) ? null : `${all(before)} were on the page and ${all(after)} are after “${pressed.words}”`;
+}
+/** Clicks at random through a call: nobody is lost, every control does something, and the page keeps the rules of a state. */
+export async function wander(page, screen, view, steps = 45) {
+  await page.setViewportSize({ width: view.width, height: view.height });
+  await page.evaluate(() => { window.KB.set({ theme: 'light', width: null, zoom: null, touch: false }); Object.assign(window.KB.state, { rate: 60, reduced: true }); });
+  for (const [i, start] of WALKED[screen].entries()) {
+    const roll = dice(503 + i);
+    await page.evaluate((id) => window.KB.show(id), start);
+    let now = await page.evaluate(onCall, {});
+    const way = [];
+    for (let n = 0; n < steps && now.controls.length; n += 1) {
+      // mostly the time of a cheer passes, sometimes a click comes before it is over; the 10 s of a line pass seldom
+      const passes = roll() < ({ answered: 0.7, locked: 0.7, sent: 0.15, sent_two: 0.15, sent_many: 0.15 }[now.state.split('.').pop()] ?? 0);
+      const at = Math.floor(roll() * now.controls.length);
+      const pressed = passes ? { words: 'the time passes', el: 'clock' } : now.controls[at];
+      way.push(pressed.words);
+      const next = await page.evaluate(onCall, passes ? { clock: true } : { press: at });
+      const where = `${start} (${view.width}×${view.height}), after ${way.slice(-3).map((w) => `“${w}”`).join(', ')}`;
+      const found = [lost(now, next, pressed), ...next.controls.filter((c) => !c.leads).map((c) => `“${c.words}” does nothing in ${next.state}`)].filter(Boolean);
+      const { faults: seen } = await page.evaluate(audit, { width: view.width, words: [], touch: false, typed: true });
+      for (const f of [...found, ...seen]) fault(where, f);
+      if (found.length || seen.length) break;
+      now = next;
+    }
+  }
+  await page.evaluate(() => Object.assign(window.KB.state, { rate: 1, reduced: false }));
+}
+
+/** Runs `job` when fewer than one job for each processor is at work: every page of the browser is a job. */
+const waiting = [];
+let free = Math.max(2, os.availableParallelism());
+async function turn(job) {
+  if (free > 0) free -= 1; else await new Promise((go) => { waiting.push(go); });
+  try { return await job(); } finally { const next = waiting.shift(); if (next) next(); else free += 1; }
+}
+/** Opens one screen and looks at each of its states in every width and both looks; each view and each kind of play has a page of its own. */
 async function drive(chromium, screen, rows, shots) {
   const views = viewsOf(screen);
   const main = views.find((v) => v.main);
   const size = { width: main.width, height: main.height };
-  const context = await chromium.newContext({ viewport: size });
-  const page = await context.newPage();
-  let current = `${screen}.html`;
-  page.on('pageerror', (e) => fault(current, `the page has an error: ${e.message}`));
-  page.on('console', (m) => m.type() === 'error' && fault(current, `the page has an error: ${m.text()}`));
-  page.on('request', (r) => /^(?:https?|wss?):/.test(r.url()) && fault(current, `the page asks the network for ${r.url()}`));
-  // the browser reads the list this run reads, also when states.js is old
-  await page.route('**/states.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `window.STATES = ${JSON.stringify(rows)};` }));
-  await page.goto(`${pathToFileURL(file(`${screen}.html`))}?bar=0&still=1`);
-  await page.evaluate(() => document.fonts.ready);
   const mine = rows.filter((r) => r.screen === screen);
   const parts = {}, off = {}, seen = new Map();
-  for (const v of views) {
+  const address = `${pathToFileURL(file(`${screen}.html`))}?bar=0&still=1`;
+  /** A page of this screen for one job. The job names what it looks at, for an error of the page. */
+  const open = (job) => turn(async () => {
+    const context = await chromium.newContext({ viewport: size });
+    try {
+      const page = await context.newPage();
+      let current = `${screen}.html`;
+      page.on('pageerror', (e) => fault(current, `the page has an error: ${e.message}`));
+      page.on('console', (m) => m.type() === 'error' && fault(current, `the page has an error: ${m.text()}`));
+      page.on('request', (r) => /^(?:https?|wss?):/.test(r.url()) && fault(current, `the page asks the network for ${r.url()}`));
+      // the browser reads the list this run reads, also when states.js is old
+      await page.route('**/states.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `window.STATES = ${JSON.stringify(rows)};` }));
+      await page.goto(address);
+      await page.evaluate(() => document.fonts.ready);
+      return await job(page, (what) => { current = what; });
+    } finally { await context.close(); }
+  });
+  const look = (v) => open(async (page, name) => {
     await page.setViewportSize({ width: v.width, height: v.height });
     await page.evaluate((o) => window.KB.set(o), { theme: v.theme, width: null, zoom: v.zoom, touch: HOME.includes(screen) && v.shot === 'small.png' });
     for (const r of mine) {
-      current = r.id;
+      name(r.id);
       const at = `${r.id} (${called(v)})`;
-      const before = faults.length;
       const drawn = await page.evaluate((id) => { try { window.KB.show(id); return null; } catch (e) { return e.message; } }, r.id);
       if (drawn !== null) { if (v.main) fault(r.id, `has no picture: ${screen}.html cannot draw it (${drawn})`); continue; }
       const result = await page.evaluate(audit, { width: v.width, words: r.words.split(' | ').filter(Boolean), touch: v.touch, typed: !BEFORE_A0C.includes(screen) });
@@ -298,31 +378,37 @@ async function drive(chromium, screen, rows, shots) {
         if (seen.has(result.picture) && seen.get(result.picture).part === r.part) fault(r.id, `looks the same as ${seen.get(result.picture).id}`);
         else seen.set(result.picture, r);
       }
-      for (const f of result.faults) if (faults.length - before < 6) fault(at, f);
+      for (const f of result.faults.slice(0, 6)) fault(at, f);
       if (v.shot) await page.screenshot({ path: path.join(shots, `${r.id}.${v.shot}`), fullPage: true, animations: 'disabled' });
     }
     if (v.main && !HOME.includes(screen)) {
-      await page.goto(`${pathToFileURL(file(`${screen}.html`))}?bar=0&still=1&before=1`);
+      await page.goto(`${address}&before=1`);
       await page.screenshot({ path: path.join(shots, `before-${screen}.png`), fullPage: true });
       const result = await page.evaluate(audit, { width: v.width, words: [], touch: false });
       for (const f of result.faults) fault(`${screen}.html, before`, f);
-      await page.goto(`${pathToFileURL(file(`${screen}.html`))}?bar=0&still=1`);
     }
-  }
+  });
   // every move is played fast, to its end and once with an interruption: what is left is the state it leads to, whole
-  await page.setViewportSize(size);
-  await page.evaluate((o) => window.KB.set(o), { theme: 'light', width: null, zoom: null, touch: false });
-  current = `${screen}.html, moves`;
-  for (const f of await page.evaluate(play)) fault(f, 'after the move the page is not the state it leads to');
-  for (const f of await page.evaluate(focused)) fault(f, 'nothing on the page has the focus: the keyboard starts again at the top');
-  const drawnToo = await page.evaluate(() => window.KB.ids());
-  for (const id of drawnToo) if (!mine.some((r) => r.id === id)) fault(id, `${screen}.html draws it, but it is not in states.json`);
-  current = `${screen}.html`;
-  await page.setViewportSize(size);
+  const PARTS = mine.length > 40 ? 4 : 1;
+  const moves = (part) => open(async (page, name) => {
+    name(`${screen}.html, moves`);
+    for (const f of await page.evaluate(play, { part, of: PARTS })) fault(f, 'after the move the page is not the state it leads to');
+  });
+  const keyboard = () => open(async (page, name) => {
+    name(`${screen}.html, focus`);
+    for (const f of await page.evaluate(focused)) fault(f, 'nothing on the page has the focus: the keyboard starts again at the top');
+    if (HOME.includes(screen)) for (const f of await page.evaluate(twice)) fault(f, 'fades in although it stands there already');
+  });
+  const walks = WALKED[screen] ? views.filter((x) => x.main || x.height > x.width) : [];
+  const walk = (v) => open(async (page, name) => { name(`${screen}.html, clicked through`); await wander(page, screen, v); });
   // the values are read where the part is whole: a state that waits or failed comes last
   const whole = HOME.includes(screen) ? [...mine].sort((a, b) => Number(/loading|failed/.test(a.state)) - Number(/loading|failed/.test(b.state))) : mine;
-  const values = await page.evaluate(measure, { rows: whole.filter((r) => drawnToo.includes(r.id)).map((r) => ({ id: r.id, part: r.part })) });
-  await context.close();
+  const read = () => open(async (page) => {
+    const drawnToo = await page.evaluate(() => window.KB.ids());
+    for (const id of drawnToo) if (!mine.some((r) => r.id === id)) fault(id, `${screen}.html draws it, but it is not in states.json`);
+    return page.evaluate(measure, { rows: whole.filter((r) => drawnToo.includes(r.id)).map((r) => ({ id: r.id, part: r.part })) });
+  });
+  const [values] = await Promise.all([read(), keyboard(), ...Array.from({ length: PARTS }, (_, i) => moves(i)), ...views.map(look), ...walks.map(walk)]);
   return { parts, off, values };
 }
 /** Every element that a move changes is drawn in the state it is changed in. */
@@ -385,6 +471,7 @@ async function main() {
       fs.mkdirSync(shots, { recursive: true });
       for (const f of fs.readdirSync(shots)) if (screens.some((s) => f.startsWith(`${s}.`) || f === `before-${s}.png`)) fs.rmSync(path.join(shots, f));
       const results = await Promise.all(screens.map((s) => drive(chromium, s, rows, shots)));
+      if (screens.includes('cast')) for (const f of await ground(chromium, light)) fault('design/detail/tokens.css', f);
       checkParts(rows, Object.assign({}, ...results.map((r) => r.parts)), Object.assign({}, ...results.map((r) => r.off)));
       screens.forEach((s, i) => {
         const text = made(s, rows, kinds, results[i].values);

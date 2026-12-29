@@ -261,6 +261,63 @@
   --layer-menu: 30;
   --layer-dialog: 1000;
   --layer-bar: 2000; /* the bar of these pages, not part of the app */
+
+  /* ---- where things stand, B0b: only places, the pages count them for each window ---- */
+  /* a call on Home at 1600 × 1000: call.md, “Where things stand” */
+  --at-caller-x: 70px;
+  --at-caller-y: 330px;
+  --at-card-x: 520px;
+  --at-card-y: 420px;
+  --at-row-x: 1172px;
+  --at-row-y: 664px;
+  --at-row-step: 136px;
+  --at-take-y: 806px;
+  --at-line-y: 60px;
+  --at-line-step: 68px;
+  --at-list-y: 300px;
+  --at-tall-foot: 210px;
+  /* the same on an upright screen: from the foot, but for the first and the last */
+  --at-up-caller-x: 20px;
+  --at-up-caller: 1240px;
+  --at-up-card: 780px;
+  --at-up-tall-foot: 386px;
+  --at-up-row: 370px;
+  --at-up-take: 150px;
+  --at-up-list: 1140px;
+  --at-up-line: 126px;
+  /* a character on a card and on the shelf: cast.md */
+  --at-cast-right: 4px;
+  --at-cast-words: 118px;
+  --at-face-right: 10px;
+  --at-face-top: 8px;
+  --at-face-words: 64px;
+  --at-shelf-right: 200px;
+  --at-shelf-up: 188px;
+  --at-shelf-step: 180px;
+  --at-shelf-two: 36px;
+  /* a call over another app: corner.md */
+  --at-window-foot: 48px;
+  --at-window-caller-x: 568px;
+  --at-window-caller-y: 186px;
+  --at-window-card-x: 8px;
+  --at-window-card-foot: 60px;
+  --at-window-line-y: 330px;
+  --at-window-line-next: 28px;
+  --at-tab-foot: 132px;
+  --at-badge-out: 14px;
+  --at-badge-up: 16px;
+  --at-note-right: 24px;
+  --at-note-foot: 238px;
+  /* the lock screen, the clock from the top, the others above the foot: lock.md */
+  --at-clock-y: 40px;
+  --at-clock-y-wide: 44px;
+  --at-clock-y-upright: 166px;
+  --at-lock-columns: 722px;
+  --at-lock-columns-asks: 778px;
+  --at-lock-columns-upright: 1184px;
+  --at-lock-widgets: 260px;
+  --at-lock-banner: 252px;
+  --at-lock-password: 88px;
 }
 
 /* The look of the team's own pages (goal, plan, rules, release page), taken from the boards. Only the names change
@@ -457,6 +514,14 @@
   --column-two: 308px; /* two squares: a 2 × 1 widget and its gap */
   --column-two-back: -308px;
   --size-910: 910px;
+  --size-1000: 1000px; /* the height of the 16x10 design size */
+  --mask-fade: linear-gradient(to bottom, #000 78%, transparent); /* a long question fades where it goes on */
+  --scale-mini: 0.45; /* the lock screen and its widgets drawn small inside Settings */
+  --space-64: 64px;
+  --text-136: 136px; /* Lk916, the same on an upright screen */
+  --text-116: 116px; /* Lk169 and Lk219, the same on a wide screen */
+  --text-104: 104px; /* LkNames, the clock of the lock screen */
+  --shadow-clock: 0 2px 16px rgba(4, 10, 30, 0.9); /* the halo that keeps the bare clock readable on the painting */
   --ms-2000: 2000ms; /* one loop of a star: 16 frames of 125 ms (starry-night.json) */
   --ms-4000: 4000ms;
   --leading-num: 1.2; /* the big numbers of a widget: the least the glyphs of Bricolage fit in */
@@ -581,6 +646,84 @@
   --shadow-hit: inset 0 0 0 3px currentColor; /* the pointer is over a whole widget */
   --shadow-hit-pressed: inset 0 0 0 5px currentColor;
   --ring: #2f55b0; /* the focus ring on paper */
+  /* ---- characters, the call and the lock screen (B0b, cast.css) ---- */
+  /* the team colour a character's board takes; in the app it comes from the team */
+  --team-frontend: #2e6f40;
+  --team-backend: #4a48b8;
+  --team-docs: #b8327a;
+  --team-none: #4a5878; /* a team without a colour, and an outside AI */
+  --team-light: #6b6b3a; /* a very light team colour after it is darkened */
+  --dim-call: rgba(8, 14, 36, 0.7); /* Home behind a caller (CallTry) */
+  --glow-foot: rgba(6, 12, 32, 0.42); /* the shadow a caller stands on */
+  --shadow-call: 0 20px 50px rgba(5, 12, 34, 0.6); /* the question card of a call */
+  --shadow-tab: 0 10px 24px rgba(0, 0, 0, 0.45); /* the tab at the edge */
+  --app-ground: #1e2230; /* another app under the corner window: a mock */
+  --app-ink: #9aa4c0;
+  --app-line: #2b3145;
+  --app-accent: #7fb0ff;
+  --lock-line: #c9d4f2; /* the dashed edge of the password's place */
+  --rule-paper: #e6dab4; /* between two answers in a list */
+  --size-92: 92px;
+  --size-96: 96px;
+  --size-118: 118px;
+  --size-126: 126px;
+  --size-138: 138px;
+  --size-166: 166px;
+  --size-176: 176px;
+  --size-460: 460px;
+  --size-340: 340px;
+  --size-520: 520px;
+  --size-540: 540px;
+  --size-560: 560px;
+  --size-620: 620px;
+  --size-640: 640px;
+  --size-860: 860px; /* the window of a call over another app (#520) */
+  --size-756: 756px;
+  --size-1040: 1040px;
+  --size-pop-call: 30px; /* the square that points from a card to its speaker */
+  --space-7: 7px;
+  --space-26: 26px;
+  --space-48: 48px;
+  --space-118: 118px;
+  --space-204: 204px;
+  --radius-5: 5px;
+  --radius-30: 30px;
+  --text-29: 29px;
+  --leading-question: 1.12;
+  --tracking-lock: -0.02em;
+  /* a sheet moves one frame at a time: 320 px of the drawing each, 16 frames or 8 */
+  --strip-16: -4800px;
+  --strip-8: -2240px;
+  /* one loop of each state: frames × milliseconds of design/home/characters */
+  --ms-1040: 1040ms; /* ask */
+  --ms-1120: 1120ms; /* done */
+  --ms-1360: 1360ms; /* stuck */
+  --ms-1440: 1440ms; /* work */
+  --ms-1840: 1840ms; /* rest */
+  /* the times of a call */
+  --ms-200: 200ms; /* a fade where movement is reduced */
+  --ms-300: 300ms; /* Home dims */
+  --ms-320: 320ms; /* a card pops out */
+  --ms-400: 400ms; /* a new card takes no click yet */
+  --ms-1500: 1500ms; /* one cheer */
+  --ms-1800: 1800ms; /* one breath of the ring under a caller */
+  --ms-5000: 5000ms; /* a character that finished stays on its card */
+  --ms-8000: 8000ms; /* the dimming ends */
+  --ms-20000: 20000ms; /* the corner window shrinks */
+  --ms-30000: 30000ms;
+  --ms-600000: 600000ms; /* the one reminder after "Later" */
+  --curve-pop: cubic-bezier(0.2, 1.3, 0.4, 1); /* a card pops out of its speaker */
+  /* a sitting sheet stands 5 px left and 8 px up of 320 from a standing one: drawn so, every state has one ground point */
+  --foot-sit: -1.5625% -2.5%;
+  --foot-none: 0% 0%;
+  /* where a caller, the corner window and the walking lead come from */
+  --run-x: -420px;
+  --run-y: 60px;
+  --run-win: 300px;
+  --to-card-x: 700px; /* from the caller to the card of its ticket, when it goes back for later */
+  --to-card-y: -40px;
+  --walk-back: -79px; /* one stone of an 11-stone road */
+  --walk-step: 79px;
 }
 
 [data-look='dark'] {

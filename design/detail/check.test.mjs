@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { audit, twice } from './check-page.mjs';
+import { faults, lost, wander } from './check.mjs';
+import { groundFaults } from './rules.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let root;
@@ -19,8 +22,12 @@ const run = (dir, args) => new Promise((done) => {
 });
 /** A copy of this folder, changed by `change(tools)`, then checked. */
 async function check(change, args) {
-  const dir = fs.mkdtempSync(path.join(root, 'copy-'));
+  const top = fs.mkdtempSync(path.join(root, 'copy-'));
+  const dir = path.join(top, 'design', 'detail');
   fs.cpSync(HERE, dir, { recursive: true, filter: (f) => path.basename(f) !== 'shots' });
+  // the pages of Home draw with the pictures of the app, and their data is checked against the sample beside this folder
+  fs.symlinkSync(path.join(HERE, '..', '..', 'ui'), path.join(top, 'ui'), 'dir');
+  fs.symlinkSync(path.join(HERE, '..', 'home'), path.join(top, 'design', 'home'), 'dir');
   const edit = (name, from, to) => {
     const text = fs.readFileSync(path.join(dir, name), 'utf8');
     assert.ok(text.includes(from), `${name} has no “${from}”`);
@@ -111,6 +118,9 @@ finds('small text at 4.48:1', PAGE, line('color:var(--t-colour)'), /outside\.lis
 passes('pale text in a part that is inert, the way a dimmed board is drawn', PAGE, ({ edit }) => { line('color:var(--t-colour)')({ edit }); edit('outside.html', '<p style="color:var(--t-colour)">Some words</p>', '<p style="color:var(--t-colour)" inert>Some words</p>'); });
 passes('the big number of a screen, a window of its own, over the words', PAGE, ({ edit }) => edit('outside.html', '<p>None in the last 24 hours.', '<span class="screen-num" style="position:absolute">2</span><p>None in the last 24 hours.'));
 finds('a text straight on the painting of Home, with no ground of its own', PAGE, ({ edit }) => edit('outside.html', '<p>None in the last 24 hours.', '<div class="desk"><p>Some words</p></div><p>None in the last 24 hours.'), /outside\.list\.none .*stands straight on the painting/);
+finds('a text of a box that scrolls, under the text after it', PAGE, ({ edit }) => edit('outside.html', '<p>None in the last 24 hours.', '<div style="height:var(--size-48);overflow:auto"><p>Some words</p></div><p style="margin-top:calc(var(--size-48) * -1)">Other words</p><p>None in the last 24 hours.'), /outside\.list\.none .*is on /);
+finds('a line of Home that runs off the foot of the window', PAGE, ({ edit }) => edit('outside.html', '<p>None in the last 24 hours.', '<div class="desk"><p style="position:fixed;top:100%">Some words</p></div><p>None in the last 24 hours.'), /outside\.list\.none .*runs off the foot/);
+finds('a text that a script had nothing to put in', PAGE, line('', 'KAN-12, undefined'), /outside\.list\.none .*says what no person wrote/);
 finds('large text under 3:1', PAGE, line('color:var(--t-pale);font-size:var(--t-size)'), /outside\.list\.none .*contrast.* 2\.61:1, it needs 3:1/);
 finds('a contrast that is too low in the dark look only', PAGE, ({ edit }) => { const css = fs.readFileSync(path.join(HERE, 'tokens.css'), 'utf8'); const dark = css.slice(css.indexOf("[data-look='dark'] {")); const muted = /--muted: [^;]+;/.exec(dark)[0]; edit('tokens.css', dark, dark.replace(muted, '--muted: #444444;')); }, /, dark\).*contrast/);
 finds('a contrast that is too low while the pointer is over a row', PAGE, ({ edit }) => edit('parts.css', '.link-title.is-hover { color: var(--ink);', '.link-title.is-hover { color: var(--line);'), /outside\.list\.hover .*contrast/);
@@ -177,5 +187,113 @@ tests.push(['a release shows one frame of the one who works on it, not the whole
   assert.equal(await page.getAttribute('svg.svg-lead', 'width'), '72');
   assert.notEqual(await page.$eval('.desk', (el) => getComputedStyle(el).getPropertyValue('--road-band').trim()), '');
 })]);
+
+const run_ = { part: 'dim', on: 'to', property: 'opacity', from: 1, to: 0, ms: 200, delay: 0, curve: 'even', repeat: true };
+finds('a sound on a move that brings no call in', LISTS, ({ rows }) => rows((_, r) => { r('call.caller.hover').moves[0].sound = 'one soft sound'; }), /call\.caller\.hover: .*has a sound, but no call comes in/);
+finds('a second sound for the same call', LISTS, ({ rows }) => rows((_, r) => { const m = r('call.caller.coming').moves[0]; m.sound = 'one soft sound'; m.changes.push({ ...r('call.caller.quiet').moves[0].changes[0] }); }), /call\.caller\.coming: .*sounds again/);
+finds('a call that arrives without a sound', LISTS, ({ rows }) => rows((_, r) => { delete r('call.caller.quiet').moves[0].sound; }), /call\.caller\.quiet: .*a call arrives and has no sound/);
+finds('a screen of calls that never sounds', LISTS, ({ rows }) => rows((l) => { for (const r of l.filter((x) => x.screen === 'corner')) for (const m of r.moves) delete m.sound; }), /corner: no move of this screen has a sound/);
+finds('a sound that keeps running', LISTS, ({ rows }) => rows((_, r) => { r('call.caller.answered').runs[0].sound = 'one soft sound'; }), /call\.caller\.answered: something that keeps running has a sound/);
+finds('a part of Home that flashes', LISTS, ({ rows }) => rows((_, r) => { r('call.caller.asking').runs = [run_]; }), /call\.caller\.asking: “dim” repeats its opacity every 200 ms: more than three times a second/);
+finds('a card that fades in once more after it has come', LISTS, ({ rows }) => rows((_, r) => { Object.assign(r('call.caller.locked').runs[0], { property: 'opacity', from: 0, to: 1 }); }), /call\.caller\.locked: “ask” fades in once more/);
+finds('a character that has gone and is back to run off', LISTS, ({ rows }) => rows((_, r) => { Object.assign(r('call.caller.answered').runs[1], { property: 'opacity', from: 1, to: 0 }); }), /call\.caller\.answered: “caller” has faded out and is there again/);
+finds('a next question that waits twice', LISTS, ({ rows }) => rows((_, r) => { for (const c of r('call.caller.asking').moves.find((m) => m.to === 'call.caller.put_off').changes) if (c.on === 'to') c.delay += 420; }), /call\.caller\.asking: click Later → call\.caller\.put_off: nothing moves for 420 ms/);
+finds('a character that stands off its ground point', ['--screen', 'cast'], ({ edit }) => edit('tokens.css', '--foot-sit: -1.5625% -2.5%;', '--foot-sit: 0% 0%;'), /pm_rest: the ground point is 2\.5 px across and 7 px down from that of pm_work/);
+
+finds('sitting characters that no page moves to the ground point', ['--screen', 'cast'], ({ edit }) => edit('cast.css', 'translate: var(--foot-sit)', 'translate: none'), /cast\.css does not move the sitting sheets by --foot-sit/);
+
+/** The points of one role: every sheet stands at (100, 300), but for what `other` says. */
+const sheets = (other) => ({ pm: { ...Object.fromEntries(['work', 'ask', 'done', 'rest', 'stuck'].map((s) => [s, { first: { x: 100, y: 300 }, last: { x: 100, y: 300 } }])), ...other } });
+const NO_SHIFT = { x: 0, y: 0 };
+
+describe('the ground point', () => {
+  it('passes when every state stands on one point', () => assert.deepEqual(groundFaults(sheets({}), NO_SHIFT), []));
+  it('compares every pair of states, the last frame of one with the first of the other', () => {
+    const moved = sheets({ ask: { first: { x: 103, y: 300 }, last: { x: 103, y: 300 } }, done: { first: { x: 97, y: 300 }, last: { x: 97, y: 300 } } });
+    assert.match(groundFaults(moved, NO_SHIFT).join('\n'), /pm_done: the ground point is -6 px across and 0 px down from that of pm_ask/);
+    const late = sheets({ work: { first: { x: 100, y: 300 }, last: { x: 100, y: 290 } } });
+    assert.match(groundFaults(late, NO_SHIFT).join('\n'), /pm_ask: the ground point is 0 px across and 10 px down from that of pm_work/);
+  });
+  it('says which sheet is empty and which is not there', () => {
+    const empty = { x: NaN, y: NaN };
+    assert.match(groundFaults(sheets({ done: { first: empty, last: empty } }), NO_SHIFT).join('\n'), /pm_done: a frame is empty/);
+    const points = sheets({});
+    delete points.pm.stuck;
+    assert.deepEqual(groundFaults(points, NO_SHIFT), ['pm_stuck: there is no sheet']);
+  });
+});
+
+describe('what stands in front of Home', () => {
+  const { chromium } = createRequire(import.meta.url)('playwright');
+  let browser;
+  before(async () => { browser = await chromium.launch({ args: ['--allow-file-access-from-files'] }); });
+  after(() => browser.close());
+  /** The page of `state`, its clocks still. */
+  async function open(state, width = 1080, height = 1920) {
+    const page = await browser.newPage({ viewport: { width, height } });
+    const file = pathToFileURL(path.join(HERE, `${state.split('.')[0]}.html`)).href;
+    await page.goto(`${file}?bar=0&still=1&state=${state}`);
+    await page.evaluate(() => document.fonts.ready);
+    return page;
+  }
+  const audited = async (page, css, width = 1080) => {
+    if (css) await page.addStyleTag({ content: css });
+    return (await page.evaluate(audit, { width, words: [], touch: false })).faults.join('\n');
+  };
+  /** What clicking about finds on the call page once `change` was run in it. */
+  async function walked(change) {
+    const page = await open('call.caller.asking', 1600, 1000);
+    await page.evaluate(change);
+    faults.length = 0;
+    await wander(page, 'call', { width: 1600, height: 1000 }, 25);
+    return faults.splice(0).join('\n');
+  }
+  it('finds an answer under one who waits', async () => {
+    const page = await open('call.caller.options');
+    assert.equal(await audited(page, ''), '');
+    assert.match(await audited(page, '.stage .ask { translate: 0 176px; }'), /the control “Answer, the other one” .* is partly under/);
+  });
+  it('finds an answer under the figure of one who waits, which lets clicks through', async () => {
+    const page = await open('call.caller.options', 1600, 1000);
+    assert.equal(await audited(page, '', 1600), '');
+    assert.match(await audited(page, '.stage .waiter > .cast { translate: -300px -120px; }', 1600), /stands on the control “Answer/);
+  });
+  it('finds a line of a panel that is scrolled out of sight', async () => {
+    const page = await open('lock.settings.failed');
+    assert.equal(await audited(page, ''), '');
+    await page.evaluate(() => { document.querySelector('.stage .lock-scroll').append(document.querySelector('.stage .panel .line')); });
+    assert.match(await audited(page, ''), /“Line, failed”.* is below what can be seen/);
+  });
+  it('lets an open list lie over what is under it, and nothing else', async () => {
+    const page = await open('layouts.settings.choosing', 1600, 1000);
+    assert.equal(await audited(page, '', 1600), '');
+    await page.evaluate(() => document.querySelector('.stage [role="listbox"]').removeAttribute('role'));
+    assert.match(await audited(page, '', 1600), /is partly under “Entry of a list”/);
+  });
+  it('finds a card that a clock fades in although it stands there', async () => {
+    const page = await open('call.caller.locked', 1600, 1000);
+    assert.deepEqual(await page.evaluate(twice), []);
+    await page.evaluate(() => { Object.assign(window.STATES.find((r) => r.id === 'call.caller.locked').moves[0].changes[0], { property: 'opacity', from: 0, to: 1 }); });
+    assert.deepEqual(await page.evaluate(twice), ['call.caller.locked → call.caller.next: “ask”']);
+  });
+  it('finds a question that covers a widget of the lock screen', async () => {
+    const page = await open('lock.page.asks_numbers');
+    assert.equal(await audited(page, ''), '');
+    assert.match(await audited(page, '.lock-asks { translate: 0 -150px; }'), /“Question on the lock screen”.* covers /);
+  });
+  it('finds a click that loses a question', async () => {
+    assert.match(await walked(() => { const { putOff } = window.FLOW; window.FLOW.putOff = (m) => ({ ...putOff(m), later: [] }); }), /\d were on the page and \d are after “Later/);
+  });
+  it('finds a control that does nothing', async () => {
+    assert.match(await walked(() => { const row = window.STATES.find((r) => r.id === 'call.row.switched'); row.moves = row.moves.filter((m) => !m.to.startsWith('call.take_all')); }), /“Take all \d suggestions” does nothing in call\.row\.switched/);
+  });
+  it('knows what may go: news that was read, and answers whose 10 s are over', () => {
+    const seen = { state: 'call.caller.news', listed: false, front: 'x', news: true, row: 0, lines: 1, later: 1 };
+    assert.equal(lost(seen, { ...seen, front: '', news: false }, { el: 'opt-yes', words: 'Open the page' }), null);
+    assert.match(lost(seen, { ...seen, front: '', later: 0 }, { el: 'opt-yes', words: 'Open the page' }), /3 were on the page and 1 are after/);
+    const sent = { ...seen, state: 'call.take_all.sent', front: '', news: false, lines: 3 };
+    assert.equal(lost(sent, { ...sent, lines: 0 }, { el: 'clock', words: 'the time passes' }), null);
+  });
+});
 
 describe('check.mjs', { concurrency: 4 }, () => { for (const [name, body] of tests) it(name, body); });

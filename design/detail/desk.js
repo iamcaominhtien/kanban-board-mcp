@@ -45,6 +45,8 @@ const D = (() => {
     const sky = stars.map(([n, x, y, side]) => `<span class="strip" data-el="star" ${xy(Math.round(x * k + (box.W - pw * k) / 2), Math.round(y * k + (box.H - ph * k) / 2), `;width:${Math.round(side * k)}px;height:${Math.round(side * k)}px`)}><img alt="" src="${PAINT}-${STRIPS[n]}.webp"></span>`).join('');
     return { live, html: `<img class="desk-paint" data-el="painting" alt="" src="${PAINT}-${box.ratio}.webp">${sky}` };
   }
+  /** The painting alone, small: for the preview of a look in Settings. */
+  const picture = () => `<img alt="" src="${PAINT}-16x9.webp">`;
   /** The whole screen: the painting and what stands on it. `draw` gets the box. */
   function screen(draw, o = {}) {
     const box = size();
@@ -117,16 +119,16 @@ const D = (() => {
     const width = Math.max(12, Math.round((222 - 6 * c.total) / c.total));
     return `<span class="tk-brush" data-v="Steps on a whole card" data-f="ticket.tasks_done, ticket.tasks_total" aria-hidden="true">${Array.from({ length: c.total }, (_, i) => `<i class="${i < c.done ? 'on' : 'off'} ${i % 2 ? 'tilt-b' : 'tilt-a'}" style="width:${width}px"></i>${i === c.done - 1 ? STAR : ''}`).join('')}</span>`;
   };
-  /** A card. why: waits, running, own, failed, idle (in progress with no run), review, done, or none. */
+  /** A card. why: waits, running, own, failed, idle (in progress with no run), review, done, or none. c.plain keeps a half card to its own words. */
   function card(c, x, y, o = {}) {
     // a half card has no line under its title, so one that waits says it where the key stands
-    const second = c.why === 'waits' && !c.whole ? 'Waits for your answer' : c.sub;
+    const second = c.why === 'waits' && !c.whole && !c.plain ? 'Waits for your answer' : c.sub;
     const cls = `tk${c.why ? ` tk-${c.why}` : ''}${c.whole ? ' tk-whole' : ''}${o.moving ? ' tk-moving' : ''}${o.look ? ` is-${o.look}` : ''}`;
     const sub = second ? `<span class="ts" data-v="Second line of a card" data-f="ticket.key, ticket.note">${esc(second)}</span>` : '';
     const who = c.who ? `<span class="dc dc-${c.who}" data-v="Who works on it" title="${WHO[c.who] ?? c.who}" aria-hidden="true">${c.who === 'CC' ? '&gt;_' : c.who}</span>` : '';
     const bar = c.why === 'running' || c.why === 'own' ? (c.total ? `<span class="tk-progress" data-v="Progress of a half card" data-f="ticket.tasks_done, ticket.tasks_total" aria-hidden="true" style="width:${Math.round((100 * c.done) / c.total)}%"></span>` : '') : '';
     const body = c.whole
-      ? `<span class="tk-row"><b data-f="ticket.worker.name">${esc(c.team)}</b><span data-f="ticket.tasks_done, ticket.tasks_total, ticket.started_at">${esc(c.step)}</span></span><span class="tt" data-v="Title on a card" data-f="ticket.title">${esc(c.title)}</span><span class="tl" data-v="Line on a whole card" data-f="ticket.note">${esc(c.line)}</span>${dashes(c)}`
+      ? `<span class="tk-row"><b data-f="ticket.worker.name">${esc(c.team)}</b><span data-f="ticket.tasks_done, ticket.tasks_total, ticket.started_at">${esc(c.step)}</span></span><span class="tt" data-v="Title on a whole card" data-f="ticket.title">${esc(c.title)}</span><span class="tl" data-v="Line on a whole card" data-f="ticket.note">${esc(c.line)}</span>${dashes(c)}`
       : `<span class="tk-words"><span class="tt${sub ? '' : ' tt-two'}" data-v="Title on a card" data-f="ticket.title">${esc(c.title)}</span>${sub}</span>${who}${bar}`;
     return `<button type="button" class="${cls}" ${xy(x, y)}${at({ v: c.whole ? 'Card, whole' : 'Card, half', el: o.el ?? `card-${c.key}`, f: 'ticket.key, ticket.why', to: o.to, focus: o.focus, label: `${c.key}, ${c.title}. ${[c.whole ? c.team : WHO[c.who], c.whole ? c.line : second.replace(c.key, '')].filter(Boolean).join(', ')}` })}>${body}</button>`;
   }
@@ -192,7 +194,12 @@ const D = (() => {
   const skel = () => '<span class="wg-skel" data-v="Loading bars"><i></i><i></i><i></i></span><span class="sr">Loading</span>';
   const h = (a, b) => `<h2 class="wg-h" data-v="Heading of a widget"><span>${esc(a)}</span>${b ? `<span>${esc(b)}</span>` : ''}</h2>`;
   const s = (t, f, cls = '') => `<span class="wg-s${cls}" data-v="Small line of a widget"${at({ f })}>${esc(t)}</span>`;
-  const b = (t, f, cls = '') => `<span class="wg-b${cls}" data-v="Main sentence of a widget"${at({ f })}>${esc(t)}</span>`;
+  /** The main sentence. Each of its sizes (`b-17` and so on) has its own row in the tables. */
+  const b = (t, f, cls = '') => {
+    const size = / b-(\d+)/.exec(cls);
+    const name = size ? `Main sentence of a widget, ${size[1]} px` : 'Main sentence of a widget';
+    return `<span class="wg-b${cls}" data-v="${name}"${at({ f })}>${esc(t)}</span>`;
+  };
   const n = (t, f, cls = '') => `<span class="wg-n${cls}" data-v="Big number" ${at({ f })}>${esc(t)}</span>`;
   const rows = (list, f) => `<span class="wg-rows wg-low">${list.map(([a, c, d]) => `<span class="wg-row" data-v="Row in a widget"${at({ f })}><span class="wg-two"><b>${esc(a)}</b>${d ? `<span>${esc(d)}</span>` : ''}</span><em>${esc(c)}</em></span>`).join('')}</span>`;
   const grow = '<span class="wg-grow"></span>';
@@ -488,11 +495,11 @@ const D = (() => {
 
   const TICKETS_NOW = inProgress.map((c) => `${c.key} ${c.title}`);
 
-  return { TICKETS_NOW, size, screen, header, board, card, CARDS, BOARD, columnOf, column, shelfRows, fill, since, cardOf, widget, alone, shelf, fits, inside, slot, SHELF, SHELF_UP, SHELVES, WIDGETS, ticketBody, ticketOf, art, moon, road, releaseBody, PITCH, CELL, deadline, veil, panel, bt, select, toggle, setRow, section, line, settings, xy, h, s, b, n, rows, grow, bar, an, link, btns, skel, LONG, apps, folded };
+  return { ART, TICKETS_NOW, size, screen, picture, header, board, card, CARDS, BOARD, columnOf, column, shelfRows, fill, since, cardOf, widget, alone, shelf, fits, inside, slot, SHELF, SHELF_UP, SHELVES, WIDGETS, ticketBody, ticketOf, art, moon, road, releaseBody, PITCH, CELL, deadline, veil, panel, bt, select, toggle, setRow, section, line, settings, xy, h, s, b, n, rows, grow, bar, an, link, btns, skel, LONG, apps, folded, rings, timeline };
 })();
 window.D = D;
 // the window has another shape: the screen is drawn again at its new design size
-addEventListener('resize', () => { if (window.KB?.state.id) window.KB.show(window.KB.state.id); });
+addEventListener('resize', () => { if (window.KB?.state.id) window.KB.redraw(); });
 /** Parts that only the gallery, the menus and the first-time pages use. */
 Object.assign(D, (() => {
   const { esc, at } = P;
