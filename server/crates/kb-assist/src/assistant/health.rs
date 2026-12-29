@@ -10,7 +10,7 @@ use kb_ai::store::{loads, now_iso, parse_iso};
 use kb_base::{events, pyjson, time};
 use kb_db::Session;
 use kb_db::database;
-use kb_db::entities::{ai_digest, ai_insight};
+use kb_db::entities::{ai_digest, ai_insight, ai_project_settings};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::{Map, Value, json};
@@ -110,6 +110,15 @@ fn most_urgent(
     out
 }
 
+/// Whether a round of this project would ask the AI now: not paused, not held back, and somebody to ask.
+async fn asks_now(session: &Session, project_id: &str) -> Result<bool, DbErr> {
+    let settings = ai_project_settings::Entity::find_by_id(project_id).one(session).await?;
+    if settings.is_some_and(|s| s.paused_all) || round::ai::limited(project_id).await? {
+        return Ok(false);
+    }
+    Ok(round::ai::nobody(project_id).await?.is_none())
+}
+
 /// The Board health panel: the latest digest, insights by state, the schedule, the unseen count.
 pub async fn panel(session: &Session, project_id: &str) -> Result<Map<String, Value>, DbErr> {
     let row = svc_settings::get(session).await?;
@@ -154,10 +163,11 @@ pub async fn panel(session: &Session, project_id: &str) -> Result<Map<String, Va
     }
     // why nobody could be asked, in words, for the note on the panel
     let last_full = listed.iter().find(|r| r.kind == "full" && r.ended_at.is_some());
-    let nobody = match last_full {
-        Some(r) if r.ai == "not_ready" => round::ai::nobody(project_id).await?,
-        _ => None,
-    };
+    let not_ready = last_full.is_some_and(|r| r.ai == "not_ready");
+    let nobody = if not_ready { round::ai::nobody(project_id).await? } else { None };
+    // the panel says that a press costs something only while it can: after a round that found nobody to ask, the
+    // next round that can ask says so again
+    let uses_plan = cfg.ai && !not_ready && asks_now(session, project_id).await?;
     let rounds: Vec<Value> = listed.iter().map(round::round_out).collect();
     let (next_look, next_full) = round::next_times(session, project_id).await?;
     let mut out = Map::new();
@@ -175,6 +185,9 @@ pub async fn panel(session: &Session, project_id: &str) -> Result<Map<String, Va
     out.insert("enabled".into(), svc_settings::features(&row).get("health").cloned().unwrap_or(json!(true)));
     if found_total > needs.len() {
         out.insert("found_total".into(), json!(found_total));
+    }
+    if uses_plan {
+        out.insert("uses_plan".into(), json!(true));
     }
     if let Some(nobody) = nobody {
         out.insert("not_ready".into(), json!({"why": nobody.why, "account": nobody.account}));

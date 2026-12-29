@@ -449,6 +449,8 @@ export interface HealthPanel {
   foundTotal?: number;
   /** Why the AI part of the last full round had nobody to ask. */
   notReady?: { why: string; account: boolean };
+  /** A round of this project would ask the AI now, on the person's Claude plan. */
+  usesPlan?: boolean;
   schedule: HealthConfig;
   rounds: BoardRound[];
   nextLook: string | null;

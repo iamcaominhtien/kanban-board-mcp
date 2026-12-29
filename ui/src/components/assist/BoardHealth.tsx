@@ -393,7 +393,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
                 {label}
               </button>
             ))}
-            {p?.schedule.ai && !p.notReady && <span className="bh-plan">Uses your Claude plan</span>}
+            {p?.usesPlan && <span className="bh-plan">Uses your Claude plan</span>}
             <button type="button" className="bh-small" aria-disabled={running} onClick={() => void check()}>
               {running && <span className="bh-spin" aria-hidden="true" />}
               {running ? 'Checking the board' : 'Check the board now'}

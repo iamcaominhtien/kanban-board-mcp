@@ -112,6 +112,7 @@ const panel = (over: Partial<HealthPanel> = {}): HealthPanel => ({
   dismissed: [],
   unseen: 1,
   drafts: [],
+  usesPlan: true,
   schedule: cfg,
   rounds: [round()],
   nextLook: at(14, 9),
@@ -476,11 +477,9 @@ describe('the label and the number beside Board AI', () => {
     expect(head()).toContain('Uses your Claude plan');
   });
 
-  it('says nothing of the plan when AI help is off or nobody can be asked', () => {
-    open({ schedule: { ...cfg, ai: false } });
-    expect(head()).not.toContain('Uses your Claude plan');
-    cleanup();
-    open({ notReady: { why: 'Signed out.', account: true } });
+  it('says nothing of the plan when the board says a round would not use it', () => {
+    // off, paused, held back or nobody to ask: the server leaves `usesPlan` out
+    open({ usesPlan: undefined });
     expect(head()).not.toContain('Uses your Claude plan');
   });
 

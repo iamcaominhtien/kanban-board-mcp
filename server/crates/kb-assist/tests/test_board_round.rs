@@ -7,7 +7,7 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
 use kb_assist::assistant::{health, round};
 use kb_base::events;
 use kb_db::database;
-use kb_db::entities::{ai_account, ai_digest, ai_run, ai_team, ai_usage, board_round, ticket};
+use kb_db::entities::{ai_account, ai_digest, ai_project_settings, ai_run, ai_team, ai_usage, board_round, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, QueryOrder};
 use serde_json::{Value, json};
@@ -336,22 +336,87 @@ async fn nobody_to_ask_and_a_reached_limit_leave_the_ai_out() {
     let panel = health::panel(&database::session(), &nobody).await.expect("panel");
     let why = "The Claude account of the team is signed out.";
     assert_eq!(panel["not_ready"], json!({"why": why, "account": true}));
+    assert!(panel.get("uses_plan").is_none(), "{panel:?}");
+    // signed in again: the last round still could not ask anybody, so the panel promises nothing until one can
+    sign_in(&account.id).await;
+    assert!(!uses_plan(&nobody).await);
 
     let (pid, _team) = common::board().await;
     set(&pid, json!({"ai": true})).await;
     urgent_ticket(&pid, "Ship it").await;
+    assert!(uses_plan(&pid).await, "AI help is on and somebody can be asked");
     let key = kb_ai::quota::key_for(None, None);
     let until = (Utc::now() + Duration::days(400)).to_rfc3339();
     kb_ai::quota::hold_until(&key, &until, None).await.expect("a limit");
     round::check_now(&pid, BY).await.expect("held back");
     assert_eq!(rounds(&pid, "full").await[0].ai, "limit");
     assert!(runs(&pid).await.is_empty());
+    assert!(!uses_plan(&pid).await, "held back by the limit");
     let session = database::session();
     let held = kb_db::entities::ai_account_state::Entity::find_by_id(key).one(&session).await;
     let mut held = held.expect("read").expect("the state").into_active_model();
     held.held_until = Set(None);
     held.update(&session).await.expect("free again");
     session.commit().await.expect("commit");
+    assert!(uses_plan(&pid).await);
+    set_paused(&pid, true).await;
+    assert!(!uses_plan(&pid).await, "paused");
+    set_paused(&pid, false).await;
+    set(&pid, json!({"ai": false})).await;
+    assert!(!uses_plan(&pid).await, "AI help is off");
+}
+
+/// Whether the panel says that a round of this project uses the person's plan.
+async fn uses_plan(project_id: &str) -> bool {
+    let panel = health::panel(&database::session(), project_id).await.expect("panel");
+    panel.get("uses_plan") == Some(&json!(true))
+}
+
+async fn set_paused(project_id: &str, paused: bool) {
+    let session = database::session();
+    let row = ai_project_settings::Entity::find_by_id(project_id).one(&session).await.expect("settings").expect("row");
+    let mut row = kb_db::edit(row);
+    row.paused_all = Set(paused);
+    row.update(&session).await.expect("pause");
+    session.commit().await.expect("commit");
+}
+
+async fn sign_in(account_id: &str) {
+    let session = database::session();
+    let account = ai_account::Entity::find_by_id(account_id).one(&session).await.expect("read").expect("account");
+    let mut account = account.into_active_model();
+    account.status = Set("signed_in".to_string());
+    account.update(&session).await.expect("signed in");
+    session.commit().await.expect("commit");
+}
+
+/// A finding only the AI made stays dismissed, however often a later answer leaves it out and names it again.
+#[tokio::test]
+async fn a_dismissed_finding_of_the_ai_stays_dismissed() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    set(&pid, json!({"ai": true})).await;
+    let ticket = urgent_ticket(&pid, "Ship it").await;
+    let added = json!({"kind": "stuck", "ticket_id": ticket, "title": "Waits for the owner", "detail": "No word."});
+    answer(json!({"order": [], "insights": [added], "summary": "One."}));
+    round::check_now(&pid, BY).await.expect("the AI adds one");
+    let session = database::session();
+    let panel = health::panel(&session, &pid).await.expect("panel");
+    let mine = panel["needs_action"].as_array().expect("list").iter().find(|i| i["kind"] == "stuck").expect("added");
+    health::set_state(&session, mine["id"].as_str().expect("id"), "dismiss", 24).await.expect("dismiss");
+    session.commit().await.expect("commit");
+
+    // something new each time, so the AI is asked: once without the finding, once with it
+    urgent_ticket(&pid, "Another").await;
+    two_sentences();
+    round::check_now(&pid, BY).await.expect("a silent answer");
+    urgent_ticket(&pid, "A third").await;
+    answer(json!({"order": [], "insights": [added], "summary": "One."}));
+    round::check_now(&pid, BY).await.expect("named again");
+    assert_eq!(runs(&pid).await.len(), 3);
+    let panel = health::panel(&database::session(), &pid).await.expect("panel");
+    assert!(!kinds(&panel, "needs_action").contains(&"stuck".to_string()), "{panel:?}");
+    assert_eq!(kinds(&panel, "dismissed"), ["stuck"]);
 }
 
 /// Steps 3 and 6: a dismissed finding stays dismissed until it is 10 worse; Board AI's own words end nothing.

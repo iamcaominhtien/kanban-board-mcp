@@ -11559,7 +11559,8 @@
        "next_look": "<TIME>",
        "next_full": "<TIME>",
        "board_ai": "Team 0",
-       "enabled": true
+       "enabled": true,
+       "uses_plan": true
       },
       "run": {
        "kind": "assistant",
@@ -11733,7 +11734,8 @@
        "next_look": "<TIME>",
        "next_full": "<TIME>",
        "board_ai": "Team 0",
-       "enabled": true
+       "enabled": true,
+       "uses_plan": true
       },
       "run": {
        "kind": "assistant",

@@ -248,13 +248,10 @@ pub async fn apply_ai(
         if !by_ai(&row) {
             continue;
         }
-        match row.state.as_str() {
-            "open" => {
-                changes.resolved += 1;
-                resolve(session, row).await?;
-            }
-            "resolved" => {}
-            _ => mark_gone(session, row).await?,
+        // an answer that leaves a finding out does not show that its reason went: a snoozed or dismissed one stays
+        if row.state == "open" {
+            changes.resolved += 1;
+            resolve(session, row).await?;
         }
     }
     Ok(changes)
