@@ -28939,6 +28939,88 @@
     }
    }
   },
+  "/questions/{question_id}/change-joined": {
+   "post": {
+    "tags": [
+     "questions"
+    ],
+    "summary": "Post Question Change Joined",
+    "description": "Change a choice whose ticket has joined its release: a new ticket joins it.",
+    "operationId": "post_question_change_joined",
+    "parameters": [
+     {
+      "name": "question_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Question Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tickets/{ticket_id}/chosen": {
+   "get": {
+    "tags": [
+     "questions"
+    ],
+    "summary": "Get Ticket Chosen",
+    "description": "The choices a ticket is built on that the board took by default.",
+    "operationId": "get_ticket_chosen",
+    "parameters": [
+     {
+      "name": "ticket_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Ticket Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/ai/usage": {
    "get": {
     "tags": [

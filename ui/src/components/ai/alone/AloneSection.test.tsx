@@ -33,6 +33,10 @@ const settings = (over: Partial<AloneSettings> = {}): AloneSettings => ({
   questionWaitMinutes: 10,
   maxTickets: 1,
   canChange: true,
+  mayDecide: { decides: ['Names'], defaults: ['Goes on'] },
+  mayDecideDefaults: { decides: ['Names'], defaults: ['Goes on'] },
+  morningNote: '08:00',
+  baseBranch: 'main',
   ...over,
 });
 
@@ -258,4 +262,13 @@ it('no_right: the fields cannot be typed in', async () => {
   expect(words()).toContain('You can read this project, not change it.');
   expect(field(FIVE).readOnly).toBe(true);
   expect(button('Save').title).toBe('You can read this project, not change it.');
+});
+
+it('the rules page opens over the settings and “Change the time” comes back to the waiting field', async () => {
+  await show(settings());
+  fireEvent.click(button('What AI may do without you'));
+  expect(screen.getByRole('dialog', { name: 'What AI may do without you' })).toBeTruthy();
+  fireEvent.click(button('Change the time'));
+  await waitFor(() => expect(document.activeElement).toBe(field(WAIT)));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

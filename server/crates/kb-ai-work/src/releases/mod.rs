@@ -22,6 +22,7 @@ pub mod go;
 mod joining;
 pub mod last_look;
 pub mod lock;
+pub mod morning;
 pub mod plan;
 mod rows;
 pub mod states;
@@ -116,6 +117,7 @@ impl From<kb_board::tickets::Error> for Error {
         use kb_board::tickets::Error as T;
         match err {
             T::Value(text) | T::Conflict(text) => Error::Refused(text),
+            T::Forbidden(text) => Error::Forbidden(text),
             T::NoResult(text) | T::Other(text) => Error::Other(text),
             T::Db(err) => Error::Db(err),
         }
@@ -228,6 +230,19 @@ async fn start_of_inner(session: &Session, ticket: &ticket::Model) -> Result<Sta
         }
         _ => Ok(Start::Own),
     }
+}
+
+/// The base branch of the approved release the ticket is, or is in: the branch its runs never push to.
+///
+/// # Errors
+/// A database error.
+pub async fn base_of(session: &Session, ticket_id: &str) -> Result<Option<String>, DbErr> {
+    use kb_board::tickets::releases as board;
+    let release = match board::release_of(session, ticket_id).await? {
+        Some(release) => Some(release),
+        None => board::open_release_with(session, ticket_id).await?.map(|(release, _)| release),
+    };
+    Ok(release.filter(was_approved).map(|release| release.base_branch))
 }
 
 /// Whether a run on the ticket is a planning run of a release that was not approved: it only reads.

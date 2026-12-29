@@ -13,6 +13,7 @@ use crate::workspace::remove_ticket_workspace;
 
 /// Delete a ticket; return False if it does not exist.
 pub async fn delete_ticket(session: &Session, ticket_id: &str) -> Result<bool, Error> {
+    releases::keep_approved(session, ticket_id).await?;
     releases::may_delete(session, ticket_id).await?;
     keep_files_early(session, ticket_id, false).await?;
     let Some(ticket) = for_edit(session, ticket_id).await? else {

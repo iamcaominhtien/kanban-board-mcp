@@ -39,6 +39,7 @@ pub async fn startup() -> Result<Running, DatabaseError> {
     // what the last run of the board left checking is stopped and marked as cancelled
     kb_ai_work::checks::recover().await.map_err(DatabaseError::from)?;
     kb_ai_work::releases::start();
+    kb_ai_work::releases::morning::start();
     kb_ai_run::driver::start();
     kb_ai_work::github::start();
     let rescans = tokio::spawn(rescan_loop());

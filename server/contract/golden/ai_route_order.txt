@@ -164,6 +164,8 @@ GET /projects/{project_id}/outside-ais
 POST /questions/{question_id}/answer
 POST /questions/{question_id}/undo
 POST /questions/{question_id}/later
+POST /questions/{question_id}/change-joined
+GET /tickets/{ticket_id}/chosen
 GET /ai/usage
 GET /projects/{project_id}/ai/alone
 PATCH /projects/{project_id}/ai/alone

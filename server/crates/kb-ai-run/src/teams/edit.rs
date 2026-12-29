@@ -377,7 +377,7 @@ pub async fn remove(
             |err| match err {
                 tickets::Error::Value(message) => Error::Value(message),
                 tickets::Error::Db(err) => Error::Db(err),
-                tickets::Error::Conflict(message) => Error::Value(message),
+                tickets::Error::Conflict(message) | tickets::Error::Forbidden(message) => Error::Value(message),
                 tickets::Error::NoResult(message) | tickets::Error::Other(message) => Error::Other(message),
             },
         )?;

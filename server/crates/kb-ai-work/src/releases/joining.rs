@@ -130,7 +130,7 @@ fn locked<T>(slot: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     slot.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn closing() -> bool {
+pub(super) fn closing() -> bool {
     CLOSING.load(Ordering::Relaxed)
 }
 

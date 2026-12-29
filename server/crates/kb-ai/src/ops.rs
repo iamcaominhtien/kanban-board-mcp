@@ -5,6 +5,31 @@ use kb_base::pyjson;
 use kb_db::entities::ai_project_settings;
 use serde_json::{Map, Value, json};
 
+/// What the AI decides and tells, until a person writes other sentences.
+pub const DECIDES: [&str; 4] = [
+    "Names in the code, the order of the work",
+    "Which role to call, and how often",
+    "Wording, spacing, a colour from the design",
+    "Joining a ticket into the release branch, after the Done check",
+];
+/// What the AI decides by default and marks, after the line made from the waiting time.
+pub const DEFAULTS_MARKED: [&str; 3] =
+    [GOES_ON, "Every ticket built on it carries the mark", "These choices come first in the demo"];
+/// The line that says nothing when the waiting time is 0: the AI waits for an answer then.
+pub const GOES_ON: &str = "Then it goes on with the suggestion";
+/// The things that always wait for a person. The first and the last are stopped by the board; the rest is asked of
+/// the AI.
+pub const ALWAYS_WAITS: [&str; 5] = [
+    "Joining the release into the base branch",
+    "Publishing, sending or posting anything",
+    "Deleting data, or changing how it is stored",
+    "Spending money",
+    "Changing the goal or a criterion after approval",
+];
+/// The most sentences of one list, and the most characters of one.
+const MOST_SENTENCES: usize = 20;
+const LONGEST_SENTENCE: usize = 300;
+
 /// `DEFAULTS`: every key a project may set, with its default. The comments are the Python ones.
 pub fn defaults() -> Map<String, Value> {
     let value = json!({
@@ -54,6 +79,14 @@ pub fn defaults() -> Map<String, Value> {
         "question_wait_minutes": 10,
         // how many tickets of one release the board works on at a time: 1 or 2
         "max_tickets": 1,
+        // what the AI decides without asking, in plain sentences; they go into the lead's prompt (issue #498). The
+        // first line of the second list is made from `question_wait_minutes` and is not stored.
+        "may_decide": {
+            "decides": DECIDES,
+            "defaults": DEFAULTS_MARKED,
+        },
+        // the local time (HH:MM) of the morning note; empty: none
+        "morning_note": "08:00",
     });
     match value {
         Value::Object(map) => map,
@@ -157,11 +190,78 @@ const ALONE: [(&str, i64, i64); 2] = [("question_wait_minutes", 0, 240), ("max_t
 /// Why `patch` cannot be stored: the first of the numbers for a team that works alone that is out of its range or no
 /// whole number. `None`: it can.
 pub fn refused(patch: &Map<String, Value>) -> Option<String> {
+    if let Some(why) = patch.get("may_decide").and_then(refused_lists) {
+        return Some(why);
+    }
+    if let Some(time) = patch.get("morning_note") {
+        let fits = time.as_str().is_some_and(|t| t.is_empty() || note_time(t).is_some());
+        if !fits {
+            return Some("morning_note: a time as HH:MM, or empty for no note.".to_string());
+        }
+    }
     ALONE.iter().find_map(|(key, least, most)| {
         let value = patch.get(*key)?;
         let fits = value.as_i64().is_some_and(|n| (*least..=*most).contains(&n));
         (!fits).then(|| format!("{key}: type a number from {least} to {most}."))
     })
+}
+
+fn refused_lists(value: &Value) -> Option<String> {
+    let Some(lists) = value.as_object() else { return Some("may_decide: two lists of sentences.".to_string()) };
+    lists.iter().find_map(|(name, list)| {
+        if !["decides", "defaults"].contains(&name.as_str()) {
+            return Some(format!("may_decide: there is no list {name}."));
+        }
+        let fits = list.as_array().is_some_and(|sentences| {
+            (1..=MOST_SENTENCES).contains(&sentences.len())
+                && sentences.iter().all(|s| {
+                    s.as_str().is_some_and(|s| {
+                        !s.trim().is_empty() && !s.contains(['\n', '\r']) && s.chars().count() <= LONGEST_SENTENCE
+                    })
+                })
+        });
+        (!fits).then(|| {
+            format!("may_decide.{name}: 1 to {MOST_SENTENCES} sentences of up to {LONGEST_SENTENCE} characters.")
+        })
+    })
+}
+
+/// The hour and minute of `HH:MM`, `None` for any other text.
+pub fn note_time(text: &str) -> Option<(u32, u32)> {
+    let (hour, minute) = text.split_once(':')?;
+    let two = |part: &str| part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit());
+    if !two(hour) || !two(minute) {
+        return None;
+    }
+    let (hour, minute) = (hour.parse().ok()?, minute.parse().ok()?);
+    (hour < 24 && minute < 60).then_some((hour, minute))
+}
+
+/// The lines of the lead's prompt that say what it may do without a person, from the project's settings.
+pub fn decide_rules(cfg: &Map<String, Value>) -> Vec<String> {
+    let wait = cfg.get("question_wait_minutes").and_then(Value::as_i64).unwrap_or(10);
+    let list = |name: &str| -> Vec<String> {
+        cfg.get("may_decide")
+            .and_then(|m| m.get(name))
+            .and_then(Value::as_array)
+            .map(|all| all.iter().filter_map(Value::as_str).map(|s| format!("- {s}")).collect())
+            .unwrap_or_default()
+    };
+    let mut lines = vec![
+        "What you may do without a person, as this project set it:".to_string(),
+        "You decide, and say so in your report:".to_string(),
+    ];
+    lines.extend(list("decides"));
+    lines.push("You take a default, and the board marks it:".to_string());
+    if wait > 0 {
+        lines.push(format!("- It asks with a suggestion (level='stops', reversible=true) and waits {wait} minutes"));
+    } else {
+        lines.push("- It asks with a suggestion and waits for the answer".to_string());
+    }
+    lines.extend(list("defaults").into_iter().filter(|line| wait > 0 || *line != format!("- {GOES_ON}")));
+    lines.push("Always wait for a person, never do it yourself:".to_string());
+    lines.extend(ALWAYS_WAITS.iter().map(|line| format!("- {line}")));
+    lines
 }
 
 /// How many tickets of one release the board works on at a time.
