@@ -568,6 +568,28 @@ function bodyOf(view: TurnView): ReactNode {
   return body;
 }
 
+/** What was typed for each question: kept after "Undo"; after a reload only the board's held answer still has it. */
+function useDrafts(focusBack: () => void) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const setText = (id: string, text: string) => setDrafts((all) => ({ ...all, [id]: text }));
+  const takenBack = useCallback(
+    (question: Question) => {
+      focusBack();
+      const text = question.answer?.text;
+      if (text) setDrafts((all) => (all[question.id] ? all : { ...all, [question.id]: text }));
+    },
+    [focusBack],
+  );
+  return { drafts, setText, takenBack };
+}
+
+/** Where a click on a question leads: its ticket, or the board when it has none. */
+function placeOf({ projectId, ticketId }: Question) {
+  return ticketId
+    ? ({ command: 'open-ticket', project: projectId, ticket: ticketId } as const)
+    : ({ command: 'open-board', project: projectId } as const);
+}
+
 /** "Your turn" with its answers, at 2 × 2 and at 3 × 1. */
 function Turn(props: WidgetProps) {
   const { snapshot, ask } = props;
@@ -577,16 +599,7 @@ function Turn(props: WidgetProps) {
   // is what shows then
   const [first, setFirst] = useState<{ held?: Question } | null>(null);
   if (snapshot && !first) setFirst({ held: snapshot.answering?.[0] });
-  // F2: what was typed is kept after "Undo"; after a reload only the board's held answer still has it
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const takenBack = useCallback(
-    (question: Question) => {
-      focusBack();
-      const text = question.answer?.text;
-      if (text) setDrafts((all) => (all[question.id] ? all : { ...all, [question.id]: text }));
-    },
-    [focusBack],
-  );
+  const { drafts, setText, takenBack } = useDrafts(focusBack);
   const answer = useAnswer(first?.held, takenBack);
   const listed = useListed(snapshot, answer.restored, answer.forget);
   const open = waiting(listed).filter((q) => !answer.done.has(q.id));
@@ -598,19 +611,25 @@ function Turn(props: WidgetProps) {
     if (!justSwapped()) answer.send(question, body, said);
   };
   const sending = answer.posting !== null;
-  const openTicket = () => {
-    if (!shown) return;
-    if (shown.ticketId) ask({ command: 'open-ticket', project: shown.projectId, ticket: shown.ticketId });
-    else ask({ command: 'open-board', project: shown.projectId });
-  };
+  const openTicket = () => shown && ask(placeOf(shown));
   const empty = !shown;
   const wide = props.size === '3x1';
   const answered = flow?.phase === 'answered';
 
-  const setText = (id: string, text: string) => setDrafts((all) => ({ ...all, [id]: text }));
   const body = bodyOf({
-    ...{ props, shown, flow, why, wide, more, sending, drafts, setText, send, openTicket },
-    ...{ next: answer.next, undo: answer.undo },
+    props,
+    shown,
+    flow,
+    why,
+    wide,
+    more,
+    sending,
+    drafts,
+    setText,
+    send,
+    openTicket,
+    next: answer.next,
+    undo: answer.undo,
   });
 
   return (
