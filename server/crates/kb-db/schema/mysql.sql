@@ -1827,6 +1827,7 @@ CREATE TABLE `release` (
 	created_at LONGTEXT NOT NULL, 
 	goal LONGTEXT, 
 	points LONGTEXT, 
+	last_look LONGTEXT, 
 	PRIMARY KEY (ticket_id)
 )ENGINE=InnoDB CHARSET=utf8mb4 COLLATE utf8mb4_bin;
 

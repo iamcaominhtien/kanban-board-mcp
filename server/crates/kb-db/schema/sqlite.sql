@@ -1847,6 +1847,7 @@ CREATE TABLE "release" (
 	created_at VARCHAR NOT NULL, 
 	goal VARCHAR, 
 	points VARCHAR, 
+	last_look VARCHAR, 
 	PRIMARY KEY (ticket_id)
 );
 

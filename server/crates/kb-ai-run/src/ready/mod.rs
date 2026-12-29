@@ -10,11 +10,12 @@ pub mod rules;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{LazyLock, PoisonError};
 
+use kb_ai_work::releases::last_look::STARTS_PASS;
 use kb_ai_work::releases::plan::{self, Anyway, PlanTicket, Reading};
 use kb_ai_work::releases::{self, Asker, Error};
 use kb_base::events;
 use kb_board::tickets::{self as svc_tickets, NewTicket, goal};
-use kb_db::entities::{ai_run, member, release, ticket};
+use kb_db::entities::{ai_run, member, release, release_ticket, ticket};
 #[cfg(test)]
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
@@ -250,6 +251,46 @@ async fn queue(
         cancel_if_held(session, &run).await?;
     }
     Ok(run)
+}
+
+/// The team of the newest run on a ticket of the release.
+async fn last_at_work(session: &Session, release: &release::Model) -> Result<Option<String>, Error> {
+    let rows = release_ticket::Entity::find()
+        .filter(release_ticket::Column::ReleaseId.eq(release.ticket_id.as_str()))
+        .all(session)
+        .await?;
+    let newest = ai_run::Entity::find()
+        .filter(ai_run::Column::TicketId.is_in(rows.iter().map(|row| row.ticket_id.as_str())))
+        .order_by_desc(ai_run::Column::QueuedAt)
+        .one(session)
+        .await?;
+    Ok(newest.map(|run| run.member_id))
+}
+
+/// Queues the run of the last look at the release `key` (issue #499) for the team that planned it; returns its id.
+///
+/// # Errors
+/// An unknown release, no team that can take it, or a run that cannot be queued.
+pub(crate) async fn queue_pass(key: &str, instruction: &str) -> Result<String, Error> {
+    let session = database::session();
+    let release = release::Entity::find_by_id(key).one(&session).await?;
+    let release = release.ok_or_else(|| Error::NotFound(format!("Release {key} not found")))?;
+    // a release that no PM team planned is tried by the team that worked on it last
+    let team = match team_of(&session, &release).await {
+        Ok(team) => team,
+        Err(Error::Refused(why)) => last_at_work(&session, &release).await?.ok_or(Error::Refused(why))?,
+        Err(err) => return Err(err),
+    };
+    let new = NewRun {
+        ticket_id: Some(&release.ticket_id),
+        member_id: &team,
+        mode: "work",
+        trigger: STARTS_PASS,
+        started_by: "Kanban Board",
+        instruction,
+        ..NewRun::default()
+    };
+    Ok(runs::create_run(&session, new).await.map_err(run_error)?.id)
 }
 
 /// A reader or a BA that a pause, a limit or a signed-out account keeps from starting does not wait for it: the

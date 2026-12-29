@@ -2033,6 +2033,7 @@ dependencies = [
  "kb-board",
  "kb-db",
  "kb-doctext",
+ "kb-files",
  "kb-notify",
  "regex",
  "serde",

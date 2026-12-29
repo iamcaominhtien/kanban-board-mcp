@@ -32,6 +32,7 @@ import {
 } from './releaseLogic';
 import { Button, Note, StateChip, TextLink } from './releaseParts';
 import { AskedRow } from './AskedRow';
+import { BeforeGo } from './BeforeGo';
 import { AcceptWindow, AddWindow, CloseWindow, NoChecksWindow, StopWindow, openCommands } from './ReleaseWindows';
 import { useJustNow } from './useJustNow';
 import { useReleaseActions, type ReleaseActions } from './useReleaseActions';
@@ -136,12 +137,23 @@ function headNote(release: Release, me: string, teams: ReactNode, signIn: ReactN
   return null;
 }
 
+/** Takes the person to the list before Go, under the tickets. */
+function toBeforeGo() {
+  const head = document.getElementById('before-go-head');
+  head?.scrollIntoView?.({ block: 'start' });
+  head?.focus({ preventScroll: true });
+}
+
+/** The states in which the list before Go is part of the page. */
+const GOES_OUT = ['running', 'paused', 'ready', 'handed_over', 'released'];
+
 /** What goes on in a release that is on its way, and why nothing new starts. */
 function StandingLines({
   standing,
   quiet,
   onAnswer,
-}: Readonly<{ standing: Standing; quiet: boolean; onAnswer: () => void }>) {
+  ready,
+}: Readonly<{ standing: Standing; quiet: boolean; onAnswer: () => void; ready: boolean }>) {
   const { note, strong, line, asks } = standing;
   const keep = (
     <TextLink onClick={() => openSettingsAt({ page: 'ai', setting: 'ai-alone' })}>Change what you keep</TextLink>
@@ -168,7 +180,11 @@ function StandingLines({
           <b>{strong}</b>
         </p>
       )}
-      {line && <p>{line}</p>}
+      {line && (
+        <p>
+          {line} {ready && <TextLink onClick={toBeforeGo}>Before it goes out</TextLink>}
+        </p>
+      )}
     </>
   );
 }
@@ -412,7 +428,12 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
       <div className="rl-body">
         {waited && <Leaving>{SKELETON}</Leaving>}
         <Notes release={release} offline={offline} since={query.dataUpdatedAt} me={me} actions={actions} />
-        <StandingLines standing={standingOf(release, viewer.now)} quiet={quiet} onAnswer={openNeedsYou} />
+        <StandingLines
+          standing={standingOf(release, viewer.now)}
+          quiet={quiet}
+          onAnswer={openNeedsYou}
+          ready={release.state === 'ready'}
+        />
         <div className="rl-page">
           <div className="rl-main">
             {children}
@@ -420,6 +441,7 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
               <h2 className="rl-caps">Tickets</h2>
               {list}
             </section>
+            {GOES_OUT.includes(release.state) && <BeforeGo releaseKey={ticket.id} onOpenTicket={onOpenTicket} />}
           </div>
           {side}
         </div>

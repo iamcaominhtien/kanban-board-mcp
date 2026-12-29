@@ -269,6 +269,16 @@ impl Change {
         release_state(&self.release)
     }
 
+    /// Writes what the last look remembers; the open windows are told when it differs.
+    pub fn look(&mut self, look: &super::last_look::LastLook) {
+        let text =
+            (*look != super::last_look::LastLook::default()).then(|| serde_json::to_string(look).unwrap_or_default());
+        if text != self.release.last_look {
+            self.release.last_look = text;
+            self.told = true;
+        }
+    }
+
     pub fn row(&self, ticket_id: &str) -> Option<&release_ticket::Model> {
         self.rows.iter().map(|row| &row.now).find(|row| row.ticket_id == ticket_id)
     }

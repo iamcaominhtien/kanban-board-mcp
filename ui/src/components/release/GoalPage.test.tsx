@@ -9,6 +9,7 @@ import type { Ticket } from '../../types';
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('../../api/client', () => ({ client: http }));
 
+import { beforeGo } from '../ai/release/beforeGoFixtures';
 import { AiBoardContext } from '../ai/aiUi';
 import { ToastProvider } from '../Toast';
 import { PLAN_UNDO_MS } from './GoalPage';
@@ -165,6 +166,7 @@ beforeEach(() => {
       if (!board.release) throw refuse(500, 'down');
       return { data: board.release };
     }
+    if (url.endsWith('/before-go')) return { data: beforeGo() };
     return { data: [] };
   });
 });
