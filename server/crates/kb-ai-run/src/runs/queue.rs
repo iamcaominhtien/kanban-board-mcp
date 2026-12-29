@@ -7,7 +7,7 @@ use chrono::Utc;
 use kb_ai::providers::merged_config;
 use kb_ai::store::{active_runs, get_profile, get_settings, loads, now_iso, parse_iso};
 use kb_ai::{audit, budget, guard, quota, runner_link};
-use kb_ai_work::releases;
+use kb_ai_work::releases::{self, driving};
 use kb_base::ctx;
 use kb_base::ctx::BoxFuture;
 use kb_db::Session;
@@ -268,6 +268,12 @@ async fn blocking_reason(
             }
         }
     }
+    // the driver leaves a person the part of a usage window they keep; a run that has begun goes on to its end
+    if run.trigger == driving::STARTS && run.started_at.is_none() {
+        if let Some(rest) = driving::rests(session, profile).await? {
+            return Ok(Some(resting(&rest)));
+        }
+    }
     if let Some(own_retry) = parse_iso(run.retry_at.as_deref()) {
         let now = kb_base::time::now();
         if own_retry > now {
@@ -316,6 +322,12 @@ async fn blocking_reason(
     Ok(None)
 }
 
+/// Why a run of the driver waits while a person keeps the rest of a usage window.
+fn resting(rest: &quota::Rest) -> String {
+    let window = if rest.window == "five_hour" { "the 5 hours" } else { "the week" };
+    format!("{}% of {window} is used, and you keep {}%", rest.used, rest.keep)
+}
+
 /// Why a run that waits could not start now: what would keep it in the queue (a pause, a limit, a signed-out account,
 /// no free slot). For what goes on without a person saying so.
 pub(crate) async fn held(session: &Session, run: &ai_run::Model) -> Result<Option<String>, DbErr> {
@@ -349,6 +361,14 @@ pub async fn tick() -> Result<(), DbErr> {
             session.commit().await?;
             continue;
         };
+        // the release was closed, or the ticket left it, while the run waited
+        if !driving::still_wanted(&session, &run).await? {
+            let why = "The release does not wait for this ticket any more.";
+            if let Err(err) = cancel(&run.id, "board", Some(why), None, true).await {
+                tracing::error!(target: "kanban.ai.runs", "Run {} was not taken back: {err}", run.id);
+            }
+            continue;
+        }
         let settings = get_settings(&session, &run.project_id).await?;
         let reason = blocking_reason(&session, &run, &profile, &member, &settings).await?;
         if let Some(reason) = reason.filter(|r| !r.is_empty()) {
@@ -500,7 +520,9 @@ async fn start_inner(session: &Session, run: ai_run::Model) -> Result<(), DbErr>
     session.commit().await?;
     // the run is written first and the checks are looked at second; a check does the same the other way round
     if let Some(ticket_id) = run.ticket_id.as_deref().filter(|id| !id.is_empty()) {
-        if kb_ai_work::checks::holds_folder(session, ticket_id).await? {
+        // the same with the release: a pause that came first holds the run
+        let paused = run.mode == "work" && releases::paused_for(session, ticket_id).await?.is_some();
+        if paused || kb_ai_work::checks::holds_folder(session, ticket_id).await? {
             let mut row = kb_db::edit(run);
             row.state = Set("queued".to_string());
             row.token_hash = Set(None);

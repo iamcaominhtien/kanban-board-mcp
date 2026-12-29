@@ -446,6 +446,9 @@ async fn patch_ai_settings(
     if !matches!(text_in(&data, "lessons_mode"), None | Some("auto" | "review")) {
         return Err(ApiError::unprocessable("Lessons are kept auto or after review."));
     }
+    if let Some(why) = data.get("ops").and_then(Value::as_object).and_then(svc_ops::refused) {
+        return Err(ApiError::unprocessable(why));
+    }
     for (key, value) in &data {
         if key == "deny_list" || key == "ops" {
             continue;

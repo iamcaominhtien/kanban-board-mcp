@@ -24,7 +24,7 @@ use kb_db::sea_orm::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-pub(crate) use delivery::{Outbox, RESUME, claim_read, outbox_for_words};
+pub(crate) use delivery::{Outbox, RESUME, claim_read, comment, outbox_for_words};
 pub use delivery::{after_wake, recover, register_action, tick};
 pub use outside::{Check, MAX_OPEN_PER_CLIENT, MAX_WAIT_SECONDS, OutsideAsk, ask_outside, check};
 pub use view::{list, view_of};
@@ -346,14 +346,22 @@ fn answered_by_text(row: &ai_question::Model) -> String {
 fn refusal(row: &ai_question::Model) -> Error {
     match row.state.as_str() {
         "withdrawn" => Error::Conflict("No longer needed.".to_string()),
+        "defaulted" if is_over(row) => {
+            Error::Conflict("The release is ready, so this answer cannot be changed.".to_string())
+        }
         "defaulted" => Error::Conflict("The ticket is done, so this answer cannot be changed.".to_string()),
         _ => Error::Conflict(answered_by_text(row)),
     }
 }
 
+/// Whether the board wrote beside its question that the answer cannot be changed any more.
+fn is_over(row: &ai_question::Model) -> bool {
+    object(row.action.as_deref()).get("closed").is_some_and(kb_base::pyjson::truthy)
+}
+
 /// Whether a row takes an answer: open, or a suggestion the board took for a question that stops the work.
 fn takes_answer(row: &ai_question::Model) -> bool {
-    row.state == "open" || (row.state == "defaulted" && row.level == "stops")
+    row.state == "open" || (row.state == "defaulted" && row.level == "stops" && !is_over(row))
 }
 
 /// The answer a request gives, checked against the row.
@@ -535,6 +543,56 @@ pub async fn later(id: &str) -> Result<ai_question::Model, Error> {
     }
     publish(&row.id, &row.state).await;
     Ok(row)
+}
+
+/// Withdraws questions of the board that are not needed any more, as they were read.
+pub(crate) async fn withdraw(session: &Session, rows: Vec<ai_question::Model>) -> Result<(), DbErr> {
+    set_withdrawn(session, rows).await
+}
+
+/// Writes what an open question of the board says now. Nothing happens when it says so already, or was answered
+/// meanwhile.
+pub(crate) async fn rewrite(
+    session: &Session,
+    row: &ai_question::Model,
+    ask: &Ask,
+    action: &Value,
+) -> Result<(), DbErr> {
+    let options = serde_json::to_string(&ask.options).unwrap_or_else(|_| "[]".to_string());
+    let action = kb_base::pyjson::dumps(action);
+    if row.text == ask.text && row.options == options && row.action.as_deref() == Some(action.as_str()) {
+        return Ok(());
+    }
+    let updated = ai_question::Entity::update_many()
+        .col_expr(ai_question::Column::Text, Expr::value(ask.text.clone()))
+        .col_expr(ai_question::Column::Options, Expr::value(options))
+        .col_expr(ai_question::Column::Action, Expr::value(action))
+        .filter(ai_question::Column::Id.eq(row.id.as_str()))
+        .filter(ai_question::Column::State.eq("open"))
+        .exec(session)
+        .await?;
+    session.commit().await?;
+    if updated.rows_affected > 0 {
+        publish(&row.id, "open").await;
+    }
+    Ok(())
+}
+
+/// Writes beside a question of the board what came of its answer. False: it was answered again since `row` was read, and
+/// nothing was written.
+pub(crate) async fn set_action(session: &Session, row: &ai_question::Model, action: &Value) -> Result<bool, DbErr> {
+    let updated = ai_question::Entity::update_many()
+        .col_expr(ai_question::Column::Action, Expr::value(kb_base::pyjson::dumps(action)))
+        .filter(ai_question::Column::Id.eq(row.id.as_str()))
+        .filter(ai_question::Column::State.eq(row.state.as_str()))
+        .filter(ai_question::Column::DeliveredAt.eq(row.delivered_at.clone()))
+        .exec(session)
+        .await?;
+    session.commit().await?;
+    if updated.rows_affected > 0 {
+        publish(&row.id, &row.state).await;
+    }
+    Ok(updated.rows_affected > 0)
 }
 
 async fn set_withdrawn(session: &Session, rows: Vec<ai_question::Model>) -> Result<(), DbErr> {

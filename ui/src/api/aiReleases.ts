@@ -56,6 +56,10 @@ export const releaseApi = {
   /** Takes a waiting ticket as it is, before it starts. */
   acceptAnyway: async (key: string, ticketId: string) =>
     (await client.post<Release>(`${at(key)}/tickets/${ticketId}/accept`)).data,
+  /** The runs at work end; nothing joins and nothing new starts. */
+  pause: async (key: string) => (await client.post<Release>(`${at(key)}/pause`)).data,
+  /** Cancels the runs at work and pauses the release. */
+  stop: async (key: string) => (await client.post<Release>(`${at(key)}/pause`, { stop: true })).data,
   goOn: async (key: string) => (await client.post<Release>(`${at(key)}/go-on`)).data,
   close: async (key: string) => (await client.post<Release>(`${at(key)}/close`)).data,
   /** One field of the goal; `was` is what it held when the person started. The field is named as the server names it. */

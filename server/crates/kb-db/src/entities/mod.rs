@@ -85,6 +85,7 @@ pub mod notify_follow;
 pub mod notify_prefs;
 pub mod project;
 pub mod release;
+pub mod release_driver;
 pub mod release_ticket;
 pub mod review_finding;
 pub mod sketch;
@@ -184,6 +185,7 @@ pub const TABLES: &[&str] = &[
     "mcp_client",
     "release",
     "release_ticket",
+    "release_driver",
 ];
 
 /// A column of a table, as the Python metadata described it.
@@ -443,6 +445,22 @@ pub const META: &[TableMeta] = &[
                 nullable: true,
                 primary_key: false,
                 long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "keep_five_hour",
+                kind: "int",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "keep_week",
+                kind: "int",
+                nullable: false,
+                primary_key: false,
+                long_text: false,
                 foreign_key: None,
             },
         ],
@@ -9972,6 +9990,35 @@ pub const META: &[TableMeta] = &[
                 name: "joined_at",
                 kind: "str",
                 nullable: true,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+        ],
+    },
+    TableMeta {
+        name: "release_driver",
+        columns: &[
+            ColumnMeta {
+                name: "id",
+                kind: "str",
+                nullable: false,
+                primary_key: true,
+                long_text: false,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "owner",
+                kind: "str",
+                nullable: false,
+                primary_key: false,
+                long_text: true,
+                foreign_key: None,
+            },
+            ColumnMeta {
+                name: "expires_at",
+                kind: "str",
+                nullable: false,
                 primary_key: false,
                 long_text: true,
                 foreign_key: None,

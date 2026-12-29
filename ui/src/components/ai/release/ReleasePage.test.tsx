@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** One test for each state and move of design/detail/states.json for `release.*`, on the page a release has. */
+/** One test for each state and move of design/detail/states.json for `release.*` and `drive.release.*`, on the page a release has. */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ vi.mock('../../../api/client', () => ({ client: http }));
 
 import { applyAiEvent } from '../../../api/aiRunCache';
 import { OPEN_DIALOG } from '../../../utils/openDialogs';
+import { OPEN_NEEDS_YOU_EVENT } from '../../aiteam/runLink';
 import { OPEN_SETTINGS_EVENT } from '../../aiteam/settingsLink';
 import { ToastProvider } from '../../Toast';
 import { AiBoardContext } from '../aiUi';
@@ -159,6 +160,7 @@ const board: { release: Release; others: OpenRelease[]; down: boolean } = {
 let client: QueryClient;
 const opened = vi.fn();
 const openTeams = vi.fn();
+const openAiTab = vi.fn();
 const onClose = vi.fn();
 const onOpenAsTicket = vi.fn();
 
@@ -176,7 +178,14 @@ function show(now: Release, head: Ticket = HEAD) {
   return render(
     <QueryClientProvider client={client}>
       <AiBoardContext.Provider
-        value={{ projectId: 'kan', members: new Map(), runsByTicket: new Map(), settings: null, openAiPage: openTeams }}
+        value={{
+          projectId: 'kan',
+          members: new Map(),
+          runsByTicket: new Map(),
+          settings: null,
+          openAiPage: openTeams,
+          openAiTab,
+        }}
       >
         <ToastProvider>
           <ReleasePage
@@ -259,11 +268,6 @@ describe('release.head', () => {
     expect(screen.queryByRole('button', { name: 'Go on' })).toBeNull();
   });
 
-  it('says why a running release stands still when nobody started a run', async () => {
-    show(release({ tickets: eleven({}, { state: 'waiting', attempts: 0 }) }));
-    await shows('No team is at work. Open a ticket and start a run on it');
-  });
-
   it('paused: Go on takes the place of Approve and the chip goes back to running', async () => {
     show(paused({}));
     await shows(
@@ -284,7 +288,7 @@ describe('release.head', () => {
 
   it('paused by somebody else names the person', async () => {
     show(paused({ by: 'Ha Nguyen' }));
-    await shows('Paused by Ha Nguyen.', 'nothing new starts until it goes on.');
+    await shows('Paused by Ha Nguyen.', 'nothing new starts until you go on.');
   });
 
   it('go on fails: says so and tries again', async () => {
@@ -327,6 +331,251 @@ describe('release.head', () => {
     show(draft({ state: 'closed', approvedAt: null, pauseReason: { code: 'closed', by: 'user', text: '' } }));
     await shows('Closed by you.');
     expect(words()).not.toContain('is still there');
+  });
+});
+
+/** KAN-209 at work, two that wait for the one that is set aside, as the board of A8 draws it. */
+const DRIVE = (over: Partial<ReleaseTicket> = {}) =>
+  eleven(
+    {
+      207: { state: 'waiting', attempts: 0, waitsFor: ['KAN-211'] },
+      208: { state: 'waiting', attempts: 0, waitsFor: ['KAN-211'] },
+      209: { state: 'at_work', ...over },
+      211: ASIDE,
+    },
+    {},
+  );
+const drive = (over: Partial<Release> = {}, at: Partial<ReleaseTicket> = {}) =>
+  release({ tickets: DRIVE(at), ...over });
+const GOES_ON = 'KAN-209 is at work. KAN-207 and KAN-208 wait for KAN-211.';
+/** A time of this computer: `days` from today. */
+const clockAt = (days: number, hour: number, minute = 0) => {
+  const at = new Date();
+  at.setDate(at.getDate() + days);
+  at.setHours(hour, minute, 0, 0);
+  return at;
+};
+const five = { window: 'five_hour' as const, used: 78, keep: 25, until: clockAt(0, 23, 59).toISOString() };
+/** The buttons at the top, with why each is off. */
+const headButtons = () =>
+  [...document.querySelectorAll<HTMLButtonElement>('.rl-head-acts button')].map(
+    (b) => `${b.textContent}${isOff(b) ? `: ${b.title}` : ''}`,
+  );
+/** An answer that comes when the test says so. */
+function later<T>() {
+  let done: (value: T) => void = () => undefined;
+  let fail: (error: unknown) => void = () => undefined;
+  const wait = new Promise<T>((resolve, reject) => {
+    done = resolve;
+    fail = reject;
+  });
+  return { wait, done, fail };
+}
+
+describe('drive.release', () => {
+  it('running: four buttons, and what goes on', async () => {
+    show(drive());
+    await shows('7 of 11 in, 1 at work, 2 waiting, 1 set aside', GOES_ON);
+    expect(headButtons()).toEqual(['Pause', 'Stop', 'Add ticket', 'Close']);
+    expect(rowOf('KAN-207').textContent).toContain('Waits for KAN-211.');
+  });
+
+  it('pausing, paused, going_on: Pause turns, Stop says why it is off, and Go on takes their place', async () => {
+    const answer = later<{ data: Release }>();
+    show(drive());
+    await shows(GOES_ON);
+    http.post.mockReturnValue(answer.wait);
+    press(button('Pause'));
+    await waitFor(() => expect(button('Pause').getAttribute('aria-busy')).toBe('true'));
+    expect(headButtons()[1]).toBe('Stop: The release is being paused');
+    expect(focused()).toBe(button('Pause'));
+    expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/pause');
+    board.release = paused({}, { tickets: DRIVE() });
+    await act(async () => answer.done({ data: board.release }));
+    await shows('Paused by you. The tickets at work end their run; nothing joins and nothing new starts');
+    expect(headButtons()).toEqual(['Go on', 'Add ticket', 'Close']);
+    expect(words()).not.toContain('is at work.');
+  });
+
+  it('failed: Pause did not reach the board, and Try again has the focus', async () => {
+    http.post.mockRejectedValue(new Error('down'));
+    show(drive());
+    await shows(GOES_ON);
+    press(button('Pause'));
+    await shows("Couldn't pause. Nothing was changed.", GOES_ON);
+    expect(focused()).toBe(button('Try again'));
+    http.post.mockImplementation(answers(paused({}, { tickets: DRIVE() })));
+    fireEvent.click(button('Try again'));
+    await shows('Paused by you.');
+  });
+
+  it('stop_ask, stopping, stopped: it asks first and says how many runs are cancelled', async () => {
+    const answer = later<{ data: Release }>();
+    show(drive());
+    await shows(GOES_ON);
+    press(button('Stop'));
+    const window = dialog('Stop release 5.12?');
+    expect(window.textContent).toContain(
+      '1 run is at work: it is cancelled. Nothing is set aside, and the release is paused.',
+    );
+    expect(focused()).toBe(button('Keep going'));
+    fireEvent.keyDown(focused(), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Stop release 5.12?' })).toBeNull();
+    expect(http.post).not.toHaveBeenCalled();
+    press(button('Stop'));
+    http.post.mockReturnValue(answer.wait);
+    press(button('Stop the run'));
+    await waitFor(() => expect(button('Stop').getAttribute('aria-busy')).toBe('true'));
+    expect(headButtons()[0]).toBe('Pause: The run is being stopped');
+    expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/pause', { stop: true });
+    const rest = DRIVE({ state: 'waiting', working: false });
+    board.release = paused({ code: 'stopped' }, { tickets: rest });
+    await act(async () => answer.done({ data: board.release }));
+    await shows('Stopped by you. Its tickets wait and go on in the same conversation.', '3 waiting, 1 set aside');
+  });
+
+  it('stop_ask with two runs, and with none', async () => {
+    const two = DRIVE();
+    two[6] = { ...two[6], state: 'at_work', working: true, waitsFor: [] };
+    show(drive({ tickets: two }));
+    await shows('KAN-207 and KAN-209 are at work.');
+    press(button('Stop'));
+    await shows('2 runs are at work: they are cancelled.');
+    cleanup();
+    show(drive({}, { state: 'checking', working: false }));
+    await shows('Checking');
+    press(button('Stop'));
+    await shows('No run is at work. Nothing is set aside, and the release is paused.');
+  });
+
+  it('stop_failed: the run is still at work', async () => {
+    http.post.mockRejectedValue(new Error('down'));
+    show(drive());
+    await shows(GOES_ON);
+    press(button('Stop'));
+    press(button('Stop the run'));
+    await shows("Couldn't stop. The run is still at work.");
+    await waitFor(() => expect(focused()).toBe(button('Try again')));
+  });
+
+  it('waiting: says how many answers it needs and leads to them', async () => {
+    const asks = DRIVE({ waits: 'answer' });
+    show(drive({ tickets: asks, questions: 2 }));
+    await shows('Nothing else can start until you answer 2 questions.', 'Waits for your answer');
+    const line = document.querySelector<HTMLElement>('.rl-body > .rl-line')!;
+    const needsYou = vi.fn();
+    window.addEventListener(OPEN_NEEDS_YOU_EVENT, needsYou, { once: true });
+    fireEvent.click(button('Answer', line));
+    expect(needsYou).toHaveBeenCalled();
+    news(drive({ tickets: asks, questions: 1 }));
+    await shows('until you answer 1 question.');
+    // something still goes on: the question is no reason to stand still
+    news(drive({ questions: 1 }));
+    await shows(GOES_ON);
+    expect(words()).not.toContain('Nothing else can start');
+  });
+
+  it('usage: rests until the hour, with what is kept, and leads to the setting', async () => {
+    const settings = vi.fn();
+    window.addEventListener(OPEN_SETTINGS_EVENT, (e) => settings((e as CustomEvent).detail), { once: true });
+    show(drive({ rest: five }, { state: 'waiting', working: false }));
+    await shows('78% of the 5 hours is used. You keep 25%, so no new ticket starts above 75%.', 'Rests until 23:59');
+    fireEvent.click(button('Change what you keep'));
+    expect(settings).toHaveBeenCalledWith({ page: 'ai', setting: 'ai-alone' });
+  });
+
+  it('week: names the day', async () => {
+    const until = clockAt(3, 9);
+    const day = until.toLocaleDateString('en-US', { weekday: 'long' });
+    const week = { window: 'seven_day' as const, used: 93, keep: 10, until: until.toISOString() };
+    show(drive({ rest: week }, { state: 'waiting', working: false }));
+    await shows(
+      '93% of the week is used. You keep 10%, so no new ticket starts above 90%.',
+      `Rests until ${day}, 9:00`,
+    );
+  });
+
+  it('usage_finishing: the ticket at work goes to its end', async () => {
+    show(drive({ rest: five }));
+    await shows('78% of the 5 hours is used. KAN-209 finishes; no new ticket starts until 23:59.', GOES_ON);
+    expect(words()).not.toContain('Rests until');
+  });
+
+  it('limit_hit: when it goes on, and that it is no try', async () => {
+    show(drive({}, { waits: 'limit', working: false, resumeAt: clockAt(0, 23, 58).toISOString() }));
+    await shows(
+      'The usage limit is reached. It goes on by itself shortly after 23:58.',
+      'KAN-209 keeps its place. This does not count as a try.',
+    );
+  });
+
+  it('no_reading: the team goes on', async () => {
+    show(drive({ noReading: true }));
+    await shows('No reading of your Claude usage. The team goes on.', GOES_ON);
+  });
+
+  it('all_in', async () => {
+    show(release({ state: 'ready', tickets: DONE() }));
+    await shows('10 of 11 in, 1 moved out', 'Every ticket is in.');
+    expect(headButtons()).toEqual(['Add ticket', 'Close']);
+  });
+
+  it('team_gone_failed: it says so and still leads to the teams', async () => {
+    const text = 'The Frontend team is not there any more. Give its tickets to another team, then go on.';
+    const still = "Couldn't go on: the Frontend team is still not there. Nothing was changed.";
+    http.post.mockRejectedValue(refuse(409, still));
+    show(paused({ code: 'team', by: '', text }));
+    await shows(text);
+    fireEvent.click(button('Go on'));
+    await shows(still);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    fireEvent.click(button('Open the teams'));
+    expect(openTeams).toHaveBeenCalled();
+  });
+
+  it('team_unwell: signed out leads to the accounts, any other trouble to the teams', async () => {
+    const text = 'The Frontend team is signed out. Sign in, then go on.';
+    show(paused({ code: 'team_unwell', by: '', text }));
+    await shows(text);
+    fireEvent.click(button('Sign in'));
+    expect(openAiTab).toHaveBeenCalledWith('accounts');
+    cleanup();
+    show(paused({ code: 'no_team', by: '', text: 'KAN-207 has no AI team. Give it to one, then go on.' }));
+    await shows('KAN-207 has no AI team.');
+    expect(button('Open the teams')).toBeTruthy();
+  });
+
+  it('offline: the buttons say why they are off, and what the board last said stays', async () => {
+    show(drive());
+    await shows(GOES_ON);
+    act(() => onlineManager.setOnline(false));
+    act(() => void window.dispatchEvent(new Event('offline')));
+    board.down = true;
+    await act(() => client.invalidateQueries());
+    await shows(/Not connected\. This is what the board last said, at \d\d:\d\d\./, GOES_ON);
+    expect(headButtons().every((b) => b.includes(': Not connected.'))).toBe(true);
+  });
+
+  it('no_right: no buttons, the state stays', async () => {
+    show(drive({ canChange: false }));
+    await shows('You can read this project, not change it.', GOES_ON);
+    expect(headButtons()).toEqual([]);
+  });
+
+  it('a run in the queue says why it does not start, and its clock stands', async () => {
+    show(drive({}, { queuedWhy: 'Waits for a free place: 2 of 2 runs are at work' }));
+    await shows('Waits for a free place: 2 of 2 runs are at work.');
+    expect(rowOf('KAN-209').querySelector('.ck-spin')).toBeNull();
+    expect(words()).not.toContain('KAN-209 is at work.');
+  });
+
+  it('set aside because it said nothing new', async () => {
+    const quiet = { ...ASIDE, reason: why('no_note'), missing: ['Criterion 2 has no fresh result'] };
+    show(one(quiet));
+    await shows(
+      'It did not say what it does differently, so it is set aside. This is still missing:',
+      'Criterion 2 has no fresh result',
+    );
   });
 });
 
@@ -439,7 +688,7 @@ describe('release.ticket and release.row', () => {
     await shows('At work, try 1 of 3');
     expect(rowOf('KAN-207').querySelector('.ck-spin')).toBeTruthy();
     news(one({ state: 'at_work', working: false }));
-    await shows('No run is at work on it. Open it and press Run.');
+    await shows('Waits for its turn.');
     expect(rowOf('KAN-207').querySelector('.ck-spin')).toBeNull();
   });
 

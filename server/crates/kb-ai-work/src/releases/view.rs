@@ -3,14 +3,14 @@
 use std::collections::HashMap;
 
 use kb_board::tickets::goal;
-use kb_db::entities::{ai_account_state, ai_run, ai_team, member, release, release_ticket, ticket};
-use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
+use kb_db::entities::{ai_account_state, ai_question, ai_run, ai_team, member, release, release_ticket, ticket};
+use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder};
 use kb_db::{Session, database};
 use serde_json::{Value, json};
 
 use super::rows::{self, Works, note_of, why_of};
 use super::states::{ReleaseState, TicketState};
-use super::{ADD_FIRST, Error, NO_FOLDERS, NO_REPOSITORY, may_change, release_row, repository};
+use super::{ADD_FIRST, Error, NO_FOLDERS, NO_REPOSITORY, driving, may_change, release_row, repository};
 use crate::checks;
 
 /// How the runs of a ticket stand.
@@ -22,6 +22,8 @@ struct Standing {
     waits: Option<&'static str>,
     /// When the usage limit is over, as far as that is known.
     limit_until: Option<String>,
+    /// Why its queued run does not start yet.
+    why: Option<String>,
 }
 
 /// The hold on the account a run spends, if there is one.
@@ -37,10 +39,11 @@ async fn standing(session: &Session, ticket_id: &str) -> Result<Standing, DbErr>
     if let Some(run) = active.iter().find(|run| run.state == "needs_input").or(active.first()) {
         let run_id = Some(run.id.clone());
         if run.state == "needs_input" {
-            return Ok(Standing { run_id, waits: Some("answer"), limit_until: None });
+            return Ok(Standing { run_id, waits: Some("answer"), ..Standing::default() });
         }
         let until = if run.state == "queued" { held(session, run).await? } else { None };
-        return Ok(Standing { run_id, waits: until.as_ref().map(|_| "limit"), limit_until: until });
+        let why = run.waiting_reason.clone().filter(|why| run.state == "queued" && !why.is_empty());
+        return Ok(Standing { run_id, waits: until.as_ref().map(|_| "limit"), limit_until: until, why });
     }
     let last = ai_run::Entity::find()
         .filter(ai_run::Column::TicketId.eq(ticket_id))
@@ -51,7 +54,7 @@ async fn standing(session: &Session, ticket_id: &str) -> Result<Standing, DbErr>
     let Some(last) = last.filter(|run| run.stop_code.as_deref() == Some("rate_limited")) else {
         return Ok(Standing::default());
     };
-    Ok(Standing { run_id: None, waits: Some("limit"), limit_until: held(session, &last).await? })
+    Ok(Standing { waits: Some("limit"), limit_until: held(session, &last).await?, ..Standing::default() })
 }
 
 /// Why Approve is off, as far as it is known before a click: `{code, text}`.
@@ -162,10 +165,19 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         .into_iter()
         .map(|ticket| (ticket.id.clone(), ticket))
         .collect();
+    let at_work = matches!(rows::release_state(&release)?, ReleaseState::Running | ReleaseState::Paused);
+    let seen = if at_work { driving::see(&session, &release).await? } else { Vec::new() };
+    let budget = if release.state == ReleaseState::Running.name() {
+        driving::budget(&session, &seen).await?
+    } else {
+        driving::Budget::default()
+    };
     let mut tickets = Vec::new();
     for row in &rows {
-        tickets.push(ticket_view(&session, row, known.get(&row.ticket_id)).await?);
+        let seen = seen.iter().find(|seen| seen.candidate.key == row.ticket_id);
+        tickets.push(ticket_view(&session, row, known.get(&row.ticket_id), seen).await?);
     }
+    let questions = if at_work { open_questions(&session, &rows, key).await? } else { 0 };
     let left = rows.iter().filter(|row| row.state != TicketState::MovedOut.name()).count();
     let approves = matches!(rows::release_state(&release)?, ReleaseState::Draft | ReleaseState::Paused);
     let settings = kb_ai::store::get_settings(&session, &release.project_id).await?;
@@ -199,6 +211,11 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         "pr_number": release.pr_number,
         "pr_url": release.pr_url,
         "tickets": tickets,
+        // how the usage of the Claude accounts holds the next start up
+        "rest": budget.rest,
+        "no_reading": budget.no_reading,
+        // the questions that stop something and wait for a person
+        "questions": questions,
         // what the buttons need to know before they are pressed
         "blocked": if approves { blocked(&session, &release, left).await? } else { Value::Null },
         "no_checks": checks::nothing_to_run(&settings),
@@ -206,10 +223,22 @@ pub async fn view(key: &str) -> Result<Value, Error> {
     }))
 }
 
+/// How many questions about the release or its tickets stop something and wait for an answer.
+async fn open_questions(session: &Session, rows: &[release_ticket::Model], key: &str) -> Result<u64, DbErr> {
+    let keys = rows.iter().map(|row| row.ticket_id.as_str()).chain([key]);
+    ai_question::Entity::find()
+        .filter(ai_question::Column::TicketId.is_in(keys))
+        .filter(ai_question::Column::State.eq("open"))
+        .filter(ai_question::Column::Level.eq("stops"))
+        .count(session)
+        .await
+}
+
 async fn ticket_view(
     session: &Session,
     row: &release_ticket::Model,
     ticket: Option<&ticket::Model>,
+    seen: Option<&driving::Seen>,
 ) -> Result<Value, DbErr> {
     let note = note_of(row);
     let over = [TicketState::In.name(), TicketState::MovedOut.name()].contains(&row.state.as_str());
@@ -230,6 +259,11 @@ async fn ticket_view(
         "accepted": note.accept.map(|accept| json!({"by": accept.by, "text": accept.reason})),
         "waits": now.waits,
         "limit_until": now.limit_until,
+        // after the limit it goes on by itself at this time
+        "resume_at": seen.and_then(|seen| seen.resume_at.as_deref()).filter(|_| now.waits == Some("limit")),
+        "waits_for": seen.filter(|_| !over).map_or(&[][..], |seen| &seen.candidate.open_blockers),
+        // why its run stands in the queue, as the AI panel says it
+        "queued_why": now.why,
         "working": now.run_id.is_some(),
         "run_id": now.run_id,
         "joining": note.works == Some(Works::Release),
@@ -277,13 +311,30 @@ pub async fn of_ticket(ticket_id: &str) -> Result<Value, Error> {
     if ticket::Entity::find_by_id(ticket_id).one(&session).await?.is_none() {
         return Err(Error::NotFound(format!("Ticket {ticket_id} not found")));
     }
-    let found = kb_board::tickets::releases::open_release_with(&session, ticket_id).await?;
-    Ok(found.map_or(Value::Null, |(release, row)| {
-        json!({
-            "key": release.ticket_id,
-            "version": release.version,
-            "state": release.state,
-            "ticket_state": row.state,
-        })
+    let Some((release, row)) = kb_board::tickets::releases::open_release_with(&session, ticket_id).await? else {
+        return Ok(Value::Null);
+    };
+    let at_work = matches!(rows::release_state(&release)?, ReleaseState::Running | ReleaseState::Paused);
+    let seen = if at_work { driving::see(&session, &release).await? } else { Vec::new() };
+    Ok(json!({
+        "key": release.ticket_id,
+        "version": release.version,
+        "state": release.state,
+        "ticket_state": row.state,
+        "waits_for": at_work.then(|| blockers_of(&seen, ticket_id)),
     }))
+}
+
+/// What a ticket of a release at work waits for: `[{key, here}]`, `here` for a ticket of the same release, which has to
+/// join it.
+fn blockers_of(seen: &[driving::Seen], ticket_id: &str) -> Vec<Value> {
+    let over = [TicketState::In, TicketState::MovedOut];
+    let Some(own) =
+        seen.iter().map(|seen| &seen.candidate).find(|own| own.key == ticket_id && !over.contains(&own.state))
+    else {
+        return Vec::new();
+    };
+    let here =
+        |key: &String| seen.iter().any(|seen| seen.candidate.key == *key && !over.contains(&seen.candidate.state));
+    own.open_blockers.iter().map(|key| json!({"key": key, "here": here(key)})).collect()
 }

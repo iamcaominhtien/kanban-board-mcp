@@ -563,6 +563,15 @@ pub(crate) async fn verdict(session: &Session, ticket_id: &str, head: &str) -> R
     Ok(Verdict::Passed)
 }
 
+/// The line of the newest check's output that says what failed, for the list a ticket is sent back with.
+///
+/// # Errors
+/// A database error.
+pub(crate) async fn what_failed(session: &Session, ticket_id: &str, kind: &str) -> Result<Option<String>, DbErr> {
+    let rows = latest(session, ticket_id).await?;
+    Ok(rows.into_iter().find(|row| row.kind == kind).and_then(|row| output::what_failed(&row.tail)))
+}
+
 /// When the newest check of the ticket ended, if it was of the commit `head`.
 ///
 /// # Errors

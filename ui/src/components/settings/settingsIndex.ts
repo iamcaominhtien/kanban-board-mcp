@@ -237,6 +237,15 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     keywords: 'runs limit',
   },
   {
+    id: 'ai-alone',
+    page: 'ai',
+    section: 'When the team works alone',
+    name: 'Keep some of my Claude usage, wait for my answer, tickets at a time',
+    description:
+      'How much of the 5 hours and the week stays yours, how long the team waits, and how many tickets run at once.',
+    keywords: 'keep limit usage quota week hours night wait minutes parallel driver release',
+  },
+  {
     id: 'assistant',
     page: 'assistant',
     section: 'Assistant',

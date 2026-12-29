@@ -30,7 +30,8 @@ const UNDO_SECONDS = 10;
 const TEAM_GETS_IT = 'The team gets it as a message.';
 
 /** Where a changed suggestion goes. An AI from outside already read the first one and does not ask again. */
-function changeLine(q: Question): string {
+function changeLine(q: Question): string | undefined {
+  if (q.asker.kind === 'board') return q.action?.result;
   if (q.asker.kind !== 'outside') return TEAM_GETS_IT;
   if (!q.ticketId) return `${askerName(q)} may have gone on already: tell it yourself.`;
   return `It is a comment on ${q.ticketId}. ${askerName(q)} may have gone on: tell it yourself too.`;
@@ -248,27 +249,41 @@ function Counting({ question: q, actions, left }: BodyProps & { left: number }) 
   );
 }
 
+/** The choices of a question that took its suggestion, with what a change means now. */
+function changeOptions(q: Question): QuestionOption[] {
+  const boards = q.asker.kind === 'board';
+  return q.options.map((o) => {
+    if (o.key === q.answer?.key) return { ...o, cost: boards ? 'It went on with this.' : 'It went on with this' };
+    // the ticket has left the release meanwhile
+    if (boards && o.key === 'once') return { ...o, cost: 'It comes back and gets one more try.' };
+    return o;
+  });
+}
+
+/** The line under a suggestion that was taken: what waits for it, or what the board did. */
+function defaultedLine(q: Question): string | undefined {
+  if (q.asker.kind === 'board') return q.action?.result;
+  return q.waitsForOther || q.waitsForCheck ? sentLine(q) : undefined;
+}
+
 /** A question that took its suggestion: it can be changed while the work was stopped for it. */
 function Defaulted({ question: q, actions, off, draft, keepIt }: BodyProps & { draft: Draft; keepIt: () => void }) {
-  const canChange = q.level === 'stops';
+  const canChange = q.level === 'stops' && !q.action?.closed;
   if (canChange && draft.changing) {
     const current = q.answer?.key;
     return (
       <div className={css.stack}>
         {actions.failure?.kind === 'send' && <SendFailed actions={actions} body={actions.failure.body} />}
-        <Options
-          options={q.options.map((o) => (o.key === current ? { ...o, cost: 'It went on with this' } : o))}
-          taken={current}
-          off={off}
-          onPick={(o) => pick(o, actions, draft)}
-        />
-        <OwnWords
-          text={draft.text}
-          off={off}
-          label="Or answer in your own words"
-          onText={draft.setText}
-          onSend={sendWords(actions, draft)}
-        />
+        <Options options={changeOptions(q)} taken={current} off={off} onPick={(o) => pick(o, actions, draft)} />
+        {q.asker.kind !== 'board' && (
+          <OwnWords
+            text={draft.text}
+            off={off}
+            label="Or answer in your own words"
+            onText={draft.setText}
+            onSend={sendWords(actions, draft)}
+          />
+        )}
         <div className={css.foot}>
           <button type="button" className={css.link} onClick={keepIt}>
             Keep it
@@ -291,10 +306,16 @@ function Defaulted({ question: q, actions, off, draft, keepIt }: BodyProps & { d
         words={answerWords(q.answer)}
         icon="clock"
         action={change}
-        line={waits ? sentLine(q) : undefined}
+        line={defaultedLine(q)}
       />
     </>
   );
+}
+
+/** Why a question that nobody answered is gone. */
+function withdrawnWords(q: Question): string {
+  if (q.ticketDeleted) return 'The ticket was deleted.';
+  return q.asker.kind === 'board' ? 'No longer needed.' : 'No longer needed. The run was stopped.';
 }
 
 /** The card after the answer: the ten seconds, "Sent", or the answer as it is read later. */
@@ -303,9 +324,7 @@ function DoneBody(props: BodyProps & { draft: Draft; keepIt: () => void; left: n
   if (q.state === 'withdrawn') {
     return (
       <div className={css.foot}>
-        <Said icon="close">
-          {q.ticketDeleted ? 'The ticket was deleted.' : 'No longer needed. The run was stopped.'}
-        </Said>
+        <Said icon="close">{withdrawnWords(q)}</Said>
       </div>
     );
   }
@@ -332,7 +351,9 @@ function DoneBody(props: BodyProps & { draft: Draft; keepIt: () => void; left: n
   if (q.changed && !saysNothingNew(q)) {
     return <Answered lead="Changed to" words={answerWords(q.answer)} line={changeLine(q)} />;
   }
-  return <Answered lead={answeredLine(q, chosenActor() ?? OWNER)} words={answerWords(q.answer)} />;
+  return (
+    <Answered lead={answeredLine(q, chosenActor() ?? OWNER)} words={answerWords(q.answer)} line={q.action?.result} />
+  );
 }
 
 function QuestionText({ text, onFold }: { text: string; onFold?: () => void }) {

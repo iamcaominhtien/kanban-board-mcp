@@ -490,8 +490,14 @@ async fn a_changed_goal_leaves_only_waiting_tickets_to_read_again() {
     let mut made: Value = serde_json::from_str(&tickets(3)).expect("tickets");
     made[0]["criteria"] = json!([]);
     let view = b.planned(&made.to_string(), "{}").await;
-    b.act("approve", json!({"anyway": true})).await.assert_status(200);
     let first = keys(&view)[0].clone();
+    // the others wait for a ticket outside: the board starts only the first one by itself
+    let outside = ticket(&b.f.c, &b.pid, "Not in the release", "todo").await;
+    for key in &keys(&view)[1..] {
+        let made = b.f.c.post(&format!("/tickets/{outside}/blocks/{key}"), json!({})).await;
+        assert!(made.status < 300, "{}", made.text());
+    }
+    b.act("approve", json!({"anyway": true})).await.assert_status(200);
     // a team works on the first one: its branch joins by itself
     b.ctl.set(&[("FAKE_CLAUDE_COMMIT", "def add(a, b):\n    return a + b\n")]);
     let team = b.f.c.get(&format!("/releases/{}", b.key)).await.json()["pm_teams"].clone();

@@ -6,6 +6,7 @@ import { PauseAllButton } from './AiKillSwitch';
 import { GroupHead, TeamRow } from './settings/settingsUi';
 import { LimitSettings, RunRules, RunnerCard } from './settings/RunningSettings';
 import './settings/teamOwn.css';
+import { AloneSection } from './alone/AloneSection';
 import { KnowledgeSection } from './knowledge/KnowledgeSection';
 import { RolePacksSection } from './packs/RolePacksSection';
 import { RepositoriesSection } from './code/RepositoriesSection';
@@ -100,6 +101,8 @@ export function AiSettingsSection({
           </>
         )}
       </section>
+
+      <AloneSection projectId={projectId} />
 
       <section className="ai-group" id="ai-tools" aria-labelledby="ai-tools-h" data-toc="Skills & plugins">
         <GroupTitle

@@ -16,6 +16,17 @@ function refusal(error: unknown): string | null {
 const couldNot = (what: string) => `Couldn't ${what}. Nothing was changed.`;
 const NEEDS_CONFIRM = 'The board checks nothing here';
 
+/** What the buttons of a release send. */
+export type HeadAction = 'approve' | 'go-on' | 'pause' | 'stop';
+
+/** What a failure says when nothing came back from the server. */
+const FAILED: Record<HeadAction, string> = {
+  approve: couldNot('approve'),
+  'go-on': couldNot('go on'),
+  pause: couldNot('pause'),
+  stop: "Couldn't stop. The run is still at work.",
+};
+
 /** What went wrong in the head of the release. */
 export interface HeadProblem {
   text: string;
@@ -25,7 +36,7 @@ export interface HeadProblem {
 /** The actions of one release, which of them is on its way, and what failed, in the head and by ticket. */
 export function useReleaseActions(key: string) {
   const qc = useQueryClient();
-  const [busy, setBusy] = useState<'approve' | 'go-on' | null>(null);
+  const [busy, setBusy] = useState<HeadAction | null>(null);
   const [headProblem, setHeadProblem] = useState<HeadProblem | null>(null);
   const [rowProblems, setRowProblems] = useState<Record<string, RowProblem>>({});
   const [askChecks, setAskChecks] = useState(false);
@@ -56,7 +67,7 @@ export function useReleaseActions(key: string) {
     return true;
   };
 
-  const head = async (what: 'approve' | 'go-on', send: () => Promise<Release>, words: string, again: () => void) => {
+  const head = async (what: HeadAction, send: () => Promise<Release>, again: () => void) => {
     setBusy(what);
     setHeadProblem(null);
     try {
@@ -64,7 +75,7 @@ export function useReleaseActions(key: string) {
     } catch (error) {
       const why = refusal(error);
       const asked = what === 'approve' && why !== null && asks(why);
-      if (!asked) setHeadProblem(why ? { text: why } : { text: couldNot(words), again });
+      if (!asked) setHeadProblem(why ? { text: why } : { text: FAILED[what], again });
       look();
     }
     setBusy(null);
@@ -79,7 +90,6 @@ export function useReleaseActions(key: string) {
     await head(
       'approve',
       () => releaseApi.approve(key, now.confirm, now.anyway),
-      'approve',
       () => void approve(confirm, anyway),
     );
   };
@@ -93,8 +103,19 @@ export function useReleaseActions(key: string) {
     head(
       'go-on',
       () => releaseApi.goOn(key),
-      'go on',
       () => void goOn(),
+    );
+  const pause = async (): Promise<void> =>
+    head(
+      'pause',
+      () => releaseApi.pause(key),
+      () => void pause(),
+    );
+  const stop = async (): Promise<void> =>
+    head(
+      'stop',
+      () => releaseApi.stop(key),
+      () => void stop(),
     );
 
   const clearRow = (ticket: string) => setRowProblems(({ [ticket]: _gone, ...rest }) => rest);
@@ -167,6 +188,8 @@ export function useReleaseActions(key: string) {
     mine: mine.current,
     approve,
     goOn,
+    pause,
+    stop,
     moveOut,
     tryAgain,
     close,

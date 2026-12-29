@@ -480,6 +480,38 @@ pub async fn join(key: &str, ticket_id: &str, by: &str, asker: Asker, accept: Op
     if accept.is_some() && asker == Asker::Run {
         return Err(Error::Forbidden(NOT_FOR_A_RUN.into()));
     }
+    let mut told = ask_to_join(key, ticket_id, by, accept).await?;
+    let end = match tokio::time::timeout(ANSWER_WITHIN, told.wait_for(Option::is_some)).await {
+        Err(_) => return Ok(Joined::Going),
+        Ok(Err(_)) => return Err(Error::Other("The board could not join this ticket. See the log.".into())),
+        Ok(Ok(end)) => end.clone(),
+    };
+    let missing =
+        |missing: Vec<String>| Err(Error::Missing { detail: format!("{ticket_id} cannot join yet"), missing });
+    match end {
+        Some(End::In) => Ok(Joined::In),
+        Some(End::Missing(list)) => missing(list),
+        Some(End::Conflict(files)) => missing(vec![both_change(&files)]),
+        Some(End::Refused(text) | End::Busy(text) | End::CouldNotRun(text)) => refuse(text),
+        Some(End::Off | End::Again) | None => Ok(Joined::Going),
+    }
+}
+
+/// Takes the ticket as it is, for the reason a person gave, and does not wait for the join.
+///
+/// # Errors
+/// As [`join`], but for what only the try finds out.
+pub async fn accept(key: &str, ticket_id: &str, by: &str, reason: &str) -> Result<(), Error> {
+    ask_to_join(key, ticket_id, by, Some(reason)).await.map(|_| ())
+}
+
+/// Looks whether the ticket can join, writes the word of a person down and begins the try.
+async fn ask_to_join(
+    key: &str,
+    ticket_id: &str,
+    by: &str,
+    accept: Option<&str>,
+) -> Result<watch::Receiver<Option<End>>, Error> {
     let session = database::session();
     let release = for_change(&session, key).await?;
     let reason = accept.map(str::trim);
@@ -530,21 +562,7 @@ pub async fn join(key: &str, ticket_id: &str, by: &str, asker: Asker, accept: Op
         checks::stop_all(ticket_id, by).await?;
     }
     locked(&RESTS).remove(&(key.to_string(), ticket_id.to_string()));
-    let mut told = begin(key.to_string(), ticket_id.to_string());
-    let end = match tokio::time::timeout(ANSWER_WITHIN, told.wait_for(Option::is_some)).await {
-        Err(_) => return Ok(Joined::Going),
-        Ok(Err(_)) => return Err(Error::Other("The board could not join this ticket. See the log.".into())),
-        Ok(Ok(end)) => end.clone(),
-    };
-    let missing =
-        |missing: Vec<String>| Err(Error::Missing { detail: format!("{ticket_id} cannot join yet"), missing });
-    match end {
-        Some(End::In) => Ok(Joined::In),
-        Some(End::Missing(list)) => missing(list),
-        Some(End::Conflict(files)) => missing(vec![both_change(&files)]),
-        Some(End::Refused(text) | End::Busy(text) | End::CouldNotRun(text)) => refuse(text),
-        Some(End::Off | End::Again) | None => Ok(Joined::Going),
-    }
+    Ok(begin(key.to_string(), ticket_id.to_string()))
 }
 
 /// The sentence about files that both branches change.
@@ -921,7 +939,9 @@ impl Try {
                 "lint" => "Lint",
                 _ => "Build",
             };
-            missing.push(format!("{name} failed on {}", short(head)));
+            let what = checks::what_failed(&self.session, &ticket.id, &kind).await?;
+            let what = what.map(|line| format!(": {line}")).unwrap_or_default();
+            missing.push(format!("{name} failed on {}{what}", short(head)));
         }
         let open = review_finding::Entity::find()
             .filter(review_finding::Column::TicketId.eq(ticket.id.as_str()))
@@ -933,7 +953,10 @@ impl Try {
         if open > 0 {
             missing.push(format!("{open} open must-fix finding{}", if open == 1 { "" } else { "s" }));
         }
-        missing.extend(board::done_violations(&self.session, &ticket).await?);
+        let rows = rows::tickets_of(&self.session, &self.release.ticket_id).await?;
+        let row = rows.iter().find(|row| row.ticket_id == ticket.id);
+        let without = row.map(|row| note_of(row).without).unwrap_or_default();
+        missing.extend(board::done_violations(&self.session, &ticket, &without).await?);
         if missing.is_empty() { Ok(()) } else { end(End::Missing(missing)) }
     }
 

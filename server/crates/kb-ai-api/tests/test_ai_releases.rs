@@ -8,116 +8,11 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
-use common::{Ctl, Fixture, exec, project, repo, run, runner_in, sign_in, start_ctl, ticket, until, wait_run};
+use common::releases::{Said, draft, git, release, running_by_hand as running};
+use common::{exec, run, ticket, until, wait_run};
 use serde_json::{Value, json};
-use testkit::Resp;
-
-/// `git` in a folder, which must succeed; its output.
-fn git(folder: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args(["-c", "user.email=t@t", "-c", "user.name=T"])
-        .args(args)
-        .current_dir(folder)
-        .output()
-        .expect("git runs");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-/// A project with a repository, a team on the stand-in CLI and a draft of release 5.12 with some tickets.
-struct Board {
-    f: Fixture,
-    ctl: Ctl,
-    _runs: tempfile::TempDir,
-    pid: String,
-    repo: PathBuf,
-    team: Value,
-    key: String,
-    tickets: Vec<String>,
-}
-
-async fn draft(name: &str, count: usize, test: &str) -> Option<Board> {
-    let runs = tempfile::tempdir().expect("temporary folder");
-    let runs_dir = runs.path().join("ai-runs").to_string_lossy().into_owned();
-    let env = [("FAKE_CLAUDE_MODE", "v2"), ("KANBAN_AI_RUNS_DIR", runs_dir.as_str())];
-    let (f, ctl) = start_ctl(name, &env).await?;
-    sign_in(&f);
-    let repo = repo(&f);
-    git(&repo, &["init", "-q", "-b", "main"]);
-    git(&repo, &["add", "-A"]);
-    git(&repo, &["commit", "-q", "-m", "first"]);
-    let (pid, _) = project(&f.c).await;
-    let ops = json!({"worktrees": {"on": true, "handover": "pr"}, "commands": {"test": test, "lint": "", "build": ""}});
-    f.c.patch(&format!("/projects/{pid}/ai/settings"), json!({"ops": ops})).await.assert_status(200);
-    let team = runner_in(&f, &pid, &repo, "Backend team", json!({})).await;
-    let made = f.c.post("/releases", release(&pid, "5.12")).await;
-    made.assert_status(201);
-    let key = made.json()["key"].as_str().expect("key").to_string();
-    let mut tickets = Vec::new();
-    for n in 0..count {
-        let tid = ticket(&f.c, &pid, &format!("Ticket {n}"), "todo").await;
-        f.c.post(&format!("/releases/{key}/tickets"), json!({"key": tid})).await.assert_status(200);
-        tickets.push(tid);
-    }
-    Some(Board { f, ctl, _runs: runs, pid, repo, team, key, tickets })
-}
-
-async fn running(name: &str, count: usize, test: &str) -> Option<Board> {
-    let b = draft(name, count, test).await?;
-    b.act("approve", json!({})).await.assert_status(200);
-    Some(b)
-}
-
-fn release(pid: &str, version: &str) -> Value {
-    json!({"project_id": pid, "title": "Filters that stay", "version": version, "description": "They stay"})
-}
-
-/// The sentence of a refusal.
-trait Said {
-    fn said(&self) -> String;
-}
-
-impl Said for Resp {
-    fn said(&self) -> String {
-        self.detail().as_str().unwrap_or_default().to_string()
-    }
-}
-
-impl Board {
-    async fn act(&self, what: &str, body: Value) -> Resp {
-        self.f.c.post(&format!("/releases/{}/{what}", self.key), body).await
-    }
-
-    async fn view(&self) -> Value {
-        self.f.c.get(&format!("/releases/{}", self.key)).await.json()
-    }
-
-    async fn state(&self, n: usize) -> String {
-        self.view().await["tickets"][n]["state"].as_str().unwrap_or_default().to_string()
-    }
-
-    /// Gives a ticket to the team and waits for the end of its run.
-    async fn work(&self, tid: &str, wanted: &str) -> Value {
-        let runs = format!("/tickets/{tid}/ai/runs");
-        let before = self.f.c.get(&runs).await.json().as_array().map_or(0, Vec::len);
-        if before == 0 {
-            let to = json!({"assignee": self.team["id"]});
-            self.f.c.patch(&format!("/tickets/{tid}"), to).await.assert_status(200);
-        } else {
-            let started = self.f.c.post(&format!("/tickets/{tid}/ai/run"), json!({})).await;
-            assert!(started.status < 300, "{}", started.text());
-        }
-        until(20, async || self.f.c.get(&runs).await.json().as_array().map_or(0, Vec::len) > before).await;
-        wait_run(&self.f.c, tid, &[wanted]).await
-    }
-
-    fn tip(&self, name: &str) -> String {
-        git(&self.repo, &["rev-parse", name])
-    }
-}
 
 #[tokio::test]
 async fn test_a_release_is_made_with_its_own_route_and_says_what_is_wrong() {
@@ -220,7 +115,7 @@ async fn test_finished_tickets_join_by_themselves_and_nothing_leaves_this_comput
     assert_eq!(git(&origin, &["branch", "--list"]), "", "something was pushed");
     assert_eq!(b.tip("main"), main);
     let of = c.get(&format!("/tickets/{second}/release")).await.json();
-    assert_eq!(of, json!({"key": b.key, "version": "5.12", "state": "ready", "ticket_state": "in"}));
+    assert_eq!(of, json!({"key": b.key, "version": "5.12", "state": "ready", "ticket_state": "in", "waits_for": null}));
     // work on a ticket whose code is in is a new ticket
     let r = c.post(&format!("/tickets/{second}/ai/run"), json!({})).await;
     assert!(r.status >= 400 && r.said().contains("make a new ticket"), "{}", r.text());
@@ -253,6 +148,7 @@ async fn test_a_run_on_a_draft_only_reads_and_one_on_a_running_release_works_in_
     assert_eq!(git(&b.repo, &["status", "--porcelain", "--branch"]), before);
     assert_eq!(git(&b.repo, &["worktree", "list"]).lines().count(), 1);
 
+    b.keep_for_me().await;
     b.act("approve", json!({})).await.assert_status(200);
     b.work(&b.key, "finished").await;
     assert!(!disallowed(&last(&args)).contains("NotebookEdit"));

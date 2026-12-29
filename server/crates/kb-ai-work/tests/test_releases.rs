@@ -9,10 +9,10 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use kb_ai_work::releases::{self, Asker, Confirm, Error, Joined, RunEnd, Runs};
+use kb_ai_work::releases::{self, driving, Asker, Confirm, Error, Joined, RunEnd, Runs};
 use kb_board::tickets::{self, NewTicket};
 use kb_db::database;
-use kb_db::entities::{ai_worktree, member, review_finding, ticket};
+use kb_db::entities::{ai_worktree, member, release, review_finding, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel};
 use serde_json::{Value, json};
@@ -1224,6 +1224,31 @@ async fn test_a_run_asked_for_while_the_checks_run_goes_first() {
     b.work(0, &[("late.txt", "late")]).await;
     b.join(0).await.expect("joined");
     assert!(b.on_release().contains(&"late.txt".to_string()));
+}
+
+/// What the driver would do now with the tickets of the board's release.
+async fn next(b: &Board) -> driving::Next {
+    let session = database::session();
+    let release = release::Entity::find_by_id(&b.key).one(&session).await.expect("read").expect("release");
+    let seen = driving::see(&session, &release).await.expect("the tickets");
+    let list: Vec<_> = seen.into_iter().map(|seen| seen.candidate).collect();
+    driving::next(&list, 1)
+}
+
+/// The row of a run ends a moment before the release hears how. A run started in between would leave that try uncounted,
+/// and a ticket that never passes would be tried for ever.
+#[tokio::test]
+async fn test_nothing_starts_before_the_release_knows_how_the_last_run_ended() {
+    let _g = common::init().await;
+    let b = running("rel_between", 2, "true").await;
+    b.folder(0).await;
+    let run = common::run(&b.pid, &b.team.id, Some(b.id(0)), "running", |_| {}).await;
+    releases::run_started(b.id(0), &run.id).await.expect("started");
+    over(&run.id).await;
+    assert_eq!(next(&b).await, driving::Next::default(), "the ticket is still at work, and has the only place");
+    releases::run_ended(b.id(0), &run.id, RunEnd::Failed("it broke".into())).await.expect("ended");
+    assert_eq!(b.at(0).await, at("at_work", 2));
+    assert_eq!(next(&b).await.start, [b.id(0)]);
 }
 
 #[tokio::test]

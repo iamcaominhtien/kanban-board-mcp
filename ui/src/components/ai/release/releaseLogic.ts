@@ -2,7 +2,7 @@
  * What the screen of a release says (design/detail/release.md): from the answer of the server to the words, chips and
  * buttons. No React here.
  */
-import type { Release, ReleaseState, ReleaseTicket } from '../../../types/aiReleases';
+import type { Release, ReleaseState, ReleaseTicket, UsageRest } from '../../../types/aiReleases';
 import type { Ticket } from '../../../types';
 import type { LineIconName } from '../../ui/LineIcon';
 import { hourWords, namesWords, personWords } from '../code/checksLogic';
@@ -16,10 +16,11 @@ export const STOP_FIRST = 'Stop the run first';
 export const STAYS = 'It stays on the board, its branch stays.';
 export const REASON_FIRST = 'Write a reason first';
 export const NO_TICKETS = 'No tickets yet. Add the ones that belong together.';
-/** A run is started by a person: nothing else would say why a release stands still. */
-export const NOBODY_WORKS =
-  'No team is at work. Open a ticket and start a run on it: when the run has ended well, the ticket joins by itself.';
-const PRESS_RUN = 'No run is at work on it. Open it and press Run.';
+export const PAUSING = 'The release is being paused';
+export const STOPPING = 'The run is being stopped';
+export const ALL_IN = 'Every ticket is in.';
+export const NO_READING = 'No reading of your Claude usage. The team goes on.';
+const ITS_TURN = 'Waits for its turn.';
 
 export type Tone = 'grey' | 'plain' | 'ok' | 'warn' | 'bad' | 'work';
 
@@ -113,7 +114,7 @@ export function pauseWords(release: Release, me: string): string {
   const { code, by, text } = release.pauseReason ?? { code: 'paused', by: '', text: '' };
   switch (code) {
     case 'paused':
-      return `Paused by ${who(by, me)}. The tickets at work end their run; nothing joins and nothing new starts until ${by === me ? 'you go on' : 'it goes on'}.`;
+      return `Paused by ${who(by, me)}. The tickets at work end their run; nothing joins and nothing new starts until you go on.`;
     case 'stopped':
       return `Stopped by ${who(by, me)}. Its tickets wait and go on in the same conversation.`;
     case 'goal':
@@ -159,22 +160,32 @@ type Said = Pick<RowView, 'say' | 'list'>;
 
 function limitWords(t: ReleaseTicket, now: number): string {
   const reached = 'The usage limit is reached.';
-  if (!t.working) return `${reached} ${PRESS_RUN}`;
-  if (!t.limitUntil) return `${reached} It goes on by itself when the limit has ended.`;
-  return `${reached} It goes on by itself shortly after ${whenWords(t.limitUntil, now)}.`;
+  const until = t.limitUntil ?? t.resumeAt;
+  if (!until) return `${reached} It goes on by itself when the limit has ended.`;
+  return `${reached} It goes on by itself shortly after ${whenWords(until, now)}.`;
 }
+
+/** Why nobody is at a ticket of a release that is on its way. */
+function idleWords(t: ReleaseTicket, paused: boolean): string {
+  if (paused) return 'Waits until the release goes on.';
+  return t.waitsFor?.length ? `Waits for ${andWords(t.waitsFor)}.` : ITS_TURN;
+}
+
+/** Its run stands in the queue: nobody is at it yet. */
+const isQueued = (t: ReleaseTicket) => t.working && !!t.queuedWhy;
 
 /** What a row at work says: why it came back, and whether somebody is at it. */
 function atWorkSaid(t: ReleaseTicket, paused: boolean, now: number): Said {
   if (t.waits === 'answer') return { say: [], list: [] };
   if (t.waits === 'limit') return { say: [limitWords(t, now)], list: [] };
-  const idle = paused ? 'Waits until the release goes on.' : PRESS_RUN;
-  const last = t.working ? [] : [idle];
+  const idle = isQueued(t) ? sentence(t.queuedWhy ?? '') : idleWords(t, paused);
+  const works = t.working && !isQueued(t);
+  const last = works ? [] : [idle];
   switch (t.reason?.code) {
     case 'missing':
       return { say: ['Sent back with this list:', ...last], list: t.missing };
     case 'run_failed':
-      return { say: [t.working ? 'The run failed. A new one is at it.' : `The run failed. ${idle}`], list: [] };
+      return { say: [works ? 'The run failed. A new one is at it.' : `The run failed. ${idle}`], list: [] };
     case 'conflict':
       return {
         say: [`Its team has to bring the two together first. ${filesWords(t.files)}`, ...last],
@@ -183,6 +194,14 @@ function atWorkSaid(t: ReleaseTicket, paused: boolean, now: number): Said {
     default:
       return { say: last, list: [] };
   }
+}
+
+/** A ticket whose team came back without a word on what it does differently. */
+function noNoteSaid(t: ReleaseTicket): Said {
+  const aside = 'It did not say what it does differently, so it is set aside.';
+  if (t.missing.length) return { say: [`${aside} This is still missing:`], list: t.missing };
+  if (t.files.length) return { say: [`${aside} ${filesWords(t.files)}`], list: [] };
+  return { say: [t.reason?.text ? `${aside} ${sentence(t.reason.text)}` : aside], list: [] };
 }
 
 /** Why a ticket is set aside. */
@@ -202,6 +221,8 @@ function asideSaid(t: ReleaseTicket, me: string): Said {
         ],
         list: [],
       };
+    case 'no_note':
+      return noNoteSaid(t);
     case 'stopped':
       return { say: [t.reason.by ? `Stopped by ${who(t.reason.by, me)}` : 'Stopped'], list: [] };
     default:
@@ -211,7 +232,7 @@ function asideSaid(t: ReleaseTicket, me: string): Said {
 
 function atWorkChip(t: ReleaseTicket): Chip {
   const text = t.attempts > 3 ? 'At work, one more try' : `At work, try ${Math.max(t.attempts, 1)} of 3`;
-  const turns = t.working && !t.waits;
+  const turns = t.working && !t.waits && !isQueued(t);
   return turns ? { text, tone: 'work', busy: true } : { text, tone: 'work', icon: 'pause' };
 }
 
@@ -302,7 +323,10 @@ function viewOf(t: ReleaseTicket, release: Release, viewer: Viewer): Partial<Row
         acts: [{ action: 'again', why: null }],
       };
     default:
-      return { menu: [{ action: 'out', why: null }] };
+      return {
+        say: t.waitsFor?.length ? [`Waits for ${andWords(t.waitsFor)}.`] : [],
+        menu: [{ action: 'out', why: null }],
+      };
   }
 }
 
@@ -325,11 +349,108 @@ export function rowView(t: ReleaseTicket, release: Release, viewer: Viewer): Row
   return view;
 }
 
-/** Whether a running release stands still because nobody started a run. */
-export function standsStill(release: Release): boolean {
-  if (release.state !== 'running') return false;
-  const open = release.tickets.filter((t) => t.state !== 'in' && t.state !== 'moved_out');
-  return open.length > 0 && open.every((t) => t.state === 'waiting');
+/** "KAN-207", "KAN-207 and KAN-208", "a, b, c, d, e and 3 more". */
+export function andWords(keys: string[]): string {
+  if (keys.length < 2) return keys.join('');
+  if (keys.length > 6) return namesWords(keys);
+  return `${keys.slice(0, -1).join(', ')} and ${keys[keys.length - 1]}`;
+}
+
+/** The tickets with a run that is at work now, not one that waits in the queue or for somebody. */
+const atWork = (release: Release) =>
+  release.tickets.filter((t) => ['waiting', 'at_work'].includes(t.state) && t.working && !t.waits && !isQueued(t));
+
+/** "KAN-209 is at work. KAN-207 and KAN-208 wait for KAN-211.": empty when neither is so. */
+export function progressWords(release: Release): string {
+  const busy = atWork(release).map((t) => t.key);
+  const said = busy.length ? [`${andWords(busy)} ${busy.length === 1 ? 'is' : 'are'} at work.`] : [];
+  const groups = new Map<string, string[]>();
+  for (const t of release.tickets) {
+    if (t.working || t.state === 'in' || t.state === 'moved_out' || t.state === 'set_aside') continue;
+    if (!t.waitsFor?.length) continue;
+    const blockers = andWords(t.waitsFor);
+    groups.set(blockers, [...(groups.get(blockers) ?? []), t.key]);
+  }
+  for (const [blockers, keys] of groups)
+    said.push(`${andWords(keys)} ${keys.length === 1 ? 'waits' : 'wait'} for ${blockers}.`);
+  return said.join(' ');
+}
+
+/** How many questions a person has to answer before anything can start again; 0 when something still can. */
+export function questionsInTheWay(release: Release): number {
+  if (release.state !== 'running' || !release.questions) return 0;
+  const stands = (t: ReleaseTicket) => {
+    if (t.state === 'in' || t.state === 'moved_out' || (t.state === 'set_aside' && !isAccepted(t))) return true;
+    if (t.state === 'checking' || isAccepted(t) || t.waits === 'limit') return false;
+    return t.waits === 'answer' || (!t.working && !!t.waitsFor?.length);
+  };
+  return release.tickets.every(stands) ? release.questions : 0;
+}
+
+/** "16:00" today, "Monday, 9:00" in the next days, "14 Jan, 09:00" after that. */
+export function untilWords(iso: string, now: number): string {
+  const at = new Date(iso);
+  const hour = hourWords(at.getTime()).replace(/^0/, '');
+  if (at.toDateString() === new Date(now).toDateString()) return hour;
+  const days = (at.getTime() - now) / 86_400_000;
+  return days < 7 ? `${at.toLocaleDateString('en-US', { weekday: 'long' })}, ${hour}` : dayWords(iso);
+}
+
+/** What stands above the list of a release that is on its way, and why nothing new starts. */
+export interface Standing {
+  note: { text: string; tone: 'plain' | 'warn'; icon?: LineIconName; link?: 'keep' } | null;
+  /** The one line that counts, in bold. */
+  strong?: string;
+  /** What goes on. */
+  line?: string;
+  /** It goes on when a person has answered. */
+  asks?: boolean;
+}
+
+function restStanding(rest: UsageRest, release: Release, now: number): Standing {
+  const used = `${rest.used}% of the ${rest.window === 'seven_day' ? 'week' : '5 hours'} is used.`;
+  const until = rest.until ? untilWords(rest.until, now) : 'there is room again';
+  const busy = atWork(release).map((t) => t.key);
+  const note = (text: string) => ({ text, tone: 'warn', icon: 'pause', link: 'keep' }) as const;
+  if (busy.length) {
+    const ends = `${andWords(busy)} ${busy.length === 1 ? 'finishes' : 'finish'}`;
+    return { note: note(`${used} ${ends}; no new ticket starts until ${until}.`), line: progressWords(release) };
+  }
+  return {
+    note: note(`${used} You keep ${rest.keep}%, so no new ticket starts above ${100 - rest.keep}%.`),
+    strong: `Rests until ${until}`,
+  };
+}
+
+/** Where a running or ready release stands: the first of these that is so (design/detail/drive.md). */
+export function standingOf(release: Release, now: number): Standing {
+  if (release.state === 'ready') return { note: null, line: ALL_IN };
+  if (release.state !== 'running') return { note: null };
+  const questions = questionsInTheWay(release);
+  if (questions)
+    return {
+      note: { text: `Nothing else can start until you answer ${plural(questions, 'question')}.`, tone: 'warn' },
+      asks: true,
+    };
+  const limited = release.tickets.filter((t) => t.state !== 'in' && t.state !== 'moved_out' && t.waits === 'limit');
+  if (limited.length) {
+    const [one] = limited;
+    const keeps = limited.length === 1 ? 'keeps its place' : 'keep their places';
+    return {
+      note: { text: limitWords(one, now), tone: 'warn', icon: 'pause' },
+      line: `${andWords(limited.map((t) => t.key))} ${keeps}. This does not count as a try.`,
+    };
+  }
+  if (release.rest) return restStanding(release.rest, release, now);
+  return { note: release.noReading ? { text: NO_READING, tone: 'plain' } : null, line: progressWords(release) };
+}
+
+/** What the window says that stops a release. */
+export function stopWords(release: Release): string {
+  const n = release.tickets.filter((t) => t.working).length;
+  if (!n) return 'No run is at work. Nothing is set aside, and the release is paused.';
+  const runs = n === 1 ? '1 run is at work: it is cancelled.' : `${n} runs are at work: they are cancelled.`;
+  return `${runs} Nothing is set aside, and the release is paused.`;
 }
 
 /** What the window lists that a person accepts a ticket without. */

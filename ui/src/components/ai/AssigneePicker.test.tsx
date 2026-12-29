@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Member, Ticket } from '../../types';
 import type { AiTeam } from '../../types/ai';
@@ -40,11 +40,11 @@ function open(onPickPerson: (id: string | null, start?: boolean) => void) {
 describe('assigning an AI team', () => {
   afterEach(cleanup);
 
-  it('can start the lead now', () => {
+  it('can start the lead now', async () => {
     const pick = vi.fn();
     open(pick);
     fireEvent.click(screen.getByTestId('assign-confirm'));
-    expect(pick).toHaveBeenCalledWith('t1', true);
+    await waitFor(() => expect(pick).toHaveBeenCalledWith('t1', true));
   });
 
   it('can only assign, without starting', () => {

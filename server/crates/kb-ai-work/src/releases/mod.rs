@@ -7,11 +7,13 @@
 //! - A ticket whose run ended well joins by itself (`joining`): its folder is committed, looked at, brought up to date
 //!   with the release and checked again when that changed it. What gets on the release branch is the tree that was
 //!   checked (`git`).
-//! - Nothing here merges into the base branch, pushes or deletes a branch, and no run is started.
+//! - What starts next is decided in [`driving`]; the driver in `kb-ai-run` carries it out.
+//! - Nothing here merges into the base branch, pushes or deletes a branch, or starts a run.
 //!
 //! The runs tell what happens to them with [`run_started`] and [`run_ended`], from whichever process they run in; the
 //! joins happen in the process that has [`start`]ed them.
 
+pub mod driving;
 mod git;
 mod joining;
 pub mod plan;
@@ -28,7 +30,7 @@ use kb_db::entities::{ai_run, ai_team, ai_worktree, member, project, release, re
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
 
-pub use joining::{Joined, join, shutdown, start};
+pub use joining::{Joined, accept, join, shutdown, start};
 pub use view::{asked_run, of_ticket, open_ones, pm_teams, view};
 
 use crate::checks;
@@ -467,6 +469,9 @@ pub async fn go_on(key: &str) -> Result<(), Error> {
     if let Some(lost) = joining::lost_code(&session, &change.release).await? {
         return refuse(lost);
     }
+    if let Some(gone) = driving::still_gone(&session, &change.release).await? {
+        return refuse(gone);
+    }
     change.fire(ReleaseEvent::GoOn, None)?;
     change.settle()?;
     change.save().await?;
@@ -837,6 +842,10 @@ pub enum RunEnd {
     Limit,
     /// The board closed under it: not counted.
     Closed,
+    /// It could not work because the CLI is signed out: not counted, and the release is paused.
+    SignedOut,
+    /// It was only asked what its ticket does differently: no try.
+    Asked,
     /// This person cancelled it.
     Cancelled(String),
 }
@@ -849,6 +858,8 @@ impl RunEnd {
             (_, Some("board_closed" | "reassigned" | "board_fault")) => RunEnd::Closed,
             ("failed", Some("rate_limited")) => RunEnd::Limit,
             ("cancelled", _) => RunEnd::Cancelled(run.ended_by.clone().unwrap_or_default()),
+            ("failed", _) if says_signed_out(&reason) => RunEnd::SignedOut,
+            _ if run.trigger == driving::ASKS => RunEnd::Asked,
             ("finished", _) => {
                 let report: serde_json::Value = serde_json::from_str(&run.report).unwrap_or_default();
                 if report["status"] == "blocked" { RunEnd::Failed(reason) } else { RunEnd::Well }
@@ -856,6 +867,14 @@ impl RunEnd {
             _ => RunEnd::Failed(reason),
         }
     }
+}
+
+/// Whether a run's last words say that its CLI is not signed in: no fault of the work.
+fn says_signed_out(reason: &str) -> bool {
+    let reason = reason.to_lowercase();
+    ["not logged in", "please run /login", "claude auth login", "oauth token has expired", "authentication_error"]
+        .iter()
+        .any(|words| reason.contains(words))
 }
 
 /// A change to the row of a ticket in its open release, from what happened to its run. What the table refuses changes
@@ -906,7 +925,12 @@ pub fn run_started<'a>(ticket_id: &'a str, run_id: &'a str) -> BoxFuture<'a, Res
 
 async fn run_started_inner(ticket_id: &str, run_id: &str) -> Result<(), Error> {
     // the word of a person was for the code as it was before
-    let note = |note| Note { run: Some(run_id.to_string()), accept: None, ..note };
+    let without = driving::started_without(&database::session(), ticket_id, run_id).await?;
+    let note = |before| {
+        let mut note = Note { run: Some(run_id.to_string()), accept: None, ..before };
+        note.goes_without(&without);
+        note
+    };
     from_run(ticket_id, run_id, TicketEvent::RunStarted, note).await
 }
 
@@ -927,15 +951,29 @@ async fn run_ended_inner(ticket_id: &str, run_id: &str, end: RunEnd) -> Result<(
             from_run(ticket_id, run_id, TicketEvent::RunFailed, |_| Note { text: why, ..Note::code("run_failed") })
                 .await?;
         }
-        RunEnd::Limit => from_run(ticket_id, run_id, TicketEvent::RunRests, |note| note).await?,
+        RunEnd::Limit => {
+            let at = driving::after_the_limit(run_id).await?;
+            let note = |note| Note { resume_at: Some(at), ..note };
+            from_run(ticket_id, run_id, TicketEvent::RunRests, note).await?;
+        }
+        RunEnd::Asked => from_run(ticket_id, run_id, TicketEvent::RunRests, |note| note).await?,
         RunEnd::Closed => from_run(ticket_id, run_id, TicketEvent::RunInterrupted, |note| note).await?,
+        RunEnd::SignedOut => {
+            from_run(ticket_id, run_id, TicketEvent::RunInterrupted, |note| note).await?;
+            driving::pause_signed_out(ticket_id, run_id).await?;
+        }
         RunEnd::Cancelled(by) => {
             from_run(ticket_id, run_id, TicketEvent::RunCancelled, |_| Note { by, ..Note::code("stopped") }).await?;
         }
     }
     joining::look();
+    driving::look();
     Ok(())
 }
+
+/// The last lines a run is told that tries a ticket again.
+const TRY_AGAIN: &str = "First write in the work log what is different this time. Record every criterion again after \
+                         your last change.";
 
 /// What a run on the ticket is told of its last try in a release: what was missing, the files that both branches
 /// change, or why the last run failed. `None` when there is nothing to tell.
@@ -948,7 +986,7 @@ pub async fn told_to_run(session: &Session, ticket_id: &str) -> Result<Option<St
     let note = note_of(&row);
     let head =
         format!("This ticket joins release {} (branch {}) when its work is done.", release.version, release.branch);
-    Ok(match note.code.as_str() {
+    let told = match note.code.as_str() {
         "missing" => Some(format!("{head} It was sent back with this list:\n- {}", note.missing.join("\n- "))),
         "conflict" => Some(format!(
             "{head} It could not join: both branches change these files: {}. Merge {} into this branch, bring the two \
@@ -958,7 +996,8 @@ pub async fn told_to_run(session: &Session, ticket_id: &str) -> Result<Option<St
         )),
         "run_failed" if !note.text.is_empty() => Some(format!("{head} The last run ended with: {}", note.text)),
         _ => None,
-    })
+    };
+    Ok(told.map(|told| format!("{told}\n{TRY_AGAIN}")))
 }
 
 /// Whether work on the ticket is refused because its code is in an open release: what is still wrong with it is a new
@@ -1018,9 +1057,10 @@ async fn team_gone_inner(session: &Session, team: &member::Model) -> Result<(), 
         }
         let mut change = Change::open(&release.ticket_id).await?;
         if change.state()? == ReleaseState::Running {
-            let name = team.name.trim();
-            let team = if name.to_lowercase().ends_with("team") { "" } else { " team" };
-            let text = format!("The {name}{team} is not there any more. Give its tickets to another team, then go on.");
+            let text = format!(
+                "{} is not there any more. Give its tickets to another team, then go on.",
+                driving::the_team(&team.name)
+            );
             change.fire(ReleaseEvent::TeamGone, Some(Why::new("team", "", text)))?;
             change.save().await?;
         }

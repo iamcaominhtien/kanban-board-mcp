@@ -894,6 +894,26 @@ fn write_goal(args: &[String], prompt_text: &str, page: &str) {
     }));
 }
 
+/// FAKE_CLAUDE_V2_NOTE (a text): the run writes it in the work log of the ticket on whose branch (`ai/KEY-...`) it
+/// works; FAKE_CLAUDE_V2_NOTE_ASKED: only when the board asks what the next try does differently.
+fn write_note(args: &[String], prompt_text: &str) {
+    let asked = prompt_text.contains("does not say what the next one does differently");
+    let note = env_set("FAKE_CLAUDE_V2_NOTE").or_else(|| env_set("FAKE_CLAUDE_V2_NOTE_ASKED").filter(|_| asked));
+    let Some(note) = note else { return };
+    let branch = Command::new("git").args(["branch", "--show-current"]).output();
+    let branch = branch.map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string()).unwrap_or_default();
+    let mut parts = branch.trim_start_matches("ai/").splitn(3, '-');
+    let (Some(project), Some(number)) = (parts.next(), parts.next()) else { return };
+    let arguments = json!({
+        "item": "work_log", "action": "add", "ticket_id": format!("{project}-{number}"), "author": "AI",
+        "role": "Developer", "note": note, "log_kind": "investigation",
+    });
+    let answer = call_board(args, &json!({"name": "ticket_items", "arguments": arguments}));
+    if let Some(log) = env_set("FAKE_CLAUDE_NOTE_LOG") {
+        append(&log, &format!("{answer}\n"));
+    }
+}
+
 /// One `tools/call` of the board's MCP server named in `--mcp-config`, on this computer; the answer as it came.
 fn call_board(args: &[String], params: &Value) -> String {
     let config = args.iter().position(|a| a == "--mcp-config").and_then(|at| args.get(at + 1));
@@ -996,6 +1016,11 @@ fn v2_turn(mode: &str, args: &[String], prompt_text: &str, live: bool, stdin: &m
             }));
         }
     }
+    // FAKE_CLAUDE_V2_PROMPTS (a file): what each run was told, as a line of JSON
+    if let Some(prompts) = env_set("FAKE_CLAUDE_V2_PROMPTS") {
+        append(&prompts, &format!("{}\n", dumps(&json!(prompt_text))));
+    }
+    write_note(args, prompt_text);
     // Failure modes of a v2 run, for the UI scenarios. Each only acts when its variable is set:
     // FAKE_CLAUDE_V2_FAIL (the text of the error) ends the run as the CLI does on an API error, FAKE_CLAUDE_V2_HANG keeps
     // it "working" with no further output until the board stops it, FAKE_CLAUDE_V2_DELAY (seconds) is a slow run.

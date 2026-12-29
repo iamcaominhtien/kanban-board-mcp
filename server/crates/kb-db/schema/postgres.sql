@@ -34,6 +34,8 @@ CREATE TABLE ai_account_state (
 	held_until VARCHAR, 
 	held_reason VARCHAR, 
 	updated_at VARCHAR, 
+	keep_five_hour INTEGER NOT NULL, 
+	keep_week INTEGER NOT NULL, 
 	PRIMARY KEY (key)
 );
 
@@ -1846,3 +1848,10 @@ CREATE TABLE release_ticket (
 CREATE INDEX ix_release_ticket_release_id ON release_ticket (release_id);
 
 CREATE INDEX ix_release_ticket_ticket_id ON release_ticket (ticket_id);
+
+CREATE TABLE release_driver (
+	id VARCHAR NOT NULL, 
+	owner VARCHAR NOT NULL, 
+	expires_at VARCHAR NOT NULL, 
+	PRIMARY KEY (id)
+);

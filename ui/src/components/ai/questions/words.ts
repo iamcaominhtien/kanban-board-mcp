@@ -21,7 +21,8 @@ export function askerName(q: Question): string {
 
 /** "KAN-211 · asked at 14:18 · holds up 4 tickets". */
 export function whenLine(q: Question, justNow = false): string {
-  const parts = [q.ticketId, justNow ? 'asked just now' : `asked at ${hhmm(q.askedAt)}`];
+  const about = q.action?.kind === 'release_blocked' && q.action.version ? `Release ${q.action.version}` : q.ticketId;
+  const parts = [about, justNow ? 'asked just now' : `asked at ${hhmm(q.askedAt)}`];
   if (q.blocks > 0) parts.push(`holds up ${q.blocks} ticket${q.blocks === 1 ? '' : 's'}`);
   return parts.filter(Boolean).join(' · ');
 }
@@ -58,9 +59,10 @@ export function saysNothingNew(q: Question): boolean {
 export function sentLine(q: Question): string {
   if (q.asker.kind === 'outside' || saysNothingNew(q)) return '';
   if (q.asker.kind === 'board') {
+    if (q.action?.result) return q.action.result;
     const reasoned = q.options.some((o) => o.needsReason && o.key === q.answer?.key);
     if (!reasoned) return '';
-    const release = q.action?.release ? `release ${q.action.release}` : 'the release';
+    const release = q.action?.version ? `release ${q.action.version}` : 'the release';
     return `The board tries to put it into ${release}.`;
   }
   if (q.level === 'can_wait' || q.changed) return 'The team gets it as a message.';

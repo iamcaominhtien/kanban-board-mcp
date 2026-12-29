@@ -1,5 +1,5 @@
-//! The two state tables of a release (issue #494), one pure function each. Every route, every hook and later the
-//! driver go through them, so a move that is not in a table cannot happen.
+//! The two state tables of a release (issue #494), one pure function each. Every route, every hook and the driver go
+//! through them, so a move that is not in a table cannot happen.
 
 /// Why a move is refused, as a sentence for a person.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,7 +79,7 @@ pub enum ReleaseEvent {
     Pause,
     /// Its goal was changed.
     GoalChanged,
-    /// A team of one of its tickets is gone.
+    /// A team of one of its tickets is gone, or cannot work.
     TeamGone,
     /// The board cannot go on: a command of the checks does not exist, or the branch lost what joined.
     CouldNotRun,
@@ -193,8 +193,14 @@ pub enum TicketEvent {
     Joined,
     /// It could not join: something is missing, or the two branches change the same lines.
     SentBack,
+    /// It did not say what it does differently, though it was asked: no other try.
+    SaidNothing,
     /// A person tries it once more, or adds it again.
     TryAgain,
+    /// A person gives it one single try more, also after it was moved out.
+    TryOnce,
+    /// A person takes back that it was moved out: it needs a person again.
+    PutBack,
     /// A person moves it out, or leaves it.
     MoveOut,
     /// It joined because a person accepted it.
@@ -212,7 +218,10 @@ impl TicketEvent {
         Self::RunCancelled,
         Self::Joined,
         Self::SentBack,
+        Self::SaidNothing,
         Self::TryAgain,
+        Self::TryOnce,
+        Self::PutBack,
         Self::MoveOut,
         Self::Accepted,
     ];
@@ -244,15 +253,18 @@ pub fn next_ticket(place: Place, event: TicketEvent) -> Result<Place, Refusal> {
             }
         }
         (S::AtWork, E::RunInterrupted) => to(S::Waiting),
-        (S::AtWork, E::RunCancelled) => to(S::SetAside),
+        (S::AtWork, E::RunCancelled | E::SaidNothing) | (S::MovedOut, E::PutBack) => to(S::SetAside),
         (S::AtWork, E::MoveOut) => refuse("Stop the run first"),
         (S::Waiting | S::Checking | S::SetAside, E::MoveOut) => to(S::MovedOut),
         (S::MovedOut, E::TryAgain) => Ok(Place { state: S::Waiting, attempts: 0 }),
-        (S::SetAside, E::TryAgain) => Ok(Place { state: S::AtWork, attempts: attempts.max(MOST_ATTEMPTS) + 1 }),
+        (S::SetAside, E::TryAgain | E::TryOnce) => {
+            Ok(Place { state: S::AtWork, attempts: attempts.max(MOST_ATTEMPTS) + 1 })
+        }
+        (S::MovedOut, E::TryOnce) => Ok(Place { state: S::Waiting, attempts: attempts.max(MOST_ATTEMPTS) + 1 }),
         (S::Checking, E::Joined) | (S::SetAside | S::Checking, E::Accepted) => to(S::In),
         (S::In, _) => refuse("It is in the release already. For what is still wrong with it, make a new ticket."),
         (S::MovedOut, _) => refuse("It was moved out of the release. Add it again first."),
-        (S::Waiting | S::AtWork | S::Checking, E::TryAgain) => refuse("It is in this release already."),
+        (S::Waiting | S::AtWork | S::Checking, E::TryAgain | E::TryOnce) => refuse("It is in this release already."),
         (S::Waiting, E::Joined | E::SentBack | E::Accepted) => refuse("Its team has not worked on it yet."),
         (S::AtWork, E::Joined | E::SentBack | E::Accepted) => {
             refuse("Its team has to work on it first. It joins when a run on it has ended well.")
@@ -338,6 +350,12 @@ mod tests {
             ((S::Checking, 3), E::SentBack, (S::SetAside, 3)),
             ((S::SetAside, 3), E::TryAgain, (S::AtWork, 4)),
             ((S::SetAside, 1), E::TryAgain, (S::AtWork, 4)),
+            ((S::AtWork, 2), E::SaidNothing, (S::SetAside, 2)),
+            ((S::SetAside, 2), E::TryOnce, (S::AtWork, 4)),
+            ((S::SetAside, 4), E::TryOnce, (S::AtWork, 5)),
+            ((S::MovedOut, 3), E::TryOnce, (S::Waiting, 4)),
+            ((S::Waiting, 4), E::RunStarted, (S::AtWork, 4)),
+            ((S::MovedOut, 3), E::PutBack, (S::SetAside, 3)),
             ((S::SetAside, 3), E::Accepted, (S::In, 3)),
             ((S::Checking, 1), E::Accepted, (S::In, 1)),
         ];

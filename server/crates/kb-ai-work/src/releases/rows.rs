@@ -16,7 +16,7 @@ use super::{Error, refused};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Why {
-    /// paused | stopped | goal | team | could_not_run | nothing_left | closed
+    /// paused | stopped | goal | team | team_unwell | no_team | could_not_run | nothing_left | updated | closed
     pub code: String,
     /// The person who did it; empty when the board did.
     pub by: String,
@@ -58,7 +58,7 @@ pub(crate) enum Works {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Note {
-    /// missing | conflict | run_failed | stopped | refused | accepted | accept_conflict, or empty
+    /// missing | conflict | run_failed | no_note | stopped | refused | accepted | accept_conflict, or empty
     #[serde(skip_serializing_if = "String::is_empty")]
     pub code: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -81,6 +81,21 @@ pub(crate) struct Note {
     /// a merge that was made and not written down is known as the board's own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub puts: Option<String>,
+    /// Blockers a person let it start without.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub without: Vec<String>,
+    /// When its present try began.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub began: Option<String>,
+    /// When the try before that one began: what it does differently now has to be said after this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_began: Option<String>,
+    /// The board asked once what this try does differently.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub asked: bool,
+    /// Its run hit the usage limit; the board goes on with it then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resume_at: Option<String>,
     /// The run that is at work on it, until the release is told how that ended.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
@@ -95,6 +110,39 @@ pub(crate) struct Note {
 impl Note {
     pub fn code(code: &str) -> Note {
         Note { code: code.into(), ..Note::default() }
+    }
+
+    /// Takes along from `before`, the note of the ticket so far, what stays true after a move between two places.
+    fn carry(&mut self, before: &Note, event: TicketEvent, from: Place, to: Place) {
+        if matches!(to.state, TicketState::MovedOut | TicketState::In) || from.state == TicketState::MovedOut {
+            return;
+        }
+        self.goes_without(&before.without);
+        self.last_began.clone_from(&before.last_began);
+        self.began.clone_from(&before.began);
+        if event == TicketEvent::RunStarted {
+            self.resume_at = None;
+        }
+        if to.attempts > from.attempts && from.attempts > 0 {
+            self.last_began = self.began.take();
+            self.asked = false;
+        } else {
+            self.asked = before.asked;
+        }
+        // the board closed before the question could be answered: it is asked again
+        self.asked &= event != TicketEvent::RunInterrupted;
+        if to.state == TicketState::AtWork && self.began.is_none() {
+            self.began = Some(kb_base::time::now_iso());
+        }
+    }
+
+    /// From now on it does not wait for these.
+    pub fn goes_without(&mut self, blockers: &[String]) {
+        for blocker in blockers {
+            if !self.without.contains(blocker) {
+                self.without.push(blocker.clone());
+            }
+        }
     }
 
     fn text(&self) -> String {
@@ -157,8 +205,8 @@ fn status_after(event: TicketEvent, to: TicketState) -> Option<&'static str> {
     use TicketEvent as E;
     match (event, to) {
         (E::RunRests | E::RunCancelled | E::MoveOut, _) => None,
-        (E::SentBack, TicketState::SetAside) => Some("review"),
-        (E::TryAgain, TicketState::Waiting) => Some("todo"),
+        (E::SentBack | E::SaidNothing | E::PutBack, TicketState::SetAside) => Some("review"),
+        (E::TryAgain | E::TryOnce, TicketState::Waiting) => Some("todo"),
         (_, TicketState::Checking) => Some("review"),
         (_, TicketState::In) => Some("done"),
         _ => Some("in-progress"),
@@ -248,7 +296,9 @@ impl Change {
         if event != TicketEvent::RunStarted {
             note.run = None;
         }
-        let to = next_ticket(place_of(row)?, event).map_err(refused)?;
+        let from = place_of(row)?;
+        let to = next_ticket(from, event).map_err(refused)?;
+        note.carry(&note_of(row), event, from, to);
         self.place(ticket_id, to, note)?;
         if let Some(status) = status_after(event, to.state) {
             self.statuses.push((ticket_id.to_string(), event, status));
@@ -361,6 +411,7 @@ impl Change {
             follow_release(&release).await?;
         }
         if told {
+            super::driving::look();
             publish(&release.ticket_id).await;
         }
         Ok(())
