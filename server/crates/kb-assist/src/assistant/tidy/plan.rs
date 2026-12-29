@@ -413,23 +413,28 @@ fn left_out(item: &Value, why: &str) {
     tracing::info!(target: "kanban.ai.tidy", "Left out what the AI proposed ({kind:.40} on {ticket:.40}): {why}");
 }
 
-/// The tickets the open suggestion shows for one of the AI's: the ticket with why criteria can be written at all, or
-/// both tickets of a duplicate or a link, each with where it stands. No card for any other kind.
-fn ai_evidence(board: &Board, kind: Kind, t: &ticket::Model, change: &Value) -> Vec<Value> {
-    let stands = |t: &ticket::Model| match t.status.as_str() {
+/// Where a ticket stands, as a card of the evidence says it.
+fn stands(status: &str) -> &'static str {
+    match status {
         "backlog" => "Backlog",
         "todo" => "To do",
         "in-progress" => "In progress",
         "review" => "In review",
+        "testing" => "Testing",
         "done" => "Done",
         _ => "Closed",
-    };
+    }
+}
+
+/// The tickets the open suggestion shows for one of the AI's: the ticket with why criteria can be written at all, or
+/// both tickets of a duplicate or a link, each with where it stands. No card for any other kind.
+fn ai_evidence(board: &Board, kind: Kind, t: &ticket::Model, change: &Value) -> Vec<Value> {
     let card = |t: &ticket::Model, line: &str| json!({"ticket_id": t.id, "title": t.title, "line": line});
     if kind == Kind::Criteria {
-        return vec![card(t, &format!("{}, no criteria", stands(t)))];
+        return vec![card(t, &format!("{}, no criteria", stands(&t.status)))];
     }
     let other = other_ticket(kind, change).and_then(|id| board.ticket(id));
-    other.map(|o| vec![card(t, stands(t)), card(o, stands(o))]).unwrap_or_default()
+    other.map(|o| vec![card(t, stands(&t.status)), card(o, stands(&o.status))]).unwrap_or_default()
 }
 
 /// What the AI proposed (`actions` of its answer), as far as the server can use it. Everything else is left out, with
@@ -472,4 +477,14 @@ pub fn from_ai(board: &Board, actions: &[Value]) -> Vec<Candidate> {
         });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_open_status_is_never_shown_as_closed() {
+        for status in ["backlog", "todo", "in-progress", "review", "testing"] {
+            assert_ne!(super::stands(status), "Closed", "{status}");
+        }
+    }
 }
