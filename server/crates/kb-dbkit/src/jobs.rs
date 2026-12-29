@@ -601,7 +601,7 @@ impl Job {
         }
         self.inner(|i| i.state = "switching");
         let switched = self.switch_now(force).await;
-        let outcome = match switched {
+        match switched {
             Ok(()) => {
                 self.settle(|i| i.state = "switched");
                 Ok(())
@@ -611,8 +611,7 @@ impl Job {
                 self.settle(|i| i.state = "verified");
                 Err(JobError::new("switch", format!("The switch did not happen: {exc}")).status(500))
             }
-        };
-        outcome
+        }
     }
 
     async fn switch_now(&self, force: bool) -> Result<(), Failure> {
