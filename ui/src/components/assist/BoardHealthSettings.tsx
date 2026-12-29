@@ -180,13 +180,15 @@ export function RoundSettings({
   cfg: saved,
   nextFull,
   onSaved,
+  onError,
 }: {
   projectId: string;
   cfg: HealthConfig;
   nextFull: string | null;
   onSaved: () => Promise<unknown>;
+  /** Says why a choice was not saved; `null` takes it back. */
+  onError: (message: string | null) => void;
 }) {
-  const [error, setError] = useState<string | null>(null);
   // what was chosen shows at once, and goes back when it cannot be saved
   const [chosen, setChosen] = useState<Partial<HealthConfig>>({});
   const cfg = { ...saved, ...chosen };
@@ -197,13 +199,13 @@ export function RoundSettings({
     roundButton.current?.focus();
   };
   const save = async (health: Partial<HealthConfig>) => {
-    setError(null);
+    onError(null);
     setChosen((before) => ({ ...before, ...health }));
     try {
       await assistApi.updateSettings(projectId, { health });
       await onSaved();
     } catch (e) {
-      setError(extractError(e));
+      onError(extractError(e));
     } finally {
       setChosen((before) => Object.fromEntries(Object.entries(before).filter(([key]) => !(key in health))));
     }
@@ -326,11 +328,6 @@ export function RoundSettings({
             />
           </Setting>
         </ul>
-        {error && (
-          <p className="bh-wrong" role="alert">
-            {error}
-          </p>
-        )}
       </section>
     </>
   );

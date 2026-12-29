@@ -512,6 +512,32 @@ async fn a_long_round_says_it_is_alive() {
     made.await.expect("the task").expect("the round");
 }
 
+/// A clock that jumps while a round goes on, as after a sleeping laptop, does not make the round look dead.
+#[tokio::test]
+async fn a_clock_jump_does_not_end_the_round_that_goes_on() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    let start = at(monday(2), 6, 0);
+    set_clock(start);
+    set(&pid, json!({"ai": true})).await;
+    urgent_ticket(&pid, "Ship it").await;
+    let slow = json!({"order": [], "insights": [], "summary": "Slow."}).to_string();
+    common::fake(&[("FAKE_CLAUDE_ASSISTANT_JSON", &slow), ("FAKE_CLAUDE_ASSISTANT_WAIT", "4")]);
+    let project = pid.clone();
+    let first = tokio::spawn(async move { round::check_now(&project, BY).await });
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    set_clock(start + Duration::minutes(10));
+    // what every turn of the clock does first
+    round::recover().await.expect("the dead rounds are closed");
+    round::check_now(&pid, BY).await.expect("the second press joins");
+    first.await.expect("the task").expect("the round");
+
+    let made = rounds(&pid, "full").await;
+    assert_eq!(made.len(), 1, "{made:?}");
+    assert_eq!((made[0].error.as_deref(), made[0].ai.as_str()), (None, "used"), "{made:?}");
+    assert_eq!(runs(&pid).await.len(), 1);
+}
+
 /// A finding the AI has not read goes before the ones it outscores, and the panel says how many it leaves out.
 #[tokio::test]
 async fn a_new_urgent_finding_is_not_sorted_behind_the_ai_order() {

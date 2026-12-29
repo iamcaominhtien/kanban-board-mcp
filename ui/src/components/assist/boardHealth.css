@@ -41,7 +41,8 @@
 }
 
 .bh-title {
-  flex: 1;
+  /* room for the name on one line: with less, the buttons take a line of their own */
+  flex: 1 1 220px;
   min-width: 0;
 }
 .bh-title h2 {
@@ -519,4 +520,19 @@
   .bh-spin {
     animation: none;
   }
+}
+
+.bh-failed {
+  margin: 10px 20px 0;
+}
+.bh-tools .bh-plan {
+  align-self: center;
+}
+/* a button that is off keeps readable words, in a colour of its own */
+.bh-btn.bh-btn-main[aria-disabled='true'],
+.bh-btn.bh-btn-main[aria-disabled='true']:hover {
+  border-color: #e9e1c2;
+  background: #e9e1c2;
+  color: #545a6b;
+  cursor: default;
 }

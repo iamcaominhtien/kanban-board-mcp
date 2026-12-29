@@ -120,3 +120,8 @@ export function fullRoundText(days: number[], time: string, weekend: boolean): s
     .map((d) => SHORT_DAYS[d])
     .join(', ')} ${at}`;
 }
+
+/** The number on the sidebar item: the findings not seen yet, unless the person switched the number off. */
+export function sidebarUnseen(state: { unseenInsights: number; health: { badgeToast: boolean } } | undefined): number {
+  return state?.health.badgeToast ? state.unseenInsights : 0;
+}

@@ -393,6 +393,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
                 {label}
               </button>
             ))}
+            {p?.schedule.ai && !p.notReady && <span className="bh-plan">Uses your Claude plan</span>}
             <button type="button" className="bh-small" aria-disabled={running} onClick={() => void check()}>
               {running && <span className="bh-spin" aria-hidden="true" />}
               {running ? 'Checking the board' : 'Check the board now'}
@@ -411,6 +412,12 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         </header>
+        {/* outside the part that scrolls, so that a failed press or save is seen */}
+        {error && (
+          <p className="bh-wrong bh-failed" role="alert">
+            {error}
+          </p>
+        )}
         <div className="bh-body">
           {p && settings !== 'closed' && (
             <div
@@ -418,7 +425,13 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               data-testid="health-settings"
             >
               <div>
-                <RoundSettings projectId={projectId} cfg={p.schedule} nextFull={p.nextFull} onSaved={refetch} />
+                <RoundSettings
+                  projectId={projectId}
+                  cfg={p.schedule}
+                  nextFull={p.nextFull}
+                  onSaved={refetch}
+                  onError={setError}
+                />
               </div>
             </div>
           )}
@@ -443,11 +456,6 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
                 Try again
               </button>
             </div>
-          )}
-          {error && (
-            <p className="bh-wrong" role="alert">
-              {error}
-            </p>
           )}
         </div>
       </div>

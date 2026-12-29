@@ -144,7 +144,7 @@ async fn test_postgresql_databases() {
     );
     assert_eq!(
         (&report["ok"], &report["state"], &report["tables"], &report["tickets"]),
-        (&json!(true), &json!("board"), &json!(90), &json!(0))
+        (&json!(true), &json!("board"), &json!(91), &json!(0))
     );
     assert_eq!(report["revision"], include_str!("../../kb-db/schema/head.txt").trim());
 

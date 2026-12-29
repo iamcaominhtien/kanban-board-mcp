@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardRound, HealthConfig, HealthPanel, Insight } from '../../types/assist';
 import { AiBoardContext, type AiBoardState } from '../ai/aiUi';
 import { BoardHealthPanel, BoardHealthToast } from './BoardHealth';
-import { dayText, everyText, fullRoundText, modelText, whenText } from './roundText';
+import { dayText, everyText, fullRoundText, modelText, sidebarUnseen, whenText } from './roundText';
 
 const api = vi.hoisted(() => ({
   runHealth: vi.fn(async () => ({})),
@@ -465,6 +465,41 @@ describe('the Board health panel', () => {
     shown.state = { health: cfg, unseenInsights: 2, lastCheck: at(15, 8) };
     view.rerender(<BoardHealthToast />);
     expect(screen.getByTestId('health-toast').textContent).toContain('2 things need attention');
+  });
+});
+
+describe('the label and the number beside Board AI', () => {
+  const head = () => screen.getByRole('dialog', { name: 'Board health' }).querySelector('header')?.textContent ?? '';
+
+  it('says beside "Check the board now" that a round uses the Claude plan', () => {
+    open();
+    expect(head()).toContain('Uses your Claude plan');
+  });
+
+  it('says nothing of the plan when AI help is off or nobody can be asked', () => {
+    open({ schedule: { ...cfg, ai: false } });
+    expect(head()).not.toContain('Uses your Claude plan');
+    cleanup();
+    open({ notReady: { why: 'Signed out.', account: true } });
+    expect(head()).not.toContain('Uses your Claude plan');
+  });
+
+  it('keeps a failed check or save where it is seen, outside the part that scrolls', async () => {
+    api.runHealth.mockRejectedValueOnce(new Error('No connection'));
+    open();
+    await act(async () => fireEvent.click(button('Check the board now')));
+    expect(screen.getByRole('alert').closest('.bh-body')).toBeNull();
+    api.updateSettings.mockRejectedValueOnce(new Error('Still none'));
+    fireEvent.click(button('Settings'));
+    await act(async () => fireEvent.click(screen.getByRole('switch', { name: 'On weekends too' })));
+    expect(screen.getByText(/Still none/).closest('.bh-body')).toBeNull();
+  });
+
+  it('shows no number on the sidebar when it is switched off', () => {
+    const state = (badgeToast: boolean) => ({ unseenInsights: 3, health: { ...cfg, badgeToast } });
+    expect(sidebarUnseen(state(true))).toBe(3);
+    expect(sidebarUnseen(state(false))).toBe(0);
+    expect(sidebarUnseen(undefined)).toBe(0);
   });
 });
 

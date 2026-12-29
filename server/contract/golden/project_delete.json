@@ -1,6 +1,10 @@
 {
  "tables": [
   {
+   "table": "board_round",
+   "where": "board_round.project_id = 'P'"
+  },
+  {
    "table": "release_driver",
    "where": null
   },

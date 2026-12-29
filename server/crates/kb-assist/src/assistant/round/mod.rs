@@ -50,6 +50,9 @@ static LOCKS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
 
 /// How many full rounds this process has started for each project.
 static STARTED: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Mutex::default);
+/// The full rounds this process is making. A clock that jumps (a sleeping computer) makes their last sign of life
+/// look old, so they are known here too.
+static LIVE: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 
 fn full_rounds_started(project_id: &str) -> u64 {
     STARTED.lock().unwrap_or_else(|e| e.into_inner()).get(project_id).copied().unwrap_or(0)
@@ -127,16 +130,23 @@ async fn exists(session: &Session, id: &str) -> Result<bool, DbErr> {
 
 /// Whether some process still makes the open round.
 fn alive_now(row: &board_round::Model) -> bool {
+    if LIVE.lock().unwrap_or_else(|e| e.into_inner()).contains(&row.id) {
+        return true;
+    }
     let beat = row.beat_at.as_deref().unwrap_or(&row.started_at);
     parse_iso(Some(beat)).is_some_and(|at| (time::now() - at.to_utc()).num_seconds() < DEAD_AFTER)
 }
 
 /// The sign of life of one round, given until it is dropped.
-struct Beat(tokio::task::JoinHandle<()>);
+struct Beat {
+    id: String,
+    said: tokio::task::JoinHandle<()>,
+}
 
 impl Drop for Beat {
     fn drop(&mut self) {
-        self.0.abort();
+        self.said.abort();
+        LIVE.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id);
     }
 }
 
@@ -153,14 +163,17 @@ async fn note_beat(id: &str) -> Result<(), DbErr> {
 }
 
 fn beat(id: String) -> Beat {
-    Beat(tokio::spawn(async move {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone());
+    let told = id.clone();
+    let said = tokio::spawn(async move {
         loop {
             tokio::time::sleep(BEAT_EVERY).await;
-            if let Err(err) = note_beat(&id).await {
-                tracing::debug!(target: "kanban.ai.round", "Round {id} could not say it is alive: {err}");
+            if let Err(err) = note_beat(&told).await {
+                tracing::debug!(target: "kanban.ai.round", "Round {told} could not say it is alive: {err}");
             }
         }
-    }))
+    });
+    Beat { id, said }
 }
 
 /// Closes the open rounds nobody makes any more, so no page waits for them.
