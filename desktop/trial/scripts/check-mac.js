@@ -1,5 +1,5 @@
-// Checks the result file of `--auto --check-mac`, which the workflow makes on a Mac that nobody uses. The first argument
-// is the file. Ends with an error that names what did not work.
+// Checks the result file of `--auto --check-mac`, which the workflow makes on a Mac that nobody uses. Reads it from
+// standard input. Ends with an error that names what did not work.
 
 const fs = require('node:fs');
 
@@ -16,7 +16,7 @@ function faults({ steps }) {
     const { error, shownAfterMs, removedAfterMs } = steps.lock[id].measured;
     if (error) found.push(`lock ${id}: ${error}`);
     else if (typeof shownAfterMs !== 'number') found.push(`lock ${id} never showed the page`);
-    else if (!(removedAfterMs <= 10_000)) found.push(`lock ${id} removed the page after ${removedAfterMs} ms`);
+    else if (typeof removedAfterMs !== 'number' || removedAfterMs > 10_000) found.push(`lock ${id} removed the page after ${removedAfterMs} ms`);
   }
   const { hiddenForFullScreen: hidden, cameBack } = steps.corner.corner.measured;
   if (hidden !== 1 || cameBack !== 1) found.push(`the corner window hid ${hidden} times for full screen and came back ${cameBack} times, not once each`);
@@ -31,7 +31,7 @@ function faults({ steps }) {
 }
 
 if (require.main === module) {
-  const found = faults(JSON.parse(fs.readFileSync(process.argv[2], 'utf8')));
+  const found = faults(JSON.parse(fs.readFileSync(0, 'utf8')));
   if (found.length > 0) {
     console.error(found.join('\n'));
     process.exit(1);

@@ -41,6 +41,9 @@ function costSeconds() {
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class Trial {
+  running = null;
+  text = '';
+
   constructor() {
     this.person = personOf([app.getPath('userData'), app.getAppPath()]);
     this.native = loadNative({ packaged: app.isPackaged, resources: process.resourcesPath });
@@ -50,8 +53,6 @@ class Trial {
       version: app.getVersion(),
       system: describe({ version: process.getSystemVersion(), displays: screen.getAllDisplays() }),
     });
-    this.running = null;
-    this.text = '';
     const { desktop, session: kind } = this.result.data.system;
     this.kwin = desktop === 'KDE' && kind === 'wayland' ? new KWin(app.getPath('userData')) : null;
     this.scenes = new Scenes({

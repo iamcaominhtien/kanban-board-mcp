@@ -11,16 +11,20 @@ const powerMonitor = Object.assign(new EventEmitter(), {
 const windows = [];
 
 class BrowserWindow {
+  open = true;
+  sent = [];
+  shown = false;
+
   constructor(options) {
     this.options = options;
-    this.open = true;
-    this.sent = [];
-    this.shown = false;
     this.webContents = { on() {}, send: (...message) => this.sent.push(message) };
     windows.push(this);
   }
 
-  async loadFile() {}
+  async loadFile() {
+    // there is no page
+  }
+
   showInactive() {
     this.shown = true;
   }
@@ -33,8 +37,14 @@ class BrowserWindow {
   getBounds = () => this.bounds ?? this.options;
   getNativeWindowHandle = () => Buffer.alloc(8, 1);
   isDestroyed = () => !this.open;
-  on() {}
-  setVisibleOnAllWorkspaces() {}
+  on() {
+    // no test needs an event of the window
+  }
+
+  setVisibleOnAllWorkspaces() {
+    // there is one workspace
+  }
+
   setBounds(bounds) {
     this.bounds = bounds;
   }
