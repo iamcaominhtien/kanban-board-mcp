@@ -270,6 +270,14 @@ function defaultedLine(q: Question): string | undefined {
   return q.waitsForOther || q.waitsForCheck ? sentLine(q) : undefined;
 }
 
+/** Why the answer a card sent did not count. */
+function Refused({ actions }: Readonly<{ actions: CardActions }>) {
+  const { failure } = actions;
+  if (failure?.kind === 'joined') return <Note tone="bad">{failure.words}</Note>;
+  if (failure?.kind === 'send') return <SendFailed actions={actions} body={failure.body} />;
+  return null;
+}
+
 /** A question that took its suggestion: it can be changed while the work was stopped for it. */
 function Defaulted({ question: q, actions, off, draft, keepIt }: BodyProps & { draft: Draft; keepIt: () => void }) {
   const changes = canChange(q);
@@ -277,7 +285,7 @@ function Defaulted({ question: q, actions, off, draft, keepIt }: BodyProps & { d
     const current = q.answer?.key;
     return (
       <div className={css.stack}>
-        {actions.failure?.kind === 'send' && <SendFailed actions={actions} body={actions.failure.body} />}
+        <Refused actions={actions} />
         <Options options={changeOptions(q)} taken={current} off={off} onPick={(o) => pick(o, actions, draft)} />
         {q.asker.kind !== 'board' && (
           <OwnWords
@@ -304,7 +312,7 @@ function Defaulted({ question: q, actions, off, draft, keepIt }: BodyProps & { d
   );
   return (
     <>
-      {actions.failure?.kind === 'send' && <SendFailed actions={actions} body={actions.failure.body} />}
+      <Refused actions={actions} />
       {actions.notice === 'undone' && <Note>Not sent. It goes on with the suggestion, as before.</Note>}
       <Answered
         lead={waits ? 'Took the suggestion' : 'Went on with the suggestion'}
