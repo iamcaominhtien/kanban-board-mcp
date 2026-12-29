@@ -282,7 +282,7 @@ async fn who(session: &Session, board: &Board, ticket: &Ticket, work: Work<'_>, 
     }
     let state = state(board, ticket, work);
     // a session from outside speaks for the card unless a run of a team is at it
-    if let Some(client) = work.outside.filter(|_| !work.run.is_some_and(|run| weight(run) > 2)) {
+    if let Some(client) = work.outside.filter(|_| work.run.is_none_or(|run| weight(run) <= 2)) {
         let note = match state {
             State::Ask => Some("Waits for your answer".to_string()),
             _ => outside_words(client.last_action.as_deref()).map(str::to_string),
