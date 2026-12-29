@@ -392,15 +392,7 @@ async fn test_a_red_check_a_pass_that_did_not_finish_and_a_gone_branch_are_said(
     // the branch of a ready release that was deleted
     let made = one.json()["ticket"].as_str().expect("key").to_string();
     until(60, async || b.act(&format!("tickets/{made}/move-out"), json!({})).await.status == 200).await;
-    for n in 0..60 {
-        if b.view().await["state"] == "ready" {
-            break;
-        }
-        if n % 20 == 19 {
-            eprintln!("DEBUG {}\n{}", o.before().await, b.view().await);
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
+    until(60, async || b.view().await["state"] == "ready").await;
     git(&b.repo, &["worktree", "remove", "--force", folder.to_str().expect("path")]);
     git(&b.repo, &["branch", "-D", "release/5.12"]);
     let line = o.line("checks").await;
