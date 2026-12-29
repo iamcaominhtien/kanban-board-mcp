@@ -63,6 +63,7 @@ fn not_made(err: tickets::Error) -> ApiError {
     match err {
         tickets::Error::Value(text) => ApiError::bad_request(text),
         tickets::Error::Conflict(text) => ApiError::conflict(text),
+        tickets::Error::Forbidden(text) => ApiError::forbidden(text),
         tickets::Error::Db(err) => err.into(),
         tickets::Error::NoResult(text) | tickets::Error::Other(text) => ApiError::internal(text),
     }

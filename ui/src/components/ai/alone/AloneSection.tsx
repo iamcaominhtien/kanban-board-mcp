@@ -31,6 +31,7 @@ import {
   type Drafts,
   type Field,
 } from './aloneLogic';
+import { RulesPage } from '../rules/RulesPage';
 import './alone.css';
 
 /** How long "Changed by Ha Nguyen just now." stays. */
@@ -79,6 +80,7 @@ function NumberField({
         <span className="al-number">
           <input
             className="rl-field"
+            data-field={field.id}
             inputMode="numeric"
             autoComplete="off"
             value={shown(field, form.drafts)}
@@ -181,12 +183,11 @@ function UsageNote({ settings }: Readonly<{ settings: AloneSettings }>) {
 }
 
 /** Who else saved these settings a moment ago, for ten seconds. */
-function useChangedBy(projectId: string, settings: AloneSettings | undefined): string | null {
+export function useChangedBy(projectId: string, values: string | null): string | null {
   const qc = useQueryClient();
   const [by, setBy] = useState<string | null>(null);
   const told = useRef<string | null>(null);
   const last = useRef<string | null>(null);
-  const values = settings ? valuesOf(settings) : null;
   useEffect(
     () =>
       subscribeSSE((data) => {
@@ -267,7 +268,7 @@ function AloneForm({
   const [drafts, setDrafts] = useState<Drafts>({});
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [saving, setSaving] = useState(false);
-  const changedBy = useChangedBy(projectId, settings);
+  const changedBy = useChangedBy(projectId, valuesOf(settings));
   const right = settings.canChange ? null : NO_RIGHT;
   const off = offlineSince === null ? right : OFFLINE;
   const wrong = fieldsOf(settings).some((field) => wrongWith(field, drafts));
@@ -342,6 +343,16 @@ export function AloneSection({ projectId }: Readonly<{ projectId: string }>) {
   const online = useOnline();
   const settings = query.data;
   const offline = !online || (query.isError && !!settings);
+  const [rules, setRules] = useState(false);
+  // the waiting time is typed here, so "Change the time" comes back to its field
+  const toWait = () => {
+    setRules(false);
+    window.setTimeout(() => {
+      const field = document.querySelector<HTMLElement>('#ai-alone input[data-field="wait"]');
+      field?.scrollIntoView?.({ block: 'center' });
+      field?.focus();
+    }, 0);
+  };
   const body = () => {
     if (settings)
       return (
@@ -390,9 +401,13 @@ export function AloneSection({ projectId }: Readonly<{ projectId: string }>) {
             When the team works alone
           </h2>
           <div className="ai-group-hint">{introOf(settings)}</div>
+          <div className="rl">
+            <TextLink onClick={() => setRules(true)}>What AI may do without you</TextLink>
+          </div>
         </div>
       </div>
       {body()}
+      {rules && <RulesPage projectId={projectId} onClose={() => setRules(false)} onTime={toWait} />}
     </section>
   );
 }
