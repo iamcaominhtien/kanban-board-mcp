@@ -39,9 +39,8 @@ function ChangedNote({ said, onOpen }: Readonly<{ said: Said; onOpen: (key: stri
         </TextLink>
       </>
     );
-  const takes = said.builders.length
-    ? ` ${andWords(said.builders)} ${said.builders.length === 1 ? 'takes' : 'take'} the new choice.`
-    : '';
+  const verb = said.builders.length === 1 ? 'takes' : 'take';
+  const takes = said.builders.length ? ` ${andWords(said.builders)} ${verb} the new choice.` : '';
   return (
     <Note icon="check">
       Changed: {said.changed}.{takes}

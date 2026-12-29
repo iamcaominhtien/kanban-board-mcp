@@ -12,6 +12,14 @@
   z-index: 110; /* above the project rail (100) */
   overflow: auto;
   padding: 24px;
+  /* what a browser gives a <dialog> by itself */
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  border: 0;
   background-color: #eef3ef;
   font-size: 15px;
   overflow-wrap: anywhere;

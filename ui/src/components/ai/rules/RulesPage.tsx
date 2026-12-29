@@ -244,7 +244,7 @@ function NoteTime({
     }
     if (!off && dirty && good) {
       // the server wants two digits for the hour
-      onSave(time && time.padStart(5, '0'));
+      onSave(time === '' ? time : time.padStart(5, '0'));
       setDraft(null);
     }
   };
@@ -502,7 +502,7 @@ export function RulesPage({
 }: Readonly<{ projectId: string; onClose: () => void; onTime: () => void }>) {
   const query = useAlone(projectId);
   const online = useOnline();
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDialogElement>(null);
   useDialogFocus(ref, undefined, undefined, true);
   useEscape(ref, (e) => {
     e.preventDefault();
@@ -544,10 +544,12 @@ export function RulesPage({
     );
   };
   return createPortal(
-    <div
+    <dialog
+      open
       className="rl ar"
-      role="dialog"
       aria-modal="true"
+      // a native dialog has no role attribute: the screen behind still leaves Esc to it
+      data-over-board
       aria-label="What AI may do without you"
       ref={ref}
       tabIndex={-1}
@@ -564,7 +566,7 @@ export function RulesPage({
         </div>
         {body()}
       </div>
-    </div>,
+    </dialog>,
     document.body,
   );
 }
