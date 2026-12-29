@@ -1,10 +1,14 @@
 //! A table of boards: for each kind one that is found and one just below its limit that is not.
 
-use chrono::{DateTime, FixedOffset};
+use std::collections::HashMap;
+
+use chrono::{DateTime, Duration, FixedOffset, Utc};
 use kb_db::entities::{ai_question, member, ticket};
 use kb_db::sea_orm::{ActiveValue, TryIntoModel};
+use serde_json::json;
 
-use super::*;
+use super::{Facts, Finding, Run, find};
+use crate::assistant::round::config::Config;
 
 /// Monday noon.
 const NOW: &str = "2027-01-04T12:00:00+00:00";

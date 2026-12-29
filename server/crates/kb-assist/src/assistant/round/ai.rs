@@ -3,6 +3,7 @@
 //! off, not ready, held by a limit, or has nothing new to read.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::PoisonError;
 use std::time::Duration;
 
 use chrono::Utc;
@@ -290,11 +291,11 @@ pub async fn ask(
     opts.model = Some(&cfg.model);
     opts.effort = Some(&cfg.effort);
     opts.on_run = Some(Box::new(move |run_id| {
-        *seen.lock().unwrap_or_else(|e| e.into_inner()) = Some(run_id.to_string());
+        *seen.lock().unwrap_or_else(PoisonError::into_inner) = Some(run_id.to_string());
         on_run(run_id);
     }));
     let turn = tokio::time::timeout(LIMIT, engine::turn(project_id, opts)).await;
-    let run_id = started.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let run_id = started.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let answer = match turn {
         Err(_) => Err("The AI took too long and was stopped.".to_string()),
         Ok(Err(Error::Db(err))) => return Err(err),

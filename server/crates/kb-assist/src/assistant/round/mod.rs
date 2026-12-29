@@ -4,7 +4,7 @@
 //! servers on one database make one round, because the one that inserts the row's id first has it.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, SecondsFormat, TimeZone, Utc};
@@ -55,15 +55,15 @@ static STARTED: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Mutex::def
 static LIVE: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 
 fn full_rounds_started(project_id: &str) -> u64 {
-    STARTED.lock().unwrap_or_else(|e| e.into_inner()).get(project_id).copied().unwrap_or(0)
+    STARTED.lock().unwrap_or_else(PoisonError::into_inner).get(project_id).copied().unwrap_or(0)
 }
 
 fn count_full_round(project_id: &str) {
-    *STARTED.lock().unwrap_or_else(|e| e.into_inner()).entry(project_id.to_string()).or_default() += 1;
+    *STARTED.lock().unwrap_or_else(PoisonError::into_inner).entry(project_id.to_string()).or_default() += 1;
 }
 
 fn lock_of(project_id: &str) -> Arc<tokio::sync::Mutex<()>> {
-    let mut locks = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut locks = LOCKS.lock().unwrap_or_else(PoisonError::into_inner);
     locks.entry(project_id.to_string()).or_default().clone()
 }
 
@@ -130,7 +130,7 @@ async fn exists(session: &Session, id: &str) -> Result<bool, DbErr> {
 
 /// Whether some process still makes the open round.
 fn alive_now(row: &board_round::Model) -> bool {
-    if LIVE.lock().unwrap_or_else(|e| e.into_inner()).contains(&row.id) {
+    if LIVE.lock().unwrap_or_else(PoisonError::into_inner).contains(&row.id) {
         return true;
     }
     let beat = row.beat_at.as_deref().unwrap_or(&row.started_at);
@@ -146,7 +146,7 @@ struct Beat {
 impl Drop for Beat {
     fn drop(&mut self) {
         self.said.abort();
-        LIVE.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id);
+        LIVE.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.id);
     }
 }
 
@@ -163,7 +163,7 @@ async fn note_beat(id: &str) -> Result<(), DbErr> {
 }
 
 fn beat(id: String) -> Beat {
-    LIVE.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone());
+    LIVE.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone());
     let told = id.clone();
     let said = tokio::spawn(async move {
         loop {
