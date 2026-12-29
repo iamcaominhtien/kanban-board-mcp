@@ -593,3 +593,64 @@ describe('a ticket half written while somebody else changes the plan', () => {
     noButton('Add a ticket');
   });
 });
+
+describe('what leaves the plan page fades first', () => {
+  const fades: { el: Element; onfinish?: () => void; cancel: () => void }[] = [];
+  const finish = () => act(async () => fades.forEach((fade) => fade.onfinish?.()));
+  const faded = () => fades.filter((fade) => fade.onfinish).map((fade) => fade.el);
+
+  beforeEach(() => {
+    fades.length = 0;
+    Object.assign(document, { getAnimations: () => [] });
+    Object.assign(window, { matchMedia: () => ({ matches: false }) });
+    Object.assign(HTMLElement.prototype, {
+      animate(this: Element) {
+        const fade = { el: this, cancel: vi.fn() };
+        fades.push(fade);
+        return fade;
+      },
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    Reflect.deleteProperty(document, 'getAnimations');
+    Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+    Reflect.deleteProperty(window, 'matchMedia');
+  });
+
+  it('a ticket, before it opens', async () => {
+    show(release());
+    await press('Ticket 2');
+    expect(openTicket).not.toHaveBeenCalled();
+    expect(faded()).toEqual([screen.getByTestId('plan-row-KAN-206')]);
+    await finish();
+    expect(openTicket).toHaveBeenCalledWith('KAN-206');
+  });
+
+  it('a ticket, before its question takes its place', async () => {
+    show(release({ tickets: four({ ready: false, asks: true, answerRunId: 'run-1' }) }));
+    await press('Answer');
+    expect(faded()).toEqual([screen.getByTestId('plan-row-KAN-208')]);
+  });
+
+  it('the page of a stopped first planning, which does not come in again on its way out', async () => {
+    const view = show(release({ tickets: [], planning: standing({ state: 'planning' }) }));
+    http.post.mockResolvedValue({ data: release({ tickets: [] }) });
+    await press('Stop');
+    view.change(release({ tickets: [] }));
+    expect(stopped).not.toHaveBeenCalled();
+    expect(fades.filter((fade) => fade.el === faded()[0])).toHaveLength(1);
+    await finish();
+    expect(stopped).toHaveBeenCalledOnce();
+  });
+
+  it('the page, before the release takes its place', async () => {
+    show(release());
+    http.post.mockResolvedValue({ data: release({ state: 'running' }) });
+    await press('Approve');
+    expect(approved).not.toHaveBeenCalled();
+    expect(faded()).toHaveLength(1);
+    await finish();
+    expect(approved).toHaveBeenCalledOnce();
+  });
+});
