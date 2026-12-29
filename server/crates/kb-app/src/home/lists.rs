@@ -60,13 +60,17 @@ pub fn reviews(board: &Board) -> Vec<Value> {
     out.into_iter().map(|(_, row)| row).collect()
 }
 
-/// Who moved a ticket to Review and when; without a log, or when the board may have moved it, its assignee.
+/// Who moved a ticket to Review and when; without a log, or when the board may have moved it, its assignee, else the
+/// team that ran on it last.
 fn asked_by(board: &Board, ticket: &Ticket) -> (String, Option<DateTime<Utc>>) {
     let moved = board.moved_into(&ticket.id, "review");
     if let Some(moved) = moved.filter(|m| !board.may_be_the_board(&ticket.id, &m.actor)) {
         return (board.person.read_actor(&moved.actor), Some(moved.at));
     }
-    let by = board.member(ticket.assignee.as_deref()).map_or_else(String::new, |m| m.name.clone());
+    let last_team = || board.runs.iter().rfind(|r| r.ticket_id.as_deref() == Some(ticket.id.as_str()));
+    let by =
+        board.member(ticket.assignee.as_deref()).or_else(|| board.member(last_team().map(|r| r.member_id.as_str())));
+    let by = by.map_or_else(String::new, |m| m.name.clone());
     (by, moved.map(|m| m.at).or(ticket.changed))
 }
 
@@ -236,21 +240,22 @@ pub async fn pulls(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
 
 /// What happened last: moves, reviews asked of the person, and what the running teams are doing.
 pub async fn recent(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
-    let asked: HashSet<&str> =
-        board.tickets.iter().filter(|t| board.review_is_asked(t)).map(|t| t.id.as_str()).collect();
+    let asked: HashMap<&str, &Ticket> =
+        board.tickets.iter().filter(|t| board.review_is_asked(t)).map(|t| (t.id.as_str(), t)).collect();
     let mut out: Vec<(DateTime<Utc>, Value)> = Vec::new();
     for (key, moved) in board.moves.iter().flat_map(|(key, moves)| moves.iter().map(move |m| (key, m))) {
         let Some((_, column)) = COLUMNS.iter().find(|(status, _)| *status == moved.to) else { continue };
         let unsure = board.may_be_the_board(key, &moved.actor);
         let actor = board.person.read_actor(&moved.actor);
         // nobody asks themself for a review
-        let asks = moved.to == "review"
-            && asked.contains(key.as_str())
-            && (unsure || !board.person.did(&moved.actor))
-            && board.moved_into(key, "review").is_some_and(|m| m.at == moved.at);
-        let (kind, text) = if asks {
+        let review = asked.get(key.as_str()).filter(|_| {
+            moved.to == "review"
+                && (unsure || !board.person.did(&moved.actor))
+                && board.moved_into(key, "review").is_some_and(|m| m.at == moved.at)
+        });
+        let (kind, text) = if let Some(ticket) = review {
             // who the review comes from, as in the list of reviews
-            let by = board.tickets.iter().find(|t| t.id == *key).map(|t| asked_by(board, t).0).unwrap_or_default();
+            let by = asked_by(board, ticket).0;
             let text = if by.is_empty() {
                 format!("{key} is ready for your review")
             } else {

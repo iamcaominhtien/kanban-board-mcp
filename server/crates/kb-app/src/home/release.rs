@@ -91,7 +91,8 @@ async fn held_runs(session: &Session, board: &Board) -> ApiResult<Vec<(String, S
     Ok(held.collect())
 }
 
-/// Whether something the ticket waits for, or that one waits for in turn, is set aside.
+/// Whether something the ticket waits for is set aside, or what a waiting one before it waits for. `blockers` holds only
+/// the waiting tickets: one already at work can still finish.
 fn held_back(key: &str, blockers: &HashMap<&str, &[String]>, set_aside: &HashSet<String>) -> bool {
     let mut left = vec![key];
     let mut looked = HashSet::new();
@@ -136,8 +137,11 @@ pub async fn queue(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
         let seen = driving::see(session, &release).await?;
         let working = |s: &&Seen| matches!(s.candidate.state, TicketState::AtWork | TicketState::Checking);
         let at_work = seen.iter().find(working).map(|s| s.candidate.key.as_str());
-        let blockers: HashMap<&str, &[String]> =
-            seen.iter().map(|s| (s.candidate.key.as_str(), s.candidate.open_blockers.as_slice())).collect();
+        let blockers: HashMap<&str, &[String]> = seen
+            .iter()
+            .filter(|s| s.candidate.state == TicketState::Waiting)
+            .map(|s| (s.candidate.key.as_str(), s.candidate.open_blockers.as_slice()))
+            .collect();
         for one in &seen {
             let key = &one.candidate.key;
             let Some(title) = titles.get(key.as_str()) else { continue };

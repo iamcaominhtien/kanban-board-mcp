@@ -175,7 +175,7 @@ pub struct Board {
     pub questions: Vec<Value>,
     /// Tickets their release set aside.
     pub set_aside: HashSet<String>,
-    /// The tickets of the releases that have not ended.
+    /// The tickets a release moves: each release's own, and those on its list, also once it is over.
     released: HashSet<String>,
     /// Tickets with something that waits for the person.
     pub waits: HashSet<String>,
@@ -280,8 +280,8 @@ impl Board {
         Some(own.unwrap_or_else(|| kb_ai::quota::key_for(team, None)))
     }
 
-    /// Whether a move by `actor` may be the board's own: a release moves its tickets when a run ends, and the log then
-    /// says `user`.
+    /// Whether a move by `actor` may be the board's own: a release moves its tickets, and its own, when a run ends, and
+    /// the log then says `user`.
     pub fn may_be_the_board(&self, key: &str, actor: &str) -> bool {
         actor == kb_base::activity::HUMAN_ACTOR && self.released.contains(key)
     }
@@ -363,39 +363,36 @@ async fn runs(session: &Session) -> ApiResult<Vec<Run>> {
         .await?)
 }
 
-/// What the releases that have not ended say about tickets and runs.
+/// What the releases say about tickets and runs.
 struct Released {
-    /// Their tickets, without those moved out.
+    /// Each release's own ticket and the tickets on its list (not those moved out), ended releases too.
     tickets: HashSet<String>,
+    /// The tickets an open release has set aside.
     set_aside: HashSet<String>,
     /// The failed runs a running release tries again.
     retried: HashSet<String>,
 }
 
 async fn releases(session: &Session) -> ApiResult<Released> {
-    let open: Vec<release::Model> = release::Entity::find()
-        .filter(release::Column::State.is_not_in(kb_board::tickets::releases::ENDED))
-        .all(session)
-        .await?;
-    let running: HashSet<&str> = open.iter().filter(|r| r.state == "running").map(|r| r.ticket_id.as_str()).collect();
-    let rows = release_ticket::Entity::find()
-        .filter(release_ticket::Column::ReleaseId.is_in(open.iter().map(|r| r.ticket_id.as_str())))
-        .all(session)
-        .await?;
-    let mut tickets = HashSet::new();
+    let all: Vec<release::Model> = release::Entity::find().all(session).await?;
+    let open: HashMap<&str, bool> = all
+        .iter()
+        .filter(|r| !kb_board::tickets::releases::ENDED.contains(&r.state.as_str()))
+        .map(|r| (r.ticket_id.as_str(), r.state == "running"))
+        .collect();
+    let mut tickets: HashSet<String> = all.iter().map(|r| r.ticket_id.clone()).collect();
     let mut set_aside = HashSet::new();
     let mut driven = Vec::new();
-    for row in rows {
+    for row in release_ticket::Entity::find().all(session).await? {
         if row.state != "moved_out" {
             tickets.insert(row.ticket_id.clone());
         }
+        let Some(&running) = open.get(row.release_id.as_str()) else { continue };
         match row.state.as_str() {
             "set_aside" => {
                 set_aside.insert(row.ticket_id);
             }
-            "at_work" | "checking" | "waiting" if running.contains(row.release_id.as_str()) => {
-                driven.push(row.ticket_id);
-            }
+            "at_work" | "checking" | "waiting" if running => driven.push(row.ticket_id),
             _ => {}
         }
     }
