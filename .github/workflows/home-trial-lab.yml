@@ -1,0 +1,37 @@
+name: Home trial lab
+on:
+  push:
+    branches: [claude/run-gh-505]
+    paths: ['desktop/trial-lab/**', '.github/workflows/home-trial-lab.yml']
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop/trial
+    steps:
+      - uses: actions/checkout@v4
+        with: { filter: 'blob:none', sparse-checkout: desktop }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: desktop/trial/package-lock.json }
+      - run: npm ci
+      - name: Full screen
+        working-directory: desktop/trial-lab
+        run: |
+          swiftc -o /tmp/fullscreen fullscreen.swift & swiftc -o /tmp/look look.swift & wait
+          mkdir -p out
+          /tmp/look > out/own.txt & /tmp/fullscreen & sleep 10; screencapture -x out/own.png; wait
+          echo hello > /tmp/a.txt; open -a TextEdit /tmp/a.txt; sleep 4
+          /tmp/look > out/textedit.txt &
+          sleep 3; osascript -e 'tell application "System Events" to keystroke "f" using {control down, command down}' || true
+          sleep 9; screencapture -x out/textedit.png; wait %1 || true
+          killall TextEdit || true
+          sw_vers; cat out/own.txt; echo =====TEXTEDIT; cat out/textedit.txt
+      - name: Cost
+        run: npx electron ../trial-lab/bench.js 20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: lab, path: desktop/trial-lab/out, retention-days: 3 }
