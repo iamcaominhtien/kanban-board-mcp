@@ -531,9 +531,28 @@ interface TurnView {
   undo: () => void;
 }
 
+/** The question with its answers to pick from. */
+function choicesBody(view: TurnView, shown: Question): ReactNode {
+  const { props, why, wide, more, sending, send, openTicket } = view;
+  // at 3 × 1 the time of the suggestion stands in the heading, and why nothing went in the line under it
+  const under = wide ? null : <Deadline question={shown} now={props.now} />;
+  return (
+    <QuestionBody
+      question={shown}
+      more={more}
+      wide={wide}
+      right={wide ? headDeadline(shown, props.now) : null}
+      why={wide ? why : null}
+    >
+      {why && !wide ? <Why words={why} /> : under}
+      <Choices question={shown} off={props.off || sending} send={send} openTicket={openTicket} />
+    </QuestionBody>
+  );
+}
+
 /** What "Your turn" shows: nothing to answer, an answer on its way or gone, or the question to answer. */
 function bodyOf(view: TurnView): ReactNode {
-  const { props, shown, flow, why, wide, more, sending, drafts, setText, send, openTicket, next, undo } = view;
+  const { props, shown, flow, why, wide, more, sending, drafts, setText, send, next, undo } = view;
   const { snapshot, off } = props;
   let body: ReactNode;
   if (!shown) body = <NothingToAnswer done={snapshot?.doneToday ?? 0} why={why} wide={wide} />;
@@ -550,20 +569,7 @@ function bodyOf(view: TurnView): ReactNode {
     const field = { question: shown, off: off || sending, send, text: drafts[shown.id] ?? '', setText: type };
     body = <FieldBody {...field} why={why} wide={wide} />;
   } else {
-    // at 3 × 1 the time of the suggestion stands in the heading, and why nothing went in the line under it
-    const under = wide ? null : <Deadline question={shown} now={props.now} />;
-    body = (
-      <QuestionBody
-        question={shown}
-        more={more}
-        wide={wide}
-        right={wide ? headDeadline(shown, props.now) : null}
-        why={wide ? why : null}
-      >
-        {why && !wide ? <Why words={why} /> : under}
-        <Choices question={shown} off={off || sending} send={send} openTicket={openTicket} />
-      </QuestionBody>
-    );
+    body = choicesBody(view, shown);
   }
   return body;
 }
