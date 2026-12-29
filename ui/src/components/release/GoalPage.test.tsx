@@ -69,7 +69,16 @@ function release(over: Partial<Release> = {}): Release {
     blocked: null,
     noChecks: false,
     canChange: true,
-    planning: { state: 'idle', planned: false, again: false, runId: null, team: null, why: null, asksRunId: null },
+    planning: {
+      state: 'idle',
+      planned: false,
+      again: false,
+      runId: null,
+      team: null,
+      why: null,
+      asksRunId: null,
+      readAsked: true,
+    },
     changed: null,
     goal: goal(),
     lines: (over.goal?.doneWhen ?? []).map((text) => ({ id: text === RELOAD ? 'reload' : 'link', text })),
@@ -1157,6 +1166,16 @@ describe('goal.page by the state of the release', () => {
     await shows('Not connected. This is what the board last said, at');
     noButton('Add a line');
     expect(isOff(button('Plan it'))).toBe(true);
+  });
+
+  it('load failed for a draft with tickets: the words of its plan page', async () => {
+    http.get.mockImplementation(async (url: string) => {
+      if (url === '/releases')
+        return { data: [{ key: 'KAN-200', version: '5.12', state: 'draft', tickets: ['KAN-1'] }] };
+      throw new Error('down');
+    });
+    show(null);
+    await shows('Couldn’t load the plan.', 'The plan of release 5.12');
   });
 
   it('load failed: says so and tries again', async () => {

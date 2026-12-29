@@ -160,8 +160,8 @@ async fn a_goal_ends_as_an_approved_release_of_three_tickets() {
         args[at + 1..].iter().take_while(|a| !a.starts_with("--")).cloned().collect::<Vec<_>>().join(",")
     };
     assert_eq!(started.len(), 2, "one planning run and one reader");
-    for tool in ["Edit", "Write", "NotebookEdit"] {
-        assert!(disallowed(&started[0]).contains(tool), "planner: {}", disallowed(&started[0]));
+    for tool in ["Edit", "Write", "NotebookEdit", "Bash"] {
+        assert!(disallowed(&started[0]).split(',').any(|t| t == tool), "planner: {}", disallowed(&started[0]));
     }
     for tool in ["Edit", "Write", "NotebookEdit", "Bash"] {
         assert!(disallowed(&started[1]).split(',').any(|t| t == tool), "reader: {}", disallowed(&started[1]));
@@ -291,7 +291,7 @@ async fn the_ba_answers_the_readers_questions_once() {
     let view = b.planned(&tickets(2), &read).await;
     let asked = &view["tickets"][1]["ready"];
     assert_eq!((&asked["ready"], &asked["answered"]), (&json!(true), &json!(true)), "{view}");
-    assert_eq!(asked["reader"], json!(["What should a deleted tag show?"]));
+    assert_eq!(asked["reader"], json!([]), "an answered question is not asked any more");
     let text = b.ticket(&keys(&view)[1]).await;
     assert!(text["description"].as_str().unwrap_or_default().contains("Answered by the BA"), "{text}");
     let modes: Vec<String> = b.runs().await.iter().map(|r| r["mode"].as_str().unwrap_or("").to_string()).collect();
@@ -318,6 +318,68 @@ async fn what_the_ba_cannot_know_is_asked_of_the_owner() {
     let view = b.settled("idle").await;
     let now = &view["tickets"][0]["ready"];
     assert_eq!((&now["ready"], &now["answered"]), (&json!(true), &json!(true)), "{view}");
+}
+
+#[tokio::test]
+async fn a_plan_stopped_before_it_wrote_anything_counts_as_never_asked() {
+    let Some(b) = board("plan_stopped_empty").await else { return };
+    b.ctl.set(&[("FAKE_CLAUDE_RELEASE_PLAN", "hang")]);
+    b.act("plan", json!({})).await.assert_status(200);
+    let view = b.act("plan/stop", json!({})).await.json();
+    assert_eq!((&view["planning"]["planned"], &view["planning"]["again"]), (&json!(false), &json!(false)), "{view}");
+    assert_eq!(view["planning"]["read_asked"], false);
+    let made = ticket(&b.f.c, &b.pid, "Added by hand", "backlog").await;
+    b.act("tickets", json!({"key": made})).await.assert_status(200);
+    b.act("approve", json!({})).await.assert_status(200);
+}
+
+/// Waits until the BA asks about the first ticket, and gives the run that asks.
+async fn asked_by_the_ba(b: &Board) -> String {
+    let read = json!({"questions": {"number 1": ["What should a deleted tag show?"]}}).to_string();
+    b.ctl.set(&[
+        ("FAKE_CLAUDE_RELEASE_ANSWER", "ask"),
+        ("FAKE_CLAUDE_RELEASE_PLAN", &tickets(2)),
+        ("FAKE_CLAUDE_RELEASE_READ", &read),
+    ]);
+    b.act("plan", json!({})).await.assert_status(200);
+    let mut view = Value::Null;
+    until(60, async || {
+        view = b.view().await;
+        view["tickets"][0]["ready"]["asks"] == true
+    })
+    .await;
+    view["tickets"][0]["ready"]["answer_run_id"].as_str().expect("run").to_string()
+}
+
+#[tokio::test]
+async fn a_question_whose_ticket_is_gone_can_still_be_answered() {
+    let Some(b) = board("plan_asked_gone").await else { return };
+    let run = asked_by_the_ba(&b).await;
+    let first = keys(&b.view().await)[0].clone();
+    b.f.c.delete(&format!("/tickets/{first}")).await.assert_status(204);
+    let view = b.view().await;
+    assert_eq!(view["planning"]["asks_run_id"], json!(run), "{view}");
+}
+
+#[tokio::test]
+async fn a_changed_goal_withdraws_the_question_about_the_old_one() {
+    let Some(b) = board("plan_asked_goal").await else { return };
+    let run = asked_by_the_ba(&b).await;
+    let goal = json!({"field": "goal", "value": "Another goal", "was": GOAL});
+    b.f.c.put(&format!("/releases/{}/goal", b.key), goal).await.assert_status(200);
+    let view = b.settled("idle").await;
+    assert_eq!(view["tickets"][0]["ready"]["asks"], false, "{view}");
+    let runs = b.runs().await;
+    let asked = runs.iter().find(|r| r["id"] == run.as_str()).expect("the BA's run");
+    assert_eq!(asked["state"], "cancelled");
+}
+
+#[tokio::test]
+async fn a_reader_stopped_by_the_usage_limit_says_so() {
+    let Some(b) = board("plan_reader_limit").await else { return };
+    let view = b.planned(&tickets(1), "limit").await;
+    let why = view["planning"]["why"].as_str().unwrap_or_default();
+    assert!(why.contains("usage limit"), "{view}");
 }
 
 #[tokio::test]
@@ -408,6 +470,7 @@ async fn one_plan_at_a_time_and_stop_keeps_what_is_written() {
     b.ctl.set(&[("FAKE_CLAUDE_RELEASE_PLAN", "fail")]);
     b.act("plan", json!({})).await.assert_status(200);
     b.settled("failed").await;
+    assert_eq!(b.view().await["planning"]["again"], false, "the stopped one wrote nothing");
 }
 
 #[tokio::test]

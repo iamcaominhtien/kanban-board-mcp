@@ -10,6 +10,7 @@ import { AiBoardContext, useNow } from '../aiUi';
 import { requestAnswerFocus } from '../answerFocus';
 import { hourWords } from '../code/checksLogic';
 import { Fold, Leaving } from '../code/checksMotion';
+import { NotReadyWindow } from '../../release/NotReadyWindow';
 import {
   ADD_FIRST,
   APPROVING,
@@ -352,8 +353,13 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
           {side}
         </div>
       </div>
-      {actions.askChecks && (
-        <NoChecksWindow onClose={() => actions.setAskChecks(false)} onApprove={() => void actions.approve(true)} />
+      {actions.askChecks && <NoChecksWindow onClose={actions.forget} onApprove={() => void actions.approve(true)} />}
+      {actions.askTickets && (
+        <NotReadyWindow
+          release={release}
+          onClose={actions.forget}
+          onApprove={() => void actions.approve(false, true)}
+        />
       )}
       {asking?.what === 'close' && <CloseWindow release={release} onClose={closeWindow} onConfirm={close} />}
       {asking?.what === 'add' && (

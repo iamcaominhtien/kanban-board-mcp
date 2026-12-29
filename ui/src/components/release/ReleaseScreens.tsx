@@ -56,6 +56,9 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
   const listed = useOpenReleases(ticket.projectId, !release).data?.find((one) => one.key === ticket.id);
   const title = listed ? `Release ${listed.version}, ${ticket.title}` : ticket.title;
   const [chosen, setChosen] = useState<ReleaseTab | null>(null);
+  // a draft that has tickets would open on its plan: a first look that fails speaks of that page
+  const onPlan = listed?.state === 'draft' && listed.tickets.length > 0;
+  const heading = onPlan ? `The plan of release ${listed.version}` : title;
   const plan = !!release && hasPlan(release);
   // the page a release opens on is settled by its first answer: a later change does not take it away
   if (chosen === null && release) setChosen(firstTab(release.state, plan));
@@ -100,7 +103,7 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
         {!release && !query.isError && skeleton(title)}
         {!release && query.isError && (
           <div className="gl-home gl-loading">
-            <h1>{title}</h1>
+            <h1>{heading}</h1>
             <Note
               tone="bad"
               action={
@@ -109,7 +112,7 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
                 </TextLink>
               }
             >
-              Couldn’t load the goal.
+              {onPlan ? 'Couldn’t load the plan.' : 'Couldn’t load the goal.'}
             </Note>
           </div>
         )}

@@ -4,6 +4,7 @@ import type { Chip } from '../ai/release/releaseLogic';
 
 export const ADDS_TEAM = 'Add an AI team with a PM first.';
 export const NOT_READ_NOTE = 'The reader did not finish. The board’s own check is done.';
+export const NOT_STARTED_NOTE = 'The reader has not read these tickets. The board’s own check is done.';
 export const FAILED_NOTE = 'The planning run failed. The tickets it made are kept, and nothing is made twice.';
 export const NO_TICKET_NOTE = 'The plan has no ticket.';
 export const GOAL_CHANGED_NOTE = 'The goal changed. Only the waiting tickets are checked again.';

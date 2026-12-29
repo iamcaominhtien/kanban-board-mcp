@@ -562,6 +562,40 @@ pub async fn left(key: &str, by: &str, reason: &str) {
     }
 }
 
+/// The goal of the release `key` was written: a question of the BA about tickets that now have to be read again is
+/// withdrawn with its run. A run that cannot be stopped is logged, as the goal is written.
+///
+/// # Errors
+/// A database error.
+pub async fn goal_written(key: &str, by: &str) -> Result<(), Error> {
+    let _turn = TURN.lock().await;
+    let session = database::session();
+    let Some(release) = svc_tickets::releases::release_of(&session, key).await? else { return Ok(()) };
+    let asking: Vec<ai_run::Model> = runs_of(&session, key)
+        .await?
+        .into_iter()
+        .filter(|(step, run)| *step == Step::Answer && run.state == "needs_input")
+        .map(|(_, run)| run)
+        .collect();
+    if asking.is_empty() {
+        return Ok(());
+    }
+    let goal = goal_mark(&release);
+    let looked = look(&session, &release).await?;
+    let still = looked
+        .iter()
+        .any(|one| !one.open_questions().is_empty() && one.reading.as_ref().is_some_and(|read| read.goal == goal));
+    if still {
+        return Ok(());
+    }
+    for run in asking {
+        if let Err(err) = runs::cancel(&run.id, by, Some("The goal changed"), None, false).await {
+            tracing::warn!(target: "kanban.ai.releases", "The question of {key} about the old goal stays: {err}");
+        }
+    }
+    Ok(())
+}
+
 /// "Read again": queues the reader for the tickets it has to read. Nothing to read is no error.
 ///
 /// # Errors
@@ -635,7 +669,8 @@ pub async fn blocking(key: &str) -> Result<Option<String>, Error> {
     let session = database::session();
     let Some(release) = svc_tickets::releases::release_of(&session, key).await? else { return Ok(None) };
     let all = runs_of(&session, key).await?;
-    if !open_for_plan(&release) || all.is_empty() {
+    let tickets = listed(&session, &release).await?;
+    if !open_for_plan(&release) || all.iter().all(|(step, run)| came_to_nothing(*step, run, &tickets)) {
         return Ok(None);
     }
     if all.iter().any(|(step, run)| *step == Step::Plan && is_active(run)) {
@@ -712,18 +747,24 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         None => None,
     };
     let waiting = now.run.as_ref().filter(|run| run.state == "queued").and_then(|run| run.waiting_reason.clone());
-    // the newest run of the plan could not start: the page says why the tickets are not read
+    // the newest run of the plan could not start, or the usage limit stopped it: the page says why in those words
     let held = all.first().filter(|_| now.state == "idle").and_then(|(_, run)| {
-        run.ended_reason.as_deref().and_then(|why| why.strip_prefix(COULD_NOT_START)).map(str::to_string)
+        let limit = run.stop_code.as_deref() == Some("rate_limited");
+        run.ended_reason.clone().filter(|why| limit || why.starts_with(COULD_NOT_START))
     });
     let why = waiting.or(held);
     // the PM or the reader has a question for the owner (the BA's is told per ticket)
     let asks_run = now.run.as_ref().filter(|run| run.state == "needs_input" && now.state != "answering");
-    let planned = all.iter().filter(|(step, run)| *step == Step::Plan && run.trigger == TRIGGER).count();
+    let tickets = listed(&session, &release).await?;
+    let planned = all
+        .iter()
+        .filter(|(step, run)| *step == Step::Plan && run.trigger == TRIGGER && !came_to_nothing(*step, run, &tickets))
+        .count();
     out["planning"] = json!({
         "state": now.state,
         "planned": planned > 0,
         "again": planned > 1,
+        "read_asked": all.iter().any(|(step, _)| *step == Step::Read),
         "run_id": now.run.as_ref().map(|run| run.id.clone()),
         "team": team.map(|team| team.name),
         "why": why.filter(|why| !why.is_empty()),
@@ -753,10 +794,8 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         let fixing = (answering.is_some() || answer_handed)
             && !one.is_accepted()
             && asked.is_some_and(|reading| !reading.questions.is_empty() && Some(&reading.run) == last_reader.as_ref());
-        let questions = match &one.reading {
-            Some(reading) if fixing || !one.unread(&goal) => reading.questions.clone(),
-            _ => Vec::new(),
-        };
+        // what the BA answered is not asked any more
+        let questions = if fixing || !one.unread(&goal) { one.open_questions().to_vec() } else { Vec::new() };
         let answered = !one.unread(&goal) && one.reading.as_ref().is_some_and(|reading| reading.answered);
         shown["ready"] = json!({
             "ready": one.is_ready(&goal),
@@ -771,7 +810,19 @@ pub async fn view(key: &str) -> Result<Value, Error> {
             "accepted": one.is_accepted(),
         });
     }
+    // the BA asks, and the ticket it asked about is gone or was accepted: the question is still there to answer
+    let shown = out["tickets"].as_array().is_some_and(|all| all.iter().any(|t| t["ready"]["asks"] == true));
+    if asks && !shown && now.state == "answering" {
+        out["planning"]["asks_run_id"] = json!(asked_run);
+    }
     Ok(out)
+}
+
+/// Whether the run is a planning that was stopped before it wrote anything, which counts as never asked.
+fn came_to_nothing(step: Step, run: &ai_run::Model, tickets: &[(ticket::Model, bool)]) -> bool {
+    let wrote =
+        |ticket: &ticket::Model| stored_list(&ticket.activity_log).iter().any(|e| e["run_id"] == run.id.as_str());
+    step == Step::Plan && run.state == "cancelled" && !tickets.iter().any(|(ticket, _)| wrote(ticket))
 }
 
 /// What the BA is told when the reader has questions.

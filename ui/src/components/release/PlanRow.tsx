@@ -1,5 +1,5 @@
 /** One ticket of the plan: its number, key, title and chip, and under them what keeps it from being ready. */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReleaseTicket } from '../../types/aiReleases';
 import type { Chip } from '../ai/release/releaseLogic';
 import { Button, StateChip, TextLink } from '../ai/release/releaseParts';
@@ -23,6 +23,8 @@ export interface PlanRowProps {
   byHand: boolean;
   /** "Read again" under the ticket, when it alone was not read; null otherwise. */
   onReadAgain: (() => void) | null;
+  /** The ticket was just added: its title takes the focus. */
+  takeFocus: boolean;
   onOpen: () => void;
   onAccept: () => void;
 }
@@ -118,13 +120,27 @@ function More(props: Readonly<PlanRowProps>) {
 
 /** One row of the plan's list. */
 export function PlanRow(props: Readonly<PlanRowProps>) {
-  const { ticket, number, chip } = props;
+  const { ticket, number, chip, takeFocus } = props;
+  const title = useRef<HTMLButtonElement>(null);
+  const pressed = useRef(false);
+  const accepted = !!ticket.ready?.accepted;
+  useEffect(() => {
+    if (takeFocus) title.current?.focus();
+  }, [takeFocus]);
+  useEffect(() => {
+    // "Accept anyway" is gone with what it did: the focus stays on its ticket
+    if (accepted && pressed.current) title.current?.focus();
+  }, [accepted]);
+  const accept = () => {
+    pressed.current = true;
+    props.onAccept();
+  };
   return (
     <li className="pl-row" data-testid={`plan-row-${ticket.key}`}>
       <span className="pl-n">{number}</span>
       <span className="rl-mono rl-muted">{ticket.key}</span>
       <span className="pl-name">
-        <button type="button" className="pl-title" onClick={props.onOpen}>
+        <button type="button" className="pl-title" ref={title} onClick={props.onOpen}>
           {ticket.title}
         </button>
       </span>
@@ -132,7 +148,7 @@ export function PlanRow(props: Readonly<PlanRowProps>) {
         <StateChip chip={chip} mark={chip.text} />
       </span>
       <div className="pl-more">
-        <More {...props} />
+        <More {...props} onAccept={accept} />
       </div>
     </li>
   );

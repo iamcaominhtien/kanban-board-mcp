@@ -88,6 +88,8 @@ export interface PlanStanding {
   why: string | null;
   /** The planning or reader run that asks the owner something; null when none does. */
   asksRunId: string | null;
+  /** The reader was asked at least once. */
+  readAsked: boolean;
 }
 
 /** What stands in the way of Approve, as far as it is known before the click. */

@@ -5,15 +5,17 @@ import { useOnline } from '../../hooks/useOnline';
 import type { Release, ReleaseTicket } from '../../types/aiReleases';
 import { hourWords, personWords } from '../ai/code/checksLogic';
 import { LOST, NO_RIGHT } from '../ai/release/releaseLogic';
-import { Button, Dialog, Note, StateChip, TextLink, focusNow } from '../ai/release/releaseParts';
+import { Button, Note, StateChip, TextLink, focusNow } from '../ai/release/releaseParts';
 import { NoChecksWindow } from '../ai/release/ReleaseWindows';
 import { TicketQuestions } from '../ai/questions/TicketQuestions';
+import { NotReadyWindow } from './NotReadyWindow';
 import { PlanRow } from './PlanRow';
 import {
   FAILED_NOTE,
   GOAL_CHANGED_NOTE,
   NO_TICKET_NOTE,
   NOT_READ_NOTE,
+  NOT_STARTED_NOTE,
   TEAM_ASKS,
   TOO_MANY_NOTE,
   WAIT_FOR_BA,
@@ -168,14 +170,17 @@ function Notes({
       )}
       {saysNotRead(release) && (
         <Note tone="warn" action={canAct && <TextLink onClick={() => void actions.check()}>Read again</TextLink>}>
-          {NOT_READ_NOTE}
+          {release.planning.readAsked ? NOT_READ_NOTE : NOT_STARTED_NOTE}
         </Note>
       )}
-      {state === 'idle' && why && <Note tone="warn">It could not start: {why}</Note>}
+      {state === 'idle' && why && <Note tone="warn">{why}</Note>}
       {tooMany(release) && <Note tone="warn">{TOO_MANY_NOTE}</Note>}
     </>
   );
 }
+
+/** As much of a ticket's one sentence as the field takes. */
+const LONGEST_TITLE = 200;
 
 /** "Add a ticket" and its one field. */
 function AddTicket({
@@ -191,10 +196,14 @@ function AddTicket({
 }>) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
+  /** The form was closed: what opened it takes the focus back. */
+  const [closed, setClosed] = useState(false);
   const show = (next: boolean) => {
     setOpen(next);
     onOpen(next);
-    if (!next) setTitle('');
+    if (next) return;
+    setTitle('');
+    setClosed(true);
   };
   const add = async () => {
     if (!title.trim() || off) return;
@@ -204,11 +213,13 @@ function AddTicket({
     return (
       <div className="gl-row">
         {off ? (
-          <Button small why={off} onClick={() => show(true)}>
+          <Button small focus={closed} why={off} onClick={() => show(true)}>
             Add a ticket
           </Button>
         ) : (
-          <TextLink onClick={() => show(true)}>Add a ticket</TextLink>
+          <TextLink focus={closed} onClick={() => show(true)}>
+            Add a ticket
+          </TextLink>
         )}
       </div>
     );
@@ -226,7 +237,7 @@ function AddTicket({
           className="rl-field"
           ref={focusNow}
           autoComplete="off"
-          maxLength={200}
+          maxLength={LONGEST_TITLE}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => {
@@ -238,6 +249,7 @@ function AddTicket({
           }}
         />
       </label>
+      {title.length >= LONGEST_TITLE && <p className="gl-muted">A title holds {LONGEST_TITLE} characters here.</p>}
       <div className="gl-row">
         <Button primary small submit busy={busy} why={title.trim() ? off : 'Write the ticket in one sentence first.'}>
           Add the ticket
@@ -320,12 +332,15 @@ function Tickets({
   actions,
   editable,
   off,
+  added,
   onOpenTicket,
 }: Readonly<{
   release: Release;
   actions: PlanActions;
   editable: boolean;
   off: string | null;
+  /** A ticket was added here: the last one of the list takes the focus. */
+  added: boolean;
   onOpenTicket: (key: string) => void;
 }>) {
   const tickets = planned(release);
@@ -354,6 +369,7 @@ function Tickets({
         accepting={actions.busy.has(`accept-${ticket.key}`)}
         byHand={editable && changed}
         onReadAgain={canRead && unread ? readAgain : null}
+        takeFocus={added && index === tickets.length - 1}
         onOpen={() => onOpenTicket(ticket.key)}
         onAccept={() => void actions.accept(ticket.key)}
       />
@@ -368,41 +384,7 @@ function ApproveWindows({ release, actions }: Readonly<{ release: Release; actio
   if (actions.asking === 'checks')
     return <NoChecksWindow onClose={close} onApprove={() => void actions.approve(true)} />;
   if (actions.asking !== 'tickets') return null;
-  return <NotReadyWindow release={release} actions={actions} onClose={close} />;
-}
-
-/** "Approve anyway?" about the tickets. It keeps the words it opened with: the plan may change behind it. */
-function NotReadyWindow({
-  release,
-  actions,
-  onClose,
-}: Readonly<{ release: Release; actions: PlanActions; onClose: () => void }>) {
-  const [words, setWords] = useState(() => confirmWords(release));
-  // the server refused before this page had heard what is not ready: the words come with the next look
-  const late = words ? null : confirmWords(release);
-  if (late) setWords(late);
-  if (!words) return null;
-  return (
-    <Dialog
-      title={words.title}
-      onClose={onClose}
-      buttons={
-        <>
-          <Button focus onClick={onClose}>
-            Cancel
-          </Button>
-          <Button primary onClick={() => void actions.approve(false, true)}>
-            Approve anyway
-          </Button>
-        </>
-      }
-    >
-      {words.tickets.map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-      <p className={words.tickets.length ? 'rl-muted' : undefined}>{words.line}</p>
-    </Dialog>
-  );
+  return <NotReadyWindow release={release} onClose={close} onApprove={() => void actions.approve(false, true)} />;
 }
 
 /** Whether "Add a ticket" is offered: a draft the person can change, with nothing running or unread on it. */
@@ -430,6 +412,7 @@ export function PlanPage({ release, since, nav, onOpenTicket, onApproved, onStop
   const actions = usePlanActions(release.key, onApproved);
   const online = useOnline();
   const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState(false);
   const approvedBy = useByOther(release.approvedBy, release.approvedAt, false, onApproved);
   const changedBy = useByOther(release.changed?.by ?? null, release.changed?.at ?? null, true);
 
@@ -439,6 +422,12 @@ export function PlanPage({ release, since, nav, onOpenTicket, onApproved, onStop
   const approve = () => {
     if (confirmWords(release)) actions.setAsking('tickets');
     else void actions.approve(false, false);
+  };
+  const add = async (title: string) => {
+    setAdded(false);
+    const done = await actions.add(title);
+    setAdded(done);
+    return done;
   };
   const stop = async () => {
     // the first planning goes back to the goal; a change of the plan, and a stop of what reads it, stay
@@ -471,9 +460,16 @@ export function PlanPage({ release, since, nav, onOpenTicket, onApproved, onStop
         />
         <Doing release={release} />
         <TeamAsks release={release} />
-        <Tickets release={release} actions={actions} editable={editable} off={off} onOpenTicket={onOpenTicket} />
+        <Tickets
+          release={release}
+          actions={actions}
+          editable={editable}
+          off={off}
+          added={added}
+          onOpenTicket={onOpenTicket}
+        />
         {canAddTo(release, editable) && (
-          <AddTicket busy={actions.busy.has('add')} off={off} onAdd={actions.add} onOpen={setAdding} />
+          <AddTicket busy={actions.busy.has('add')} off={off} onAdd={add} onOpen={setAdding} />
         )}
       </div>
       <div className="gl-side">

@@ -105,7 +105,16 @@ function release(over: Partial<Release> = {}): Release {
     blocked: null,
     noChecks: false,
     canChange: true,
-    planning: { state: 'idle', planned: false, again: false, runId: null, team: null, why: null, asksRunId: null },
+    planning: {
+      state: 'idle',
+      planned: false,
+      again: false,
+      runId: null,
+      team: null,
+      why: null,
+      asksRunId: null,
+      readAsked: true,
+    },
     changed: null,
     ...over,
   };
@@ -761,6 +770,24 @@ describe('release.ask', () => {
     await shows('Draft');
     fireEvent.click(button('Approve'));
     await waitFor(() => expect(dialog('Approve without checks?')).toBeTruthy());
+  });
+
+  it('a ticket that is not ready: the window of the plan, and “Approve anyway” sends it', async () => {
+    const unread = { ready: false, missing: [], reader: [], read: false, reading: false, fixing: false };
+    const readiness = { ...unread, asks: false, answerRunId: null, answered: false, accepted: false };
+    const tickets = [row(206, { state: 'waiting', attempts: 0, ready: readiness })];
+    http.post.mockRejectedValueOnce(refuse(409, 'Not every ticket is ready or read: KAN-206. Look at the plan.'));
+    show(draft({ tickets, noChecks: true }));
+    await shows('Draft');
+    fireEvent.click(button('Approve'));
+    fireEvent.click(button('Approve anyway'));
+    await waitFor(() => expect(dialog('Approve before the reader has read?')).toBeTruthy());
+    http.post.mockImplementation(answers(release()));
+    fireEvent.click(button('Approve anyway'));
+    await waitFor(() =>
+      expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/approve', { confirm: true, anyway: true }),
+    );
+    await shows('Running');
   });
 
   it('close: says what stays, and Esc closes only the window', async () => {

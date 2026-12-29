@@ -57,6 +57,7 @@ const standing = (over: Partial<PlanStanding> = {}): PlanStanding => ({
   team: null,
   why: null,
   asksRunId: null,
+  readAsked: true,
   ...over,
 });
 
@@ -433,7 +434,9 @@ describe('plan.list', () => {
   });
 
   it('says why the reader could not start', () => {
-    show(release({ tickets: four(UNREAD, UNREAD), planning: standing({ why: 'The team is paused' }) }));
+    show(
+      release({ tickets: four(UNREAD, UNREAD), planning: standing({ why: 'It could not start: The team is paused' }) }),
+    );
     says('The reader did not finish.', 'It could not start: The team is paused');
   });
 
@@ -463,6 +466,41 @@ describe('plan.list', () => {
     says('Approve with 1 ticket not ready?', 'KAN-208 Ticket 4');
     await press('Approve anyway');
     expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/approve', { anyway: true });
+  });
+
+  it('a reader that was never asked is not blamed', () => {
+    show(release({ tickets: four(UNREAD, UNREAD), planning: standing({ readAsked: false }) }));
+    says('The reader has not read these tickets.');
+    expect(words()).not.toContain('The reader did not finish');
+  });
+
+  it('keeps the focus where the person was', async () => {
+    const view = show(release({ tickets: four(NOT_READY) }));
+    await press('Add a ticket');
+    fireEvent.keyDown(screen.getByLabelText('The ticket in one sentence'), { key: 'Escape' });
+    expect(document.activeElement).toBe(button('Add a ticket'));
+    http.post.mockResolvedValue({ data: release({ tickets: four({ accepted: true }) }) });
+    await press('Accept anyway');
+    view.change(release({ tickets: four({ accepted: true }) }));
+    expect(document.activeElement).toBe(button('Ticket 4'));
+  });
+
+  it('the ticket that was just added takes the focus', async () => {
+    const more = [...four(), ticket(5)];
+    const view = show(release());
+    http.post.mockResolvedValue({ data: release({ tickets: more }) });
+    await press('Add a ticket');
+    fireEvent.change(screen.getByLabelText('The ticket in one sentence'), { target: { value: 'Say when' } });
+    await press('Add the ticket');
+    view.change(release({ tickets: more }));
+    expect(document.activeElement).toBe(button('Ticket 5'));
+  });
+
+  it('says how much of a sentence the field takes', async () => {
+    show(release());
+    await press('Add a ticket');
+    fireEvent.change(screen.getByLabelText('The ticket in one sentence'), { target: { value: 'x'.repeat(200) } });
+    says('A title holds 200 characters here.');
   });
 
   it('keeps a question that the BA left open in sight, and lets the person read again', async () => {

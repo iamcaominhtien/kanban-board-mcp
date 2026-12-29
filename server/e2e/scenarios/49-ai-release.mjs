@@ -885,7 +885,8 @@ export default {
         FAKE_CLAUDE_MODE: "v2",
         FAKE_CLAUDE_RELEASE_PLAN: plannedTickets(3),
         FAKE_CLAUDE_RELEASE_PACE: "3",
-        FAKE_CLAUDE_RELEASE_READ: JSON.stringify({ delay: 8 }),
+        // the reader has one question, which the BA answers: that ticket counts as ready
+        FAKE_CLAUDE_RELEASE_READ: JSON.stringify({ delay: 8, questions: { "number 2": ["What does a deleted tag show?"] } }),
       });
       const main = git("rev-parse", "main");
       const changes = git("status", "--porcelain");
@@ -902,6 +903,8 @@ export default {
       const off = await page.getByRole("button", { name: "Approve", exact: true }).getAttribute("aria-disabled");
       if (off !== "true") throw new Error("Approve is on while the reader reads");
       await page.getByText("3 tickets, all ready").waitFor({ timeout: 60000 });
+      await page.getByText("The BA answered the question. The reader does not read a second time.").waitFor();
+      if (await page.getByText("The reader asks:").count()) throw new Error("an answered question is still asked");
       await page.getByText("The first ticket is the thinnest slice that works.").waitFor();
       await s.shot("plan-all-ready");
 

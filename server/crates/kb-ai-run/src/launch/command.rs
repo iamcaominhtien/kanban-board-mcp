@@ -301,8 +301,9 @@ pub struct PrepareOpts<'a> {
     pub workspace: Option<&'a str>,
 }
 
-/// The tools a planning run of a release does without: it reads in the project's own folder, where a person works.
-const PLANNING_DISALLOWED: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
+/// The tools a planning run of a release does without: it reads in the project's own folder, where a person works, so
+/// it writes no file and runs no command there.
+const PLANNING_DISALLOWED: [&str; 6] = ["Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "Monitor"];
 
 /// The tools a run that only reads (mode `ask`) does without: nothing that writes a file or runs a command.
 const READ_ONLY_DISALLOWED: [&str; 7] =
