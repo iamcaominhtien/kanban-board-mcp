@@ -82,6 +82,7 @@ import { ShortcutSheet } from './ribbon/ShortcutSheet';
 import { StatusLine } from './ribbon/StatusLine';
 import { useStore } from './ribbon/store';
 import { AskTeamButton, useAskTeam } from '../suggestions/AskTeam';
+import { ROLE_DIALOG } from '../../../utils/openDialogs';
 
 /** Inline comments shown in the editor: highlights, a Comment button on the selection and the shortcut. */
 export interface EditorComments {
@@ -1068,7 +1069,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
     const onKey = (e: KeyboardEvent) => {
       // heard before the text does (the editor takes Escape for itself); an open menu or dialog closes first
       if (e.key !== 'Escape' || slashHost.getSnapshot()) return;
-      if (document.querySelector('[role="menu"], [role="dialog"], [role="listbox"]')) return;
+      if (document.querySelector(`[role="menu"], ${ROLE_DIALOG}, [role="listbox"]`)) return;
       setFocusMode(false);
     };
     const center = () => {
@@ -1096,7 +1097,7 @@ export const DocsEditor = forwardRef<DocsEditorHandle, Props>(function DocsEdito
       if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (document.querySelector(ROLE_DIALOG)) return;
       e.preventDefault();
       setShortcutsOpen(true);
     };

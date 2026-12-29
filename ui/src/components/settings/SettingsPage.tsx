@@ -16,6 +16,7 @@ import { StoragePage } from './StoragePage';
 import { DiagnosticsPage } from './DiagnosticsPage';
 import { NotificationsSettings } from './NotificationsSettings';
 import { NotificationBellButton } from '../notifications/NotificationsHost';
+import { ROLE_DIALOG } from '../../utils/openDialogs';
 import { ICONS, SIcon, SettingsCard, type IconName } from './settingsUi';
 import {
   SETTINGS_PAGES,
@@ -194,7 +195,7 @@ export function SettingsPage({
       const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(el?.tagName ?? '') || !!el?.isContentEditable;
       if (e.key === 'Escape' && !typing) {
         if (pickerOpen) setPickerOpen(false);
-        else if (!document.querySelector('[role="dialog"]')) onClose();
+        else if (!document.querySelector(ROLE_DIALOG)) onClose();
       }
       if (e.key === '/' && !typing) {
         e.preventDefault();

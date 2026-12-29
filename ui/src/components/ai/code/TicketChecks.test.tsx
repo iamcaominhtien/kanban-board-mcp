@@ -356,7 +356,9 @@ describe('after the checks', () => {
     show({ rows: [failed(), ...PASSED().slice(1)] });
     await shows('Failed', '2 min 10 s, exit code 1');
     const pre = output() as HTMLElement;
-    expect(pre.getAttribute('tabindex')).toBe('0');
+    expect(pre.hasAttribute('tabindex')).toBe(false);
+    // the browser gives the keyboard to a box that scrolls and holds nothing to press: e2e 49 presses the keys
+    expect(pre.querySelector('button, a, [tabindex]')).toBeNull();
     expect([...pre.querySelectorAll('em')].map((e) => e.textContent)).toEqual([' ✗ fromAddress.test.ts']);
     const hide = screen.getByRole('button', { name: 'Hide output of Tests' });
     expect(hide.getAttribute('aria-expanded')).toBe('true');
