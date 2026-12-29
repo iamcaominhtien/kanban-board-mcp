@@ -241,5 +241,22 @@ export default {
       await p.getByRole('button', { name: /^Board health/ }).click();
       await health().getByText('This project is paused. I look, and I change nothing by myself until it goes on.').waitFor();
     });
+
+    await s.step('the Log says what Board AI did and what was taken back, and keeps the filter on its address', async () => {
+      await p.goto(`${base}/?proj=${ids.project}&aiteam=log`);
+      const log = p.getByTestId('at-log');
+      await log.getByRole('combobox', { name: 'Who' }).selectOption('board-ai');
+      await log.getByRole('textbox', { name: 'Ticket' }).fill(ids.untagged);
+      const tagged = log.getByTestId('log-line').filter({ hasText: `Board AI added the tag “import” to ${ids.untagged}` });
+      await tagged.getByText('Undone').waitFor();
+      await p.reload();
+      await tagged.click();
+      const entry = log.getByTestId('log-entry');
+      await entry.getByText('It is about the import.').waitFor();
+      await entry.getByText('Tags: added import').waitFor();
+      if (await entry.getByRole('button', { name: 'Undo' }).count()) throw new Error('Undo is offered twice');
+      await p.keyboard.press('Escape');
+      await entry.waitFor({ state: 'detached' });
+    });
   },
 };
