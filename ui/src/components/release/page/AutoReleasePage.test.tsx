@@ -446,6 +446,42 @@ describe('releasepage.aside, what can go another way', () => {
     await waitFor(() => expect(posted('/releases/KAN-200/tickets')).toHaveLength(1));
   });
 
+  it('a failed "Accept anyway" opens its window again and moves nothing out', async () => {
+    const action = { ...asked().action, result: 'Nothing was changed: no', failed: true };
+    board.questions = [asked({ state: 'answered', answer: { key: 'accept', label: 'Accept anyway' }, action })];
+    show();
+    await shows("Couldn't accept it. Nothing was changed.");
+    press('Try again');
+    await screen.findByRole('dialog');
+    expect(posted('/releases/KAN-200/tickets/KAN-211/move-out')).toHaveLength(0);
+  });
+
+  it('what failed for an earlier question is not said once the board asks a new one', async () => {
+    const action = { ...asked().action, result: 'Nothing was changed: no', failed: true };
+    board.questions = [
+      asked({ state: 'answered', answer, action, askedAt: '2026-12-29T10:00:00Z' }),
+      asked({ id: 'q2', askedAt: '2026-12-29T12:00:00Z' }),
+    ];
+    show();
+    await shows('Set aside: KAN-211');
+    await waitFor(() => expect(button('Try once more')).toBeTruthy());
+    expect(words()).not.toContain("Couldn't start another try.");
+  });
+
+  it('an accepted ticket that waits in a pause is not said to be left', async () => {
+    board.questions = [asked({ state: 'answered', answer: { key: 'accept', label: 'Accept anyway' } })];
+    show(release({ state: 'paused' }));
+    await shows('Accept anyway. It starts when the release goes on.');
+  });
+
+  it('a ticket that leaves by itself moves no focus', async () => {
+    show();
+    await shows('Set aside: KAN-211');
+    news(without('KAN-211', { state: 'moved_out' }));
+    await shows('KAN-211 moved out of 5.12.');
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('failed_accept: said on the card, and "Try again" opens the window', async () => {
     show();
     await waitFor(() => expect(button('Accept anyway')).toBeTruthy());
@@ -613,6 +649,24 @@ describe('releasepage.first', () => {
     show(without('KAN-201', { picture: '/uploads/a.png' }));
     await waitFor(() => expect(document.activeElement?.getAttribute('data-shot')).toBe('KAN-201'));
     expect(into).not.toHaveBeenCalled();
+  });
+
+  it('picture: also when the pictures come after the rest of the page', async () => {
+    board.go = beforeGo({ pictures: [{ ticket: 'KAN-201', title: 'Step 201', url: '/uploads/a.png', seen: false }] });
+    const answered = http.get.getMockImplementation()!;
+    let send = () => {};
+    const held = new Promise<void>((resolve) => (send = resolve));
+    http.get.mockImplementation(async (url: string) => {
+      if (url === '/releases/KAN-200/before-go') await held;
+      return answered(url);
+    });
+    requestPictureFocus('KAN-200', 'KAN-201');
+    show(without('KAN-201', { picture: '/uploads/a.png' }));
+    await shows('The road to 5.12');
+    // nothing draws the page again before the pictures are there
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
+    send();
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-shot')).toBe('KAN-201'));
   });
 
   it('no_picture: says so and opens the ticket', async () => {

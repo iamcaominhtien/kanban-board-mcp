@@ -197,8 +197,8 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         _ => Vec::new(),
     };
     let teams: Vec<Value> = found.into_iter().map(|team| json!({"id": team.id, "name": team.name})).collect();
-    let (asked, chose) =
-        answered_questions(&session, &rows, key, release.approved_at.as_deref().unwrap_or(&release.created_at)).await?;
+    // not `approved_at`: a release that is approved again after a changed goal keeps what was asked before
+    let (asked, chose) = answered_questions(&session, &rows, key, &release.created_at).await?;
     Ok(json!({
         "key": release.ticket_id,
         "goal": page.fields(),
@@ -247,7 +247,7 @@ async fn open_questions(session: &Session, rows: &[release_ticket::Model], key: 
         .await
 }
 
-/// The questions about the release or its tickets, asked since it was approved, that a person answered, and those for
+/// The questions about the release or its tickets, asked since it was made, that a person answered, and those for
 /// which the board took a choice because nobody did: each `{id, question, answer, ticket}`. An open one is in neither.
 async fn answered_questions(
     session: &Session,

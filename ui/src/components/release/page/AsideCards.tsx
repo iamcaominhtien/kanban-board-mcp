@@ -19,9 +19,12 @@ import { hourWords } from '../../ai/code/checksLogic';
 import { isAside, pageSaid } from './pageLogic';
 
 type Choice = 'leave' | 'once';
+/** What the board's question can be answered with: "Accept anyway" is pressed in Needs you, or through the window. */
+type Answer = Choice | 'accept';
 
-const WORDS: Record<Choice, string> = { leave: 'Leave it for later', once: 'Try once more' };
-const FAILED: Record<Choice, string> = {
+const WORDS: Record<Answer, string> = { leave: 'Leave it for later', once: 'Try once more', accept: 'Accept anyway' };
+const FAILED: Record<Answer, string> = {
+  accept: "Couldn't accept it. Nothing was changed.",
   leave: "Couldn't move it out. Nothing was changed.",
   once: "Couldn't start another try. Nothing was changed.",
 };
@@ -51,18 +54,19 @@ function Answers({
   paused: boolean;
   off: string | null;
   /** The answer on its way. */
-  busy: Choice | null;
+  busy: Answer | null;
   onPick: (choice: Choice) => void;
   onAccept: () => void;
 }>) {
   const moving = busy === 'leave' ? 'It is being moved out' : null;
   const starting = busy === 'once' ? 'Another try is being started' : null;
-  const sending = moving ?? starting;
+  const accepting = busy === 'accept' ? 'It is being accepted' : null;
+  const sending = moving ?? starting ?? accepting;
   const held = off ?? sending ?? (paused ? PAUSED_WHY : null);
   return (
     <>
       <div className="rp-page-row-acts">
-        <Button primary why={off ?? starting} busy={busy === 'leave'} onClick={() => onPick('leave')}>
+        <Button primary why={off ?? starting ?? accepting} busy={busy === 'leave'} onClick={() => onPick('leave')}>
           {WORDS.leave}
         </Button>
         <Button why={held} busy={busy === 'once'} onClick={() => onPick('once')}>
@@ -70,7 +74,7 @@ function Answers({
         </Button>
         {/* what cannot join is not accepted: the two branches have to come together first */}
         {ticket.reason?.code !== 'accept_conflict' && (
-          <Button why={held} onClick={onAccept}>
+          <Button why={held} busy={busy === 'accept'} onClick={onAccept}>
             Accept anyway
           </Button>
         )}
@@ -111,8 +115,13 @@ interface AskedProps extends CardProps {
 }
 
 /** A card whose buttons answer the board's question. */
-function AskedCard({ question, release, ticket, viewer, offline, onAccept }: Readonly<AskedProps>) {
+function AskedCard({ question, release, ticket, viewer, offline, onAccept, actions: here }: Readonly<AskedProps>) {
   const actions = useCardActions(question);
+  /** An answer from this card: what comes of it is this window's own doing. */
+  const answer = (key: string) => {
+    here.mine.set(ticket.key, Date.now());
+    void actions.send({ key });
+  };
   const left = useSecondsLeft(question);
   const paused = release.state === 'paused';
   const buttons = useRef<HTMLDivElement>(null);
@@ -142,11 +151,13 @@ function AskedCard({ question, release, ticket, viewer, offline, onAccept }: Rea
   // answered, and the board has not carried it out yet: the choice stays said and nothing else can be pressed
   const waiting = (question.state === 'answered' || question.state === 'defaulted') && !question.action?.result;
   if (waiting) {
-    const choice = picked === 'once' ? 'once' : 'leave';
+    const choice: Answer = picked === 'once' || picked === 'accept' ? picked : 'leave';
+    // leaving is carried out during a pause too; the others start work
+    const when = paused && choice !== 'leave' ? 'It starts when the release goes on.' : 'It is being done.';
     return (
       <>
         <Why release={release} ticket={ticket} viewer={viewer} />
-        <p>{`${WORDS[choice]}. ${paused ? 'It starts when the release goes on.' : 'It is being done.'}`}</p>
+        <p>{`${WORDS[choice]}. ${when}`}</p>
         <Answers ticket={ticket} paused={paused} off={null} busy={choice} onPick={() => {}} onAccept={onAccept} />
       </>
     );
@@ -158,7 +169,7 @@ function AskedCard({ question, release, ticket, viewer, offline, onAccept }: Rea
         <Note
           tone="bad"
           action={
-            <TextLink focus onClick={() => void actions.send({ key: failed })}>
+            <TextLink focus onClick={() => answer(failed)}>
               Try again
             </TextLink>
           }
@@ -175,7 +186,7 @@ function AskedCard({ question, release, ticket, viewer, offline, onAccept }: Rea
             paused={paused}
             off={offline ? 'Not connected' : null}
             busy={(actions.pending?.key as Choice | undefined) ?? null}
-            onPick={(key) => void actions.send({ key })}
+            onPick={answer}
             onAccept={onAccept}
           />
         </div>
@@ -224,18 +235,16 @@ function PlainCard({ release, ticket, viewer, offline, actions, onAccept }: Read
   );
 }
 
-/** The newest answer of the board's question that was carried out, when that did not work. */
-function failedAnswer(rows: Question[] | undefined, release: Release, ticket: ReleaseTicket): Choice | null {
-  const carried = rows?.filter(
-    (q) =>
-      q.ticketId === ticket.key &&
-      q.action?.kind === 'release_ticket' &&
-      q.action.release === release.key &&
-      !!q.action.result,
+/** The answer to the board's newest question about the ticket, when it could not be carried out. */
+function failedAnswer(rows: Question[] | undefined, release: Release, ticket: ReleaseTicket): Answer | null {
+  const about = rows?.filter(
+    (q) => q.ticketId === ticket.key && q.action?.kind === 'release_ticket' && q.action.release === release.key,
   );
-  const newest = carried?.reduce<Question | undefined>((a, b) => (a && a.askedAt > b.askedAt ? a : b), undefined);
-  if (!newest?.action?.failed) return null;
-  return newest.answer?.key === 'once' ? 'once' : 'leave';
+  // a later question means the ticket was set aside again: what failed before that is over
+  const newest = about?.reduce<Question | undefined>((a, b) => (a && a.askedAt > b.askedAt ? a : b), undefined);
+  if (!newest?.action?.result || !newest.action.failed) return null;
+  const key = newest.answer?.key;
+  return key === 'once' || key === 'accept' ? key : 'leave';
 }
 
 function AsideCard(props: Readonly<CardProps>) {
@@ -253,7 +262,10 @@ function AsideCard(props: Readonly<CardProps>) {
     );
     return () => window.clearTimeout(timer);
   }, [notAccepted]);
-  const again = () => void (failed === 'once' ? actions.tryAgain(ticket.key) : actions.moveOut(ticket.key));
+  const again = () => {
+    if (failed === 'accept') onAccept();
+    else void (failed === 'once' ? actions.tryAgain(ticket.key) : actions.moveOut(ticket.key));
+  };
   return (
     <section className="rp-aside" data-ticket={ticket.key} aria-label={`Set aside: ${ticket.key}`} ref={section}>
       <div className="rp-aside-head">
@@ -286,6 +298,9 @@ function AsideCard(props: Readonly<CardProps>) {
   );
 }
 
+/** How long after a press here a change of the ticket counts as its outcome: the ten seconds and a few looks. */
+const OWN_MS = 60_000;
+
 /** What became of a ticket that had a card on this page. */
 type Done = 'left' | 'back' | 'again';
 
@@ -306,12 +321,14 @@ function DoneCard({
 }>) {
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    // the button that was pressed is gone: the focus goes to what can be done next, else to what came of it
+    // the button that was pressed is gone: the focus goes to what can be done next, else to what came of it. A change
+    // that came from elsewhere moves nothing.
+    if (Date.now() - (actions.mine.get(ticket.key) ?? 0) > OWN_MS) return;
     const now = document.activeElement;
     if (now !== document.body && !now?.hasAttribute('data-release-title')) return;
     const next = done === 'left' ? head.current?.parentElement?.querySelector('button') : head.current;
     next?.focus();
-  }, [done]);
+  }, [done, actions.mine, ticket.key]);
   const [busy, setBusy] = useState(false);
   const problem = actions.rowProblems[ticket.key];
   const retry = () => {

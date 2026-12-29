@@ -156,18 +156,27 @@ function bringIntoView(el: HTMLElement) {
 function usePicture(release: Release, onOpenTicket: (key: string) => void): ReactNode {
   const [wanted, done] = usePictureFocus(release.key);
   const ticket = release.tickets.find((t) => t.key === wanted);
-  // on every render: the pictures of the list before Go come after the release
+  const pictured = !!ticket?.picture;
   useEffect(() => {
-    if (!wanted || !ticket?.picture) return;
-    const shot = document.querySelector<HTMLElement>(`button[data-shot="${CSS.escape(wanted)}"]`);
-    if (!shot) {
-      // the pictures are here and this one is not among them: the page must not jump to it later
-      if (document.querySelector('button[data-shot]')) done();
-      return;
-    }
-    bringIntoView(shot);
-    shot.focus({ preventScroll: true });
-    done();
+    if (!wanted || !pictured) return undefined;
+    const look = () => {
+      const shot = document.querySelector<HTMLElement>(`button[data-shot="${CSS.escape(wanted)}"]`);
+      if (shot) {
+        bringIntoView(shot);
+        shot.focus({ preventScroll: true });
+      }
+      // the pictures are here and this one may not be among them: the page must not jump to it later
+      const settled = !!document.querySelector('button[data-shot]');
+      if (settled) done();
+      return settled;
+    };
+    if (look()) return undefined;
+    // the pictures of the list before Go come on their own, without this part being drawn again
+    const watch = new MutationObserver(() => {
+      if (look()) watch.disconnect();
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    return () => watch.disconnect();
   });
   if (!ticket || ticket.picture) return null;
   return (

@@ -163,6 +163,12 @@ async fn test_a_choice_made_for_a_person_is_shown_and_changed_with_a_new_ticket(
     assert_eq!(view["chose"], json!([one("q1", &first, "SQLite")]), "{view}");
     assert_eq!(view["asked"], json!([one("q0", &b.key, "PostgreSQL")]), "{view}");
 
+    // approved again, as after a changed goal: what was asked before is still counted
+    let later = "UPDATE release SET approved_at = ? WHERE ticket_id = ?";
+    exec(&b.f.server, later, &[json!("2999-01-01T00:00:00.000000+00:00"), json!(b.key)]).await;
+    let view = b.view().await;
+    assert_eq!(view["asked"], json!([one("q0", &b.key, "PostgreSQL")]), "{view}");
+
     // nothing of it is in the release yet, so the answer changes; once it is in, a new ticket does
     exec(&b.f.server, "UPDATE release_ticket SET state = 'in' WHERE ticket_id = ?", &[json!(first)]).await;
     // answering again would leave the joined work as it is

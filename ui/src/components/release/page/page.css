@@ -601,3 +601,8 @@ button.rp-group-head:hover {
     white-space: nowrap;
   }
 }
+
+/* the chip of a standing line is a pill, not a bar across the column */
+.rp-main > .rl-chip {
+  align-self: flex-start;
+}
