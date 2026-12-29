@@ -186,8 +186,8 @@ const GLYPHS: readonly (readonly [string, string, ReactNode])[] = [
       <path d="M3.5 12H20.5M12 3.5C8 8 8 16 12 20.5C16 16 16 8 12 3.5" />
     </>,
   ],
-  ['Code', 'indigo', <path d="M8 7L3 12L8 17M16 7L21 12L16 17" />],
-  ['Terminal', 'slate', <path d="M5 7L10 12L5 17M12.5 17H19" />],
+  ['Code', 'indigo', <path key="Code" d="M8 7L3 12L8 17M16 7L21 12L16 17" />],
+  ['Terminal', 'slate', <path key="Terminal" d="M5 7L10 12L5 17M12.5 17H19" />],
   [
     'Mail',
     'rust',
@@ -196,7 +196,7 @@ const GLYPHS: readonly (readonly [string, string, ReactNode])[] = [
       <path d="M4 7.5L12 13L20 7.5" />
     </>,
   ],
-  ['Design', 'violet', <path d="M4 20L8 19L19 8L16 5L5 16Z" />],
+  ['Design', 'violet', <path key="Design" d="M4 20L8 19L19 8L16 5L5 16Z" />],
   [
     'Music',
     'red',
@@ -206,9 +206,9 @@ const GLYPHS: readonly (readonly [string, string, ReactNode])[] = [
       <circle cx="15.8" cy="15" r="2.2" />
     </>,
   ],
-  ['Files', 'grey', <path d="M4 7H10L12 9H20V18H4Z" />],
-  ['Notes', 'gold', <path d="M6 4H18V20H6ZM9 9H15M9 13H15" />],
-  ['Downloads', 'slate', <path d="M12 4V15M7.5 11L12 15.5L16.5 11M5 20H19" />],
+  ['Files', 'grey', <path key="Files" d="M4 7H10L12 9H20V18H4Z" />],
+  ['Notes', 'gold', <path key="Notes" d="M6 4H18V20H6ZM9 9H15M9 13H15" />],
+  ['Downloads', 'slate', <path key="Downloads" d="M12 4V15M7.5 11L12 15.5L16.5 11M5 20H19" />],
 ];
 
 /**
