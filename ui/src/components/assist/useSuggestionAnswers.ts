@@ -65,7 +65,7 @@ function keptText(taken: Taken): string {
     case 'answered':
       return 'Somebody answered this comment, so it stays.';
     case 'ticked':
-      return `A criterion was ticked by ${by}. Nothing was changed.`;
+      return 'Somebody ticked one of them. Nothing was changed.';
     case 'already':
       return 'This was undone already. Nothing was changed.';
     default:

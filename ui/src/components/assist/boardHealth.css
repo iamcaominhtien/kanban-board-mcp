@@ -483,6 +483,13 @@
 }
 
 /* "Needs your yes", "Done for you" and one suggestion opened (desk.panel.* and suggestion.panel.*) */
+/* holds the two cards for their keys, and takes no place of its own in the panel */
+.bh-lists {
+  display: contents;
+}
+.bh-lists > * {
+  flex-shrink: 0;
+}
 .bh-card {
   display: flex;
   flex-direction: column;

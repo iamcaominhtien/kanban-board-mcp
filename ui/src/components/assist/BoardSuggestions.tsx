@@ -30,6 +30,7 @@ import {
   yesMeans,
   yesText,
 } from './suggestionText';
+import { useListFocus } from './useListFocus';
 import type { Asking, Doing, Problem, SuggestionAnswers } from './useSuggestionAnswers';
 
 /** How many suggestions show before "Show all". */
@@ -109,7 +110,7 @@ function AskRow({ item, canChange, answers }: { item: BoardAction; canChange: bo
   const yes = buttonWord('yes', reads ? 'Read them' : 'Yes', busy, problem);
   const no = buttonWord('no', 'No', busy, problem);
   return (
-    <li className="bh-row bh-ask" data-testid={`suggestion-${item.kind}`}>
+    <li className="bh-row bh-ask" data-row="ask" data-testid={`suggestion-${item.kind}`}>
       <div className="bh-words">
         <h4 className="bh-question">{title}</h4>
         <p className="bh-small-text bh-name">{item.ticketTitle}</p>
@@ -150,6 +151,7 @@ function AskRow({ item, canChange, answers }: { item: BoardAction; canChange: bo
           <button
             type="button"
             className="bh-btn bh-btn-main"
+            data-key="y"
             aria-label={`${yes}: ${title}`}
             title={online ? undefined : 'Not connected'}
             aria-disabled={held}
@@ -163,6 +165,7 @@ function AskRow({ item, canChange, answers }: { item: BoardAction; canChange: bo
           <button
             type="button"
             className="bh-btn"
+            data-key="n"
             aria-label={`${no}: ${title}`}
             title={online ? undefined : 'Not connected'}
             aria-disabled={held}
@@ -198,8 +201,8 @@ function DoneRow({
   const justSaid = answers.answered?.id === item.id && answers.answered.doing === 'yes' && !answers.openId;
 
   useEffect(() => {
-    // the row a Yes just moved here takes the focus: the button that was pressed is gone
-    if (justSaid) row.current?.focus();
+    // the Undo of the row a Yes just moved here takes the focus: the button that was pressed is gone
+    if (justSaid) row.current?.querySelector<HTMLButtonElement>('[data-key="u"]')?.focus();
   }, [justSaid]);
 
   const online = useOnline();
@@ -208,7 +211,7 @@ function DoneRow({
   const undo = buttonWord('undo', 'Undo', busy, problem, stops ? 'Stopping' : 'Undoing');
 
   return (
-    <li ref={row} tabIndex={-1} className="bh-row" data-testid={`done-${item.kind}`}>
+    <li ref={row} className="bh-row" data-row="done" data-testid={`done-${item.kind}`}>
       <span className={undone ? 'bh-tick is-off' : 'bh-tick'} aria-hidden="true">
         <LineIcon name={undone ? 'minus' : 'check'} size={14} />
       </span>
@@ -240,6 +243,7 @@ function DoneRow({
         <button
           type="button"
           className="bh-btn"
+          data-key="u"
           aria-label={`${problem?.retry === 'undo' ? 'Try again' : 'Undo'}: ${doneText(item)}, ${item.ticketId}`}
           title={online ? undefined : 'Not connected'}
           aria-disabled={held}
@@ -268,6 +272,7 @@ export function SuggestionCards({
   onSettings: () => void;
 }) {
   const [all, setAll] = useState(false);
+  const cards = useListFocus();
   const asks = waiting(data, answers);
   const done = doneLately(data);
   const canChange = data?.canChange ?? false;
@@ -277,10 +282,12 @@ export function SuggestionCards({
   if (!asks.length && !done.length && !refused) return null;
   const open = asks.filter((i) => i.state === 'suggested').length;
   return (
-    <>
+    <div className="bh-lists" ref={cards}>
       <section className="bh-card is-need" data-testid="needs-yes">
         <div className="bh-top">
-          <h3 className="bh-h">Needs your yes</h3>
+          <h3 className="bh-h" tabIndex={-1}>
+            Needs your yes
+          </h3>
           {open > 0 && <span className="bh-count">{open}</span>}
         </div>
         <p className="bh-small-text">{asks.length ? 'Nothing here has happened yet.' : 'Nothing waits for you.'}</p>
@@ -327,7 +334,7 @@ export function SuggestionCards({
           </ul>
         </section>
       )}
-    </>
+    </div>
   );
 }
 

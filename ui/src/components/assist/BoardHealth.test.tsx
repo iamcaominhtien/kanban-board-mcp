@@ -738,6 +738,71 @@ describe('what Board AI did and asks', () => {
     expect(shown.refetchActions).toHaveBeenCalled();
   });
 
+  it('moves between the rows with the arrows, and answers or undoes with Y, N and U', async () => {
+    withActions([priority, date, tagged]);
+    const key = async (name: string) => {
+      await act(async () => {
+        fireEvent.keyDown(document.activeElement as HTMLElement, { key: name });
+      });
+    };
+    button('Yes: Give KAN-162 a higher priority?').focus();
+    await key('ArrowDown');
+    expect(document.activeElement).toBe(button('Yes: Move KAN-120 to Friday?'));
+    await key('ArrowUp');
+    expect(document.activeElement).toBe(button('Yes: Give KAN-162 a higher priority?'));
+    await key('n');
+    expect(api.boardNo).toHaveBeenCalledWith('ba-1');
+    button('Yes: Move KAN-120 to Friday?').focus();
+    await key('Y');
+    expect(api.boardYes).toHaveBeenCalledWith('ba-2', false);
+    button(/^Undo: /).focus();
+    await key('u');
+    expect(api.boardUndo).toHaveBeenCalledWith('ba-9');
+    // with a modifier the key belongs to the browser or the board
+    api.boardNo.mockClear();
+    button('Yes: Move KAN-120 to Friday?').focus();
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'n', ctrlKey: true });
+    });
+    expect(api.boardNo).not.toHaveBeenCalled();
+  });
+
+  it('keeps the focus in the list when the pressed button goes away', async () => {
+    const leaves = (items: BoardAction[]) =>
+      shown.refetchActions.mockImplementationOnce(async () => {
+        shown.actions = { total: items.length, items, canChange: true };
+        return {};
+      });
+    const second = { ...tagged, id: 'ba-10', ticketId: 'KAN-146' };
+    withActions([priority, date, tagged, second]);
+    leaves([{ ...priority, state: 'refused' }, date, tagged, second]);
+    button('No: Give KAN-162 a higher priority?').focus();
+    await press('No: Give KAN-162 a higher priority?');
+    expect(document.activeElement).toBe(button('Yes: Move KAN-120 to Friday?'));
+    leaves([date, tagged, { ...second, state: 'undone' }]);
+    button('Undo: Added the tag “import”, KAN-146').focus();
+    await press('Undo: Added the tag “import”, KAN-146');
+    expect(document.activeElement).toBe(button('Undo: Added the tag “import”, KAN-145'));
+  });
+
+  it('puts the focus on the Undo of the row a Yes moved down', async () => {
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 1, items: [{ ...priority, state: 'done', decidedBy: 'user' }], canChange: true };
+      return {};
+    });
+    withActions([priority]);
+    button('Yes: Give KAN-162 a higher priority?').focus();
+    await press('Yes: Give KAN-162 a higher priority?');
+    expect(document.activeElement).toBe(button(/^Undo: /));
+  });
+
+  it('says that a ticked criterion keeps the written criteria', async () => {
+    api.boardUndo.mockRejectedValueOnce(refused({ reason: 'ticked', by: 'Ha My' }));
+    withActions([tagged]);
+    await press(/^Undo: /);
+    expect(screen.getByRole('alert').textContent).toBe('Somebody ticked one of them. Nothing was changed.');
+  });
+
   it('asks once more before a Yes starts a team, and Esc closes only that question', async () => {
     withActions([start]);
     await press('Yes: Start the Frontend team on KAN-174?');
