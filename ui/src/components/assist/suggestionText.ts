@@ -33,8 +33,13 @@ export const mayAlways = (item: BoardAction) =>
   !alwaysAsks(item.kind) && !(item.kind === 'priority' && item.by === 'ai');
 
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
-const PRIORITY_NAMES: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
-const STATUS_NAMES: Record<string, string> = {
+export const PRIORITY_NAMES: Record<string, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  critical: 'Critical',
+};
+export const STATUS_NAMES: Record<string, string> = {
   backlog: 'Backlog',
   todo: 'To do',
   'in-progress': 'In progress',
@@ -42,7 +47,8 @@ const STATUS_NAMES: Record<string, string> = {
 };
 const STATUS_ORDER = ['backlog', 'todo', 'in-progress'];
 
-const word = (names: Record<string, string>, value: string | null | undefined) =>
+/** The word for a stored value of a field; the value itself when it has none, "None" for nothing. */
+export const word = (names: Record<string, string>, value: string | null | undefined) =>
   (value && (names[value] ?? value)) || 'None';
 
 /** A stored date ("2026-10-16") as a date of this computer. */
@@ -54,7 +60,9 @@ function dateOf(stored: string): Date {
 const shortDate = (stored: string | null | undefined) =>
   stored ? dateOf(stored).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'None';
 
-const longDate = (stored: string) => dateOf(stored).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+/** A stored date as "16 October". */
+export const longDate = (stored: string) =>
+  dateOf(stored).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
 /** "Friday" for a day of the coming week, else "16 October". */
 function soonDate(stored: string, now: Date): string {
@@ -280,33 +288,62 @@ export function afterNo(item: BoardAction): string {
 
 const STOPPED = 'nobody has the ticket. The team stopped, and its work is kept in its branch';
 
-/** What an Undo put back. */
-export function afterUndo(item: BoardAction): string {
-  const key = item.ticketId;
-  const put = (text: string) => `Put back: ${text}`;
+/** What an Undo put back, naming the ticket `name` where a field of it is meant. */
+function putBack(item: BoardAction, name: string): string {
   switch (item.kind) {
     case 'tag':
-      return put(`the tag “${item.change.tag}” is gone`);
+      return `the tag “${item.change.tag}” is gone`;
     case 'link':
-      return put(`the link to ${linked(item)} is gone`);
+      return `the link to ${linked(item)} is gone`;
     case 'comment':
-      return put('the comment is gone');
+      return 'the comment is gone';
     case 'priority':
-      return put(`${key} is ${word(PRIORITY_NAMES, item.change.old)} again`);
+      return `${name} is ${word(PRIORITY_NAMES, item.change.old)} again`;
     case 'due_date':
-      return put(item.change.old ? `${key} is due on ${longDate(item.change.old)} again` : `${key} has no date`);
+      return item.change.old ? `${name} is due on ${longDate(item.change.old)} again` : `${name} has no date`;
     case 'assign':
-      if (toTeam(item)) return put(STOPPED);
-      return put(item.fromMember ? `${item.fromMember.name} has ${key}` : `nobody has ${key}`);
+      return item.fromMember ? `${item.fromMember.name} has ${name}` : `nobody has ${name}`;
     case 'status':
-      return put(`${key} is ${word(STATUS_NAMES, item.change.old)} again`);
+      return `${name} is in ${word(STATUS_NAMES, item.change.old)} again`;
     case 'criteria':
-      return put(`the ${count(item).text} are gone`);
+      return 'the criteria are gone';
     case 'duplicate':
-      return put(`${key} is in ${word(STATUS_NAMES, item.change.oldStatus)} again`);
+      return `${name} is open again`;
     case 'start':
-      return put(STOPPED);
+      return `nobody has ${name}`;
   }
+}
+
+/** The title of the open suggestion after an Undo. */
+export function afterUndo(item: BoardAction): string {
+  return `Put back: ${putBack(item, item.ticketId)}`;
+}
+
+/** Under that title: that the team stopped, and that it is not asked again. */
+export function undoneWords(item: BoardAction): string {
+  const again = `I do not ask this about ${item.ticketId} again for 30 days.`;
+  return startsTeam(item) ? `The team stopped, and its work is kept in its branch. ${again}` : again;
+}
+
+/** What Board AI no longer does by itself after an Undo, for the kinds it does by itself. */
+const AGAIN: Partial<Record<BoardActionKind, string>> = {
+  tag: 'add it',
+  link: 'link them',
+  comment: 'comment on this',
+  priority: 'change it',
+};
+
+/** Under an undone row of "Done for you". `learned` replaces what it says about next time. */
+export function undoneRow(item: BoardAction, actor: string, learned?: string): string {
+  const fact = startsTeam(item) ? STOPPED : putBack(item, item.kind === 'priority' ? 'the priority' : 'it');
+  const by = item.change.undoneBy;
+  if (by && by !== actor && item.undoneAt) {
+    return `Put back by ${by} at ${clockText(new Date(item.undoneAt))}: ${fact}.`;
+  }
+  if (learned) return `Put back: ${fact}. ${learned}`;
+  if (startsTeam(item)) return `Put back: ${fact}.`;
+  const what = item.decidedBy ? 'ask this' : (AGAIN[item.kind] ?? 'ask this');
+  return `Put back: ${fact}. I do not ${what} again for 30 days.`;
 }
 
 const FROM_NOW_ON: Partial<Record<BoardActionKind, string>> = {

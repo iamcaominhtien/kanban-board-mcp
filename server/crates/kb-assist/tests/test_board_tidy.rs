@@ -913,6 +913,14 @@ async fn do_then_undo_each_kind_leaves_the_ticket_as_before() {
             panic!("undo {kind}: {:?}", api_error(e));
         });
         assert_eq!(undone.state, "undone", "{kind}");
+        if kind == "priority" {
+            // the line of the Undo says that it took something back; the line of the Yes does not
+            let log: Value = serde_json::from_str(&read(ticket_id).await.activity_log).expect("the log");
+            let lines: Vec<_> = log.as_array().expect("lines").iter().filter(|e| e["field"] == "priority").collect();
+            let [made, put_back] = lines[..] else { panic!("two lines: {lines:?}") };
+            assert_eq!((&made["suggested_by"], &made["put_back"]), (&json!("Board AI"), &Value::Null));
+            assert_eq!((&put_back["put_back"], &put_back["reason"]), (&json!(true), &Value::Null));
+        }
         assert_eq!(seen(&read(ticket_id).await), before, "{kind}");
         assert_eq!(seen(&read(&other).await), other_before, "{kind}");
         let Failed::Taken(body) = as_person(BY, tidy::undo(&id, BY)).await.expect_err("once") else { panic!("409") };

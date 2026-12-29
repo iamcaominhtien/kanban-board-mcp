@@ -8,7 +8,7 @@ import { useAssist } from './AssistContext';
 import boardAiFace from '../../assets/boardai_work.webp';
 import { TicketPill } from './assistUi';
 import { RoundSettings } from './BoardHealthSettings';
-import { AskOnce, SuggestionCards, SuggestionOpen, waiting } from './BoardSuggestions';
+import { AskOnce, SuggestionCards, SuggestionOpen, SuggestionsAbsent, waiting } from './BoardSuggestions';
 import { useSuggestionAnswers } from './useSuggestionAnswers';
 import { PickButton } from './PickButton';
 import { clockText, dayText, isRunning, lastFull, updatedText, whenText } from './roundText';
@@ -492,6 +492,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               key={opened.id}
               item={opened}
               canChange={actions.data?.canChange ?? false}
+              updatedAt={actions.dataUpdatedAt}
               answers={answers}
               onLeave={onClose}
               onSettings={() => {
@@ -503,7 +504,19 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
           {p && settings === 'closed' && !opened && (
             <PanelBody
               asked={asked}
-              cards={<SuggestionCards data={actions.data} answers={answers} onLeave={onClose} />}
+              cards={
+                !actions.data && (actions.isError || actions.isPending) ? (
+                  <SuggestionsAbsent failed={actions.isError} onRetry={() => void refetchActions()} />
+                ) : (
+                  <SuggestionCards
+                    data={actions.data}
+                    updatedAt={actions.dataUpdatedAt}
+                    answers={answers}
+                    onLeave={onClose}
+                    onSettings={() => setSettings('open')}
+                  />
+                )
+              }
               panel={p}
               tab={tab}
               running={running}
@@ -515,15 +528,6 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
                 openAiTab?.('accounts');
               }}
             />
-          )}
-          {actions.isError && settings === 'closed' && (
-            <div className="bh-note bh-note-bad" role="alert">
-              <LineIcon name="warning" size={13} />
-              <span>Couldn&apos;t load what needs your yes. {extractError(actions.error)}</span>
-              <button type="button" className="bh-link" onClick={() => void refetchActions()}>
-                Try again
-              </button>
-            </div>
           )}
           {!p && panel.isError && (
             <div className="bh-note bh-note-bad" role="alert">

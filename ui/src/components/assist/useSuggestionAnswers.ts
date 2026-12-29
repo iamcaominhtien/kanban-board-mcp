@@ -5,21 +5,27 @@ import { assistApi } from '../../api/assist';
 import { extractError } from '../../api/extractError';
 import type { BoardAction, BoardActionKind } from '../../types/assist';
 import { clockText } from './roundText';
-import { afterNo, startsTeam } from './suggestionText';
+import { startsTeam } from './suggestionText';
 
 export type Doing = 'yes' | 'no' | 'undo';
 
-/** A question asked once more before a team starts or stops. */
+/** A question asked once more before a team starts or stops. `sending`: it was answered and the board works on it. */
 export interface Asking {
   item: BoardAction;
   what: 'start' | 'stop';
   always: boolean;
+  sending?: boolean;
 }
 
-/** Why a click changed nothing. `still` keeps a suggestion on the screen that somebody else answered meanwhile. */
+/**
+ * Why a click changed nothing. `still` keeps a suggestion on the screen that somebody else answered meanwhile, and
+ * `first` says who and when; `retry` names the answer to offer again when the board never got it.
+ */
 export interface Problem {
   text: string;
   still?: BoardAction;
+  first?: { who: string; said: 'yes' | 'no'; at: string };
+  retry?: Doing;
 }
 
 /** What the 409 of a second Yes or No says. */
@@ -33,20 +39,23 @@ interface Taken {
 
 const detailOf = (error: unknown): unknown => (isAxiosError(error) ? error.response?.data?.detail : undefined);
 
-/** The words for a Yes or No that came second. */
-function takenText(item: BoardAction, taken: Taken): string {
-  const since = taken.decided_at ? ` since ${clockText(new Date(taken.decided_at))}` : '';
-  const who = taken.decided_by === 'user' || !taken.decided_by ? 'Somebody' : taken.decided_by;
-  switch (taken.state) {
-    case 'done':
-      return `${who} already said yes${since}. Your click changed nothing.`;
-    case 'refused':
-      return `${afterNo(item)}: ${who} already said no${since}. Your click changed nothing.`;
-    case 'gone':
-      return `This no longer fits: ${item.ticketId} changed meanwhile. Nothing was changed.`;
-    default:
-      return `${who} is answering this now. Your click changed nothing.`;
+/** A Yes or No that came second: the words of the row, and for the open suggestion who was first. */
+function takenProblem(item: BoardAction, taken: Taken): Problem {
+  if (taken.state === 'gone') {
+    return { text: `${item.ticketId} changed meanwhile, so this no longer fits. Nothing was changed.`, still: item };
   }
+  if (taken.state !== 'done' && taken.state !== 'refused') {
+    return { text: 'Somebody is answering this now. Your click changed nothing.', still: item };
+  }
+  const at = taken.decided_at ? clockText(new Date(taken.decided_at)) : '';
+  const who = taken.decided_by === 'user' || !taken.decided_by ? 'Somebody' : taken.decided_by;
+  const said = taken.state === 'done' ? 'yes' : 'no';
+  const when = at ? `, at ${at}` : '';
+  return {
+    text: `${who} already said ${said} to ${item.ticketId}${when}. Your click changed nothing.`,
+    still: item,
+    first: { who, said, at },
+  };
 }
 
 /** The words for an Undo that is not possible. */
@@ -54,7 +63,7 @@ function keptText(taken: Taken): string {
   const by = !taken.by || taken.by === 'user' ? 'somebody' : taken.by;
   switch (taken.reason) {
     case 'answered':
-      return `The comment was answered by ${by}. Nothing was changed.`;
+      return 'Somebody answered this comment, so it stays.';
     case 'ticked':
       return `A criterion was ticked by ${by}. Nothing was changed.`;
     case 'already':
@@ -64,19 +73,32 @@ function keptText(taken: Taken): string {
   }
 }
 
+/** The words for an answer the board never got, or could not carry out. */
+function failedText(item: BoardAction, doing: Doing): string {
+  if (doing === 'no') return "Couldn't keep your No. Nothing was changed.";
+  if (doing === 'undo') {
+    return startsTeam(item) && item.runActive
+      ? "Couldn't stop the team. It works on."
+      : "Couldn't undo this. Nothing was changed.";
+  }
+  return startsTeam(item)
+    ? "Couldn't start the team. Nothing was changed."
+    : `Couldn't change ${item.ticketId}. Nothing was changed.`;
+}
+
 function problemOf(item: BoardAction, doing: Doing, error: unknown): Problem {
   const detail = detailOf(error);
   if (detail && typeof detail === 'object') {
     const taken = detail as Taken;
     if (taken.reason) return { text: keptText(taken) };
-    if (taken.state) return { text: takenText(item, taken), still: item };
+    if (taken.state) return takenProblem(item, taken);
   }
-  const why = extractError(error);
-  if (doing === 'undo') return { text: `Couldn't undo this. Nothing was changed. ${why}` };
-  if (doing === 'no') return { text: `Couldn't keep your No. Nothing was changed. ${why}` };
-  const status = isAxiosError(error) ? error.response?.status : undefined;
-  if (status === 409) return { text: `The board says no: ${why}` };
-  return { text: `Couldn't change ${item.ticketId}. Nothing was changed. ${why}` };
+  const status = isAxiosError(error) ? (error.response?.status ?? 0) : 0;
+  if (status >= 400 && status < 500) {
+    const why = extractError(error).replace(/\.$/, '');
+    return { text: `The board says no: ${why}. Nothing was changed.` };
+  }
+  return { text: failedText(item, doing), retry: doing };
 }
 
 /** What the last answer did, for the open suggestion. */
@@ -142,11 +164,12 @@ export function useSuggestionAnswers(refetch: () => Promise<unknown>) {
       if (startsTeam(item) && item.runActive) setAsking({ item, what: 'stop', always: false });
       else void send(item, 'undo');
     },
-    cancelAsk: () => setAsking(null),
+    cancelAsk: () => setAsking((now) => (now?.sending ? now : null)),
+    /** The question stays up, saying that it starts or stops, until the board answered. */
     confirmAsk: () => {
-      if (!asking) return;
-      setAsking(null);
-      void send(asking.item, asking.what === 'start' ? 'yes' : 'undo', asking.always);
+      if (!asking || asking.sending) return;
+      setAsking({ ...asking, sending: true });
+      void send(asking.item, asking.what === 'start' ? 'yes' : 'undo', asking.always).finally(() => setAsking(null));
     },
   };
 }

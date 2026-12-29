@@ -6,7 +6,7 @@ import { toggleNumber } from '../../utils/sorted';
 import { LineIcon } from '../ui/LineIcon';
 import { PickButton, type Option } from './PickButton';
 import { READ_ONLY } from './BoardSuggestions';
-import { dayText, everyText, fullRoundText, modelText, serverTimeText } from './roundText';
+import { everyText, fullRoundText, modelText, serverTimeText } from './roundText';
 import { alwaysAsks, KINDS } from './suggestionText';
 
 const EVERY = [0, 15, 30, 60, 120, 240];
@@ -185,6 +185,21 @@ const NEVER = 'It can ask you, but never does it by itself';
 
 const mayKey = (kind: BoardActionKind): MayKey => (kind === 'due_date' ? 'dueDate' : kind);
 
+/** The kinds that can go back to "Asks me" by themselves, as the note about it names them. */
+const MANY: Partial<Record<BoardActionKind, string>> = {
+  tag: 'tags',
+  link: 'links',
+  comment: 'comments',
+  priority: 'priorities',
+};
+
+/** What a choice means, where its name does not say it. */
+function mayNote(kind: BoardActionKind, value: MayChoice): string | null {
+  if (value === 'leaves') return 'What waits for your yes now stays. Nothing new of this kind comes.';
+  if (value === 'does' && kind === 'priority') return 'Only when the board’s own count shows that it is wrong.';
+  return null;
+}
+
 /** Does it, Asks me or Leaves it for one kind; the first is locked for a kind it may only ask about. */
 function MayRow({
   kind,
@@ -203,13 +218,20 @@ function MayRow({
   since?: string;
   onChoose: (choice: MayChoice) => void;
 }) {
+  const note = mayNote(kind, value);
+  const day = since && new Date(since).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
   return (
     <Setting
       name={name}
       more={
-        since && (
-          <p className="bh-muted">Asks since {dayText(new Date(since))}: three of these were undone in 14 days.</p>
-        )
+        <>
+          {note && <p className="bh-muted">{note}</p>}
+          {day && (
+            <p className="bh-muted">
+              It asks since {day}: three {MANY[kind]} were undone in 14 days.
+            </p>
+          )}
+        </>
       }
     >
       <fieldset className="bh-seg" disabled={off}>
@@ -280,7 +302,7 @@ export function RoundSettings({
       await assistApi.updateSettings(projectId, { health: sent });
       await onSaved();
     } catch (e) {
-      onError(extractError(e));
+      onError('may' in health ? "Couldn't save this. Nothing was changed." : extractError(e));
     } finally {
       setChosen((before) => Object.fromEntries(Object.entries(before).filter(([key]) => !(key in health))));
     }

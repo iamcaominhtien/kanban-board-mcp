@@ -888,3 +888,12 @@
 .bh-paper .bh-quote {
   flex: 1;
 }
+/* the place of the card while the list is read: seen only when that takes long */
+.bh-card.bh-loading {
+  animation: bh-late 1ms linear 400ms backwards;
+}
+@keyframes bh-late {
+  from {
+    opacity: 0;
+  }
+}

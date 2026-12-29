@@ -1,3 +1,4 @@
+import { boardSentence } from './assist/boardActivity';
 import { AiAvatar, useAiBoardState } from './ai/aiUi';
 import { OutsideAvatar, OutsideName } from './outside/OutsideName';
 import { useMemo, useState } from 'react';
@@ -1348,6 +1349,15 @@ export function ActivitySection({
                     const rowKey = `${entry.at}-${entry.field}-${idx}`;
                     const fieldName = FIELD_DISPLAY_NAMES[entry.field] || entry.field.toUpperCase();
                     const isDescription = entry.field === 'description';
+                    // a change of Board AI reads as a sentence that says who did it
+                    const sentence = boardSentence(
+                      entry,
+                      actorLabel(entry.actor, members) ?? 'Someone',
+                      (id) => members.find((m) => m.id === id)?.name ?? id,
+                    );
+                    const sentenceLine = sentence && (
+                      <span style={{ fontSize: '12.5px', color: '#3A4A3E' }}>{sentence}</span>
+                    );
                     const diffData = isDescription ? computeLineDiff(entry.from, entry.to) : null;
                     const isDiffExpanded = expandedDiffs[rowKey] ?? false;
                     const { fullDate, age } = formatFullTooltip(entry.at);
@@ -1469,30 +1479,35 @@ export function ActivitySection({
                             </div>
                           ) : (
                             <div className={styles.acChange}>
-                              {renderValueChip(entry.field, entry.from, entry.field === 'title')}
+                              {sentenceLine ?? (
+                                <>
+                                  {renderValueChip(entry.field, entry.from, entry.field === 'title')}
 
-                              <svg
-                                width="12"
-                                height="12"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="#9AA8A0"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              >
-                                <path d="M5 12H19" />
-                                <path d="M13 6L19 12L13 18" />
-                              </svg>
+                                  <svg
+                                    width="12"
+                                    height="12"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="#9AA8A0"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  >
+                                    <path d="M5 12H19" />
+                                    <path d="M13 6L19 12L13 18" />
+                                  </svg>
 
-                              {renderValueChip(entry.field, entry.to, false)}
+                                  {renderValueChip(entry.field, entry.to, false)}
+                                </>
+                              )}
                             </div>
                           )}
                           {entry.reason && <p className={styles.acReason}>{entry.reason}</p>}
                         </div>
 
                         <span className={styles.acTime} style={isDescription ? { paddingTop: '2px' } : undefined}>
-                          {(entry.clientLabel || actorLabel(entry.actor, members)) &&
+                          {!sentence &&
+                            (entry.clientLabel || actorLabel(entry.actor, members)) &&
                             entry.field !== 'ai_schedule' &&
                             !isReopenField(entry.field) &&
                             !isPendingField(entry.field) && (

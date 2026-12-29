@@ -149,6 +149,8 @@ export interface ActivityEntry {
   suggestedBy?: string | null;
   /** Why Board AI made or suggested the change. */
   reason?: string | null;
+  /** The line of an Undo of what Board AI changed. */
+  putBack?: boolean;
 }
 
 export type WorkLogRole = 'PM' | 'Developer' | 'BA' | 'Tester' | 'Designer' | 'Other';

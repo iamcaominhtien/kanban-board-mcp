@@ -1,0 +1,66 @@
+/**
+ * The line of the Activity of a ticket for a change Board AI made, suggested or had taken back, written as a sentence
+ * (design/detail: suggestion.activity.lines).
+ */
+import type { ActivityEntry } from '../../types';
+import { PRIORITY_NAMES, STATUS_NAMES, longDate, word } from './suggestionText';
+
+const BOARD_AI = 'Board AI';
+
+/** What a field holds after the change (`is`) and held before it (`was`), in words. */
+function words(field: string, value: unknown, memberName: (id: string) => string): string {
+  const text = typeof value === 'string' ? value : '';
+  if (field === 'priority') return word(PRIORITY_NAMES, text);
+  if (field === 'status') return word(STATUS_NAMES, text);
+  if (field === 'due_date') return text ? longDate(text) : '';
+  return text ? memberName(text) : 'nobody';
+}
+
+const added = (from: unknown, to: unknown): string[] => {
+  const before = Array.isArray(from) ? from : [];
+  return (Array.isArray(to) ? to : []).filter((tag) => !before.includes(tag)).map(String);
+};
+
+function tagFact(entry: ActivityEntry): string | null {
+  const [tag] = added(entry.from, entry.to);
+  if (entry.putBack) {
+    const [gone] = added(entry.to, entry.from);
+    return gone ? `the tag “${gone}” is gone` : null;
+  }
+  return tag ? `added the tag “${tag}”` : null;
+}
+
+/** What the change says of its field, or null for a field that keeps its usual line. */
+function fact(entry: ActivityEntry, memberName: (id: string) => string): string | null {
+  const { field, putBack } = entry;
+  if (field === 'tags') return tagFact(entry);
+  if (!['priority', 'status', 'due_date', 'assignee'].includes(field)) return null;
+  const is = words(field, entry.to, memberName);
+  const was = words(field, entry.from, memberName);
+  switch (field) {
+    case 'priority':
+      return putBack ? `the priority is ${is} again, not ${was}` : `the priority is ${is}, it was ${was}`;
+    case 'due_date': {
+      if (putBack) return is ? `due on ${is} again, not ${was}` : `no date again, not ${was}`;
+      return `${is ? `due on ${is}` : 'no date'}, ${was ? `it was ${was}` : 'it had no date'}`;
+    }
+    case 'status':
+      return putBack ? `it is in ${is} again, not ${was}` : `it is in ${is}, it was in ${was}`;
+    default:
+      return putBack ? `it is with ${is} again, not ${was}` : `it is with ${is}, it was with ${was}`;
+  }
+}
+
+/**
+ * The sentence for `entry`, or null when the line of its field stays as it is. `who` names whoever acted.
+ */
+export function boardSentence(entry: ActivityEntry, who: string, memberName: (id: string) => string): string | null {
+  const byItself = entry.actor === BOARD_AI;
+  const suggested = entry.suggestedBy === BOARD_AI;
+  if (!entry.putBack && !(entry.reason && (byItself || suggested))) return null;
+  const said = fact(entry, memberName);
+  if (!said) return null;
+  if (entry.putBack) return `${who} put it back: ${said}`;
+  if (!byItself) return `${who}, suggested by ${BOARD_AI}: ${said}`;
+  return `${BOARD_AI} ${said.replace(/^the priority is/, 'made the priority')}`;
+}

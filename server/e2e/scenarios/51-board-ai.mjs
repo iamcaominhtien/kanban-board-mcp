@@ -213,8 +213,16 @@ export default {
       await d.waitFor({ state: 'detached' });
       const modal = await openTicket(s, key);
       await modal.getByRole('tab', { name: /Activity/ }).or(modal.getByRole('button', { name: /^Activity/ })).first().click();
-      await modal.getByText(/suggested by Board AI/).first().waitFor();
+      await modal.getByText(/, suggested by Board AI: the priority is High, it was Medium/).waitFor();
       await modal.getByText(after.activity_log.findLast((e) => e.field === 'priority').reason).first().waitFor();
+    });
+
+    await s.step('the Activity says what Board AI did and what was put back', async () => {
+      await closeTicket(s);
+      const modal = await openTicket(s, ids.untagged);
+      await modal.getByRole('tab', { name: /Activity/ }).or(modal.getByRole('button', { name: /^Activity/ })).first().click();
+      await modal.getByText('Board AI added the tag “import”').waitFor();
+      await modal.getByText(/ put it back: the tag “import” is gone/).waitFor();
     });
   },
 };

@@ -482,7 +482,13 @@ pub async fn undo(id: &str, by: &str) -> Result<(board_action::Model, Option<Kin
         return Err(taken("already", None));
     }
     let change = change_of(&before);
-    if let Some(kept) = apply::undo(kind, &before.ticket_id, &change).await? {
+    // the lines the Activity gets now say that they put something back
+    let kept = ctx::scope(async {
+        let _ = activity::set_put_back();
+        apply::undo(kind, &before.ticket_id, &change).await
+    })
+    .await?;
+    if let Some(kept) = kept {
         return Err(Failed::Taken(kept.body()));
     }
     let mut change = change;
