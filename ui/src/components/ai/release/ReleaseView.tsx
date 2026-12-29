@@ -10,6 +10,7 @@ import { AiBoardContext, useNow } from '../aiUi';
 import { requestAnswerFocus } from '../answerFocus';
 import { hourWords } from '../code/checksLogic';
 import { Fold, Leaving } from '../code/checksMotion';
+import { NotReadyWindow } from '../../release/NotReadyWindow';
 import {
   ADD_FIRST,
   APPROVING,
@@ -254,7 +255,12 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
   const quiet = offline || !release.canChange;
   const viewer = { me, now: Math.max(now, query.dataUpdatedAt), quiet };
   const closeWindow = () => setAsking(null);
-  const onApprove = () => (release.noChecks ? actions.setAskChecks(true) : void actions.approve(false));
+  const onApprove = () => {
+    // a new press asks again: what an earlier window was told does not carry over
+    actions.forget();
+    if (release.noChecks) actions.setAskChecks(true);
+    else void actions.approve(false);
+  };
   const onAction = (key: string) => (action: RowAction) => {
     if (action === 'accept') setAsking({ what: 'accept', ticket: key });
     else if (action === 'leave') void actions.moveOut(key);
@@ -352,8 +358,13 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
           {side}
         </div>
       </div>
-      {actions.askChecks && (
-        <NoChecksWindow onClose={() => actions.setAskChecks(false)} onApprove={() => void actions.approve(true)} />
+      {actions.askChecks && <NoChecksWindow onClose={actions.forget} onApprove={() => void actions.approve(true)} />}
+      {actions.askTickets && (
+        <NotReadyWindow
+          release={release}
+          onClose={actions.forget}
+          onApprove={() => void actions.approve(false, true)}
+        />
       )}
       {asking?.what === 'close' && <CloseWindow release={release} onClose={closeWindow} onConfirm={close} />}
       {asking?.what === 'add' && (

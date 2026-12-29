@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { releaseApi, releaseKeys } from '../../../api/aiReleases';
 import { extractError } from '../../../api/extractError';
 import type { Release } from '../../../types/aiReleases';
+import { NOT_EVERY_TICKET } from '../../release/planLogic';
 import type { RowProblem } from './ReleaseRow';
 
 /** The server's own words when it refused a request because of how things are; null for any other failure. */
@@ -28,6 +29,9 @@ export function useReleaseActions(key: string) {
   const [headProblem, setHeadProblem] = useState<HeadProblem | null>(null);
   const [rowProblems, setRowProblems] = useState<Record<string, RowProblem>>({});
   const [askChecks, setAskChecks] = useState(false);
+  const [askTickets, setAskTickets] = useState(false);
+  /** What the person said already: the next question does not forget it. */
+  const said = useRef({ confirm: false, anyway: false });
   /** The tickets this window has just done something with: what changes there is no news to the person. */
   const mine = useRef(new Map<string, number>());
 
@@ -44,28 +48,46 @@ export function useReleaseActions(key: string) {
   /** The server said no, or nothing: how things are now is not what this window shows. */
   const look = useCallback(() => void qc.invalidateQueries({ queryKey: releaseKeys.all }), [qc]);
 
+  /** Whether the refusal of an approval is a question to the person; it opens its window. */
+  const asks = (why: string) => {
+    if (why.startsWith(NEEDS_CONFIRM)) setAskChecks(true);
+    else if (why.startsWith(NOT_EVERY_TICKET) && !said.current.anyway) setAskTickets(true);
+    else return false;
+    return true;
+  };
+
   const head = async (what: 'approve' | 'go-on', send: () => Promise<Release>, words: string, again: () => void) => {
     setBusy(what);
     setHeadProblem(null);
     try {
       keep(await send());
     } catch (error) {
-      const said = refusal(error);
-      if (what === 'approve' && said?.startsWith(NEEDS_CONFIRM)) setAskChecks(true);
-      else setHeadProblem(said ? { text: said } : { text: couldNot(words), again });
+      const why = refusal(error);
+      const asked = what === 'approve' && why !== null && asks(why);
+      if (!asked) setHeadProblem(why ? { text: why } : { text: couldNot(words), again });
       look();
     }
     setBusy(null);
   };
 
-  const approve = async (confirm: boolean): Promise<void> => {
+  /** `confirm`: although nothing checks the project. `anyway`: although a ticket is not ready or not read. */
+  const approve = async (confirm: boolean, anyway = false): Promise<void> => {
     setAskChecks(false);
+    setAskTickets(false);
+    said.current = { confirm: confirm || said.current.confirm, anyway: anyway || said.current.anyway };
+    const now = said.current;
     await head(
       'approve',
-      () => releaseApi.approve(key, confirm),
+      () => releaseApi.approve(key, now.confirm, now.anyway),
       'approve',
-      () => void approve(confirm),
+      () => void approve(confirm, anyway),
     );
+  };
+  /** A window of an approval was closed: what was said before it counts no longer. */
+  const forget = () => {
+    said.current = { confirm: false, anyway: false };
+    setAskChecks(false);
+    setAskTickets(false);
   };
   const goOn = async (): Promise<void> =>
     head(
@@ -140,6 +162,8 @@ export function useReleaseActions(key: string) {
     rowProblems,
     askChecks,
     setAskChecks,
+    askTickets,
+    forget,
     mine: mine.current,
     approve,
     goOn,

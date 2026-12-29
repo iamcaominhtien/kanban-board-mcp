@@ -42,6 +42,11 @@ pub async fn knowledge(args: Map<String, Value>) -> ToolResult {
     };
     let person = if ctx.is_some() { None } else { Some(actor_or_user()) };
     let session = common::async_session();
+    if ["remember", "forget"].contains(&action.as_str()) {
+        if let Some(run) = ctx.as_ref() {
+            run.may_write()?;
+        }
+    }
     if ["memory", "remember", "forget"].contains(&action.as_str()) {
         let (text, scope, kind) = (arg_str(&args, "text"), arg_str(&args, "scope"), arg_str(&args, "kind"));
         let (note_id, ticket_id) = (arg_str(&args, "note_id"), arg_str(&args, "ticket_id"));

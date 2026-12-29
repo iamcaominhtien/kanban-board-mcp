@@ -1982,6 +1982,7 @@ dependencies = [
  "kb-db",
  "kb-draw",
  "kb-notify",
+ "kb-skills",
  "nix 0.31.3",
  "portable-pty",
  "regex",

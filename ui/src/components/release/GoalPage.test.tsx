@@ -69,6 +69,17 @@ function release(over: Partial<Release> = {}): Release {
     blocked: null,
     noChecks: false,
     canChange: true,
+    planning: {
+      state: 'idle',
+      planned: false,
+      again: false,
+      runId: null,
+      team: null,
+      why: null,
+      asksRunId: null,
+      readFailed: false,
+    },
+    changed: null,
     goal: goal(),
     lines: (over.goal?.doneWhen ?? []).map((text) => ({ id: text === RELOAD ? 'reload' : 'link', text })),
     said: '',
@@ -330,23 +341,45 @@ describe('goal.page with points', () => {
 });
 
 describe('Plan it', () => {
-  it('can be undone for 10 seconds, then the tickets open; nothing is sent', async () => {
+  const planning = (): Release =>
+    asked({ points: [], planning: { ...release().planning, state: 'planning', planned: true } });
+  const advance = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+
+  it('starts the team at once, “Undo” stops it, and after 10 seconds the plan opens', async () => {
     show(asked({ points: [] }));
     await shows('Plan it');
     vi.useFakeTimers();
+    http.post.mockImplementation(answers(planning()));
     fireEvent.click(button('Plan it'));
+    await advance(0);
+    expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/plan');
     expect(words()).toContain('PM and BA write the plan. You get it once, to approve.');
     expect(document.activeElement).toBe(button('Undo'));
     noButton('Add a line');
+    http.post.mockImplementation(answers(asked({ points: [] })));
     fireEvent.click(button('Undo'));
+    await advance(0);
+    expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/plan/stop');
     expect(button('Add a line')).toBeTruthy();
+
+    http.post.mockImplementation(answers(planning()));
     fireEvent.click(button('Plan it'));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(PLAN_UNDO_MS);
-    });
-    expect(words()).toContain('The team does not write plans yet. Add the tickets here.');
-    expect(http.post).not.toHaveBeenCalled();
-    expect(http.put).not.toHaveBeenCalled();
+    await advance(PLAN_UNDO_MS);
+    expect(words()).toContain('PM and BA are writing the plan');
+    expect(words()).toContain('You can close the page.');
+  });
+
+  it('a refusal is said and nothing is planned', async () => {
+    show(asked({ points: [] }));
+    await shows('Plan it');
+    http.post.mockRejectedValue(refuse(409, 'Add an AI team with a PM first.'));
+    await press('Plan it');
+    await shows('Add an AI team with a PM first.');
+    expect(words()).not.toContain('PM and BA write the plan');
   });
 });
 
@@ -1135,6 +1168,16 @@ describe('goal.page by the state of the release', () => {
     expect(isOff(button('Plan it'))).toBe(true);
   });
 
+  it('load failed for a draft with tickets: the words of its plan page', async () => {
+    http.get.mockImplementation(async (url: string) => {
+      if (url === '/releases')
+        return { data: [{ key: 'KAN-200', version: '5.12', state: 'draft', tickets: ['KAN-1'], planned: true }] };
+      throw new Error('down');
+    });
+    show(null);
+    await shows('Couldn’t load the plan.', 'The plan of release 5.12');
+  });
+
   it('load failed: says so and tries again', async () => {
     const get = http.get.getMockImplementation();
     http.get.mockImplementation(async (url: string) =>
@@ -1153,5 +1196,27 @@ describe('goal.page by the state of the release', () => {
     expect(isOff(button('Plan'))).toBe(true);
     await press('Release');
     await shows('KAN-200 · Release 5.12');
+  });
+});
+
+describe('a question about the goal while the team is at work on the plan', () => {
+  const atWork = { ...release().planning, state: 'checking' as const, planned: true };
+
+  it('is off before the PM was asked, and says why', async () => {
+    show(release({ goal: goal({ goal: 'Filters stay' }), planning: atWork }));
+    // a release with a plan opens on it
+    await shows('The plan of release');
+    await press('Goal');
+    await shows('Ask the PM');
+    expect(isOff(button('Ask the PM'))).toBe(true);
+    expect(button('Ask the PM').title).toBe('Wait for the team');
+  });
+
+  it('is not offered again after the PM has answered', async () => {
+    show(asked({ planning: atWork }));
+    await shows('The plan of release');
+    await press('Goal');
+    await shows('Plan it');
+    noButton('Ask again');
   });
 });

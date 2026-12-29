@@ -6,6 +6,7 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use kb_ai_run::ready;
 use kb_ai_work::releases::{self, Asker, Confirm, Error, Joined, NOT_FOR_A_RUN, Runs};
 use kb_base::error::{Body, OptionalBody, Path, Query};
 use kb_base::{ApiError, ApiResult, Routes, activity, events, pyjson};
@@ -27,6 +28,10 @@ pub fn routes() -> Routes {
         .post("/releases/{key}/tickets", post_ticket)
         .post("/releases/{key}/tickets/{ticket_id}/join", post_join)
         .post("/releases/{key}/tickets/{ticket_id}/move-out", post_move_out)
+        .post("/releases/{key}/tickets/{ticket_id}/accept", post_accept)
+        .post("/releases/{key}/plan", post_plan)
+        .post("/releases/{key}/plan/stop", post_plan_stop)
+        .post("/releases/{key}/check", post_check)
         .get("/tickets/{ticket_id}/release", get_release_of_ticket)
 }
 
@@ -64,7 +69,7 @@ fn not_made(err: tickets::Error) -> ApiError {
 }
 
 async fn read(key: &str) -> ApiResult<Json<Value>> {
-    Ok(Json(releases::view(key).await.map_err(refused)?))
+    Ok(Json(ready::view(key).await.map_err(refused)?))
 }
 
 /// `?project_id=`
@@ -73,9 +78,21 @@ struct OfProject {
     project_id: String,
 }
 
-/// The open releases of a project with the keys of their tickets.
+/// The open releases of a project with the keys of their tickets, and for a draft whether it has a plan to show.
 async fn get_releases(Query(query): Query<OfProject>) -> ApiResult<Json<Value>> {
-    Ok(Json(Value::Array(releases::open_ones(&query.project_id).await.map_err(refused)?)))
+    let mut open = releases::open_ones(&query.project_id).await.map_err(refused)?;
+    for one in &mut open {
+        let planned = match one["key"].as_str().filter(|_| one["state"] == "draft") {
+            // one release that cannot be told (deleted meanwhile) must not take the whole list with it
+            Some(key) => ready::has_plan(key).await.unwrap_or_else(|err| {
+                tracing::warn!(target: "kanban.ai.releases", "Whether {key} has a plan could not be told: {err}");
+                false
+            }),
+            None => false,
+        };
+        one["planned"] = json!(planned);
+    }
+    Ok(Json(Value::Array(open)))
 }
 
 /// A new release: the fields of a new ticket, and its version.
@@ -154,11 +171,14 @@ async fn stop_the_question(key: &str, reason: &str) {
     }
 }
 
-/// `{confirm}`: approve although the board has nothing to check with.
+/// `{confirm, anyway}`: approve although the board has nothing to check with; approve although a ticket is not ready or
+/// was not read.
 #[derive(Debug, Default, Deserialize)]
 struct ApproveBody {
     #[serde(default)]
     confirm: bool,
+    #[serde(default)]
+    anyway: bool,
 }
 
 /// Approves the release: its branch and its folder are made.
@@ -167,9 +187,17 @@ async fn post_approve(
     OptionalBody(body): OptionalBody<ApproveBody>,
 ) -> ApiResult<Json<Value>> {
     only_a_person()?;
-    let confirm = if body.unwrap_or_default().confirm { Confirm::WithoutChecks } else { Confirm::NotAsked };
+    let body = body.unwrap_or_default();
+    let confirm = if body.confirm { Confirm::WithoutChecks } else { Confirm::NotAsked };
+    if !body.anyway {
+        releases::may_change_release(&key).await.map_err(refused)?;
+        if let Some(why) = ready::blocking(&key).await.map_err(refused)? {
+            return Err(ApiError::conflict(why));
+        }
+    }
     releases::approve(&key, &by(), confirm).await.map_err(refused)?;
     stop_the_question(&key, "The release was approved").await;
+    ready::left(&key, &by(), "The release was approved").await;
     read(&key).await
 }
 
@@ -197,18 +225,62 @@ async fn post_close(Path(key): Path<String>) -> ApiResult<Json<Value>> {
     only_a_person()?;
     releases::close(&key, &by()).await.map_err(refused)?;
     stop_the_question(&key, "The release was closed").await;
+    ready::left(&key, &by(), "The release was closed").await;
     read(&key).await
 }
 
-/// `{key}` of a ticket.
+/// `{key}` of a ticket, or `{title}` of one that the board makes first.
 #[derive(Debug, Deserialize)]
 struct TicketBody {
-    key: String,
+    #[serde(default)]
+    key: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
 }
 
-/// Adds a ticket; one that is set aside or was moved out is tried once more.
+/// Adds a ticket; one that is set aside or was moved out is tried once more. With `title`, a person writes a new one.
 async fn post_ticket(Path(key): Path<String>, Body(body): Body<TicketBody>) -> ApiResult<Json<Value>> {
-    releases::add(&key, body.key.trim(), asker()).await.map_err(refused)?;
+    let who = asker();
+    match (body.key, body.title) {
+        (Some(ticket), None) => releases::add(&key, ticket.trim(), who).await.map_err(refused)?,
+        (None, Some(title)) => {
+            only_a_person()?;
+            ready::add_by_title(&key, &title, &by()).await.map_err(refused)?;
+        }
+        _ => return Err(ApiError::bad_request("Give key or title, one of them.")),
+    }
+    if who == Asker::Person {
+        ready::changed(&key, &by());
+    }
+    read(&key).await
+}
+
+/// "Plan it" and "Plan it again".
+async fn post_plan(Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    only_a_person()?;
+    ready::plan(&key, &by()).await.map_err(refused)?;
+    read(&key).await
+}
+
+/// "Stop": the runs of the plan end; what they wrote stays.
+async fn post_plan_stop(Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    only_a_person()?;
+    ready::stop(&key, &by()).await.map_err(refused)?;
+    read(&key).await
+}
+
+/// "Read again": the reader reads the tickets it has not read.
+async fn post_check(Path(key): Path<String>) -> ApiResult<Json<Value>> {
+    only_a_person()?;
+    ready::read_again(&key, &by()).await.map_err(refused)?;
+    read(&key).await
+}
+
+/// "Accept anyway".
+async fn post_accept(Path((key, ticket_id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    only_a_person()?;
+    ready::accept(&key, &ticket_id, &by()).await.map_err(refused)?;
+    ready::changed(&key, &by());
     read(&key).await
 }
 
@@ -238,12 +310,16 @@ async fn post_join(
         }
         Err(err) => return Err(refused(err)),
     };
+    if accept.is_some() && asker() == Asker::Person {
+        ready::changed(&key, &by());
+    }
     Ok((status, read(&key).await?).into_response())
 }
 
 async fn post_move_out(Path((key, ticket_id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
     only_a_person()?;
     releases::move_out(&key, &ticket_id).await.map_err(refused)?;
+    ready::changed(&key, &by());
     read(&key).await
 }
 

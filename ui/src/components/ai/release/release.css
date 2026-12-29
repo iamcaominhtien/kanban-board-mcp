@@ -215,6 +215,11 @@
   color: #244e78;
 }
 
+.rl-chip-bad {
+  background-color: #fdece8;
+  color: #a5321e;
+}
+
 .rl-note {
   display: flex;
   align-items: flex-start;
@@ -719,6 +724,10 @@ textarea.rl-field {
 
   .rl-scrim.rl-gone {
     animation: ck-fade-away 180ms var(--ck-in) forwards;
+  }
+
+  .rl-scrim.rl-quick.rl-gone {
+    animation-duration: 120ms;
   }
 
   .rl-gone .rl-dialog {

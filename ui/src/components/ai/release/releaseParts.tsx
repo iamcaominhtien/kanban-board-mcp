@@ -120,7 +120,8 @@ export function Note({
   return <output className={className}>{body}</output>;
 }
 
-const moves = () =>
+/** Whether things on this page may move. */
+export const moves = () =>
   typeof document.getAnimations === 'function' && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 /**
@@ -144,7 +145,9 @@ export function useFadeAway(ref: RefObject<HTMLElement | null>) {
       copy.setAttribute('inert', '');
       copy.classList.add('rl-gone');
       copy.addEventListener('animationend', (e) => e.target === copy && copy.remove());
-      home.append(copy);
+      // where the element stood: it is still there while its part is being taken away
+      if (el.parentNode === home) el.before(copy);
+      else home.append(copy);
       // whatever happens to the animation, the copy does not stay
       window.setTimeout(() => copy.remove(), 400);
     };
@@ -159,7 +162,15 @@ export function Dialog({
   onClose,
   children,
   buttons,
-}: Readonly<{ title: string; onClose: () => void; children: ReactNode; buttons: ReactNode }>) {
+  quick = false,
+}: Readonly<{
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  buttons: ReactNode;
+  /** It closes in 120 ms, as the windows of the plan page are drawn, not in 180. */
+  quick?: boolean;
+}>) {
   const ref = useRef<HTMLDialogElement>(null);
   const scrim = useRef<HTMLDivElement>(null);
   useFadeAway(scrim);
@@ -171,7 +182,7 @@ export function Dialog({
     onClose();
   });
   return createPortal(
-    <div className="rl rl-scrim" ref={scrim}>
+    <div className={quick ? 'rl rl-scrim rl-quick' : 'rl rl-scrim'} ref={scrim}>
       <button type="button" className="rl-beside" tabIndex={-1} aria-hidden="true" onClick={onClose} />
       <dialog open className="rl-dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1}>
         <h2>{title}</h2>

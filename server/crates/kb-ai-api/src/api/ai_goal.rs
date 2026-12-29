@@ -4,6 +4,7 @@
 //! Every route here is a person's. A run writes the goal of a draft through the board's MCP tool.
 
 use axum::Json;
+use kb_ai_run::ready;
 use kb_ai_run::runs::{self as svc_runs, RunError};
 use kb_ai_work::releases::{self, NOT_FOR_A_RUN};
 use kb_base::error::{Body, OptionalBody, Path};
@@ -47,6 +48,7 @@ fn release_refused(err: releases::Error) -> ApiError {
     match err {
         releases::Error::NotFound(text) => ApiError::not_found(text),
         releases::Error::Forbidden(text) => ApiError::forbidden(text),
+        releases::Error::Refused(text) => ApiError::conflict(text),
         releases::Error::Db(err) => err.into(),
         other => ApiError::internal(other.to_string()),
     }
@@ -69,7 +71,7 @@ async fn person(key: &str) -> ApiResult<kb_db::entities::release::Model> {
 }
 
 async fn read(key: &str) -> ApiResult<Json<Value>> {
-    Ok(Json(releases::view(key).await.map_err(release_refused)?))
+    Ok(Json(kb_ai_run::ready::view(key).await.map_err(release_refused)?))
 }
 
 /// One field of the goal page: the new value, and what it held when the writer started.
@@ -82,13 +84,19 @@ struct FieldBody {
     was: Value,
 }
 
+/// What follows every write of the goal: a question about what it said before ends with its run.
+async fn written(key: &str) -> ApiResult<Json<Value>> {
+    ready::goal_written(key, &by()).await.map_err(release_refused)?;
+    read(key).await
+}
+
 /// A person's write. A run writes the goal through the board's MCP tool only.
 async fn put_goal(Path(key): Path<String>, Body(body): Body<FieldBody>) -> ApiResult<Json<Value>> {
     person(&key).await?;
     let field = Field::parse(&body.field)
         .ok_or_else(|| ApiError::bad_request(format!("A goal has no field {}.", body.field)))?;
     goal::write_field(&key, field, &body.value, &body.was, &by()).await.map_err(refused)?;
-    read(&key).await
+    written(&key).await
 }
 
 /// One line of "Done when": what it says from now on (empty takes it away), what it said when the writer started (null
@@ -109,7 +117,7 @@ async fn put_line(Path((key, id)): Path<(String, String)>, Body(body): Body<Line
     person(&key).await?;
     let edit = LineEdit { id, text: body.text, was: body.was, at: body.at, back: body.back };
     goal::write_line(&key, edit, &by()).await.map_err(refused)?;
-    read(&key).await
+    written(&key).await
 }
 
 /// The key of an answer the point offers, or words of one's own; and the question and the answer as the person read
@@ -138,7 +146,7 @@ async fn post_answer(
     };
     let seen = Seen { question: body.question, label: body.label };
     goal::answer(&key, &point_id, pick, seen, &by()).await.map_err(refused)?;
-    read(&key).await
+    written(&key).await
 }
 
 /// When the answer that is taken back was given.
@@ -155,7 +163,7 @@ async fn post_reopen(
     person(&key).await?;
     let at = body.and_then(|body| body.at);
     goal::reopen(&key, &point_id, at.as_deref(), &by()).await.map_err(refused)?;
-    read(&key).await
+    written(&key).await
 }
 
 /// A point with its suggestion, as the person read it.
@@ -183,7 +191,7 @@ async fn post_take_suggestions(
         points.into_iter().map(one).collect()
     });
     goal::take_suggestions(&key, seen, &by()).await.map_err(refused)?;
-    read(&key).await
+    written(&key).await
 }
 
 /// What the PM is told when it is asked about the goal of release `version` on the ticket `key`.
@@ -232,6 +240,8 @@ async fn post_ask(Path(key): Path<String>, Body(body): Body<AskBody>) -> ApiResu
     if ["asking", "waiting"].iter().any(|busy| current["asking"] == *busy) {
         return Err(ApiError::conflict("The PM is reading your goal already."));
     }
+    // a run queued now would join one that is on the release, and the planning must not start in between
+    let turn = ready::turn_to_ask(&key).await.map_err(release_refused)?;
     let instruction = ask_instruction(&key, &release.version);
     let actor = by();
     let new = svc_runs::NewRun {
@@ -243,6 +253,7 @@ async fn post_ask(Path(key): Path<String>, Body(body): Body<AskBody>) -> ApiResu
         ..svc_runs::NewRun::default()
     };
     let run = svc_runs::create_run(&session, new).await.map_err(run_refused)?;
+    drop(turn);
     if let Err(err) = goal::asked(&key, &run.id).await {
         // a run the page does not know of would be paid for and never shown
         svc_runs::cancel(&run.id, &actor, Some("The question could not be written down"), None, false)

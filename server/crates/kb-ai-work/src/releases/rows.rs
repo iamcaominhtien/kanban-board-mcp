@@ -84,6 +84,12 @@ pub(crate) struct Note {
     /// The run that is at work on it, until the release is told how that ended.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
+    /// What the reader said of it before it started.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read: Option<super::plan::Reading>,
+    /// A person accepted it as it is, although it was not ready.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anyway: Option<super::plan::Anyway>,
 }
 
 impl Note {

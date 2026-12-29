@@ -64,6 +64,12 @@ impl RunContext {
         out
     }
 
+    /// Whether this is a run that may only read: one in mode `ask`. A chat answer of an assistant is not a run of the
+    /// board: it acts with the person's own authority.
+    pub fn only_reads(&self) -> bool {
+        self.mode == "ask" && self.trigger != "assistant"
+    }
+
     fn ticket_text(&self) -> String {
         self.ticket_id.clone().unwrap_or_else(|| "None".to_string())
     }

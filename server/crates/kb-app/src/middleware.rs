@@ -116,12 +116,17 @@ pub async fn record_activity_actor(request: Request, next: Next) -> Response {
         let run_token = guard::request_token_of(&header("authorization")).filter(|_| of_a_run);
         (actor_name(&header("x-actor")), header("x-origin"), run_token)
     };
+    let changes = !matches!(request.method().as_str(), "GET" | "HEAD" | "OPTIONS");
     ctx::scope(async move {
         let token = activity::set_actor(Some(if actor.is_empty() { activity::HUMAN_ACTOR } else { &actor }));
         let origin_token = activity::set_origin(Some(origin.as_str()));
         let response = match run_token {
             None => next.run(request).await,
             Some(run_token) => match guard::context_for_token(&run_token).await {
+                // a run that only reads changes nothing here either
+                Ok(context) if changes && context.only_reads() => {
+                    (StatusCode::FORBIDDEN, Json(json!({"detail": guard::ONLY_READS}))).into_response()
+                }
                 Ok(context) => {
                     let entered = guard::enter(&context);
                     let response = next.run(request).await;

@@ -61,6 +61,8 @@ export function useGoalActions(key: string) {
         () => releaseApi.writeLine(key, id, edit),
         (now) => (now.lines.find((line) => line.id === id)?.text ?? '') === edit.text,
       ),
+    plan: () => send(() => releaseApi.plan(key)),
+    stopPlan: () => send(() => releaseApi.stopPlan(key)),
     ask: (team: string) => send(() => releaseApi.ask(key, team)),
     stop: () => send(() => releaseApi.stopAsking(key)),
     answer: (point: string, pick: PointPick) =>

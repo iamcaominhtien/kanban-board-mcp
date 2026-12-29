@@ -1,11 +1,13 @@
 /** The pages of a release: its goal while it is planned, the release itself once it runs, and links between them. */
-import { useState } from 'react';
-import { useOpenReleases, useRelease } from '../../api/aiReleases';
+import { useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { releaseApi, releaseKeys, useOpenReleases, useRelease } from '../../api/aiReleases';
 import type { Ticket } from '../../types';
 import { ReleaseFrame, ReleasePage } from '../ai/release/ReleasePage';
 import { Note, TextLink } from '../ai/release/releaseParts';
 import { GoalPage } from './GoalPage';
-import { NO_PLAN_YET } from './goalLogic';
+import { PlanPage } from './PlanPage';
+import { hasPlan } from './planLogic';
 import { ReleaseNav, type ReleaseTab } from './ReleaseNav';
 import './goal.css';
 
@@ -25,10 +27,11 @@ const bars = (...widths: string[]) => (
   </div>
 );
 
-const skeleton = (title: string) => (
+const skeleton = (title: string, nav: ReactNode) => (
   <div className="gl-home" aria-busy="true">
     <div className="gl-head">
       <span className="ck-sr">Loading</span>
+      {nav}
       <div className="gl-title">
         <h1>{title}</h1>
       </div>
@@ -38,53 +41,74 @@ const skeleton = (title: string) => (
   </div>
 );
 
-/** The goal page or the release page of one release, whichever is chosen. */
+/** The page a release opens on: a draft on its plan once it has one, else on its goal; a release that runs on itself. */
+function firstTab(state: string, plan: boolean): ReleaseTab {
+  if (state !== 'draft') return 'release';
+  return plan ? 'plan' : 'goal';
+}
+
+/** The goal, the plan or the release page of one release, whichever is chosen. */
 export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
-  const { ticket, onClose, onOpenAsTicket } = props;
+  const { ticket, onClose, onOpenAsTicket, onOpenTicket } = props;
+  const qc = useQueryClient();
   const query = useRelease(ticket.id);
   const release = query.data;
   // while the release is on its way, or does not come, the list of the project knows its version
   const listed = useOpenReleases(ticket.projectId, !release).data?.find((one) => one.key === ticket.id);
   const title = listed ? `Release ${listed.version}, ${ticket.title}` : ticket.title;
   const [chosen, setChosen] = useState<ReleaseTab | null>(null);
-  const [planned, setPlanned] = useState(false);
+  const plan = release ? hasPlan(release) : !!listed?.planned;
   // the page a release opens on is settled by its first answer: a later change does not take it away
-  if (chosen === null && release) setChosen(release.state === 'draft' ? 'goal' : 'release');
+  if (chosen === null && release) setChosen(firstTab(release.state, plan));
 
-  const nav = chosen && <ReleaseNav tab={chosen} onTab={(tab) => setChosen(tab)} />;
+  // a draft with a plan opens on it: its links and title are there while the release is on its way, or does not come
+  const tab: ReleaseTab | null = chosen ?? (listed?.planned ? 'plan' : null);
+  const nav = tab && <ReleaseNav tab={tab} plan={plan} onTab={setChosen} />;
+  const onPlan = tab === 'plan';
+  const heading = onPlan && listed ? `The plan of release ${listed.version}` : title;
+
+  /** "See the plan" after a changed goal: the waiting tickets are checked again. */
+  const seePlan = () => {
+    setChosen('plan');
+    void releaseApi
+      .check(ticket.id)
+      .then((now) => qc.setQueryData(releaseKeys.one(ticket.id), now))
+      // the plan page says how things stand, and offers "Read again"
+      .catch(() => undefined);
+  };
 
   if (chosen === 'release') {
-    return (
-      <ReleasePage
-        {...props}
-        nav={
-          <div className="rl gl gl-above">
-            {nav}
-            {planned && release?.state === 'draft' && <Note>{NO_PLAN_YET}</Note>}
-          </div>
-        }
-      />
-    );
+    return <ReleasePage {...props} nav={<div className="rl gl gl-above">{nav}</div>} />;
   }
   return (
     <ReleaseFrame ticket={ticket} onClose={onClose} onOpenAsTicket={onOpenAsTicket}>
       <div className="rl-scroll rl gl">
-        {release && (
+        {release && chosen === 'goal' && (
           <GoalPage
             release={release}
             since={query.dataUpdatedAt}
+            lost={query.isError}
             nav={nav}
-            onPlanned={() => {
-              setPlanned(true);
-              setChosen('release');
-            }}
-            onSeePlan={() => setChosen('release')}
+            onPlanned={() => setChosen('plan')}
+            onSeePlan={seePlan}
           />
         )}
-        {!release && !query.isError && skeleton(title)}
+        {release && chosen === 'plan' && (
+          <PlanPage
+            release={release}
+            since={query.dataUpdatedAt}
+            lost={query.isError}
+            nav={nav}
+            onOpenTicket={onOpenTicket}
+            onApproved={() => setChosen('release')}
+            onStopped={() => setChosen('goal')}
+          />
+        )}
+        {!release && !query.isError && skeleton(heading, nav)}
         {!release && query.isError && (
           <div className="gl-home gl-loading">
-            <h1>{title}</h1>
+            {nav}
+            <h1>{heading}</h1>
             <Note
               tone="bad"
               action={
@@ -93,7 +117,7 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
                 </TextLink>
               }
             >
-              Couldn’t load the goal.
+              {onPlan ? 'Couldn’t load the plan.' : 'Couldn’t load the goal.'}
             </Note>
           </div>
         )}

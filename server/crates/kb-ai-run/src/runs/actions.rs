@@ -536,6 +536,9 @@ pub async fn retry(run_id: &str, by: &str) -> Result<ai_run::Model, RunError> {
     if !ENDED.contains(&run.state.as_str()) {
         return refuse("The run is still going.");
     }
+    if !crate::ready::may_retry(&session, &run).await? {
+        return refuse("The release is not being planned any more.");
+    }
     let instruction = if run.instruction.is_empty() {
         "Continue the work: the earlier run ended before it was done."
     } else {
