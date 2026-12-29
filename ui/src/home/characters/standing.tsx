@@ -104,7 +104,8 @@ export function LeadOnRoad({ snapshot, release, ...opens }: Opens & { snapshot: 
   const drawn = total <= BAR_FROM && stones.length > 0 && release.team;
   const atWork = stones.indexOf('at_work');
   const next = atWork < 0 ? stones.findIndex((stone) => stone !== 'in') : atWork;
-  const [x, y] = drawn ? stoneAt(next < 0 ? stones.length - 1 : next, total) : [0, 0];
+  const stone = next < 0 ? stones.length - 1 : next;
+  const [x, y] = drawn ? stoneAt(stone, total) : [0, 0];
   return (
     <Fades>
       {drawn && (

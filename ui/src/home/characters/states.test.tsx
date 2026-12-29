@@ -60,7 +60,7 @@ const said = () =>
 
 describe('the states of the characters', () => {
   it('has a sample for every state of the design, and no other', () => {
-    expect(list.length).toBe(38);
+    expect(list).toHaveLength(38);
     expect(Object.keys(CAST_SAMPLES).sort()).toEqual(Object.keys(words).sort());
   });
 

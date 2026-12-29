@@ -1,7 +1,7 @@
 /** What a card says and looks like, worked out from one ticket (`design/detail/desk.js`, `home.md`). */
 import { STEP } from './layout';
 import { hasRun } from './characters/stage';
-import type { CastState } from './characters/cast';
+import { trailingNumber, type CastState } from './characters/cast';
 import type { HomeTicket, Status } from './types';
 
 /** The card's colour, which says why it is there; `''` is the plain cream card. */
@@ -131,9 +131,6 @@ export interface Room {
   status: Status;
 }
 
-/** A ticket's number, for ties. */
-const numberOf = (key: string): number => Number(/\d+$/.exec(key)?.[0] ?? Number.MAX_SAFE_INTEGER);
-
 /** Whether the chosen places of one column can all be whole cards: each takes one step more than a half one. */
 const allFit = (places: readonly number[], room: number): boolean =>
   [...places].sort((a, b) => a - b).every((place, before) => (place + before + 2) * STEP <= room);
@@ -150,7 +147,9 @@ export function staying(columns: readonly Room[], changedAt: (key: string) => nu
       .map((card, place) => ({ card, at, place }))
       .filter(({ card }) => card.cast && card.grows),
   );
-  running.sort((a, b) => changedAt(b.card.key) - changedAt(a.card.key) || numberOf(a.card.key) - numberOf(b.card.key));
+  running.sort(
+    (a, b) => changedAt(b.card.key) - changedAt(a.card.key) || trailingNumber(a.card.key) - trailingNumber(b.card.key),
+  );
   const taken = columns.map((): number[] => []);
   const kept = new Set<string>();
   for (const { card, at, place } of running) {
