@@ -78,9 +78,17 @@ struct OfProject {
     project_id: String,
 }
 
-/// The open releases of a project with the keys of their tickets.
+/// The open releases of a project with the keys of their tickets, and for a draft whether it has a plan to show.
 async fn get_releases(Query(query): Query<OfProject>) -> ApiResult<Json<Value>> {
-    Ok(Json(Value::Array(releases::open_ones(&query.project_id).await.map_err(refused)?)))
+    let mut open = releases::open_ones(&query.project_id).await.map_err(refused)?;
+    for one in &mut open {
+        let planned = match one["key"].as_str().filter(|_| one["state"] == "draft") {
+            Some(key) => ready::has_plan(key).await.map_err(refused)?,
+            None => false,
+        };
+        one["planned"] = json!(planned);
+    }
+    Ok(Json(Value::Array(open)))
 }
 
 /// A new release: the fields of a new ticket, and its version.

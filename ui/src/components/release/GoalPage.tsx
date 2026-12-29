@@ -104,6 +104,8 @@ interface GoalPageProps {
   release: Release;
   /** When the board last answered, as milliseconds. */
   since: number;
+  /** The board did not answer the last time it was asked. */
+  lost?: boolean;
   nav: ReactNode;
   /** The team writes the plan and it is time to look at it. */
   onPlanned: () => void;
@@ -111,10 +113,10 @@ interface GoalPageProps {
 }
 
 /** The goal page of one release: its texts on the left, the PM on the right. */
-export function GoalPage({ release, since, nav, onPlanned, onSeePlan }: Readonly<GoalPageProps>) {
+export function GoalPage({ release, since, lost = false, nav, onPlanned, onSeePlan }: Readonly<GoalPageProps>) {
   const { openAiPage } = useContext(AiBoardContext);
   const actions = useGoalActions(release.key);
-  const online = useOnline();
+  const online = useOnline() && !lost;
   const answeredBy = useAnsweredByOther(release);
   const planIt = usePlanIt(release, actions, onPlanned);
   const { planning } = planIt;

@@ -105,6 +105,11 @@ function Asking({ release, actions }: Readonly<{ release: Release; actions: Goal
   );
 }
 
+/** A question about the goal would join a run that is on the release: it waits for the team. */
+function teamWhy(release: Release): string | null {
+  return ['planning', 'checking', 'answering'].includes(release.planning?.state ?? '') ? 'Wait for the team' : null;
+}
+
 /** The team that is asked: the one asked last, else the first; a choice when there are two or more. */
 function useTeam(release: Release) {
   const [chosen, setChosen] = useState<string | null>(null);
@@ -156,7 +161,7 @@ function NotAsked({ release, actions, onPlan, onOpenTeams }: Readonly<SideProps>
             <Button
               primary={!byHand}
               busy={busy}
-              why={empty ? WRITE_FIRST : null}
+              why={empty ? WRITE_FIRST : teamWhy(release)}
               onClick={() => void send(() => actions.ask(team))}
             >
               Ask the PM
@@ -202,10 +207,11 @@ function Asked(props: Readonly<SideProps>) {
   const askAgain = () => {
     if (team) void send(() => actions.ask(team));
   };
+  const canAsk = !!team && !teamWhy(release);
   return (
     <>
       {failed && (
-        <Note tone="bad" action={!off && team && <TextLink onClick={askAgain}>Ask again</TextLink>}>
+        <Note tone="bad" action={!off && canAsk && <TextLink onClick={askAgain}>Ask again</TextLink>}>
           The PM’s run failed. What you wrote is kept.
         </Note>
       )}
@@ -248,7 +254,7 @@ function Asked(props: Readonly<SideProps>) {
       {!off && (
         <div className="gl-row">
           {open === 1 && take}
-          {!failed && team && (
+          {!failed && team && canAsk && (
             <>
               {release.pmTeams.length > 1 && <TeamChoice release={release} team={team} onChoose={setChosen} />}
               <span aria-busy={busy || undefined}>

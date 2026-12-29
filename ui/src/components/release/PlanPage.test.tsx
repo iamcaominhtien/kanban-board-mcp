@@ -57,7 +57,7 @@ const standing = (over: Partial<PlanStanding> = {}): PlanStanding => ({
   team: null,
   why: null,
   asksRunId: null,
-  readAsked: true,
+  readFailed: false,
   ...over,
 });
 
@@ -189,7 +189,7 @@ describe('plan.list', () => {
   });
 
   it('not read: says so once, reads again, and asks before Approve', async () => {
-    show(release({ tickets: four(UNREAD, UNREAD) }));
+    show(release({ tickets: four(UNREAD, UNREAD), planning: standing({ readFailed: true }) }));
     says('Not read yet', 'The reader did not finish. The board’s own check is done.');
     says('Board check: nothing missing. Reader: not read yet.');
     await press('Read again');
@@ -409,12 +409,12 @@ describe('plan.list', () => {
     expect(words()).not.toContain('approved the plan just now');
   });
 
-  it('a changed goal and no ticket read: each ticket offers “Read again”', async () => {
+  it('a changed goal and no ticket read: one line offers “Read again”', async () => {
     const paused = { state: 'paused' as const, pauseReason: { code: 'goal' as const, by: 'user', text: '' } };
     show(release({ ...paused, tickets: four(UNREAD, UNREAD) }));
     expect(words()).not.toContain('The reader did not finish');
     const links = screen.getAllByRole('button', { name: 'Read again' });
-    expect(links).toHaveLength(4);
+    expect(links).toHaveLength(1);
     await act(async () => {
       fireEvent.click(links[0]);
     });
@@ -435,7 +435,10 @@ describe('plan.list', () => {
 
   it('says why the reader could not start', () => {
     show(
-      release({ tickets: four(UNREAD, UNREAD), planning: standing({ why: 'It could not start: The team is paused' }) }),
+      release({
+        tickets: four(UNREAD, UNREAD),
+        planning: standing({ why: 'It could not start: The team is paused', readFailed: true }),
+      }),
     );
     says('The reader did not finish.', 'It could not start: The team is paused');
   });
@@ -469,7 +472,7 @@ describe('plan.list', () => {
   });
 
   it('a reader that was never asked is not blamed', () => {
-    show(release({ tickets: four(UNREAD, UNREAD), planning: standing({ readAsked: false }) }));
+    show(release({ tickets: four(UNREAD, UNREAD), planning: standing({ readFailed: false }) }));
     says('The reader has not read these tickets.');
     expect(words()).not.toContain('The reader did not finish');
   });

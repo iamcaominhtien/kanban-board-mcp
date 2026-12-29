@@ -327,7 +327,9 @@ async fn a_plan_stopped_before_it_wrote_anything_counts_as_never_asked() {
     b.act("plan", json!({})).await.assert_status(200);
     let view = b.act("plan/stop", json!({})).await.json();
     assert_eq!((&view["planning"]["planned"], &view["planning"]["again"]), (&json!(false), &json!(false)), "{view}");
-    assert_eq!(view["planning"]["read_asked"], false);
+    assert_eq!(view["planning"]["read_failed"], false);
+    let listed = format!("/releases?project_id={}", b.pid);
+    assert_eq!(b.f.c.get(&listed).await.json()[0]["planned"], false, "the list tells it as the page does");
     let made = ticket(&b.f.c, &b.pid, "Added by hand", "backlog").await;
     b.act("tickets", json!({"key": made})).await.assert_status(200);
     b.act("approve", json!({})).await.assert_status(200);
@@ -390,6 +392,9 @@ async fn a_reader_that_fails_leaves_tickets_unread_and_approve_asks() {
     let view = b.settled("idle").await;
     let first = &view["tickets"][0]["ready"];
     assert_eq!((&first["read"], &first["ready"], &first["missing"]), (&json!(false), &json!(false), &json!([])));
+    assert_eq!(view["planning"]["read_failed"], true, "{view}");
+    let listed = b.f.c.get(&format!("/releases?project_id={}", b.pid)).await.json();
+    assert_eq!(listed[0]["planned"], true, "{listed}");
     for body in [json!({}), json!({"confirm": true})] {
         let (status, why) = said(&b.act("approve", body).await);
         assert_eq!(status, 409);
@@ -409,6 +414,7 @@ async fn a_reader_that_fails_leaves_tickets_unread_and_approve_asks() {
     b.act("check", json!({})).await.assert_status(200);
     let view = b.settled("idle").await;
     assert_eq!(ready(&view), [true, true], "{view}");
+    assert_eq!(view["planning"]["read_failed"], false);
 }
 
 #[tokio::test]
@@ -462,6 +468,10 @@ async fn one_plan_at_a_time_and_stop_keeps_what_is_written() {
     assert_eq!(b.view().await["planning"]["state"], "planning");
     assert_eq!(said(&b.act("plan", json!({})).await), (409, "The team is planning already.".to_string()));
     assert_eq!(said(&b.act("check", json!({})).await), (409, "The team is planning already.".to_string()));
+    // a question about the goal would join the planning run that waits or goes
+    let teams = b.f.c.get(&format!("/projects/{}/ai/teams", b.pid)).await.json();
+    let asked = b.act("ask", json!({"team_id": teams[0]["id"]})).await;
+    assert_eq!(said(&asked), (409, "The team is planning already.".to_string()));
     let view = b.act("plan/stop", json!({})).await.json();
     assert_eq!(view["planning"]["state"], "idle", "{view}");
     let states: Vec<Value> = b.runs().await.iter().map(|r| r["state"].clone()).collect();
@@ -496,6 +506,7 @@ async fn a_changed_goal_leaves_only_waiting_tickets_to_read_again() {
     assert_eq!(view["state"], "paused");
     assert_eq!(view["tickets"][0].get("ready"), None, "a joined ticket is not checked");
     assert_eq!(view["tickets"][1]["ready"]["read"], false);
+    assert_eq!(view["planning"]["read_failed"], false, "the reader did finish, on the old goal");
     assert_eq!(b.runs().await.len(), 2, "no run starts by itself");
 
     let read = json!({"questions": {"number 2": ["Why?"]}}).to_string();

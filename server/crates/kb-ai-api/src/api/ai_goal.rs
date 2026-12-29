@@ -48,6 +48,7 @@ fn release_refused(err: releases::Error) -> ApiError {
     match err {
         releases::Error::NotFound(text) => ApiError::not_found(text),
         releases::Error::Forbidden(text) => ApiError::forbidden(text),
+        releases::Error::Refused(text) => ApiError::conflict(text),
         releases::Error::Db(err) => err.into(),
         other => ApiError::internal(other.to_string()),
     }
@@ -239,6 +240,8 @@ async fn post_ask(Path(key): Path<String>, Body(body): Body<AskBody>) -> ApiResu
     if ["asking", "waiting"].iter().any(|busy| current["asking"] == *busy) {
         return Err(ApiError::conflict("The PM is reading your goal already."));
     }
+    // a run queued now would join one that is on the release, and the planning must not start in between
+    let turn = ready::turn_to_ask(&key).await.map_err(release_refused)?;
     let instruction = ask_instruction(&key, &release.version);
     let actor = by();
     let new = svc_runs::NewRun {
@@ -250,6 +253,7 @@ async fn post_ask(Path(key): Path<String>, Body(body): Body<AskBody>) -> ApiResu
         ..svc_runs::NewRun::default()
     };
     let run = svc_runs::create_run(&session, new).await.map_err(run_refused)?;
+    drop(turn);
     if let Err(err) = goal::asked(&key, &run.id).await {
         // a run the page does not know of would be paid for and never shown
         svc_runs::cancel(&run.id, &actor, Some("The question could not be written down"), None, false)

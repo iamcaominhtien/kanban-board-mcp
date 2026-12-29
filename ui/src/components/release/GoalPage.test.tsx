@@ -77,7 +77,7 @@ function release(over: Partial<Release> = {}): Release {
       team: null,
       why: null,
       asksRunId: null,
-      readAsked: true,
+      readFailed: false,
     },
     changed: null,
     goal: goal(),
@@ -1171,7 +1171,7 @@ describe('goal.page by the state of the release', () => {
   it('load failed for a draft with tickets: the words of its plan page', async () => {
     http.get.mockImplementation(async (url: string) => {
       if (url === '/releases')
-        return { data: [{ key: 'KAN-200', version: '5.12', state: 'draft', tickets: ['KAN-1'] }] };
+        return { data: [{ key: 'KAN-200', version: '5.12', state: 'draft', tickets: ['KAN-1'], planned: true }] };
       throw new Error('down');
     });
     show(null);
@@ -1196,5 +1196,27 @@ describe('goal.page by the state of the release', () => {
     expect(isOff(button('Plan'))).toBe(true);
     await press('Release');
     await shows('KAN-200 · Release 5.12');
+  });
+});
+
+describe('a question about the goal while the team is at work on the plan', () => {
+  const atWork = { ...release().planning, state: 'checking' as const, planned: true };
+
+  it('is off before the PM was asked, and says why', async () => {
+    show(release({ goal: goal({ goal: 'Filters stay' }), planning: atWork }));
+    // a release with a plan opens on it
+    await shows('The plan of release');
+    await press('Goal');
+    await shows('Ask the PM');
+    expect(isOff(button('Ask the PM'))).toBe(true);
+    expect(button('Ask the PM').title).toBe('Wait for the team');
+  });
+
+  it('is not offered again after the PM has answered', async () => {
+    show(asked({ planning: atWork }));
+    await shows('The plan of release');
+    await press('Goal');
+    await shows('Plan it');
+    noButton('Ask again');
   });
 });

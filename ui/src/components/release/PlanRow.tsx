@@ -23,6 +23,8 @@ export interface PlanRowProps {
   byHand: boolean;
   /** "Read again" under the ticket, when it alone was not read; null otherwise. */
   onReadAgain: (() => void) | null;
+  /** "Read again" was pressed under this ticket and the reader is on it. */
+  readingOnceMore: boolean;
   /** The ticket was just added: its title takes the focus. */
   takeFocus: boolean;
   onOpen: () => void;
@@ -103,6 +105,7 @@ function More(props: Readonly<PlanRowProps>) {
   if (!ready) return null;
   if (ready.accepted) return <Missing items={ready.missing} />;
   if (ready.asks) return <Asks {...props} />;
+  if (props.readingOnceMore) return <p>The board checks it, then the reader reads it.</p>;
   if (quiet || ready.reading) return null;
   if (ready.missing.length || ready.reader.length) return <Lacking {...props} />;
   if (ready.read) return <p>{ready.answered ? ANSWERED_WORDS : READY_WORDS}</p>;

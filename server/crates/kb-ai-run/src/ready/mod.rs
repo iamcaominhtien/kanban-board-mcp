@@ -275,6 +275,32 @@ async fn busy(session: &Session, key: &str) -> Result<Option<&'static str>, Erro
     on_ticket(session, key, None).await
 }
 
+/// Holds the planning's turn for a question about the goal of the release `key`, so that no run of the plan starts
+/// between this look and the question's run being queued. Drop it once that run is written.
+///
+/// # Errors
+/// A run of the plan or another run is on the release, or a database error.
+pub async fn turn_to_ask(key: &str) -> Result<tokio::sync::MutexGuard<'static, ()>, Error> {
+    let turn = TURN.lock().await;
+    match busy(&database::session(), key).await? {
+        Some(why) => refuse(why),
+        None => Ok(turn),
+    }
+}
+
+/// Whether the release `key` has a plan to show, told from the same view as its page.
+///
+/// # Errors
+/// A database error.
+pub async fn has_plan(key: &str) -> Result<bool, Error> {
+    let shown = view(key).await?;
+    let planning = &shown["planning"];
+    let read = shown["tickets"]
+        .as_array()
+        .is_some_and(|tickets| tickets.iter().any(|t| t["ready"]["read"] == true || t["ready"]["reading"] == true));
+    Ok(read || planning["planned"] == true || planning["state"].as_str().is_some_and(|state| state != "idle"))
+}
+
 /// [`busy`] without the hand-over: the runs on the release ticket other than `but`.
 async fn on_ticket(session: &Session, key: &str, but: Option<&str>) -> Result<Option<&'static str>, Error> {
     let rows = ai_run::Entity::find().filter(ai_run::Column::TicketId.eq(key)).all(session).await?;
@@ -764,7 +790,6 @@ pub async fn view(key: &str) -> Result<Value, Error> {
         "state": now.state,
         "planned": planned > 0,
         "again": planned > 1,
-        "read_asked": all.iter().any(|(step, _)| *step == Step::Read),
         "run_id": now.run.as_ref().map(|run| run.id.clone()),
         "team": team.map(|team| team.name),
         "why": why.filter(|why| !why.is_empty()),
@@ -781,6 +806,8 @@ pub async fn view(key: &str) -> Result<Value, Error> {
     let retrying = all.iter().any(|(step, run)| *step == Step::Read && is_active(run) && run.trigger == "retry");
     // the BA answers what the newest reader asked, not what an earlier one left open
     let last_reader = all.iter().find(|(step, _)| *step == Step::Read).map(|(_, run)| run.id.clone());
+    // a reader was put on a waiting ticket and ended without a word on it
+    let mut read_failed = false;
     let Some(tickets) = out["tickets"].as_array_mut() else { return Ok(out) };
     for shown in tickets {
         let Some(one) = looked.iter().find(|one| shown["key"] == one.ticket.id.as_str()) else { continue };
@@ -789,6 +816,7 @@ pub async fn view(key: &str) -> Result<Value, Error> {
             now.reader.as_deref().is_some_and(|run| retrying || reading.run == run)
                 || handed.iter().any(|(run, _)| *run == reading.run)
         });
+        read_failed |= pending.is_some() && !reading && !one.is_accepted() && shown["state"] == "waiting";
         // while the BA works on the questions, its writes are not a reason to read again
         let asked = one.reading.as_ref().filter(|reading| reading.done && !reading.answered);
         let fixing = (answering.is_some() || answer_handed)
@@ -810,6 +838,7 @@ pub async fn view(key: &str) -> Result<Value, Error> {
             "accepted": one.is_accepted(),
         });
     }
+    out["planning"]["read_failed"] = json!(read_failed);
     // the BA asks, and the ticket it asked about is gone or was accepted: the question is still there to answer
     let shown = out["tickets"].as_array().is_some_and(|all| all.iter().any(|t| t["ready"]["asks"] == true));
     if asks && !shown && now.state == "answering" {

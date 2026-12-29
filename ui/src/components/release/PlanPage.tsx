@@ -25,6 +25,7 @@ import {
   openForPlan,
   planned,
   readingWords,
+  saysGoalChanged,
   saysNotRead,
   ticketChip,
   titleChips,
@@ -81,8 +82,11 @@ const Skeleton = () => (
   </div>
 );
 
+/** What "Read again" was last pressed for: one ticket, or with a null key every unread one. */
+type ReadOnceMore = { key: string | null } | null;
+
 /** What the run of the plan is doing, above the tickets. */
-function Doing({ release }: Readonly<{ release: Release }>) {
+function Doing({ release, onceMore }: Readonly<{ release: Release; onceMore: boolean }>) {
   const { state, again, why } = release.planning;
   if (state === 'planning')
     return (
@@ -98,7 +102,7 @@ function Doing({ release }: Readonly<{ release: Release }>) {
   if (state !== 'checking' && state !== 'answering') return null;
   const waits = why && <p className="gl-muted">{why}</p>;
   if (state === 'answering' || goalChanged(release)) return <>{waits}</>;
-  const words = readingWords(release);
+  const words = readingWords(release, onceMore);
   return (
     <>
       <Working>{words}</Working>
@@ -136,12 +140,14 @@ function Notes({
   approvedBy,
   changedBy,
   canAct,
+  onReadAgain,
 }: Readonly<{
   release: Release;
   actions: PlanActions;
   approvedBy: string | null;
   changedBy: string | null;
   canAct: boolean;
+  onReadAgain: (key: string | null) => void;
 }>) {
   const { problem } = actions;
   const { state, why } = release.planning;
@@ -163,14 +169,14 @@ function Notes({
       )}
       {approvedBy && <Note>{personWords(approvedBy)} approved the plan just now.</Note>}
       {changedBy && <Note>Changed by {personWords(changedBy)} just now.</Note>}
-      {goalChanged(release) && <Note>{GOAL_CHANGED_NOTE}</Note>}
+      {saysGoalChanged(release) && <Note>{GOAL_CHANGED_NOTE}</Note>}
       {state === 'failed' && <Note tone="bad">{FAILED_NOTE}</Note>}
       {state === 'idle' && !planned(release).length && openForPlan(release) && (
         <Note tone="warn">{NO_TICKET_NOTE}</Note>
       )}
       {saysNotRead(release) && (
-        <Note tone="warn" action={canAct && <TextLink onClick={() => void actions.check()}>Read again</TextLink>}>
-          {release.planning.readAsked ? NOT_READ_NOTE : NOT_STARTED_NOTE}
+        <Note tone="warn" action={canAct && <TextLink onClick={() => onReadAgain(null)}>Read again</TextLink>}>
+          {release.planning.readFailed ? NOT_READ_NOTE : NOT_STARTED_NOTE}
         </Note>
       )}
       {state === 'idle' && why && <Note tone="warn">{why}</Note>}
@@ -333,6 +339,8 @@ function Tickets({
   editable,
   off,
   added,
+  onceMore,
+  onReadAgain,
   onOpenTicket,
 }: Readonly<{
   release: Release;
@@ -341,15 +349,17 @@ function Tickets({
   off: string | null;
   /** A ticket was added here: the last one of the list takes the focus. */
   added: boolean;
+  onceMore: ReadOnceMore;
+  onReadAgain: (key: string | null) => void;
   onOpenTicket: (key: string) => void;
 }>) {
   const tickets = planned(release);
   if (!tickets.length) return null;
   const { state } = release.planning;
   const changed = goalChanged(release);
-  const canAccept = editable && !changed && state !== 'planning';
+  // while the line above says the tickets were not read, nothing is accepted and no ticket has a link of its own
+  const canAccept = editable && !changed && state !== 'planning' && !saysNotRead(release);
   const canRead = editable && !off && state === 'idle' && !saysNotRead(release);
-  const readAgain = () => void actions.check();
 
   const row = (ticket: ReleaseTicket, index: number) => {
     const { ready } = ticket;
@@ -368,7 +378,8 @@ function Tickets({
         off={off}
         accepting={actions.busy.has(`accept-${ticket.key}`)}
         byHand={editable && changed}
-        onReadAgain={canRead && unread ? readAgain : null}
+        onReadAgain={canRead && unread ? () => onReadAgain(ticket.key) : null}
+        readingOnceMore={onceMore?.key === ticket.key && !!ready?.reading}
         takeFocus={added && index === tickets.length - 1}
         onOpen={() => onOpenTicket(ticket.key)}
         onAccept={() => void actions.accept(ticket.key)}
@@ -399,6 +410,8 @@ interface PlanPageProps {
   release: Release;
   /** When the board last answered, as milliseconds. */
   since: number;
+  /** The board did not answer the last time it was asked. */
+  lost?: boolean;
   nav: ReactNode;
   onOpenTicket: (key: string) => void;
   /** The release was approved: its own page is next. */
@@ -408,9 +421,28 @@ interface PlanPageProps {
 }
 
 /** The plan page of one release: the tickets on the left, the goal and Approve on the right. */
-export function PlanPage({ release, since, nav, onOpenTicket, onApproved, onStopped }: Readonly<PlanPageProps>) {
+export function PlanPage({
+  release,
+  since,
+  lost = false,
+  nav,
+  onOpenTicket,
+  onApproved,
+  onStopped,
+}: Readonly<PlanPageProps>) {
   const actions = usePlanActions(release.key, onApproved);
-  const online = useOnline();
+  // the browser may be on the network while the board does not answer
+  const online = useOnline() && !lost;
+  const [onceMore, setOnceMore] = useState<ReadOnceMore>(null);
+  const checking = release.planning.state === 'checking';
+  const wasChecking = useRef(checking);
+  useEffect(() => {
+    if (wasChecking.current && !checking) setOnceMore(null);
+    wasChecking.current = checking;
+  }, [checking]);
+  const readAgain = async (key: string | null) => {
+    if (await actions.check()) setOnceMore({ key });
+  };
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
   const approvedBy = useByOther(release.approvedBy, release.approvedAt, false, onApproved);
@@ -425,6 +457,7 @@ export function PlanPage({ release, since, nav, onOpenTicket, onApproved, onStop
   };
   const add = async (title: string) => {
     setAdded(false);
+    setOnceMore(null);
     const done = await actions.add(title);
     setAdded(done);
     return done;
@@ -457,8 +490,9 @@ export function PlanPage({ release, since, nav, onOpenTicket, onApproved, onStop
           approvedBy={approvedBy}
           changedBy={changedBy}
           canAct={editable && !off}
+          onReadAgain={(key) => void readAgain(key)}
         />
-        <Doing release={release} />
+        <Doing release={release} onceMore={!!onceMore} />
         <TeamAsks release={release} />
         <Tickets
           release={release}
@@ -466,6 +500,8 @@ export function PlanPage({ release, since, nav, onOpenTicket, onApproved, onStop
           editable={editable}
           off={off}
           added={added}
+          onceMore={onceMore}
+          onReadAgain={(key) => void readAgain(key)}
           onOpenTicket={onOpenTicket}
         />
         {canAddTo(release, editable) && (

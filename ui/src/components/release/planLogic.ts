@@ -64,12 +64,6 @@ const counts = (release: Release) => {
 /** Whether the plan is so long that it may be two releases. */
 export const tooMany = (release: Release) => planned(release).length > MANY;
 
-/** Whether the reader did not come through at all, so one line says it for every ticket. */
-export function noneRead(release: Release): boolean {
-  const open = waiting(release).filter((t) => t.ready && !t.ready.accepted);
-  return release.planning.state === 'idle' && open.length > 0 && open.every(isUnread);
-}
-
 const work = (text: string): Chip => ({ text, tone: 'work', busy: true });
 
 function doneChips(release: Release): Chip[] {
@@ -77,6 +71,8 @@ function doneChips(release: Release): Chip[] {
   if (!total) return [{ text: 'No tickets', tone: 'grey' }];
   const lacking: Chip = { text: `${notReady.length} not ready`, tone: 'warn' };
   if (unread.length) return [{ text: 'Not read yet', tone: 'grey' }, ...(notReady.length ? [lacking] : [])];
+  // after a changed goal the tickets that joined are not counted again: only what is not ready is said
+  if (notReady.length && goalChanged(release)) return [lacking];
   const ready = total - notReady.length - accepted;
   const taken = accepted ? `, ${accepted} accepted anyway` : '';
   if (notReady.length) return [{ text: `${ready} ready, ${lacking.text}${taken}`, tone: 'warn' }];
@@ -98,14 +94,27 @@ export function titleChips(release: Release): Chip[] {
   }
 }
 
-/** Whether one line above the list says for every ticket that it was not read, with "Read again". */
-export const saysNotRead = (release: Release) => noneRead(release) && !goalChanged(release);
+/**
+ * Whether one line above the list says that tickets were not read, with "Read again". One lone unread ticket among
+ * read ones, with nothing missing, has its own link instead.
+ */
+export function saysNotRead(release: Release): boolean {
+  if (release.planning.state !== 'idle') return false;
+  const open = waiting(release).filter((t) => t.ready && !t.ready.accepted);
+  const unread = open.filter(isUnread);
+  if (!unread.length) return false;
+  return unread.length > 1 || open.length === 1 || !!unread[0].ready?.missing.length;
+}
 
-/** What the reader is reading now, in one line. */
-export function readingWords(release: Release): string {
+/** Whether the line about the changed goal still has something to say: tickets are, or wait to be, checked again. */
+export const saysGoalChanged = (release: Release) =>
+  goalChanged(release) && (release.planning.state === 'checking' || counts(release).unread.length > 0);
+
+/** What the reader is reading now, in one line. `again`: the person asked for it to be read once more. */
+export function readingWords(release: Release, again = false): string {
   const tickets = waiting(release);
   const n = tickets.filter((t) => t.ready?.reading).length || tickets.filter(isUnread).length;
-  if (n === 1) return 'The reader is reading the new ticket';
+  if (n === 1) return `The reader is reading ${again || goalChanged(release) ? '1' : 'the new'} ticket`;
   return n === planned(release).length
     ? `The reader is reading all ${n} tickets`
     : `The reader is reading ${n} tickets`;

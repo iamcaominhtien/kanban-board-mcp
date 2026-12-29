@@ -113,7 +113,7 @@ function release(over: Partial<Release> = {}): Release {
       team: null,
       why: null,
       asksRunId: null,
-      readAsked: true,
+      readFailed: false,
     },
     changed: null,
     ...over,
@@ -223,8 +223,8 @@ function news(next: Release) {
 
 beforeEach(() => {
   board.others = [
-    { key: 'KAN-200', version: '5.12', state: 'running', tickets: ['KAN-207'] },
-    { key: 'KAN-300', version: '5.13', state: 'running', tickets: ['KAN-215'] },
+    { key: 'KAN-200', version: '5.12', state: 'running', tickets: ['KAN-207'], planned: false },
+    { key: 'KAN-300', version: '5.13', state: 'running', tickets: ['KAN-215'], planned: false },
   ];
   board.down = false;
   http.get.mockImplementation(async (url: string) => {
@@ -788,6 +788,25 @@ describe('release.ask', () => {
       expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/approve', { confirm: true, anyway: true }),
     );
     await shows('Running');
+  });
+
+  it('a later “Approve” asks again: what an earlier window was told does not carry over', async () => {
+    const readiness = { ready: false, missing: [], reader: [], read: false, reading: false, fixing: false };
+    const unread = { ...readiness, asks: false, answerRunId: null, answered: false, accepted: false };
+    const tickets = [row(206, { state: 'waiting', attempts: 0, ready: unread })];
+    http.post.mockRejectedValueOnce(refuse(409, 'Not every ticket is ready or read: KAN-206. Look at the plan.'));
+    show(draft({ tickets }));
+    await shows('Draft');
+    fireEvent.click(button('Approve'));
+    await waitFor(() => expect(dialog('Approve before the reader has read?')).toBeTruthy());
+    http.post.mockImplementation(answers(release()));
+    fireEvent.click(button('Approve anyway'));
+    await shows('Running');
+    news(draft({ tickets }));
+    await shows('Draft');
+    fireEvent.click(button('Approve'));
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(3));
+    expect(http.post).toHaveBeenLastCalledWith('/releases/KAN-200/approve', {});
   });
 
   it('close: says what stays, and Esc closes only the window', async () => {
