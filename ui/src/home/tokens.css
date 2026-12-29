@@ -129,6 +129,9 @@
   --space-6: 6px;
   --space-7: 7px;
   --space-32: 32px;
+  /* the words on pointing: how far under the card's top they stand, and where a long name takes a second line */
+  --tip-drop: 51px;
+  --tip-width: 280px;
   --space-8: 8px;
   --space-9: 9px;
   --space-10: 10px;

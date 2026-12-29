@@ -145,21 +145,23 @@
 /* who it is, beside the card the pointer or the focus is on */
 .desk .cast-tip {
   position: absolute;
-  left: calc(100% + var(--space-10));
-  top: var(--space-32);
+  left: calc(100% + var(--space-14));
+  top: var(--tip-drop);
+  width: max-content;
+  max-width: var(--tip-width);
+  overflow-wrap: anywhere;
   padding: var(--space-7) var(--space-12);
   border-radius: var(--radius-12);
   background-color: var(--night);
   color: var(--cream);
   font-size: var(--text-14);
   font-weight: var(--weight-700);
-  white-space: nowrap;
   pointer-events: none;
   visibility: hidden;
 }
-.desk section:last-of-type .cast-tip {
+.desk section:nth-last-of-type(-n + 2) .cast-tip {
   left: auto;
-  right: calc(100% + var(--space-10));
+  right: calc(100% + var(--space-14));
 }
 .desk .tk-face .cast-tip {
   top: var(--space-14);

@@ -30,6 +30,14 @@ function reaches(box: Box, columns: HomeColumn[], rows: number, cast: Cast) {
   });
 }
 
+/** The teams of the runs on the cards that are drawn: a team that stands on one is not on the shelf too. */
+function teamsOnCards(box: Box, columns: HomeColumn[], rows: number, cast: Cast): Set<string> {
+  const { drawn, stay } = laidOut(box, columns, rows, new Set(), cast);
+  const keys = new Set(drawn.flatMap((c) => fill(c.cards, c.room, c.status, stay).map(([card]) => card.key)));
+  const tickets = columns.flatMap((column) => column.tickets);
+  return new Set(tickets.filter((t) => keys.has(t.key) && hasRun(t)).map((t) => t.worker!.name));
+}
+
 export interface RestingTeamsProps {
   box: Box;
   snapshot: HomeSnapshot;
@@ -49,10 +57,7 @@ export function RestingTeams(props: RestingTeamsProps) {
 
 function Row({ box, snapshot, columns, places, rows, off, ask }: RestingTeamsProps) {
   const cast = useCast();
-  // a team whose ended run is still on a card stands there, not on the shelf
-  const onCards = new Set(
-    snapshot.columns.flatMap((column) => column.tickets.filter(hasRun).map((ticket) => ticket.worker!.name)),
-  );
+  const onCards = teamsOnCards(box, columns, rows, cast);
   const teams = (snapshot.restingTeams ?? []).filter((team) => !onCards.has(team.name));
   const project = snapshot.project?.id;
   if (!teams.length || !project) return null;

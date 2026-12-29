@@ -71,7 +71,8 @@ const columnsOf = (tickets: HomeTicket[]): HomeColumn[] =>
     return { status, name, total: own.length, tickets: own };
   });
 
-const reading = (tickets: HomeTicket[], over: Partial<HomeSnapshot> = {}): HomeSnapshot => ({
+/** One answer of the board with these tickets, `over` put in. */
+export const reading = (tickets: HomeTicket[], over: Partial<HomeSnapshot> = {}): HomeSnapshot => ({
   at: '2026-10-14T14:32:00Z',
   project: { id: 'p1', name: 'Kanban Redesign', prefix: 'KAN' },
   projects: [{ id: 'p1', name: 'Kanban Redesign', prefix: 'KAN', open: 9, waits: 0 }],
@@ -256,7 +257,7 @@ const question: Question = {
   undoUntil: null,
 } as Question;
 
-const asked = reading([FILTER_BAR, ...AROUND], { questions: [question], reviews: REVIEWS });
+const asked = reading([FILTER_BAR, card(), GUIDE, ...AROUND], { questions: [question], reviews: REVIEWS });
 
 /** A column too full for whole cards: a card gives up its character and keeps the face. The newer runs keep their
  * whole cards, so a second team's run under KAN-145 leaves it the half one, as on the design page. */
@@ -299,10 +300,21 @@ const SAMPLES: Record<string, CastSample> = {
   'cast.card.no_sheet': { ...single({ line: 'Step 3 of 6' }), sheets: 'fail' },
   'cast.card.offline': { ...single(), offline: true },
   'cast.card.moved': { readings: [ONE(), ONE({ status: 'testing' })] },
-  'cast.card.outside': { readings: [ONE()] },
+  // the outside AI's run is the newest one here, so its card is a whole one
+  'cast.card.outside': {
+    readings: [
+      reading([FILTER_BAR, card(), { ...GUIDE, note: 'Its own work', startedAt: ago(1) }, ...AROUND], {
+        reviews: REVIEWS,
+      }),
+    ],
+  },
   'cast.card.held': { ...single(), movement: 'still' },
-  'cast.card.turn_widget': { readings: [asked] },
-  'cast.card.ticket_widget': { ...single(), widgets: 'ticket:2x1' },
+  'cast.card.turn_widget': { readings: [asked], widgets: 'your_turn:2x2' },
+  // the widget shows the first ticket of the column that has a worker
+  'cast.card.ticket_widget': {
+    readings: [reading([card({ line: 'Running cargo test' }), FILTER_BAR, GUIDE, ...AROUND], { reviews: REVIEWS })],
+    widgets: 'ticket:2x1',
+  },
   'cast.shelf.resting': shelf(resting(DOCS_TEAM)),
   'cast.shelf.hover': shelf(resting(DOCS_TEAM)),
   'cast.shelf.pressed': shelf(resting(DOCS_TEAM)),

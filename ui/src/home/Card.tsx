@@ -53,7 +53,6 @@ function Whole({ card, now }: { card: CardView; now: number }) {
 }
 
 function Half({ card }: { card: CardView }) {
-  // beside a face there is room for one thing under the title: that the card waits
   let second = secondLine(card, false);
   // a face says who runs; what is asked of the person stays
   if (card.cast && (card.tone === 'running' || card.tone === 'own')) second = '';
