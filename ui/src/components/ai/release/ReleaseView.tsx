@@ -145,7 +145,7 @@ function toBeforeGo() {
 }
 
 /** The states in which the list before Go is part of the page. */
-const GOES_OUT = ['running', 'paused', 'ready', 'handed_over', 'released'];
+const GOES_OUT = new Set(['running', 'paused', 'ready', 'handed_over', 'released']);
 
 /** What goes on in a release that is on its way, and why nothing new starts. */
 function StandingLines({
@@ -441,7 +441,7 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
               <h2 className="rl-caps">Tickets</h2>
               {list}
             </section>
-            {GOES_OUT.includes(release.state) && <BeforeGo releaseKey={ticket.id} onOpenTicket={onOpenTicket} />}
+            {GOES_OUT.has(release.state) && <BeforeGo releaseKey={ticket.id} onOpenTicket={onOpenTicket} />}
           </div>
           {side}
         </div>
