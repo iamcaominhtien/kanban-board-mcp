@@ -1,0 +1,324 @@
+//! Go (issue #499): a release whose list is ticked goes out, by the project's hand-over setting. A pull request is
+//! opened from the pushed release branch, or the branch is merged into the base branch on this computer. Nothing else
+//! is published, and nothing goes before the owner asks for it.
+//!
+//! [`watch`] reads what became of the pull request: merged, the release is released; closed, it is ready again.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use kb_db::entities::{release, ticket};
+use kb_db::sea_orm::EntityTrait;
+use kb_db::{Session, database};
+use regex::Regex;
+use serde_json::Value;
+
+use super::last_look::{self, Failed, LastLook, Sent};
+use super::rows::{self, Change};
+use super::states::{ReleaseEvent, ReleaseState};
+use super::{Error, for_change, git};
+use crate::github::{self, Polled};
+use crate::worktrees::{git_try, git_with};
+
+/// How often the pull request of a handed over release is read.
+const READ_EVERY: Duration = Duration::from_secs(30);
+const PUSH_TIMEOUT_S: f64 = 180.0;
+const GH_TIMEOUT_S: f64 = 120.0;
+
+/// What a Go does with the release branch, after the project's hand-over setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Route {
+    /// Merged into the base branch on this computer.
+    Local,
+    /// Pushed, with a pull request to the base branch.
+    Pr,
+    /// The setting hands a branch over and nothing else: Go has nothing it may do.
+    Branch,
+}
+
+impl Route {
+    pub fn name(self) -> &'static str {
+        match self {
+            Route::Local => "local",
+            Route::Pr => "pr",
+            Route::Branch => "branch",
+        }
+    }
+}
+
+/// The route of a release: the setting `pr`, `local` or `branch`; `auto` is a pull request when the repository has a
+/// remote and a local merge when it has none.
+pub(super) async fn route(session: &Session, release: &release::Model) -> Result<Route, Error> {
+    let settings = kb_ai::store::get_settings(session, &release.project_id).await?;
+    let ops = kb_ai::ops::get(Some(&settings));
+    Ok(match ops["worktrees"]["handover"].as_str() {
+        Some("local") => Route::Local,
+        Some("pr") => Route::Pr,
+        Some("branch") => Route::Branch,
+        _ => {
+            let repo = super::repo_of_release(session, release).await?;
+            let remote = git_try(&repo, &["remote", "get-url", "origin"]).await;
+            let there = remote.is_ok_and(|out| out.returncode == 0 && !out.stdout.trim().is_empty());
+            if there { Route::Pr } else { Route::Local }
+        }
+    })
+}
+
+/// Whether the press found the release sent already.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Went {
+    /// This press sent it.
+    Sent,
+    /// Somebody had pressed Go just before: their name.
+    Already(String),
+}
+
+/// Sends a release whose list is ticked, for the person who pressed Go.
+///
+/// # Errors
+/// An unknown release, a person who may only read, a list that is not all ticked, a release that is out already, git
+/// or gh that would not (the release stays ready and the reason is kept for the page), or a database error.
+pub async fn go(key: &str, by: &str) -> Result<Went, Error> {
+    let turn = last_look::turn(key);
+    let _one = turn.lock().await;
+    let session = database::session();
+    let release = for_change(&session, key).await?;
+    let state = rows::release_state(&release)?;
+    let sent = last_look::of(&release).sent;
+    match state {
+        ReleaseState::HandedOver => return Ok(Went::Already(sent.map(|sent| sent.by).unwrap_or_default())),
+        ReleaseState::Released => {
+            let just = |at: &str| {
+                let at = kb_ai::store::parse_iso(Some(at));
+                at.is_some_and(|at| kb_base::time::now().signed_duration_since(at).num_seconds() < 60)
+            };
+            return match sent.filter(|sent| just(&sent.at)) {
+                Some(sent) => Ok(Went::Already(sent.by)),
+                None => Err(Error::Refused(format!("Release {} is out already.", release.version))),
+            };
+        }
+        ReleaseState::Ready => {}
+        _ => return Err(Error::Refused("Go opens when the list above is ticked.".into())),
+    }
+    let now = last_look::before_go(key).await?;
+    if now["ok"] != true {
+        let checks = &now["lines"][0];
+        let moved = checks["text"].as_str().filter(|text| text.contains(" new commit"));
+        return Err(Error::Refused(match moved {
+            Some(text) => format!("Not sent: {text}. The list was read again."),
+            None => "Go opens when the list above is ticked.".into(),
+        }));
+    }
+    let route = route(&session, &release).await?;
+    let sent = match route {
+        Route::Branch => {
+            return Err(Error::Refused(
+                "This project hands over a branch only. Choose a pull request or a local merge to use Go.".into(),
+            ));
+        }
+        Route::Local => merge(&session, &release).await?,
+        Route::Pr => hand_over(&session, &release).await?,
+    };
+    let (event, number, url) = match sent {
+        Ok(pr) => match route {
+            Route::Local => (ReleaseEvent::GoLocal, None, None),
+            _ => (ReleaseEvent::GoPullRequest, pr.0, pr.1),
+        },
+        Err(failed) => {
+            let text = failed_text(&release, &failed);
+            last_look::change(key, |look| look.failed = Some(failed)).await?;
+            return Err(Error::Refused(text));
+        }
+    };
+    let by = Sent { by: by.to_string(), at: kb_base::time::now_iso() };
+    let mut change = Change::open(key).await?;
+    change.fire(event, None)?;
+    if number.is_some() {
+        change.release.pr_number = number;
+        change.release.pr_url = url;
+    }
+    let mut look = last_look::of(&change.release);
+    look.sent = Some(by);
+    look.failed = None;
+    look.closed_pr = None;
+    look.ci = Vec::new();
+    look.bug_passes = 0;
+    change.look(&look);
+    change.save().await?;
+    Ok(Went::Sent)
+}
+
+/// The sentence of a Go that did not work, as the page says it.
+fn failed_text(release: &release::Model, failed: &Failed) -> String {
+    let (branch, base, detail) = (&release.branch, &release.base_branch, &failed.detail);
+    match failed.kind.as_str() {
+        "push_failed" => format!("Couldn't push. The release is still ready. {detail}"),
+        "pr_failed" => format!("{branch} is pushed, but the pull request could not be opened. {detail}"),
+        "dirty" => {
+            format!("Couldn't merge: {base} has changes that are not committed. Nothing was changed. {detail}")
+        }
+        _ => format!("Couldn't merge. Nothing was changed. {detail}"),
+    }
+}
+
+/// What a route gives: the number and address of the pull request, or why nothing came of it.
+type Outcome = Result<(Option<i32>, Option<String>), Failed>;
+
+async fn merge(session: &Session, release: &release::Model) -> Result<Outcome, Error> {
+    let repo = super::repo_of_release(session, release).await?;
+    let message = format!("Merge release {}", release.version);
+    Ok(match git::merge_into_base(&repo, &release.branch, &release.base_branch, &message).await {
+        Ok(()) => Ok((None, None)),
+        Err(git::NotMerged::Dirty(files)) => Err(Failed { kind: "dirty".into(), detail: git::named(&files) }),
+        Err(git::NotMerged::Failed(why)) => Err(Failed { kind: "merge_failed".into(), detail: why }),
+    })
+}
+
+/// What git or gh said that is worth showing: the line of the remote or the error, without a password.
+fn said(text: &str) -> String {
+    static LOGIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"://[^/@\s]+@").expect("a fixed pattern"));
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    let telling = ["remote:", "error:", "fatal:", "gh:"];
+    let line = telling
+        .iter()
+        .find_map(|head| lines.iter().find(|line| line.starts_with(head)))
+        .or_else(|| lines.last())
+        .copied()
+        .unwrap_or_default();
+    let line = kb_base::secrets::redact(line);
+    LOGIN.replace_all(&line, "://••••@").chars().take(300).collect()
+}
+
+/// Pushes the release branch and opens its pull request, unless the one of an earlier Go is still open.
+async fn hand_over(session: &Session, release: &release::Model) -> Result<Outcome, Error> {
+    let repo = super::repo_of_release(session, release).await?;
+    let branch = &release.branch;
+    let failed = |kind: &str, text: &str| Err(Failed { kind: kind.into(), detail: said(text) });
+    let spec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    match git_with(&repo, &["push", "origin", &spec], PUSH_TIMEOUT_S, false).await {
+        Ok(out) if out.returncode == 0 => {}
+        Ok(out) => return Ok(failed("push_failed", &out.problem())),
+        Err(err) => return Ok(failed("push_failed", &err.to_string())),
+    }
+    if let Some(number) = release.pr_number {
+        match read(&repo, number).await {
+            Ok(Polled::Read { state, .. }) if state == "open" => {
+                return Ok(Ok((Some(number), release.pr_url.clone())));
+            }
+            Ok(Polled::Read { .. }) => {}
+            Ok(Polled::Error(why)) => return Ok(failed("pr_failed", &why)),
+            Err(why) => return Ok(failed("pr_failed", &why.to_string())),
+        }
+    }
+    let ticket = ticket::Entity::find_by_id(release.ticket_id.as_str()).one(session).await?;
+    let (name, notes) = ticket
+        .as_ref()
+        .map(|ticket| {
+            let notes = last_look::notes_of(&ticket.comments).map(|(_, text)| text).unwrap_or_default();
+            (ticket.title.clone(), notes)
+        })
+        .unwrap_or_default();
+    let title = format!("Release {}: {name}", release.version);
+    let args = ["pr", "create", "--base", &release.base_branch, "--head", branch, "--title", &title, "--body", &notes];
+    let (code, text) = github::gh(&args, &repo, GH_TIMEOUT_S).await;
+    // gh refuses a second one for the same branch, and its words hold the address of the first
+    static ADDRESS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"https://[^\s]+/pull/(\d+)").expect("a fixed pattern"));
+    let found = ADDRESS.captures(&text).and_then(|found| {
+        let number: i32 = found[1].parse().ok()?;
+        Some((Some(number), Some(found[0].to_string())))
+    });
+    Ok(match found {
+        Some(pr) if code == 0 || text.contains("already exists") => Ok(pr),
+        _ => failed("pr_failed", &text),
+    })
+}
+
+/// The pull request as gh shows it now.
+async fn read(repo: &str, number: i32) -> Result<Polled, Error> {
+    let number = number.to_string();
+    let args = ["pr", "view", &number, "--json", "state,statusCheckRollup,headRefName,baseRefName,url"];
+    let (code, text) = github::gh(&args, repo, GH_TIMEOUT_S).await;
+    if code != 0 {
+        return Ok(Polled::Error(text));
+    }
+    let data: Value = serde_json::from_str(&text).map_err(|err| Error::Other(err.to_string()))?;
+    github::shape_poll(&data, &HashSet::new()).map_err(|err| Error::Other(err.to_string()))
+}
+
+/// Whether the pull request of `key` is due to be read, and notes that it is read now.
+fn due(key: &str) -> bool {
+    static READ: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
+    let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
+    let due = read.get(key).is_none_or(|at| at.elapsed() >= kb_base::time::nap(READ_EVERY));
+    if due {
+        read.insert(key.to_string(), Instant::now());
+    }
+    due
+}
+
+/// Looks at the pull request of a handed over release, at most once in [`READ_EVERY`]. The caller holds the turn of
+/// the release.
+pub(super) async fn watch(release: &release::Model) -> Result<(), Error> {
+    let key = &release.ticket_id;
+    let Some(number) = release.pr_number.filter(|_| due(key)) else { return Ok(()) };
+    let session = database::session();
+    let repo = super::repo_of_release(&session, release).await?;
+    let (state, ci, failing) = match read(&repo, number).await? {
+        Polled::Read { state, ci, failing, .. } => (state, ci, failing),
+        Polled::Error(why) => {
+            tracing::warn!(target: "kanban.ai.releases", "Pull request #{number} was not read: {}", said(&why));
+            return Ok(());
+        }
+    };
+    let event = match state.as_str() {
+        "merged" => ReleaseEvent::PullRequestMerged,
+        "closed" => ReleaseEvent::PullRequestClosed,
+        _ => {
+            let red = if ci == "red" { names_of(&failing) } else { Vec::new() };
+            return last_look::change(key, |look: &mut LastLook| look.ci = red).await;
+        }
+    };
+    let mut change = Change::open(key).await?;
+    if change.state()? != ReleaseState::HandedOver {
+        return Ok(());
+    }
+    change.fire(event, None)?;
+    let mut look = last_look::of(&change.release);
+    look.ci = Vec::new();
+    if event == ReleaseEvent::PullRequestClosed {
+        look.closed_pr = Some(number);
+        change.release.pr_number = None;
+        change.release.pr_url = None;
+    }
+    change.look(&look);
+    change.save().await
+}
+
+/// The names of the failing checks: a check run has `name`, a commit status `context`.
+fn names_of(failing: &[Value]) -> Vec<String> {
+    let name =
+        |check: &Value| check["name"].as_str().or_else(|| check["context"].as_str()).unwrap_or("a check").to_string();
+    failing.iter().map(name).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_git_said_is_one_line_without_the_password() {
+        let push = "To https://me:s3cret@example.com/r.git\n ! [remote rejected] x\nerror: failed to push to \
+                    'https://me:s3cret@example.com/r.git'";
+        assert_eq!(said(push), "error: failed to push to 'https://••••@example.com/r.git'");
+        assert_eq!(
+            said("hint\nremote: Permission to the repository was denied\nerror: no"),
+            "remote: Permission to the repository was denied"
+        );
+        assert_eq!(
+            said("gh: could not create pull request: HTTP 502\n"),
+            "gh: could not create pull request: HTTP 502"
+        );
+    }
+}

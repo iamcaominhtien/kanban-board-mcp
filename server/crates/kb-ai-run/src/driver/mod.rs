@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use kb_ai::{ops, quota, store};
 use kb_ai_work::releases::driving::{self, ASKS, STARTS, Said, Seen};
+use kb_ai_work::releases::last_look;
 use kb_ai_work::releases::lock;
 use kb_ai_work::releases::states::TicketState;
 use kb_db::entities::{ai_run, release, ticket};
@@ -102,7 +103,10 @@ pub async fn shutdown() {
 async fn pass() -> Result<(), Error> {
     // the lock is a write: a board on which no release goes on leaves its database as it is
     let session = database::session();
-    let idle = driving::running(&session).await?.is_empty() && !asks::waits_for_the_driver(&session).await?;
+    let looks = last_look::to_look_at(&session).await?;
+    let idle = driving::running(&session).await?.is_empty()
+        && looks.is_empty()
+        && !asks::waits_for_the_driver(&session).await?;
     if idle || !kb_ai_work::releases::ready().await? {
         return Ok(());
     }
@@ -117,7 +121,23 @@ async fn pass() -> Result<(), Error> {
             tracing::error!(target: "kanban.ai.releases", "Release {} was not driven: {err}", release.version);
         }
     }
+    for key in looks {
+        if closing() || !lock::hold().await? {
+            return Ok(());
+        }
+        if let Err(err) = look_at(&key).await {
+            tracing::error!(target: "kanban.ai.releases", "Release {key} was not looked at: {err}");
+        }
+    }
     asks::tidy().await
+}
+
+/// The last look at one release: what the board does by itself, and the pass it asks for.
+async fn look_at(key: &str) -> Result<(), Error> {
+    let Some(instruction) = last_look::tick(key).await? else { return Ok(()) };
+    last_look::pass_starts(key).await?;
+    let run = crate::ready::queue_pass(key, &instruction).await.map_err(|err| err.to_string());
+    Ok(last_look::pass_queued(key, run).await?)
 }
 
 /// The tickets that would start on an account whose rest the person keeps, or that is used up.

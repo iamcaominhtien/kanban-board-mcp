@@ -326,6 +326,72 @@ pub(crate) async fn join(dir: &str, ticket: &str, message: &str) -> Result<Strin
     Ok(made)
 }
 
+/// How many commits of the branch `base` the folder's commit lacks.
+pub(crate) async fn behind(dir: &str, base: &str) -> Result<u32, worktrees::Error> {
+    let range = format!("HEAD..refs/heads/{base}");
+    let out = git_try(dir, &["rev-list", "--count", &range]).await?;
+    Ok(pytext::strip(&out.stdout).parse().unwrap_or_default())
+}
+
+/// Merges the branch `base` into the release's folder at `dir`; returns the new commit.
+///
+/// # Errors
+/// A conflict, or something in the way. The folder is as it was.
+pub(crate) async fn bring_base_in(dir: &str, base: &str, message: &str) -> Result<String, Stopped> {
+    merge_open(dir, &format!("refs/heads/{base}")).await?;
+    let head = commit_merge(dir, message).await?;
+    unmark(dir).await;
+    Ok(head)
+}
+
+/// Why `release` did not get onto the base branch in the repository's own checkout. Nothing was changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NotMerged {
+    /// The checkout has changes that are not in a commit, in these files.
+    Dirty(Vec<String>),
+    /// Git would not; its words.
+    Failed(String),
+}
+
+impl From<worktrees::Error> for NotMerged {
+    fn from(err: worktrees::Error) -> Self {
+        NotMerged::Failed(kb_base::secrets::redact(&err.to_string()))
+    }
+}
+
+/// Merges the branch `release` into `base` in the repository at `repo` with a merge commit, only when that checkout is
+/// on `base` and holds no change.
+///
+/// # Errors
+/// A dirty checkout, another branch checked out, or a merge git would not make.
+pub(crate) async fn merge_into_base(repo: &str, release: &str, base: &str, message: &str) -> Result<(), NotMerged> {
+    let on = git_try(repo, &["symbolic-ref", "--short", "-q", "HEAD"]).await?;
+    let on = pytext::strip(&on.stdout);
+    if on != base {
+        let there = if on.is_empty() { "a commit by itself" } else { on };
+        return Err(NotMerged::Failed(format!("The repository is on {there}, not on {base}. Switch to {base} first.")));
+    }
+    let seen = changes::look_to_run(Path::new(repo), base).await.map_err(NotMerged::Failed)?;
+    if !seen.files.is_empty() {
+        return Err(NotMerged::Dirty(changes::names(&seen.files)));
+    }
+    let from = format!("refs/heads/{release}");
+    if let Err(Stopped::Refused(why)) = spare_ignored(repo, &from).await {
+        return Err(NotMerged::Failed(why));
+    }
+    let mut args = QUIET.to_vec();
+    args.extend(["merge", "--no-ff", "--no-verify", "-m", message, &from]);
+    let out = git_with(repo, &args, MERGE_TIMEOUT_S, false).await?;
+    if out.returncode != 0 {
+        let why = short_problem(&out.problem());
+        if commit(repo, "MERGE_HEAD").await?.is_some() {
+            git_try(repo, &["merge", "--abort"]).await?;
+        }
+        return Err(NotMerged::Failed(why));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
