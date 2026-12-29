@@ -97,7 +97,7 @@ describe('the states of the characters', () => {
     window.electronAPI = { homeAction } as unknown as Window['electronAPI'];
     render(<CastPage state="cast.shelf.resting" />);
     await act(() => vi.advanceTimersByTimeAsync(100));
-    fireEvent.click(screen.getByRole('button', { name: 'Docs team: open its project' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Docs team: open its project. Resting' }));
     expect(homeAction).toHaveBeenCalledWith({ command: 'open-board', project: 'p1' });
     delete window.electronAPI;
   });

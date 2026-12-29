@@ -657,7 +657,14 @@ function Turn(props: WidgetProps) {
       >
         {body}
       </Frame>
-      {!wide && !flow && shown && props.state === 'ready' && <AsksOnTop question={shown} snapshot={snapshot} />}
+      {!wide && (
+        <AsksOnTop
+          question={!flow && props.state === 'ready' ? (shown ?? null) : null}
+          snapshot={snapshot}
+          off={props.off}
+          onOpen={shown?.ticketId ? openTicket : undefined}
+        />
+      )}
     </>
   );
 }

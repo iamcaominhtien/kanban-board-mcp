@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CALM_MS, CHEER_MS, loopMs, type CastState } from './cast';
-import { calmUntil, follow, nextEnd, type Subject } from './log';
+import { CALM_SLACK_MS, calmUntil, follow, nextEnd, type Subject } from './log';
 
 const run = (state: CastState, over: Partial<Subject> = {}): Subject => ({
   id: 'ticket:KAN-1',
@@ -32,7 +32,7 @@ describe('the log of readings', () => {
     const first = follow(new Map(), [run('work')], at(1000, true));
     for (const state of ['ask', 'done', 'stuck', 'rest'] as const) {
       const after = seen(follow(first, [run(state)], at(2000)));
-      const length = calmUntil(after) - 2000;
+      const length = calmUntil(after) - 2000 - CALM_SLACK_MS;
       expect(length % loopMs(state)).toBe(0);
       expect(length).toBeGreaterThanOrEqual(3500);
       expect(length).toBeLessThanOrEqual(5000);

@@ -41,11 +41,13 @@ function Whole({ card, now }: { card: CardView; now: number }) {
     <>
       <span className="tk-row">
         <b>{card.team}</b>
-        <span>{stepLine(card, now)}</span>
+        {/* beside a character the design has the team's name alone */}
+        {!card.cast && <span>{stepLine(card, now)}</span>}
       </span>
       <span className="tt">{card.title}</span>
       <span className="tl">{card.line}</span>
-      <Steps done={card.done} total={card.total} />
+      {/* beside a character the design draws no bar of steps */}
+      {!card.cast && <Steps done={card.done} total={card.total} />}
     </>
   );
 }
@@ -93,6 +95,9 @@ export function Card({ card, whole, x, y, now, off, onOpen }: CardProps) {
   const tone = card.tone ? ` tk-${card.tone}` : '';
   const { cast } = card;
   const who = cast ? nameOf(cast.role, card.team, cast.state) : undefined;
+  const label = cardLabel(card, whole);
+  // the card's own words name the team: it is said once
+  const said = cast && nameOf(cast.role, label.includes(card.team) ? '' : card.team, cast.state);
   let shape = whole ? ' tk-whole' : '';
   if (cast) shape += whole ? ' tk-cast' : ' tk-face';
   return (
@@ -104,7 +109,7 @@ export function Card({ card, whole, x, y, now, off, onOpen }: CardProps) {
       data-x={x}
       data-y={y}
       data-whole={whole || undefined}
-      aria-label={who ? `${cardLabel(card, whole)}. ${who}` : cardLabel(card, whole)}
+      aria-label={said ? `${label}. ${said}` : label}
       title={who}
       disabled={off}
       onClick={() => onOpen(card.key)}

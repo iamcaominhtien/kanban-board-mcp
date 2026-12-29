@@ -60,7 +60,8 @@ function seenOf(before: Seen | undefined, subject: Subject, when: When): Seen {
   const changed = !before || before.state !== subject.state || before.role !== subject.role;
   const event = !when.quiet && happened(before, subject);
   let changedAt = before?.changedAt ?? subject.since;
-  if (before && (changed || event)) changedAt = when.now;
+  // a finished step is something happening, not a change of who works
+  if (before && changed) changedAt = when.now;
   return {
     state: subject.state,
     role: subject.role,
@@ -80,7 +81,10 @@ export function follow(last: Log, subjects: readonly Subject[], when: When): Log
 
 /** Until when "Calm" lets a character move after what happened to it. */
 export const calmUntil = (seen: Seen): number =>
-  seen.eventAt ? seen.eventAt + calmLoops(seen.state) * loopMs(seen.state) : 0;
+  seen.eventAt ? seen.eventAt + calmLoops(seen.state) * loopMs(seen.state) + CALM_SLACK_MS : 0;
+
+/** The sheet may still be loading when the event is read: the loops end by themselves within this. */
+export const CALM_SLACK_MS = 500;
 
 /** The next moment after `now` at which something ends by itself; `null` for none. */
 export function nextEnd(log: Log, now: number): number | null {

@@ -1,5 +1,6 @@
 /** The sheets, loaded when first needed and kept decoded, at most `KEPT` of them. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { Answers } from './answers';
 import type { CastState, Sheet } from './cast';
 import { compose } from './compose';
 
@@ -12,7 +13,10 @@ const FILES = import.meta.glob<string>('../assets/characters/*.webp', {
 const file = (sheet: Sheet, state: CastState, what: 'art' | 'mask') =>
   FILES[`../assets/characters/${sheet}_${state}_${what}.webp`];
 
-/** How many finished sheets stay: one that nobody shows is freed first, the longest unused one before the others. */
+/**
+ * How many finished sheets stay: one that nobody shows is freed first, the longest unused one before the others. More
+ * stay only while more are on screen.
+ */
 export const KEPT = 24;
 
 interface Entry {
@@ -77,39 +81,64 @@ export function forgetSheets() {
 }
 
 export interface Loaded {
-  /** The finished sheet; `null` while it loads or when it failed. */
+  /** The finished sheet; `null` while the first one loads or when it failed. */
   url: string | null;
   failed: boolean;
+  /** What `url` shows: the last sheet stays while another loads. */
+  state: CastState;
 }
-
-const LOADING: Loaded = { url: null, failed: false };
 
 /**
  * The sheet of a role and state in a team's colour.
  * @param wanted - `false` draws nothing and loads nothing.
- * @param reading - Changes with each answer of the board: a sheet that failed is tried again then.
+ * @param reading - Changes with each new answer of the board: a sheet that failed is tried again then, and at each
+ *   answer `answers` tells of.
  */
-export function useSheet(sheet: Sheet, state: CastState, color: string, wanted: boolean, reading: string): Loaded {
+export function useSheet(
+  sheet: Sheet,
+  state: CastState,
+  color: string,
+  wanted: boolean,
+  reading: string,
+  answers?: Answers,
+): Loaded {
   const key = `${sheet}_${state}_${color}`;
-  const [found, setFound] = useState<Loaded & { key: string }>({ key, ...LOADING });
+  const [found, setFound] = useState<Loaded & { key: string }>({ key, url: null, failed: false, state });
   const [seen, setSeen] = useState(reading);
   const [again, setAgain] = useState(0);
   if (seen !== reading) {
     setSeen(reading);
     if (found.failed) setAgain(again + 1);
   }
+  const { failed } = found;
+  useEffect(() => (failed ? answers?.subscribe(() => setAgain((n) => n + 1)) : undefined), [failed, answers]);
+  // lets go of the sheet that is shown, which is held until the next one is there
+  const shown = useRef<() => void>();
+  useEffect(
+    () => () => {
+      shown.current?.();
+      shown.current = undefined;
+    },
+    [],
+  );
   useEffect(() => {
     if (!wanted) return undefined;
     let live = true;
+    let handedOn = false;
     const [entry, done] = take(sheet, state, color);
-    entry.url.then(
-      (url) => live && setFound({ key, url, failed: false }),
-      () => live && setFound({ key, url: null, failed: true }),
-    );
+    const show = (url: string | null) => {
+      if (!live) return;
+      handedOn = true;
+      shown.current?.();
+      shown.current = done;
+      setFound({ key, url, failed: url === null, state });
+    };
+    entry.url.then(show, () => show(null));
     return () => {
       live = false;
-      done();
+      if (!handedOn) done();
     };
   }, [sheet, state, color, key, wanted, again]);
-  return found.key === key ? found : LOADING;
+  if (found.key === key || found.url) return found;
+  return { url: null, failed: false, state };
 }

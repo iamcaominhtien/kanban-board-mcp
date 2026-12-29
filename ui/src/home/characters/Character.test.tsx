@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cardOf, fill, staying } from '../cards';
 import type { Movement } from '../settings';
 import type { HomeTicket, HomeWorker } from '../types';
+import { Answers } from './answers';
 import { loopMs } from './cast';
 import { Character } from './Character';
 import type { Log, Seen } from './log';
@@ -42,7 +43,7 @@ const seen = (over: Partial<Seen> = {}): Seen => ({
 async function draw(movement: Movement, element: JSX.Element, log: Log = new Map()) {
   const movers = new Movers();
   const around = (child: JSX.Element) => (
-    <CastContext.Provider value={{ movement, reading: '1', log, now: Date.now(), movers }}>
+    <CastContext.Provider value={{ movement, reading: '1', answers: new Answers(), log, now: Date.now(), movers }}>
       {child}
     </CastContext.Provider>
   );

@@ -84,7 +84,11 @@ export function Ticket(props: WidgetProps) {
           <Empty title="Ticket" words="No ticket is chosen." />
         )}
       </Frame>
-      {found && props.state === 'ready' && <AtTicket ticket={found.ticket} />}
+      <AtTicket
+        ticket={found && props.state === 'ready' ? found.ticket : null}
+        off={props.off}
+        onOpen={found && opener(props, found.card.key)}
+      />
     </>
   );
 }

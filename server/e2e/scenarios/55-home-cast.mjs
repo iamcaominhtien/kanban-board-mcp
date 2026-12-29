@@ -62,6 +62,30 @@ export default {
       expect((await moving()) === 6, `${await moving()} characters move`);
       await s.shot('twenty');
     });
+    await s.step('the step line stands at the foot of a whole card', async () => {
+      const under = await p.locator('.tk-whole.tk-cast').first().evaluate((card) => {
+        const line = card.querySelector('.tl').getBoundingClientRect();
+        return card.getBoundingClientRect().bottom - line.bottom;
+      });
+      expect(under < 24, `the line ends ${under} px above the foot`);
+    });
+    await s.step('the page of every character shows, without the splash of the app', async () => {
+      await p.goto(`${s.server.base}/?home=1&cast=1`);
+      await pictures(75);
+      expect((await p.locator('#kb-splash').count()) === 0, 'the splash covers the page');
+    });
+    await s.step('a click on a character of a widget is a click on the widget', async () => {
+      await state('cast.road.walking');
+      await pictures(1);
+      const hit = await p.locator('.cast-lead').evaluate((lead) => {
+        const box = lead.getBoundingClientRect();
+        const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return Boolean(at.closest('button.cast-hit'));
+      });
+      expect(hit, 'nothing takes the click');
+      const [tab] = await Promise.all([s.context.waitForEvent('page'), p.locator('.cast-lead').click()]);
+      await tab.close();
+    });
     await s.step('"Calm" with nothing happening moves nothing for 10 s', async () => {
       await movement('calm');
       await state('cast.card.work');

@@ -1,7 +1,8 @@
 /** What every character of one Home shares: how it may move, the log of readings and who of them moves. */
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import type { Movement } from '../settings';
 import type { HomeRelease, HomeSnapshot, HomeTicket } from '../types';
+import { Answers } from './answers';
 import type { CastState } from './cast';
 import { follow, nextEnd, type Log, type Seen, type Subject } from './log';
 import { Movers } from './movers';
@@ -11,6 +12,8 @@ export interface Cast {
   movement: Movement;
   /** Changes with each answer of the board. */
   reading: string;
+  /** The answers that drew nothing. */
+  answers: Answers;
   log: Log;
   now: number;
   movers: Movers;
@@ -20,6 +23,7 @@ export interface Cast {
 export const CastContext = createContext<Cast>({
   movement: 'still',
   reading: '',
+  answers: new Answers(),
   log: new Map(),
   now: 0,
   movers: new Movers(),
@@ -36,7 +40,8 @@ export const hasRun = (ticket: HomeTicket): boolean =>
 export function leadState(release: HomeRelease, asked: boolean): CastState {
   if (asked) return 'ask';
   if (release.state === 'paused') return 'rest';
-  return release.total > 0 && release.in === release.total ? 'done' : 'work';
+  if (release.total > 0 && release.in === release.total) return 'done';
+  return release.atWork > 0 ? 'work' : 'rest';
 }
 
 /** Whether a question of the release itself waits. */
@@ -52,7 +57,7 @@ function subjectsOf(snapshot: HomeSnapshot): Subject[] {
       state: ticket.worker!.state,
       role: ticket.worker!.role,
       done: ticket.tasksDone,
-      since: Date.parse(ticket.lastStepAt ?? ticket.startedAt ?? ticket.updatedAt ?? '') || 0,
+      since: Date.parse(ticket.startedAt ?? ticket.updatedAt ?? '') || 0,
     }));
   const teams = (snapshot.restingTeams ?? []).map((team) => ({
     id: `team:${team.id}`,
@@ -79,7 +84,7 @@ interface Followed {
 export const changedAt = (log: Log) => (key: string) => log.get(`ticket:${key}`)?.changedAt ?? 0;
 
 /** The log of one Home: each new answer of the board is followed once. */
-export function useCastLog(snapshot: HomeSnapshot | null, movement: Movement): Cast {
+export function useCastLog(snapshot: HomeSnapshot | null, movement: Movement, answers: Answers): Cast {
   const [followed, setFollowed] = useState<Followed>({ snapshot: null, log: new Map(), reading: 0, stood: false });
   const [, setEnded] = useState(0);
   const [movers] = useState(() => new Movers());
@@ -93,6 +98,13 @@ export function useCastLog(snapshot: HomeSnapshot | null, movement: Movement): C
     setFollowed({ ...followed, stood: true });
   }
 
+  // Home moves again and the board says it did not change: there is nothing to pass over
+  const waiting = followed.stood && !still;
+  useEffect(() => {
+    if (!waiting) return undefined;
+    return answers.subscribe(() => setFollowed((f) => ({ ...f, stood: false })));
+  }, [waiting, answers]);
+
   const now = Date.now();
   const end = nextEnd(followed.log, now);
   useEffect(() => {
@@ -101,10 +113,7 @@ export function useCastLog(snapshot: HomeSnapshot | null, movement: Movement): C
     return () => clearTimeout(timer);
   }, [end]);
 
-  return useMemo(
-    () => ({ movement, reading: String(followed.reading), log: followed.log, now, movers }),
-    [movement, followed, now, movers],
-  );
+  return { movement, reading: String(followed.reading), answers, log: followed.log, now, movers };
 }
 
 /** A run that ended cheers for a while, then rests; one that was over when Home opened rests. */

@@ -3,13 +3,14 @@
  * "+n teams rest" (`design/detail/cast.md`). A lead stands only where neither a card nor a widget is.
  */
 import type { HomeAction } from '../actions';
-import { cardOf, fill, staying } from '../cards';
-import { CELL, columnAt, floorOf, fits, HALF, GAP, shownColumns, slot, type Box, type Place } from '../layout';
+import { laidOut } from '../Board';
+import { fill } from '../cards';
+import { CELL, columnAt, floorOf, fits, HALF, GAP, slot, type Box, type Place } from '../layout';
 import type { HomeColumn, HomeSnapshot } from '../types';
 import { widgetOf } from '../widgets';
-import { MOVERS } from './cast';
 import { Character } from './Character';
-import { changedAt, shownState, useCast, type Cast } from './stage';
+import { Fades } from './Fades';
+import { useCast, type Cast } from './stage';
 
 /** The measures of `tokens.css`: how far the first is from the right edge, how high above the widgets, the step. */
 const AT = { right: 200, up: 188, step: 180, two: 36 };
@@ -20,16 +21,7 @@ const MOST = 3;
 
 /** How far down the cards of each column reach. */
 function reaches(box: Box, columns: HomeColumn[], rows: number, cast: Cast) {
-  const drawn = shownColumns(box, columns).map((column, i) => ({
-    cards: column.tickets.map((t) => {
-      const card = cardOf(t, new Set());
-      const state = card.cast && shownState(card.cast.state, cast.log.get(`ticket:${t.key}`), cast.now);
-      return { ...card, grows: card.grows || state === 'done' };
-    }),
-    room: floorOf(box, i, rows) - columnAt(box, i).cards,
-    status: column.status,
-  }));
-  const stay = staying(drawn, changedAt(cast.log), MOVERS);
+  const { drawn, stay } = laidOut(box, columns, rows, new Set(), cast);
   return drawn.map(({ cards, room, status }, i) => {
     const at = columnAt(box, i);
     const tall = fill(cards, room, status, stay);
@@ -44,13 +36,18 @@ export interface RestingTeamsProps {
   columns: HomeColumn[];
   places: readonly Place[];
   rows: number;
+  /** No connection: a team opens nothing. */
+  off: boolean;
   ask: (action: HomeAction) => void;
 }
 
-/**
- *
- */
-export function RestingTeams({ box, snapshot, columns, places, rows, ask }: RestingTeamsProps) {
+/** The row of resting leads; it fades when the last team starts to work. */
+export function RestingTeams(props: RestingTeamsProps) {
+  const some = Boolean(props.snapshot.restingTeams?.length && props.snapshot.project);
+  return <Fades>{some && <Row {...props} />}</Fades>;
+}
+
+function Row({ box, snapshot, columns, places, rows, off, ask }: RestingTeamsProps) {
   const cast = useCast();
   const teams = snapshot.restingTeams ?? [];
   const project = snapshot.project?.id;
@@ -79,7 +76,8 @@ export function RestingTeams({ box, snapshot, columns, places, rows, ask }: Rest
           type="button"
           className="cast-free"
           style={{ left: x, top: y }}
-          aria-label={`${team.name}: open its project`}
+          aria-label={`${team.name}: open its project. Resting`}
+          disabled={off}
           onClick={() => ask({ command: 'open-board', project })}
         >
           <Character role="lead" team={team} state="rest" size={166} subject={`team:${team.id}`} />

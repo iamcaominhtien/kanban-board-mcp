@@ -63,6 +63,25 @@
     transform: scale(0.92);
   }
 }
+/* a handover: the old role walks off, the next one walks in */
+.desk .cast-body.cast-leave {
+  animation: cast-leave 180ms var(--ease-out) forwards;
+}
+@keyframes cast-leave {
+  to {
+    transform: translateX(var(--space-40));
+    opacity: 0;
+  }
+}
+.desk .cast-body.cast-enter {
+  animation: cast-enter 240ms var(--ease-out);
+}
+@keyframes cast-enter {
+  from {
+    transform: translateX(var(--space-40));
+    opacity: 0;
+  }
+}
 
 .desk .face {
   display: grid;
@@ -95,6 +114,10 @@
   overflow: visible;
   padding-right: var(--size-118);
 }
+/* the step line stands at the foot */
+.desk .tk.tk-whole.tk-cast .tl {
+  margin-top: auto;
+}
 .desk .tk.tk-face {
   overflow: visible;
   padding-right: var(--space-64);
@@ -104,6 +127,9 @@
   position: absolute;
   right: var(--space-4);
   bottom: 0;
+}
+.desk .tk-cast > .face-letter {
+  bottom: var(--space-4);
 }
 .desk .tk-face > .face {
   position: absolute;
@@ -115,6 +141,38 @@
 .desk .cast-stand {
   position: absolute;
   z-index: var(--layer-widget);
+}
+/* a character on a widget is part of its click */
+.desk button.cast-hit {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+}
+.desk .cast-through {
+  pointer-events: none;
+}
+.desk .cast-here {
+  display: contents;
+}
+.desk .cast-gone > * {
+  pointer-events: none;
+  animation: cast-fade-out 180ms var(--ease-out) forwards;
+}
+.desk.is-live .cast-hit,
+.desk.is-live .face {
+  animation: cast-fade-in 180ms var(--ease-out);
+}
+@keyframes cast-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cast-fade-out {
+  to {
+    opacity: 0;
+  }
 }
 /* who asks stands at the upper right of "Your turn", who works on top of "Ticket" */
 .desk .cast-asks {

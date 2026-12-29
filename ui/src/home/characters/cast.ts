@@ -72,11 +72,13 @@ const STATE_WORDS: Record<CastState, string> = {
 
 /**
  * What the pointer shows and a screen reader says: "Security reviewer, Backend team, needs you".
- * An outside AI has no team to name.
+ * For an outside AI `team` is its client's own name, said in place of the role.
  */
 export function nameOf(role: string, team: string, state: CastState): string {
   const { sheet, name } = roleOf(role);
-  return [name, sheet === 'mcp' ? '' : team, STATE_WORDS[state]].filter(Boolean).join(', ');
+  const outside = sheet === 'mcp';
+  // an outside AI is called what its client is called
+  return [outside ? team || name : name, outside ? '' : team, STATE_WORDS[state]].filter(Boolean).join(', ');
 }
 
 export const FRAMES: Record<CastState, number> = { work: 16, ask: 16, done: 16, rest: 8, stuck: 8 };

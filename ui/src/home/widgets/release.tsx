@@ -55,7 +55,9 @@ export function Release(props: WidgetProps) {
           <Empty title="No release is running" words="Plan one in the app." />
         )}
       </Frame>
-      {release && props.state === 'ready' && <LeadOnRoad snapshot={props.snapshot!} release={release} />}
+      {release && props.state === 'ready' && (
+        <LeadOnRoad snapshot={props.snapshot!} release={release} off={props.off} onOpen={opener(props, release.key)} />
+      )}
     </>
   );
 }

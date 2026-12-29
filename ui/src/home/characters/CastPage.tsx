@@ -1,14 +1,15 @@
 /**
  * `?home=1&cast=1`: every character in every state, and with `&state=cast.…` Home itself on the sample readings that
- * lead to that state. Nothing is read from or written to the board.
+ * lead to that state. Nothing is read from or written to the board; what its header chooses is kept as on Home.
  */
 import { useState } from 'react';
 import type { AxiosAdapter, AxiosResponse } from 'axios';
 import { client } from '../../api/client';
 import '../assets/fonts/fonts.css';
 import '../home.css';
-import HomeApp from '../HomeApp';
+import HomeApp, { useNoSplash } from '../HomeApp';
 import '../tokens.css';
+import { Answers } from './answers';
 import type { CastState } from './cast';
 import { Character } from './Character';
 import { CAST_SAMPLES, type CastSample } from './samples';
@@ -64,8 +65,10 @@ const SIZES = [32, 52, 72, 118, 166, 300];
 /** Every role in every state, still, and one role at every size. */
 function Sheet() {
   const [movers] = useState(() => new Movers());
+  const [answers] = useState(() => new Answers());
+  useNoSplash();
   return (
-    <CastContext.Provider value={{ movement: 'still', reading: '', log: new Map(), now: 0, movers }}>
+    <CastContext.Provider value={{ movement: 'still', reading: '', answers, log: new Map(), now: 0, movers }}>
       <main className="desk cast-page">
         <ul>
           {Object.keys(CAST_SAMPLES).map((id) => (
@@ -105,9 +108,7 @@ function Sheet() {
   );
 }
 
-/**
- *
- */
+/** The page of every character, or Home on the sample readings of one state. */
 export default function CastPage({ state }: { state: string | null }) {
   const sample = state ? CAST_SAMPLES[state] : undefined;
   const [served] = useState(() => {

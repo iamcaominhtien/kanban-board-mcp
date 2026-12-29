@@ -83,8 +83,23 @@ function useMoves(box: Box, question: string, still: boolean) {
 /** The card with its character as it is drawn now: one that cheers gets a whole card, like one at work. */
 function dressed(card: CardView, cast: Cast): CardView {
   if (!card.cast) return card;
-  const state = shownState(card.cast.state, cast.log.get(`ticket:${card.key}`), cast.now);
-  return { ...card, grows: card.grows || state === 'done', cast: { ...card.cast, state } };
+  // the cards can be held under the pointer; the log follows the newest reading
+  const seen = cast.log.get(`ticket:${card.key}`);
+  const state = shownState(seen?.state ?? card.cast.state, seen, cast.now);
+  const role = seen?.role ?? card.cast.role;
+  return { ...card, grows: card.grows || state === 'done', cast: { ...card.cast, role, state } };
+}
+
+/** The columns on screen with the room each has, and which cards keep a whole one. */
+export function laidOut(box: Box, list: HomeColumn[], rows: number, reviews: ReadonlySet<string>, cast: Cast) {
+  const drawn = shownColumns(box, list).map((column, i) => ({
+    column,
+    cards: column.tickets.map((t) => dressed(cardOf(t, reviews), cast)),
+    floor: floorOf(box, i, rows),
+    room: floorOf(box, i, rows) - columnAt(box, i).cards,
+    status: column.status,
+  }));
+  return { drawn, stay: staying(drawn, changedAt(cast.log), MOVERS) };
 }
 
 interface ColumnProps extends Omit<BoardProps, 'columns' | 'rows' | 'question' | 'still' | 'reviews'> {
@@ -133,14 +148,7 @@ export function Board({ box, columns, rows, reviews, question = '', still = fals
   const root = useMoves(box, question, still);
   const cast = useCast();
   const list = props.state === 'ready' ? columns : EMPTY;
-  const drawn = shownColumns(box, list).map((column, i) => ({
-    column,
-    cards: column.tickets.map((t) => dressed(cardOf(t, reviews), cast)),
-    floor: floorOf(box, i, rows),
-    room: floorOf(box, i, rows) - columnAt(box, i).cards,
-    status: column.status,
-  }));
-  const stay = staying(drawn, changedAt(cast.log), MOVERS);
+  const { drawn, stay } = laidOut(box, list, rows, reviews, cast);
   return (
     <div ref={root}>
       {drawn.map(({ column, cards, floor }, i) => (

@@ -99,6 +99,10 @@ function card(o: Card = {}): HomeTicket {
     status: o.status ?? 'in-progress',
     why: state === 'ask' || state === 'stuck' ? 'waits' : 'running',
     note: o.line ?? 'Step 2 of 6',
+    // as a real run has them
+    tasksDone: 2,
+    tasksTotal: 6,
+    startedAt: '2026-10-14T14:01:00Z',
     worker: worker(o.team ?? 'Backend team', o.role ?? 'dev', state),
   });
 }

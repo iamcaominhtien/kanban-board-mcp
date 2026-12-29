@@ -178,7 +178,7 @@ function useFocusBoard(showNow: () => void) {
 }
 
 /** The boot splash of index.html goes: the painting is what Home shows while it starts. */
-function useNoSplash() {
+export function useNoSplash() {
   useEffect(() => {
     document.getElementById('kb-splash')?.remove();
     document.title = 'Home';
@@ -267,7 +267,7 @@ export default function HomeApp({ movement: forced, sample = false }: { movement
   const movement = state === 'offline' ? 'still' : allowed;
   // nothing but a character moves by itself with "Calm"
   const still = movement !== 'full';
-  const cast = useCastLog(data, movement);
+  const cast = useCastLog(data, movement, reading.answers);
   const now = useNow(data);
   const { opening, ask } = useAsk();
   useKeepProject(settings.project, sample ? undefined : data?.project?.id, change);
@@ -371,7 +371,15 @@ export default function HomeApp({ movement: forced, sample = false }: { movement
           />
         )}
         {!noProject && !nothing && data && (
-          <RestingTeams box={box} snapshot={data} columns={held.columns} places={places} rows={rows} ask={ask} />
+          <RestingTeams
+            box={box}
+            snapshot={data}
+            columns={held.columns}
+            places={places}
+            rows={rows}
+            off={off}
+            ask={ask}
+          />
         )}
       </main>
     </CastContext.Provider>
