@@ -70,10 +70,21 @@ impl StepWriter {
         let mut timer = self.inner.timer.lock().unwrap_or_else(|e| e.into_inner());
         if timer.as_ref().is_none_or(JoinHandle::is_finished) {
             let writer = self.clone();
-            *timer = Some(ctx::spawn(async move {
-                tokio::time::sleep(Duration::from_secs_f64(FLUSH_S)).await;
-                writer.flush().await;
-            }));
+            *timer = Some(ctx::spawn(async move { writer.later().await }));
+        }
+    }
+
+    /// The timer of the queued batch. What was added while it wrote found it still there and started no other, so it
+    /// goes on until nothing is left, and takes itself out while it holds the lock `add` looks through.
+    async fn later(&self) {
+        loop {
+            tokio::time::sleep(Duration::from_secs_f64(FLUSH_S)).await;
+            self.flush().await;
+            let mut timer = self.inner.timer.lock().unwrap_or_else(|e| e.into_inner());
+            if self.pending().is_empty() {
+                *timer = None;
+                return;
+            }
         }
     }
 
