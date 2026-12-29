@@ -606,3 +606,8 @@ button.rp-group-head:hover {
 .rp-main > .rl-chip {
   align-self: flex-start;
 }
+
+/* the chip and its note stand together */
+.rp-main > .rl-chip + .rl-note {
+  margin-top: -12px;
+}

@@ -365,12 +365,12 @@ function DoneCard({
   );
 }
 
-/** A ticket somebody accepted that the board cannot join yet: its reason, as the plain list says it. */
+/** A ticket the board cannot join yet: its reason, as the plain list says it. */
 function HeldCard({ ticket, viewer }: Readonly<{ ticket: ReleaseTicket; viewer: Viewer }>) {
   return (
     <section className="rp-aside" data-ticket={ticket.key} aria-label={`Cannot join yet: ${ticket.key}`}>
       <h2 className="rp-h3">Cannot join yet: {ticket.key}</h2>
-      <p>{`Accepted by ${who(ticket.accepted?.by ?? viewer.me, viewer.me)}.`}</p>
+      {ticket.accepted && <p>{`Accepted by ${who(ticket.accepted.by, viewer.me)}.`}</p>}
       <Note tone="bad">{ticket.reason?.text}</Note>
     </section>
   );

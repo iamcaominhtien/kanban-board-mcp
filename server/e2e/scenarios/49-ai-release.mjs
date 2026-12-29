@@ -1043,6 +1043,60 @@ export default {
       await releasePage().waitFor({ state: "detached" });
     });
 
+    // The states a release of three waiting tickets does not reach by itself: the same page on a changed answer.
+    await s.step("release page: a ticket set aside, one ticket, forty tickets all in", async () => {
+      const read = new RegExp(`/releases/${goalRelease}$`);
+      const look = async (name, change, check) => {
+        await p.route(read, async (route) => {
+          if (route.request().method() !== "GET") return route.continue();
+          const res = await route.fetch();
+          const body = await res.json();
+          change(body);
+          await route.fulfill({ response: res, json: body });
+        });
+        await openRelease(goalRelease);
+        await check(releasePage());
+        await s.shot(name);
+        await p.keyboard.press("Escape");
+        await releasePage().waitFor({ state: "detached" });
+        await p.unroute(read);
+        await p.reload();
+      };
+      await look(
+        "page-aside",
+        (body) => {
+          Object.assign(body.tickets[0], {
+            state: "set_aside",
+            attempts: 3,
+            reason: { code: "run_failed", by: "", text: "The filter is lost on a phone." },
+          });
+        },
+        async (page) => {
+          await page.getByRole("heading", { name: /^Set aside: / }).waitFor();
+          for (const name of [/^Leave it for later/, /^Try once more/, /^Accept anyway/])
+            await page.getByRole("button", { name }).first().waitFor();
+          await page.getByText("1 set aside").waitFor();
+        },
+      );
+      await look(
+        "page-one",
+        (body) => body.tickets.splice(1),
+        (page) => page.getByText("0 of 1 in, 1 waiting").waitFor(),
+      );
+      await look(
+        "page-many",
+        (body) => {
+          const [first] = body.tickets;
+          body.tickets = Array.from({ length: 40 }, (_, n) => ({ ...first, key: `${first.key}0${n}`, state: "in" }));
+        },
+        async (page) => {
+          await page.getByText(/^40 of 40 in/).waitFor();
+          const group = page.getByRole("button", { name: /Other/ }).first();
+          if ((await group.getAttribute("aria-expanded")) !== "false") throw new Error("a finished group is open");
+        },
+      );
+    });
+
     // Journey 2: a ticket is spoiled, the page says what is missing, and it turns ready once it is fixed.
     await s.step("plan: a spoiled ticket says what is missing, asks on Approve, and turns ready when fixed", async () => {
       const made = await api("GET", "/projects");

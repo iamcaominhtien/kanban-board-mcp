@@ -499,6 +499,12 @@ describe('releasepage.aside, what can go another way', () => {
     await shows('Cannot join yet: KAN-211', 'The folder of release 5.12 has changes.', 'Accepted, cannot join yet');
   });
 
+  it('a finished ticket the board cannot join says why, without "Accepted"', async () => {
+    show(without('KAN-211', { state: 'checking', reason: { code: 'refused', by: '', text: 'The branch is gone.' } }));
+    await shows('Cannot join yet: KAN-211', 'The branch is gone.', 'Checked, cannot join yet');
+    expect(words()).not.toContain('Accepted by');
+  });
+
   it('failed_accept: said on the card, and "Try again" opens the window', async () => {
     show();
     await waitFor(() => expect(button('Accept anyway')).toBeTruthy());
@@ -549,6 +555,12 @@ describe('releasepage.aside, what can go another way', () => {
 });
 
 describe('releasepage.page, the other states', () => {
+  it('vietnamese: titles with their marks are shown whole', async () => {
+    const title = 'Giữ bộ lọc khi người dùng quay lại trang, kể cả sau khi đóng trình duyệt';
+    show(without('KAN-201', { title }));
+    await shows(title);
+  });
+
   it('waiting, one and no_story: what the road and the rows say', async () => {
     show(release({ tickets: [row(205, { state: 'waiting', waitsFor: ['KAN-211'] })], asked: [], chose: [] }));
     await shows('0 of 1 in, 1 waiting', 'Waiting for KAN-211', 'Asked you 0 times, chose 0 times for you');
