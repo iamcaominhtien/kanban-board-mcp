@@ -91,7 +91,7 @@ function Note({
 /** The end of what a command printed, scrolled to its end. */
 function Output({ output }: Readonly<{ output: OutputView }>) {
   return (
-    // a long output scrolls: Chromium and Firefox let the keyboard reach such a box by themselves (e2e 49).
+    // a long output scrolls: Chromium (e2e 49) and Firefox let the keyboard reach such a box by themselves.
     // It is laid out from its end, so it opens there also when it is drawn before it is on the screen
     <pre className="ck-output" aria-label="End of the output">
       <div>

@@ -12,18 +12,6 @@
   min-width: 0;
 }
 
-/* what a browser gives a <dialog> by itself */
-dialog.page {
-  width: auto;
-  max-width: none;
-  height: auto;
-  max-height: none;
-  margin: 0;
-  border: 0;
-  padding: 0;
-  overflow: visible;
-}
-
 .crumb {
   display: flex;
   align-items: center;

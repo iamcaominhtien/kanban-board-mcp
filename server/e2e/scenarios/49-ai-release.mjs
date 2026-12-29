@@ -847,16 +847,29 @@ export default {
 
     await s.step("the release page covers the board, keeps its keys away, and Esc closes it", async () => {
       const page = p.getByTestId("release-page");
-      const about = await page.evaluate((el) => {
-        const now = getComputedStyle(el);
+      const covers = await page.evaluate((el) => {
         const [box, home] = [el, el.offsetParent].map((one) => one.getBoundingClientRect());
-        return {
-          covers: Math.abs(box.width - home.width) < 3 && Math.abs(box.height - home.height) < 3,
-          bare: [now.borderTopWidth, now.paddingTop, now.marginTop].every((size) => size === "0px"),
-        };
+        return ["left", "top", "width", "height"].every((side) => Math.abs(box[side] - home[side]) < 3);
       });
-      if (!about.covers || !about.bare) throw new Error(`the page does not cover the board: ${JSON.stringify(about)}`);
-      await p.getByRole("dialog", { name: `Release ${goalRelease}` }).waitFor();
+      if (!covers) throw new Error("the page does not cover the board");
+      await p.getByRole("region", { name: `Release ${goalRelease}` }).waitFor();
+      // a click on plain text gives the focus to nothing: the keyboard scrolls the page and goes on from there
+      const size = p.viewportSize();
+      await p.setViewportSize({ width: size.width, height: 420 });
+      await page.getByText("Clear", { exact: true }).click();
+      const at = () =>
+        page.evaluate(() => {
+          const now = document.activeElement;
+          return { free: now === document.body, crumb: Boolean(now?.closest("nav")) };
+        });
+      if (!(await at()).free) throw new Error("a click on plain text gives the focus to the page");
+      await p.keyboard.press("PageDown");
+      await p.waitForFunction(() =>
+        [...document.querySelectorAll('[data-testid="release-page"] *')].some((one) => one.scrollTop > 0),
+      );
+      await p.keyboard.press("Tab");
+      if ((await at()).crumb) throw new Error("Tab after a click goes back to the top of the page");
+      await p.setViewportSize(size);
       // the page keeps the board's own keys away: N would open the notifications
       await page.getByRole("button", { name: "More" }).focus();
       await p.keyboard.press("n");
@@ -864,7 +877,9 @@ export default {
       // with the chat of the board open beside it, one Esc closes both: a fault of the app, older than this step
       await p.keyboard.press("Escape");
       await page.waitFor({ state: "detached" });
-      await p.getByRole("button", { name: new RegExp(`${goalRelease} `) }).first().click();
+      const card = p.getByRole("button", { name: new RegExp(`${goalRelease} `) }).first();
+      await p.waitForFunction((el) => el === document.activeElement, await card.elementHandle());
+      await card.click();
       await page.getByText("Clear", { exact: true }).waitFor();
     });
 

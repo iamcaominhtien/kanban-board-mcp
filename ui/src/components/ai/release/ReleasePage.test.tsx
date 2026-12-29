@@ -1162,15 +1162,13 @@ describe('release.ask', () => {
     expect(focused()).toBe(close);
   });
 
-  it('the page counts as an open dialog, and with a window over it there are two', async () => {
+  it('the page counts as open over the board, and with a window over it there are two', async () => {
     show(release());
     await shows('Running');
-    const releasePage = dialog('Release KAN-200');
+    const releasePage = screen.getByRole('region', { name: 'Release KAN-200' });
     expect(releasePage).toBe(screen.getByTestId('release-page'));
     expect([...document.querySelectorAll(OPEN_DIALOG)]).toEqual([releasePage]);
     expect(releasePage.matches(ROLE_DIALOG)).toBe(true);
-    // the chat beside the page stays in use
-    expect(releasePage.hasAttribute('aria-modal')).toBe(false);
     fireEvent.click(button('Close'));
     expect(document.querySelectorAll(OPEN_DIALOG)).toHaveLength(2);
   });
