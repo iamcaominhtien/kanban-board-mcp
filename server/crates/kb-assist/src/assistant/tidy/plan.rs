@@ -294,31 +294,88 @@ fn moved(field: &str, old: Value, new: &str) -> Value {
     json!({"field": field, "old": old, "new": new})
 }
 
+/// What one item of the AI comes to: the change and what was looked at, or why the server leaves it out.
+type Read = Result<(Value, Vec<&'static str>), &'static str>;
+
+/// A tag the project already uses, for a ticket without it.
+fn read_tag(board: &Board, t: &ticket::Model, word: &str) -> Read {
+    if !board.tags().contains(word) {
+        return Err("unknown tag");
+    }
+    if board::tags_of(t).iter().any(|tag| tag == word) {
+        return Err("the value it already has");
+    }
+    Ok((json!({ "tag": word }), vec![]))
+}
+
+/// A link between two tickets of which one names the other.
+fn read_link(t: &ticket::Model, other: &ticket::Model) -> Read {
+    if board::linked(t, &other.id) {
+        return Err("the value it already has");
+    }
+    if !board::names_key(t, &other.id) && !board::names_key(other, &t.id) {
+        return Err("neither ticket names the other");
+    }
+    Ok((json!({"link": {"ticket_id": other.id, "type": RELATION}}), vec!["named"]))
+}
+
+/// Another due date, not before the start of the ticket.
+fn read_due_date(t: &ticket::Model, word: &str) -> Read {
+    let date = clean_date(Some(word), "Due date").ok().flatten().ok_or("not a date")?;
+    if t.due_date.as_deref() == Some(date.as_str()) {
+        return Err("the value it already has");
+    }
+    let start = t.start_date.as_deref().and_then(|s| s.get(..10));
+    if start.is_some_and(|start| date.get(..10).is_some_and(|due| due < start)) {
+        return Err("a date before the start");
+    }
+    Ok((moved("due_date", json!(t.due_date), &date), vec!["date"]))
+}
+
+/// Closing `t` as a duplicate of `keeps`, where an Undo could take all of it back.
+fn read_duplicate(board: &Board, t: &ticket::Model, keeps: &ticket::Model) -> Read {
+    let parent = t.parent_id.as_deref().and_then(|p| board.ticket(p));
+    if !is_open(keeps) {
+        return Err("the ticket that would go on is closed");
+    }
+    // closing takes a pending mark and a child ticket cannot be dropped: neither could be taken back
+    let child = parent.is_some_and(|p| p.r#type != "story");
+    if t.pending || child || t.r#type == "release" || board.has_open_children(&t.id) {
+        return Err("this ticket cannot be closed by Board AI");
+    }
+    if !matches!(t.status.as_str(), "backlog" | "todo" | "in-progress") {
+        return Err("this ticket cannot be closed by Board AI");
+    }
+    Ok((json!({"duplicate_of": keeps.id, "old_status": t.status}), vec!["open_both"]))
+}
+
+/// Criteria for a ticket that has none and was not started.
+fn read_criteria(t: &ticket::Model, new: &Value) -> Read {
+    if !board::list(&t.acceptance_criteria).is_empty() || !board::not_started(t) {
+        return Err("the ticket has criteria, or it was started");
+    }
+    let lines = new.as_array().map(Vec::as_slice).unwrap_or_default();
+    let criteria: Vec<String> = lines
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|line| printable(line).trim().chars().take(CRITERION_MAX).collect::<String>())
+        .filter(|line| !line.is_empty())
+        .take(CRITERIA_MAX)
+        .collect();
+    if criteria.is_empty() {
+        return Err("no criteria to write");
+    }
+    Ok((json!({ "criteria": criteria }), vec!["criteria"]))
+}
+
 /// The change and what was looked at, or why the server leaves the item out.
-fn read(board: &Board, kind: Kind, t: &ticket::Model, new: &Value) -> Result<(Value, Vec<&'static str>), &'static str> {
+fn read(board: &Board, kind: Kind, t: &ticket::Model, new: &Value) -> Read {
     let word = new.as_str().map(str::trim).unwrap_or_default();
     let other = || board.ticket(word).filter(|o| o.id != t.id).ok_or("unknown ticket");
     let same = |now: Option<&str>| if now == Some(word) { Err("the value it already has") } else { Ok(()) };
     let got = match kind {
-        Kind::Tag => {
-            if !board.tags().contains(word) {
-                return Err("unknown tag");
-            }
-            if board::tags_of(t).iter().any(|tag| tag == word) {
-                return Err("the value it already has");
-            }
-            (json!({ "tag": word }), vec![])
-        }
-        Kind::Link => {
-            let other = other()?;
-            if board::linked(t, &other.id) {
-                return Err("the value it already has");
-            }
-            if !board::names_key(t, &other.id) && !board::names_key(other, &t.id) {
-                return Err("neither ticket names the other");
-            }
-            (json!({"link": {"ticket_id": other.id, "type": RELATION}}), vec!["named"])
-        }
+        Kind::Tag => read_tag(board, t, word)?,
+        Kind::Link => read_link(t, other()?)?,
         Kind::Comment => {
             if word.is_empty() || word.chars().count() > COMMENT_MAX {
                 return Err("no comment to write");
@@ -336,17 +393,7 @@ fn read(board: &Board, kind: Kind, t: &ticket::Model, new: &Value) -> Result<(Va
             same(Some(&t.priority))?;
             (moved("priority", json!(t.priority), word), vec![])
         }
-        Kind::DueDate => {
-            let date = clean_date(Some(word), "Due date").ok().flatten().ok_or("not a date")?;
-            if t.due_date.as_deref() == Some(date.as_str()) {
-                return Err("the value it already has");
-            }
-            let start = t.start_date.as_deref().and_then(|s| s.get(..10));
-            if start.is_some_and(|start| date.get(..10).is_some_and(|due| due < start)) {
-                return Err("a date before the start");
-            }
-            (moved("due_date", json!(t.due_date), &date), vec!["date"])
-        }
+        Kind::DueDate => read_due_date(t, word)?,
         Kind::Assign => {
             let member = member_of(board, word).ok_or("unknown member")?;
             same(t.assignee.as_deref())?;
@@ -363,39 +410,8 @@ fn read(board: &Board, kind: Kind, t: &ticket::Model, new: &Value) -> Result<(Va
             same(Some(&t.status))?;
             (moved("status", json!(t.status), word), vec![])
         }
-        Kind::Duplicate => {
-            let keeps = other()?;
-            let parent = t.parent_id.as_deref().and_then(|p| board.ticket(p));
-            if !is_open(keeps) {
-                return Err("the ticket that would go on is closed");
-            }
-            // closing takes a pending mark and a child ticket cannot be dropped: neither could be taken back
-            let child = parent.is_some_and(|p| p.r#type != "story");
-            if t.pending || child || t.r#type == "release" || board.has_open_children(&t.id) {
-                return Err("this ticket cannot be closed by Board AI");
-            }
-            if !matches!(t.status.as_str(), "backlog" | "todo" | "in-progress") {
-                return Err("this ticket cannot be closed by Board AI");
-            }
-            (json!({"duplicate_of": keeps.id, "old_status": t.status}), vec!["open_both"])
-        }
-        Kind::Criteria => {
-            if !board::list(&t.acceptance_criteria).is_empty() || !board::not_started(t) {
-                return Err("the ticket has criteria, or it was started");
-            }
-            let lines = new.as_array().map(Vec::as_slice).unwrap_or_default();
-            let criteria: Vec<String> = lines
-                .iter()
-                .filter_map(Value::as_str)
-                .map(|line| printable(line).trim().chars().take(CRITERION_MAX).collect::<String>())
-                .filter(|line| !line.is_empty())
-                .take(CRITERIA_MAX)
-                .collect();
-            if criteria.is_empty() {
-                return Err("no criteria to write");
-            }
-            (json!({ "criteria": criteria }), vec!["criteria"])
-        }
+        Kind::Duplicate => read_duplicate(board, t, other()?)?,
+        Kind::Criteria => read_criteria(t, new)?,
         Kind::Start => {
             let team = member_of(board, word).filter(|m| m.kind == "ai").ok_or("unknown team")?;
             let theirs = t.assignee.as_deref().is_none_or(|a| a == team.id);

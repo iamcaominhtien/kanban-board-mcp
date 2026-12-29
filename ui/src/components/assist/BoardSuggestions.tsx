@@ -883,6 +883,15 @@ function atWork(item: BoardAction): string {
 /** The question asked once more before a team starts, or before an Undo stops one. */
 export function AskOnce({ asking, answers }: { asking: Asking; answers: SuggestionAnswers }) {
   const notNow = useRef<HTMLButtonElement>(null);
+  const over = useRef<HTMLDivElement>(null);
+  const { cancelAsk } = answers;
+  // a click beside the question closes it; the keyboard has Esc and "Not now"
+  useEffect(() => {
+    const around = over.current;
+    const beside = (e: MouseEvent) => e.target === around && cancelAsk();
+    around?.addEventListener('click', beside);
+    return () => around?.removeEventListener('click', beside);
+  }, [cancelAsk]);
   useEffect(() => {
     const asker = document.activeElement;
     notNow.current?.focus();
@@ -910,11 +919,7 @@ export function AskOnce({ asking, answers }: { asking: Asking; answers: Suggesti
   }
   if (asking.sending) yes = what === 'start' ? 'Starting' : 'Stopping';
   return (
-    <div
-      className="bh-ask-over"
-      onClick={(e) => e.target === e.currentTarget && answers.cancelAsk()}
-      role="presentation"
-    >
+    <div ref={over} className="bh-ask-over">
       <div className="bh-ask-box" role="alertdialog" aria-label={title}>
         <h3 className="bh-h">{title}</h3>
         <p>{words}</p>
