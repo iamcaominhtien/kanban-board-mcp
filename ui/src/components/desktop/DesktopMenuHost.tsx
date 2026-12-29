@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAssist } from '../assist/AssistContext';
 import { useToast } from '../Toast';
+import type { HomeAction } from '../../home/actions';
 import { emitAppCommand, useAppCommand, type AppCommand } from '../../utils/appCommands';
 import { AboutWindow, KeyboardShortcutsWindow, ReportIssueWindow, WhatsNewWindow } from './DesktopWindows';
 
@@ -11,6 +12,8 @@ interface Props {
   view: MenuView;
   onSettings: (target: { page?: string; setting?: string }) => void;
   onNewTicket: () => void;
+  /** Something a click on Home asks for: a ticket, a board, a column or a new ticket of one project. */
+  onHome: (action: HomeAction) => void;
   /** Shows a view and closes anything above it (Settings, the AI members page). */
   onView: (view: MenuView) => void;
 }
@@ -30,25 +33,30 @@ const SCREEN_FOR: Record<string, MenuView | 'current'> = {
  * (new project, new idea, new Docs page, Find in Board, Ask AI) is sent on as an app command that screen listens for.
  * Renders nothing in the browser version.
  */
-export function DesktopMenuHost({ view, onSettings, onNewTicket, onView }: Props) {
+export function DesktopMenuHost({ view, onSettings, onNewTicket, onHome, onView }: Props) {
   const api = window.electronAPI;
   const toast = useToast();
   const assist = useAssist();
   const [open, setOpen] = useState<Window | null>(null);
-  const latest = useRef({ view, onSettings, onNewTicket, onView, toast });
-  latest.current = { view, onSettings, onNewTicket, onView, toast };
+  const latest = useRef({ view, onSettings, onNewTicket, onHome, onView, toast });
+  latest.current = { view, onSettings, onNewTicket, onHome, onView, toast };
 
   useEffect(() => api?.setAppState?.({ view }), [api, view]);
 
   useEffect(() => {
     if (!api?.onAppCommand) return undefined;
-    return api.onAppCommand((msg: AppCommand) => {
+    const stop = api.onAppCommand((msg: AppCommand) => {
       const l = latest.current;
       switch (msg.command) {
         case 'settings':
           return l.onSettings({ page: msg.page as string | undefined, setting: msg.setting as string | undefined });
         case 'new-ticket':
-          return l.onNewTicket();
+          // from the menu: in the project on screen; from Home: in the one Home shows
+          return msg.project ? l.onHome(msg as unknown as HomeAction) : l.onNewTicket();
+        case 'open-ticket':
+        case 'open-board':
+        case 'open-column':
+          return l.onHome(msg as unknown as HomeAction);
         case 'view':
           return l.onView(msg.view as MenuView);
         case 'toast': {
@@ -83,6 +91,8 @@ export function DesktopMenuHost({ view, onSettings, onNewTicket, onView }: Props
         }
       }
     });
+    api.appCommandsReady?.();
+    return stop;
   }, [api]);
 
   useAppCommand('ask-ai', () => {

@@ -36,7 +36,9 @@ const {
   askBeforeLosingDrafts,
   copyText,
   pickDataFolder,
+  mayChangeBoard,
 } = require('./main-helpers');
+const { createHomeWindow } = require('./home-window');
 
 // Profiler records timestamps for each startup milestone.
 // Logs are emitted to the console as [startup] <stage> +<N>ms
@@ -232,6 +234,19 @@ function createWindow() {
       sandbox: true,
     },
   };
+  // View › Home. Not one of `docsWindows`: Home only reads, so it gets no secret to change the board with
+  uiIndexFile = uiPath;
+  // smaller than this the board and its widgets no longer fit
+  homeWindowOptions = { ...childWindowOptions, width: 1440, height: 900, minWidth: 1024, minHeight: 640, title: 'Home', backgroundColor: '#0e1a3a' };
+  wireHomeWindow = (win) => {
+    win.webContents.setWindowOpenHandler(({ url }) => {
+      if (!isAppUrl(url, appUrl)) void openExternalSafely(shell, url);
+      return { action: 'deny' };
+    });
+    win.webContents.on('will-navigate', (event) => event.preventDefault());
+    // the page is titled "Kanban Board"; this window stays "Home"
+    win.on('page-title-updated', (event) => event.preventDefault());
+  };
   const wireChildWindow = (win) => {
     docsWindows.add(win);
     win.webContents.on('will-prevent-unload', askBeforeLosingDrafts(dialog, win));
@@ -307,6 +322,8 @@ function createWindow() {
     mainWindow.webContents.openDevTools();
   }
 
+  const appPage = mainWindow.webContents;
+  appPage.on('did-navigate', () => home.reloading(appPage));
   mainWindow.on('closed', () => {
     mainWindow = null;
     refreshMenu();
@@ -332,6 +349,22 @@ function refreshMenu() {
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
+
+// Set when the app's window is first made: what the Home window needs of it
+let uiIndexFile = '';
+let homeWindowOptions = {};
+let wireHomeWindow = () => undefined;
+const home = createHomeWindow({
+  BrowserWindow,
+  options: () => homeWindowOptions,
+  indexFile: () => uiIndexFile,
+  wire: (win) => wireHomeWindow(win),
+  getMain: () => mainWindow,
+  createMain: () => createWindow(),
+  send: (message) => sendToPage(message),
+});
+ipcMain.on('home-action', (event, action) => home.ask(event, action));
+ipcMain.on('app-commands-ready', (event) => home.ready(event));
 
 function sendToPage(message) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -398,6 +431,8 @@ function handleMenuCommand(id, payload) {
   if (action.type === 'link') return void openLink(action.url);
   if (action.type === 'renderer') return sendToPage(action.message);
   switch (action.name) {
+    case 'open-home':
+      return void home.open();
     case 'open-logs':
       return void openFolder(logsDir());
     case 'open-data':
@@ -540,10 +575,7 @@ ipcMain.handle('get-backend-port', () => backendPort);
 // IPC: the page asks for the secret that lets it change the board (server/api_secret.py). Synchronous, so the first
 // request already carries it; only the app's own window gets an answer.
 ipcMain.on('get-api-secret', (event) => {
-  const own =
-    (mainWindow && event.sender === mainWindow.webContents) ||
-    [...docsWindows].some((w) => !w.isDestroyed() && event.sender === w.webContents);
-  event.returnValue = own ? apiSecret : '';
+  event.returnValue = mayChangeBoard(event.sender, mainWindow, docsWindows) ? apiSecret : '';
 });
 
 // IPC: renderer asks to start the backend again after a failure ("Try again" on the splash)
@@ -553,6 +585,7 @@ ipcMain.handle('retry-backend', async () => {
   if (backendPort && backendProcess) {
     // Already running: just tell the (possibly reloaded) renderer again
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('backend-ready', backendPort);
+    home.tell('backend-ready', backendPort);
     return;
   }
   backendLaunching = true;
@@ -647,6 +680,7 @@ function launchBackend() {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('backend-ready', port);
       }
+      home.tell('backend-ready', port);
 
       profiler.mark('backend-ready-sent');
       console.log('[startup] summary', JSON.stringify(profiler.summary()));
@@ -689,7 +723,8 @@ if (exportArgs) {
     void launchBackend(); // it catches its own errors and shows them in the window
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      // Home alone is not the app: a click on the dock icon brings the app's window back
+      if (BrowserWindow.getAllWindows().length === 0 || (!mainWindow && home.isOpen())) createWindow();
     });
   });
 }

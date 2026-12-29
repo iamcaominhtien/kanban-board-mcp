@@ -621,7 +621,17 @@ async function pickDataFolder(dialog, win, startIn, remember) {
   return result.filePaths[0];
 }
 
+/**
+ * Whether the page asking may have the secret that lets it change the board: the app's window and its Docs windows.
+ * Home only reads, and gets none.
+ */
+function mayChangeBoard(sender, mainWindow, docsWindows) {
+  if (mainWindow && sender === mainWindow.webContents) return true;
+  return [...docsWindows].some((w) => !w.isDestroyed() && sender === w.webContents);
+}
+
 module.exports = {
+  mayChangeBoard,
   copyText,
   pickDataFolder,
   askBeforeLosingDrafts,

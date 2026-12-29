@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Days, Local, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Local, NaiveTime, TimeZone, Utc};
 use sea_orm::{FromQueryResult, QueryOrder};
 use serde_json::Value;
 
@@ -188,8 +188,7 @@ impl Board {
     pub async fn load(session: &Session, asked: &Asked) -> ApiResult<Self> {
         let person = asked.person.clone();
         let now = kb_base::time::now();
-        let days = Days::new(u64::try_from(asked.days).unwrap_or(1));
-        let from = now.checked_sub_days(days).unwrap_or(now);
+        let from = asked.days.from(now);
         let members: Vec<member::Model> = member::Entity::find().all(session).await?;
         let nobody = nobody_yet(&members);
         let all = kb_board::projects::list_projects(session).await?;

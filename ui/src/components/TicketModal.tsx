@@ -231,6 +231,8 @@ type TicketModalProps =
       mode: 'create';
       ticket?: undefined;
       onSave: (data: CreateTicketData) => Promise<void> | void;
+      /** Told whether the form holds typed words that closing it would throw away. */
+      onTyped?: (typed: boolean) => void;
       onDelete?: undefined;
       onClose: () => void;
       allTickets?: Ticket[];
@@ -243,6 +245,7 @@ type TicketModalProps =
       mode: 'view' | 'edit';
       ticket: Ticket;
       onSave?: undefined;
+      onTyped?: undefined;
       onDelete?: (id: string) => void;
       onClose: () => void;
       allTickets?: Ticket[];
@@ -304,6 +307,7 @@ function TicketModalInner({
   onSave,
   onDelete,
   onClose,
+  onTyped,
   allTickets = [],
   onOpenTicket,
   onOpenDocsPage,
@@ -610,6 +614,10 @@ function TicketModalInner({
   const [askLeave, setAskLeave] = useState(false);
   const typed = !ticket && [title, description, tagsText, version].some((words) => words.trim() !== '');
   const asking = askLeave && typed;
+  useEffect(() => {
+    onTyped?.(typed);
+    return () => onTyped?.(false);
+  }, [typed, onTyped]);
   function keepWriting() {
     setAskLeave(false);
     titleInputRef.current?.focus();

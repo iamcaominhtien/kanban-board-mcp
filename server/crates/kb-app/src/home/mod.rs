@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Datelike, Utc};
+use chrono::{DateTime, Datelike, Days, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -30,6 +30,8 @@ use board::{Board, Person};
 const DEFAULT_DAYS: i64 = 7;
 /// The longest period a request may ask for.
 const MOST_DAYS: i64 = 90;
+/// The word that asks for every ticket, however old: what Home's "Show all" reads.
+const ALL_DAYS: &str = "all";
 /// How long one answer is given again to the same question, so that open pages asking at once cost one reading.
 const KEPT_FOR: Duration = Duration::from_secs(1);
 
@@ -41,12 +43,47 @@ pub struct Params {
     since: Option<String>,
 }
 
+/// How far back a question looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Period {
+    /// The last so many days, 1 to [`MOST_DAYS`].
+    Days(i64),
+    /// Every ticket; the counts by day still stop at [`MOST_DAYS`].
+    All,
+}
+
+impl Period {
+    /// The days a count by day goes back.
+    fn days(self) -> i64 {
+        match self {
+            Period::Days(days) => days,
+            Period::All => MOST_DAYS,
+        }
+    }
+
+    /// The oldest change a column still shows.
+    fn from(self, now: DateTime<Utc>) -> DateTime<Utc> {
+        match self {
+            Period::Days(days) => now.checked_sub_days(Days::new(u64::try_from(days).unwrap_or(1))).unwrap_or(now),
+            Period::All => DateTime::<Utc>::MIN_UTC,
+        }
+    }
+
+    /// The period as the answer writes it back: the number, or the word.
+    fn value(self) -> Value {
+        match self {
+            Period::Days(days) => json!(days),
+            Period::All => json!(ALL_DAYS),
+        }
+    }
+}
+
 /// What a request asks for, once read.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Asked {
     person: Person,
     project: Option<String>,
-    days: i64,
+    days: Period,
     since: Option<DateTime<Utc>>,
 }
 
@@ -70,11 +107,15 @@ static STORED: LazyLock<Mutex<HashMap<Asked, Slot>>> = LazyLock::new(|| Mutex::n
 
 fn read(params: Params) -> Result<Asked, ApiError> {
     let days = match params.days.as_deref() {
-        None => DEFAULT_DAYS,
-        Some(text) => text.parse::<i64>().ok().filter(|days| (1..=MOST_DAYS).contains(days)).ok_or_else(|| {
-            let msg = format!("Input should be a whole number from 1 to {MOST_DAYS}");
-            ApiError::validation(&["query", "days"], msg, "int_range")
-        })?,
+        None => Period::Days(DEFAULT_DAYS),
+        Some(ALL_DAYS) => Period::All,
+        Some(text) => {
+            let days = text.parse::<i64>().ok().filter(|days| (1..=MOST_DAYS).contains(days));
+            Period::Days(days.ok_or_else(|| {
+                let msg = format!("Input should be a whole number from 1 to {MOST_DAYS}");
+                ApiError::validation(&["query", "days"], msg, "int_range")
+            })?)
+        }
     };
     let since = match params.since.as_deref() {
         None => None,
@@ -93,7 +134,7 @@ fn read(params: Params) -> Result<Asked, ApiError> {
 /// `GET /api/home?project=&days=&since=`: the answer the Home screen is drawn from, with an `ETag`.
 ///
 /// `project` picks the board whose columns are shown (the first with open work when left out), `days` how far back the
-/// columns and the token counts look (1 to 90), `since` the time the person was last here.
+/// columns and the token counts look (1 to 90, or `all` for every ticket), `since` the time the person was last here.
 ///
 /// # Errors
 /// 404 for a project that does not exist or that the person may not see, 422 for a value that cannot be read.
@@ -146,7 +187,7 @@ async fn build(asked: &Asked) -> ApiResult<Answer> {
     let mut body = json!({
         "project": project,
         "projects": lists::projects(&board),
-        "days": asked.days,
+        "days": asked.days.value(),
         "columns": columns,
         "questions": board.questions,
         "reviews": lists::reviews(&board),
@@ -161,7 +202,7 @@ async fn build(asked: &Asked) -> ApiResult<Answer> {
         "people": lists::people(&board),
         "day": spend::day(&session, &board).await?,
         "usage": spend::usage(&session, &board).await?,
-        "tokens_by_day": spend::tokens_by_day(&session, &board, asked.days).await?,
+        "tokens_by_day": spend::tokens_by_day(&session, &board, asked.days.days()).await?,
         "context": lists::context(&board),
         "release": release::current(&session, &board).await?,
         "away": asked.since.map(|since| lists::away(&board, since)),

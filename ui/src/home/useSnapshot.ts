@@ -1,0 +1,195 @@
+/**
+ * Reads `GET /api/home` and keeps it fresh: on every event of the server, and every few seconds in case an event was
+ * lost. An answer that did not change changes nothing on the page, so nothing is drawn again. A hidden page reads
+ * nothing.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { client } from '../api/client';
+import { resolveOrigin } from '../api/resolveOrigin';
+import type { HomeSnapshot, Period } from './types';
+
+/** How often the page asks when no event says anything changed. */
+export const POLL_MS = 5000;
+/** A server that does not answer in this time is not there. */
+const TIMEOUT_MS = 4000;
+/** A burst of events asks once. */
+const BURST_MS = 150;
+const RECONNECT_MS = 3000;
+
+export interface Reading {
+  data: HomeSnapshot | null;
+  /**
+   * `failed`: nothing could be read. `offline`: what is shown is the last answer, and `since` says when it was given.
+   */
+  state: 'loading' | 'ready' | 'failed' | 'offline';
+  /** The time of the last good answer. */
+  since: number | null;
+  retry: () => void;
+}
+
+interface Question {
+  project: string | null;
+  days: Period;
+}
+
+const statusOf = (error: unknown): number | undefined =>
+  (error as { response?: { status?: number } } | null)?.response?.status;
+
+/** A 200 from something that is not this server (a sign-in page of a network, a proxy's page) is no answer. */
+function isBoard(data: unknown): data is HomeSnapshot {
+  const answer = data as Partial<HomeSnapshot> | null;
+  return Array.isArray(answer?.columns) && Array.isArray(answer?.projects);
+}
+
+type Shown = Omit<Reading, 'retry'>;
+type Show = (next: (shown: Shown) => Shown) => void;
+
+/** What is shown after an answer said "not changed": only a state that said something else changes. */
+const unchanged =
+  (since: number) =>
+  (shown: Shown): Shown =>
+    shown.state === 'ready' ? shown : { ...shown, state: 'ready', since };
+
+/** What is shown after no answer came: the last one, said to be old, or that there is none. */
+const unanswered =
+  (good: number | null) =>
+  (shown: Shown): Shown => {
+    const state = shown.data ? 'offline' : 'failed';
+    return shown.state === state ? shown : { ...shown, state, since: good ?? shown.since };
+  };
+
+/** Calls `onEvent` for every event of the server, and connects again when the line drops. Returns how to stop. */
+function onEvents(onEvent: () => void): () => void {
+  if (typeof EventSource === 'undefined') return () => undefined;
+  let live = true;
+  let reconnect: ReturnType<typeof setTimeout> | undefined;
+  let events: EventSource;
+  const connect = () => {
+    if (!live) return;
+    events = new EventSource(`${resolveOrigin()}/events`);
+    events.onmessage = onEvent;
+    events.onopen = onEvent;
+    events.onerror = () => {
+      events.close();
+      onEvent();
+      reconnect = setTimeout(connect, RECONNECT_MS);
+    };
+  };
+  connect();
+  return () => {
+    live = false;
+    clearTimeout(reconnect);
+    events.close();
+  };
+}
+
+/**
+ * Asks one question again and again until stopped.
+ * @param question - The project and the period.
+ * @param set - Takes what is now to show.
+ * @param gone - Called when the asked project is not there any more.
+ * @returns `ask` reads again at once, forgetting the last answer's tag; `stop` ends it.
+ */
+function watch({ project, days }: Question, set: Show, gone: () => void) {
+  let live = true;
+  let running = false;
+  let again = false;
+  let etag = '';
+  let good: number | null = null;
+  let burst: ReturnType<typeof setTimeout> | undefined;
+
+  async function once() {
+    try {
+      const response = await client.get<HomeSnapshot>('/api/home', {
+        params: { project: project ?? undefined, days },
+        headers: etag ? { 'If-None-Match': etag } : {},
+        validateStatus: (status) => status === 200 || status === 304,
+        timeout: TIMEOUT_MS,
+      });
+      if (!live) return;
+      if (response.status === 200 && !isBoard(response.data)) {
+        etag = '';
+        return set(unanswered(good));
+      }
+      const at = Date.now();
+      good = at;
+      if (response.status !== 200) return set(unchanged(at));
+      etag = String(response.headers.etag ?? '');
+      set(() => ({ data: response.data, state: 'ready', since: at }));
+    } catch (error) {
+      if (!live) return;
+      if (project && statusOf(error) === 404) {
+        // the old board goes with its project: kept, it would name that project as Home's own again
+        set(() => ({ data: null, state: 'loading', since: null }));
+        return gone();
+      }
+      etag = '';
+      set(unanswered(good));
+    }
+  }
+
+  async function read() {
+    if (!live || document.visibilityState === 'hidden') return;
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    do {
+      again = false;
+      await once();
+    } while (again && live);
+    running = false;
+  }
+
+  const soon = () => {
+    clearTimeout(burst);
+    burst = setTimeout(() => void read(), BURST_MS);
+  };
+  const seen = () => void read();
+  document.addEventListener('visibilitychange', seen);
+  const poll = setInterval(seen, POLL_MS);
+  void read();
+  const stopEvents = onEvents(soon);
+
+  return {
+    ask: () => {
+      etag = '';
+      void read();
+    },
+    stop: () => {
+      live = false;
+      clearInterval(poll);
+      clearTimeout(burst);
+      stopEvents();
+      document.removeEventListener('visibilitychange', seen);
+    },
+  };
+}
+
+/**
+ * The board Home shows.
+ * @param question - The project (`null`: the server picks) and the period.
+ * @param ready - False while the desktop app is still starting its server.
+ * @param onGone - Called when the asked project is not there any more.
+ */
+export function useSnapshot({ project, days }: Question, ready: boolean, onGone: () => void): Reading {
+  const [reading, setReading] = useState<Shown>({ data: null, state: 'loading', since: null });
+  const ask = useRef<() => void>(() => undefined);
+  const gone = useRef(onGone);
+  gone.current = onGone;
+
+  useEffect(() => {
+    if (!ready) return undefined;
+    const watching = watch({ project, days }, setReading, () => gone.current());
+    ask.current = watching.ask;
+    return watching.stop;
+  }, [project, days, ready]);
+
+  const retry = useCallback(() => {
+    setReading((r) => (r.state === 'failed' ? { ...r, state: 'loading' } : r));
+    ask.current();
+  }, []);
+
+  return { ...reading, retry };
+}

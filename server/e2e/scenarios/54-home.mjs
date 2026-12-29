@@ -1,0 +1,161 @@
+import { ensureProject, createTicket } from '../lib/ui.mjs';
+
+// Home (gh-508): the painting, the board and its two widgets, at `?home=1`. In a browser every click opens the app in
+// a new tab; the desktop app's own window is checked in desktop/e2e.
+export default {
+  name: 'Home: the board on the painting, what a click opens, what it remembers',
+  viewport: { width: 1600, height: 1000 },
+  async run(s) {
+    const p = s.page;
+    const api = async (method, path, data) => {
+      const res = await p.request[method](`${s.server.base}${path}`, { data });
+      if (!res.ok()) throw new Error(`${method} ${path}: ${res.status()}`);
+      return res.json();
+    };
+    const home = () => p.goto(`${s.server.base}/?home=1`);
+    const column = (name) => p.getByRole('region', { name, exact: true });
+    const card = (scope, key) => scope.getByRole('button', { name: new RegExp(`^${key}, `) });
+    const chip = (words) => p.getByRole('button', { name: new RegExp(`^${words}`) });
+    // the tab a click on Home opens: the app, asked through its address
+    const newTab = async (click, check) => {
+      const [tab] = await Promise.all([s.context.waitForEvent('page'), click()]);
+      try {
+        await check(tab);
+      } finally {
+        await tab.close();
+      }
+    };
+
+    await s.step('two projects with tickets', async () => {
+      await ensureProject(s);
+      await createTicket(s, { title: 'Draw the board' });
+      await createTicket(s, { title: 'Write the guide' });
+      await api('patch', '/tickets/ALP-1', { status: 'in-progress' });
+      // a new ticket is in the backlog, which this width does not show
+      await api('patch', '/tickets/ALP-2', { status: 'todo' });
+      await api('post', '/projects', { name: 'Beta', prefix: 'BET', color: '#3b82f6' });
+    });
+    await s.step('Home draws the board of the first project over the painting', async () => {
+      await home();
+      await chip('Alpha last 7 days').waitFor();
+      await card(column('In progress'), 'ALP-1').waitFor();
+      await card(column('To do'), 'ALP-2').waitFor();
+      await p.getByRole('button', { name: 'Open board' }).waitFor();
+      await p.getByRole('button', { name: 'New ticket' }).waitFor();
+      const painting = await p.locator('img.desk-paint').evaluate((img) => img.naturalWidth);
+      if (!painting) throw new Error('the painting did not load');
+      // a widget's words stand at its foot, under the drawing
+      for (const name of ['Open board', 'New ticket']) {
+        const widget = await p.locator(`section[aria-label="${name}"]`).boundingBox();
+        const words = await p.locator(`section[aria-label="${name}"] .wg-p > :last-child`).boundingBox();
+        const under = widget.y + widget.height - (words.y + words.height);
+        if (under > 30) throw new Error(`the words of "${name}" end ${under} px above its foot`);
+      }
+      // the letters are as wide as on the design pages, which load the font without its optical sizes
+      const sizing = await chip('Alpha last').evaluate((button) => getComputedStyle(button).fontOpticalSizing);
+      if (sizing !== 'none') throw new Error(`optical sizing is ${sizing}`);
+      await s.shot('board');
+    });
+    await s.step('a click on a card opens that ticket in the app', async () => {
+      await newTab(
+        () => card(p, 'ALP-1').click(),
+        (tab) => tab.getByRole('dialog', { name: 'Ticket ALP-1' }).waitFor({ timeout: 20000 }),
+      );
+      await p.getByText('ALP-1 opens in the app').waitFor();
+    });
+    await s.step('"New ticket" opens the app with its new-ticket form', async () => {
+      await newTab(
+        () => p.getByRole('button', { name: 'New ticket' }).click(),
+        (tab) => tab.getByPlaceholder('Ticket title…').waitFor({ timeout: 20000 }),
+      );
+    });
+    await s.step('a long project name is cut, and the line beside it does not lie over it', async () => {
+      const [alpha] = (await api('get', '/projects')).filter((x) => x.name === 'Alpha');
+      await api('patch', `/projects/${alpha.id}`, { name: 'Alpha, the shop of the whole family on the old harbour street' });
+      await chip('Alpha, the shop').waitFor();
+      await newTab(
+        () => p.getByRole('button', { name: 'Open board' }).click(),
+        (tab) => tab.getByRole('heading', { name: /^Alpha, the shop/, level: 1 }).waitFor({ timeout: 20000 }),
+      );
+      const name = await chip('Alpha, the shop').boundingBox();
+      const line = await p.getByText('The board opens in the app').boundingBox();
+      if (line.x < name.x + name.width) throw new Error(`the line starts at ${line.x}, the chip ends at ${name.x + name.width}`);
+      if (name.width > 560) throw new Error(`the chip is ${name.width} wide`);
+      await s.shot('long');
+      await api('patch', `/projects/${alpha.id}`, { name: 'Alpha' });
+      await chip('Alpha last').waitFor();
+    });
+    await s.step('the period and the project are remembered', async () => {
+      await chip('Alpha last 7 days').click();
+      await p.getByRole('menuitem', { name: 'Show changes from: 7 days' }).click();
+      await p.getByRole('menuitemradio', { name: '30 days' }).click();
+      await chip('Alpha last 30 days').click();
+      await p.getByRole('menuitemradio', { name: 'Beta' }).click();
+      await chip('Beta last 30 days').waitFor();
+      await p.getByRole('heading', { name: 'No ticket yet.' }).waitFor();
+      await s.shot('empty');
+      await p.reload();
+      await chip('Beta last 30 days').waitFor();
+      await chip('Beta last 30 days').click();
+      await p.getByRole('menuitemradio', { name: 'Alpha' }).click();
+      await chip('Alpha last 30 days').waitFor();
+    });
+    await s.step('a ticket finished elsewhere moves to Done within two seconds', async () => {
+      await card(column('In progress'), 'ALP-1').waitFor();
+      await api('patch', '/tickets/ALP-1', { status: 'done' });
+      await card(column('Done'), 'ALP-1').waitFor({ timeout: 2000 });
+      // the card has travelled: it ends under the head of Done
+      await p.waitForFunction(() => document.getAnimations().every((a) => 'animationName' in a || a.playState !== 'running'));
+      const head = await p.getByRole('button', { name: 'Done, 1' }).boundingBox();
+      const done = await card(column('Done'), 'ALP-1').boundingBox();
+      if (Math.round(head.x) !== Math.round(done.x)) throw new Error(`the card is at ${done.x}, the column at ${head.x}`);
+      await s.shot('moved');
+    });
+    await s.step('an address for something that is not there says so and opens nothing in its place', async () => {
+      const [alpha] = (await api('get', '/projects')).filter((x) => x.name === 'Alpha');
+      const tab = await s.context.newPage();
+      try {
+        await tab.goto(`${s.server.base}/?proj=${alpha.id}&ticket=ALP-999&from=home`);
+        await tab.getByText('ALP-999 could not be opened').waitFor({ timeout: 20000 });
+        await tab.goto(`${s.server.base}/?proj=nope&new=ticket`);
+        await tab.getByText('That project is not there any more').waitFor({ timeout: 20000 });
+        if (await tab.getByPlaceholder('Ticket title…').count()) throw new Error('a new ticket form opened in another project');
+        // the column asked for stays in sight in a narrow window, also while the board fills
+        await tab.setViewportSize({ width: 1280, height: 800 });
+        await tab.goto(`${s.server.base}/?proj=${alpha.id}&column=done`);
+        await tab.locator('[data-column-id="done"]').getByText('Draw the board').waitFor({ timeout: 20000 });
+        await tab.waitForFunction(() => document.querySelector('[data-column-id="done"]').getBoundingClientRect().right <= window.innerWidth + 1);
+      } finally {
+        await tab.close();
+      }
+    });
+    await s.step('a click beside the menu closes it and leaves the focus on its button; a page instead of the data keeps the board', async () => {
+      await chip('Alpha last 30 days').click();
+      await p.getByRole('menu').waitFor();
+      await p.mouse.click(1500, 500);
+      await p.getByRole('menu').waitFor({ state: 'detached' });
+      const focused = await p.evaluate(() => document.activeElement?.className);
+      if (!focused?.includes('dchip-proj')) throw new Error(`the focus is on ${focused}`);
+      // what a sign-in page of a network would answer
+      await p.route('**/api/home*', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html>' }));
+      await p.getByText('Not connected since').waitFor({ timeout: 15000 });
+      await card(column('Done'), 'ALP-1').waitFor();
+      await p.unroute('**/api/home*');
+      await p.getByText('Not connected since').waitFor({ state: 'detached', timeout: 15000 });
+    });
+    await s.step('a project whose only ticket is in Backlog is not called empty, and the menu leads to it', async () => {
+      const gamma = await api('post', '/projects', { name: 'Gamma', prefix: 'GAM', color: '#22c55e' });
+      await api('post', `/projects/${gamma.id}/tickets`, { title: 'Someday' });
+      await chip('Alpha last 30 days').click();
+      await p.getByRole('menuitemradio', { name: 'Gamma' }).click();
+      await chip('Gamma last 30 days').waitFor();
+      await p.getByRole('button', { name: 'To do, 0' }).waitFor();
+      if (await p.getByRole('heading', { name: /Nothing changed|No ticket/ }).count()) throw new Error('called empty');
+      await chip('Gamma last 30 days').click();
+      await newTab(
+        () => p.getByRole('menuitem', { name: 'Backlog, 1 ticket' }).click(),
+        (tab) => tab.getByText('Someday').first().waitFor({ timeout: 20000 }),
+      );
+    });
+  },
+};

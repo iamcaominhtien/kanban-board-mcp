@@ -1,0 +1,27 @@
+/** What a widget of Home is given: the answer Home was drawn from and its size. A widget never reads by itself. */
+import type { ComponentType } from 'react';
+import type { HomeAction } from '../actions';
+import type { WidgetSize } from '../layout';
+import type { HomeSnapshot } from '../types';
+
+export interface WidgetProps {
+  /** `null` while nothing has been read. */
+  snapshot: HomeSnapshot | null;
+  size: WidgetSize;
+  state: 'loading' | 'failed' | 'ready';
+  /** No connection: what acts is off. */
+  off: boolean;
+  /** The name of Home's project, when the app shows another one. */
+  otherProject: string | null;
+  ask: (action: HomeAction) => void;
+  retry: () => void;
+}
+
+/** One line of the registry. */
+export interface WidgetKind {
+  id: string;
+  name: string;
+  group: 'now' | 'you' | 'work' | 'cost' | 'board' | 'pc';
+  sizes: readonly WidgetSize[];
+  component: ComponentType<WidgetProps>;
+}

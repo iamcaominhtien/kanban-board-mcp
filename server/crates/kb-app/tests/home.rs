@@ -470,6 +470,23 @@ async fn the_same_question_within_a_second_gets_the_stored_answer_until_the_boar
 }
 
 #[tokio::test]
+async fn days_all_shows_every_ticket_however_old() {
+    if !skip_unless_available("days_all_shows_every_ticket_however_old") {
+        return;
+    }
+    let h = start().await;
+    h.projects(&[("p1", "One", "ONE")]).await;
+    h.add("ticket", vec![ticket("ONE-1", "p1", json!({"updated_at": days(400)}))]).await;
+    let ninety = h.home("", "days=90").await;
+    assert_eq!(column(&ninety, "todo")["total"], 0);
+    let all = h.home("", "days=all").await;
+    assert_eq!(keys_of(&column(&all, "todo")["tickets"]), ["ONE-1"]);
+    assert_eq!(all["days"], "all");
+    // the counts by day stay as long as the longest period that has a number
+    assert_eq!(all["tokens_by_day"].as_array().map(Vec::len), Some(90));
+}
+
+#[tokio::test]
 async fn a_wrong_query_is_named_in_the_error() {
     if !skip_unless_available("a_wrong_query_is_named_in_the_error") {
         return;

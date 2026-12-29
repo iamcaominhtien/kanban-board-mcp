@@ -63,6 +63,12 @@ interface Window {
     onAppCommand?: (callback: (message: AppCommandMessage) => void) => () => void;
     /** Tells the menu which view is on screen, for its check mark. */
     setAppState?: (state: { view: string }) => void;
+    /** Home asks the app's window to do something (`home/actions.ts`). Desktop only. */
+    homeAction?: (action: AppCommandMessage) => void;
+    /** The app's page listens for commands now: one that waited for the window is sent. Desktop only. */
+    appCommandsReady?: () => void;
+    /** The window's zoom (View › Zoom In). Desktop only. */
+    getZoomFactor?: () => number;
     /** Versions and system facts, for About and Report an Issue. */
     getAppInfo?: () => Promise<AppInfo>;
     /** Whether the computer is kept awake while an AI run is starting or running (View › Keep awake while AI runs). */

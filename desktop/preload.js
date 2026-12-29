@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // Returns the backend HTTP port (set after the server starts).
@@ -8,11 +8,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // The secret that lets this window change the board (the server refuses every other caller)
   getApiSecret: () => ipcRenderer.sendSync('get-api-secret'),
 
-  // Subscribe to backend events (one-shot lifecycle events).
-  // Returns a cleanup function to deregister the listener if the component unmounts before the event fires.
+  // Subscribe to backend events: ready comes again when the server starts again, on another port; an error once.
+  // Returns a cleanup function to deregister the listener.
   onBackendReady: (callback) => {
     const handler = (_event, port) => callback(port);
-    ipcRenderer.once('backend-ready', handler);
+    ipcRenderer.on('backend-ready', handler);
     return () => ipcRenderer.removeListener('backend-ready', handler);
   },
   onBackendError: (callback) => {
@@ -66,6 +66,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('app-command', handler);
   },
   setAppState: (state) => ipcRenderer.send('app-state', state),
+  // Home: a click on it asks the app's window to act; the app's page says when it listens for such commands
+  homeAction: (action) => ipcRenderer.send('home-action', action),
+  // the text zoom of the window (View > Zoom In): Home grows with it
+  getZoomFactor: () => webFrame.getZoomFactor(),
+  appCommandsReady: () => ipcRenderer.send('app-commands-ready'),
   // Versions and system facts for About and Report an Issue (never tickets, paths, keys or logs)
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
 

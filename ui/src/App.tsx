@@ -58,6 +58,9 @@ import {
 } from './utils/activityFilter';
 import { UpdateNotice } from './components/UpdateNotice';
 import { DesktopMenuHost, type MenuView } from './components/desktop/DesktopMenuHost';
+import { showColumn, takeAsked, type HomeAction } from './home/actions';
+import { doFromHome, openCard } from './home/fromHome';
+import { emitAppCommand } from './utils/appCommands';
 import { aiKeys, useAiBoard, useAiSettings, useAiTeams, aiApi, type AiBoardData } from './api/ai';
 import { AiBoardContext, type AiBoardState } from './components/ai/aiUi';
 import { AiMembersPage } from './components/ai/AiMembersPage';
@@ -496,6 +499,11 @@ export default function App() {
   }
 
   const [modalState, setModalState] = useState<{ mode: 'create' } | { mode: 'view'; ticketId: string } | null>(null);
+  // the New Ticket form holds typed words: a click on Home must not take it away
+  const draftTyped = useRef(false);
+  const noteDraft = useCallback((typed: boolean) => {
+    draftTyped.current = typed;
+  }, []);
 
   // R / P on the hovered card (TicketReopen A4, TicketPending A3); the ticket modal has its own handler
   useEffect(() => {
@@ -571,20 +579,26 @@ export default function App() {
     setIdeaRequest({ id: ideaId, tab });
   }
 
-  /** Open a ticket from the Idea Space: switch to its project and the board first when needed. */
-  async function openTicketFromIdeas(ticketId: string) {
-    try {
-      const t = await getTicket(ticketId);
-      if (t.projectId !== currentProjectId) {
-        if (activeBoard === 'idea') carryScope(currentProjectId, t.projectId);
-        setCurrentProjectId(t.projectId);
-      }
-    } catch {
-      /* the modal then shows nothing: the ticket is gone */
+  /** Show a ticket on the board of its project; without a project, on the board that is there. */
+  function showTicket(ticketId: string, projectId?: string) {
+    if (projectId && projectId !== currentProjectId) {
+      if (activeBoard === 'idea') carryScope(currentProjectId, projectId);
+      setCurrentProjectId(projectId);
     }
     setActiveBoard('main');
     setViewMode('board');
     openTicketModal(ticketId);
+  }
+
+  /** Open a ticket from the Idea Space: switch to its project and the board first when needed. */
+  async function openTicketFromIdeas(ticketId: string) {
+    let projectId: string | undefined;
+    try {
+      projectId = (await getTicket(ticketId)).projectId;
+    } catch {
+      /* the modal then shows nothing: the ticket is gone */
+    }
+    showTicket(ticketId, projectId);
   }
 
   /** Show a ticket from a notification: over whatever is open, switching project when it lives elsewhere. */
@@ -593,10 +607,15 @@ export default function App() {
     if (projectId && projectId !== currentProjectId) setCurrentProjectId(projectId);
   }
 
-  function openTicketFromNotification(ticketId: string) {
+  /** Close what stands over the board. */
+  function leavePages() {
     setSettingsTarget(null);
     setAiPage(null);
     setNotifPage(false);
+  }
+
+  function openTicketFromNotification(ticketId: string) {
+    leavePages();
     void openTicketFromIdeas(ticketId);
   }
 
@@ -958,6 +977,69 @@ export default function App() {
     handleOpenCreate();
   }
 
+  const homeClicks = useRef(0);
+  // a click that came before the projects were read: the desktop app opens its window for it
+  const heldFromHome = useRef<HomeAction | null>(null);
+
+  /** What a click on Home asks for: in the desktop app through the menu's channel, in a browser by the address. */
+  function openFromHome(action: HomeAction) {
+    const click = ++homeClicks.current;
+    if (!projectsLoaded) {
+      heldFromHome.current = action;
+      return;
+    }
+    const keepDraft = () => {
+      showMenuView('board');
+      toast.warning('A new ticket is not finished', 'Create it or close it, then click on Home again.');
+    };
+    doFromHome(action, {
+      draft: draftTyped.current,
+      keepDraft,
+      addProject: () => emitAppCommand({ ...action }),
+      // the app's own way says nothing about a ticket that is not there
+      openTicket: (ticket) =>
+        void openCard(ticket, {
+          read: getTicket,
+          latest: () => click === homeClicks.current,
+          draft: () => draftTyped.current,
+          keepDraft,
+          show: (project) => {
+            leavePages();
+            showTicket(ticket, project);
+          },
+          say: (title, words) => toast.warning(title, words),
+        }),
+      hasProject: (project) => apiProjects.some((p) => p.id === project),
+      projectGone: () => {
+        showMenuView('board');
+        toast.warning('That project is not there any more', 'Nothing was opened.');
+      },
+      closeTicket: () => {
+        if (modalState) closeModal();
+      },
+      showBoard: (project) => {
+        switchToProject(project);
+        showMenuView('board');
+      },
+      newTicket: handleOpenCreate,
+      // the board of another project has to be drawn first
+      showColumn: (status) => setTimeout(() => showColumn(status), 200),
+    });
+  }
+
+  // A tab Home opened says in its address what to do; the board has to be on screen first
+  const openFromHomeRef = useRef(openFromHome);
+  openFromHomeRef.current = openFromHome;
+  useEffect(() => {
+    if (!projectsLoaded) return;
+    const url = new URL(window.location.href);
+    const fromAddress = takeAsked(url);
+    if (fromAddress) window.history.replaceState({}, '', url.toString());
+    const asked = heldFromHome.current ?? fromAddress;
+    heldFromHome.current = null;
+    if (asked) setTimeout(() => openFromHomeRef.current(asked), 100);
+  }, [projectsLoaded]);
+
   function handleMenuSettings(target: { page?: string; setting?: string }) {
     setSettingsTarget({
       page: isSettingsPageId(target.page ?? null) ? (target.page as SettingsPageId) : undefined,
@@ -1198,6 +1280,7 @@ export default function App() {
                 view={activeBoard === 'idea' ? 'ideas' : viewMode === 'canvases' ? 'docs' : viewMode}
                 onSettings={handleMenuSettings}
                 onNewTicket={handleMenuNewTicket}
+                onHome={openFromHome}
                 onView={showMenuView}
               />
               <AssistOverlays />
@@ -1392,6 +1475,7 @@ export default function App() {
                               key="create"
                               mode="create"
                               onSave={handleCreateTicket}
+                              onTyped={noteDraft}
                               onClose={closeCreateForm}
                               allTickets={allAvailableTickets}
                               onOpenTicket={(t) => openTicketModal(t.id)}

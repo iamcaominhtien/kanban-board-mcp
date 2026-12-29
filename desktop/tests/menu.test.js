@@ -195,3 +195,13 @@ test('every menu accelerator is in the shared shortcut list, and Ctrl/Cmd+F is l
   assert.ok(!flattenItems(build('darwin')).some((i) => /^CmdOrCtrl\+F$/.test(i.accelerator || '')));
   for (const id of fromList.keys()) assert.ok(seen.has(id), `${id} is in shortcuts.json but not in the menu`);
 });
+
+test('View has full screen for every window, Home too: F11 on Windows and Linux', () => {
+  for (const platform of ['win32', 'linux']) {
+    const view = build(platform).find((m) => m.label === 'View').submenu;
+    const full = view.find((i) => i.role === 'togglefullscreen');
+    // the role brings F11 by itself; an accelerator of our own would replace it
+    assert.strictEqual(full.accelerator, undefined);
+    assert.deepStrictEqual(flattenItems(build(platform)).filter((i) => i.accelerator === 'F11'), []);
+  }
+});
