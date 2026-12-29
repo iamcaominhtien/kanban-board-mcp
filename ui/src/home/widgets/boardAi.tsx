@@ -1,6 +1,6 @@
 /**
  * "Board AI": one field that asks in the app's Board AI panel. Where the board has the page of the day
- * (`GET /projects/{id}/board-ai`), it also shows its first line and how much needs a yes.
+ * (`GET /api/projects/{id}/board-ai`), it also shows its first line and how much needs a yes.
  */
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { client } from '../../api/client';
@@ -37,7 +37,7 @@ function useDay(snapshot: HomeSnapshot | null): Day | null {
     if (!project) return undefined;
     let live = true;
     client
-      .get<Read>(`/projects/${project}/board-ai`, { timeout: 5000 })
+      .get<Read>(`/api/projects/${project}/board-ai`, { timeout: 5000 })
       .then(({ data }) => live && setRead({ project, day: dayOf(data ?? {}) }))
       // no such page, or no answer: nothing old is shown as new
       .catch(() => live && setRead(null));
@@ -48,7 +48,13 @@ function useDay(snapshot: HomeSnapshot | null): Day | null {
   return read && read.project === project ? read.day : null;
 }
 
-function Field({ onSend, onClose }: { onSend: (text: string) => void; onClose: () => void }) {
+interface FieldProps {
+  off: boolean;
+  onSend: (text: string) => void;
+  onClose: () => void;
+}
+
+function Field({ off, onSend, onClose }: FieldProps) {
   const [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -73,7 +79,7 @@ function Field({ onSend, onClose }: { onSend: (text: string) => void; onClose: (
         onKeyDown={escape}
       />
       <span className="wg-btns">
-        <button type="submit" className="an" onKeyDown={escape}>
+        <button type="submit" className="an" disabled={off} onKeyDown={escape}>
           Send
         </button>
       </span>
@@ -124,9 +130,11 @@ export function BoardAi(props: WidgetProps) {
           ) : (
             <Head>Board AI</Head>
           )}
-          {day?.line && !asking && <span className="wg-b b-19 up-8 w-215">{day.line}</span>}
+          {day?.line && !asking && (
+            <span className={`wg-b b-19 up-8 w-215${yes > 0 ? ' wg-b-one' : ''}`}>{day.line}</span>
+          )}
           {asking ? (
-            <Field onSend={send} onClose={close} />
+            <Field key={project?.id} off={off} onSend={send} onClose={close} />
           ) : (
             <button type="button" className="wg-ask-field wg-over" disabled={off} onClick={() => setAsking(true)}>
               Ask about this board

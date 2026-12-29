@@ -235,3 +235,48 @@ describe('Day so far', () => {
     expect(document.querySelector('circle')!.getAttribute('cx')).toBe('571');
   });
 });
+
+describe('Next up, what else it does', () => {
+  const alpha = { id: 'p2', name: 'Alpha' } as HomeSnapshot['projects'][number];
+
+  it("says whose the ticket was and which other project's it is", async () => {
+    show('next_up', snapshot({ projects: [alpha], nextUp: next({ projectId: 'p2', assignee: 'An Nguyen' }) }));
+    expect(said()).toContain('High, in Alpha');
+    await click(START);
+    expect(said()).toContain('An Nguyen is taken off it. In Alpha.');
+  });
+
+  it('asks again when the team changed under the question', async () => {
+    const rerender = show('next_up', snapshot({ nextUp: next() }));
+    await click(START);
+    rerender(snapshot({ nextUp: next({ team: { id: 'team2', name: 'Backend team' } }) }));
+    await wait();
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+    expect(said()).toContain('Its team changed: ask again.');
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('says a run the usage limit holds will start later, and leads to its ticket', async () => {
+    const rerender = show('next_up', snapshot({ nextUp: next() }));
+    await click(START);
+    await click('Start');
+    expect(said()).toContain('Frontend team started.');
+    const held = { key: 'KAN-160', title: 'Jump between columns', reason: 'limit' as const, after: null, at: null };
+    rerender(snapshot({ nextUp: null, queue: [held] }));
+    await wait();
+    expect(said()).toContain('Frontend team will start it.');
+    expect(said()).toContain('When the usage limit opens.');
+    await click('Open Next up');
+    expect(ask.mock.calls).toEqual([[{ command: 'open-ticket', project: 'p1', ticket: 'KAN-160' }]]);
+  });
+});
+
+describe('Waiting to start, another day', () => {
+  it('names the day of a limit that opens later than today', () => {
+    const queue = [
+      { key: 'KAN-9', title: 'Export', reason: 'limit' as const, after: null, at: '2026-10-15T16:40:00Z' },
+    ];
+    show('waiting_to_start', snapshot({ queue }));
+    expect(said()).toContain('limit opens Thu');
+  });
+});

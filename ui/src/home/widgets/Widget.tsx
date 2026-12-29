@@ -59,7 +59,7 @@ export function Empty({ title, words }: { title: string; words: string }) {
 /** Why something did not happen. */
 export function Why({ words, className = '' }: { words: string; className?: string }) {
   return (
-    <span className={`wg-s t-red ${className}`.trim()} role="alert">
+    <span className={`wg-s t-red ${className}`.trim()} role="alert" title={words}>
       {words}
     </span>
   );

@@ -1495,7 +1495,27 @@ body:has(.desk) {
   border-radius: var(--radius-8);
 }
 .desk .wg-app.app-more {
+  padding: var(--space-0);
+  text-align: center;
   background-color: var(--navy);
   color: var(--cream);
   font-weight: var(--weight-700);
+}
+
+/* a heading with a link in it keeps its height, as on the design */
+.desk .wg-h .wg-link {
+  margin: calc(var(--space-14) * -1) var(--space-0);
+}
+.desk .wg-b.up-6 {
+  margin-top: var(--space-6);
+}
+/* why something did not happen: two lines at most, the whole words in the tooltip */
+.desk .wg-s.wg-two-lines {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: auto;
+  padding-top: var(--mark-room);
+  clip-path: inset(0 0 0.09em);
 }

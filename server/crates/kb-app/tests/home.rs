@@ -633,7 +633,7 @@ async fn the_lists_beside_the_board_follow_their_rules() {
     assert_eq!(keys_of(&body["waiting_on"]), ["SHP-1", "SHP-2"]);
     assert_eq!(body["waiting_on"][0]["person"], "Tran Vu");
     assert_eq!(body["overdue"], json!([{"key": "KAN-5", "title": "Title of KAN-5", "due": date(-2)}]));
-    assert_eq!(body["next_up"]["key"], "KAN-3", "KAN-4 is more urgent and blocked");
+    assert_eq!(body["next_up"]["key"], "KAN-16", "KAN-4 is more urgent and blocked, KAN-3 has a run waiting its turn");
     // a person has it, so a run would go to the project's only team
     assert_eq!(body["next_up"]["team"], json!({"id": "team1", "name": "Frontend team"}));
     assert_eq!(body["next_up"]["teams"], 1);
@@ -1551,4 +1551,31 @@ async fn next_up_names_no_team_when_there_is_none_or_more_than_one_to_pick() {
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let next = h.home("Minh Le", "").await["next_up"].clone();
     assert_eq!((&next["key"], &next["team"], &next["teams"]), (&json!("NOT-1"), &Value::Null, &json!(0)));
+}
+
+#[tokio::test]
+async fn next_up_passes_over_a_ticket_somebody_is_on_and_says_whose_it_is() {
+    if !skip_unless_available("next_up_passes_over_a_ticket_somebody_is_on_and_says_whose_it_is") {
+        return;
+    }
+    let h = start().await;
+    h.projects(&[("p1", "Kanban Redesign", "KAN")]).await;
+    h.members(&[
+        ("team1", "p1", "Frontend team", "ai"),
+        ("an", "p1", "An Nguyen", "human"),
+        ("me", "p1", "Minh Le", "human"),
+    ])
+    .await;
+    // the urgent one has a run waiting its turn: a second "Start" must not be offered for it
+    h.add(
+        "ticket",
+        vec![ticket("KAN-1", "p1", json!({"priority": "critical"})), ticket("KAN-2", "p1", json!({"assignee": "an"}))],
+    )
+    .await;
+    h.add("ai_run", vec![run("r1", "KAN-1", json!({"state": "queued", "started_at": null}))]).await;
+    let next = h.home("Minh Le", "").await["next_up"].clone();
+    assert_eq!(
+        (&next["key"], &next["assignee"], &next["project_id"]),
+        (&json!("KAN-2"), &json!("An Nguyen"), &json!("p1"))
+    );
 }

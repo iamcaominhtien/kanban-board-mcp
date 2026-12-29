@@ -70,3 +70,10 @@ describe('the widgets an address asks for', () => {
     ]);
   });
 });
+
+describe('the preview shelf', () => {
+  it('draws only what the registry has, each once', () => {
+    const places = placesAsked('?widgets=release:6x1,release:6x1,release:1x1,nothing:2x1,next_up:2x1', 16, 3);
+    expect(places?.map((p) => `${p.id}:${p.size}`)).toEqual(['release:6x1', 'next_up:2x1']);
+  });
+});

@@ -264,12 +264,15 @@ c.commit()`;
         name: 'Frontend team',
         working_dir: s.server.dirs.repo,
       });
+      // ALP-2 has a session from outside on it, so it is nobody's to start: a fresh one is next
+      const free = await api('post', `/projects/${alpha.id}/tickets`, { title: 'Ship the page', priority: 'high' });
+      await api('patch', `/tickets/${free.id}`, { status: 'todo' });
       await p.setViewportSize({ width: 1920, height: 1080 });
       await home();
       const next = widget('Next up');
-      await next.getByText('Write the guide').waitFor({ timeout: 15000 });
+      await next.getByText('Ship the page').waitFor({ timeout: 15000 });
       const runs = async () => {
-        const list = await api('get', '/tickets/ALP-2/ai/runs');
+        const list = await api('get', `/tickets/${free.id}/ai/runs`);
         return (Array.isArray(list) ? list : list.runs).length;
       };
       await next.getByRole('button', { name: 'Start the next ticket' }).click();
@@ -337,6 +340,9 @@ c.commit()`;
       await p.setViewportSize({ width: 2560, height: 1080 });
       let body = sample;
       await p.route('**/api/home*', (route) => route.fulfill({ json: body }));
+      // Board AI with a day of the board and something that needs a yes: the fullest it gets
+      const day = { day: { text: long }, needs_yes: { total: 2 } };
+      await p.route('**/api/projects/*/board-ai', (route) => route.fulfill({ json: day }));
       try {
         for (const [name, data] of [
           ['sample', sample],
@@ -391,6 +397,7 @@ c.commit()`;
         }
       } finally {
         await p.unroute('**/api/home*');
+        await p.unroute('**/api/projects/*/board-ai');
         await p.setViewportSize({ width: 1600, height: 1000 });
       }
     });

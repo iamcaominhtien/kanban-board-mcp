@@ -65,7 +65,9 @@ export function ClaudeUsage(props: WidgetProps) {
     <>
       <Head>Claude usage</Head>
       <span className="wg-grow" />
-      <span className="wg-s">{shown ? 'No reading yet.' : 'No reading yet. It comes with the next AI run.'}</span>
+      <span className="wg-s">
+        {shown || props.size === '1x1' ? 'No reading yet.' : 'No reading yet. It comes with the next AI run.'}
+      </span>
     </>
   );
   if (shown && five && props.size === '1x1') {

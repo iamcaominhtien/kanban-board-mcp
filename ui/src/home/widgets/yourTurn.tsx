@@ -347,16 +347,18 @@ interface QuestionBodyProps {
   right?: string | null;
   /** The widget of 3 × 1. */
   wide: boolean;
+  /** At 3 × 1, why something did not happen: it takes the heading's place. */
+  why?: string | null;
   children: ReactNode;
 }
 
 /** The question as the widget draws it, with what stands under it. */
-function QuestionBody({ question, more, right, wide, children }: QuestionBodyProps) {
+function QuestionBody({ question, more, right, wide, why, children }: QuestionBodyProps) {
   const rest = more > 0 ? `${short(more)} more` : null;
   return (
     <>
       <Art size={wide ? '3x1' : '2x2'}>{wide ? SUN_WIDE : SUN_ART}</Art>
-      <Head right={right ?? rest}>{askerOf(question)} asks</Head>
+      {why ? <Why words={why} className="wg-one" /> : <Head right={right ?? rest}>{askerOf(question)} asks</Head>}
       <span className={wide ? 'wg-b b-17 up-5' : 'wg-b b-25 wg-ask'}>{question.text}</span>
       {children}
     </>
@@ -370,7 +372,7 @@ function FieldBody(props: FieldProps & { why: string | null; wide: boolean }) {
     return (
       <>
         <Head right={question.ticketId}>{askerOf(question)} asks</Head>
-        {why ? <Why words={why} /> : <span className="wg-b wg-b-one b-17 up-5">{question.text}</span>}
+        {why ? <Why words={why} /> : <span className="wg-b wg-b-one up-5">{question.text}</span>}
         <TextAnswer key={question.id} {...props} row />
       </>
     );
@@ -558,8 +560,8 @@ function Turn(props: WidgetProps) {
     body = <Answered question={shown} row={flow.row} why={why} more={more} next={answer.next} />;
   else if (flow) {
     body = (
-      <QuestionBody question={shown} more={more} wide={wide}>
-        <OnItsWay flow={flow} why={why} off={off} undo={answer.undo} />
+      <QuestionBody question={shown} more={more} wide={wide} why={wide ? why : null}>
+        <OnItsWay flow={flow} why={wide ? null : why} off={off} undo={answer.undo} />
       </QuestionBody>
     );
   } else if (shown.options.length === 0) {
@@ -570,8 +572,14 @@ function Turn(props: WidgetProps) {
     // at 3 × 1 the time of the suggestion stands in the heading, and why nothing went in the line under it
     const under = wide ? null : <Deadline question={shown} now={props.now} />;
     body = (
-      <QuestionBody question={shown} more={more} wide={wide} right={wide ? headDeadline(shown, props.now) : null}>
-        {why ? <Why words={why} /> : under}
+      <QuestionBody
+        question={shown}
+        more={more}
+        wide={wide}
+        right={wide ? headDeadline(shown, props.now) : null}
+        why={wide ? why : null}
+      >
+        {why && !wide ? <Why words={why} /> : under}
         <Choices question={shown} off={off || sending} send={send} openTicket={openTicket} />
       </QuestionBody>
     );

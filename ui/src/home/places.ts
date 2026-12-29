@@ -3,6 +3,7 @@
  * (`design/detail/desk.js`). A place whose widget is not built yet stays free.
  */
 import type { Place, Ratio } from './layout';
+import { widgetOf } from './widgets';
 
 type Line = readonly [string, Place['size'], number, number];
 
@@ -89,9 +90,6 @@ function overlap(a: Place, b: Place): boolean {
   return a.col < b.col + bw && b.col < a.col + aw && a.row < b.row + bh && b.row < a.row + ah;
 }
 
-/** The sizes an address may ask for. */
-const SIZES: readonly Place['size'][] = ['1x1', '2x1', '3x1', '2x2', '4x1', '6x1', '6x2'];
-
 /** The first free place for `size`, column by column from the left and from the bottom row up. */
 function freePlace(taken: readonly Place[], id: string, size: Place['size'], cols: number, rows: number): Place | null {
   const [wide, tall] = size.split('x').map(Number);
@@ -118,7 +116,10 @@ export function placesAsked(query: string, cols: number, rows: number): Place[] 
   const places: Place[] = [];
   for (const entry of asked.split(',')) {
     const [id, size] = entry.split(':');
-    const known = SIZES.find((s) => s === size);
+    const widget = widgetOf(id);
+    // one the registry does not draw would leave a hole, and a second of the same would clash with the first
+    if (places.some((other) => other.id === id)) continue;
+    const known = widget?.sizes.find((s) => s === size);
     const place = known && freePlace(places, id, known, cols, rows);
     if (place) places.push(place);
   }

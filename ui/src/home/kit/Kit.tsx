@@ -49,7 +49,7 @@ const sampleServer: AxiosAdapter = (config) => {
     if (!after) return new Promise(() => undefined);
     return Promise.resolve(reply(config, [question(id, { state: after })]));
   }
-  const day = /^\/projects\/([\w-]+)\/board-ai$/.exec(url);
+  const day = /^\/api\/projects\/([\w-]+)\/board-ai$/.exec(url);
   if (day) return DAYS[day[1]] ? Promise.resolve(reply(config, DAYS[day[1]])) : refuse(config, 'Not found');
   if (url.endsWith('/ai/run')) {
     if (url.includes(UNSTARTED)) return refuse(config, 'Claude is not signed in.');

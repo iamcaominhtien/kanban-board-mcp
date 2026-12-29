@@ -32,7 +32,8 @@ function useForAWhile<T>(): [T | null, (value: T | null) => void] {
 
 /** What a click on the widget does: it asks, then starts, then says what came of it. */
 function useStart(next: NextTicket | null) {
-  const [asked, setAsked] = useState<string | null>(null);
+  // the ticket and the team the question named: neither may change under the click
+  const [asked, setAsked] = useState<{ key: string; team: Team } | null>(null);
   const [started, setStarted] = useForAWhile<Started>();
   const [why, setWhy] = useForAWhile<{ words: string; key: string }>();
   const [busy, setBusy] = useState(false);
@@ -40,13 +41,14 @@ function useStart(next: NextTicket | null) {
   const focusBack = useFocusBack('.wg-hit');
 
   // the board's answer wins: a question about a ticket that is not next any more is not asked further
-  const gone = asked !== null && !busy && next?.key !== asked;
+  const gone = asked !== null && !busy && (next?.key !== asked.key || next.team?.id !== asked.team.id);
   useEffect(() => {
     if (!gone || !asked) return;
     focusBack();
     setAsked(null);
-    setWhy({ words: 'It is not next any more.', key: asked });
-  }, [gone, asked, focusBack, setWhy]);
+    const words = next?.key === asked.key ? 'Its team changed: ask again.' : 'It is not next any more.';
+    setWhy({ words, key: asked.key });
+  }, [gone, asked, next?.key, focusBack, setWhy]);
 
   const start = async (key: string, team: Team) => {
     if (still.current) return;
@@ -64,10 +66,10 @@ function useStart(next: NextTicket | null) {
     setBusy(false);
     setAsked(null);
   };
-  const ask = (key: string) => {
+  const ask = (key: string, team: Team) => {
     setStarted(null);
     setWhy(null);
-    setAsked(key);
+    setAsked({ key, team });
   };
   const keep = () => {
     focusBack();
@@ -79,12 +81,14 @@ function useStart(next: NextTicket | null) {
 interface ConfirmProps {
   ticket: string;
   team: Team;
+  /** What else "Start" does or where, if anything. */
+  also: string;
   off: boolean;
   onStart: () => void;
   onKeep: () => void;
 }
 
-function Confirm({ ticket, team, off, onStart, onKeep }: ConfirmProps) {
+function Confirm({ ticket, team, also, off, onStart, onKeep }: ConfirmProps) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     button.current?.focus();
@@ -95,7 +99,10 @@ function Confirm({ ticket, team, off, onStart, onKeep }: ConfirmProps) {
   return (
     <>
       <Head right={ticket}>Start with {team.name}?</Head>
-      <span className="wg-s">It uses your Claude plan.</span>
+      <span className="wg-s" title={also || undefined}>
+        It uses your Claude plan.
+      </span>
+      {also && <span className="wg-s wg-one">{also}</span>}
       <span className="wg-grow" />
       <span className="wg-btns">
         <button ref={button} type="button" className="an" disabled={off} onClick={onStart} onKeyDown={escape}>
@@ -110,14 +117,23 @@ function Confirm({ ticket, team, off, onStart, onKeep }: ConfirmProps) {
 }
 
 /** The line under the title: why it did not start, why it cannot, or what makes it next. */
-function Under({ next, why }: { next: NextTicket; why: string | null }) {
-  if (why) return <Why words={why} className="w-200" />;
+function Under({ next, why, project }: { next: NextTicket; why: string | null; project: string | null }) {
+  if (why) return <Why words={why} className="wg-two-lines w-200" />;
   if (!next.team) {
     return (
       <span className="wg-s low">{next.teams ? 'Pick its team in the app.' : 'No team can take it: set one up.'}</span>
     );
   }
-  return <span className="wg-s low">{capital(next.priority)}, nothing blocks it</span>;
+  return (
+    <span className="wg-s wg-one low w-200">
+      {capital(next.priority)}, {project ? `in ${project}` : 'nothing blocks it'}
+    </span>
+  );
+}
+
+function afterwards(held: boolean, moved: boolean | undefined): string {
+  if (held) return 'When the usage limit opens.';
+  return moved ? 'The card moved to In progress.' : 'The run is on its way.';
 }
 
 function Started({ snapshot, started }: { snapshot: WidgetProps['snapshot']; started: Started }) {
@@ -128,6 +144,8 @@ function Started({ snapshot, started }: { snapshot: WidgetProps['snapshot']; sta
     line.current?.setAttribute('tabindex', '-1');
     line.current?.focus();
   }, []);
+  // every new run is queued for a moment: only the board's waiting list says that the usage limit holds it
+  const held = snapshot?.queue?.some((q) => q.key === started.key && q.reason === 'limit') ?? false;
   // said only once the board lists it there
   const moved = snapshot?.columns.find((c) => c.status === 'in-progress')?.tickets.some((t) => t.key === started.key);
   return (
@@ -135,9 +153,9 @@ function Started({ snapshot, started }: { snapshot: WidgetProps['snapshot']; sta
       <Head right={started.key}>Next up</Head>
       <span className="wg-grow" />
       <output ref={line} className="wg-b">
-        {started.team} started.
+        {started.team} {held ? 'will start it.' : 'started.'}
       </output>
-      <span className="wg-s">{moved ? 'The card moved to In progress.' : 'The run is on its way.'}</span>
+      <span className="wg-s">{afterwards(held, moved)}</span>
     </>
   );
 }
@@ -148,8 +166,16 @@ export function NextUp(props: WidgetProps) {
   const next = snapshot?.nextUp ?? null;
   const starting = useStart(next);
   const { asked, started } = starting;
-  const confirming = asked !== null && next?.key === asked && next.team ? next : null;
+  const confirming = asked !== null && next?.key === asked.key && next.team?.id === asked.team.id ? asked : null;
   const team = next?.team;
+  // another project's ticket is named with its project
+  const elsewhere =
+    next?.projectId && next.projectId !== snapshot?.project?.id
+      ? (snapshot?.projects.find((p) => p.id === next.projectId)?.name ?? null)
+      : null;
+  const also = [next?.assignee && `${next.assignee} is taken off it.`, elsewhere && `In ${elsewhere}.`]
+    .filter(Boolean)
+    .join(' ');
 
   // under another ticket the reason says which one it is about
   const failed = starting.why;
@@ -157,22 +183,30 @@ export function NextUp(props: WidgetProps) {
 
   let body;
   let open: (() => void) | undefined;
-  if (started) body = <Started snapshot={snapshot} started={started} />;
-  else if (confirming?.team) {
-    const to = confirming.team;
-    const go = () => void starting.start(confirming.key, to);
+  if (started) {
+    open = opener(props, started.key);
+    body = <Started snapshot={snapshot} started={started} />;
+  } else if (confirming) {
+    const go = () => void starting.start(confirming.key, confirming.team);
     body = (
-      <Confirm ticket={confirming.key} team={to} off={props.off || starting.busy} onStart={go} onKeep={starting.keep} />
+      <Confirm
+        ticket={confirming.key}
+        team={confirming.team}
+        also={also}
+        off={props.off || starting.busy}
+        onStart={go}
+        onKeep={starting.keep}
+      />
     );
   } else if (next) {
-    if (team) open = () => starting.ask(next.key);
+    if (team) open = () => starting.ask(next.key, team);
     else if (next.teams) open = opener(props, next.key);
     body = (
       <>
         <Art size="2x1">{ARROW_ART}</Art>
         <Head>Next up</Head>
-        <span className="wg-b b-20 up-8 w-200">{next.title}</span>
-        <Under next={next} why={why} />
+        <span className={`wg-b b-20 up-8 w-200${why ? ' wg-b-one' : ''}`}>{next.title}</span>
+        <Under next={next} why={why} project={elsewhere} />
       </>
     );
   } else {
@@ -192,10 +226,10 @@ export function NextUp(props: WidgetProps) {
       tone={started ? 'work' : 'butter'}
       what="the next ticket"
       face={`${confirming?.key}/${started?.key}/${next?.key}`}
-      title={confirming || started ? undefined : next?.title}
+      title={confirming || started ? undefined : (why ?? next?.title)}
       empty={!next && !started}
       onOpen={open}
-      openLabel={team ? 'Start the next ticket' : 'Open Next up'}
+      openLabel={team && !started ? 'Start the next ticket' : 'Open Next up'}
     >
       {body}
     </Frame>

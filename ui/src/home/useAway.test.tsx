@@ -42,3 +42,30 @@ describe('while the person was away', () => {
     expect(renderHook(useAway).result.current).toBeNull();
   });
 });
+
+describe('a sign of the person', () => {
+  const here = () => act(() => void window.dispatchEvent(new Event('pointermove')));
+
+  it('is what counts as being at Home: a screen nobody touches for two hours is away', async () => {
+    const view = renderHook(useAway);
+    await wait(120 * MINUTE);
+    expect(view.result.current).toBeNull();
+    here();
+    expect(view.result.current?.since).toBe(new Date(NOW).toISOString());
+  });
+
+  it('keeps the long absence when a short one cuts its news short', async () => {
+    window.localStorage.setItem(SEEN_KEY, JSON.stringify({ seenAt: NOW - 120 * MINUTE }));
+    const view = renderHook(useAway);
+    await wait(MINUTE);
+    here();
+    await wait(7 * MINUTE);
+    here();
+    expect(view.result.current?.since).toBe(new Date(NOW - 120 * MINUTE).toISOString());
+  });
+
+  it('forgets an absence it cannot read', () => {
+    window.localStorage.setItem(SEEN_KEY, JSON.stringify({ seenAt: NOW, awayFrom: 'x', backAt: NOW }));
+    expect(renderHook(useAway).result.current).toBeNull();
+  });
+});

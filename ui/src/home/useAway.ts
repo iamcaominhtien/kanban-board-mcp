@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 export const SEEN_KEY = 'kb.home.seen';
 /** Gone longer than this is away, and this long after coming back the news stays. */
 const AWAY_MS = 5 * 60_000;
-/** How often an open Home notes that it is being looked at. */
+/** How often, at most, a sign of the person is noted; also how often old news is looked for. */
 const BEAT_MS = 30_000;
 
 interface Seen {
@@ -28,18 +28,29 @@ export interface Away {
 function read(): Seen | null {
   try {
     const value = JSON.parse(window.localStorage.getItem(SEEN_KEY) ?? 'null') as Partial<Seen> | null;
-    return typeof value?.seenAt === 'number' ? (value as Seen) : null;
+    if (typeof value?.seenAt !== 'number') return null;
+    const whole = typeof value.awayFrom === 'number' && typeof value.backAt === 'number';
+    return whole ? (value as Seen) : { seenAt: value.seenAt };
   } catch {
     return null;
   }
 }
 
-/** Notes that Home is looked at now, and returns the absence that is still news. */
-function beat(now: number): Away | null {
+/** The stored absence, while it is still news. */
+function news(seen: Seen | null, now: number): Away | null {
+  const { awayFrom, backAt } = seen ?? {};
+  if (awayFrom === undefined || backAt === undefined || now - backAt > AWAY_MS) return null;
+  return { since: new Date(awayFrom).toISOString(), backAt };
+}
+
+/** Notes that the person is at Home now. */
+function beat(now: number): void {
   const before = read();
   const seen: Seen = { ...before, seenAt: now };
   if (before && now - before.seenAt > AWAY_MS) {
-    seen.awayFrom = before.seenAt;
+    // gone again before the last news was over: what it told has not been read for long, so it is told on
+    const unread = before.backAt !== undefined && before.seenAt - before.backAt < AWAY_MS;
+    seen.awayFrom = unread ? before.awayFrom : before.seenAt;
     seen.backAt = now;
   }
   try {
@@ -47,26 +58,38 @@ function beat(now: number): Away | null {
   } catch {
     // not remembered: no absence is ever noticed
   }
-  const { awayFrom, backAt } = seen;
-  if (awayFrom === undefined || backAt === undefined || now - backAt > AWAY_MS) return null;
-  return { since: new Date(awayFrom).toISOString(), backAt };
 }
+
+/** What shows that somebody is there: an open Home on a second screen that nobody touches is not "used". */
+const SIGNS = ['pointerdown', 'pointermove', 'keydown'] as const;
 
 /** The absence Home tells about; `null` when there is none, or it is old news. */
 export function useAway(): Away | null {
   const [away, setAway] = useState<Away | null>(null);
   useEffect(() => {
-    const look = () => {
-      if (document.visibilityState === 'hidden') return;
-      const next = beat(Date.now());
+    let noted = 0;
+    const show = () => {
+      const next = news(read(), Date.now());
       setAway((old) => (old?.since === next?.since && old?.backAt === next?.backAt ? old : next));
     };
-    look();
-    const timer = setInterval(look, BEAT_MS);
-    document.addEventListener('visibilitychange', look);
+    const here = () => {
+      if (document.visibilityState === 'hidden') return;
+      noted = Date.now();
+      beat(noted);
+      show();
+    };
+    const sign = () => {
+      if (Date.now() - noted >= BEAT_MS) here();
+    };
+    here();
+    // only ends the news: time passing is no sign of the person
+    const timer = setInterval(show, BEAT_MS);
+    document.addEventListener('visibilitychange', here);
+    SIGNS.forEach((name) => window.addEventListener(name, sign));
     return () => {
       clearInterval(timer);
-      document.removeEventListener('visibilitychange', look);
+      document.removeEventListener('visibilitychange', here);
+      SIGNS.forEach((name) => window.removeEventListener(name, sign));
     };
   }, []);
   return away;

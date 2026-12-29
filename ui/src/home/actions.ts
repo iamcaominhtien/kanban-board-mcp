@@ -21,6 +21,10 @@ const ASK_KEY = 'kb.home.ask.';
 function keepQuestion(text: string): string {
   const name = crypto.getRandomValues(new Uint32Array(2)).join('-');
   try {
+    // one whose tab never opened would stay for ever
+    Object.keys(window.localStorage)
+      .filter((key) => key.startsWith(ASK_KEY))
+      .forEach((key) => window.localStorage.removeItem(key));
     window.localStorage.setItem(ASK_KEY + name, text);
   } catch {
     // nothing can be kept: the tab opens the panel with no question

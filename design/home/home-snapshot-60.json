@@ -786,6 +786,8 @@
  ],
  "next_up": {
   "key": "KAN-160",
+  "project_id": "p1",
+  "assignee": null,
   "title": "Shortcut to jump between columns",
   "priority": "high",
   "due": null,

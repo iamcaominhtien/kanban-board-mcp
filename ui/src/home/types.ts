@@ -110,6 +110,10 @@ export interface NextTicket {
   team?: { id: string; name: string } | null;
   /** How many teams the ticket's project has. */
   teams?: number;
+  /** The project it is in: the board's next one may not be in the project Home shows. */
+  projectId?: string;
+  /** Another person the ticket is on: a run takes it off them. */
+  assignee?: string | null;
 }
 
 export type Stone = 'in' | 'at_work' | 'waiting' | 'set_aside';

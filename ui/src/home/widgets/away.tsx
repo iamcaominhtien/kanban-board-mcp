@@ -1,4 +1,5 @@
 /** "While you were away": what changed since the person was last here. */
+import { useRef } from 'react';
 import { short } from './format';
 import type { WidgetProps } from './types';
 import { Empty, Frame, Head } from './Widget';
@@ -25,6 +26,9 @@ export function Away(props: WidgetProps) {
   const away = props.snapshot?.away;
   const some = Boolean(away && away.moved + away.questions + away.failedRuns > 0);
   const project = props.snapshot?.project;
+  // without a connection the old counts stay after the five minutes: their length must not go on growing
+  const back = useRef(props.backAt);
+  if (props.backAt) back.current = props.backAt;
   return (
     <Frame
       {...props}
@@ -38,7 +42,7 @@ export function Away(props: WidgetProps) {
     >
       {away && some ? (
         <>
-          <Head right={gone(away.since, props.backAt ?? props.now)}>While you were away</Head>
+          <Head right={gone(away.since, back.current ?? props.now)}>While you were away</Head>
           <span className="wg-stats">
             <Stat value={away.moved} word="moved" tone="t-blue" />
             <Stat value={away.questions} word={away.questions === 1 ? 'question' : 'questions'} tone="t-ochre" />

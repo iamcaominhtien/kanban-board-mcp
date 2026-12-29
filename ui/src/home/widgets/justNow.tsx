@@ -35,7 +35,7 @@ export function JustNow(props: WidgetProps) {
       {first ? (
         <>
           <Head>Just now</Head>
-          <span className="wg-rows low">
+          <span className="wg-rows">
             {recent.map((r) => (
               <span key={`${r.at} ${r.key} ${r.text}`} className="wg-s wg-event">
                 <b>{whenShort(r.at, props.now)}</b>

@@ -12,7 +12,7 @@ function ReviewList({ reviews, now }: { reviews: NonNullable<WidgetProps['snapsh
     <>
       <Art size="2x1">{SHEET_WIDE}</Art>
       <Head right={short(reviews.length)}>To review</Head>
-      <span className="wg-list low w-200">
+      <span className="wg-list w-200">
         {[...reviews]
           .reverse()
           .slice(0, 2)

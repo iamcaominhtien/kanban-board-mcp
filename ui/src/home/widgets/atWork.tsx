@@ -20,7 +20,7 @@ export function AtWork(props: WidgetProps) {
       <>
         <Art size="2x1">{RINGS_WORK}</Art>
         <span className="wg-n n-74">{short(busy.length)}</span>
-        <span className="low">
+        <span>
           <span className="wg-b b-18">at work</span>
           {waits > 0 && <span className="wg-s">{waitingFor(waits)}</span>}
         </span>
@@ -36,7 +36,7 @@ export function AtWork(props: WidgetProps) {
             <span key={card.key} className="wg-run">
               <em className={`t-run-${i}`}>{card.total ? `${card.done}/${card.total}` : '–'}</em>
               <span>
-                <span className="wg-b wg-b-one b-16">{card.title}</span>
+                <span className="wg-b b-16">{card.title}</span>
                 <span className="wg-s wg-one">{card.whoName}</span>
               </span>
             </span>
