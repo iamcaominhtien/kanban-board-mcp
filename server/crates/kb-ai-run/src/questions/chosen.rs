@@ -101,6 +101,15 @@ async fn joined_at(
     Ok(None)
 }
 
+/// The joined ticket that a choice taken by default is built into, if any.
+pub(super) async fn joined_work(session: &Session, row: &ai_question::Model) -> Result<Option<String>, Error> {
+    let Some(on) = row.ticket_id.as_deref().filter(|_| row.state == "defaulted" && row.action.is_none()) else {
+        return Ok(None);
+    };
+    let after = builders(on, &blockers(session, &row.project_id).await?);
+    Ok(joined_at(session, on, &after).await?.map(|(key, _)| key))
+}
+
 /// The questions of the AI (not of the board itself) that the board answered with their suggestion.
 async fn defaulted(session: &Session, project_id: &str) -> Result<Vec<ai_question::Model>, Error> {
     Ok(ai_question::Entity::find()

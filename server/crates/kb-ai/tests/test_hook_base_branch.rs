@@ -37,6 +37,7 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         dir
     };
     let (ticket, on_main) = (repo("ticket", "ai/KAN-207-x"), repo("base", "main"));
+    repo("with space", "main");
 
     let refused = [
         "git push origin HEAD:main",
@@ -63,6 +64,20 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         "`git push origin main`",
         "bash -x -ec 'git push origin main'",
         "sudo -u git git push origin main",
+        "git -c user.name=\"A B\" push origin main",
+        "cd ../base && git push",
+        "cd ../base; git push origin HEAD",
+        "x=$(git push origin main)",
+        "out=\"$(git push origin main 2>&1)\"",
+        "git -C \"../with space\" push",
+        "git --git-dir=../base/.git push",
+        "git -C .. -C base push",
+        "bash -e -c \"git push origin main\"",
+        "su -c \"git push origin main\" nobody",
+        "\\git push origin main",
+        "\"/usr/bin/git\" push origin main",
+        "git push origin main<in",
+        "# don't wait\ngit push origin main",
     ];
     for command in refused {
         let out = said(&script, &ticket, Some("main"), command);
@@ -85,6 +100,9 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         "git commit -m \"push to main\"",
         "git stash push -m main",
         "git push 2>errors.log",
+        "git push origin > push.log",
+        "git push # publish the work",
+        "(cd ../base && git status); git push",
         "git commit -m \"note: git push origin main is refused\"",
     ];
     for command in allowed {

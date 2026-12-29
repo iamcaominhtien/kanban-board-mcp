@@ -434,6 +434,12 @@ async fn write_answer(
 pub async fn answer(id: &str, by: &str, key: Option<&str>, text: Option<&str>) -> Result<ai_question::Model, Error> {
     let session = database::session();
     let mut row = find(&session, id).await?;
+    // joined work does not move by answering again: the change needs a ticket of its own
+    if let Some(on) = chosen::joined_work(&session, &row).await? {
+        return Err(Error::Conflict(format!(
+            "{on} has joined already: change this from “Chosen for you” on the ticket."
+        )));
+    }
     let (row, answer) = loop {
         if !takes_answer(&row) {
             return Err(refusal(&row));

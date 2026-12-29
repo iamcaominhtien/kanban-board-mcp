@@ -263,6 +263,11 @@ function NoteTime({
         <input
           className="rl-field"
           value={time}
+          onBlur={() => {
+            if (off || !dirty || good) return;
+            setRefused(true);
+            setDraft(null);
+          }}
           inputMode="numeric"
           readOnly={off}
           aria-invalid={good ? undefined : true}

@@ -95,8 +95,11 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
     // one step back: the question, then the list; the ticket stays open
     e.preventDefault();
     e.stopPropagation();
-    if (again) setAgain(null);
-    else setOpen(false);
+    if (again) {
+      setAgain(null);
+      // the list comes back: the focus with it
+      requestAnimationFrame(() => ref.current?.querySelector<HTMLButtonElement>('.ch-list button')?.focus());
+    } else setOpen(false);
     setAsked(null);
   });
   useEffect(() => {

@@ -86,8 +86,16 @@ pushes_base() {
         continue
       fi
       case "$t" in
-        -C) [ $# -gt 0 ] && dir=$(printf '%s' "$1" | tr -d "\"'()") && shift ;;
-        -c | --git-dir | --work-tree | --namespace) [ $# -gt 0 ] && shift ;;
+        -C)
+          if [ $# -gt 0 ]; then
+            to=$(printf '%s' "$1" | tr -d "\"'()")
+            case "$to" in /*) dir="$to" ;; *) dir="${dir:+$dir/}$to" ;; esac
+            shift
+          fi
+          ;;
+        --git-dir=*) dir="${t#*=}" ;;
+        --git-dir) [ $# -gt 0 ] && dir="$1" && shift ;;
+        -c | --work-tree | --namespace) [ $# -gt 0 ] && shift ;;
         -*) ;;
         push) seen=1 ;;
         # `sudo -u git git push`: the second word is git itself
@@ -152,6 +160,100 @@ check_line() {
   fi
 }
 
+# The same command read as a shell reads it, for the base branch only: quotes keep their words together, a comment
+# ends at its line, a redirect takes its file, and what `sh -c`, `eval` or `$(...)` runs is read too. It only adds
+# refusals to those of the lines above. Each command is printed on a line, its words apart by \037.
+words() {
+  awk '
+  function word() { if (have) { if (skip) skip = 0; else w[++n] = cur } cur = ""; have = 0 }
+  function command(   i, line, c) {
+    word(); skip = 0
+    if (n) {
+      line = w[1]
+      for (i = 2; i <= n; i++) line = line "\037" w[i]
+      gsub(/\n/, " ", line); print line
+      for (i = 1; i < n; i++) {
+        c = w[i]; sub(/.*\//, "", c)
+        if (c == "eval") queue[++last] = w[i + 1]
+        if (c ~ /^(ba|da|z)?sh$|^su$/) for (; i < n; i++) if (w[i] ~ /^-[a-zA-Z]*c$/) { queue[++last] = w[i + 1]; break }
+      }
+    }
+    n = 0
+  }
+  function inner(text, from,   i, c, deep) {
+    deep = 1
+    for (i = from; i <= length(text); i++) {
+      c = substr(text, i, 1)
+      if (c == "(") deep++
+      if (c == ")" && --deep == 0) break
+    }
+    queue[++last] = substr(text, from, i - from)
+    return i
+  }
+  function read(text,   i, c, d, j) {
+    for (i = 1; i <= length(text); i++) {
+      c = substr(text, i, 1)
+      if (c == "\\") { i++; d = substr(text, i, 1); if (d != "\n") { cur = cur d; have = 1 } }
+      else if (c == q) { j = index(substr(text, i + 1), q); if (!j) j = length(text); cur = cur substr(text, i + 1, j - 1); have = 1; i += j }
+      else if (c == "\"") {
+        have = 1
+        for (i++; i <= length(text); i++) {
+          d = substr(text, i, 1)
+          if (d == "\"") break
+          if (d == "\\") { i++; d = substr(text, i, 1) }
+          else if (d == "$" && substr(text, i + 1, 1) == "(") { i = inner(text, i + 2); continue }
+          else if (d == "`") { j = index(substr(text, i + 1), "`"); if (j) { queue[++last] = substr(text, i + 1, j - 1); i += j; continue } }
+          cur = cur d
+        }
+      }
+      else if (c == " " || c == "\t") word()
+      else if (c == "#" && !have) { while (i < length(text) && substr(text, i + 1, 1) != "\n") i++ }
+      else if (c == ">" || c == "<") { if (cur ~ /^[0-9]$/) { cur = ""; have = 0 } word(); skip = 1; while (substr(text, i + 1, 1) ~ /[>&<]/) i++ }
+      else if (c == "(" || c == ")") { command(); print c }
+      else if (c == ";" || c == "&" || c == "|" || c == "\n" || c == "`") command()
+      else { cur = cur c; have = 1 }
+    }
+    command()
+  }
+  { all = all (NR > 1 ? "\n" : "") $0 }
+  END { q = sprintf("%c", 39); queue[last = 1] = all; for (at = 1; at <= last; at++) read(queue[at]) }
+  '
+}
+
+# prints why a command of the run of a release must be refused, or nothing
+check_words() {
+  unit=$(printf '\037')
+  stack=""
+  words | while IFS= read -r one; do
+    case "$one" in
+      "(") stack="$(pwd)$unit$stack"; continue ;;
+      ")") [ -n "$stack" ] && cd "${stack%%$unit*}" && stack="${stack#*$unit}"; continue ;;
+    esac
+    set -f
+    IFS=$unit
+    # shellcheck disable=SC2086
+    set -- $one
+    unset IFS
+    case "$1" in
+      cd | pushd)
+        to="${2:-}"
+        case "$to" in "~"*) to="${HOME}${to#?}" ;; esac
+        # a folder that cannot be read leaves the one before
+        [ -n "$to" ] && cd "$to" 2>/dev/null
+        continue
+        ;;
+    esac
+    case "$one" in
+      *git*push*)
+        if pushes_base "$@"; then
+          echo "git push to $base, the base branch of this release: only a person joins a release into it"
+          break
+        fi
+        ;;
+    esac
+  done
+}
+
 reason=$(printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | while IFS= read -r one; do
   why=$(check_line "$one")
   if [ -n "$why" ]; then
@@ -159,6 +261,16 @@ reason=$(printf '%s\n' "$cmd" | tr ';&|' '\n\n\n' | while IFS= read -r one; do
     break
   fi
 done 2>/dev/null)
+if [ -z "$reason" ] && [ -n "$base" ]; then
+  case "$cmd" in
+    *git*push*)
+      # line breaks stay line breaks here, so that a comment ends where it ends
+      reason=$(printf '%s' "$input" | sed -nE 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n 1 \
+        | awk '{ gsub(/\\\\/, "\001"); gsub(/\\n/, "\n"); gsub(/\\t/, " "); gsub(/\\"/, "\""); gsub(/\001/, "\\"); print }' \
+        | check_words 2>/dev/null)
+      ;;
+  esac
+fi
 if [ -n "$reason" ]; then
   reason=$(printf '%s' "$reason" | tr -d '"\\')
   printf '%s\n' "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Refused by the board: $reason. Work inside the ticket's folder and leave the main branch's history alone.\"}}"

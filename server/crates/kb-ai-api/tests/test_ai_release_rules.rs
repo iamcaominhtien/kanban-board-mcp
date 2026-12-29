@@ -156,6 +156,10 @@ async fn test_a_choice_made_for_a_person_is_shown_and_changed_with_a_new_ticket(
 
     // nothing of it is in the release yet, so the answer changes; once it is in, a new ticket does
     exec(&b.f.server, "UPDATE release_ticket SET state = 'in' WHERE ticket_id = ?", &[json!(first)]).await;
+    // answering again would leave the joined work as it is
+    let plain = c.post("/questions/q1/answer", json!({"key": "b"})).await;
+    plain.assert_status(409);
+    assert!(plain.text().contains("Chosen for you"), "{}", plain.text());
     let r = c.post("/questions/q1/change-joined", json!({"key": "b"})).await;
     r.assert_status(200);
     let made = r.json()["change_ticket"].as_str().expect("a ticket").to_string();
