@@ -9,6 +9,8 @@ import { blockSheets, forgetSheets } from './sheets';
 // a copy of the design's words, as a build or a test may have `ui/` alone; `design/detail/castwords.test.mjs` compares them
 import words from './states.words.json';
 
+// the samples date their runs back from the clock of the moment they are read
+vi.hoisted(() => vi.useFakeTimers({ now: Date.parse('2026-10-14T14:32:00Z') }));
 vi.mock('../../hooks/useBackendStatus', () => ({ useBackendStatus: () => ({ status: 'ready' }) }));
 vi.mock('./compose', () => ({ compose: () => Promise.resolve('blob:sheet') }));
 

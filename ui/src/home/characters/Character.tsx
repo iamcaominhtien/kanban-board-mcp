@@ -237,7 +237,8 @@ export function Character(props: CharacterProps) {
   const figure = useFigure(props);
   const { said, url } = figure;
   const shared = {
-    title: said,
+    // on a card the card's own label says it
+    title: spoken ? said : undefined,
     style: { '--cast-size': `${size}px`, ...style } as CSSProperties,
     ...(spoken ? { role: 'img', 'aria-label': said } : { 'aria-hidden': true }),
   };

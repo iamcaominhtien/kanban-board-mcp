@@ -10,7 +10,7 @@ import type { HomeColumn, HomeSnapshot } from '../types';
 import { widgetOf } from '../widgets';
 import { Character } from './Character';
 import { Fades } from './Fades';
-import { useCast, type Cast } from './stage';
+import { hasRun, useCast, type Cast } from './stage';
 
 /** The measures of `tokens.css`: how far the first is from the right edge, how high above the widgets, the step. */
 const AT = { right: 200, up: 188, step: 180, two: 36 };
@@ -49,7 +49,11 @@ export function RestingTeams(props: RestingTeamsProps) {
 
 function Row({ box, snapshot, columns, places, rows, off, ask }: RestingTeamsProps) {
   const cast = useCast();
-  const teams = snapshot.restingTeams ?? [];
+  // a team whose ended run is still on a card stands there, not on the shelf
+  const onCards = new Set(
+    snapshot.columns.flatMap((column) => column.tickets.filter(hasRun).map((ticket) => ticket.worker!.name)),
+  );
+  const teams = (snapshot.restingTeams ?? []).filter((team) => !onCards.has(team.name));
   const project = snapshot.project?.id;
   if (!teams.length || !project) return null;
   const tops = places.filter((p) => widgetOf(p.id) && fits(box, p)).map((p) => slot(box, p)[1]);

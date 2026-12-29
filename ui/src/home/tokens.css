@@ -55,6 +55,7 @@
   --late: #ee7f3b;
   --layer-painting: 0;
   --layer-panel: 11;
+  --layer-menu: 30;
   --layer-raised: 1;
   --layer-widget: 2;
   --leading-big: 1.12;
@@ -126,6 +127,8 @@
   --space-64: 64px;
   --space-5: 5px;
   --space-6: 6px;
+  --space-7: 7px;
+  --space-32: 32px;
   --space-8: 8px;
   --space-9: 9px;
   --space-10: 10px;

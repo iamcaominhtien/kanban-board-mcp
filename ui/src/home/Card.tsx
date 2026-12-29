@@ -55,7 +55,8 @@ function Whole({ card, now }: { card: CardView; now: number }) {
 function Half({ card }: { card: CardView }) {
   // beside a face there is room for one thing under the title: that the card waits
   let second = secondLine(card, false);
-  if (card.cast && card.tone !== 'waits') second = '';
+  // a face says who runs; what is asked of the person stays
+  if (card.cast && (card.tone === 'running' || card.tone === 'own')) second = '';
   const running = card.tone === 'running' || card.tone === 'own';
   return (
     <>
@@ -110,7 +111,6 @@ export function Card({ card, whole, x, y, now, off, onOpen }: CardProps) {
       data-y={y}
       data-whole={whole || undefined}
       aria-label={said ? `${label}. ${said}` : label}
-      title={who}
       disabled={off}
       onClick={() => onOpen(card.key)}
     >
@@ -123,6 +123,11 @@ export function Card({ card, whole, x, y, now, off, onOpen }: CardProps) {
           size={whole ? 118 : 48}
           subject={`ticket:${card.key}`}
         />
+      )}
+      {who && (
+        <span className="cast-tip" aria-hidden="true">
+          {who}
+        </span>
       )}
     </button>
   );

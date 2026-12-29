@@ -92,6 +92,9 @@ interface Card {
 
 const HELD = 'Import retries after a dropped connection';
 
+/** `n` minutes ago by the clock the page is read with, so a time since reads as on the design page. */
+const ago = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+
 /** The card of KAN-145 with its character. */
 function card(o: Card = {}): HomeTicket {
   const state = o.state ?? 'work';
@@ -102,12 +105,53 @@ function card(o: Card = {}): HomeTicket {
     // as a real run has them
     tasksDone: 2,
     tasksTotal: 6,
-    startedAt: '2026-10-14T14:01:00Z',
+    startedAt: ago(31),
     worker: worker(o.team ?? 'Backend team', o.role ?? 'dev', state),
   });
 }
 
-const ONE = (o: Card = {}, over: Partial<HomeSnapshot> = {}) => reading([card(o)], over);
+/** A card nobody's AI is on, with the initials of its person. */
+const plain = (key: string, title: string, status: Status, initials: string): HomeTicket =>
+  ticket(key, title, {
+    status,
+    why: status === 'review' ? 'review' : 'changed',
+    runId: null,
+    person: { name: initials, initials },
+  });
+
+const FILTER_BAR = ticket('KAN-140', 'Filter bar keeps its state', {
+  why: 'waits',
+  note: 'Waits for your answer',
+  startedAt: ago(2),
+  worker: worker('Frontend team', 'pm', 'ask'),
+});
+
+const GUIDE = ticket('KAN-158', 'Guide page for shared filters', {
+  runId: null,
+  note: 'Editing docs/filters.md',
+  tasksDone: 4,
+  tasksTotal: 5,
+  // the oldest run of the column: it is the one that gives up its whole card
+  startedAt: ago(50),
+  worker: { kind: 'outside', name: 'Your Claude Code', color: null, role: 'guest', state: 'work' },
+});
+
+/** The other cards of the design page, around the one the state is about. */
+const AROUND: readonly HomeTicket[] = [
+  plain('KAN-152', 'Fix ghost card after a cancelled drag', 'todo', 'HM'),
+  plain('KAN-160', 'Shortcut to jump between columns', 'todo', 'AN'),
+  plain('KAN-155', 'Attach files to a test case', 'review', 'AN'),
+  plain('KAN-159', 'Keyboard reorder for columns', 'review', 'TV'),
+  plain('KAN-138', 'Drag ghost offset on Retina', 'done', 'TV'),
+  plain('KAN-131', 'Clear unused column styles', 'done', 'AN'),
+];
+
+const ONE = (o: Card = {}, over: Partial<HomeSnapshot> = {}) =>
+  reading([FILTER_BAR, card(o), GUIDE, ...AROUND], { reviews: REVIEWS, ...over });
+
+const REVIEWS: HomeSnapshot['reviews'] = [
+  { key: 'KAN-155', title: 'Attach files to a test case', by: 'An', since: null },
+];
 
 const single = (o: Card = {}): CastSample => ({ readings: [ONE(o)] });
 
@@ -199,46 +243,38 @@ const question: Question = {
   level: 'stops',
   reversible: true,
   text: 'Keep the filter state in the URL, or only in memory?',
-  options: [{ key: 'url', label: 'In the URL', cost: 'Longer links.', suggested: true }],
+  options: [
+    { key: 'url', label: 'In the URL', cost: 'Longer links.', suggested: true },
+    { key: 'memory', label: 'In memory', cost: 'Lost on reload.', suggested: false },
+  ],
   blocks: 1,
   state: 'open',
   answer: null,
   askedAt: '2026-10-14T14:30:00Z',
-  defaultAt: null,
+  defaultAt: new Date(new Date().setHours(14, 40, 0, 0)).toISOString(),
   remindAt: null,
   undoUntil: null,
 } as Question;
 
-const asked = reading(
+const asked = reading([FILTER_BAR, ...AROUND], { questions: [question], reviews: REVIEWS });
+
+/** A column too full for whole cards: a card gives up its character and keeps the face. The newer runs keep their
+ * whole cards, so a second team's run under KAN-145 leaves it the half one, as on the design page. */
+const faces = reading(
   [
-    ticket('KAN-140', 'Filter bar keeps its state', {
-      why: 'waits',
-      note: 'Waits for your answer',
-      worker: worker('Frontend team', 'pm', 'ask'),
+    FILTER_BAR,
+    card(),
+    ticket('KAN-141', GUIDE.title, {
+      note: GUIDE.note,
+      startedAt: ago(10),
+      worker: worker('Docs team', 'tech_writer', 'work'),
     }),
+    ...AROUND,
   ],
-  { questions: [question] },
+  { reviews: REVIEWS },
 );
 
-const outside = reading([
-  card(),
-  ticket('KAN-158', 'Guide page for shared filters', {
-    runId: null,
-    note: 'Its own work',
-    worker: { kind: 'outside', name: 'Your Claude Code', color: null, role: 'guest', state: 'work' },
-  }),
-]);
-
-/** A column too full for whole cards: the card at its foot is half, with the face alone. */
-const faces = reading([
-  ...Array.from({ length: 4 }, (_, i) =>
-    ticket(`KAN-${150 + i}`, `Ticket ${150 + i}`, { runId: null, why: 'changed' }),
-  ),
-  card(),
-]);
-
-/** The samples, by the id of the state. */
-export const CAST_SAMPLES: Record<string, CastSample> = {
+const SAMPLES: Record<string, CastSample> = {
   'cast.card.work': single(),
   'cast.card.ask': single({ state: 'ask', line: 'Waits for you' }),
   'cast.card.stuck': single({ state: 'stuck', line: 'Set aside, needs a decision' }),
@@ -263,7 +299,7 @@ export const CAST_SAMPLES: Record<string, CastSample> = {
   'cast.card.no_sheet': { ...single({ line: 'Step 3 of 6' }), sheets: 'fail' },
   'cast.card.offline': { ...single(), offline: true },
   'cast.card.moved': { readings: [ONE(), ONE({ status: 'testing' })] },
-  'cast.card.outside': { readings: [outside] },
+  'cast.card.outside': { readings: [ONE()] },
   'cast.card.held': { ...single(), movement: 'still' },
   'cast.card.turn_widget': { readings: [asked] },
   'cast.card.ticket_widget': { ...single(), widgets: 'ticket:2x1' },
@@ -286,3 +322,12 @@ export const CAST_SAMPLES: Record<string, CastSample> = {
   },
   'cast.road.many': road(release(61, { total: 140 })),
 };
+
+/** The design page draws the card states with no widgets at the foot, so the columns have its room. The two states
+ * about a widget keep theirs. */
+export const CAST_SAMPLES: Record<string, CastSample> = Object.fromEntries(
+  Object.entries(SAMPLES).map(([id, sample]) => [
+    id,
+    id.startsWith('cast.card.') && !id.endsWith('_widget') ? { widgets: 'none', ...sample } : sample,
+  ]),
+);

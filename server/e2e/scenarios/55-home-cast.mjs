@@ -99,7 +99,7 @@ export default {
       const seen = await watch(14_000);
       expect(seen.most === 1, `${seen.most} moved`);
       expect(seen.lasted >= 3300 && seen.lasted <= 5200, `it moved for ${seen.lasted} ms`);
-      const at = await p.locator('.tk img.cast-strip').first().evaluate((img) => new DOMMatrix(getComputedStyle(img).transform).m41);
+      const at = await p.locator('.tk[data-key="KAN-145"] img.cast-strip').evaluate((img) => new DOMMatrix(getComputedStyle(img).transform).m41);
       expect(at === 0, `the strip ends at ${at}`);
     });
     await s.step('"Still" moves nothing, also when a run ends', async () => {

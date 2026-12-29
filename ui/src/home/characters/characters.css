@@ -142,6 +142,38 @@
   position: absolute;
   z-index: var(--layer-widget);
 }
+/* who it is, beside the card the pointer or the focus is on */
+.desk .cast-tip {
+  position: absolute;
+  left: calc(100% + var(--space-10));
+  top: var(--space-32);
+  padding: var(--space-7) var(--space-12);
+  border-radius: var(--radius-12);
+  background-color: var(--night);
+  color: var(--cream);
+  font-size: var(--text-14);
+  font-weight: var(--weight-700);
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+}
+.desk section:last-of-type .cast-tip {
+  left: auto;
+  right: calc(100% + var(--space-10));
+}
+.desk .tk-face .cast-tip {
+  top: var(--space-14);
+}
+.desk .tk:hover > .cast-tip,
+.desk .tk:focus-visible > .cast-tip {
+  visibility: visible;
+}
+.desk .tk.tk-cast:hover,
+.desk .tk.tk-cast:focus-visible,
+.desk .tk.tk-face:hover,
+.desk .tk.tk-face:focus-visible {
+  z-index: var(--layer-menu);
+}
 /* a character on a widget is part of its click */
 .desk button.cast-hit {
   padding: 0;
