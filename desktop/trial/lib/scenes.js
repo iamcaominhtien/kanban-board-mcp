@@ -46,6 +46,8 @@ function outline() {
 
 class Scenes {
   list = [];
+  /** The way that is shown, a key of WAYS; null when no window is open.
+   *  @type {string | null} */
   way = null;
   /** Reasons why nobody can see any window, whatever covers it: locked, asleep. */
   away = new Set();
