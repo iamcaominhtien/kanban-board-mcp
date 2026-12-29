@@ -8,7 +8,9 @@
 //!   with the release and checked again when that changed it. What gets on the release branch is the tree that was
 //!   checked (`git`).
 //! - What starts next is decided in [`driving`]; the driver in `kb-ai-run` carries it out.
-//! - Nothing here merges into the base branch, pushes or deletes a branch, or starts a run.
+//! - A release with every ticket in gets its last look (`last_look`): the base branch is brought in, the checks run
+//!   and one last pass tries the whole app. Only the owner's Go (`go`) pushes it or merges it into the base branch.
+//! - Nothing else here merges into the base branch or pushes, nothing deletes a branch, and nothing starts a run.
 //!
 //! The runs tell what happens to them with [`run_started`] and [`run_ended`], from whichever process they run in; the
 //! joins happen in the process that has [`start`]ed them, and of several servers on one database in the one that has the
@@ -16,7 +18,9 @@
 
 pub mod driving;
 mod git;
+pub mod go;
 mod joining;
+pub mod last_look;
 pub mod lock;
 pub mod morning;
 pub mod plan;

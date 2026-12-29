@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { NewRelease, OpenRelease, Release, ReleaseOfTicket } from '../types/aiReleases';
+import type { BeforeGo, NewRelease, OpenRelease, Release, ReleaseOfTicket } from '../types/aiReleases';
 import { client } from './client';
 
 /** Everything that shows a release shares a prefix: a `release` event refreshes all of it. */
@@ -8,10 +8,13 @@ export const releaseKeys = {
   one: (key: string) => ['ai', 'releases', 'one', key] as const,
   open: (projectId: string) => ['ai', 'releases', 'open', projectId] as const,
   ofTicket: (ticketId: string) => ['ai', 'releases', 'ticket', ticketId] as const,
+  beforeGo: (key: string) => ['ai', 'releases', 'before-go', key] as const,
 };
 
 /** A join runs the checks of the project and may take the server's 25 seconds to answer. */
 const JOIN_TIMEOUT_MS = 60_000;
+/** A push and a pull request take what the network takes. */
+const GO_TIMEOUT_MS = 180_000;
 
 export interface LineEdit {
   text: string;
@@ -86,6 +89,24 @@ export const releaseApi = {
     (await client.post<Release>(`${at(key)}/tickets`, { key: ticketId })).data,
   moveOut: async (key: string, ticketId: string) =>
     (await client.post<Release>(`${at(key)}/tickets/${ticketId}/move-out`)).data,
+  /** The six lines before Go, the pictures, and what Go would do. */
+  beforeGo: async (key: string) => (await client.get<BeforeGo>(`${at(key)}/before-go`)).data,
+  /** Go: push and a pull request, or a local merge. It may take a while. */
+  go: async (key: string) => (await client.post<BeforeGo>(`${at(key)}/go`, undefined, { timeout: GO_TIMEOUT_MS })).data,
+  /** "Not yet": the words become a ticket of the release. The same `requestKey` makes one ticket. */
+  notYet: async (key: string, text: string, requestKey: string) =>
+    (await client.post<{ ticket: string }>(`${at(key)}/not-yet`, { text, requestKey })).data,
+  /** "Make a ticket for it" under an open line. */
+  fixLine: async (key: string, line: string) =>
+    (await client.post<{ ticket: string }>(`${at(key)}/fix`, { line })).data,
+  /** The pictures that were opened; without a list, every picture there is. */
+  seen: async (key: string, pictures?: string[]) =>
+    (await client.post<BeforeGo>(`${at(key)}/seen`, { ...(pictures && { pictures }) })).data,
+  /** "Try again" after a last pass that did not finish. */
+  lastPass: async (key: string) => (await client.post<BeforeGo>(`${at(key)}/last-pass`)).data,
+  /** The answer to the bugs of two last passes. */
+  bugs: async (key: string, choice: 'build' | 'leave') =>
+    (await client.post<BeforeGo>(`${at(key)}/bugs`, { choice })).data,
   /** Takes a ticket as it is, with the reason of the person who says so. */
   accept: async (key: string, ticketId: string, reason: string) =>
     (
@@ -105,6 +126,7 @@ const isMoving = (release: Release | undefined) => release?.state === 'running' 
  * goes on.
  */
 const ASKING_POLL_MS = 2_000;
+const BEFORE_GO_POLL_MS = 5_000;
 
 const isPlanning = (release: Release | undefined) =>
   ['planning', 'checking', 'answering'].includes(release?.planning?.state ?? '');
@@ -135,4 +157,15 @@ export function useOpenReleases(projectId: string, enabled = true) {
 /** The open release a ticket is in, null when it is in none. */
 export function useReleaseOfTicket(ticketId: string) {
   return useQuery({ queryKey: releaseKeys.ofTicket(ticketId), queryFn: () => releaseApi.ofTicket(ticketId) });
+}
+
+/** The list before Go; asked again while it can still change by itself. */
+export function useBeforeGo(key: string) {
+  const retry = useQueryClient().getDefaultOptions().queries?.retry ?? 1;
+  return useQuery({
+    retry,
+    queryKey: releaseKeys.beforeGo(key),
+    queryFn: () => releaseApi.beforeGo(key),
+    refetchInterval: (q) => (q.state.data?.state === 'released' ? false : BEFORE_GO_POLL_MS),
+  });
 }

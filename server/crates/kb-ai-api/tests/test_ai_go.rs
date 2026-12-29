@@ -1,0 +1,629 @@
+//! The last look and Go (issue #499) on a real server with the stand-in CLI, a repository with a bare remote and a
+//! stand-in `gh`: the last pass, the six lines, the bugs it finds, the base branch that moved, and the two ways out.
+
+// Unix only: it starts shell commands (Windows CI only compiles the tests). Debug only: a release build has no test
+// clock.
+#![cfg(all(unix, debug_assertions))]
+
+mod common;
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use common::releases::{Board, Said, draft_on, git};
+use common::until;
+use serde_json::{Value, json};
+
+const TEST: &str = "if [ -f red.txt ]; then echo 'filters.test.ts: red'; exit 1; fi; echo ok";
+
+/// A ready-made release: every ticket's run commits its own file.
+struct Out {
+    b: Board,
+    /// Where the stand-in `gh` keeps its log and what it is told to answer.
+    gh: PathBuf,
+    remote: PathBuf,
+    /// What `script` writes for the runs on the tickets.
+    work: String,
+}
+
+impl Out {
+    /// An approved release of `count` tickets, on the way to ready. `handover` is the project's setting.
+    async fn start(name: &str, count: usize, handover: &str, last: &str) -> Option<Out> {
+        let b = draft_on(name, count, TEST, &[], true).await?;
+        let gh = b.repo.with_file_name("gh");
+        std::fs::create_dir_all(&gh).expect("folder");
+        let remote = b.repo.with_file_name("remote.git");
+        git(&b.repo, &["init", "-q", "--bare", remote.to_str().expect("path")]);
+        git(&b.repo, &["remote", "add", "origin", remote.to_str().expect("path")]);
+        git(&b.repo, &["push", "-q", "origin", "main"]);
+        install_gh(&b, &gh);
+        let ops = json!({"worktrees": {"on": true, "handover": handover},
+            "commands": {"test": TEST, "lint": "", "build": ""}});
+        b.f.c.patch(&format!("/projects/{}/ai/settings", b.pid), json!({"ops": ops})).await.assert_status(200);
+        // in a release named `.._slow` the last ticket stays at work for a while
+        let slow = name.ends_with("_slow").then(|| b.tickets.last().cloned()).flatten();
+        let cases = b.tickets.iter().map(|key| {
+            let wait = if slow.as_ref() == Some(key) { "sleep 45; " } else { "" };
+            format!(
+                "ai/{key}-*) {wait}echo done > {key}.txt; git add -A; \
+                 git -c user.email=t@t -c user.name=T commit -qm '{key}' || true\n;;\n"
+            )
+        });
+        let work = format!(
+            "case \"$(git branch --show-current 2>/dev/null)\" in\n{}esac\n",
+            cases.collect::<String>().replace("\n;;", "\n:;;")
+        );
+        let out = Out { b, gh, remote, work };
+        out.script(last);
+        out.b.act("approve", json!({"anyway": true, "confirm": true})).await.assert_status(200);
+        Some(out)
+    }
+
+    /// What the last pass does from now on.
+    fn script(&self, last: &str) {
+        let log = self.gh.with_file_name("release.log");
+        let log = log.to_str().expect("path");
+        self.b.ctl.write(&[("FAKE_CLAUDE_RELEASE_LAST", last), ("FAKE_CLAUDE_RELEASE_LOG", log)], &self.work);
+    }
+
+    async fn before(&self) -> Value {
+        self.b.f.c.get(&format!("/releases/{}/before-go", self.b.key)).await.json()
+    }
+
+    async fn line(&self, key: &str) -> Value {
+        let all = self.before().await;
+        all["lines"]
+            .as_array()
+            .and_then(|lines| lines.iter().find(|line| line["key"] == key))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The list once everything but the pictures is ticked, then "Seen".
+    async fn ticked(&self) {
+        until(90, async || self.line("last_pass").await["ok"] == true).await;
+        assert_eq!(self.before().await["ok"], false, "the pictures are not seen yet");
+        self.b.act("seen", json!({})).await.assert_status(200);
+        let all = self.before().await;
+        assert_eq!(all["ok"], true, "{all:#}");
+    }
+
+    fn gh_log(&self) -> Vec<String> {
+        let log = std::fs::read_to_string(self.gh.join("gh.log")).unwrap_or_default();
+        log.lines().filter(|line| line.starts_with("pr ")).map(str::to_string).collect()
+    }
+
+    fn created(&self) -> usize {
+        self.gh_log().iter().filter(|line| line.starts_with("pr create")).count()
+    }
+
+    fn pr_is(&self, state: &str, checks: Value) {
+        let answer = json!({"state": state, "statusCheckRollup": checks}).to_string();
+        std::fs::write(self.gh.join("gh.view.json"), answer).expect("answer");
+    }
+
+    fn remote_tip(&self, branch: &str) -> String {
+        git(&self.remote, &["rev-parse", "--verify", "-q", &format!("refs/heads/{branch}")])
+    }
+
+    fn remote_has(&self, branch: &str) -> bool {
+        !git(&self.remote, &["for-each-ref", "--format=%(refname)", &format!("refs/heads/{branch}")]).is_empty()
+    }
+
+    fn folder(&self) -> PathBuf {
+        let name = self.b.repo.file_name().expect("name").to_string_lossy().into_owned();
+        self.b.repo.with_file_name(format!("{name}.worktrees")).join("release-5.12")
+    }
+
+    async fn ticket(&self, key: &str) -> Value {
+        self.b.f.c.get(&format!("/tickets/{key}")).await.json()
+    }
+
+    async fn passes(&self) -> i64 {
+        let sql = "SELECT count(*) FROM ai_run WHERE trigger = 'last_pass'";
+        common::scalar(&self.b.f.server, sql, &[]).await.as_i64().unwrap_or_default()
+    }
+}
+
+/// A `gh` in front of the real one: it writes down what it is asked and answers from files.
+fn install_gh(b: &Board, dir: &std::path::Path) {
+    let dir = dir.to_str().expect("path");
+    let script = format!(
+        "#!/bin/sh\necho \"$1 $2 $3 $4 $5 $6\" >> '{dir}/gh.log'\ncase \"$1 $2\" in\n\
+         'pr create') if [ -f '{dir}/gh.fail' ]; then echo 'gh: could not create pull request: HTTP 502' >&2; exit 1; fi\n\
+         echo https://github.com/o/r/pull/812 ;;\n\
+         'pr view') cat '{dir}/gh.view.json' 2>/dev/null || echo '{{\"state\":\"OPEN\",\"statusCheckRollup\":[]}}' ;;\n\
+         esac\n"
+    );
+    let path = b.f.bin.join("gh");
+    std::fs::write(&path, script).expect("gh");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+}
+
+#[tokio::test]
+async fn test_a_ready_release_is_tried_once_and_goes_out_as_one_pull_request() {
+    let Some(o) = Out::start("go_pr", 2, "pr", "{}").await else { return };
+    let b = &o.b;
+    b.act("go", json!({})).await.assert_status(409);
+    o.ticked().await;
+
+    // the pass ran in the release's folder, on the commit that goes out
+    let log = std::fs::read_to_string(o.gh.with_file_name("release.log")).expect("log");
+    let folder = o.folder();
+    assert!(log.contains(folder.to_str().expect("path")), "{log}");
+    assert_eq!(git(&folder, &["rev-parse", "HEAD"]), b.tip("release/5.12"));
+    assert!(!folder.join("last-look-shots").exists(), "its screenshots are on the tickets now");
+    assert_eq!(o.passes().await, 1);
+    let release = o.ticket(&b.key).await;
+    assert_eq!(release["test_cases"][0]["title"], "The whole app, start to end");
+    let proof = o.ticket(&b.tickets[0]).await["test_cases"][0]["proof"].clone();
+    assert!(proof.as_str().is_some_and(|proof| proof.contains("](/uploads/")), "{proof}");
+    let all = o.before().await;
+    assert_eq!(all["handover"], "pr");
+    assert_eq!(all["pictures"].as_array().map(Vec::len), Some(2));
+    assert_eq!(o.line("checks").await["text"], "No check set for lint and build, so it was not checked.");
+    assert!(!o.remote_has("release/5.12"), "nothing leaves before Go");
+    assert_eq!(o.created(), 0);
+
+    let main = b.tip("main");
+    let went = b.act("go", json!({})).await;
+    went.assert_status(200);
+    assert_eq!(went.json()["state"], "handed_over");
+    assert_eq!(went.json()["pr"], json!({"number": 812, "url": "https://github.com/o/r/pull/812"}));
+    assert_eq!(o.created(), 1);
+    assert_eq!(
+        o.gh_log().iter().find(|l| l.starts_with("pr create")).map(String::as_str),
+        Some("pr create --base main --head release/5.12")
+    );
+    assert_eq!(o.remote_tip("release/5.12"), b.tip("release/5.12"));
+    assert_eq!((b.tip("main"), o.remote_tip("main")), (main.clone(), main.clone()));
+    // a second press does nothing more
+    let again = b.act("go", json!({})).await;
+    again.assert_status(200);
+    assert!(again.json()["already"].as_str().is_some_and(|name| !name.is_empty()), "{}", again.text());
+    assert_eq!(o.created(), 1);
+
+    // red CI is shown and starts nothing
+    o.pr_is("OPEN", json!([{"name": "test", "conclusion": "FAILURE"}]));
+    until(20, async || o.before().await["ci"] == json!(["test"])).await;
+    assert_eq!((o.passes().await, o.before().await["state"].as_str()), (1, Some("handed_over")));
+
+    // a ticket that comes after Go goes to the same pull request
+    let asked = b.act("not-yet", json!({"text": "On a phone the filter is gone.", "request_key": "one"})).await;
+    asked.assert_status(201);
+    let new = asked.json()["ticket"].as_str().expect("key").to_string();
+    assert_eq!(o.ticket(&new).await["title"], "On a phone the filter is gone.");
+    let repeated = Instant::now();
+    let again = b.act("not-yet", json!({"text": "On a phone the filter is gone.", "request_key": "one"})).await;
+    again.assert_status(201);
+    assert_eq!(again.json()["ticket"], new.as_str());
+    assert!(
+        repeated.elapsed() < Duration::from_secs(10),
+        "the same text twice holds no lock: {:?}",
+        repeated.elapsed()
+    );
+    assert_eq!(o.before().await["state"], "running");
+    o.pr_is("OPEN", json!([]));
+    until(90, async || o.line("tickets").await["ok"] == true && o.passes().await == 2).await;
+    until(90, async || o.line("last_pass").await["ok"] == true).await;
+    // the same picture under a new name stays opened; the new ticket's one is not
+    let pictures = o.before().await["pictures"].clone();
+    let seen: Vec<bool> = pictures.as_array().into_iter().flatten().map(|p| p["seen"] == true).collect();
+    assert_eq!(seen, [true, true, false], "{pictures:#}");
+    o.ticked().await;
+    b.act("go", json!({})).await.assert_status(200);
+    assert_eq!(o.created(), 1, "{:?}", o.gh_log());
+    assert_eq!(o.remote_tip("release/5.12"), b.tip("release/5.12"));
+
+    // closed without merging: ready again; merged: released
+    o.pr_is("CLOSED", json!([]));
+    until(20, async || o.before().await["state"] == "ready").await;
+    assert_eq!(o.before().await["closed_pr"], 812);
+    std::fs::remove_file(o.gh.join("gh.view.json")).expect("removed");
+    b.act("go", json!({})).await.assert_status(200);
+    assert_eq!(o.created(), 2, "a new pull request after the closed one");
+    assert_eq!(o.before().await["state"], "handed_over");
+    o.pr_is("MERGED", json!([]));
+    until(20, async || o.before().await["state"] == "released").await;
+    assert_eq!(o.ticket(&b.key).await["status"], "done");
+    // the pull request took it out, not this press: a Go now is refused, however soon it comes
+    let late = b.act("go", json!({})).await;
+    late.assert_status(409);
+    assert_eq!(late.said(), "Release 5.12 is out already.");
+    assert_eq!(o.created(), 2);
+}
+
+/// The remote waits `seconds` before it takes a push; the file it returns appears once it is waiting.
+fn slow_remote(o: &Out, seconds: u32) -> PathBuf {
+    let waiting = o.gh.join("pushing");
+    let path = waiting.to_str().expect("path");
+    let hook = o.remote.join("hooks/pre-receive");
+    std::fs::write(&hook, format!("#!/bin/sh\ntouch '{path}'\nsleep {seconds}\n")).expect("hook");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+    waiting
+}
+
+#[tokio::test]
+async fn test_a_press_is_finished_without_its_page_and_a_ticket_added_meanwhile_is_not_lost() {
+    let Some(o) = Out::start("go_slow", 1, "pr", "{}").await else { return };
+    let b = &o.b;
+    o.ticked().await;
+    let waiting = slow_remote(&o, 3);
+    // the page is closed while the push runs: the pull request is still opened
+    let gone = tokio::time::timeout(Duration::from_secs(1), b.act("go", json!({}))).await;
+    assert!(gone.is_err(), "the press was still at work");
+    until(30, async || o.before().await["state"] == "handed_over").await;
+    assert_eq!((o.created(), o.remote_tip("release/5.12")), (1, b.tip("release/5.12")));
+
+    // a ticket joins while the next push runs: the release is not marked as sent with it
+    o.pr_is("CLOSED", json!([]));
+    until(20, async || o.before().await["state"] == "ready").await;
+    o.pr_is("OPEN", json!([]));
+    // the branch has something new to push; the pictures are seen already
+    std::fs::write(o.folder().join("late.txt"), "x").expect("write");
+    git(&o.folder(), &["add", "-A"]);
+    git(&o.folder(), &["commit", "-qm", "late"]);
+    until(90, async || o.before().await["ok"] == true).await;
+    std::fs::remove_file(&waiting).expect("removed");
+    let project = format!("/projects/{}/tickets", b.pid);
+    let late = b.f.c.post(&project, json!({"title": "Late", "status": "todo"})).await.json()["id"].clone();
+    let (went, added) = tokio::join!(b.act("go", json!({})), async {
+        until(30, async || waiting.exists()).await;
+        b.act("tickets", json!({"key": late})).await
+    });
+    added.assert_status(200);
+    went.assert_status(409);
+    assert_eq!(
+        went.said(),
+        "The pull request has release/5.12 as it was checked. The release changed while it was sent: press Go again \
+         once the list is ticked."
+    );
+    let all = o.before().await;
+    assert_ne!(all["state"], "handed_over", "{all:#}");
+    assert_eq!(all["pr"]["number"], 812);
+}
+
+#[tokio::test]
+async fn test_a_bug_ticket_moved_out_is_left_and_not_built_again() {
+    let bug = r#"{"bugs": [{"title": "The filter is lost on a phone"}]}"#;
+    let silent = r#"{"bugs": [{"title": "The filter is lost on a phone"}], "notes": ""}"#;
+    let Some(o) = Out::start("go_left", 1, "pr", silent).await else { return };
+    let b = &o.b;
+    // the run of the bug's ticket is slow, so it can be moved out while it is at work
+    let commit = "date +%s%N > \"f$$.txt\"; git add -A; git -c user.email=t@t -c user.name=T commit -qm work || true";
+    let first = &b.tickets[0];
+    let branch = "case \"$(git branch --show-current 2>/dev/null)\" in";
+    let slow = format!("{branch}\nai/{first}-*) {commit}\n:;;\nai/*) sleep 30\n:;;\nesac\n");
+    b.ctl.write(&[("FAKE_CLAUDE_RELEASE_LAST", silent)], &slow);
+    until(90, async || b.view().await["tickets"].as_array().map_or(0, Vec::len) == 2).await;
+    let made = b.view().await["tickets"][1]["key"].as_str().expect("key").to_string();
+    until(60, async || b.act(&format!("tickets/{made}/move-out"), json!({})).await.status == 200).await;
+    let quick = format!("{branch}\nai/*) {commit}\n:;;\nesac\n");
+    b.ctl.write(&[("FAKE_CLAUDE_RELEASE_LAST", bug)], &quick);
+    // trying again for the notes does not forget what was taken out
+    until(90, async || o.line("notes").await["retry"] == true).await;
+    b.act("last-pass", json!({})).await.assert_status(200);
+    until(90, async || o.passes().await == 2 && o.line("last_pass").await["ok"] == true).await;
+    assert_eq!(o.line("last_pass").await["text"], "1 bug is left for the next release.");
+
+    // the next pass finds it again, and makes nothing of it
+    let passes = o.passes().await;
+    b.act("not-yet", json!({"text": "One more thing.", "request_key": "more"})).await.assert_status(201);
+    until(120, async || o.passes().await > passes && o.line("last_pass").await["ok"] == true).await;
+    assert_eq!(o.line("last_pass").await["text"], "1 bug is left for the next release.");
+    assert_eq!(b.view().await["tickets"].as_array().map_or(0, Vec::len), 3);
+    assert_eq!(o.before().await["bugs"], json!([]));
+
+    // put back into the release, its bug is looked for again
+    b.act("tickets", json!({"key": made})).await.assert_status(200);
+    until(120, async || b.view().await["tickets"].as_array().map_or(0, Vec::len) == 4).await;
+    assert_eq!(o.line("last_pass").await["ok"], false);
+}
+
+#[tokio::test]
+async fn test_a_pass_without_release_notes_is_not_ticked() {
+    let Some(o) = Out::start("go_notes", 1, "pr", r#"{"notes": ""}"#).await else { return };
+    let b = &o.b;
+    until(60, async || o.line("notes").await["state"] == "failed").await;
+    let line = o.line("notes").await;
+    assert_eq!((&line["text"], &line["retry"]), (&json!("The last pass wrote no release notes."), &json!(true)));
+    b.act("go", json!({})).await.assert_status(409);
+    o.script("{}");
+    b.act("last-pass", json!({})).await.assert_status(200);
+    until(60, async || o.line("notes").await["ok"] == true).await;
+}
+
+#[tokio::test]
+async fn test_two_last_runs_with_a_bug_end_in_one_question() {
+    let bug = r#"{"bugs": [{"title": "The filter is lost on a phone", "description": "Reload", "expected": "Kept"}]}"#;
+    let Some(o) = Out::start("go_bugs", 1, "pr", bug).await else { return };
+    let b = &o.b;
+    // the first one becomes a ticket of the release, which runs again
+    until(60, async || b.view().await["tickets"].as_array().map_or(0, Vec::len) == 2).await;
+    let made = b.view().await["tickets"][1]["key"].as_str().expect("key").to_string();
+    assert!(o.ticket(&made).await["description"].as_str().unwrap_or_default().contains("Reload"));
+    assert_eq!(o.ticket(&made).await["type"], "bug");
+    assert_eq!(o.line("last_pass").await["text"], "Found a bug. The release runs again.");
+    assert_eq!(o.line("last_pass").await["ticket"]["key"], made.as_str());
+    b.act("go", json!({})).await.assert_status(409);
+    // the board's test cases write only one file per known ticket: the new one gets its own
+    let work = format!(
+        "case \"$(git branch --show-current 2>/dev/null)\" in\nai/{made}-*) echo fix > {made}.txt; git add -A; \
+         git -c user.email=t@t -c user.name=T commit -qm fix || true\n:;;\nesac\n"
+    );
+    b.ctl.write(&[("FAKE_CLAUDE_RELEASE_LAST", bug)], &work);
+
+    // the second asks instead
+    until(90, async || o.before().await["bugs"] == json!(["The filter is lost on a phone"])).await;
+    assert_eq!(o.passes().await, 2);
+    assert_eq!(b.view().await["tickets"].as_array().map_or(0, Vec::len), 2, "none joins before the answer");
+    assert_eq!(o.line("last_pass").await["text"], "Two last runs found bugs.");
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(o.passes().await, 2, "no third one without the owner");
+
+    // "Leave them": the line is ok and keeps the reason, and no pass follows
+    b.act("bugs", json!({"choice": "leave"})).await.assert_status(200);
+    let line = o.line("last_pass").await;
+    assert_eq!((&line["ok"], &line["text"]), (&json!(true), &json!("1 bug is left for the next release.")));
+    assert_eq!(b.view().await["tickets"].as_array().map_or(0, Vec::len), 2);
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(o.passes().await, 2);
+    b.act("seen", json!({})).await.assert_status(200);
+    assert_eq!(o.before().await["ok"], true, "{:#}", o.before().await);
+    b.act("bugs", json!({"choice": "build"})).await.assert_status(409);
+}
+
+#[tokio::test]
+async fn test_build_them_allows_a_third_run() {
+    let bug = r#"{"bugs": [{"title": "Still lost"}], "pictures": false}"#;
+    let Some(o) = Out::start("go_build", 1, "pr", bug).await else { return };
+    let b = &o.b;
+    // whatever branch a ticket is on, its run commits a file of its own
+    let work = "case \"$(git branch --show-current 2>/dev/null)\" in\nai/*) date +%s%N > \"f$$.txt\"; git add -A; \
+                git -c user.email=t@t -c user.name=T commit -qm work || true\n:;;\nesac\n";
+    b.ctl.write(&[("FAKE_CLAUDE_RELEASE_LAST", bug)], work);
+    until(120, async || o.before().await["bugs"] == json!(["Still lost"])).await;
+    assert_eq!(o.passes().await, 2);
+    b.act("bugs", json!({"choice": "build"})).await.assert_status(200);
+    assert_eq!(b.view().await["tickets"].as_array().map_or(0, Vec::len), 3);
+    until(90, async || o.passes().await == 3).await;
+}
+
+#[tokio::test]
+async fn test_a_base_branch_that_moved_is_brought_in_and_a_conflict_is_one_ticket() {
+    let Some(o) = Out::start("go_base", 1, "pr", "{}").await else { return };
+    let (b, t) = (&o.b, &o.b.tickets[0]);
+    o.ticked().await;
+    // a commit that does not clash: merged into the release branch, checked again, and nothing to push. A log that a
+    // run left in the folder is put aside first.
+    std::fs::write(o.folder().join("server.log"), "left by a run").expect("write");
+    std::fs::write(b.repo.join("other.txt"), "x").expect("write");
+    git(&b.repo, &["add", "-A"]);
+    git(&b.repo, &["commit", "-qm", "on main"]);
+    let main = b.tip("main");
+    until(40, async || git(&b.repo, &["merge-base", "release/5.12", "main"]) == main).await;
+    until(40, async || o.before().await["ok"] == true).await;
+    assert!(!o.folder().join("server.log").exists(), "put aside, not merged over");
+    assert_eq!(b.tip("main"), main);
+    assert!(!o.remote_has("release/5.12"));
+    assert_eq!(o.passes().await, 1, "no ticket joined, so no new pass");
+
+    // a commit that clashes with what the ticket wrote
+    std::fs::write(b.repo.join(format!("{t}.txt")), "other words").expect("write");
+    git(&b.repo, &["add", "-A"]);
+    git(&b.repo, &["commit", "-qm", "clash"]);
+    let (main, release) = (b.tip("main"), b.tip("release/5.12"));
+    until(40, async || b.view().await["tickets"].as_array().map_or(0, Vec::len) == 2).await;
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(b.view().await["tickets"].as_array().map_or(0, Vec::len), 2, "one ticket for it");
+    assert_eq!((b.tip("main"), b.tip("release/5.12")), (main, release));
+    assert_eq!(git(&o.folder(), &["status", "--porcelain"]), "");
+    let line = o.line("checks").await;
+    assert_eq!(line["text"], "main has 1 new commit");
+    let first = b.view().await["tickets"][1]["key"].as_str().expect("key").to_string();
+    assert_eq!(o.ticket(&first).await["title"], format!("Bring in main: conflict in {t}.txt"));
+    b.act("go", json!({})).await.assert_status(409);
+
+    // that ticket joins without bringing the two sides together: the line offers one more, and it is another one
+    until(60, async || o.line("checks").await["fix"] == true).await;
+    // a merge somebody left open in the release's folder: no ticket can be made, and the press says why
+    let folder = o.folder();
+    let merge = std::process::Command::new("git")
+        .args(["-c", "user.email=t@t", "-c", "user.name=T", "merge", "--no-commit", "--no-ff", "main"])
+        .current_dir(&folder)
+        .output()
+        .expect("git runs");
+    assert!(!merge.status.success(), "it clashes");
+    let refused = b.act("fix", json!({"line": "checks"})).await;
+    refused.assert_status(409);
+    assert!(refused.text().contains("The folder is"), "{}", refused.text());
+    git(&folder, &["merge", "--abort"]);
+    let second = b.act("fix", json!({"line": "checks"})).await;
+    second.assert_status(201);
+    assert_ne!(second.json()["ticket"], first.as_str());
+}
+
+#[tokio::test]
+async fn test_a_local_go_merges_only_into_a_clean_checkout() {
+    let Some(o) = Out::start("go_local", 1, "local", "{}").await else { return };
+    let (b, t) = (&o.b, &o.b.tickets[0]);
+    o.ticked().await;
+    let main = b.tip("main");
+    // a release branch that somebody set back does not go out
+    let checked = b.tip("release/5.12");
+    git(&o.folder(), &["reset", "-q", "--hard", "HEAD~1"]);
+    b.act("go", json!({})).await.assert_status(409);
+    assert_eq!(o.line("checks").await["state"], "failed");
+    assert_eq!(b.tip("main"), main);
+    git(&o.folder(), &["reset", "-q", "--hard", &checked]);
+    until(60, async || o.before().await["ok"] == true).await;
+    std::fs::write(b.repo.join("notes.txt"), "mine").expect("write");
+    let refused = b.act("go", json!({})).await;
+    refused.assert_status(409);
+    assert_eq!(
+        refused.said(),
+        "Couldn't merge: main has changes that are not committed. Nothing was changed. notes.txt"
+    );
+    assert_eq!(b.tip("main"), main);
+    let all = o.before().await;
+    assert_eq!((&all["state"], &all["failed"]["kind"]), (&json!("ready"), &json!("dirty")));
+    std::fs::remove_file(b.repo.join("notes.txt")).expect("removed");
+
+    // two presses at once: one merges, the other is told who won, and nothing is merged twice
+    let (one, two) = tokio::join!(b.act("go", json!({})), b.act("go", json!({})));
+    one.assert_status(200);
+    two.assert_status(200);
+    let told =
+        [&one, &two].iter().filter(|r| r.json()["already"].as_str().is_some_and(|name| !name.is_empty())).count();
+    assert_eq!(told, 1, "{} {}", one.text(), two.text());
+    assert_eq!(o.before().await["state"], "released");
+    assert_eq!(git(&b.repo, &["rev-parse", "main^2"]), b.tip("release/5.12"));
+    assert_eq!(git(&b.repo, &["rev-parse", "main^1"]), main);
+    assert!(b.repo.join(format!("{t}.txt")).exists());
+    assert_eq!(o.remote_tip("main"), main, "nothing is pushed");
+    assert_eq!(o.created(), 0);
+    assert_eq!(o.ticket(&b.key).await["status"], "done");
+    // a press that comes later is refused, and nothing is merged again
+    let merged = b.tip("main");
+    let late = b.act("go", json!({})).await;
+    late.assert_status(409);
+    assert_eq!(late.said(), "Release 5.12 is out already.");
+    assert_eq!(b.tip("main"), merged);
+}
+
+#[tokio::test]
+async fn test_a_push_or_gh_that_fails_leaves_the_release_ready_with_the_words() {
+    let Some(o) = Out::start("go_fails", 1, "pr", "{}").await else { return };
+    let b = &o.b;
+    o.ticked().await;
+    let hook = o.remote.join("hooks/pre-receive");
+    std::fs::write(&hook, "#!/bin/sh\necho 'Permission to the repository was denied'\nexit 1\n").expect("hook");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+    let refused = b.act("go", json!({})).await;
+    refused.assert_status(409);
+    assert!(refused.said().starts_with("Couldn't push. The release is still ready. "), "{}", refused.said());
+    assert!(refused.said().contains("Permission to the repository was denied"), "{}", refused.said());
+    assert_eq!((o.before().await["state"].as_str(), o.created()), (Some("ready"), 0));
+    std::fs::remove_file(&hook).expect("removed");
+    // a press on a list that is no longer ticked does not repeat the old failure
+    std::fs::write(o.folder().join("late.txt"), "x").expect("write");
+    git(&o.folder(), &["add", "-A"]);
+    git(&o.folder(), &["commit", "-qm", "late"]);
+    b.act("go", json!({})).await.assert_status(409);
+    assert_eq!(o.before().await["failed"], Value::Null);
+    until(60, async || o.before().await["ok"] == true).await;
+
+    std::fs::write(o.gh.join("gh.fail"), "").expect("write");
+    let refused = b.act("go", json!({})).await;
+    refused.assert_status(409);
+    assert_eq!(
+        refused.said(),
+        "release/5.12 is pushed, but the pull request could not be opened. gh: could not create pull request: HTTP 502"
+    );
+    assert_eq!(o.before().await["failed"]["kind"], "pr_failed");
+    std::fs::remove_file(o.gh.join("gh.fail")).expect("removed");
+    b.act("go", json!({})).await.assert_status(200);
+    let all = o.before().await;
+    assert_eq!((&all["state"], &all["failed"]), (&json!("handed_over"), &Value::Null));
+}
+
+#[tokio::test]
+async fn test_a_red_check_a_pass_that_did_not_finish_and_a_gone_branch_are_said() {
+    let Some(o) = Out::start("go_said", 1, "pr", "fail").await else { return };
+    let b = &o.b;
+    until(60, async || o.line("last_pass").await["retry"] == true).await;
+    assert_eq!(o.line("last_pass").await["text"], "The last pass did not finish.");
+    o.script("{}");
+    b.act("last-pass", json!({})).await.assert_status(200);
+    o.ticked().await;
+    assert_eq!(o.passes().await, 2);
+
+    // a commit made by hand on the release branch is checked again, and a red one is said with a way out
+    let folder = o.folder();
+    std::fs::write(folder.join("red.txt"), "x").expect("write");
+    git(&folder, &["add", "-A"]);
+    git(&folder, &["commit", "-qm", "red"]);
+    let head = b.tip("release/5.12")[..7].to_string();
+    until(40, async || o.line("checks").await["state"] == "failed").await;
+    assert_eq!(o.line("checks").await["text"], format!("Tests failed on {head}."));
+    assert_eq!(o.line("checks").await["fix"], true);
+    b.act("go", json!({})).await.assert_status(409);
+    assert_eq!(b.view().await["tickets"].as_array().map_or(0, Vec::len), 1, "nothing is made by itself");
+    let one = b.act("fix", json!({"line": "checks"})).await;
+    one.assert_status(201);
+    let two = b.act("fix", json!({"line": "checks"})).await;
+    two.assert_status(201);
+    assert_eq!(one.json()["ticket"], two.json()["ticket"]);
+    assert_eq!(b.view().await["tickets"].as_array().map_or(0, Vec::len), 2);
+    assert_eq!(o.line("checks").await["ticket"]["title"], "is in 5.12 to fix it");
+
+    // the branch of a ready release that was deleted
+    let made = one.json()["ticket"].as_str().expect("key").to_string();
+    until(60, async || b.act(&format!("tickets/{made}/move-out"), json!({})).await.status == 200).await;
+    until(60, async || b.view().await["state"] == "ready").await;
+    git(&b.repo, &["worktree", "remove", "--force", folder.to_str().expect("path")]);
+    git(&b.repo, &["branch", "-D", "release/5.12"]);
+    let line = o.line("checks").await;
+    let text = line["text"].as_str().unwrap_or_default();
+    assert!(text.starts_with("The branch release/5.12 is gone. Bring it back with git branch release/5.12 "), "{text}");
+    b.act("go", json!({})).await.assert_status(409);
+    assert!(!o.remote_has("release/5.12"));
+    // the command of the line brings it back, although the folder is gone too
+    let from = text.rsplit(' ').next().unwrap_or_default().trim_end_matches('.');
+    git(&b.repo, &["branch", "release/5.12", from]);
+    until(40, async || o.line("checks").await["ok"] == true).await;
+    assert!(folder.join(".git").exists(), "the folder is made again");
+}
+
+#[tokio::test]
+async fn test_a_finding_names_its_ticket_and_a_second_press_makes_no_other() {
+    let Some(o) = Out::start("go_finding", 1, "pr", "{}").await else { return };
+    let (b, t) = (&o.b, &o.b.tickets[0]);
+    o.ticked().await;
+    let find = async |id: &str| {
+        let sql = "INSERT INTO review_finding (id, ticket_id, text, must_fix, state, by_name, at) \
+                   VALUES (?, ?, 'The filter is lost', 1, 'open', 'Reviewer', '2026-01-01T00:00:00Z')";
+        common::exec(&b.f.server, sql, &[json!(id), json!(t)]).await;
+    };
+    find("one").await;
+    let press = async || b.act("fix", json!({"line": "findings"})).await;
+    let made = press().await;
+    made.assert_status(201);
+    let made = made.json()["ticket"].as_str().expect("key").to_string();
+    let held = async || b.view().await["tickets"].as_array().map_or(0, Vec::len);
+    // the ticket made for it is in, and the finding is still open: the line names it and offers no other
+    until(90, async || o.line("tickets").await["ok"] == true).await;
+    let line = o.line("findings").await;
+    assert_eq!(line["ticket"]["key"], made.as_str(), "{line}");
+    assert_eq!(line["fix"], Value::Null, "{line}");
+    let words = line["ticket"]["title"].as_str().unwrap_or_default();
+    assert!(words.contains("still open") && words.contains(t.as_str()), "{words}");
+    let again = press().await;
+    again.assert_status(201);
+    assert_eq!((again.json()["ticket"].as_str(), held().await), (Some(made.as_str()), 2));
+    // another finding has no ticket yet, so it gets its own
+    find("two").await;
+    assert_eq!(o.line("findings").await["fix"], true);
+    let other = press().await;
+    other.assert_status(201);
+    assert_ne!(other.json()["ticket"], made.as_str());
+    assert_eq!(held().await, 3);
+}
+
+#[tokio::test]
+async fn test_the_first_ticket_that_joins_ticks_the_checks_and_notes_stay_written() {
+    let Some(o) = Out::start("go_first_slow", 2, "pr", "{}").await else { return };
+    let b = &o.b;
+    until(60, async || o.line("tickets").await["text"] == "1 at work").await;
+    until(20, async || o.line("checks").await["ok"] == true).await;
+    assert_eq!(o.line("notes").await["ok"], false, "no notes are written yet");
+
+    // once they are written, a ticket added later does not unwrite them
+    o.ticked().await;
+    b.act("not-yet", json!({"text": "One more thing.", "request_key": "one"})).await.assert_status(201);
+    let line = o.line("notes").await;
+    assert_eq!(line["ok"], true, "{line}");
+}
