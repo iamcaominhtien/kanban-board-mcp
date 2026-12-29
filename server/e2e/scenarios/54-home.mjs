@@ -77,7 +77,7 @@ export default {
     });
     await s.step('the period and the project are remembered', async () => {
       await chip('Alpha last 7 days').click();
-      await p.getByRole('menuitemradio', { name: 'Show changes from: 7 days' }).click();
+      await p.getByRole('menuitem', { name: 'Show changes from: 7 days' }).click();
       await p.getByRole('menuitemradio', { name: '30 days' }).click();
       await chip('Alpha last 30 days').click();
       await p.getByRole('menuitemradio', { name: 'Beta' }).click();
@@ -100,6 +100,20 @@ export default {
       const done = await card(column('Done'), 'ALP-1').boundingBox();
       if (Math.round(head.x) !== Math.round(done.x)) throw new Error(`the card is at ${done.x}, the column at ${head.x}`);
       await s.shot('moved');
+    });
+    await s.step('a project whose only ticket is in Backlog is not called empty, and the menu leads to it', async () => {
+      const gamma = await api('post', '/projects', { name: 'Gamma', prefix: 'GAM', color: '#22c55e' });
+      await api('post', `/projects/${gamma.id}/tickets`, { title: 'Someday' });
+      await chip('Alpha last 30 days').click();
+      await p.getByRole('menuitemradio', { name: 'Gamma' }).click();
+      await chip('Gamma last 30 days').waitFor();
+      await p.getByRole('button', { name: 'To do, 0' }).waitFor();
+      if (await p.getByRole('heading', { name: /Nothing changed|No ticket/ }).count()) throw new Error('called empty');
+      await chip('Gamma last 30 days').click();
+      await newTab(
+        () => p.getByRole('menuitem', { name: 'Backlog, 1 ticket' }).click(),
+        (tab) => tab.getByText('Someday').first().waitFor({ timeout: 20000 }),
+      );
     });
   },
 };

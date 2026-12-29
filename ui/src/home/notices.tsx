@@ -1,13 +1,16 @@
 /** The words Home says instead of a board, and the one line beside the project. */
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import type { Box } from './layout';
 import type { Period } from './types';
+import { useLeave } from './useLeave';
 
 /** The one line beside the project. */
 export function Line({ alert, children }: { alert?: boolean; children: ReactNode }) {
   const Tag = alert ? 'div' : 'output';
+  const ref = useRef<HTMLDivElement & HTMLOutputElement>(null);
+  useLeave(ref);
   return (
-    <Tag className="hello hello-top" role={alert ? 'alert' : undefined}>
+    <Tag ref={ref} className="hello hello-top" role={alert ? 'alert' : undefined}>
       {children}
     </Tag>
   );

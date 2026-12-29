@@ -10,8 +10,10 @@ use axum::response::Response;
 
 // Wildcard is safe: the server binds to 127.0.0.1 (loopback only), so it is not reachable from external networks.
 const ALLOW_METHODS: [&str; 6] = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
-const ALLOW_HEADERS: [&str; 8] = [
+// `If-None-Match` and the `etag` below: the desktop's pages are another origin, and ask again only for what changed
+const ALLOW_HEADERS: [&str; 9] = [
     "Content-Type",
+    "If-None-Match",
     "Authorization",
     "Accept",
     "X-Requested-With",
@@ -21,7 +23,7 @@ const ALLOW_HEADERS: [&str; 8] = [
     "X-Kanban-Secret",
 ];
 const SAFELISTED_HEADERS: [&str; 4] = ["Accept", "Accept-Language", "Content-Language", "Content-Type"];
-const EXPOSE_HEADERS: [&str; 1] = ["x-request-id"];
+const EXPOSE_HEADERS: [&str; 2] = ["x-request-id", "etag"];
 const MAX_AGE: u32 = 600;
 
 fn text(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -116,8 +118,8 @@ mod tests {
     fn the_allowed_headers_are_sorted_with_the_safelisted_ones() {
         assert_eq!(
             allowed_headers().join(", "),
-            "Accept, Accept-Language, Authorization, Content-Language, Content-Type, Last-Event-ID, X-Actor, \
-             X-Kanban-Secret, X-Request-Id, X-Requested-With"
+            "Accept, Accept-Language, Authorization, Content-Language, Content-Type, If-None-Match, Last-Event-ID, \
+             X-Actor, X-Kanban-Secret, X-Request-Id, X-Requested-With"
         );
     }
 

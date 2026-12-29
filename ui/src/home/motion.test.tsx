@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Board } from './Board';
+import { Board, type BoardProps } from './Board';
 import { boxOf } from './layout';
 import { useStill } from './motion';
 import type { HomeColumn, HomeTicket } from './types';
@@ -31,7 +31,7 @@ const board = (places: Record<string, string[]>): HomeColumn[] =>
     return { status, name: status, total: tickets.length, tickets };
   });
 
-const view = (columns: HomeColumn[]) => (
+const view = (columns: HomeColumn[], over: Partial<BoardProps> = {}) => (
   <Board
     box={boxOf(1600, 1000)}
     columns={columns}
@@ -42,6 +42,7 @@ const view = (columns: HomeColumn[]) => (
     off={false}
     onOpenTicket={() => undefined}
     onOpenColumn={() => undefined}
+    {...over}
   />
 );
 
@@ -155,5 +156,31 @@ describe('standing still', () => {
       battery.dispatchEvent(new Event('chargingchange'));
     });
     expect(result.current).toBe(true);
+  });
+});
+
+describe('a board that is drawn again for another reason', () => {
+  const before = board({ todo: ['A-1', 'A-2'] });
+  const after = board({ review: ['A-1'], todo: ['A-2'] });
+
+  it('moves nothing when the window changed its size', () => {
+    const { rerender } = render(view(before));
+    rerender(view(before, { box: boxOf(1920, 1080) }));
+    expect(played).toEqual([]);
+  });
+
+  it('moves nothing while Home stands still', () => {
+    const { rerender } = render(view(before, { still: true }));
+    rerender(view(after, { still: true }));
+    expect(played).toEqual([]);
+  });
+
+  it('fades in the cards of another project or period instead of moving them', () => {
+    const { rerender } = render(view(before, { question: 'p1/7' }));
+    played = [];
+    rerender(view(after, { question: 'p2/7' }));
+    expect(of('A-1').map((p) => p.frames)).toEqual([[{ opacity: 0 }, { opacity: 1 }]]);
+    expect(of('A-2').map((p) => p.frames)).toEqual([[{ opacity: 0 }, { opacity: 1 }]]);
+    expect(of('ghost')).toEqual([]);
   });
 });

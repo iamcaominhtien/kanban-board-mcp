@@ -108,7 +108,11 @@ function watch({ project, days }: Question, set: Show, gone: () => void) {
       set(() => ({ data: response.data, state: 'ready', since: at }));
     } catch (error) {
       if (!live) return;
-      if (project && statusOf(error) === 404) return gone();
+      if (project && statusOf(error) === 404) {
+        // the old board goes with its project: kept, it would name that project as Home's own again
+        set(() => ({ data: null, state: 'loading', since: null }));
+        return gone();
+      }
       etag = '';
       set(unanswered(good));
     }

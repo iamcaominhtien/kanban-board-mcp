@@ -8,12 +8,31 @@ function placesOf(columns: readonly HomeColumn[]): Map<string, string> {
   return new Map(columns.flatMap((c) => c.tickets.map((t) => [t.key, `${c.status}/${t.why}`])));
 }
 
+/**
+ * The cards that stayed in their column but stand in another order now: those that changed since, and at least one
+ * where the order alone is new.
+ */
+function reordered(shown: readonly HomeColumn[], latest: readonly HomeColumn[]): number {
+  let moved = 0;
+  for (const column of latest) {
+    const old = shown.find((c) => c.status === column.status)?.tickets ?? [];
+    const was = new Map(old.map((t) => [t.key, t]));
+    const stayed = column.tickets.filter((t) => was.get(t.key)?.why === t.why);
+    const keys = new Set(stayed.map((t) => t.key));
+    const order = old.filter((t) => keys.has(t.key));
+    if (order.every((t, i) => t.key === stayed[i].key)) continue;
+    moved += Math.max(1, stayed.filter((t) => was.get(t.key)?.updatedAt !== t.updatedAt).length);
+  }
+  return moved;
+}
+
 /** How many tickets came, went or changed their place between two answers. */
 export function changesBetween(shown: readonly HomeColumn[], latest: readonly HomeColumn[]): number {
   const before = placesOf(shown);
   const after = placesOf(latest);
   const changed = [...after].filter(([key, place]) => before.get(key) !== place).length;
-  return changed + [...before.keys()].filter((key) => !after.has(key)).length;
+  const gone = [...before.keys()].filter((key) => !after.has(key)).length;
+  return changed + gone + reordered(shown, latest);
 }
 
 function byKeyboard(target: Element): boolean {
@@ -37,8 +56,9 @@ export interface HoldHandlers {
  * The columns to draw.
  * @param latest - The columns of the newest answer.
  * @param question - Changes when another project or period is shown: nothing is held back then.
+ * @param off - Nothing on the board can be clicked, so there is nothing to hold for.
  */
-export function useHeld(latest: HomeColumn[], question: string) {
+export function useHeld(latest: HomeColumn[], question: string, off = false) {
   const [pointer, setPointer] = useState(false);
   const [focus, setFocus] = useState(false);
   const rest = useRef<ReturnType<typeof setTimeout>>();
@@ -56,7 +76,10 @@ export function useHeld(latest: HomeColumn[], question: string) {
     setPointer(false);
     setFocus(false);
   };
-  const holding = pointer || focus;
+  useEffect(() => {
+    if (off) release();
+  }, [off]);
+  const holding = !off && (pointer || focus);
   const waiting = shown.current.question === question ? changesBetween(shown.current.columns, latest) : 0;
   if (!holding || !waiting) shown.current = { question, columns: latest };
 

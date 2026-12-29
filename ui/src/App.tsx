@@ -59,6 +59,7 @@ import {
 import { UpdateNotice } from './components/UpdateNotice';
 import { DesktopMenuHost, type MenuView } from './components/desktop/DesktopMenuHost';
 import { showColumn, takeAsked, type HomeAction } from './home/actions';
+import { doFromHome } from './home/fromHome';
 import { emitAppCommand } from './utils/appCommands';
 import { aiKeys, useAiBoard, useAiSettings, useAiTeams, aiApi, type AiBoardData } from './api/ai';
 import { AiBoardContext, type AiBoardState } from './components/ai/aiUi';
@@ -498,6 +499,11 @@ export default function App() {
   }
 
   const [modalState, setModalState] = useState<{ mode: 'create' } | { mode: 'view'; ticketId: string } | null>(null);
+  // the New Ticket form holds typed words: a click on Home must not take it away
+  const draftTyped = useRef(false);
+  const noteDraft = useCallback((typed: boolean) => {
+    draftTyped.current = typed;
+  }, []);
 
   // R / P on the hovered card (TicketReopen A4, TicketPending A3); the ticket modal has its own handler
   useEffect(() => {
@@ -962,12 +968,25 @@ export default function App() {
 
   /** What a click on Home asks for: in the desktop app through the menu's channel, in a browser by the address. */
   function openFromHome(action: HomeAction) {
-    if (action.command === 'new-project') return emitAppCommand({ ...action });
-    if (action.command === 'open-ticket') return openTicketFromNotification(action.ticket);
-    switchToProject(action.project);
-    showMenuView('board');
-    if (action.command === 'new-ticket') handleOpenCreate();
-    else if (action.command === 'open-column') setTimeout(() => showColumn(action.status), 200);
+    doFromHome(action, {
+      draft: draftTyped.current,
+      keepDraft: () => {
+        showMenuView('board');
+        toast.warning('A new ticket is not finished', 'Create it or close it, then click on Home again.');
+      },
+      addProject: () => emitAppCommand({ ...action }),
+      openTicket: openTicketFromNotification,
+      closeTicket: () => {
+        if (modalState) closeModal();
+      },
+      showBoard: (project) => {
+        switchToProject(project);
+        showMenuView('board');
+      },
+      newTicket: handleOpenCreate,
+      // the board of another project has to be drawn first
+      showColumn: (status) => setTimeout(() => showColumn(status), 200),
+    });
   }
 
   // A tab Home opened says in its address what to do; the board has to be on screen first
@@ -1417,6 +1436,7 @@ export default function App() {
                               key="create"
                               mode="create"
                               onSave={handleCreateTicket}
+                              onTyped={noteDraft}
                               onClose={closeCreateForm}
                               allTickets={allAvailableTickets}
                               onOpenTicket={(t) => openTicketModal(t.id)}

@@ -64,7 +64,7 @@ describe('the design box', () => {
 
   it('draws only the places that fit, and a widget in a third row moves the floor of the columns up', () => {
     const box = boxOf(1600, 1000);
-    const places = defaultPlaces(box.ratio);
+    const places = defaultPlaces(box.ratio, box.cols);
     expect(places).toHaveLength(11);
     expect(places.every((p) => fits(box, p))).toBe(true);
     expect(slot(box, places.find((p) => p.id === 'open_board') as Place)).toEqual([37 + 8 * 154, 774]);
@@ -123,5 +123,18 @@ describe('a card', () => {
     expect(fill(list, 2 * 77, 'todo')).toHaveLength(2);
     expect(fill([card(false), card(false), card(false), card(false)], 1000, 'done')).toHaveLength(3);
     expect(fill(list, -5, 'todo')).toEqual([]);
+  });
+});
+
+describe('a window too narrow for the whole shelf', () => {
+  it('keeps the widgets that open the app on screen, side by side rows as before', () => {
+    const box = boxOf(1024, 640);
+    expect(box.cols).toBe(7);
+    const places = defaultPlaces(box.ratio, box.cols).filter((p) => fits(box, p));
+    const of = (id: string) => places.find((p) => p.id === id);
+    expect(of('new_ticket')).toMatchObject({ col: 6, row: 1 });
+    expect(of('open_board')).toMatchObject({ col: 5, row: 0 });
+    // a wide window leaves them where the design puts them
+    expect(defaultPlaces('16x10', 10).find((p) => p.id === 'open_board')).toMatchObject({ col: 8, row: 0 });
   });
 });

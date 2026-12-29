@@ -64,7 +64,18 @@ const SHELVES: Record<Ratio, Line[]> = {
   ],
 };
 
-/** The places of a ratio. */
-export function defaultPlaces(ratio: Ratio): Place[] {
-  return SHELVES[ratio].map(([id, size, col, row]) => ({ id, size, col, row }));
+/**
+ * The widgets Home cannot do without: where the window has too few squares for their place they move in from the
+ * right. A layout with more widgets built than these has to keep the others out of their way.
+ */
+const KEPT = new Set(['new_ticket', 'open_board']);
+
+/** The places of a ratio, in a window of `cols` squares. */
+export function defaultPlaces(ratio: Ratio, cols: number): Place[] {
+  return SHELVES[ratio].map(([id, size, col, row]) => ({
+    id,
+    size,
+    col: KEPT.has(id) ? Math.min(col, cols - Number(size[0])) : col,
+    row,
+  }));
 }

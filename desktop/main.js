@@ -235,7 +235,8 @@ function createWindow() {
   };
   // View › Home. Not one of `docsWindows`: Home only reads, so it gets no secret to change the board with
   uiIndexFile = uiPath;
-  homeWindowOptions = { ...childWindowOptions, width: 1440, height: 900, minWidth: 640, minHeight: 480, title: 'Home', backgroundColor: '#0e1a3a' };
+  // smaller than this the board and its widgets no longer fit
+  homeWindowOptions = { ...childWindowOptions, width: 1440, height: 900, minWidth: 1024, minHeight: 640, title: 'Home', backgroundColor: '#0e1a3a' };
   wireHomeWindow = (win) => {
     win.webContents.setWindowOpenHandler(({ url }) => {
       if (!isAppUrl(url, appUrl)) void openExternalSafely(shell, url);
@@ -320,6 +321,10 @@ function createWindow() {
     mainWindow.webContents.openDevTools();
   }
 
+  const appPage = mainWindow.webContents;
+  appPage.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) home.reloading(appPage);
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
     refreshMenu();
@@ -584,6 +589,7 @@ ipcMain.handle('retry-backend', async () => {
   if (backendPort && backendProcess) {
     // Already running: just tell the (possibly reloaded) renderer again
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('backend-ready', backendPort);
+    home.tell('backend-ready', backendPort);
     return;
   }
   backendLaunching = true;
@@ -678,6 +684,7 @@ function launchBackend() {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('backend-ready', port);
       }
+      home.tell('backend-ready', port);
 
       profiler.mark('backend-ready-sent');
       console.log('[startup] summary', JSON.stringify(profiler.summary()));

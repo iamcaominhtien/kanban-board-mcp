@@ -26,7 +26,7 @@ function fakeWindows() {
   return { Window, made };
 }
 
-function setup({ mainOpen = true } = {}) {
+function setup({ mainOpen = true, listening = mainOpen } = {}) {
   const { Window, made } = fakeWindows();
   const sent = [];
   const state = { main: mainOpen ? new Window({}) : null, created: 0 };
@@ -40,6 +40,7 @@ function setup({ mainOpen = true } = {}) {
     createMain: () => { state.created += 1; state.main = new Window({}); },
     send: (message) => sent.push(message),
   });
+  if (listening) home.ready({ sender: state.main.webContents });
   return { home, made, sent, state };
 }
 
@@ -87,6 +88,47 @@ test('with the app window closed it is opened, and the command goes once its pag
   home.ready({ sender: state.main.webContents });
   home.ready({ sender: state.main.webContents });
   assert.deepStrictEqual(sent, [{ command: 'open-board', project: 'p1' }]);
+});
+
+test('a second click before the app window listens is not lost: the last one goes when it does', () => {
+  const { home, sent, state } = setup({ listening: false });
+  const win = home.open();
+  home.ask({ sender: win.webContents }, { command: 'open-board', project: 'p1' });
+  home.ask({ sender: win.webContents }, { command: 'open-ticket', project: 'p1', ticket: 'KAN-2' });
+  assert.deepStrictEqual(sent, []);
+  assert.strictEqual(state.created, 0); // the window is there, only its page is not ready
+  assert.deepStrictEqual(state.main.calls, ['show', 'focus', 'show', 'focus']);
+  home.ready({ sender: state.main.webContents });
+  assert.deepStrictEqual(sent, [{ command: 'open-ticket', project: 'p1', ticket: 'KAN-2' }]);
+});
+
+test('a page of the app that loads again is waited for', () => {
+  const { home, sent, state } = setup();
+  const win = home.open();
+  home.reloading(win.webContents); // Home's own page says nothing about the app's
+  home.ask({ sender: win.webContents }, { command: 'open-board', project: 'p1' });
+  assert.strictEqual(sent.length, 1);
+  home.reloading(state.main.webContents);
+  home.ask({ sender: win.webContents }, { command: 'open-board', project: 'p2' });
+  assert.strictEqual(sent.length, 1);
+  home.ready({ sender: state.main.webContents });
+  assert.deepStrictEqual(sent[1], { command: 'open-board', project: 'p2' });
+});
+
+test('what the main process tells its windows reaches Home while it is open', () => {
+  const { home } = setup();
+  home.tell('backend-ready', 1); // closed: nothing to tell
+  const win = home.open();
+  const told = [];
+  win.webContents.send = (...args) => told.push(args);
+  home.tell('backend-ready', 8123);
+  assert.deepStrictEqual(told, [['backend-ready', 8123]]);
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.strictEqual(main.match(/home\.tell\('backend-ready'/g).length, 2);
+  assert.match(main, /home\.reloading\(/);
+  const preload = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
+  // a server that starts again takes another port: a window that heard the first one must hear the next
+  assert.match(preload, /ipcRenderer\.on\('backend-ready'/);
 });
 
 test('the View menu has Home, also while the app window is closed, and main.js runs it', () => {

@@ -51,6 +51,34 @@ body:has(.desk) {
   }
 }
 
+/* what comes in rises or fades into its place, and what goes fades (`useLeave`): the times are those of `motion.ts` */
+.desk.is-live .panel:not([data-ghost]),
+.desk.is-live .hello.hello-top:not([data-ghost]) {
+  animation: home-rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.desk.is-live .empty-card {
+  animation: home-fade 180ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.desk.is-live .dchip.dchip-alert {
+  animation: home-pop 240ms cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+}
+@keyframes home-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-24));
+  }
+}
+@keyframes home-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes home-pop {
+  from {
+    transform: scale(0.5);
+  }
+}
+
 .desk button {
   font: inherit;
   border: var(--space-0) solid transparent;
@@ -95,6 +123,7 @@ body:has(.desk) {
 /* the line and the orange button start where the design puts them, or after a chip that is longer than that */
 .desk .dtop-chip {
   display: flex;
+  flex-shrink: 0;
   min-width: calc(340px - var(--space-12));
 }
 .desk .dchip {
@@ -139,8 +168,17 @@ body:has(.desk) {
   color: var(--yellow);
 }
 .desk .dchip.dchip-alert {
+  min-width: 0;
+  max-width: var(--size-324);
   background-color: var(--orange);
   color: var(--night);
+}
+/* the count stands first, so a long name is what gets cut */
+.desk .dchip-alert b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: inherit;
+  text-overflow: ellipsis;
 }
 .desk .dchip-proj b {
   max-width: var(--size-300);
@@ -167,6 +205,9 @@ body:has(.desk) {
 }
 .desk .hello.hello-top {
   position: relative;
+  min-width: 0;
+  /* it takes a second line only when the row has no room left */
+  white-space: normal;
 }
 .desk .hello button {
   display: inline-flex;

@@ -1,5 +1,5 @@
 /** Home: the painting, the grid, the board and its widgets (`index.html?home=1`). */
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { client } from '../api/client';
 import { useBackendStatus } from '../hooks/useBackendStatus';
 import { askApp, type HomeAction } from './actions';
@@ -15,7 +15,7 @@ import { defaultPlaces } from './places';
 import { useHomeSettings } from './settings';
 import { Shelf } from './Shelf';
 import './tokens.css';
-import type { HomeColumn, HomeSnapshot } from './types';
+import type { HomeColumn, HomeSnapshot, Period } from './types';
 import { useHeld, type HoldHandlers } from './useHeld';
 import { useSnapshot, type Reading } from './useSnapshot';
 import { useBox, useNow } from './useWindow';
@@ -82,6 +82,25 @@ function appProject(): string | null {
   }
 }
 
+/** Tells when another window of the app wrote what it keeps. */
+function onStorage(changed: () => void) {
+  window.addEventListener('storage', changed);
+  return () => window.removeEventListener('storage', changed);
+}
+
+/** The button of a board that could not be read: it has the focus. */
+function TryAgain({ retry }: { retry: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    button.current?.focus();
+  }, []);
+  return (
+    <button ref={button} type="button" onClick={retry}>
+      Try again
+    </button>
+  );
+}
+
 interface LineProps {
   reading: Reading;
   opening: string | null;
@@ -92,23 +111,22 @@ interface LineProps {
 
 /** The one line beside the project, the most pressing first; the orange button of `Header` counts as one. */
 function Lines({ reading, opening, otherWaits, waiting, onShowNow }: LineProps) {
+  // one key for each kind of line: a new one rises while the old one fades
   if (reading.state === 'offline' && reading.since !== null) {
-    return <Line>Not connected since {clock(reading.since)}</Line>;
+    return <Line key="offline">Not connected since {clock(reading.since)}</Line>;
   }
   if (reading.state === 'failed') {
     return (
-      <Line alert>
+      <Line key="failed" alert>
         Couldn't read the board.
-        <button type="button" onClick={reading.retry}>
-          Try again
-        </button>
+        <TryAgain retry={reading.retry} />
       </Line>
     );
   }
-  if (opening) return <Line>{opening}</Line>;
+  if (opening) return <Line key="opening">{opening}</Line>;
   if (otherWaits || !waiting) return null;
   return (
-    <Line>
+    <Line key="waiting">
       {waiting === 1 ? '1 change waits' : `${waiting} changes wait`} while the pointer is on the board
       <button type="button" onClick={onShowNow}>
         Show now
@@ -139,8 +157,7 @@ function useKeepProject(stored: string | null, picked: string | undefined, chang
 }
 
 /** The name of Home's project when the app's own window shows another one: the widgets that open the app say it. */
-function otherThanApps(project: HomeSnapshot['project']): string | null {
-  const shown = appProject();
+function otherThanApps(project: HomeSnapshot['project'], shown: string | null): string | null {
   if (!project || !shown || shown === project.id) return null;
   return project.name;
 }
@@ -199,29 +216,39 @@ export default function HomeApp() {
 
   const project = data?.project ?? null;
   const question = `${project?.id}/${data?.days}`;
-  const held = useHeld(data?.columns ?? NO_COLUMNS, question);
-  const places = defaultPlaces(box.ratio);
+  const off = state === 'offline';
+  const held = useHeld(data?.columns ?? NO_COLUMNS, question, off);
+  const appShows = useSyncExternalStore(onStorage, appProject);
+  const places = defaultPlaces(box.ratio, box.cols);
   const rows = shelfRows(box, rowsAsked(box, places));
 
   const boardState = boardStateOf(reading);
-  const off = state === 'offline';
   const noProject = Boolean(data && !project);
-  const empty = Boolean(project) && shownColumns(box, held.columns).every((c) => c.total === 0);
+  const empty = Boolean(project) && held.columns.every((c) => c.total === 0);
   const older = useOlder(project?.id ?? null, empty && data?.days !== 'all', question);
+  // the card says why it is empty, so it waits until it knows whether older tickets exist
+  const nothing = empty && (data?.days === 'all' || older !== null);
+  const columnsShown = shownColumns(box, held.columns);
+  const unseen = held.columns.find((c) => c.status === 'backlog' && !columnsShown.includes(c));
+  // what is on screen is the last answer: its period is the one to name
+  const period = off && data ? (data.days as Period) : settings.days;
   const otherWaits = Boolean(data?.projects.some((p) => p.id !== project?.id && p.waits > 0));
 
   return (
     <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
       <Painting box={box} />
       {/* the project and, in one row with it, what there is to say: a long name pushes the rest along */}
-      <div className="dtop" style={{ marginLeft: box.left, paddingTop: box.head - 62 }}>
+      <div className="dtop" style={{ marginLeft: box.left, maxWidth: box.right - box.left, paddingTop: box.head - 62 }}>
         {!noProject && boardState !== 'failed' ? (
           <Header
             box={box}
             project={project}
             projects={data?.projects ?? []}
-            days={settings.days}
+            days={period}
             quiet={off || opening !== null}
+            off={off}
+            backlog={unseen?.total ?? 0}
+            onBacklog={() => ask({ command: 'open-column', project: project?.id ?? '', status: 'backlog' })}
             onProject={(id) => change({ project: id })}
             onDays={(days) => change({ days })}
           />
@@ -237,10 +264,10 @@ export default function HomeApp() {
         />
       </div>
       {noProject && <NoProject box={box} off={off} onAdd={() => ask({ command: 'new-project' })} />}
-      {project && empty && (
+      {project && nothing && (
         <Nothing
           box={box}
-          days={settings.days}
+          days={period}
           project={project.name}
           older={older}
           off={off}
@@ -248,7 +275,7 @@ export default function HomeApp() {
           onNewTicket={() => ask({ command: 'new-ticket', project: project.id })}
         />
       )}
-      {!noProject && !empty && (
+      {!noProject && !nothing && (
         <BoardArea
           data={data}
           held={held.handlers}
@@ -259,6 +286,8 @@ export default function HomeApp() {
           rows={rows}
           now={now}
           off={off}
+          question={question}
+          still={still}
         />
       )}
       {!noProject && (
@@ -268,7 +297,7 @@ export default function HomeApp() {
           snapshot={data}
           state={boardState}
           off={off}
-          otherProject={otherThanApps(project)}
+          otherProject={otherThanApps(project, appShows)}
           ask={ask}
           retry={reading.retry}
         />

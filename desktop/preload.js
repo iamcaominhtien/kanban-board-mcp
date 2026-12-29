@@ -8,11 +8,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // The secret that lets this window change the board (the server refuses every other caller)
   getApiSecret: () => ipcRenderer.sendSync('get-api-secret'),
 
-  // Subscribe to backend events (one-shot lifecycle events).
-  // Returns a cleanup function to deregister the listener if the component unmounts before the event fires.
+  // Subscribe to backend events: ready comes again when the server starts again, on another port; an error once.
+  // Returns a cleanup function to deregister the listener.
   onBackendReady: (callback) => {
     const handler = (_event, port) => callback(port);
-    ipcRenderer.once('backend-ready', handler);
+    ipcRenderer.on('backend-ready', handler);
     return () => ipcRenderer.removeListener('backend-ready', handler);
   },
   onBackendError: (callback) => {

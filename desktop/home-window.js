@@ -30,8 +30,9 @@ function homeCommand(action) {
  */
 function createHomeWindow({ BrowserWindow, options, indexFile, wire, getMain, createMain, send }) {
   let win = null;
-  // a command for an app window that is still loading
+  // the last command for an app window that is still loading, and the app page that listens once it has loaded
   let pending = null;
+  let listening = null;
   const isOpen = () => Boolean(win && !win.isDestroyed());
 
   function open() {
@@ -56,24 +57,43 @@ function createHomeWindow({ BrowserWindow, options, indexFile, wire, getMain, cr
     const command = homeCommand(action);
     if (!command) return;
     const main = getMain();
-    if (main && !main.isDestroyed()) {
+    const there = main && !main.isDestroyed();
+    if (there && listening === main.webContents) {
       send(command);
       return;
     }
+    // the last click wins: the one before it asked for something nobody sees any more
     pending = command;
-    createMain();
+    if (!there) {
+      createMain();
+      return;
+    }
+    main.show();
+    main.focus();
   }
 
   /** The app's page started listening for commands: what waited for it goes now. */
   function ready(event) {
     const main = getMain();
-    if (!pending || !main || event.sender !== main.webContents) return;
+    if (!main || event.sender !== main.webContents) return;
+    listening = event.sender;
+    if (!pending) return;
     const command = pending;
     pending = null;
     send(command);
   }
 
-  return { open, ask, ready, isOpen };
+  /** A page is loading again: if it is the app's, it hears nothing until it says it listens. */
+  function reloading(contents) {
+    if (listening === contents) listening = null;
+  }
+
+  /** Passes on to Home what the main process tells the app's windows. */
+  function tell(channel, payload) {
+    if (isOpen()) win.webContents.send(channel, payload);
+  }
+
+  return { open, ask, ready, reloading, tell, isOpen };
 }
 
 module.exports = { createHomeWindow, homeCommand };

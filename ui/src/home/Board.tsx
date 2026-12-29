@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { Card } from './Card';
 import { cardOf, fill } from './cards';
 import { columnAt, floorOf, GAP, HALF, CELL, shownColumns, type Box } from './layout';
-import { hasMoved, playMoves, type Spots } from './moves';
+import { endMoves, fadeContent, hasMoved, playMoves, type Spots } from './moves';
 import { reducedMotion } from './motion';
 import type { HomeColumn, Status } from './types';
 
@@ -31,6 +31,10 @@ export interface BoardProps {
   off: boolean;
   onOpenTicket: (key: string) => void;
   onOpenColumn: (status: Status) => void;
+  /** Changes with the project and the period shown. */
+  question?: string;
+  /** Home stands still: the new board is there at once. */
+  still?: boolean;
 }
 
 /** What a head counts: the tickets of the period, and "5 of 18" when not all of them are on screen. */
@@ -51,24 +55,30 @@ function spotsIn(root: HTMLElement): Spots {
 }
 
 /** Plays the way to each new board. The elements React keeps are the same, so their old places are kept as numbers. */
-function useMoves() {
+function useMoves(box: Box, question: string, still: boolean) {
   const root = useRef<HTMLDivElement>(null);
-  const last = useRef<Spots | null>(null);
+  const last = useRef<{ spots: Spots; size: string; question: string } | null>(null);
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
     const spots = spotsIn(el);
+    const size = `${box.ratio} ${box.width} ${box.height}`;
     const before = last.current;
     // a copy of each card as it stands now: React changes the element itself before the next comparison
-    last.current = new Map([...spots].map(([k, s]) => [k, { ...s, el: s.el.cloneNode(true) as HTMLElement }]));
+    const copies = [...spots].map(([k, s]) => [k, { ...s, el: s.el.cloneNode(true) as HTMLElement }] as const);
+    last.current = { spots: new Map(copies), size, question };
+    if (!before) return;
+    // a window of another size has other places: nothing came or went
+    if (still || reducedMotion() || before.size !== size) return endMoves(el);
+    if (document.visibilityState === 'hidden') return;
+    if (before.question !== question) return fadeContent(el);
     // drawn again for another reason: the moves that are going go on
-    if (!before?.size || !hasMoved(before, spots)) return;
-    if (!reducedMotion() && document.visibilityState !== 'hidden') playMoves(el, before, spots);
+    if (before.spots.size && hasMoved(before.spots, spots)) playMoves(el, before.spots, spots);
   });
   return root;
 }
 
-interface ColumnProps extends Omit<BoardProps, 'columns' | 'rows'> {
+interface ColumnProps extends Omit<BoardProps, 'columns' | 'rows' | 'question' | 'still'> {
   column: HomeColumn;
   /** Where the column stands: its place from the left and the height its cards end at. */
   index: number;
@@ -109,8 +119,8 @@ function Column({ box, column, index, floor, state, reviews, now, off, onOpenTic
 }
 
 /** The board. */
-export function Board({ box, columns, rows, ...props }: BoardProps) {
-  const root = useMoves();
+export function Board({ box, columns, rows, question = '', still = false, ...props }: BoardProps) {
+  const root = useMoves(box, question, still);
   const list = props.state === 'ready' ? columns : EMPTY;
   return (
     <div ref={root}>

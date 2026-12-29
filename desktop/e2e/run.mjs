@@ -428,6 +428,38 @@ try {
     await app.page.evaluate(() => window.electronAPI.setKeepAwake(true));
   });
 
+  await step('11b. View, Home: a click on Home acts in the app window, which it can open again, and Home gets no secret', async () => {
+    const made = await user('POST', `/projects/${ctx.projectId}/tickets`, { title: 'Seen on Home' });
+    assert.ok(made.status < 300, JSON.stringify(made.body));
+    const key = made.body.id;
+    assert.equal((await user('PATCH', `/tickets/${key}`, { status: 'todo' })).status, 200);
+    await clickMenu(app, 'open-home');
+    const homePage = await until(() => app.electron.windows().find((w) => w.url().includes('home=1')), 'the Home window');
+    const card = homePage.getByRole('button', { name: new RegExp(`^${key}, Seen on Home`) });
+    await card.waitFor({ timeout: 20000 });
+    assert.equal(await homePage.evaluate(() => window.electronAPI.getApiSecret()), '', 'Home cannot change the board');
+    const smallest = await app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Home').getMinimumSize());
+    assert.deepEqual(smallest, [1024, 640]);
+
+    await homePage.getByRole('button', { name: 'Open New ticket' }).click();
+    const title = app.page.getByPlaceholder('Ticket title…');
+    await title.fill('Half written');
+    // the widgets take no click while the last one is being opened
+    await homePage.getByRole('button', { name: 'Open Open board' }).click();
+    await app.page.getByText('A new ticket is not finished').waitFor({ timeout: 10000 });
+    assert.equal(await title.inputValue(), 'Half written', 'the typed title is still there');
+    await app.page.getByRole('button', { name: 'Cancel' }).click();
+    await title.waitFor({ state: 'detached' });
+
+    // the app window is closed: Home stays, and the next click opens the window at the ticket
+    await app.page.close();
+    const opened = app.electron.waitForEvent('window', { timeout: 30000 });
+    await card.click();
+    app.page = await opened;
+    await app.page.getByRole('dialog').getByText('Seen on Home').first().waitFor({ timeout: 30000 });
+    await homePage.close();
+  });
+
   await step('12. quitting the app stops the server it started', async () => {
     const port = app.base;
     await app.electron.close();

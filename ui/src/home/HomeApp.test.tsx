@@ -124,7 +124,7 @@ describe('Home', () => {
       });
     await open();
     fireEvent.click(screen.getByRole('button', { name: /^KAN last 7 days/ }));
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Show changes from: 7 days' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show changes from: 7 days' }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: '30 days' }));
     await wait();
     expect(stored()).toMatchObject({ days: 30 });
@@ -142,7 +142,8 @@ describe('Home', () => {
     const chip = screen.getByRole('button', { name: /^KAN last 7 days/ });
     fireEvent.click(chip);
     const menu = screen.getByRole('menu', { name: 'Project' });
-    const rows = within(menu).getAllByRole('menuitemradio');
+    // the projects are one choice, the last row opens the periods
+    const rows = [...menu.querySelectorAll('[role^="menuitem"]')];
     expect(document.activeElement).toBe(rows[0]);
     fireEvent.keyDown(menu, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(rows[rows.length - 1]);

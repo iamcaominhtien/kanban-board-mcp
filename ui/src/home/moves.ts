@@ -30,8 +30,8 @@ function play(el: HTMLElement, frames: Keyframe[], timing: Timing, delay = 0, du
   return el.animate?.(frames, { duration, delay, easing: timing.easing, fill: 'backwards' });
 }
 
-/** A copy of `el` as it was, over the board, fading out. */
-function leave(root: HTMLElement, el: HTMLElement, timing: Timing) {
+/** A copy of `el` as it was, over `root`, fading out: nothing reads it or clicks it. */
+export function leave(root: HTMLElement, el: HTMLElement, timing: Timing) {
   const ghost = el.cloneNode(true) as HTMLElement;
   ghost.removeAttribute('data-key');
   ghost.setAttribute(GHOST, '');
@@ -41,6 +41,14 @@ function leave(root: HTMLElement, el: HTMLElement, timing: Timing) {
   const fade = play(ghost, [{ opacity: 1 }, { opacity: 0 }], timing);
   if (!fade) return ghost.remove();
   fade.onfinish = fade.oncancel = () => ghost.remove();
+}
+
+/** What another project, another period or the first answer brought fades in where it stands: nothing travels. */
+export function fadeContent(root: HTMLElement): void {
+  endMoves(root);
+  root.querySelectorAll<HTMLElement>('.tk[data-key], .col-head span').forEach((el) => {
+    play(el, [{ opacity: 0 }, { opacity: 1 }], MOVE.fadeIn);
+  });
 }
 
 /** Ends every move that is still going. */

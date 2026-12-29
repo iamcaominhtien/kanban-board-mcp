@@ -47,8 +47,14 @@ export function takeAsked(url: URL): HomeAction | null {
   return status ? { command: 'open-column', project, status } : null;
 }
 
-/** Scrolls the board to the column of `status`, when it is on the page. */
-export function showColumn(status: string): void {
+/** How often, and how many times, the board is looked at again for a column that is not drawn yet. */
+const LOOK_MS = 100;
+const LOOKS = 50;
+
+/** Scrolls the board to the column of `status`, as soon as it is on the page; a few seconds later it gives up. */
+export function showColumn(status: string, looks = LOOKS): void {
   const columns = [...document.querySelectorAll<HTMLElement>('[data-column-id]')];
-  columns.find((el) => el.dataset.columnId === status)?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+  const column = columns.find((el) => el.dataset.columnId === status);
+  if (column) column.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+  else if (looks > 0) setTimeout(() => showColumn(status, looks - 1), LOOK_MS);
 }

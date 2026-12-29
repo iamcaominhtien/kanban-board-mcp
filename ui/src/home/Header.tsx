@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Box } from './layout';
 import { PERIODS } from './settings';
 import type { HomeProject, Period } from './types';
+import { useLeave } from './useLeave';
 
 /** The words of a period, in the menu. */
 const NAMES: Record<string, string> = {
@@ -56,13 +57,17 @@ const icon = (className: string, d: string, width = 2) => (
 interface Row {
   key: string;
   words: string;
-  checked: boolean;
+  /** Set on a row that is one of a choice; a row without it does something. */
+  checked?: boolean;
+  /** The row opens another menu. */
+  more?: boolean;
   choose: () => void;
 }
 
 /** A menu under the chip: arrows move, Enter chooses, Escape or a click outside closes it. */
 function Menu({ label, rows, box, onClose }: { label: string; rows: Row[]; box: Box; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null);
+  useLeave(root);
   const close = useRef(onClose);
   close.current = onClose;
 
@@ -105,8 +110,9 @@ function Menu({ label, rows, box, onClose }: { label: string; rows: Row[]; box: 
           key={row.key}
           type="button"
           className="sel"
-          role="menuitemradio"
+          role={row.checked === undefined ? 'menuitem' : 'menuitemradio'}
           aria-checked={row.checked}
+          aria-haspopup={row.more ? 'menu' : undefined}
           onClick={row.choose}
         >
           <span>{row.words}</span>
@@ -125,12 +131,18 @@ export interface HeaderProps {
   days: Period;
   /** Another line stands beside the project: the orange button gives way. */
   quiet: boolean;
+  /** The server is not there: nothing can be changed. */
+  off: boolean;
+  /** The tickets in Backlog when this window has no column for it, else 0. */
+  backlog: number;
+  onBacklog: () => void;
   onProject: (id: string) => void;
   onDays: (days: Period) => void;
 }
 
 /** The chip `project · period`, its menus and the orange button. */
-export function Header({ box, project, projects, days, quiet, onProject, onDays }: HeaderProps) {
+export function Header(props: HeaderProps) {
+  const { box, project, projects, days, quiet, off, backlog, onBacklog, onProject, onDays } = props;
   const [menu, setMenu] = useState<'project' | 'days' | null>(null);
   const chip = useRef<HTMLButtonElement>(null);
   const close = () => {
@@ -149,7 +161,16 @@ export function Header({ box, project, projects, days, quiet, onProject, onDays 
       checked: p.id === project?.id,
       choose: choose(() => onProject(p.id)),
     })),
-    { key: 'days', words: `Show changes from: ${NAMES[String(days)]}`, checked: false, choose: () => setMenu('days') },
+    ...(backlog
+      ? [
+          {
+            key: 'backlog',
+            words: `Backlog, ${backlog} ${backlog === 1 ? 'ticket' : 'tickets'}`,
+            choose: choose(onBacklog),
+          },
+        ]
+      : []),
+    { key: 'days', words: `Show changes from: ${NAMES[String(days)]}`, more: true, choose: () => setMenu('days') },
   ];
   const dayRows: Row[] = PERIODS.map((p) => ({
     key: String(p),
@@ -167,7 +188,7 @@ export function Header({ box, project, projects, days, quiet, onProject, onDays 
           className="dchip dchip-proj"
           aria-haspopup="menu"
           aria-expanded={menu !== null}
-          disabled={!project}
+          disabled={!project || off}
           onClick={() => setMenu(menu ? null : 'project')}
         >
           {icon('i-18 i-sun', 'M4 4h16v12h-6v-6h-4v10H4z')}
@@ -177,7 +198,7 @@ export function Header({ box, project, projects, days, quiet, onProject, onDays 
       </span>
       {other && (
         <button type="button" className="dchip dchip-alert" aria-haspopup="menu" onClick={() => setMenu('project')}>
-          {other}
+          <b>{other}</b>
         </button>
       )}
       {menu === 'project' && <Menu label="Project" rows={projectRows} box={box} onClose={close} />}
