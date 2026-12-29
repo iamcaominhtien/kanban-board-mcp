@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use kb_board::tickets::{self as board_tickets, CreatedOnce, NewTicket};
-use kb_db::entities::{ai_run, release, release_ticket, review_finding, ticket};
+use kb_db::entities::{ai_run, ai_worktree, release, release_ticket, review_finding, ticket};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
 use regex::Regex;
@@ -177,7 +177,9 @@ pub(super) async fn standing(
     session: &Session,
     release: &release::Model,
 ) -> Result<Option<(String, String, String)>, Error> {
-    let Some(tree) = rows::folder(session, &release.ticket_id).await? else { return Ok(None) };
+    // the row, not the folder: a folder somebody removed says nothing about the branch
+    let row = ai_worktree::Entity::find_by_id(release.ticket_id.as_str()).one(session).await?;
+    let Some(tree) = row else { return Ok(None) };
     let Some(tip) = git::tip(&tree.repo, &release.branch).await.map_err(other)? else { return Ok(None) };
     Ok(Some((tree.path, tree.repo, tip)))
 }
@@ -208,8 +210,9 @@ pub async fn tick(key: &str) -> Result<Option<String>, Error> {
     if state != ReleaseState::Ready {
         return Ok(None);
     }
-    let Some((folder, _, head)) = standing(&session, &release).await? else { return Ok(None) };
-    if git::behind(&folder, &release.base_branch).await.map_err(other)? > 0 {
+    let Some((folder, repo, head)) = standing(&session, &release).await? else { return Ok(None) };
+    git::folder_back(&repo, &folder, &release.branch).await.map_err(other)?;
+    if git::behind(&repo, &head, &release.base_branch).await.map_err(other)? > 0 {
         bring_in(&release, &look, &folder).await?;
         return Ok(None);
     }
@@ -605,6 +608,9 @@ pub(crate) struct Line {
     /// When a pass that rests goes on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
+    /// A second sentence under the line: what the board does about it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub more: Option<&'static str>,
 }
 
 impl Line {
@@ -654,6 +660,13 @@ fn tickets_line(seen: &Seen) -> Line {
     }
 }
 
+/// The merge that put the newest ticket into the release: a branch made from it holds the code of every ticket.
+fn last_joined(rows: &[release_ticket::Model]) -> Option<&str> {
+    let in_it = rows.iter().filter(|row| row.state == TicketState::In.name());
+    let newest = in_it.max_by(|a, b| a.joined_at.cmp(&b.joined_at));
+    newest.and_then(|row| row.joined_commit.as_deref())
+}
+
 /// The name of a kind of check, as a sentence begins with it.
 fn kind_name(kind: &str) -> &'static str {
     match kind {
@@ -669,14 +682,13 @@ async fn checks_line(session: &Session, seen: &Seen) -> Result<Line, Error> {
     if release.base_branch.is_empty() {
         return Ok(Line::with("checks", "open", "No check has run yet"));
     }
-    let Some((folder, _, head)) = standing(session, release).await? else {
-        let from = seen.rows.iter().filter_map(|row| row.joined_commit.as_deref()).next_back();
-        let from = from.map_or(release.base_branch.as_str(), checks::short);
+    let Some((_, repo, head)) = standing(session, release).await? else {
+        let from = last_joined(&seen.rows).map_or(release.base_branch.as_str(), checks::short);
         let branch = &release.branch;
         let text = format!("The branch {branch} is gone. Bring it back with git branch {branch} {from}.");
         return Ok(Line::with("checks", "failed", text));
     };
-    let behind = git::behind(&folder, &release.base_branch).await.map_err(other)?;
+    let behind = git::behind(&repo, &head, &release.base_branch).await.map_err(other)?;
     if let Some(made) = look.conflict.as_ref().filter(|_| behind > 0) {
         let mut line = Line::with("checks", "failed", new_commits(&release.base_branch, behind));
         line.ticket = named(session, made, None).await?;
@@ -685,7 +697,11 @@ async fn checks_line(session: &Session, seen: &Seen) -> Result<Line, Error> {
     if behind > 0 && seen.state == ReleaseState::Ready {
         return Ok(match &look.blocked {
             Some(why) => Line::with("checks", "failed", why.clone()),
-            None => Line::with("checks", "work", new_commits(&release.base_branch, behind)),
+            None => {
+                let mut line = Line::with("checks", "work", new_commits(&release.base_branch, behind));
+                line.more = Some("They are merged into the release branch and the checks run again.");
+                line
+            }
         });
     }
     let verdict = checks::verdict(session, &release.ticket_id, &head).await;
@@ -1084,6 +1100,18 @@ mod tests {
         assert_eq!(count_line(&rows).as_deref(), Some("3 at work, 1 set aside"));
         assert_eq!(count_line(&[row("A", TicketState::Waiting)]).as_deref(), Some("1 waiting"));
         assert_eq!(count_line(&[row("A", TicketState::In), row("B", TicketState::MovedOut)]), None);
+    }
+
+    #[test]
+    fn a_lost_branch_is_brought_back_from_the_newest_join_wherever_it_stands_in_the_list() {
+        let joined = |id: &str, at: &str| release_ticket::Model {
+            joined_at: Some(at.to_string()),
+            joined_commit: Some(format!("merge-{id}")),
+            ..row(id, TicketState::In)
+        };
+        let rows = [joined("A", "2026-01-03T00:00:00"), joined("B", "2026-01-02T00:00:00")];
+        assert_eq!(last_joined(&rows), Some("merge-A"));
+        assert_eq!(last_joined(&[row("C", TicketState::Waiting)]), None);
     }
 
     #[test]

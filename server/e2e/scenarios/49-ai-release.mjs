@@ -748,6 +748,8 @@ export default {
 
     // The goal of a release (issue #495), journey 1: one sentence, the PM, two clicks, and it may be planned.
     let goalRelease = "";
+    // the release of three tickets that goes by itself, taken to Go at the end
+    let aloneRelease = "";
     await s.step("goal: type one sentence, ask the PM, answer two points, and Plan it turns on", async () => {
       const point = (text, yes, no) => ({
         text,
@@ -1060,6 +1062,7 @@ export default {
       if (String(order) !== String([two, one, three])) throw new Error(`the order was ${order}`);
       const files = git("ls-tree", "-r", "--name-only", "release/7.2").split("\n");
       for (const key of keys) if (!files.includes(`${key}.txt`)) throw new Error(`${key} is not in the branch`);
+      aloneRelease = release.key;
     });
 
     // Its settings: what the person keeps of the two limits, the wait for an answer and the tickets at a time.
@@ -1084,6 +1087,47 @@ export default {
       const stored = await api("GET", `/projects/${project}/ai/alone`);
       if (stored.accounts[0].keep_five_hour !== 10 || stored.max_tickets !== 2)
         throw new Error(`stored: ${JSON.stringify(stored)}`);
+    });
+
+    // The last look and Go (issue #499): the board tries the whole release by itself, the person looks at the pictures
+    // and presses Go. This repository has no remote, so Go is a merge on this computer.
+    await s.step("journey 4: the list is ticked after the last pass, and Go merges the release into main once", async () => {
+      s.server.fake({ FAKE_CLAUDE_MODE: "v2" });
+      await openRelease(aloneRelease);
+      const page = releasePage();
+      await page.getByRole("button", { name: "Before it goes out" }).click();
+      await page.getByRole("heading", { name: "Before it goes out, 5 of 6" }).waitFor({ timeout: 120000 });
+      await page.getByText("Open each picture, or press “Seen”.").waitFor();
+      await s.shot("go-pictures");
+      await page.getByRole("button", { name: "Seen", exact: true }).click();
+      await page.getByRole("heading", { name: "Before it goes out, 6 of 6" }).waitFor();
+      await page.getByText("You have seen the pictures.", { exact: true }).waitFor();
+      const go = page.getByRole("button", { name: "Go, release 7.2" });
+      const confirm = async () => {
+        await go.click();
+        const ask = p.getByRole("dialog", { name: "Go, release 7.2?" });
+        await ask.getByText("release/7.2 is merged into main on this computer. Nothing is pushed.").waitFor();
+        await ask.getByRole("button", { name: "Go", exact: true }).click();
+      };
+      // a change that is not committed stops the merge, and nothing is changed
+      const changes = git("status", "--porcelain");
+      if (changes) git("stash", "push", "--include-untracked");
+      const main = git("rev-parse", "main");
+      const tracked = path.join(s.server.dirs.repo, "result.txt");
+      fs.appendFileSync(tracked, "not committed\n");
+      await confirm();
+      await page.getByText("Couldn't merge: main has changes that are not committed. Nothing was changed.").waitFor();
+      if (git("rev-parse", "main") !== main) throw new Error("a refused Go moved main");
+      await s.shot("go-dirty");
+      git("checkout", "--", "result.txt");
+      await confirm();
+      await page.getByText("Release 7.2 is in main. Nothing was published.").waitFor({ timeout: 30000 });
+      await s.shot("go-released");
+      const parents = git("rev-list", "--parents", "-n", "1", "main").split(" ");
+      if (parents.length !== 3 || parents[1] !== main) throw new Error(`main is not one merge commit: ${parents}`);
+      const state = (await api("GET", `/releases/${aloneRelease}`)).state;
+      if (state !== "released") throw new Error(`the release is ${state}`);
+      if (changes) git("stash", "pop");
     });
   },
 };

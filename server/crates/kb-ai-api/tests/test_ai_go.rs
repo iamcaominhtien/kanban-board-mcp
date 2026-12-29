@@ -390,7 +390,17 @@ async fn test_a_red_check_a_pass_that_did_not_finish_and_a_gone_branch_are_said(
     assert_eq!(o.line("checks").await["ticket"]["title"], "is in 5.12 to fix it");
 
     // the branch of a ready release that was deleted
-    b.act(&format!("tickets/{}/move-out", one.json()["ticket"].as_str().expect("key")), json!({})).await;
+    let made = one.json()["ticket"].as_str().expect("key").to_string();
+    until(60, async || b.act(&format!("tickets/{made}/move-out"), json!({})).await.status == 200).await;
+    for n in 0..60 {
+        if b.view().await["state"] == "ready" {
+            break;
+        }
+        if n % 20 == 19 {
+            eprintln!("DEBUG {}\n{}", o.before().await, b.view().await);
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
     git(&b.repo, &["worktree", "remove", "--force", folder.to_str().expect("path")]);
     git(&b.repo, &["branch", "-D", "release/5.12"]);
     let line = o.line("checks").await;
@@ -398,4 +408,9 @@ async fn test_a_red_check_a_pass_that_did_not_finish_and_a_gone_branch_are_said(
     assert!(text.starts_with("The branch release/5.12 is gone. Bring it back with git branch release/5.12 "), "{text}");
     b.act("go", json!({})).await.assert_status(409);
     assert!(!o.remote_has("release/5.12"));
+    // the command of the line brings it back, although the folder is gone too
+    let from = text.rsplit(' ').next().unwrap_or_default().trim_end_matches('.');
+    git(&b.repo, &["branch", "release/5.12", from]);
+    until(40, async || o.line("checks").await["ok"] == true).await;
+    assert!(folder.join(".git").exists(), "the folder is made again");
 }

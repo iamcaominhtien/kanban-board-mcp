@@ -117,6 +117,13 @@ POST /releases/{key}/tickets/{ticket_id}/accept
 POST /releases/{key}/plan
 POST /releases/{key}/plan/stop
 POST /releases/{key}/check
+GET /releases/{key}/before-go
+POST /releases/{key}/go
+POST /releases/{key}/not-yet
+POST /releases/{key}/fix
+POST /releases/{key}/seen
+POST /releases/{key}/last-pass
+POST /releases/{key}/bugs
 GET /tickets/{ticket_id}/release
 GET /ai/catalogue
 GET /ai/board-skills

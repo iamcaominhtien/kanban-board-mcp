@@ -326,11 +326,29 @@ pub(crate) async fn join(dir: &str, ticket: &str, message: &str) -> Result<Strin
     Ok(made)
 }
 
-/// How many commits of the branch `base` the folder's commit lacks.
-pub(crate) async fn behind(dir: &str, base: &str) -> Result<u32, worktrees::Error> {
-    let range = format!("HEAD..refs/heads/{base}");
-    let out = git_try(dir, &["rev-list", "--count", &range]).await?;
+/// How many commits the branch `base` has that the commit `tip` of the repository at `repo` does not.
+///
+/// Asked of the repository, not of the release's folder, which may be gone.
+///
+/// # Errors
+/// Git could not be run.
+pub(crate) async fn behind(repo: &str, tip: &str, base: &str) -> Result<u32, worktrees::Error> {
+    let range = format!("{tip}..refs/heads/{base}");
+    let out = git_try(repo, &["rev-list", "--count", &range]).await?;
     Ok(pytext::strip(&out.stdout).parse().unwrap_or_default())
+}
+
+/// Makes the folder of the branch `branch` again at `dir` when somebody removed it.
+///
+/// # Errors
+/// Git would not make it.
+pub(crate) async fn folder_back(repo: &str, dir: &str, branch: &str) -> Result<(), worktrees::Error> {
+    if Path::new(dir).join(".git").exists() {
+        return Ok(());
+    }
+    git_try(repo, &["worktree", "prune"]).await?;
+    let out = git_try(repo, &["worktree", "add", dir, branch]).await?;
+    if out.returncode == 0 { Ok(()) } else { Err(worktrees::Error::Worktree(pytext::strip(&out.stderr).to_string())) }
 }
 
 /// Merges the branch `base` into the release's folder at `dir`; returns the new commit.
