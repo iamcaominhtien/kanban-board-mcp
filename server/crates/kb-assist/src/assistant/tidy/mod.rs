@@ -703,6 +703,5 @@ async fn learn(row: &board_action::Model, kind: Kind) -> Result<Option<Kind>, Db
     if lately < UNDOS || choices(&session, &row.project_id).await?.get(&kind) != Some(&Choice::Does) {
         return Ok(None);
     }
-    config::learned(&session, &row.project_id, kind).await?;
-    Ok(Some(kind))
+    Ok(config::learned(&session, &row.project_id, kind).await?.then_some(kind))
 }

@@ -409,7 +409,8 @@ const AGAIN: Partial<Record<BoardActionKind, string>> = {
 
 /** Under an undone row of "Done for you". `learned` replaces what it says about next time. */
 export function undoneRow(item: BoardAction, actor: string, learned?: string): string {
-  const fact = ranTeam(item) ? STOPPED : putBack(item, item.kind === 'priority' ? 'the priority' : 'it');
+  const named = item.kind === 'priority' ? 'the priority' : 'it';
+  const fact = ranTeam(item) ? STOPPED : putBack(item, named);
   const by = item.change.undoneBy;
   if (by && by !== actor && item.undoneAt) {
     return `Put back by ${personName(by, actor)} at ${clockText(new Date(item.undoneAt))}: ${fact}.`;
@@ -494,7 +495,8 @@ const MOVED_ON: Record<string, string> = {
 /** What stands under "This no longer fits": what became of the ticket, where that is what happened. */
 export function goneWords(item: BoardAction): string {
   const what = item.ticketStatus === null ? 'it is deleted' : MOVED_ON[item.ticketStatus ?? ''];
-  return `${item.ticketId} changed meanwhile${what ? `: ${what}` : ''}. Nothing was changed.`;
+  const became = what ? ': ' + what : '';
+  return `${item.ticketId} changed meanwhile${became}. Nothing was changed.`;
 }
 
 /** The value of the field now, as words; null when the kind has no such field or it holds nothing. */

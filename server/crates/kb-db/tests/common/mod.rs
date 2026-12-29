@@ -480,6 +480,49 @@ pub async fn read_for_edit_puts_writers_in_line() {
     other.rollback().await.unwrap();
 }
 
+/// `Session::change_row`: a change of a row waits for the writer that has it and works on what that one stored; a
+/// refused change writes nothing, and a row that does not exist gives `None`.
+pub async fn change_row_keeps_what_another_writer_saved() {
+    let conn = database::conn();
+    let found = project::Entity::find().filter(project::Column::Prefix.eq("DEMO")).one(&conn).await.unwrap().unwrap();
+    let run = a_run(&found.id).await;
+
+    let first = database::session();
+    let row = first.read_for_edit::<ai_run::Entity, _>(run.id.clone()).await.unwrap().unwrap();
+    let id = run.id.clone();
+    let second = tokio::spawn(async move {
+        database::session()
+            .change_row::<ai_run::Entity, _, DbErr>(id, |row| {
+                row.answer = Some(format!("{}second;", row.answer.clone().unwrap_or_default()));
+                Ok(())
+            })
+            .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(!second.is_finished(), "the second writer waits for the first");
+    let mut changed = row.clone();
+    changed.answer = Some("first;".to_string());
+    kb_db::save_model(&first, &row, changed).await.unwrap();
+    first.commit().await.unwrap();
+    let stored = second.await.unwrap().unwrap().unwrap();
+    assert_eq!(stored.answer.as_deref(), Some("first;second;"));
+
+    let session = database::session();
+    let refused = session
+        .change_row::<ai_run::Entity, _, DbErr>(run.id.clone(), |row| {
+            row.answer = None;
+            Err(DbErr::Custom("no".to_string()))
+        })
+        .await;
+    assert!(refused.is_err());
+    assert!(!session.in_transaction().await);
+    let now = ai_run::Entity::find_by_id(run.id.clone()).one(&conn).await.unwrap().unwrap();
+    assert_eq!(now.answer.as_deref(), Some("first;second;"));
+    let none = session.change_row::<ai_run::Entity, _, DbErr>("no-such-run".to_string(), |_| Ok(())).await;
+    assert!(none.unwrap().is_none());
+    assert!(!session.in_transaction().await);
+}
+
 /// `Session::memo_get` / `memo_set`: kept until the session writes, commits or rolls back (SQLAlchemy's `session.info`
 /// as `docs._ticket_mentions` uses it).
 pub async fn memo_lasts_until_the_session_writes() {

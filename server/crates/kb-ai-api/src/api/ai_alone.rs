@@ -4,14 +4,14 @@
 //! The two limits belong to an account, so they count for every project that uses it; the other two are the project's.
 
 use axum::Json;
-use kb_ai::store::get_settings;
+use kb_ai::store::{change_settings, get_settings};
 use kb_ai::{ops, quota};
 use kb_ai_work::releases;
 use kb_base::error::{Body, Path};
 use kb_base::{ApiError, ApiResult, Routes, activity, events, pyjson, time};
+use kb_db::Session;
 use kb_db::entities::project;
 use kb_db::sea_orm::EntityTrait;
-use kb_db::{Session, save_model};
 use serde_json::{Map, Value, json};
 
 /// The routes of this file.
@@ -158,10 +158,11 @@ async fn patch_alone(Path(project_id): Path<String>, Body(body): Body<Map<String
         quota::set_keep(&session, &keep.key, five_hour, keep.week.unwrap_or(now.keep_week)).await?;
     }
     if !patch.is_empty() {
-        let read = get_settings(&session, &project_id).await?;
-        let mut settings = read.clone();
-        ops::update(&mut settings, &patch);
-        save_model(&session, &read, settings).await?;
+        change_settings(&session, &project_id, |settings| {
+            ops::update(settings, &patch);
+            Ok::<_, ApiError>(())
+        })
+        .await?;
     }
     session.commit().await?;
     // a team that rested may go on now

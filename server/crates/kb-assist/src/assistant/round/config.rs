@@ -4,11 +4,10 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Datelike, Days, Duration, NaiveDate, NaiveTime, TimeZone};
-use kb_ai::store::{get_settings, loads};
+use kb_ai::store::{change_settings, get_settings, loads};
 use kb_base::{ApiError, pyjson};
 use kb_db::Session;
 use kb_db::entities::ai_project_settings;
-use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::DbErr;
 use serde_json::{Map, Value, json};
 
@@ -202,29 +201,52 @@ fn merged(row: &ai_project_settings::Model) -> Map<String, Value> {
     map
 }
 
-/// Writes `board_ai` of the project and commits.
-async fn store(session: &Session, row: ai_project_settings::Model, map: &Map<String, Value>) -> Result<(), DbErr> {
-    let mut all = match loads(Some(&row.ops), json!({})) {
-        Value::Object(all) => all,
-        _ => Map::new(),
-    };
-    all.insert(KEY.into(), Value::Object(map.clone()));
-    let mut changed = kb_db::edit(row);
-    changed.ops = Set(pyjson::dumps(&Value::Object(all)));
-    changed.update(session).await?;
-    session.commit().await
+/// Changes `board_ai` of the project as it is stored at this moment, and commits; the rest of `ops` stays. `edit` gets
+/// what is stored under `board_ai` (no defaults).
+async fn change(
+    session: &Session,
+    project_id: &str,
+    edit: impl FnOnce(&mut Map<String, Value>) + Send,
+) -> Result<ai_project_settings::Model, DbErr> {
+    change_settings(session, project_id, |row| {
+        let mut all = match loads(Some(&row.ops), json!({})) {
+            Value::Object(all) => all,
+            _ => Map::new(),
+        };
+        let mut own = match all.get(KEY) {
+            Some(Value::Object(own)) => own.clone(),
+            _ => Map::new(),
+        };
+        edit(&mut own);
+        all.insert(KEY.into(), Value::Object(own));
+        row.ops = pyjson::dumps(&Value::Object(all));
+        Ok(())
+    })
+    .await
+}
+
+/// `board_ai` as `edit` makes it from the stored values over the defaults; all of it is stored then.
+fn over_defaults(own: &mut Map<String, Value>, edit: impl FnOnce(&mut Map<String, Value>)) {
+    let mut map = defaults();
+    map.extend(std::mem::take(own));
+    normalise(&mut map);
+    edit(&mut map);
+    normalise(&mut map);
+    *own = map;
 }
 
 /// The project's stored settings over the defaults. The first read of a project notes when it was (`since`), so a
 /// project made after today's round time waits for the next one.
 pub async fn stored(session: &Session, project_id: &str) -> Result<Map<String, Value>, DbErr> {
-    let row = get_settings(session, project_id).await?;
-    let mut map = merged(&row);
-    if !map.contains_key("since") {
-        map.insert("since".into(), json!(kb_base::time::now_iso()));
-        store(session, row, &map).await?;
+    let mut row = get_settings(session, project_id).await?;
+    if !merged(&row).contains_key("since") {
+        // only `since`: the note must not write anything a person or another round may be saving
+        row = change(session, project_id, |own| {
+            own.entry("since").or_insert_with(|| json!(kb_base::time::now_iso()));
+        })
+        .await?;
     }
-    Ok(map)
+    Ok(merged(&row))
 }
 
 /// The project's settings.
@@ -288,29 +310,42 @@ pub fn check(given: &Map<String, Value>) -> Result<Map<String, Value>, ApiError>
 /// Saves checked values over the project's settings and commits.
 pub async fn save(session: &Session, project_id: &str, mut values: Map<String, Value>) -> Result<(), DbErr> {
     stored(session, project_id).await?;
-    let row = get_settings(session, project_id).await?;
-    let mut map = merged(&row);
-    if let Some(Value::Object(named)) = values.remove("may") {
-        // the first choice writes every kind as it is shown, so nothing else changes by it
-        let mut all = may::choices_value(&may_of(&map)).as_object().cloned().unwrap_or_default();
-        all.extend(named);
-        map.insert("may".into(), Value::Object(all));
-        map.insert("chosen".into(), json!(kb_base::time::now_iso()));
-    }
-    map.extend(values);
-    normalise(&mut map);
-    store(session, row, &map).await
+    change(session, project_id, |own| {
+        over_defaults(own, |map| {
+            if let Some(Value::Object(named)) = values.remove("may") {
+                // the first choice writes every kind as it is shown, so nothing else changes by it
+                let mut all = may::choices_value(&may_of(map)).as_object().cloned().unwrap_or_default();
+                all.extend(named);
+                map.insert("may".into(), Value::Object(all));
+                map.insert("chosen".into(), json!(kb_base::time::now_iso()));
+            }
+            map.extend(values);
+        });
+    })
+    .await?;
+    Ok(())
 }
 
-/// Takes `kind` back to "Asks me" after it was undone too often, and keeps what to tell the owner once.
-pub async fn learned(session: &Session, project_id: &str, kind: Kind) -> Result<(), DbErr> {
-    let row = get_settings(session, project_id).await?;
-    let mut map = merged(&row);
-    let mut all = may::choices_value(&may_of(&map)).as_object().cloned().unwrap_or_default();
-    all.insert(kind.word().into(), json!(Choice::Asks.word()));
-    map.insert("may".into(), Value::Object(all));
-    map.insert("learned".into(), json!({"kind": kind.word(), "at": kb_base::time::now_iso()}));
-    store(session, row, &map).await
+/// Takes `kind` back to "Asks me" after it was undone too often, and keeps what to tell the owner once. `false`, and
+/// nothing changes, when it is no longer on "Does it": a person may have chosen since the undos were counted.
+pub async fn learned(session: &Session, project_id: &str, kind: Kind) -> Result<bool, DbErr> {
+    let mut taken = false;
+    change(session, project_id, |own| {
+        let mut shown = own.clone();
+        over_defaults(&mut shown, |_| {});
+        taken = may_of(&shown).get(&kind) == Some(&Choice::Does);
+        if !taken {
+            return;
+        }
+        over_defaults(own, |map| {
+            let mut all = may::choices_value(&may_of(map)).as_object().cloned().unwrap_or_default();
+            all.insert(kind.word().into(), json!(Choice::Asks.word()));
+            map.insert("may".into(), Value::Object(all));
+            map.insert("learned".into(), json!({"kind": kind.word(), "at": kb_base::time::now_iso()}));
+        });
+    })
+    .await?;
+    Ok(taken)
 }
 
 #[cfg(test)]

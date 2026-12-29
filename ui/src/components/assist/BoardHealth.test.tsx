@@ -1087,7 +1087,7 @@ describe('what Board AI did and asks', () => {
     await press('Start the team');
     expect(screen.getByRole('alertdialog').textContent).toContain('Starting');
     escape();
-    expect(screen.queryByRole('alertdialog')).not.toBeNull();
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
     await act(async () => fail(new Error('down')));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(screen.getByRole('alert').textContent).toBe("Couldn't start the team. Nothing was changed.");
@@ -1328,7 +1328,7 @@ describe('what Board AI did and asks', () => {
     await press(/^Yes: /);
     const box = screen.getByRole('alertdialog');
     fireEvent.click(box);
-    expect(screen.queryByRole('alertdialog')).not.toBeNull();
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
     await act(async () => {
       fireEvent.click(box.parentElement as HTMLElement);
     });
