@@ -72,7 +72,9 @@ export function TicketRelease({ ticket, onOpen }: Readonly<{ ticket: Ticket; onO
           <TextLink onClick={() => onOpen(data.key)}>Release {data.version}</TextLink>
         </div>
         <p>This ticket was moved out of release {data.version}. Its branch stays.</p>
-        <PlaceAct releaseKey={data.key} label="Try once more" act={() => releaseApi.add(data.key, ticket.id)} />
+        {ticket.status !== 'done' && ticket.status !== 'wont_do' && (
+          <PlaceAct releaseKey={data.key} label="Try once more" act={() => releaseApi.add(data.key, ticket.id)} />
+        )}
       </div>
     );
   const words =

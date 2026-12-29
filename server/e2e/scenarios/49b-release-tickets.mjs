@@ -328,6 +328,18 @@ export default {
       await page().getByRole("button", { name: "Add ticket" }).waitFor();
     });
 
+    await s.step("a link out of that window goes where it says, not back to the release", async () => {
+      await page().getByRole("button", { name: "Add e", exact: true }).first().click();
+      await p.getByRole("button", { name: /^Write a page for/ }).click();
+      // the Docs view, with nothing over it
+      await p.getByRole("button", { name: /^Write a page for/ }).waitFor({ state: "detached" });
+      await p.waitForTimeout(400);
+      if (await page().getByRole("button", { name: "Add ticket" }).isVisible())
+        throw new Error("the release opened over the page that was asked for");
+      await s.shot("release-ticket-to-docs");
+      await openRelease();
+    });
+
     await s.step(
       "on a phone nothing leaves the page, and closing asks first and keeps the branch",
       async () => {

@@ -101,3 +101,15 @@ it('offers no move out for a ticket that is at work', async () => {
   await screen.findByRole('button', { name: 'Release 5.12' });
   expect(screen.queryByRole('button', { name: 'Move out' })).toBeNull();
 });
+
+it('offers no other try for a ticket that is finished', async () => {
+  http.get.mockResolvedValue({ data: { ...release, ticketState: 'moved_out' } });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TicketRelease ticket={{ id: 'KAN-207', status: 'done' } as Ticket} onOpen={onOpen} />
+    </QueryClientProvider>,
+  );
+  await screen.findByText(/moved out of release 5\.12/);
+  expect(screen.queryByRole('button', { name: 'Try once more' })).toBeNull();
+  expect(http.get).toHaveBeenCalledTimes(1);
+});

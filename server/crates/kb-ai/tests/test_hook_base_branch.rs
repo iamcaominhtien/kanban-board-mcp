@@ -91,6 +91,11 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         "timeout 60 gh pr merge 12",
         "if true; then gh pr merge 12; fi",
         "gh api -X PUT repos/o/r/pulls/1/merge",
+        // a quote or a bracket in the text of a heredoc opens nothing: what comes after it is still read
+        "gh pr create --body-file - <<'EOF'\nIt doesn't wait.\nEOF\ngh pr merge 12 --auto",
+        "cat > /tmp/b.md <<EOF\nit doesn't\nEOF\ngh pr merge 12 --squash",
+        "git commit -F - <<-EOF\n\tfix: don't wait\n\tEOF\ngh pr merge 12",
+        "gh pr create --body \"$(cat <<EOF\nit isn't done (yet\nEOF\n)\" && gh pr merge 12 --auto",
     ];
     for command in refused {
         let out = said(&script, &ticket, Some("main"), command);
