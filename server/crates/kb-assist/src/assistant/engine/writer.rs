@@ -5,7 +5,7 @@
 //! tool's result that arrives before its step is written goes onto the waiting row). So the turn's writer is here,
 //! with that one extra call (`attach_pending`); it writes through `kb_ai::steps::append`.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kb_ai::steps::{self, Extras, FLUSH_S};
@@ -81,7 +81,7 @@ impl StepWriter {
         loop {
             tokio::time::sleep(Duration::from_secs_f64(FLUSH_S)).await;
             self.flush().await;
-            let mut timer = self.inner.timer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut timer = self.inner.timer.lock().unwrap_or_else(PoisonError::into_inner);
             if self.pending().is_empty() {
                 *timer = None;
                 return;

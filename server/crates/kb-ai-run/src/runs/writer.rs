@@ -7,7 +7,7 @@
 //! see `runs::append_steps`).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::Duration;
 
 use kb_ai::steps::{Extras, FLUSH_S};
@@ -124,8 +124,8 @@ impl StepWriter {
         loop {
             tokio::time::sleep(Duration::from_secs_f64(FLUSH_S)).await;
             self.flush().await;
-            let mut task = self.inner.task.lock().unwrap_or_else(|e| e.into_inner());
-            if self.inner.pending.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+            let mut task = self.inner.task.lock().unwrap_or_else(PoisonError::into_inner);
+            if self.inner.pending.lock().unwrap_or_else(PoisonError::into_inner).is_empty() {
                 *task = None;
                 return;
             }
