@@ -13,6 +13,8 @@ interface GoPicturesProps {
   off: boolean;
   /** Notes pictures as opened; without a list, all of them. */
   onSeen: (urls?: string[]) => void;
+  /** A picture was opened before the last pass. */
+  onShown?: (url: string) => void;
 }
 
 function Viewer({
@@ -60,7 +62,8 @@ function Viewer({
 }
 
 function Under({ data, shown, off, onSeen }: Readonly<GoPicturesProps & { shown: Shown[] }>) {
-  if (!data.pictures.length) return null;
+  // a closed release has nothing to look at them for
+  if (!data.pictures.length || data.state === 'closed') return null;
   if (!data.afterPass) return <p className="go-muted">The last pass takes them again.</p>;
   const opened = shown.filter((p) => p.seen).length;
   if (opened === shown.length)
@@ -87,15 +90,17 @@ function Under({ data, shown, off, onSeen }: Readonly<GoPicturesProps & { shown:
 }
 
 /** The tiles of the pictures, and how many of them have been opened. */
-export function GoPictures({ data, off, onSeen }: Readonly<GoPicturesProps>) {
+export function GoPictures({ data, off, onSeen, onShown }: Readonly<GoPicturesProps>) {
   const [open, setOpen] = useState<string | null>(null);
   const shown = data.pictures.filter((p): p is Shown => !!p.url);
   const at = shown.findIndex((p) => p.url === open);
-  // only after the last pass does a look at a picture count
+  // only after the last pass does a look at a picture count for the list; before it, the look is just noted
   const look = (url: string) => {
     setOpen(url);
     const one = shown.find((p) => p.url === url);
-    if (data.afterPass && !off && one && !one.seen) onSeen([url]);
+    if (off || !one || data.state === 'closed') return;
+    if (!data.afterPass) onShown?.(url);
+    else if (!one.seen) onSeen([url]);
   };
   const many = data.pictures.length > 3;
   return (

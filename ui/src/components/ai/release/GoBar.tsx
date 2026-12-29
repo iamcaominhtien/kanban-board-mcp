@@ -10,24 +10,32 @@ interface Made {
   title: string;
 }
 
+/** What is written in the field of "Not yet", kept while the field is away. */
+interface Draft {
+  text: string;
+  /** One key for one text: sent again after a lost answer, it makes no second ticket. */
+  requestKey: string;
+}
+
+let presses = 0;
+function newDraft(): Draft {
+  presses += 1;
+  return { text: '', requestKey: `not-yet-${Date.now()}-${presses}` };
+}
+
 interface NotYetProps {
+  draft: Draft;
+  onText: (text: string) => void;
   /** Makes the ticket and reads the release again; rejects when nothing was made. */
   onSend: (text: string, requestKey: string) => Promise<string>;
   onMade: (made: Made) => void;
   onCancel: () => void;
 }
 
-let presses = 0;
-
-function NotYet({ onSend, onMade, onCancel }: Readonly<NotYetProps>) {
-  const [text, setText] = useState('');
+function NotYet({ draft, onText, onSend, onMade, onCancel }: Readonly<NotYetProps>) {
+  const { text, requestKey } = draft;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  // one key for one form: sent again after a lost answer, it makes no second ticket
-  const [requestKey] = useState(() => {
-    presses += 1;
-    return `not-yet-${Date.now()}-${presses}`;
-  });
   const sending = useRef(false);
   const empty = !text.trim();
   const send = async () => {
@@ -55,7 +63,7 @@ function NotYet({ onSend, onMade, onCancel }: Readonly<NotYetProps>) {
           value={text}
           readOnly={busy}
           placeholder="Say what you miss"
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => onText(e.target.value)}
           onKeyDown={(e) => {
             if (composing(e.nativeEvent)) return;
             if (e.key === 'Escape') {
@@ -98,6 +106,7 @@ interface GoBarProps {
   onGo: () => void;
   onNotYet: NotYetProps['onSend'];
   onOpenTicket: (key: string) => void;
+  holdNotYet?: string | null;
 }
 
 /** Why nothing can be written while Go is on its way. */
@@ -106,9 +115,11 @@ function onItsWay({ handover }: BeforeGo) {
 }
 
 /** The two buttons and the line under them; "Not yet" takes their place with its field. */
-export function GoBar({ data, offline, busy, onGo, onNotYet, onOpenTicket }: Readonly<GoBarProps>) {
+export function GoBar({ data, offline, busy, onGo, onNotYet, onOpenTicket, holdNotYet = null }: Readonly<GoBarProps>) {
   const [asking, setAsking] = useState(false);
   const [writing, setWriting] = useState(false);
+  // Esc or Cancel puts the field away, not what was written in it
+  const [draft, setDraft] = useState(newDraft);
   const [made, setMade] = useState<Made | null>(null);
   const goRef = useRef<HTMLDivElement>(null);
   const notYetRef = useRef<HTMLDivElement>(null);
@@ -118,10 +129,13 @@ export function GoBar({ data, offline, busy, onGo, onNotYet, onOpenTicket }: Rea
   if (writing) {
     return (
       <NotYet
+        draft={draft}
+        onText={(text) => setDraft((now) => ({ ...now, text }))}
         onSend={onNotYet}
         onMade={(one) => {
           setWriting(false);
           setMade(one);
+          setDraft(newDraft());
         }}
         onCancel={() => {
           setWriting(false);
@@ -131,7 +145,7 @@ export function GoBar({ data, offline, busy, onGo, onNotYet, onOpenTicket }: Rea
     );
   }
   const off = offline ? NOT_CONNECTED : null;
-  const notYetWhy = off ?? (data.canChange ? null : GO_RIGHT) ?? (busy ? onItsWay(data) : null);
+  const notYetWhy = off ?? (data.canChange ? null : GO_RIGHT) ?? (busy ? onItsWay(data) : holdNotYet);
   const close = () => {
     setAsking(false);
     window.setTimeout(() => back(goRef.current));

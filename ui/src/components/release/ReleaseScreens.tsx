@@ -7,6 +7,7 @@ import { ReleaseFrame, ReleasePage } from '../ai/release/ReleasePage';
 import { Note, TextLink } from '../ai/release/releaseParts';
 import { GoalPage } from './GoalPage';
 import { PlanPage } from './PlanPage';
+import { AutoReleasePage } from './page/AutoReleasePage';
 import { hasPlan } from './planLogic';
 import { ReleaseNav, type ReleaseTab } from './ReleaseNav';
 import './goal.css';
@@ -62,7 +63,10 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
   if (chosen === null && release) setChosen(firstTab(release.state, plan));
 
   // a draft with a plan opens on it: its links and title are there while the release is on its way, or does not come
-  const tab: ReleaseTab | null = chosen ?? (listed?.planned ? 'plan' : null);
+  // and one that is past its draft opens on itself
+  const past = !!listed && listed.state !== 'draft';
+  const early: ReleaseTab | null = past ? 'release' : null;
+  const tab: ReleaseTab | null = chosen ?? (listed?.planned ? 'plan' : early);
   const nav = tab && <ReleaseNav tab={tab} plan={plan} onTab={setChosen} />;
   const onPlan = tab === 'plan';
   const heading = onPlan && listed ? `The plan of release ${listed.version}` : title;
@@ -77,6 +81,26 @@ export function ReleaseScreens(props: Readonly<ReleaseScreensProps>) {
       .catch(() => undefined);
   };
 
+  // the page of the board is for a release that is on its way, has tickets and was made with a goal; while it is
+  // not here yet, the list of the project says whether it is past its draft
+  const onItsWay = release
+    ? release.state !== 'draft' && release.tickets.length > 0 && !!release.goal?.goal?.trim()
+    : past;
+
+  if (tab === 'release' && onItsWay) {
+    return (
+      <ReleaseFrame ticket={ticket} onClose={onClose} onOpenAsTicket={onOpenAsTicket}>
+        <AutoReleasePage {...props} nav={nav} version={listed?.version} />
+      </ReleaseFrame>
+    );
+  }
+  if (!release && !query.isError && !listed) {
+    return (
+      <ReleaseFrame ticket={ticket} onClose={onClose} onOpenAsTicket={onOpenAsTicket}>
+        <div className="rl-scroll rl gl">{skeleton(heading, nav)}</div>
+      </ReleaseFrame>
+    );
+  }
   if (chosen === 'release') {
     return <ReleasePage {...props} nav={<div className="rl gl gl-above">{nav}</div>} />;
   }
