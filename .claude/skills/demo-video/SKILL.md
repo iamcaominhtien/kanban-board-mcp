@@ -11,7 +11,7 @@ The same scenario always gives the same video, so changing a sentence or a step 
 
 ## What you get
 
-- 1920x1080, 30 fps, H.264 + AAC. There is no length limit: the length is the sum of the scenes (the shipped scenario is about 45 s).
+- 1920x1080, 30 fps, H.264 + AAC. There is no length limit: the length is the sum of the scenes.
 - Intro banner (logo, title, subtitle, chips), scenes, outro card.
 - Narration by a neural voice (Edge TTS, `vi-VN-HoaiMyNeural` by default), set in each scene's `say`; the voice sets the length of the scene.
 - Captions in a band under the app (never over it), a progress line, a hand cursor with a press effect, camera zoom, a spotlight that dims
@@ -25,7 +25,7 @@ The same scenario always gives the same video, so changing a sentence or a step 
    into `~/.cache/kanban-demo-video` (never into the repo), finds the headless Chromium Playwright has (if there is none:
    `python3 -m playwright install chromium-headless-shell`) and fetches the two stock sounds (Mixkit, free) into `~/.cache/kanban-demo-video/assets`. Edge TTS needs the network and sends only the narration text; behind a TLS-intercepting proxy it trusts the CA bundle named by `SSL_CERT_FILE`. If the voice cannot be reached the build goes on without it (captions only, scene length from reading time), and a stock sound that could not be fetched is skipped.
 2. **Start a throwaway board**:
-   `python3 "${CLAUDE_SKILL_DIR}/scripts/start_board.py" start --dir <empty folder> [--seed rich-docs] [--ui-dist <built ui>]`
+   `python3 "${CLAUDE_SKILL_DIR}/scripts/start_board.py" start --dir <empty folder> [--seed rich-docs] [--fake] [--clock] [--ui-dist <built ui>]`
    Run it from the board's repository (it finds `server/` from the folder you are in, or pass `--repo <path>`). It starts the Rust
    server (`server/target/debug/kanban-server`; built with `cargo build -p kanban-server -p kanban-mcp-stdio -p fake-claude` when
    missing) with its own config, database, logs, uploads, workspace, home, UI build (`npx vite build` into `<folder>/ui-dist`, or the
@@ -34,19 +34,32 @@ The same scenario always gives the same video, so changing a sentence or a step 
    `rich-docs` is the project Atlas with a Docs space (a rich page with two versions, child pages, a member and a highlight).
    There is **no paid AI run by default**, so the AI scenes of `tour` have nothing in them. `--run --account-folder
    ~/.kanban-board/ai-accounts/<board account>` lets the team fix a small bug (KAN-7) with Haiku for real (it costs a little: ask which account).
-3. **Write or adapt the scenario** (below). Start from `scenarios/kanban-tour.json` (its AI scenes need the board started with `--run`, otherwise they time out on an empty screen) or, for a 15 s check of the pipeline that needs no AI data, `scenarios/smoke.json`.
+   For AI scenes with no paid run use `--fake` (below).
+3. **Write or adapt the scenario** (below). Start from `scenarios/kanban-tour.json` (its AI scenes need the board started with `--run`, otherwise they time out on an empty screen), `scenarios/team-drives-itself.json` (a release from one sentence to "Go", on a `--fake --clock` board) or, for a short check of the pipeline, `scenarios/smoke.json` (on a `--fake --clock` board it also plays a scene with the fake AI).
 4. **Build**: `python3 "${CLAUDE_SKILL_DIR}/scripts/build.py" "${CLAUDE_SKILL_DIR}/scenarios/<scenario>.json" --url <the board's URL> --out <output folder>`.
-   About 3 minutes. The video is `<out>/<name>.mp4`.
+   A few minutes. The video is `<out>/<name>.mp4`. The build finds the board's clock and time zone from the URL
+   (`start_board.py` records each running board under `~/.cache/kanban-demo-video/boards`); `--clock <file>` only overrides it.
 5. **Look before you hand it over**: cut a contact sheet and read it, one frame every 3 seconds:
-   `ffmpeg -i video.mp4 -vf "fps=1/3,scale=640:-1,tile=4x4" -frames:v 1 sheet.png`
+   `ffmpeg -i video.mp4 -vf "fps=1/3,scale=640:-1,tile=5x10" -frames:v 1 sheet.png`
    (use the ffmpeg in `~/.cache/kanban-demo-video/pylib/imageio_ffmpeg/binaries/`). Check that each caption matches what is on
    screen, the spotlight sits on its target, and the zoom shows what the voice talks about. You cannot hear the video, so say so.
-   To show that time passes: start the board with `--clock`, build with `--clock <folder>/clock` (the path `start` prints) and
-   put a `forward` step in a scene. By hand: `start_board.py forward --dir <folder> --hours 8`. A release server has no
+   To show that time passes: start the board with `--clock`, put a `forward` step in a scene and `{time}` in the captions. By hand: `start_board.py forward --dir <folder> --hours 8`. A release server has no
    such clock. A `forward` leaves the board moved: for a second build that must look the same, start a fresh board.
 6. **Stop the board**: `python3 "${CLAUDE_SKILL_DIR}/scripts/start_board.py" stop --dir <folder>`.
 7. **Hand it over**: attach the MP4 to the ticket with `ticket_items(item='attachment', path=<the mp4>, post=false)` and link the markdown it
    returns in your report (one comment, not one for the file and one for the report); the board plays a video right in the comment. Never give only a path on your disk.
+
+## A board where the AI is played (`--fake`)
+
+`start_board.py start --dir <empty folder> --fake --clock` seeds a made-up bakery instead of a `--seed`: a project, an AI team,
+its code repository and release 2.4 with no goal yet. `fake-claude`, the stand-in of the tests, plays the AI, told what to say
+by `scripts/fake_board.py` and `scripts/fake_ai.py`: no account, no real AI, nothing paid. On it the whole way of a release
+works: the goal and two open points, "Plan it", approve, one ticket asks a question, one is set aside after three tries, the
+morning note and "Go". The answers are staged, so a video made on it must say so on its end card.
+
+`--hour 0-23` (default 16) is the time of day on the board when it starts (with `--clock`, on the hour). From 18:00 the app shows its card for the day over
+the board, so start earlier. `--clock` needs a debug build of the server. A scenario is for one fresh board: after a build,
+stop it and start a new one.
 
 ## The scenario file
 
@@ -61,7 +74,12 @@ The same scenario always gives the same video, so changing a sentence or a step 
 ```
 
 `ready` is a target that must exist before the intro ends. A scene lasts as long as its narration; its steps run in order
-and the scene waits for the voice to finish.
+and the scene waits for the voice to finish. Each scene also has `"kind": "app"`.
+
+Optional keys: `needs` (`["fake", "clock"]`, on the scenario or on one scene) says which flags the board must have been
+started with: a scenario that lacks one stops and names them, a scene that lacks one is left out and the build prints it.
+`max_mb` encodes the video again so that it fits (1 MB = 1,000,000 bytes), at the cost of some sharpness. `{time}` in a
+caption is the time on the board when the scene starts.
 
 **Targets** (what a step acts on, inside the app): `testid:comments`, `text:Fix add()` (contains), `exact:Detailed`,
 `re:^\s*assignee\s*$` (regex, any case), `css:[data-testid^="tl-bar-"]`. The first match is used. Inside an HTML embed's or a canvas frame's page: `in:<css of the iframe> >> <text:|exact:|css: target>` (e.g. `in:iframe[src*="/docs/sites/"] >> text:Save view`); scaled frames are handled.
@@ -79,7 +97,8 @@ and the scene waits for the voice to finish.
 | `until` | `frac` | waits until that fraction of the narration has played |
 | `wait` | `seconds` | pauses |
 | `key` | `key` | presses a key (`Escape` closes a ticket) |
-| `forward` | `hours` | lets hours pass for the board and its browser (needs `--clock`, step 5) |
+| `forward` | `hours`, or `to` ("08:02", the next time it is) | lets time pass for the board and its browser (needs `--clock`, step 5) |
+| `skip` | `target`, `state`, `timeout` (s, default 60), `settle`, `first` | stops filming, waits for the target, then films again: for the time the AI works. `first` is a list of `click` and `key` steps done while not filming (the camera goes back to the whole app), so the next scene starts where it happens. `next_caption: true` puts the next scene's caption up before filming goes on, so the new screen never shows the old words |
 | `drag` | `target`, `dx`, `dy` (px), `ms` | presses on the target and moves by dx, dy (turns a 3D view) |
 | `select` | `target`, `value` | picks an option of a `<select>` |
 
