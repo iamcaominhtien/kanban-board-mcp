@@ -469,6 +469,45 @@ describe('the Board health panel', () => {
   });
 });
 
+// desk.found.kinds and desk.found.criteria: the nine kinds, in the words of the design and in the order given
+describe('the findings of each kind', () => {
+  const KINDS: [string, string | null, string, string][] = [
+    ['stuck', 'KAN-128', 'Keep the width of a column', 'Ha My has it. Nothing happened for 5 days.'],
+    ['wip', null, 'Tran Vu has 5 tickets in progress', 'More than 3 at once.'],
+    ['chain', 'KAN-170', 'Share links', 'KAN-170 waits for it, and KAN-173 waits for that one.'],
+    ['unassigned', 'KAN-176', 'Check the import of old boards', 'High priority, and nobody has it.'],
+    ['at_risk', 'KAN-120', 'Print a board on one page', 'Due on Monday, not started.'],
+    ['priority', 'KAN-171', 'Share an export by link', 'It is High and waits for KAN-175, which is Medium.'],
+    ['ended', 'KAN-175', 'Guide page for exports', 'The Docs team’s last run ended 3 hours ago.'],
+    ['question', 'KAN-140', 'Filter bar keeps its state', 'A question of the Frontend team is open for 5 hours.'],
+    ['no_criteria', 'KAN-150', 'Guide page for the shelf', 'The Docs team has it, and it has no criteria.'],
+  ];
+
+  it('lists each with its key, title and sentence, each with Snooze and Dismiss', () => {
+    const needsAction = KINDS.map(([kind, ticketId, title, detail], n) => ({
+      ...finding,
+      id: `i${n}`,
+      kind: kind as Insight['kind'],
+      ticketId,
+      title,
+      detail,
+    }));
+    open({ needsAction });
+    const rows = needsAction.map((i) => screen.getByTestId(`insight-${i.kind}`));
+    rows.forEach((row, n) => {
+      const [, ticketId, title, detail] = KINDS[n];
+      expect(row.textContent).toContain(title);
+      expect(row.textContent).toContain(detail);
+      if (ticketId) expect(within(row).getByRole('button', { name: ticketId })).toBeTruthy();
+      expect(within(row).getByRole('button', { name: /^Snooze/ })).toBeTruthy();
+      expect(within(row).getByRole('button', { name: /^Dismiss/ })).toBeTruthy();
+    });
+    expect(
+      rows.every((row, n) => !n || rows[n - 1].compareDocumentPosition(row) === Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+  });
+});
+
 describe('the label and the number beside Board AI', () => {
   const head = () => screen.getByRole('dialog', { name: 'Board health' }).querySelector('header')?.textContent ?? '';
 
