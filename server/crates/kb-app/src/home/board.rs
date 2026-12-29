@@ -6,9 +6,10 @@ use chrono::{DateTime, Days, Local, NaiveTime, TimeZone, Utc};
 use sea_orm::{FromQueryResult, QueryOrder};
 use serde_json::Value;
 
+use kb_ai_work::releases::RunEnd;
 use kb_base::{ApiError, ApiResult};
 use kb_db::Session;
-use kb_db::entities::{ai_run, mcp_client, member, project, release_ticket, ticket};
+use kb_db::entities::{ai_run, ai_team, mcp_client, member, project, release, release_ticket, ticket};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
 
 use super::Asked;
@@ -61,6 +62,8 @@ impl Person {
 pub struct Ticket {
     pub id: String,
     pub project_id: String,
+    /// The ticket's type, as in `task`, `story` or `release`.
+    pub kind: String,
     pub title: String,
     pub status: String,
     pub priority: String,
@@ -84,6 +87,30 @@ impl Ticket {
     pub fn is_open(&self) -> bool {
         self.status != "done"
     }
+}
+
+/// The columns of a run Home reads: never its instruction, report or summary, so that months of runs stay quick.
+#[derive(Debug, Clone, FromQueryResult)]
+pub struct Run {
+    pub id: String,
+    pub project_id: String,
+    pub ticket_id: Option<String>,
+    pub member_id: String,
+    pub state: String,
+    pub queued_at: String,
+    pub started_at: Option<String>,
+    pub ended_at: Option<String>,
+    pub last_output_at: Option<String>,
+    pub ended_reason: Option<String>,
+    pub waiting_reason: Option<String>,
+    pub stop_code: Option<String>,
+    pub paused: bool,
+    pub account_id: Option<String>,
+    pub context_used: Option<i32>,
+    pub context_window: Option<i32>,
+    pub tokens_in: i32,
+    pub tokens_out: i32,
+    pub tokens_cached: Option<i32>,
 }
 
 /// One entry of a ticket's activity log that moved it to another column.
@@ -127,7 +154,11 @@ pub struct Board {
     pub members: HashMap<String, member::Model>,
     pub tickets: Vec<Ticket>,
     /// The runs of the teams on tickets and schedules (not the assistants' turns), oldest first.
-    pub runs: Vec<ai_run::Model>,
+    pub runs: Vec<Run>,
+    /// The settings of the AI teams, by member.
+    pub teams: HashMap<String, ai_team::Model>,
+    /// Failed runs that their running release tries again by itself: no failure to see to.
+    pub retried: HashSet<String>,
     /// The sessions from outside that last wrote to a ticket and are still at work.
     pub outside: Vec<mcp_client::Model>,
     /// The open questions, as `GET /questions?state=open` gives them.
@@ -151,13 +182,12 @@ impl Board {
         let projects = visible(kb_board::projects::list_projects(session).await?, &members, &person);
         let ids: HashSet<&str> = projects.iter().map(|p| p.id.as_str()).collect();
         let tickets = tickets(session, &ids).await?;
-        let mut runs = ai_run::Entity::find()
-            .filter(ai_run::Column::Kind.ne("assistant"))
-            .order_by_asc(ai_run::Column::QueuedAt)
-            .all(session)
-            .await?;
+        let mut runs = runs(session).await?;
         runs.retain(|run| ids.contains(run.project_id.as_str()));
+        let teams = ai_team::Entity::find().all(session).await?.into_iter().map(|t| (t.id.clone(), t)).collect();
         let mut outside = mcp_client::Entity::find().all(session).await?;
+        // the one that wrote last comes last, and speaks for its ticket
+        outside.sort_by(|a, b| (&a.last_seen, &a.id).cmp(&(&b.last_seen, &b.id)));
         outside.retain(|row| {
             row.ticket_id.is_some()
                 && row.project_id.as_deref().is_some_and(|id| ids.contains(id))
@@ -166,16 +196,25 @@ impl Board {
         let mut questions = kb_ai_run::questions::list(None, Some("open"), None).await?;
         questions.retain(|q| q["project_id"].as_str().is_some_and(|id| ids.contains(id)));
         let waits = waiting(&questions, &runs);
-        let set_aside = release_ticket::Entity::find()
-            .filter(release_ticket::Column::State.eq("set_aside"))
-            .all(session)
-            .await?
-            .into_iter()
-            .map(|row| row.ticket_id)
-            .collect();
+        let (set_aside, retried) = releases(session).await?;
         let moves = moves(session, &tickets, now, asked.since).await?;
         let members = members.into_iter().map(|m| (m.id.clone(), m)).collect();
-        Ok(Self { person, now, from, projects, members, tickets, runs, outside, questions, set_aside, waits, moves })
+        Ok(Self {
+            person,
+            now,
+            from,
+            projects,
+            members,
+            tickets,
+            runs,
+            teams,
+            retried,
+            outside,
+            questions,
+            set_aside,
+            waits,
+            moves,
+        })
     }
 
     /// The project whose columns are shown; `None` on a board without one.
@@ -203,14 +242,40 @@ impl Board {
         }
     }
 
+    /// Whether the run ended in a failure that somebody has to see to.
+    pub fn has_failed(&self, run: &Run) -> bool {
+        run.state == "failed" && !hit_the_limit(run) && !self.retried.contains(&run.id)
+    }
+
+    /// The account a run waits on while its usage window is used up; `None` for a team that has no such window (an API
+    /// key, another CLI), as the scheduler judges it.
+    pub fn window_of(&self, run: &Run) -> Option<String> {
+        let team = self.teams.get(&run.member_id);
+        if team.is_some_and(|t| t.connection == "api_key" || t.provider != "claude-code") {
+            return None;
+        }
+        let own = run.account_id.clone().filter(|account| !account.is_empty());
+        Some(own.unwrap_or_else(|| kb_ai::quota::key_for(team, None)))
+    }
+
     /// The last move of a ticket into `status`.
     pub fn moved_into(&self, key: &str, status: &str) -> Option<&Move> {
         self.moves.get(key)?.iter().filter(|m| m.to == status).max_by_key(|m| m.at)
     }
 }
 
+/// Whether the run ended because the usage limit was reached: it goes on later, so nothing failed.
+pub fn hit_the_limit(run: &Run) -> bool {
+    run.stop_code.as_deref() == Some("rate_limited")
+}
+
+/// Whether the member is the `Admin` every new project starts with, which stands for nobody yet.
+fn stands_for_nobody(member: &member::Model) -> bool {
+    member.name == "Admin" && member.color == "#3B82F6"
+}
+
 /// The projects the person may see: the board's own user all of them, somebody named the ones they are a member of and
-/// the ones nobody human is a member of.
+/// the ones nobody human is a member of yet.
 fn visible(projects: Vec<project::Model>, members: &[member::Model], person: &Person) -> Vec<project::Model> {
     if *person == Person::Owner {
         return projects;
@@ -218,10 +283,84 @@ fn visible(projects: Vec<project::Model>, members: &[member::Model], person: &Pe
     projects
         .into_iter()
         .filter(|project| {
-            let mut humans = members.iter().filter(|m| m.project_id == project.id && m.kind == "human").peekable();
-            humans.peek().is_none() || humans.any(|m| person.is(&m.name))
+            let humans: Vec<&member::Model> =
+                members.iter().filter(|m| m.project_id == project.id && m.kind == "human").collect();
+            let nobody_yet = match humans.as_slice() {
+                [] => true,
+                [only] => stands_for_nobody(only),
+                _ => false,
+            };
+            nobody_yet || humans.iter().any(|m| person.is(&m.name))
         })
         .collect()
+}
+
+async fn runs(session: &Session) -> ApiResult<Vec<Run>> {
+    use ai_run::Column as C;
+    Ok(ai_run::Entity::find()
+        .select_only()
+        .columns([
+            C::Id,
+            C::ProjectId,
+            C::TicketId,
+            C::MemberId,
+            C::State,
+            C::QueuedAt,
+            C::StartedAt,
+            C::EndedAt,
+            C::LastOutputAt,
+            C::EndedReason,
+            C::WaitingReason,
+            C::StopCode,
+            C::Paused,
+            C::AccountId,
+            C::ContextUsed,
+            C::ContextWindow,
+            C::TokensIn,
+            C::TokensOut,
+            C::TokensCached,
+        ])
+        .filter(C::Kind.ne("assistant"))
+        .order_by_asc(C::QueuedAt)
+        .order_by_asc(C::Id)
+        .into_model::<Run>()
+        .all(session)
+        .await?)
+}
+
+/// The tickets an open release has set aside, and the failed runs a running release tries again.
+async fn releases(session: &Session) -> ApiResult<(HashSet<String>, HashSet<String>)> {
+    let open: Vec<release::Model> = release::Entity::find()
+        .filter(release::Column::State.is_not_in(kb_board::tickets::releases::ENDED))
+        .all(session)
+        .await?;
+    let running: HashSet<&str> = open.iter().filter(|r| r.state == "running").map(|r| r.ticket_id.as_str()).collect();
+    let rows = release_ticket::Entity::find()
+        .filter(release_ticket::Column::ReleaseId.is_in(open.iter().map(|r| r.ticket_id.as_str())))
+        .all(session)
+        .await?;
+    let mut set_aside = HashSet::new();
+    let mut driven = Vec::new();
+    for row in rows {
+        match row.state.as_str() {
+            "set_aside" => {
+                set_aside.insert(row.ticket_id);
+            }
+            "at_work" | "checking" | "waiting" if running.contains(row.release_id.as_str()) => {
+                driven.push(row.ticket_id);
+            }
+            _ => {}
+        }
+    }
+    let failed = ai_run::Entity::find()
+        .filter(ai_run::Column::TicketId.is_in(driven))
+        .filter(ai_run::Column::State.eq("failed"))
+        .all(session)
+        .await?;
+    // the release's own rule for what is no failed try
+    let again = |run: &ai_run::Model| matches!(RunEnd::of(run), RunEnd::Limit | RunEnd::Away | RunEnd::Closed);
+    let retried = failed.into_iter().filter(again).map(|run| run.id).collect();
+    Ok((set_aside, retried))
 }
 
 async fn tickets(session: &Session, projects: &HashSet<&str>) -> ApiResult<Vec<Ticket>> {
@@ -245,6 +384,7 @@ async fn tickets(session: &Session, projects: &HashSet<&str>) -> ApiResult<Vec<T
             C::CreatedAt,
             C::UpdatedAt,
         ])
+        .column_as(C::Type, "kind")
         // a given-up ticket is on no list and in no count
         .filter(C::Status.ne("wont_do"))
         .into_model::<Ticket>()
@@ -258,7 +398,7 @@ async fn tickets(session: &Session, projects: &HashSet<&str>) -> ApiResult<Vec<T
 }
 
 /// The tickets something waits for the person on: a question that stops work, or a run that needs input.
-fn waiting(questions: &[Value], runs: &[ai_run::Model]) -> HashSet<String> {
+fn waiting(questions: &[Value], runs: &[Run]) -> HashSet<String> {
     let asked = questions.iter().filter(|q| q["level"] == "stops").filter_map(|q| q["ticket_id"].as_str());
     let needs = runs.iter().filter(|r| r.state == "needs_input").filter_map(|r| r.ticket_id.as_deref());
     asked.chain(needs).map(str::to_string).collect()

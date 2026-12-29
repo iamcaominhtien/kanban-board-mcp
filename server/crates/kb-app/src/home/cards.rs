@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 
 use kb_base::ApiResult;
 use kb_db::Session;
-use kb_db::entities::{ai_run, ai_run_agent, ai_run_step, mcp_client, project};
+use kb_db::entities::{ai_run_agent, ai_run_step, mcp_client, project};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
 
-use super::board::{Board, Ticket, stamp, stamp_of, time};
+use super::board::{Board, Run, Ticket, stamp, stamp_of, time};
 
 /// The columns of a board, in order, with the names people read.
 pub const COLUMNS: [(&str, &str); 6] = [
@@ -59,7 +59,7 @@ impl Why {
 #[derive(Default, Clone, Copy)]
 struct Work<'a> {
     /// The run the card speaks of: the one that asks, works or waits its turn, else the last one that ended.
-    run: Option<&'a ai_run::Model>,
+    run: Option<&'a Run>,
     outside: Option<&'a mcp_client::Model>,
 }
 
@@ -69,21 +69,12 @@ impl Work<'_> {
     }
 }
 
-fn is_working(run: &ai_run::Model) -> bool {
+fn is_working(run: &Run) -> bool {
     matches!(run.state.as_str(), "starting" | "running") && !run.paused
 }
 
-/// Whether the run ended because the usage limit was reached: it goes on later, so nothing failed.
-fn hit_the_limit(run: &ai_run::Model) -> bool {
-    run.stop_code.as_deref() == Some("rate_limited")
-}
-
-fn has_failed(run: &ai_run::Model) -> bool {
-    run.state == "failed" && !hit_the_limit(run)
-}
-
 /// How much a run says about its ticket now: the higher one is the card's.
-fn weight(run: &ai_run::Model) -> u8 {
+fn weight(run: &Run) -> u8 {
     match run.state.as_str() {
         "needs_input" => 4,
         "starting" | "running" => 3,
@@ -92,9 +83,8 @@ fn weight(run: &ai_run::Model) -> u8 {
     }
 }
 
-fn newer_than(run: &ai_run::Model, other: &ai_run::Model) -> bool {
-    let at =
-        |run: &ai_run::Model| time(run.ended_at.as_deref().or(run.started_at.as_deref()).unwrap_or(&run.queued_at));
+fn newer_than(run: &Run, other: &Run) -> bool {
+    let at = |run: &Run| time(run.ended_at.as_deref().or(run.started_at.as_deref()).unwrap_or(&run.queued_at));
     (weight(run), at(run)) >= (weight(other), at(other))
 }
 
@@ -132,7 +122,7 @@ fn why(board: &Board, ticket: &Ticket, work: Work<'_>) -> Why {
         Why::Waits
     } else if work.works() {
         Why::Running
-    } else if ticket.status != "done" && work.run.is_some_and(has_failed) {
+    } else if ticket.status != "done" && work.run.is_some_and(|run| board.has_failed(run)) {
         Why::Failed
     } else if board.review_is_asked(ticket) {
         Why::Review
@@ -210,7 +200,7 @@ fn state(board: &Board, ticket: &Ticket, work: Work<'_>) -> State {
     if queued {
         return State::Rest;
     }
-    if board.set_aside.contains(&ticket.id) || work.run.is_some_and(has_failed) {
+    if board.set_aside.contains(&ticket.id) || work.run.is_some_and(|run| board.has_failed(run)) {
         return State::Stuck;
     }
     match work.run {
@@ -302,7 +292,7 @@ async fn who(session: &Session, board: &Board, ticket: &Ticket, work: Work<'_>, 
     let team = assignee.filter(|m| m.kind == "ai");
     // a run that is over stays on the card until a person takes the ticket, unless it left something to see to
     let taken = assignee.is_some_and(|m| m.kind == "human");
-    let speaks = work.run.is_some_and(|run| !taken || weight(run) > 1 || has_failed(run))
+    let speaks = work.run.is_some_and(|run| !taken || weight(run) > 1 || board.has_failed(run))
         || board.set_aside.contains(&ticket.id);
     let name = match work.run.filter(|_| speaks) {
         Some(run) => board.member(Some(&run.member_id)).or(team),
@@ -375,7 +365,12 @@ pub async fn columns(session: &Session, board: &Board, chosen: Option<&project::
             .tickets
             .iter()
             .filter(|t| t.project_id == chosen.id && t.status == status)
-            .map(|t| (t, work.get(t.id.as_str()).copied().unwrap_or_default()))
+            .map(|t| {
+                let mut work = work.get(t.id.as_str()).copied().unwrap_or_default();
+                // the session that finished a ticket is not still at it
+                work.outside = work.outside.filter(|_| t.is_open());
+                (t, work)
+            })
             .filter(|(t, work)| belongs(board, t, *work))
             .map(|(t, work)| (why(board, t, work), t, work))
             .collect();

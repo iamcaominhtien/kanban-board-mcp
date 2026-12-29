@@ -8,21 +8,33 @@ use kb_ai_work::releases::driving::{self, AtIt, Seen};
 use kb_ai_work::releases::states::{ReleaseState, TicketState};
 use kb_base::ApiResult;
 use kb_db::Session;
-use kb_db::entities::{ai_account, ai_account_state, ai_team, release, release_ticket};
+use kb_db::entities::{ai_account, ai_account_state, release, release_ticket};
 use kb_db::sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 
-use super::board::{Board, Ticket, stamp_of};
+use super::board::{Board, Ticket, stamp_of, time};
 
-/// The releases that have not ended, of the projects the person may see, the one changed last first.
+/// The releases that have not ended, of the projects the person may see, the one changed last first. A release changes
+/// when its own ticket, one of its tickets or its approval does: moving on by itself touches no time of the release.
 async fn open_releases<'a>(session: &Session, board: &'a Board) -> ApiResult<Vec<(release::Model, &'a Ticket)>> {
     let tickets: HashMap<&str, &Ticket> = board.tickets.iter().map(|t| (t.id.as_str(), t)).collect();
     let rows = release::Entity::find()
         .filter(release::Column::State.is_not_in(kb_board::tickets::releases::ENDED))
         .all(session)
         .await?;
+    let members = release_ticket::Entity::find()
+        .filter(release_ticket::Column::ReleaseId.is_in(rows.iter().map(|r| r.ticket_id.as_str())))
+        .all(session)
+        .await?;
+    let changed = |row: &release::Model, ticket: &Ticket| {
+        let of_its_tickets = members
+            .iter()
+            .filter(|m| m.release_id == row.ticket_id)
+            .filter_map(|m| tickets.get(m.ticket_id.as_str())?.changed);
+        of_its_tickets.chain(ticket.changed).chain(row.approved_at.as_deref().and_then(time)).max()
+    };
     let mut out: Vec<(release::Model, &Ticket)> =
         rows.into_iter().filter_map(|row| tickets.get(row.ticket_id.as_str()).map(|ticket| (row, *ticket))).collect();
-    out.sort_by_cached_key(|(row, ticket)| (std::cmp::Reverse(ticket.changed), row.ticket_id.clone()));
+    out.sort_by_cached_key(|(row, ticket)| (std::cmp::Reverse(changed(row, ticket)), row.ticket_id.clone()));
     Ok(out)
 }
 
@@ -71,10 +83,8 @@ pub async fn current(session: &Session, board: &Board) -> ApiResult<Value> {
 /// Queued runs whose account is held until the usage limit opens again, the run waiting longest first.
 async fn held_runs(session: &Session, board: &Board) -> ApiResult<Vec<(String, String)>> {
     let states = ai_account_state::Entity::find().all(session).await?;
-    let profiles: HashMap<String, ai_team::Model> =
-        ai_team::Entity::find().all(session).await?.into_iter().map(|p| (p.id.clone(), p)).collect();
     let held = board.runs.iter().filter(|r| r.state == "queued").filter_map(|run| {
-        let key = kb_ai::quota::key_for(profiles.get(&run.member_id), Some(run));
+        let key = board.window_of(run)?;
         let until = kb_ai::quota::held(states.iter().find(|s| s.key == key), None)?;
         Some((run.ticket_id.clone()?, until))
     });
@@ -110,11 +120,19 @@ pub async fn queue(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
         let working = |s: &&Seen| matches!(s.candidate.state, TicketState::AtWork | TicketState::Checking);
         let at_work = seen.iter().find(working).map(|s| s.candidate.key.as_str());
         for one in &seen {
-            let Some(after) = waits_for(one, at_work) else { continue };
             let key = &one.candidate.key;
             let Some(title) = titles.get(key.as_str()) else { continue };
+            // a ticket the usage limit stopped has no queued run: its release goes on with it later
+            let row = if one.candidate.rests && one.outages == 0 {
+                json!({"key": key, "title": title, "reason": "limit", "after": null,
+                       "at": stamp_of(one.resume_at.as_deref())})
+            } else if let Some(after) = waits_for(one, at_work) {
+                json!({"key": key, "title": title, "reason": "after", "after": after, "at": null})
+            } else {
+                continue;
+            };
             if listed.insert(key.clone()) {
-                out.push(json!({"key": key, "title": title, "reason": "after", "after": after, "at": null}));
+                out.push(row);
             }
         }
     }
@@ -126,7 +144,8 @@ pub async fn board_ai(session: &Session, project_id: Option<&str>) -> ApiResult<
     let no = json!({"ready": false, "account": null});
     let Some(project_id) = project_id else { return Ok(no) };
     let state = kb_assist::assistant::engine::ready(project_id, "chat").await?;
-    if state.get("state").and_then(Value::as_str) != Some("ready") {
+    let switched_on = kb_assist::assistant::settings::feature_on(session, "chat").await?;
+    if !switched_on || state.get("state").and_then(Value::as_str) != Some("ready") {
         return Ok(no);
     }
     let team = kb_assist::assistant::settings::answering_team(session, project_id, "chat").await;

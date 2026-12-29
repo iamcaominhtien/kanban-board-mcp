@@ -56,7 +56,7 @@ pub fn reviews(board: &Board) -> Vec<Value> {
             (since, row)
         })
         .collect();
-    out.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    out.sort_by_cached_key(|(at, row)| (std::cmp::Reverse(*at), row["key"].to_string()));
     out.into_iter().map(|(_, row)| row).collect()
 }
 
@@ -92,10 +92,16 @@ fn urgency(priority: &str) -> u8 {
     }
 }
 
-/// The ticket to start next: in To do, waiting for nothing; by priority, then due date, then age.
+/// The ticket to start next: in To do, waiting for nothing, and one somebody can work on; by priority, then due date, then age.
 pub fn next_up(board: &Board) -> Value {
     let open: HashSet<&str> = board.tickets.iter().filter(|t| t.is_open()).map(|t| t.id.as_str()).collect();
+    let parents: HashSet<&str> =
+        board.tickets.iter().filter(|t| t.is_open()).filter_map(|t| t.parent_id.as_deref()).collect();
     let free = |t: &&Ticket| {
+        // a release is not worked on by hand, and a story with open parts is started through them
+        if t.kind == "release" || (t.kind == "story" && parents.contains(t.id.as_str())) {
+            return false;
+        }
         let blockers: Vec<String> = serde_json::from_str(&t.blocked_by).unwrap_or_default();
         t.status == "todo" && !t.pending && !blockers.iter().any(|key| *key != t.id && open.contains(key.as_str()))
     };
@@ -109,15 +115,16 @@ pub fn next_up(board: &Board) -> Value {
 
 /// Open tickets whose criteria are all ticked and whose last check did not fail.
 pub async fn ready_to_close(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
-    let ticked: Vec<(&Ticket, usize)> = board
+    let mut ticked: Vec<(&Ticket, usize)> = board
         .tickets
         .iter()
-        .filter(|t| t.is_open())
+        .filter(|t| t.is_open() && t.kind != "release")
         .filter_map(|t| {
             let (done, total) = ticks(&t.acceptance_criteria);
             (total > 0 && done == total).then_some((t, total))
         })
         .collect();
+    ticked.sort_by(|a, b| a.0.id.cmp(&b.0.id));
     let mut checks: HashMap<String, Vec<ticket_check::Model>> = HashMap::new();
     for part in ticked.chunks(500) {
         let rows = ticket_check::Entity::find()
@@ -208,6 +215,7 @@ pub async fn pulls(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
     let rows = ai_watched_pr::Entity::find()
         .filter(ai_watched_pr::Column::State.eq("open"))
         .order_by_desc(ai_watched_pr::Column::Number)
+        .order_by_asc(ai_watched_pr::Column::TicketId)
         .all(session)
         .await?;
     let out = rows.into_iter().filter(|row| keys.contains(row.ticket_id.as_str())).filter_map(|row| {
@@ -273,6 +281,6 @@ pub fn away(board: &Board, since: DateTime<Utc>) -> Value {
         "since": stamp(since),
         "moved": board.moves.values().flatten().filter(|m| m.at > since).count(),
         "questions": board.questions.iter().filter(|q| later(q["asked_at"].as_str())).count(),
-        "failed_runs": board.runs.iter().filter(|r| r.state == "failed" && later(r.ended_at.as_deref())).count(),
+        "failed_runs": board.runs.iter().filter(|r| board.has_failed(r) && later(r.ended_at.as_deref())).count(),
     })
 }

@@ -1,16 +1,16 @@
 //! What the teams spent and when they worked: the usage limits, the tokens of each day, and today's timeline.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{DateTime, Days, Duration, DurationRound, Local, NaiveDate, Utc};
+use chrono::{DateTime, Days, Duration, DurationRound, Local, NaiveDate, Timelike, Utc};
 use serde_json::{Value, json};
 
 use kb_base::ApiResult;
 use kb_db::Session;
-use kb_db::entities::{ai_account_state, ai_question, ai_run, ai_usage};
+use kb_db::entities::{ai_account_state, ai_question, ai_usage};
 use kb_db::sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QuerySelect};
 
-use super::board::{Board, Person, local_hour, stamp, time};
+use super::board::{Board, Person, Run, hit_the_limit, local_hour, stamp, time};
 
 /// The hour today's timeline starts at unless somebody worked before it.
 const DAY_STARTS: u32 = 8;
@@ -33,7 +33,8 @@ fn local_day(at: DateTime<Utc>) -> NaiveDate {
     at.with_timezone(&Local).date_naive()
 }
 
-/// Tokens read and written on each of the last `days` local days, today last.
+/// Tokens read and written on each of the last `days` local days, today last; a run's cached tokens are left out (a
+/// usage row of Board AI does not say how many of its tokens were cached).
 ///
 /// An assistant's turn is written both as a usage row and as a run, so runs of assistants are not counted again.
 pub async fn tokens_by_day(session: &Session, board: &Board, days: i64) -> ApiResult<Vec<Value>> {
@@ -68,7 +69,9 @@ pub async fn tokens_by_day(session: &Session, board: &Board, days: i64) -> ApiRe
     }
     for run in &board.runs {
         let at = run.started_at.as_deref().unwrap_or(&run.queued_at);
-        add(at, i64::from(run.tokens_in) + i64::from(run.tokens_out));
+        // what came from the cache is in `tokens_in` and does not count
+        let fresh = (run.tokens_in - run.tokens_cached.unwrap_or(0)).max(0);
+        add(at, i64::from(fresh) + i64::from(run.tokens_out));
     }
     Ok(totals.into_iter().map(|(day, tokens)| json!({"day": day.to_string(), "tokens": tokens})).collect())
 }
@@ -110,36 +113,52 @@ struct Team {
 }
 
 fn spans_of_runs(board: &Board, held: &[ai_account_state::Model], teams: &mut BTreeMap<String, Team>) {
-    let name_of = |run: &ai_run::Model| board.member(Some(&run.member_id)).map(|m| m.name.clone());
+    // when each team began on each ticket: asked for every run the limit ended
+    let mut began: HashMap<(&str, Option<&str>), Vec<DateTime<Utc>>> = HashMap::new();
     for run in &board.runs {
-        let Some(name) = name_of(run) else { continue };
+        if let Some(at) = run.started_at.as_deref().and_then(time) {
+            began.entry((&run.member_id, run.ticket_id.as_deref())).or_default().push(at);
+        }
+    }
+    for starts in began.values_mut() {
+        starts.sort_unstable();
+    }
+    for run in &board.runs {
+        let Some(name) = board.member(Some(&run.member_id)).map(|m| m.name.clone()) else { continue };
         let started = run.started_at.as_deref().and_then(time);
         let ended = run.ended_at.as_deref().and_then(time);
+        let last_output = run.last_output_at.as_deref().and_then(time);
         if let Some(started) = started {
-            teams.entry(name.clone()).or_default().ran.push((started, ended.unwrap_or(board.now)));
-        }
-        let key = kb_ai::quota::key_for(None, Some(run));
-        let on_hold = held.iter().any(|state| state.key == key && kb_ai::quota::held(Some(state), None).is_some());
-        if run.state == "queued" && on_hold {
-            if let Some(queued) = time(&run.queued_at) {
-                teams.entry(name).or_default().waited.push((queued, board.now));
+            // a run that is back in the queue, or paused, worked only up to its last words
+            let until = ended.or_else(|| Some(if at_it(run) { board.now } else { last_output? }));
+            if let Some(until) = until {
+                teams.entry(name.clone()).or_default().ran.push((started, until));
             }
-        } else if run.stop_code.as_deref() == Some("rate_limited") {
+        }
+        let on_hold = board.window_of(run).is_some_and(|key| {
+            held.iter().any(|state| state.key == key && kb_ai::quota::held(Some(state), None).is_some())
+        });
+        if run.state == "queued" && on_hold {
+            let queued = time(&run.queued_at);
+            if let Some(since) = started.and(last_output).max(queued) {
+                teams.entry(name).or_default().waited.push((since, board.now));
+            }
+        } else if hit_the_limit(run) {
             let Some(ended) = ended else { continue };
             // until the same team went on with the same ticket
-            let next = board
-                .runs
-                .iter()
-                .filter(|other| other.member_id == run.member_id && other.ticket_id == run.ticket_id)
-                .filter_map(|other| other.started_at.as_deref().and_then(time))
-                .filter(|at| *at >= ended)
-                .min();
+            let starts = began.get(&(run.member_id.as_str(), run.ticket_id.as_deref()));
+            let next = starts.and_then(|starts| starts.get(starts.partition_point(|at| *at < ended)).copied());
             // without a next run it still waits only while the account is held: else nobody knows when it ended
             if let Some(until) = next.or_else(|| on_hold.then_some(board.now)) {
                 teams.entry(name).or_default().waited.push((ended, until));
             }
         }
     }
+}
+
+/// Whether the run's CLI is on it now, or waits for an answer in the middle of it.
+fn at_it(run: &Run) -> bool {
+    matches!(run.state.as_str(), "starting" | "running" | "needs_input") && !run.paused
 }
 
 /// The time each question that stops a team waited for its answer.
@@ -156,7 +175,7 @@ async fn spans_of_questions(
         .filter(Condition::any().add(still_open).add(answered_today))
         .all(session)
         .await?;
-    let runs: BTreeMap<&str, &ai_run::Model> = board.runs.iter().map(|r| (r.id.as_str(), r)).collect();
+    let runs: BTreeMap<&str, &Run> = board.runs.iter().map(|r| (r.id.as_str(), r)).collect();
     for question in rows {
         let Some(run) = question.run_id.as_deref().and_then(|id| runs.get(id)) else { continue };
         let Some(team) = board.member(Some(&run.member_id)) else { continue };
@@ -174,14 +193,16 @@ pub async fn day(session: &Session, board: &Board) -> ApiResult<Value> {
     let mut teams: BTreeMap<String, Team> = BTreeMap::new();
     spans_of_runs(board, &held, &mut teams);
     spans_of_questions(session, board, midnight, &mut teams).await?;
+    // what began before midnight and went on is today's from midnight on
     let first = teams
         .values()
         .flat_map(|team| team.ran.iter().chain(&team.waited))
-        .map(|span| span.0)
-        .filter(|start| *start >= midnight)
+        .filter(|span| span.1 > midnight)
+        .map(|span| span.0.max(midnight))
         .min();
     let earliest = first.unwrap_or(board.now).min(board.now);
-    let hour = earliest.duration_trunc(Duration::hours(1)).unwrap_or(earliest);
+    // the full hour of the local clock: some zones are half an hour off
+    let hour = local_hour(board.now, earliest.with_timezone(&Local).hour());
     let from = local_hour(board.now, DAY_STARTS).min(hour);
     // a span that goes on ends at the last full minute: the answer, and with it the `ETag`, then changes once a minute
     // while a team works, not at every asking

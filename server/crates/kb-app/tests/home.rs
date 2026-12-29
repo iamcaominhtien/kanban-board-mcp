@@ -34,11 +34,15 @@ fn stand_ins() -> tempfile::TempDir {
 }
 
 async fn start() -> Home {
+    start_with_env(Vec::new()).await
+}
+
+async fn start_with_env(mut env: Vec<(String, String)>) -> Home {
     let bin = stand_ins();
     let inherited = std::env::var_os("PATH").unwrap_or_default();
     let path = std::env::join_paths(std::iter::once(bin.path().to_path_buf()).chain(std::env::split_paths(&inherited)))
         .expect("a PATH");
-    let env = vec![("PATH".to_string(), path.to_string_lossy().into_owned())];
+    env.push(("PATH".to_string(), path.to_string_lossy().into_owned()));
     let server = Server::start_with(Options { env, ..Options::default() }).await;
     let c = server.client();
     Home { server, c, _bin: bin }
@@ -700,7 +704,8 @@ async fn tokens_of_a_day_add_board_ai_and_the_runs() {
             id,
             "ONE-1",
             json!({"kind": kind, "state": "finished", "started_at": minutes(0), "ended_at": minutes(0),
-            "tokens_in": 1000, "tokens_out": 200, "tokens_cached": 999999}),
+            // as the runner stores them: what was read counts what came from the cache too
+            "tokens_in": 91_000, "tokens_out": 200, "tokens_cached": 90_000}),
         )
     };
     // an assistant's turn is in `ai_usage` already
@@ -829,6 +834,18 @@ async fn five_thousand_tickets_and_twenty_runs_answer_in_time() {
         .collect();
     h.add("ticket", rows).await;
     h.add("ai_run", (0..20).map(|n| run(&format!("r{n}"), &format!("BIG-{}", n * 6 + 2), json!({}))).collect()).await;
+    // a board that has worked for months: runs that are long over, with their texts, some ended for the usage limit
+    let long = "What the team reported. ".repeat(250);
+    let old_runs = (0..3000usize).map(|n| {
+        let stop = if n % 6 == 0 { json!("rate_limited") } else { Value::Null };
+        run(
+            &format!("old{n}"),
+            &format!("BIG-{n}"),
+            json!({"state": "failed", "stop_code": stop, "queued_at": days(40), "started_at": days(40),
+                "ended_at": days(40), "report": long, "instruction": long, "summary": long}),
+        )
+    });
+    h.add("ai_run", old_runs.collect()).await;
     let mut times = Vec::new();
     for round in 0..7 {
         // a new question each time, so that no stored answer is given
@@ -839,7 +856,7 @@ async fn five_thousand_tickets_and_twenty_runs_answer_in_time() {
         assert!(column(&body, "todo")["total"].as_u64().unwrap() > 800);
     }
     times.sort();
-    println!("5,000 tickets, 20 runs: median {:?}, slowest {:?}", times[3], times[6]);
+    println!("5,000 tickets, 20 running and 3,000 old runs: median {:?}, slowest {:?}", times[3], times[6]);
     // the promise is 150 ms of a release build (CI runs it at night); an unoptimised server takes a few times longer,
     // and there the limit only catches a reading that grows with the square of the board
     let release = std::env::var("KANBAN_SERVER_BIN")
@@ -893,4 +910,224 @@ async fn a_team_that_is_over_stays_on_a_card_nobody_has_taken_and_a_given_up_tic
     );
     assert!(!body.to_string().contains("KAN-30 to Done"), "a given-up ticket is nowhere");
     assert!(!keys_of(&body["pulls"]).contains(&"KAN-30"));
+}
+
+/// Today's midnight where the server under test is told it runs, as a moment.
+fn midnight() -> chrono::DateTime<Utc> {
+    let east = i32::try_from(testkit::server_hours_east()).expect("hours") * 3600;
+    midnight_in(chrono::FixedOffset::east_opt(east).expect("an offset"))
+}
+
+fn midnight_in(zone: chrono::FixedOffset) -> chrono::DateTime<Utc> {
+    let start = Utc::now().with_timezone(&zone).date_naive().and_time(chrono::NaiveTime::MIN);
+    start.and_local_timezone(zone).single().expect("a midnight").with_timezone(&Utc)
+}
+
+fn iso(at: chrono::DateTime<Utc>) -> String {
+    at.format("%Y-%m-%dT%H:%M:%S%.6f+00:00").to_string()
+}
+
+/// A board with one project, `p1`, and two teams on it.
+async fn two_teams(h: &Home) {
+    h.projects(&[("p1", "One", "ONE")]).await;
+    h.members(&[("team1", "p1", "Frontend team", "ai"), ("team2", "p1", "Backend team", "ai")]).await;
+}
+
+fn team(id: &str, connection: &str) -> Value {
+    json!({"id": id, "project_id": "p1", "provider": "claude-code", "connection": connection, "description": "",
+        "persona": "", "config": "{}", "permission_mode": "bypass", "max_parallel": 2, "scope": "assigned",
+        "paused": false, "health": "unknown", "created_at": days(30), "updated_at": days(30)})
+}
+
+#[tokio::test]
+async fn a_night_of_work_is_on_the_day_and_a_queued_run_is_not_drawn_as_working() {
+    if !skip_unless_available("a_night_of_work_is_on_the_day") {
+        return;
+    }
+    let h = start().await;
+    two_teams(&h).await;
+    h.add("ticket", vec![ticket("ONE-1", "p1", json!({})), ticket("ONE-2", "p1", json!({}))]).await;
+    let night = midnight() - chrono::Duration::hours(2);
+    let waits = before(chrono::Duration::minutes(170));
+    h.add(
+        "ai_run",
+        vec![
+            // worked from the evening until now
+            run(
+                "r1",
+                "ONE-1",
+                json!({"state": "finished", "queued_at": iso(night), "started_at": iso(night),
+                    "ended_at": iso(Utc::now() - chrono::Duration::seconds(1))}),
+            ),
+            // put back in the queue after a restart of the board: it keeps when it started
+            run(
+                "r2",
+                "ONE-2",
+                json!({"state": "queued", "member_id": "team2", "queued_at": waits, "started_at": waits}),
+            ),
+        ],
+    )
+    .await;
+    let body = h.home("", "").await;
+    assert_eq!(body["day"]["from"], midnight().format("%Y-%m-%dT%H:%M:%SZ").to_string(), "{}", body["day"]);
+    let rows = body["day"]["rows"].as_array().expect("rows");
+    assert_eq!(rows.iter().map(|r| r["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Frontend team"]);
+    assert_eq!(rows[0]["spans"][0]["from"], body["day"]["from"]);
+}
+
+#[tokio::test]
+async fn the_day_starts_on_a_full_hour_of_a_zone_that_is_half_an_hour_off() {
+    if !skip_unless_available("the_day_starts_on_a_full_hour") {
+        return;
+    }
+    let h = start_with_env(vec![("TZ".to_string(), "Asia/Kolkata".to_string())]).await;
+    two_teams(&h).await;
+    h.add("ticket", vec![ticket("ONE-1", "p1", json!({}))]).await;
+    let zone = chrono::FixedOffset::east_opt(5 * 3600 + 1800).expect("an offset");
+    let start = midnight_in(zone);
+    h.add(
+        "ai_run",
+        vec![run(
+            "r1",
+            "ONE-1",
+            json!({"state": "finished", "queued_at": iso(start), "started_at": iso(start + chrono::Duration::seconds(1)),
+                "ended_at": iso(Utc::now() - chrono::Duration::seconds(1))}),
+        )],
+    )
+    .await;
+    let body = h.home("", "").await;
+    assert_eq!(body["day"]["from"], start.format("%Y-%m-%dT%H:%M:%SZ").to_string());
+}
+
+#[tokio::test]
+async fn a_release_is_not_offered_as_work_and_what_is_over_is_not_shown_as_going_on() {
+    if !skip_unless_available("a_release_is_not_offered_as_work") {
+        return;
+    }
+    let h = start().await;
+    two_teams(&h).await;
+    h.add(
+        "ticket",
+        vec![
+            ticket(
+                "ONE-1",
+                "p1",
+                json!({"type": "release", "priority": "critical", "acceptance_criteria": checklist(2, 2)}),
+            ),
+            ticket("ONE-2", "p1", json!({"type": "story", "priority": "critical"})),
+            ticket("ONE-3", "p1", json!({"priority": "low", "parent_id": "ONE-2"})),
+            ticket("ONE-4", "p1", json!({"status": "done"})),
+            ticket("ONE-5", "p1", json!({"status": "in-progress"})),
+        ],
+    )
+    .await;
+    h.add(
+        "mcp_client",
+        vec![json!({"id": "c1", "client_name": "claude-code", "label": "Your Claude Code", "first_seen": minutes(4),
+            "last_seen": minutes(1), "ticket_id": "ONE-4", "project_id": "p1", "last_action": "status"})],
+    )
+    .await;
+    h.add(
+        "release",
+        vec![json!({"ticket_id": "ONE-1", "project_id": "p1", "version": "1.0", "branch": "release/1.0",
+            "base_branch": "main", "state": "closed", "pause_reason": "", "created_at": days(3)})],
+    )
+    .await;
+    h.add(
+        "release_ticket",
+        vec![json!({"id": "x", "release_id": "ONE-1", "ticket_id": "ONE-5", "position": 0, "state": "set_aside",
+            "attempts": 1, "reason": ""})],
+    )
+    .await;
+    h.add("ai_run", vec![run("r1", "ONE-5", json!({"state": "finished", "ended_at": minutes(5)}))]).await;
+    let body = h.home("", "").await;
+    assert_eq!(body["next_up"]["key"], "ONE-3", "{}", body["next_up"]);
+    assert!(keys_of(&body["ready_to_close"]).is_empty());
+    // a release that is closed sets nothing aside any more
+    assert_eq!(card(&body, "ONE-5")["worker"]["state"], "done");
+    // the session that moved it to Done is not still at it
+    assert_eq!(card(&body, "ONE-4")["why"], "changed");
+    assert_eq!(card(&body, "ONE-4")["worker"], Value::Null);
+}
+
+#[tokio::test]
+async fn what_a_running_release_tries_again_is_not_a_failure_and_waits_in_the_queue() {
+    if !skip_unless_available("what_a_running_release_tries_again") {
+        return;
+    }
+    let h = start().await;
+    two_teams(&h).await;
+    h.add("ai_team", vec![team("team1", "local"), team("team2", "api_key")]).await;
+    let soon = before(chrono::Duration::hours(-2));
+    h.add(
+        "ticket",
+        vec![
+            ticket("ONE-1", "p1", json!({"type": "release", "updated_at": days(2)})),
+            ticket("ONE-2", "p1", json!({"status": "in-progress", "assignee": "team1", "updated_at": minutes(1)})),
+            ticket("ONE-3", "p1", json!({"status": "in-progress", "assignee": "team1"})),
+            ticket("ONE-4", "p1", json!({"assignee": "team2"})),
+            ticket("ONE-9", "p1", json!({"type": "release", "updated_at": minutes(30)})),
+        ],
+    )
+    .await;
+    let release = |key: &str, state: &str| {
+        json!({"ticket_id": key, "project_id": "p1", "version": key, "branch": "b", "base_branch": "main",
+            "state": state, "pause_reason": "", "created_at": days(3)})
+    };
+    h.add("release", vec![release("ONE-1", "running"), release("ONE-9", "paused")]).await;
+    let row = |key: &str, position: i64, note: Value| {
+        json!({"id": key, "release_id": "ONE-1", "ticket_id": key, "position": position, "state": "at_work",
+            "attempts": 1, "reason": note.to_string()})
+    };
+    h.add("release_ticket", vec![row("ONE-2", 0, json!({"outages": 1})), row("ONE-3", 1, json!({"resume_at": soon}))])
+        .await;
+    h.add(
+        "ai_run",
+        vec![
+            run(
+                "r2",
+                "ONE-2",
+                json!({"state": "failed", "stop_code": "service_away", "ended_at": minutes(5),
+                    "ended_reason": "The AI service did not answer."}),
+            ),
+            run("r3", "ONE-3", json!({"state": "failed", "stop_code": "rate_limited", "ended_at": minutes(5)})),
+            // an API key has no usage window: this run does not wait for one
+            run("r4", "ONE-4", json!({"state": "queued", "member_id": "team2", "started_at": null})),
+        ],
+    )
+    .await;
+    h.add(
+        "ai_account_state",
+        vec![json!({"key": "local", "max_parallel": 2, "move_urgent": false, "keep_five_hour": 25, "keep_week": 10,
+            "held_until": soon, "updated_at": minutes(1)})],
+    )
+    .await;
+    let body = h.home("", "since=2020-01-01T00:00:00Z").await;
+    assert_ne!(card(&body, "ONE-2")["why"], "failed", "{}", card(&body, "ONE-2"));
+    assert_ne!(card(&body, "ONE-2")["worker"]["state"], "stuck");
+    assert_eq!(body["away"]["failed_runs"], 0);
+    assert_eq!(keys_of(&body["queue"]), ["ONE-3"], "{}", body["queue"]);
+    assert_eq!(body["queue"][0]["reason"], "limit");
+    // the release whose tickets were worked on last is the one shown
+    assert_eq!(body["release"]["key"], "ONE-1");
+}
+
+#[tokio::test]
+async fn a_new_project_is_seen_by_name_until_it_has_members_and_board_ai_follows_its_switch() {
+    if !skip_unless_available("a_new_project_is_seen_by_name") {
+        return;
+    }
+    let h = start().await;
+    let made = h.c.post("/projects", json!({"name": "Fresh", "prefix": "NEW", "color": "#4A48B8"})).await;
+    made.assert_status(201);
+    let id = made.json()["id"].as_str().expect("an id").to_string();
+    // every new project has a member `Admin` that stands for nobody yet
+    let body = h.home("Minh Le", "").await;
+    assert_eq!(body["project"]["name"], "Fresh", "{body}");
+    assert_eq!(body["board_ai"]["ready"], true);
+    let off = h.c.patch(&format!("/projects/{id}/ai/assist"), json!({"features": {"chat": false}})).await;
+    off.assert_status(200);
+    assert_eq!(h.home("Minh Le", "").await["board_ai"]["ready"], false);
+    h.c.post(&format!("/projects/{id}/members"), json!({"name": "Tran Vu"})).await.assert_status(201);
+    assert_eq!(h.home("Minh Le", "").await["project"], Value::Null);
 }

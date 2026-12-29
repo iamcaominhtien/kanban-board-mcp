@@ -63,7 +63,10 @@ struct Stored {
     answer: Arc<Answer>,
 }
 
-static STORED: LazyLock<Mutex<HashMap<Asked, Stored>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// The place of one question's answer. Whoever asks the same waits on its lock while the answer is being made.
+type Slot = Arc<Mutex<Option<Stored>>>;
+
+static STORED: LazyLock<Mutex<HashMap<Asked, Slot>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn read(params: Params) -> Result<Asked, ApiError> {
     let days = match params.days.as_deref() {
@@ -108,15 +111,23 @@ pub async fn get_home(headers: HeaderMap, Query(params): Query<Params>) -> ApiRe
 }
 
 async fn answer_to(asked: Asked) -> ApiResult<Arc<Answer>> {
+    let slot = {
+        let mut slots = STORED.lock().await;
+        // drop the places of old answers that nobody is waiting on
+        slots.retain(|_, slot| {
+            Arc::strong_count(slot) > 1
+                || slot.try_lock().is_ok_and(|stored| stored.as_ref().is_some_and(|s| s.made.elapsed() < KEPT_FOR))
+        });
+        slots.entry(asked.clone()).or_default().clone()
+    };
+    let mut stored = slot.lock().await;
     let published = kb_base::events::published();
-    let fresh = |stored: &Stored| stored.published == published && stored.made.elapsed() < KEPT_FOR;
-    if let Some(stored) = STORED.lock().await.get(&asked).filter(|stored| fresh(stored)) {
+    let fresh = |stored: &&Stored| stored.published == published && stored.made.elapsed() < KEPT_FOR;
+    if let Some(stored) = stored.as_ref().filter(fresh) {
         return Ok(stored.answer.clone());
     }
     let answer = Arc::new(build(&asked).await?);
-    let mut kept = STORED.lock().await;
-    kept.retain(|_, stored| stored.made.elapsed() < KEPT_FOR);
-    kept.insert(asked, Stored { made: Instant::now(), published, answer: answer.clone() });
+    *stored = Some(Stored { made: Instant::now(), published, answer: answer.clone() });
     Ok(answer)
 }
 
