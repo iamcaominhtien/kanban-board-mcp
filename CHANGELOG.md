@@ -15,8 +15,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 - The database is updated when 5.13.0 first starts. Back it up first if you may want to go back.
 - No AI run starts because of the update. Work starts by itself only in a release that you approve.
 - A run of the mode **Ask** only reads now: it writes no file and runs no command.
-- From now on, a question an AI asks that can be undone, with a suggested answer, is answered with the suggestion after 10 minutes, also at night. The answer can be changed; the wait is set in Settings.
+- From now on, a question that stops an AI's work, can be undone and has a suggested answer is answered with the suggestion after 10 minutes, also at night. The answer can be changed; the wait is set in Settings.
 - The ready-made AI roles get their new guides. A project's own team pack keeps its text.
+- A backup that you import brings a release that was running, or ready for **Go**, back paused.
+- A project viewer can no longer change the check commands, the switched-off checks or where the AIs work.
 
 ### Added
 

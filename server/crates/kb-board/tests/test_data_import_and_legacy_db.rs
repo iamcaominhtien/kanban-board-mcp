@@ -434,6 +434,9 @@ async fn an_imported_backup_has_nothing_under_way() {
     let made = c.post("/releases", json!({"project_id": pid, "title": "Orders", "version": "1.0"})).await;
     made.assert_status(201);
     let key = made.json()["key"].as_str().unwrap().to_string();
+    let second = c.post("/releases", json!({"project_id": pid, "title": "Bills", "version": "1.1"})).await;
+    second.assert_status(201);
+    let ready = second.json()["key"].as_str().unwrap().to_string();
 
     let exported = async || {
         let answer = c.get("/data/export").await;
@@ -449,6 +452,8 @@ async fn an_imported_backup_has_nothing_under_way() {
     let mut conn = open(&db).await.unwrap();
     for sql in [
         format!("UPDATE \"release\" SET state = 'running' WHERE ticket_id = '{key}'"),
+        // a ready release tries the app by itself (an AI run), so it rests too
+        format!("UPDATE \"release\" SET state = 'ready' WHERE ticket_id = '{ready}'"),
         format!(
             "INSERT INTO ai_question (id, project_id, asker, level, text, options, reversible, state, asked_at, \
              default_at) VALUES ('q1', '{pid}', '{{}}', 'stops', 'Which?', '[]', 1, 'open', \
@@ -463,7 +468,9 @@ async fn an_imported_backup_has_nothing_under_way() {
 
     import(&c, "backup.zip", zip).await.assert_status(200);
     let releases = c.get(&format!("/releases?project_id={pid}")).await.json();
-    assert_eq!(releases[0]["state"], "paused", "{releases:#}");
+    for release in releases.as_array().unwrap() {
+        assert_eq!(release["state"], "paused", "{releases:#}");
+    }
     let (_dir, db) = exported().await;
     let mut conn = open(&db).await.unwrap();
     let row = sqlx::query("SELECT default_at > '2026-02-01' AS later FROM ai_question WHERE id = 'q1'");

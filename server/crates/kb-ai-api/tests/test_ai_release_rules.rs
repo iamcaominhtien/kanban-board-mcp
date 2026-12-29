@@ -269,3 +269,33 @@ async fn test_a_ticket_left_out_before_the_first_note_is_named_in_it() {
         assert!(body.contains(&format!("{gone} was taken out of the release.")), "{body}");
     }
 }
+
+#[tokio::test]
+async fn test_a_ticket_given_up_on_is_named_when_the_project_had_a_release_before() {
+    let Some(b) = draft_on("rules_left_later", 2, "true", &[], true).await else { return };
+    let c = &b.f.c;
+    let url = format!("/projects/{}/ai/alone", b.pid);
+    c.patch(&url, json!({"morning_note": ""})).await.assert_status(200);
+    // an older release: the day's look is claimed while this one is still a draft, so no note has seen it
+    let old = c.post("/releases", json!({"project_id": b.pid, "title": "Before", "version": "0.9"})).await;
+    old.assert_status(201);
+    let old = old.json()["key"].as_str().expect("key").to_string();
+    exec(&b.f.server, "UPDATE \"release\" SET state = 'released' WHERE ticket_id = ?", &[json!(old)]).await;
+    c.patch(&url, json!({"morning_note": "00:00"})).await.assert_status(200);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    b.keep_for_me().await;
+    b.act("approve", json!({})).await.assert_status(200);
+    b.act("pause", json!({})).await.assert_status(200);
+    // overnight the board tries a ticket three times and then leaves it for later
+    let out = &b.tickets[1];
+    let sql = "UPDATE release_ticket SET attempts = 3 WHERE ticket_id = ?";
+    exec(&b.f.server, sql, &[json!(out)]).await;
+    c.post(&format!("/releases/{}/tickets/{out}/move-out", b.key), json!({})).await.assert_status(200);
+    b.f.server.clock().set_seconds(86_400);
+    let notes = "SELECT COUNT(*) FROM notification WHERE kind = 'morning_note'";
+    until(30, async || scalar(&b.f.server, notes, &[]).await == 1).await;
+    let body = scalar(&b.f.server, "SELECT body FROM notification WHERE kind = 'morning_note'", &[]).await;
+    let body = body.as_str().expect("body");
+    assert!(body.contains(&format!("{out} was taken out of the release.")), "{body}");
+}

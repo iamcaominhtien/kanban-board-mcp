@@ -3803,10 +3803,10 @@
   ]
  },
  "hook_guard_scripts": {
-  "posix_sha256": "a56695cf510ef6307942bc7551226f807a161bcbdf01d7d6982711bebbdad828",
-  "powershell_sha256": "84b866a034d9eabf02256300caad1ae4bdcaf787c7e1c729cd7cfaa9d54bd518",
-  "posix_len": 10688,
-  "powershell_len": 5053
+  "posix_sha256": "77155a2379e7ba4373b976e26996523f1b935561adfbe2f973141f4fef48c1c8",
+  "powershell_sha256": "074491b1e6dae6b09bb7c8ffbd73ec6088471e8c2352760737c8c7936a1370e5",
+  "posix_len": 11313,
+  "powershell_len": 5396
  },
  "hook_guard_runs": [
   {

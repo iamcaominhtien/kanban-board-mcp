@@ -154,7 +154,8 @@ async fn upgrade_file(path: &Path) -> Result<(), String> {
     upgraded
 }
 
-/// What a backup had under way does not go on by itself once it is restored: a release that ran comes back paused, a
+/// What a backup had under way does not go on by itself once it is restored: a release that ran or was ready for Go
+/// (which tries the app with an AI run) comes back paused, a
 /// suggestion whose time has passed waits five more minutes (as after the computer slept), and a check is over. Done
 /// in the imported file, before the board can see its rows. A file without these tables has nothing under way.
 async fn rest_restored(path: &Path) -> Result<(), String> {
@@ -165,7 +166,7 @@ async fn rest_restored(path: &Path) -> Result<(), String> {
     let changes: [(&str, &str, Vec<String>); 3] = [
         (
             "release",
-            "UPDATE \"release\" SET state = 'paused', pause_reason = ? WHERE state = 'running'",
+            "UPDATE \"release\" SET state = 'paused', pause_reason = ? WHERE state IN ('running', 'ready')",
             vec![PAUSED.to_string()],
         ),
         (

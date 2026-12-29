@@ -449,7 +449,7 @@ async fn patch_ai_settings(
     }
     let ops = data.get("ops").and_then(Value::as_object);
     // the values of `ai/alone`, and what decides whether a ticket's checks pass, so that it joins a release by itself
-    const DECIDES_A_JOIN: [&str; 3] = ["commands", "checks_off", "worktrees"];
+    const DECIDES_A_JOIN: [&str; 4] = ["commands", "checks_off", "worktrees", "env_path"];
     let theirs = super::ai_alone::PROJECT_VALUES.iter().chain(&DECIDES_A_JOIN);
     if ops.is_some_and(|ops| theirs.into_iter().any(|key| ops.contains_key(*key))) {
         super::ai_alone::may_change(&session, &project_id).await?;

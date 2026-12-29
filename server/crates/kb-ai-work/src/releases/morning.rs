@@ -183,9 +183,10 @@ async fn facts(
         if row.state == "set_aside" && was.is_none_or(|was| was != "set_aside") {
             newly_aside.push(row.ticket_id.clone());
         }
-        // left out without a note having said so: it was in the release at the last one, or was added since
+        // left out without a note having said so: it was in the release at the last one, or was added since. With no
+        // look before, only one that was worked on: the board gave up on it
         let told = was.is_some_and(|was| ["moved_out", "set_aside"].contains(&was.as_str()));
-        if row.state == "moved_out" && before.is_some() && !told {
+        if row.state == "moved_out" && (before.is_some() || row.attempts > 0) && !told {
             taken_out.push(row.ticket_id.clone());
         }
     }

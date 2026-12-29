@@ -513,7 +513,9 @@ async fn post_scan_cancel(Path(scan_id): Path<String>) -> ApiResult<Json<Value>>
 /// Create what the person confirmed: the team, the settings and the plugins.
 async fn post_apply(Path(scan_id): Path<String>, Body(body): Body<Map<String, Value>>) -> ApiResult<Json<Value>> {
     let session = kb_db::session();
-    scan_row(&session, &scan_id).await?;
+    let scan = scan_row(&session, &scan_id).await?;
+    // it writes the check commands and where the AIs work: a person's to change
+    super::ai_alone::may_change(&session, &scan.project_id).await?;
     let out = svc_scan::apply(&session, &scan_id, &Value::Object(body), &by()).await.map_err(|err| match err {
         svc_scan::Error::Lookup(message) => ApiError::not_found(message),
         other => scan_uncaught(other),

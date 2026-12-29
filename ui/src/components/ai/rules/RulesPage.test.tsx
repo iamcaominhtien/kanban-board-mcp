@@ -242,3 +242,33 @@ it('editing: the typed words stay when the sentence is deleted meanwhile', async
   await waitFor(() => expect(words()).toContain('changed or deleted meanwhile'));
   expect(sentence().value).toBe('Which role to call, and when');
 });
+
+it('failed: words typed after it drop “Try again”, so older words are never sent', async () => {
+  await show();
+  http.patch.mockRejectedValueOnce(new Error('down'));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Add a sentence' })[0]);
+  fireEvent.change(sentence(), { target: { value: 'Mine' } });
+  fireEvent.click(button('Add'));
+  await screen.findByRole('button', { name: 'Try again' });
+  fireEvent.change(sentence(), { target: { value: 'Mine, but better' } });
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  fireEvent.click(button('Add'));
+  await waitFor(() => expect(words()).toContain('Added by you'));
+  expect(sent(1).mayDecide.decides).toEqual([...lists.decides, 'Mine, but better']);
+});
+
+it('failed: “Try again” pressed at once waits until the settings were read again', async () => {
+  await show();
+  http.patch.mockRejectedValueOnce(new Error('down'));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Add a sentence' })[0]);
+  fireEvent.change(sentence(), { target: { value: 'Mine' } });
+  let answer = () => undefined as void;
+  const theirs = { ...now, mayDecide: { ...lists, decides: [...lists.decides, 'Hers'] } };
+  http.get.mockImplementationOnce(() => new Promise((read) => (answer = () => read({ data: theirs }))));
+  fireEvent.click(button('Add'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(http.patch).toHaveBeenCalledTimes(1);
+  await act(async () => answer());
+  await waitFor(() => expect(words()).toContain('Added by you'));
+  expect(sent(1).mayDecide.decides).toEqual([...lists.decides, 'Hers', 'Mine']);
+});

@@ -130,16 +130,40 @@ pushes_base() {
   return 1
 }
 
+# whether `gh api` is asked to merge a pull request: that route merges on a PUT and only answers on a GET
+merges_by_api() {
+  put=0
+  route=0
+  for w in "$@"; do
+    case "$w" in
+      [Pp][Uu][Tt] | -X[Pp][Uu][Tt] | --method=[Pp][Uu][Tt]) put=1 ;;
+      *pulls/*/merge) route=1 ;;
+    esac
+  done
+  [ "$put" = 1 ] && [ "$route" = 1 ]
+}
+
 # whether the words are a `gh pr merge`: the pull request that Go opens is for a person to merge
 merges_pr() {
+  # what only leads to the command: shell words, `sudo`, `env`, `timeout 60` and settings of variables
   while [ $# -gt 0 ]; do
-    case "$1" in sudo | *=*) shift ;; *) break ;; esac
+    case "$1" in
+      sudo | env | command | exec | nohup | time | timeout | then | do | else | elif | if | while | until | '!' | '{' | -* | *=* | [0-9]*) shift ;;
+      *) break ;;
+    esac
   done
-  case "${1:-}" in gh | */gh) ;; *) return 1 ;; esac
-  before=""
-  for w in "$@"; do
-    [ "$before" = pr ] && [ "$w" = merge ] && return 0
-    before="$w"
+  case "${1:-}" in gh | */gh) shift ;; *) return 1 ;; esac
+  pr=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -R | --repo) shift ;;
+      -*) ;;
+      api) [ "$pr" = 0 ] && { merges_by_api "$@"; return; }; return 1 ;;
+      pr) [ "$pr" = 1 ] && return 1; pr=1 ;;
+      merge) [ "$pr" = 1 ]; return ;;
+      *) return 1 ;;
+    esac
+    [ $# -gt 0 ] && shift
   done
   return 1
 }
@@ -161,11 +185,6 @@ check_line() {
         return 0
       fi
     fi
-  fi
-  # shellcheck disable=SC2086
-  if [ -n "$base" ] && merges_pr $line; then
-    echo "gh pr merge: only a person joins a release into $base"
-    return 0
   fi
   if printf '%s' "$line" | grep -Eq '(^|[[:space:](])git[[:space:]].*push([[:space:])]|$)'; then
     if printf '%s' "$line" | grep -Eq '(^|[[:space:]])(--force([[:space:]=]|$)|--force-with-lease|-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|$)|\+[^[:space:]])'; then
@@ -367,12 +386,16 @@ try {
         if ($seen -and $n -le 1 -and $here -ceq $base) { $hit = $true }
         if ($hit) { $reason = "git push to $base, the base branch of this release: only a person joins a release into it"; break }
       }
-      if ($env:KANBAN_BASE_BRANCH -and $line -match '^\s*(\S*[/\\])?gh(\.exe)?\s+(.*\s)?pr\s+merge(\s|$)') {
-        $reason = "gh pr merge: only a person joins a release into $($env:KANBAN_BASE_BRANCH)"; break
-      }
       $forced = $line -match '(^|\s)(--force(\s|=|$)|--force-with-lease|-[a-zA-Z]*f[a-zA-Z]*(\s|$)|\+\S)'
       $main = ($line -match '(^|[\s:/+])(main|master)(\s|$)') -or ($branch -in @('main', 'master'))
       if ($forced -and $main) { $reason = 'git push --force to the main branch'; break }
+    }
+    if ($env:KANBAN_BASE_BRANCH) {
+      # the pull request that Go opens is for a person to merge
+      $gh = '(^|[{(])\s*((sudo|env|timeout\s+\S+)\s+|\w+=\S*\s+)*(\S*[/\\])?gh(\.exe)?\s+((-R|--repo)\s+\S+\s+)?'
+      $byPr = $line -match ($gh + 'pr\s+((-R|--repo)\s+\S+\s+|-\S+\s+)*merge(\s|$)')
+      $byApi = $line -match ($gh + 'api\s') -and $line -match 'pulls/[^/\s]+/merge' -and $line -match '(-X\s*|--method[=\s]\s*)PUT'
+      if ($byPr -or $byApi) { $reason = "gh pr merge: only a person joins a release into $($env:KANBAN_BASE_BRANCH)"; break }
     }
     $tokens = $line -split '\s+'
     if ($tokens[0] -eq 'sudo' -and $tokens.Count -gt 1) { $tokens = $tokens[1..($tokens.Count - 1)] }

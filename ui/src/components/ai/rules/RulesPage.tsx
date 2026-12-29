@@ -74,8 +74,13 @@ function useSave(projectId: string) {
       setOutcome(done);
       then?.();
     } catch {
-      setOutcome({ failed: () => void save(make, doing, done, then) });
-      void qc.invalidateQueries({ queryKey: aloneKey(projectId) });
+      // what others changed meanwhile is read first: "Try again" builds its change on that
+      const read = qc.invalidateQueries({ queryKey: aloneKey(projectId) });
+      const again = () => {
+        setOutcome(doing);
+        void read.then(() => save(make, doing, done, then));
+      };
+      setOutcome({ failed: again });
     }
   };
   return { outcome, save, clear: () => setOutcome(null) };
@@ -403,7 +408,11 @@ function Rules({
       onSave={onSave(column)}
       onDelete={onDelete(column)}
       onCancel={() => setEditing(null)}
-      onText={(draft) => setEditing((now) => now && { ...now, draft })}
+      onText={(draft) => {
+        // "Try again" would send the words as they were: from here on the field's own button sends them
+        clear();
+        setEditing((now) => now && { ...now, draft });
+      }}
       onTime={onTime}
     />
   );
