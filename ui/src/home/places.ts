@@ -66,16 +66,25 @@ const SHELVES: Record<Ratio, Line[]> = {
 
 /**
  * The widgets Home cannot do without: where the window has too few squares for their place they move in from the
- * right. A layout with more widgets built than these has to keep the others out of their way.
+ * right. What stood there is not drawn.
  */
 const KEPT = new Set(['new_ticket', 'open_board']);
 
 /** The places of a ratio, in a window of `cols` squares. */
 export function defaultPlaces(ratio: Ratio, cols: number): Place[] {
-  return SHELVES[ratio].map(([id, size, col, row]) => ({
+  const places: Place[] = SHELVES[ratio].map(([id, size, col, row]) => ({
     id,
     size,
     col: KEPT.has(id) ? Math.min(col, cols - Number(size[0])) : col,
     row,
   }));
+  const kept = places.filter((place) => KEPT.has(place.id));
+  return places.filter((place) => KEPT.has(place.id) || !kept.some((other) => overlap(place, other)));
+}
+
+/** Whether two places share a square. */
+function overlap(a: Place, b: Place): boolean {
+  const [aw, ah] = a.size.split('x').map(Number);
+  const [bw, bh] = b.size.split('x').map(Number);
+  return a.col < b.col + bw && b.col < a.col + aw && a.row < b.row + bh && b.row < a.row + ah;
 }

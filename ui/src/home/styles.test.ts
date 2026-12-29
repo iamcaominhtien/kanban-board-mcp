@@ -34,4 +34,10 @@ describe('the styles of Home', () => {
     const below = new Set(trimmed((body) => body.includes('clip-path: inset(0 0 0.09em)')));
     expect(clamped.filter((s) => !below.has(s))).toEqual([]);
   });
+
+  // a content that fades is drawn as a layer of its own: under the button over the widget, its buttons would be covered
+  it('draws the content of a widget over the button that covers the widget', () => {
+    const css = readFileSync(join(HOME, 'home.css'), 'utf8');
+    expect(css).toMatch(/\.desk \.wg-p\.wg-new \{\s*z-index: var\(--layer-widget\);/);
+  });
 });

@@ -1443,3 +1443,81 @@ async fn what_the_board_did_and_what_cannot_start_are_not_said_otherwise() {
     // the same name in another case is the same person
     assert_eq!(body["people"].as_array().expect("people").len(), 1, "{}", body["people"]);
 }
+
+/// The board's widgets need three numbers beside what the lists hold.
+#[tokio::test]
+async fn the_widgets_get_a_week_of_tokens_the_time_a_limit_opened_and_how_many_are_waited_on() {
+    if !skip_unless_available("the_widgets_get_a_week_of_tokens_the_time_a_limit_opened_and_how_many_are_waited_on") {
+        return;
+    }
+    let h = start().await;
+    h.projects(&[("p1", "One", "ONE")]).await;
+    h.members(&[("me", "p1", "Minh Le", "human"), ("hamy", "p1", "Ha My", "human")]).await;
+    let others = |n: usize| {
+        let waited = json!({"status": "in-progress", "assignee": "hamy", "updated_at": days(3)});
+        (1..=n).map(|i| ticket(&format!("ONE-{i}"), "p1", waited.clone())).collect::<Vec<_>>()
+    };
+    h.add("ticket", others(5)).await;
+    // a team on the local account makes it one the board knows
+    h.add("ai_team", vec![team("team1", "local")]).await;
+    h.add(
+        "ai_account_state",
+        vec![json!({"key": "local", "max_parallel": 2, "move_urgent": false, "keep_five_hour": 25, "keep_week": 10,
+            "five_hour_used": "0.9", "five_hour_resets_at": minutes(10), "updated_at": minutes(20)})],
+    )
+    .await;
+
+    // one day asked: the week of the tokens widget is still there
+    let body = h.home("Minh Le", "days=1").await;
+    assert_eq!(body["tokens_by_day"].as_array().unwrap().len(), 7);
+    let window = &body["usage"][0]["five_hour"];
+    assert_eq!(window["used"], 0);
+    assert!(body["usage"][0]["opened_at"].as_str().is_some_and(|at| at.ends_with('Z')), "{body:#}");
+    // five are listed and there are five: nothing more to say
+    assert!(body.get("waiting_on_total").is_none(), "{body:#}");
+
+    let more = json!({"status": "in-progress", "assignee": "hamy", "updated_at": days(4)});
+    h.add("ticket", vec![ticket("ONE-6", "p1", more)]).await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let body = h.home("Minh Le", "").await;
+    assert_eq!(body["waiting_on"].as_array().unwrap().len(), 5);
+    assert_eq!(body["waiting_on_total"], 6);
+}
+
+/// Home loaded while an answer is held still offers "Undo".
+#[tokio::test]
+async fn an_answer_the_board_still_holds_is_listed_apart_from_the_open_questions() {
+    if !skip_unless_available("an_answer_the_board_still_holds_is_listed_apart_from_the_open_questions") {
+        return;
+    }
+    let h = start().await;
+    h.projects(&[("p1", "One", "ONE")]).await;
+    h.add("ticket", vec![ticket("ONE-1", "p1", json!({}))]).await;
+    let outside = h
+        .server
+        .client()
+        .header("accept", "application/json, text/event-stream")
+        .header("x-kanban-client", "home-test")
+        .header("x-kanban-client-name", "claude-code");
+    let asked = outside
+        .post(
+            "/mcp/",
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ask_person",
+                "arguments": {"question": "Which one?", "ticket_id": "ONE-1",
+                    "options": [{"key": "a", "label": "A", "suggested": true}, {"key": "b", "label": "B"}]}}}),
+        )
+        .await;
+    assert!(asked.status == 200, "{}", asked.text());
+    let body = h.home("", "").await;
+    assert!(body.get("answering").is_none(), "{body:#}");
+    let id = body["questions"][0]["id"].as_str().expect("the question").to_string();
+
+    let answered = h.c.post(&format!("/questions/{id}/answer"), json!({"key": "a"})).await;
+    assert!(answered.status == 200, "{}", answered.text());
+    let body = h.home("", "").await;
+    assert_eq!(body["questions"].as_array().map(Vec::len), Some(0), "{body:#}");
+    assert_eq!(body["answering"][0]["id"], id.as_str(), "{body:#}");
+    assert!(body["answering"][0]["undo_left_ms"].as_i64().is_some_and(|left| left > 0), "{body:#}");
+    // "Undo" is the answerer's: nobody else is offered it
+    assert!(h.home("Minh Le", "").await.get("answering").is_none());
+}

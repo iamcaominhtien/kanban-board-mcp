@@ -22,8 +22,14 @@ pub async fn usage(session: &Session, board: &Board) -> ApiResult<Vec<Value>> {
         let state = kb_ai::quota::state_or_default(session, &account.key).await?;
         let read = kb_ai::quota::usage(&state, board.now);
         if read.read_at.is_some() {
-            out.push(json!({"account": account.name, "five_hour": read.five_hour, "seven_day": read.seven_day,
-                            "read_at": read.read_at}));
+            // a window that has opened again reads as unused with no time: say when it opened
+            let opened = read.five_hour.as_ref().is_some_and(|w| w.used == 0 && w.resets_at.is_none());
+            let mut row = json!({"account": account.name, "five_hour": read.five_hour, "seven_day": read.seven_day,
+                                 "read_at": read.read_at});
+            if let Some(at) = state.five_hour_resets_at.as_deref().filter(|_| opened).and_then(time) {
+                row["opened_at"] = json!(stamp(at));
+            }
+            out.push(row);
         }
     }
     Ok(out)

@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
 import { ensureProject, createTicket } from '../lib/ui.mjs';
 
-// Home (gh-508): the painting, the board and its two widgets, at `?home=1`. In a browser every click opens the app in
+// Home (gh-508, gh-509): the painting, the board and its widgets, at `?home=1`. In a browser every click opens the app in
 // a new tab; the desktop app's own window is checked in desktop/e2e.
 export default {
   name: 'Home: the board on the painting, what a click opens, what it remembers',
@@ -159,6 +161,99 @@ export default {
         () => p.getByRole('menuitem', { name: 'Backlog, 1 ticket' }).click(),
         (tab) => tab.getByText('Someday').first().waitFor({ timeout: 20000 }),
       );
+    });
+    const widget = (name) => p.locator(`section[aria-label="${name}"]`);
+    await s.step('a question is answered on Home, taken back with Undo, and answered again', async () => {
+      const res = await p.request.post(`${s.server.base}/mcp/`, {
+        headers: {
+          accept: 'application/json, text/event-stream',
+          'x-kanban-client': 'home',
+          'x-kanban-client-name': 'claude-code',
+        },
+        data: {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'ask_person',
+            arguments: {
+              question: 'Take the picture from staging?',
+              ticket_id: 'ALP-2',
+              options: [
+                { key: 'yes', label: 'Yes, staging', suggested: true },
+                { key: 'no', label: 'No, wait' },
+              ],
+            },
+          },
+        },
+      });
+      if (!res.ok() || (await res.text()).includes('"isError":true')) throw new Error('the question was not asked');
+      await home();
+      const turn = widget('Your turn');
+      await turn.getByText('Take the picture from staging?').waitFor({ timeout: 15000 });
+      // held at its first frame: a button of a content that is still fading in takes the click itself
+      await turn.getByRole('button', { name: 'Yes, staging' }).waitFor();
+      const under = await turn.evaluate((section) => {
+        const button = [...section.querySelectorAll('button')].find((b) => b.textContent === 'Yes, staging');
+        const content = section.querySelector('.wg-p');
+        content.classList.add('wg-new');
+        for (const animation of content.getAnimations()) {
+          animation.pause();
+          animation.currentTime = 0;
+        }
+        const box = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        const moving = content.getAnimations().length;
+        for (const animation of content.getAnimations()) animation.finish();
+        return { moving, onButton: button.contains(hit) };
+      });
+      if (!under.moving || !under.onButton) throw new Error(JSON.stringify(under));
+      await turn.getByRole('button', { name: 'Yes, staging' }).click();
+      await turn.getByText('Yes, staging: sent in 10 s').waitFor();
+      await turn.getByRole('button', { name: 'Undo' }).click();
+      await turn.getByRole('button', { name: 'No, wait' }).click();
+      await turn.getByText('Answered.', { exact: false }).waitFor({ timeout: 30000 });
+      const projects = await api('get', '/projects');
+      const [alpha] = projects.filter((x) => x.name === 'Alpha');
+      const [asked] = await api('get', `/projects/${alpha.id}/questions?ticket=ALP-2`);
+      if (asked.state !== 'answered' || asked.answer.key !== 'no') throw new Error(JSON.stringify(asked));
+      await turn.getByRole('button', { name: 'Show the next question' }).click();
+      await turn.getByText('to answer').waitFor();
+      await s.shot('answered');
+    });
+    await s.step('Home shows what the last AI run said about the limits', async () => {
+      await widget('Claude usage').getByText('No reading yet. It comes with the next AI run.').waitFor();
+      // what a run would have stored: no real AI is started
+      const sql = `
+now = datetime.datetime.now(datetime.timezone.utc)
+at = lambda **d: (now + datetime.timedelta(**d)).isoformat()
+c = sqlite3.connect(sys.argv[1])
+c.execute("insert into ai_account (id, name, cli, folder, status, created_at, updated_at) values ('acct_home', 'main', 'claude', '/nowhere', 'signed_in', ?, ?)", (at(), at()))
+c.execute("insert into ai_account_state (key, max_parallel, move_urgent, keep_five_hour, keep_week, five_hour_used, five_hour_resets_at, seven_day_used, seven_day_resets_at, updated_at) values ('acct_home', 1, 0, 25, 10, 0.62, ?, 0.41, ?, ?)", (at(hours=2), at(days=3), at()))
+c.commit()`;
+      const db = path.join(s.server.dirs.root, 'data/kanban.db');
+      execFileSync('python3', ['-I', '-c', `import datetime,sqlite3,sys${sql}`, db]);
+      await home();
+      await widget('Claude usage').getByText('62%').waitFor({ timeout: 15000 });
+      await widget('Claude usage').getByText('week 41%', { exact: false }).waitFor();
+    });
+    await s.step('a finished ticket is closed from Home after a question', async () => {
+      const [alpha] = (await api('get', '/projects')).filter((x) => x.name === 'Alpha');
+      const made = await api('post', `/projects/${alpha.id}/tickets`, { title: 'Ready for Done' });
+      await api('post', `/tickets/${made.id}/acceptance-criteria`, { text: 'It works' });
+      const [criterion] = (await api('get', `/tickets/${made.id}`)).acceptance_criteria;
+      await api('patch', `/tickets/${made.id}/acceptance-criteria/${criterion.id}/toggle`);
+      await home();
+      const close = widget('Ready to close');
+      await close.getByText('Ready for Done').waitFor({ timeout: 15000 });
+      await close.getByRole('button', { name: 'Close the ticket' }).click();
+      await close.getByRole('button', { name: 'Keep' }).click();
+      await close.getByRole('button', { name: 'Close the ticket' }).click();
+      await close.getByRole('button', { name: 'Close', exact: true }).click();
+      await close.getByText(`${made.id} is closed.`).waitFor();
+      const status = (await api('get', `/tickets/${made.id}`)).status;
+      if (status !== 'done') throw new Error(`the ticket is ${status}`);
+      await s.shot('closed');
     });
   },
 };

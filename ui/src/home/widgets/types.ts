@@ -9,6 +9,8 @@ export interface WidgetProps {
   snapshot: HomeSnapshot | null;
   size: WidgetSize;
   state: 'loading' | 'failed' | 'ready';
+  /** The minute it is now, in milliseconds: ages are counted from it. */
+  now: number;
   /** No connection: what acts is off. */
   off: boolean;
   /** The name of Home's project, when the app shows another one. */

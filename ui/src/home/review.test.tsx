@@ -407,11 +407,38 @@ describe('changes that wait for the keyboard', () => {
   });
 });
 
+describe('after "Show now"', () => {
+  it('the focus stands on the board, not on nothing', async () => {
+    await open();
+    fireEvent.pointerEnter(screen.getByRole('button', { name: /^KAN-1,/ }));
+    board = () => snapshot({ columns: columns(ticket('KAN-1'), ticket('KAN-2')) });
+    await wait(5000);
+    const now = screen.getByRole('button', { name: 'Show now' });
+    act(() => now.focus());
+    fireEvent.click(now);
+    expect(screen.queryByRole('button', { name: 'Show now' })).toBeNull();
+    expect(document.activeElement?.classList.contains('col-head')).toBe(true);
+    expect(screen.getByRole('button', { name: /^KAN-2,/ })).toBeTruthy();
+  });
+});
+
 describe('the widgets this version draws', () => {
   it('are found by their id, and one of a newer version leaves its place free', () => {
-    expect(WIDGETS.map((w) => w.id)).toEqual(['open_board', 'new_ticket']);
+    expect(WIDGETS.map((w) => w.id)).toEqual([
+      'your_turn',
+      'checks',
+      'ready_to_close',
+      'waiting_on',
+      'claude_usage',
+      'review',
+      'overdue',
+      'tokens',
+      'apps',
+      'open_board',
+      'new_ticket',
+    ]);
     for (const widget of WIDGETS) expect(widgetOf(widget.id)).toBe(widget);
-    expect(widgetOf('claude_usage')).toBeUndefined();
+    expect(widgetOf('claude_usage_2')).toBeUndefined();
   });
 });
 

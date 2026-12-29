@@ -712,10 +712,12 @@ body:has(.desk) {
   border-radius: var(--radius-24);
   z-index: var(--layer-raised);
 }
-.desk .wg-hit:not(:disabled):hover {
+.desk .wg-hit:not(:disabled):hover,
+.desk .wg-hit.is-hover {
   box-shadow: var(--shadow-hit);
 }
-.desk .wg-hit:not(:disabled):active {
+.desk .wg-hit:not(:disabled):active,
+.desk .wg-hit.is-pressed {
   box-shadow: var(--shadow-hit-pressed);
 }
 .desk .wg-hit:focus-visible {
@@ -753,7 +755,12 @@ body:has(.desk) {
 .desk .wg-h span:first-child,
 .desk .wg-s.wg-one,
 .desk .wg-b,
-.desk .wg-b.wg-b-one {
+.desk .wg-b.wg-b-one,
+.desk .wg-b.b-25,
+.desk .wg-k-your_turn .wg-b.wg-ask,
+.desk .wg-two b,
+.desk .wg-two span,
+.desk .an span {
   --mark-room: var(--space-4);
   padding-top: var(--mark-room);
   margin-top: calc(var(--cut-top, 0px) - var(--mark-room));
@@ -769,6 +776,357 @@ body:has(.desk) {
 .desk .tk .tt.tt-two,
 .desk .tk-whole .tt,
 .desk .wg-b,
-.desk .wg-b.wg-b-one {
+.desk .wg-b.wg-b-one,
+.desk .wg-b.b-25,
+.desk .wg-k-your_turn .wg-b.wg-ask {
   clip-path: inset(0 0 0.09em);
+}
+
+/* ---- the shelf below the board ---- */
+.desk .wg.t-orange {
+  background-color: var(--orange);
+}
+.desk .wg.t-late {
+  background-color: var(--late);
+}
+.desk .wg.t-yellow {
+  background-color: var(--yellow);
+}
+.desk .wg.t-sky {
+  background-color: var(--sky);
+}
+.desk .wg.t-green {
+  background-color: var(--green);
+}
+.desk .wg.t-paper {
+  background-color: var(--paper);
+}
+.desk .wg.t-navy {
+  background-color: var(--navy);
+  color: var(--cream);
+}
+.desk .wg.t-deep {
+  background-color: var(--navy-deep);
+  color: var(--cream);
+}
+.desk .wg-p input {
+  pointer-events: auto;
+  position: relative;
+  z-index: var(--layer-widget);
+}
+/* opacity only: a transform on a part of a drawing makes the browser lay the page out again in every frame */
+.desk.is-live .art-tw {
+  animation: twinkle var(--ms-3000) ease-in-out infinite;
+}
+@keyframes twinkle {
+  50% {
+    opacity: 0.6;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk.is-live .art-tw {
+    animation: none;
+  }
+}
+.desk .svg-day {
+  font-size: var(--text-13);
+  font-weight: var(--weight-600);
+  fill: var(--night);
+}
+.desk .wg-n {
+  display: block;
+  font-size: var(--text-58);
+  font-weight: var(--weight-800);
+  letter-spacing: var(--tracking-num);
+  line-height: var(--leading-num);
+  margin-block: var(--num-trim);
+}
+.desk .wg-n.n-42 {
+  font-size: var(--text-42);
+}
+.desk .wg-n.n-56 {
+  font-size: var(--text-56);
+}
+.desk .wg-n.up-14 {
+  margin-top: calc(var(--space-14) + var(--num-trim));
+}
+.desk .wg-b.b-16 {
+  font-size: var(--text-16);
+}
+.desk .wg-b.b-20 {
+  font-size: var(--text-20);
+}
+.desk .wg-b.b-25 {
+  font-size: var(--text-25);
+  -webkit-line-clamp: 4;
+}
+.desk .wg-ask {
+  margin-top: var(--space-92);
+}
+/* three lines leave room for the time of the suggestion above the answers */
+.desk .wg-k-your_turn .wg-b.wg-ask {
+  -webkit-line-clamp: 3;
+  margin-top: calc(var(--space-92) - var(--mark-room));
+}
+.desk .up-8 {
+  margin-top: var(--space-8);
+}
+/* the moon begins 160px after the words */
+.desk .wg-s.wg-note {
+  max-width: calc(var(--size-180) - var(--space-24) - var(--space-4));
+}
+.desk .w-180 {
+  max-width: var(--size-180);
+}
+.desk .wg-k-ready_to_close .wg-s.t-red {
+  max-width: var(--size-200);
+}
+.desk .wg-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-9);
+}
+.desk .wg-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--space-8);
+  white-space: nowrap;
+}
+.desk .wg-two {
+  min-width: var(--space-0);
+}
+.desk .wg-two b {
+  display: block;
+  font-size: var(--text-16);
+  font-weight: var(--weight-700);
+  line-height: var(--leading-tight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desk .wg-two span {
+  display: block;
+  font-size: var(--text-13);
+  font-weight: var(--weight-500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desk .wg-row em {
+  font-size: var(--text-25);
+  font-style: normal;
+  font-weight: var(--weight-800);
+  letter-spacing: var(--tracking-num);
+  color: var(--blue);
+}
+.desk .wg-pulls {
+  display: flex;
+  margin-top: var(--space-8);
+}
+.desk .wg-pulls .wg-s {
+  width: var(--size-94);
+  white-space: nowrap;
+}
+.desk .t-red {
+  color: var(--paint-red);
+  font-weight: var(--weight-700);
+}
+/* on a strong ground the dark words are the ones that read; what they say names the failure */
+.desk .wg.t-orange .t-red,
+.desk .wg.t-green .t-red {
+  color: var(--night);
+}
+.desk .wg-b.wg-done {
+  margin-bottom: var(--space-8);
+}
+.desk .wg-answer {
+  margin-top: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.desk .field {
+  width: 100%;
+  min-height: var(--size-touch);
+  padding: var(--space-0) var(--space-14);
+  border: var(--edge) solid var(--line-field);
+  border-radius: var(--radius-14);
+  background-color: var(--paper);
+  color: var(--night);
+  font: inherit;
+  font-size: var(--text-15);
+}
+.desk .wg-btns {
+  display: flex;
+  gap: var(--space-8);
+  margin-top: auto;
+}
+.desk .an {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--space-0);
+  min-height: var(--size-touch);
+  padding: var(--space-0) var(--space-12);
+  border-radius: var(--radius-14);
+  background-color: var(--night);
+  color: var(--cream);
+  font-size: var(--text-15);
+  font-weight: var(--weight-700);
+  text-align: center;
+  white-space: nowrap;
+}
+.desk .an span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desk .an:hover,
+.desk .an.is-hover {
+  background-color: var(--navy-hover);
+}
+.desk .an:active,
+.desk .an.is-pressed {
+  background-color: var(--navy);
+}
+.desk .an.an-soft {
+  background-color: var(--butter-soft);
+  color: var(--night);
+}
+.desk .an.an-soft:hover {
+  background-color: var(--butter);
+}
+.desk .an.an-soft:active {
+  background-color: var(--sand);
+}
+.desk .an:disabled,
+.desk .an.an-soft:disabled {
+  background-color: var(--line-paper);
+  color: var(--night);
+  cursor: default;
+}
+.desk .wg-over {
+  position: relative;
+  z-index: var(--layer-widget);
+}
+.desk .wg-k-apps .wg-p:has(> .wg-apps) {
+  padding: var(--space-0);
+}
+.desk .wg-apps {
+  display: grid;
+  place-content: center;
+  height: 100%;
+}
+.desk .wg-apps-9 {
+  grid-template-columns: repeat(3, var(--size-34));
+  gap: var(--size-6);
+}
+.desk .wg-apps i {
+  display: grid;
+  place-items: center;
+  width: var(--size-34);
+  height: var(--size-34);
+  border-radius: var(--radius-8);
+  color: var(--cream);
+  font-size: var(--text-13);
+  font-style: normal;
+  font-weight: var(--weight-700);
+}
+.desk .wg-apps svg {
+  width: var(--size-18);
+  height: var(--size-18);
+}
+.desk .app-blue {
+  background-color: var(--app-blue);
+}
+.desk .app-indigo {
+  background-color: var(--app-indigo);
+}
+.desk .app-slate {
+  background-color: var(--app-slate);
+}
+.desk .app-rust {
+  background-color: var(--app-rust);
+}
+.desk .app-violet {
+  background-color: var(--app-violet);
+}
+.desk .app-red {
+  background-color: var(--app-red);
+}
+.desk .app-grey {
+  background-color: var(--paint-moss);
+}
+.desk .app-gold {
+  background-color: var(--app-gold);
+}
+.desk .app-more {
+  background-color: var(--navy);
+}
+.desk .t-navy .wg-skel i,
+.desk .t-deep .wg-skel i {
+  background-color: var(--navy-hover);
+}
+/* the ring of the link at a widget's foot stays inside the widget */
+.desk .wg-link:focus-visible {
+  outline-offset: calc(var(--space-3) * -1);
+}
+
+/* the moves of a widget (`states.json`); their times are in `motion.ts`, and nothing moves when Home stands still */
+.desk.is-live .wg-p.wg-new {
+  animation: home-fade var(--fade-ms) var(--ease-out) backwards;
+}
+.desk.is-live .wg-p.wg-new.wg-arrives {
+  animation: home-drop var(--arrive-ms) var(--ease-out) backwards;
+}
+@keyframes home-drop {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--space-24) * -1));
+  }
+}
+.desk.is-live .an,
+.desk.is-live .wg-hit {
+  transition:
+    background-color var(--tint-ms) var(--ease-out),
+    box-shadow var(--tint-ms) var(--ease-out),
+    outline-color var(--tint-ms) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk.is-live .wg-p.wg-new,
+  .desk.is-live .wg-p.wg-new.wg-arrives {
+    animation: none;
+  }
+  .desk.is-live .an,
+  .desk.is-live .wg-hit {
+    transition: none;
+  }
+}
+/* a yellow ring is lost on a light ground */
+.desk .wg.t-yellow :focus-visible,
+.desk .wg.t-orange :focus-visible,
+.desk .wg.t-late :focus-visible,
+.desk .wg.t-sky :focus-visible,
+.desk .wg.t-green :focus-visible,
+.desk .wg.t-paper :focus-visible {
+  outline-color: var(--night);
+}
+/* room for the ring of a link beside its letters */
+.desk .wg-link {
+  margin-inline: calc(var(--space-6) * -1);
+  padding-inline: var(--space-6);
+}
+.desk .wg-h span + span {
+  font-weight: var(--weight-500);
+}
+/* a word longer than a line breaks, so that the clamp can cut it with … */
+.desk .wg-b,
+.desk .wg-s {
+  overflow-wrap: anywhere;
+}
+/*
+ * A fading content is a layer of its own, and would lie under the button over the whole widget: a click on an answer
+ * would open the ticket. The content takes no pointer itself, only its buttons do.
+ */
+.desk .wg-p.wg-new {
+  z-index: var(--layer-widget);
 }

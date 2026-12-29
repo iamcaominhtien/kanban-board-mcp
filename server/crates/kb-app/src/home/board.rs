@@ -55,6 +55,14 @@ impl Person {
         }
     }
 
+    /// Whether a question's `answered_by`, which names the board's own user "Admin", is the person.
+    pub fn answered(&self, by: &str) -> bool {
+        match self {
+            Person::Owner => by == "Admin" || self.did(by),
+            Person::Named(_) => self.is(by),
+        }
+    }
+
     /// How the person reads the name of whoever did something.
     pub fn read_actor(&self, actor: &str) -> String {
         if *self == Person::Owner && actor == kb_base::activity::HUMAN_ACTOR {
@@ -173,6 +181,8 @@ pub struct Board {
     pub outside: Vec<mcp_client::Model>,
     /// The open questions, as `GET /questions?state=open` gives them.
     pub questions: Vec<Value>,
+    /// The questions the person answered that the board still holds, and may give back.
+    pub answering: Vec<Value>,
     /// Tickets their release set aside.
     pub set_aside: HashSet<String>,
     /// The tickets a release moves: each release's own, and those on its list, also once it is over.
@@ -212,6 +222,12 @@ impl Board {
         });
         let mut questions = kb_ai_run::questions::list(None, Some("open"), None).await?;
         questions.retain(|q| q["project_id"].as_str().is_some_and(|id| ids.contains(id)));
+        let mut answering = kb_ai_run::questions::list(None, Some("answering"), None).await?;
+        // only the person's own: "Undo" belongs to whoever gave the answer
+        answering.retain(|q| {
+            q["project_id"].as_str().is_some_and(|id| ids.contains(id))
+                && q["answered_by"].as_str().is_some_and(|by| person.answered(by))
+        });
         let waits = waiting(&questions, &runs);
         let Released { tickets: released, set_aside, retried } = releases(session).await?;
         let moves = moves(session, &tickets, now, asked.since).await?;
@@ -229,6 +245,7 @@ impl Board {
             retried,
             outside,
             questions,
+            answering,
             set_aside,
             released,
             waits,

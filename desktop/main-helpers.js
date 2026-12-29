@@ -622,12 +622,12 @@ async function pickDataFolder(dialog, win, startIn, remember) {
 }
 
 /**
- * Whether the page asking may have the secret that lets it change the board: the app's window and its Docs windows.
- * Home only reads, and gets none.
+ * Whether the page asking may have the secret that lets it change the board: the app's window, its Docs windows and
+ * Home, which answers questions and closes finished tickets.
  */
-function mayChangeBoard(sender, mainWindow, docsWindows) {
+function mayChangeBoard(sender, mainWindow, docsWindows, homeWindow) {
   if (mainWindow && sender === mainWindow.webContents) return true;
-  return [...docsWindows].some((w) => !w.isDestroyed() && sender === w.webContents);
+  return [...docsWindows, homeWindow].some((w) => w && !w.isDestroyed() && sender === w.webContents);
 }
 
 module.exports = {

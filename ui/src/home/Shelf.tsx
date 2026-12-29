@@ -1,6 +1,7 @@
 /** The widgets under the board, each in its place. */
 import { fits, slot, type Box, type Place } from './layout';
 import { widgetOf } from './widgets';
+import { Guard } from './widgets/Guard';
 import type { WidgetProps } from './widgets/types';
 
 export interface ShelfProps extends Omit<WidgetProps, 'size'> {
@@ -21,7 +22,12 @@ export function Shelf({ box, places, ...props }: ShelfProps) {
           const Body = kind.component;
           return (
             <div key={place.id} className="place" style={{ left: x, top: y }}>
-              <Body size={place.size} {...props} />
+              <Guard
+                answer={props.snapshot}
+                fallback={<Body size={place.size} {...props} snapshot={null} state="failed" />}
+              >
+                <Body size={place.size} {...props} />
+              </Guard>
             </div>
           );
         })}

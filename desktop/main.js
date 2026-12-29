@@ -234,7 +234,7 @@ function createWindow() {
       sandbox: true,
     },
   };
-  // View › Home. Not one of `docsWindows`: Home only reads, so it gets no secret to change the board with
+  // View › Home. Not one of `docsWindows`, which are closed and told things together
   uiIndexFile = uiPath;
   // smaller than this the board and its widgets no longer fit
   homeWindowOptions = { ...childWindowOptions, width: 1440, height: 900, minWidth: 1024, minHeight: 640, title: 'Home', backgroundColor: '#0e1a3a' };
@@ -573,9 +573,9 @@ ipcMain.on('notifications-ready', (event) => {
 ipcMain.handle('get-backend-port', () => backendPort);
 
 // IPC: the page asks for the secret that lets it change the board (server/api_secret.py). Synchronous, so the first
-// request already carries it; only the app's own window gets an answer.
+// request already carries it; only the app's own windows get an answer.
 ipcMain.on('get-api-secret', (event) => {
-  event.returnValue = mayChangeBoard(event.sender, mainWindow, docsWindows) ? apiSecret : '';
+  event.returnValue = mayChangeBoard(event.sender, mainWindow, docsWindows, home.current()) ? apiSecret : '';
 });
 
 // IPC: renderer asks to start the backend again after a failure ("Try again" on the splash)

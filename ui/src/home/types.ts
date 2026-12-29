@@ -1,4 +1,5 @@
 /** The answer of `GET /api/home`, as far as Home reads it (keys camel-cased by the API client). */
+import type { Question } from '../types/questions';
 
 /** How far back the board looks: days, or every ticket. */
 export type Period = 1 | 7 | 14 | 30 | 'all';
@@ -58,5 +59,46 @@ export interface HomeSnapshot {
   projects: HomeProject[];
   days: number | 'all';
   columns: HomeColumn[];
-  reviews: { key: string }[];
+  /** The tickets that wait for the person's review, the newest request first. */
+  reviews: { key: string; title: string; by: string; since: string | null }[];
+  /** The open questions, as `GET /questions` gives them. */
+  questions?: Question[];
+  /** Set while the board holds an answer it may still give back. */
+  answering?: Question[];
+  /** The person's open tickets whose due date has passed, the oldest date first. */
+  overdue?: { key: string; title: string; due: string }[];
+  readyToClose?: ReadyTicket[];
+  /** Tickets of other people that did not change for a day, the longest wait first; five at most. */
+  waitingOn?: { key: string; title: string; person: string; since: string }[];
+  /** Set only when more are waited on than are listed. */
+  waitingOnTotal?: number;
+  pulls?: { number: number; key: string; state: 'passed' | 'failed' | 'running' }[];
+  usage?: HomeUsage[];
+  /** Today last; at least the last seven days. */
+  tokensByDay?: { day: string; tokens: number }[];
+  /** How many tickets went to Done today. */
+  doneToday?: number;
+}
+
+export interface ReadyTicket {
+  key: string;
+  title: string;
+  criteriaDone: number;
+  criteriaTotal: number;
+  testsPass: boolean;
+}
+
+/** How much of one of an account's windows is used: percent, and when it opens again. */
+export interface UsageWindow {
+  used: number;
+  resetsAt: string | null;
+}
+
+export interface HomeUsage {
+  account: string;
+  fiveHour: UsageWindow | null;
+  sevenDay: UsageWindow | null;
+  readAt: string;
+  /** When the 5 hours opened again, once they have. */
+  openedAt?: string;
 }
