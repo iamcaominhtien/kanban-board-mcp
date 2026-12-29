@@ -402,8 +402,10 @@ pub(crate) async fn merge_into_base(repo: &str, release: &str, base: &str, messa
     let out = git_with(repo, &args, MERGE_TIMEOUT_S, false).await?;
     if out.returncode != 0 {
         let why = short_problem(&out.problem());
-        if commit(repo, "MERGE_HEAD").await?.is_some() {
-            git_try(repo, &["merge", "--abort"]).await?;
+        if commit(repo, "MERGE_HEAD").await?.is_some() && git_try(repo, &["merge", "--abort"]).await?.returncode != 0 {
+            // Another git process holds the index: the abort needs it too, and nothing was written to the files yet.
+            // Forgetting the merge does not need it.
+            git_try(repo, &["merge", "--quit"]).await?;
         }
         return Err(NotMerged::Failed(why));
     }
@@ -480,6 +482,20 @@ mod tests {
         assert_eq!(by_hand(dir.path(), &["rev-parse", "HEAD"]), before);
         assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).expect("a.txt"), "ours\n");
         assert!(!dir.path().join(".git/MERGE_HEAD").exists());
+    }
+
+    #[tokio::test]
+    async fn a_merge_that_another_git_process_blocks_leaves_no_merge_open() {
+        let (dir, _) = repo();
+        let before = by_hand(dir.path(), &["rev-parse", "HEAD"]);
+        let lock = dir.path().join(".git/index.lock");
+        std::fs::write(&lock, "").expect("lock");
+        let why = merge_into_base(&text(&dir), "other", "main", "Merge").await.expect_err("blocked");
+        assert!(matches!(why, NotMerged::Failed(_)), "{why:?}");
+        assert!(!dir.path().join(".git/MERGE_HEAD").exists(), "no merge is left half made");
+        std::fs::remove_file(lock).expect("unlock");
+        assert_eq!(by_hand(dir.path(), &["rev-parse", "HEAD"]), before);
+        merge_into_base(&text(&dir), "other", "main", "Merge").await.expect("the next try merges");
     }
 
     #[tokio::test]
