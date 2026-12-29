@@ -157,6 +157,8 @@ pub async fn line(session: &Session, ticket_id: &str) -> Result<Option<Value>, D
         Some("outside")
     } else if going.is_none() {
         Some("no_run")
+    } else if going.is_some_and(|run| matches!(run.state.as_str(), "queued" | "starting")) {
+        Some("not_started")
     } else if waits {
         Some("waits")
     } else {
@@ -179,5 +181,6 @@ pub async fn line(session: &Session, ticket_id: &str) -> Result<Option<Value>, D
         "off": off,
         // what explains a quiet now, so that an old "not needed" is not told as if it still held
         "explains": known.as_ref().and_then(known::Known::explains).map(known::Reason::word),
+        "command_since": known.as_ref().and_then(|k| k.command.as_ref()).map(|(_, since)| since),
     })))
 }

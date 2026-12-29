@@ -78,6 +78,9 @@ async fn a_status_without_text_about_another_ticket_or_too_soon_is_refused() {
     let why = run.status(json!({"text": "Fine", "to": "KAN-999"})).await.expect_err("not its ticket");
     assert!(why.contains(&format!("your own ticket ({})", run.ticket)), "{why}");
     assert_eq!(run.line().await["checkin"], Value::Null);
+    let why = run.status(json!({"text": "Stuck", "blocked": "perhaps"})).await.expect_err("not a yes or no");
+    assert!(why.contains("blocked"), "{why}");
+    assert_eq!(run.line().await["checkin"], Value::Null, "nothing was written as if it were not blocked");
 
     run.status(json!({"text": "Half done", "to": run.ticket})).await.expect("its own ticket may be named");
     let why = run.status(json!({"text": "Still half done"})).await.expect_err("a moment later");

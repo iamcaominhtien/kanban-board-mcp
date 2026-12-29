@@ -267,7 +267,12 @@ async fn act(row: &ai_run_command::Model, payload: &Map<String, Value>) -> Resul
             "tell_if_live" => {
                 // dropped without a word to the run when the API no longer waits
                 if runner_link::take_up(row).await? {
-                    let told = runs::tell_here(&row.run_id, text("text").unwrap_or(""), by).await?;
+                    let heading = if payload.get("answers").and_then(Value::as_bool) == Some(true) {
+                        runs::Heading::Answers
+                    } else {
+                        runs::Heading::AsIs
+                    };
+                    let told = runs::tell_here(&row.run_id, text("text").unwrap_or(""), by, heading).await?;
                     let result = if told == runs::Told::Live { "live" } else { "not_live" };
                     runner_link::answer_command(row.id, result).await?;
                 }

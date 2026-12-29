@@ -673,7 +673,9 @@ export interface CheckinLine {
   outside: { label: string; lastSeen: string } | null;
   limitUntil: string | null;
   /** Why "Ask the team" cannot be pressed. */
-  off: 'outside' | 'no_run' | 'waits' | 'limit' | 'no_right' | null;
+  off: 'outside' | 'no_run' | 'not_started' | 'waits' | 'limit' | 'no_right' | null;
   /** What makes a question needless now. */
   explains: 'command' | 'question' | 'paused' | 'ended' | null;
+  /** Since when the command that still runs has run; null when none does. */
+  commandSince: string | null;
 }

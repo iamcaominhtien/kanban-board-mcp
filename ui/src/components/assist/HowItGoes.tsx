@@ -19,6 +19,9 @@ const KNEW = 'The board knew this, so the team was not asked.';
 /** After so many minutes without an answer the board says so. */
 const NO_ANSWER_MINUTES = 15;
 
+/** How long a question that did not get through is still news. */
+const NOT_LIVE_MINUTES = 10;
+
 /** Who says the line, when, and what; `note` stands under it. */
 export interface Told {
   face: 'team' | 'board' | 'outside';
@@ -48,9 +51,9 @@ const going = (line: CheckinLine) =>
 function known(line: CheckinLine, now: Date): string | null {
   if (line.explains === 'question') return 'It asked you a question and waits for your answer.';
   if (line.explains === 'paused') return 'The team is paused.';
-  const command = line.checkin?.known.command;
-  if (line.explains !== 'command' || !command) return null;
-  return `A command has been running for ${minutes(minutesSince(command.since, now))}.`;
+  // the command that runs now, which may not be the one the check-in saw
+  if (line.explains !== 'command' || !line.commandSince) return null;
+  return `A command has been running for ${minutes(minutesSince(line.commandSince, now))}.`;
 }
 
 /** The last thing the team said, else the last thing it did. */
@@ -87,7 +90,8 @@ export function told(line: CheckinLine, now: Date): Told {
   if (knows) return { face: 'team', who, when: 'now', words: knows, note: KNEW };
   const heard: Told = { face: 'team', who, ...lastHeard(line) };
   if (line.off === 'waits') return { ...heard, note: WAITS, strong: true };
-  return latest?.reason === 'not_live' ? { ...heard, note: NOT_LIVE } : heard;
+  const lost = latest?.reason === 'not_live' && minutesSince(latest.askedAt, now) < NOT_LIVE_MINUTES;
+  return lost ? { ...heard, note: NOT_LIVE } : heard;
 }
 
 /** Why "Ask the team" cannot be pressed; null when it can. */
@@ -100,6 +104,8 @@ export function whyOff(line: CheckinLine, online: boolean): string | null {
       return 'It works in your own window, so the board cannot ask it';
     case 'no_run':
       return 'No team works on this ticket now';
+    case 'not_started':
+      return 'The team has not started yet';
     case 'waits':
       return 'The team already waits for your answer';
     case 'limit':

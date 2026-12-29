@@ -107,6 +107,26 @@ pub trait AiRunsHook: Send + Sync {
     async fn release_lost_ticket(&self, _release_ids: &[String]) {}
 }
 
+/// Whoever waits for a person's words on a ticket.
+#[async_trait]
+pub trait CommentHook: Send + Sync {
+    /// A person posted `text` on the ticket, signed `author`. The comment is stored by now; nothing is returned, so
+    /// that posting never waits or fails for it.
+    async fn commented(&self, ticket_id: &str, text: &str, author: &str);
+}
+
+static COMMENTS: OnceLock<Box<dyn CommentHook>> = OnceLock::new();
+
+/// Register who hears comments (once, at startup; a second call is ignored).
+pub fn set_comment_hook(hook: Box<dyn CommentHook>) {
+    let _ = COMMENTS.set(hook);
+}
+
+/// Who hears comments, when a crate above has registered itself.
+pub fn comments() -> Option<&'static dyn CommentHook> {
+    COMMENTS.get().map(|hook| hook.as_ref())
+}
+
 static AI_RUNS: OnceLock<Box<dyn AiRunsHook>> = OnceLock::new();
 
 /// Register the AI team's runs (once, at startup; a second call is ignored).

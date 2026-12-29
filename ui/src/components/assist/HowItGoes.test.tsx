@@ -53,6 +53,7 @@ const line = (over: Partial<CheckinLine> = {}): CheckinLine => ({
   limitUntil: null,
   off: null,
   explains: null,
+  commandSince: null,
   ...over,
 });
 
@@ -83,9 +84,10 @@ describe('what "How it goes" says', () => {
     ['question', 'It asked you a question and waits for your answer.'],
     ['paused', 'The team is paused.'],
   ] as const)('says what the board knows of a %s without asking', (explains, words) => {
-    const known = { command: { name: 'npm run build', since: at(9, 48) } };
+    // the check-in saw another command: the sentence is about the one that runs now
+    const known = { command: { name: 'npm test', since: at(8, 0) } };
     const latest = checkin({ state: 'not_needed', reason: explains, known });
-    expect(told(line({ checkin: latest, explains }), NOW)).toMatchObject({
+    expect(told(line({ checkin: latest, explains, commandSince: at(9, 48) }), NOW)).toMatchObject({
       words,
       note: 'The board knew this, so the team was not asked.',
     });
@@ -111,8 +113,10 @@ describe('what "How it goes" says', () => {
   });
 
   it('says when a question did not reach the team, and when the team waits for the person', () => {
-    const lost = checkin({ state: 'not_needed', reason: 'not_live' });
+    const lost = checkin({ state: 'not_needed', reason: 'not_live', askedAt: at(9, 55) });
     expect(told(line({ checkin: lost }), NOW).note).toContain('did not reach it');
+    const long = checkin({ state: 'not_needed', reason: 'not_live', askedAt: at(9, 30) });
+    expect(told(line({ checkin: long }), NOW).note).toBeUndefined();
     expect(told(line({ off: 'waits' }), NOW)).toMatchObject({ strong: true });
   });
 
@@ -134,6 +138,7 @@ describe('what "How it goes" says', () => {
     ['no_right', 'You can read this project, not change it'],
     ['outside', 'It works in your own window, so the board cannot ask it'],
     ['no_run', 'No team works on this ticket now'],
+    ['not_started', 'The team has not started yet'],
     ['waits', 'The team already waits for your answer'],
     ['limit', 'Held back by your limit'],
   ] as const)('says why it cannot ask: %s', (off, why) => {

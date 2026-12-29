@@ -326,6 +326,10 @@ export default {
       await p.getByPlaceholder('Add a comment…').fill('Take the tickets closed since Monday.');
       await p.keyboard.press('Control+Enter');
       await until('the suggestion goes', async () => !(await actions()).some((a) => a.kind === 'answer' && a.state === 'suggested'));
+      // and the words are in the conversation of the run that waited for them
+      const [run] = await runsOf(ids.notes);
+      const heard = (await api('GET', `/ai/runs/${run.id}/messages`)).filter((m) => m.text === 'Take the tickets closed since Monday.');
+      if (heard.length !== 1 || heard[0].direction !== 'in') throw new Error('the team heard: ' + JSON.stringify(heard));
     });
 
     await s.step('the quiet team\'s answer is on its ticket, and "Ask the team" asks again', async () => {

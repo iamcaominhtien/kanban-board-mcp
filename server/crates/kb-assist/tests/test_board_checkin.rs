@@ -534,18 +534,167 @@ async fn a_team_that_cannot_go_on_waits_under_needs_your_yes_until_a_person_writ
     assert!(why.starts_with("I asked at ") && why.contains(". It answered at "), "{why}");
     let comments = list_of(&read(&work.ticket).await.comments);
     assert_eq!((comments.len(), &comments[0]["author"]), (1, &json!("Backend")));
+    let member = run_row(&work.run).await.member_id;
+    assert_eq!(comments[0]["ai"]["member_id"], json!(member), "a reply under it asks the team again");
     assert_eq!(off(&work.ticket).await, "waits");
     assert!(tidy::yes(&found[0].id, PERSON, false).await.is_err(), "it waits for words, not a yes");
 
     checkin::sweep().await.expect("sweep");
     assert_eq!(suggestions(&work.ticket, "suggested").await.len(), 1, "its own comment answers nothing");
 
-    let session = database::session();
-    kb_board::tickets::add_comment(&session, &work.ticket, "Here is the key.", PERSON, None).await.expect("comment");
-    drop(session);
-    checkin::sweep().await.expect("sweep");
+    for own in ["Backend", kb_assist::assistant::round::rules::BOARD_AI] {
+        checkin::hear(&work.ticket, "Noted.", own).await.expect("heard");
+    }
+    assert_eq!(messages(&work.run).await.len(), 1, "only the question: an AI's words answer nothing");
+
+    checkin::hear(&work.ticket, "Here is the key.", PERSON).await.expect("heard");
+    let said = messages(&work.run).await;
+    let answer = said.iter().find(|m| m.peer == PERSON).expect("the person's words reached the run");
+    assert_eq!((answer.direction.as_str(), answer.text.as_str()), ("in", "Here is the key."));
     assert!(suggestions(&work.ticket, "suggested").await.is_empty());
     assert_eq!(off(&work.ticket).await, Value::Null);
+
+    checkin::hear(&work.ticket, "And one more thing.", PERSON).await.expect("heard");
+    assert_eq!(messages(&work.run).await.len(), 2, "the answer is passed on once, not every later comment");
+    stop().await;
+}
+
+#[tokio::test]
+async fn a_run_that_cannot_take_the_answer_keeps_the_suggestion() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    let work = working(&pid, "Backend").await;
+    checkin::ask_team(&work.ticket, PERSON).await.expect("asked");
+    checkin::status(&work.run, "I need the key.", true).await.expect("a status");
+    edit_run(&work.run, |r| r.paused = Set(true)).await;
+
+    checkin::hear(&work.ticket, "Here is the key.", PERSON).await.expect("heard");
+    assert_eq!(messages(&work.run).await.len(), 1);
+    assert_eq!(suggestions(&work.ticket, "suggested").await.len(), 1, "nothing looks answered that is not");
+    stop().await;
+}
+
+#[tokio::test]
+async fn a_request_that_is_dropped_still_delivers_its_question() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    let work = working(&pid, "Backend").await;
+    checkin::set_before_delivery(Some(Arc::new(|| {
+        Box::pin(tokio::time::sleep(std::time::Duration::from_millis(500)))
+    })));
+    let ticket = work.ticket.clone();
+    let request = tokio::spawn(async move { checkin::ask_team(&ticket, PERSON).await.map(|row| row.id) });
+    while checkins(&work.run).await.is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    // the person closes the window while the question is on its way
+    request.abort();
+    let _ = request.await;
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while lines(&work.ticket).await.is_empty() {
+        assert!(std::time::Instant::now() < end, "the question was never delivered");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    checkin::set_before_delivery(None);
+    assert_eq!(messages(&work.run).await.len(), 1);
+    stop().await;
+}
+
+#[tokio::test]
+async fn a_question_that_was_never_sent_is_dropped_not_counted_as_unanswered() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    let work = working(&pid, "Backend").await;
+    checkin::ask_team(&work.ticket, PERSON).await.expect("asked");
+    // as when the board stopped between writing the row and sending the words
+    common::clear::<ai_run_message::Entity>().await;
+    ahead(16);
+    checkin::sweep().await.expect("sweep");
+    let row = only(&work.run).await;
+    assert_eq!((row.state.as_str(), row.reason.as_deref()), ("not_needed", Some("not_live")));
+    assert!(suggestions(&work.ticket, "suggested").await.is_empty());
+    stop().await;
+}
+
+/// Puts a step of the run on record, at the board's clock.
+async fn step(run_id: &str, seq: i64, kind: &str, title: &str, finished: bool) {
+    let session = database::session();
+    let mut row = ai_run_step::new();
+    row.run_id = Set(run_id.to_string());
+    row.seq = Set(seq as _);
+    row.kind = Set(kind.to_string());
+    row.title = Set(title.to_string());
+    row.output = Set(finished.then(|| "done".to_string()));
+    row.insert(&session).await.expect("a step");
+    session.commit().await.expect("commit");
+}
+
+#[tokio::test]
+async fn a_team_that_moved_or_waits_since_the_question_is_not_offered_a_restart() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    let moved = working(&pid, "Backend").await;
+    let asking = working(&pid, "Docs").await;
+    ahead(26);
+    checkin::look(&pid).await.expect("look");
+    ahead(30);
+    step(&moved.run, 900, "tool", "Reading the code", true).await;
+    asks_a_person(&pid, &asking.run).await;
+    ahead(42);
+    checkin::sweep().await.expect("sweep");
+    for work in [&moved, &asking] {
+        assert_eq!(only(&work.run).await.state, state::NO_ANSWER);
+        assert!(suggestions(&work.ticket, "suggested").await.is_empty());
+    }
+    stop().await;
+}
+
+#[tokio::test]
+async fn an_older_command_without_a_result_still_explains_the_quiet() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    let work = working(&pid, "Backend").await;
+    step(&work.run, 900, "command", "npm run dev", false).await;
+    step(&work.run, 901, "command", "ls", true).await;
+    ahead(40);
+    checkin::look(&pid).await.expect("look");
+    let row = only(&work.run).await;
+    assert_eq!(row.reason.as_deref(), Some("command"));
+    assert!(row.known.contains("npm run dev"), "{}", row.known);
+    let line = view::line(&database::session(), &work.ticket).await.expect("read").expect("the ticket");
+    assert_eq!((&line["explains"], line["command_since"].is_string()), (&json!("command"), true));
+    stop().await;
+}
+
+#[tokio::test]
+async fn a_team_that_has_not_started_is_not_asked() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    let work = working(&pid, "Backend").await;
+    edit_run(&work.run, |r| r.state = Set("starting".into())).await;
+    assert_eq!(off(&work.ticket).await, "not_started");
+    let refused = checkin::ask_team(&work.ticket, PERSON).await;
+    let Err(checkin::Error::Refused(why)) = refused else { panic!("{refused:?}") };
+    assert_eq!(why, "The team has not started yet.");
+    assert!(checkins(&work.run).await.is_empty());
+    edit_run(&work.run, |r| r.state = Set("running".into())).await;
+    stop().await;
+}
+
+#[tokio::test]
+async fn a_late_answer_counts_also_after_a_press_that_asked_nothing() {
+    let _guard = init(&[]).await;
+    let pid = project().await;
+    let work = silent_for_15_minutes(&pid, "Backend").await;
+    asks_a_person(&pid, &work.run).await;
+    let row = checkin::ask_team(&work.ticket, PERSON).await.expect("a press");
+    assert_eq!(row.state, "not_needed");
+    common::clear::<ai_question::Entity>().await;
+
+    checkin::status(&work.run, "Here after all.", false).await.expect("a late answer");
+    let rows = checkins(&work.run).await;
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!((rows[0].state.as_str(), rows[0].answer.as_deref()), (state::ANSWERED, Some("Here after all.")));
     stop().await;
 }
 
@@ -680,6 +829,9 @@ async fn no_restart_is_suggested_when_the_owner_leaves_it_or_a_release_holds_the
     checkin::sweep().await.expect("sweep");
     assert_eq!(only(&work.run).await.state, state::NO_ANSWER);
     assert!(suggestions(&work.ticket, "suggested").await.is_empty());
+    checkin::status(&work.run, "I need the key.", true).await.expect("a late answer");
+    assert_eq!(list_of(&read(&work.ticket).await.comments).len(), 1, "the line stands on the ticket");
+    assert!(suggestions(&work.ticket, "suggested").await.is_empty(), "the release driver decides about its tickets");
     stop().await;
 }
 

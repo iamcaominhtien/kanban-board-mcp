@@ -182,6 +182,15 @@ pub enum Told {
     NotLive,
 }
 
+/// How the CLI reads a line that is sent to its run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Heading {
+    /// The text says itself who speaks.
+    AsIs,
+    /// A person's answer: the line names them above the text.
+    Answers,
+}
+
 /// Writes `text`, said by `by`, into the conversation of a run that works right now, and into nothing else.
 ///
 /// Unlike [`send_message`] it never answers a run's question, never queues and never starts a run. The run is looked at
@@ -191,19 +200,20 @@ pub enum Told {
 /// # Errors
 ///
 /// The database could not be read or written.
-pub async fn tell_if_live(run_id: &str, text: &str, by: &str) -> Result<Told, RunError> {
+pub async fn tell_if_live(run_id: &str, text: &str, by: &str, heading: Heading) -> Result<Told, RunError> {
     if !defers_to_runner() {
-        return tell_here(run_id, text, by).await;
+        return tell_here(run_id, text, by, heading).await;
     }
     let mut payload = Map::new();
     payload.insert("by".into(), json!(by));
     payload.insert("text".into(), json!(text));
+    payload.insert("answers".into(), json!(heading == Heading::Answers));
     let result = runner_link::ask(run_id, "tell_if_live", &payload).await?;
     Ok(if result.as_deref() == Some("live") { Told::Live } else { Told::NotLive })
 }
 
 /// The part of [`tell_if_live`] in the process that holds the run's CLI.
-pub(crate) async fn tell_here(run_id: &str, text: &str, by: &str) -> Result<Told, RunError> {
+pub(crate) async fn tell_here(run_id: &str, text: &str, by: &str, heading: Heading) -> Result<Told, RunError> {
     let run = {
         let session = database::session();
         let Some(run) = ai_run::Entity::find_by_id(run_id).one(&session).await? else { return Ok(Told::NotLive) };
@@ -222,9 +232,23 @@ pub(crate) async fn tell_here(run_id: &str, text: &str, by: &str) -> Result<Told
     let Some(proc) = RT.proc(run_id).filter(|p| !stops && p.live && p.input_open() && p.running()) else {
         return Ok(Told::NotLive);
     };
-    if !proc.send(&format!("{by} asks:\n{text}")).await {
+    let line = match heading {
+        Heading::AsIs => text.to_string(),
+        Heading::Answers => format!("{by} answers on the ticket:\n{text}"),
+    };
+    if !proc.send(&line).await {
         return Ok(Told::NotLive);
     }
+    // the run has the words by now: what cannot be written down about them does not make them unsent
+    if let Err(err) = note_told(&run, text, by).await {
+        tracing::warn!(target: "kanban.ai.runs", "A line sent to run {run_id} is not on its record: {err}");
+    }
+    Ok(Told::Live)
+}
+
+/// Keeps what was just sent to a live run: the message, and its step on the run page.
+async fn note_told(run: &ai_run::Model, text: &str, by: &str) -> Result<(), RunError> {
+    let run_id = run.id.as_str();
     let row_id = store_message(run_id, by, text).await?;
     mark_delivered(&row_id).await?;
     let step = json!({
@@ -236,7 +260,7 @@ pub(crate) async fn tell_here(run_id: &str, text: &str, by: &str) -> Result<Told
     let mut fields = Map::new();
     fields.insert("last_output_at".into(), json!(run.last_output_at));
     super::append_steps(run_id, vec![step], steps::Extras { fields, ..steps::Extras::default() }).await?;
-    Ok(Told::Live)
+    Ok(())
 }
 
 async fn mark_delivered(row_id: &str) -> Result<(), DbErr> {

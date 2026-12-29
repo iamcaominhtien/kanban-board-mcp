@@ -1704,6 +1704,10 @@ describe('what a check-in suggests', () => {
     expect(one).toContain('I do not show this again; the question stays on the ticket.');
     expect(one).not.toContain('This one always asks you.');
     expect(screen.queryByRole('button', { name: 'Always do this' })).toBeNull();
+    // it speaks as itself, and there is nothing that would change by a yes
+    expect(one).toContain(`Frontend team ${clockText(new Date(at(14, 7, 40)))}“Which date format do you want?”`);
+    expect(one).not.toContain('What changes');
+    expect(one).not.toContain('Nothing has changed yet.');
   });
 
   it('asks before it stops a team that does not answer, and says what a Yes costs', async () => {
@@ -1719,7 +1723,14 @@ describe('what a check-in suggests', () => {
     withActions([restart]);
     await press(/^Why: /);
     const one = screen.getByTestId('suggestion-open').textContent ?? '';
-    expect(one).toContain('2 of 4 criteria ticked');
+    // what was last seen stands with the ticket, not with what a yes does
+    expect(screen.getByTestId('suggestion-open').querySelector('.bh-ticket')?.textContent).toContain(
+      '2 of 4 criteria ticked',
+    );
+    expect(screen.getByTestId('suggestion-open').querySelector('.bh-paper')?.textContent).toBe(
+      'The run stops and goes on in the same conversation. Nothing it wrote is lost.',
+    );
+    expect(one).toContain('This one always asks you. You cannot turn that off.');
     expect(one).toContain('The board saw no step, no command and no answer.');
     expect(one).toContain('it is left alone. I do not ask this run again for 2 hours.');
   });
@@ -1746,6 +1757,8 @@ describe('what a check-in suggests', () => {
     withActions([{ ...restart, state: 'done' }]);
     expect(text()).toContain('Stopped the Backend team, and it went on');
     expect(screen.queryByRole('button', { name: /^Undo: / })).toBeNull();
+    // and no key is offered for it
+    expect(screen.getByTestId('done-for-you').querySelector('kbd')).toBeNull();
   });
 });
 
@@ -1766,18 +1779,23 @@ describe('the settings for asking teams', () => {
     expect(api.updateSettings).toHaveBeenLastCalledWith('p1', { health: { askTeams: true } });
   });
 
-  it('lets stopping a silent team only be asked or left', async () => {
+  it('lets stopping a silent team only be asked or left, with the first answer locked', async () => {
     withActions([]);
     fireEvent.click(button('Settings'));
     const row = screen.getByRole('group', { name: 'Stop a team that does not answer, and let it go on' });
-    expect(
-      within(row)
-        .getAllByRole('radio')
-        .map((r) => r.parentElement?.textContent),
-    ).toEqual(['Asks me', 'Leaves it']);
+    const radios = within(row).getAllByRole<HTMLInputElement>('radio');
+    expect(radios.map((r) => r.disabled)).toEqual([true, false, false]);
+    expect(radios[0].closest('label')?.title).toBe('It can ask you, but never does it by itself');
     await act(async () => fireEvent.click(within(row).getByRole('radio', { name: 'Leaves it' })));
     expect(api.updateSettings).toHaveBeenLastCalledWith('p1', {
       health: { may: { restart: 'leaves' } },
     });
+  });
+
+  it('stands after everything else in the settings', () => {
+    open();
+    fireEvent.click(button('Settings'));
+    const teams = screen.getByTestId('team-settings');
+    expect(teams.parentElement?.lastElementChild).toBe(teams);
   });
 });

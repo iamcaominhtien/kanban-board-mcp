@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { onlineManager } from '@tanstack/react-query';
 import { currentActor } from '../notifications/notificationUi';
+import { AiAvatar } from '../ai/aiUi';
 import { LineIcon } from '../ui/LineIcon';
 import { useTicket } from '../../api/tickets';
 import { useMembers } from '../../api/members';
@@ -534,7 +535,7 @@ export function SuggestionCards({
               />
             ))}
           </ul>
-          {canChange && (
+          {canChange && done.some((i) => i.state === 'done' && !ofCheckIn(i)) && (
             <p className="bh-small-text bh-keys">
               <kbd>U</kbd> undo
             </p>
@@ -584,6 +585,10 @@ function Evidence({ item, onLeave }: { item: BoardAction; onLeave: () => void })
       {ticket.line && <p className="bh-small-text">{ticket.line}</p>}
     </div>
   );
+  if (item.kind === 'restart') {
+    const stopped = { ticketId: item.ticketId, title: item.ticketTitle ?? '', line: lastSeen(item) };
+    return <div className="bh-evidence">{card(stopped)}</div>;
+  }
   if (!waits && item.evidence.length) return <div className="bh-evidence is-pairs">{item.evidence.map(card)}</div>;
   return (
     <div className={others.length ? 'bh-evidence has-others' : 'bh-evidence'}>
@@ -633,23 +638,9 @@ function Paper({ item }: { item: BoardAction }) {
       </div>
     );
   }
-  if (item.kind === 'answer') {
-    return (
-      <div className="bh-paper">
-        <span className="bh-name">
-          {teamName(item.change.team ?? '')}
-          {item.change.answeredAt && `, ${clockText(new Date(item.change.answeredAt))}`}
-        </span>
-        <blockquote className="bh-quote">“{item.change.answer}”</blockquote>
-      </div>
-    );
-  }
   if (item.kind === 'restart') {
     return (
-      <div className="bh-paper">
-        <span className="bh-name">{lastSeen(item)}</span>
-        <span>The run stops and goes on in the same conversation. Nothing it wrote is lost.</span>
-      </div>
+      <div className="bh-paper">The run stops and goes on in the same conversation. Nothing it wrote is lost.</div>
     );
   }
   const rows = changes(item);
@@ -663,6 +654,27 @@ function Paper({ item }: { item: BoardAction }) {
       {rows.length === 1 && <span className="bh-small-text bh-paper-only">Nothing else</span>}
     </div>
   ));
+}
+
+/** What a team that cannot go on said, as it says it: its face, its name and time, and its words. */
+function TeamSaid({ item }: Readonly<{ item: BoardAction }>) {
+  const { data: members } = useMembers(useAssist()?.projectId ?? '');
+  const name = item.change.team ?? '';
+  const color = members?.find((m) => m.name === name)?.color;
+  const at = item.change.answeredAt;
+  return (
+    <div className="bh-say">
+      <span className="bh-say-face" aria-hidden="true">
+        <AiAvatar size={40} color={color} />
+      </span>
+      <div className="bh-say-words">
+        <p>
+          <b>{teamName(name)}</b> {at && clockText(new Date(at))}
+        </p>
+        <blockquote className="bh-quote bh-bubble">“{item.change.answer}”</blockquote>
+      </div>
+    </div>
+  );
 }
 
 /** What the change does, and the buttons that answer it. */
@@ -698,9 +710,14 @@ function Ask({
   useEffect(() => main.current?.focus(), []);
   return (
     <>
-      <h4 className="bh-part">What changes</h4>
-      <p className="bh-small-text">Nothing has changed yet.</p>
-      <Paper item={item} />
+      {/* an answer changes nothing by itself: what the team said stands above */}
+      {!words && (
+        <>
+          <h4 className="bh-part">What changes</h4>
+          <p className="bh-small-text">Nothing has changed yet.</p>
+          <Paper item={item} />
+        </>
+      )}
       {problem && (
         <p className="bh-problem" role="alert">
           {problem.text}
@@ -748,7 +765,7 @@ function Ask({
               </button>
             </div>
           )}
-          {alwaysAsks(item.kind) && !ofCheckIn(item) && (
+          {alwaysAsks(item.kind) && !words && (
             <p className="bh-lock">
               <LineIcon name="lock" size={14} /> This one always asks you. You cannot turn that off.
             </p>
@@ -939,7 +956,7 @@ export function SuggestionOpen({
         </div>
         <h4 className="bh-part">Why</h4>
         <p>{reasonText(item)}</p>
-        <Evidence item={item} onLeave={onLeave} />
+        {item.kind === 'answer' ? <TeamSaid item={item} /> : <Evidence item={item} onLeave={onLeave} />}
         <Ask item={item} canChange={canChange} paused={paused} answers={answers} onLeave={onLeave} />
       </section>
     </>

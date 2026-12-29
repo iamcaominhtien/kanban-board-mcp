@@ -170,11 +170,11 @@ pub async fn gather(session: &Session, run: &ai_run::Model, ticket: &ticket::Mod
         .filter_map(|r| parse_iso(r.get("at").and_then(Value::as_str)))
         .map(|at| at.to_utc())
         .max();
+    // the newest one without a result, also when a shorter command ran and ended after it
     let command = steps
         .iter()
-        .find(|step| step.kind == "command")
-        .filter(|step| unfinished(step))
-        .filter(|step| restarted.is_none_or(|r| parse_iso(Some(&step.at)).is_some_and(|at| at.to_utc() > r)));
+        .filter(|step| step.kind == "command" && unfinished(step))
+        .find(|step| restarted.is_none_or(|r| parse_iso(Some(&step.at)).is_some_and(|at| at.to_utc() > r)));
     let asked = ai_question::Entity::find()
         .filter(ai_question::Column::RunId.eq(run.id.as_str()))
         .filter(ai_question::Column::State.eq("open"))

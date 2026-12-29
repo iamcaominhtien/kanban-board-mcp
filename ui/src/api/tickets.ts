@@ -260,9 +260,10 @@ export async function listWontDoTickets(projectId: string): Promise<Ticket[]> {
  * @param ticketId - Ticket to comment on.
  * @param text - Comment body (Markdown).
  * @param author - Display name of the author.
+ * @param aiIntent - `'work'` when the caller hands the text to a team itself, so the board does not pass it on too.
  */
-export async function addComment(ticketId: string, text: string, author = 'user'): Promise<Ticket> {
-  const res = await client.post<Ticket>(`/tickets/${ticketId}/comments`, { text, author });
+export async function addComment(ticketId: string, text: string, author = 'user', aiIntent?: 'work'): Promise<Ticket> {
+  const res = await client.post<Ticket>(`/tickets/${ticketId}/comments`, { text, author, aiIntent });
   return res.data;
 }
 
@@ -974,8 +975,9 @@ function useTicketSubMutation<T>(mutationFn: (arg: T) => Promise<Ticket>) {
 
 /** Mutation: add a comment. */
 export function useAddComment() {
-  return useTicketSubMutation(({ ticketId, text, author }: { ticketId: string; text: string; author?: string }) =>
-    addComment(ticketId, text, author),
+  return useTicketSubMutation(
+    ({ ticketId, text, author, aiIntent }: { ticketId: string; text: string; author?: string; aiIntent?: 'work' }) =>
+      addComment(ticketId, text, author, aiIntent),
   );
 }
 

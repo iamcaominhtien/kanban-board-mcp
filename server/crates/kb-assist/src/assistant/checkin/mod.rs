@@ -4,6 +4,7 @@
 //! `ai_run(action='status')`. A team that cannot go on, or that does not answer, becomes a suggestion; nothing else
 //! reaches the owner. Every look is one row of `board_checkin`.
 
+use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use chrono::{DateTime, Duration, Local, Utc};
@@ -13,7 +14,7 @@ use kb_ai_run::runs;
 use kb_base::ctx::BoxFuture;
 use kb_base::{events, pyjson, time};
 use kb_board::tickets as svc_tickets;
-use kb_db::entities::{ai_run, ai_team, board_action, board_checkin, member, ticket};
+use kb_db::entities::{ai_run, ai_run_message, ai_team, board_action, board_checkin, member, ticket};
 use kb_db::sea_orm::sea_query::Expr;
 use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder};
 use kb_db::{Session, database};
@@ -59,6 +60,15 @@ pub enum Error {
     Refused(String),
     /// The database failed.
     Db(DbErr),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(why) => f.write_str(why),
+            Self::Db(err) => write!(f, "{err}"),
+        }
+    }
 }
 
 impl From<DbErr> for Error {
@@ -227,13 +237,21 @@ async fn drop_question(row: &board_checkin::Model, reason: Reason) -> Result<boa
 
 // --------------------------------------------------------------------------- asking
 
+/// [`deliver`] as a task of its own: a request that is dropped, as when its window is closed, does not leave a
+/// question that was never sent looking as if it were.
+async fn delivered(row: board_checkin::Model, actor: &str) -> Result<board_checkin::Model, DbErr> {
+    let actor = actor.to_string();
+    let task = tokio::spawn(async move { deliver(row, &actor).await });
+    task.await.map_err(|err| DbErr::Custom(format!("The question was not delivered: {err}")))?
+}
+
 /// Puts the question of the inserted row into its run, and says what came of it.
 async fn deliver(row: board_checkin::Model, actor: &str) -> Result<board_checkin::Model, DbErr> {
     let pause = BEFORE_DELIVERY.lock().unwrap_or_else(PoisonError::into_inner).clone();
     if let Some(pause) = pause {
         pause().await;
     }
-    let told = runs::tell_if_live(&row.run_id, QUESTION, BOARD_AI).await;
+    let told = runs::tell_if_live(&row.run_id, QUESTION, BOARD_AI, runs::Heading::AsIs).await;
     if let Err(err) = &told {
         tracing::warn!(target: "kanban.ai.checkin", "The question of {} did not reach its run: {err}", row.ticket_id);
     }
@@ -271,9 +289,12 @@ async fn asked_lately(session: &Session, run: &ai_run::Model, rows: &[board_chec
 }
 
 /// Looks at one running run and asks it when it is quiet and nothing explains that; whether a question went out.
-async fn look_at(run: &ai_run::Model, may_ask: bool) -> Result<bool, DbErr> {
+async fn look_at(run_id: &str, may_ask: bool) -> Result<bool, DbErr> {
     let deciding = DECIDING.lock().await;
     let session = database::session();
+    // read again: the looks before this one may have taken seconds
+    let Some(run) = run_of(&session, run_id).await?.filter(|run| run.state == "running") else { return Ok(false) };
+    let run = &run;
     let Some(ticket) = ticket_of(&session, run.ticket_id.as_deref().unwrap_or_default()).await? else {
         return Ok(false);
     };
@@ -303,7 +324,7 @@ async fn look_at(run: &ai_run::Model, may_ask: bool) -> Result<bool, DbErr> {
     let row = insert(&session, row).await?;
     drop(session);
     drop(deciding);
-    let row = deliver(row, BOARD_AI).await?;
+    let row = delivered(row, BOARD_AI).await?;
     Ok(row.state != state::NOT_NEEDED)
 }
 
@@ -329,7 +350,7 @@ pub async fn look(project_id: &str) -> Result<(), DbErr> {
     running.sort_by_key(|run| at(run.last_output_at.as_deref().or(run.started_at.as_deref())));
     let mut asked = 0;
     for run in &running {
-        if look_at(run, asked < PER_LOOK).await? {
+        if look_at(&run.id, asked < PER_LOOK).await? {
             asked += 1;
         }
     }
@@ -363,6 +384,9 @@ pub async fn ask_team(ticket_id: &str, by: &str) -> Result<board_checkin::Model,
     if let Some(open) = of_run(&session, &run.id).await?.into_iter().find(|r| r.state == state::ASKED) {
         return Ok(open);
     }
+    if matches!(run.state.as_str(), "queued" | "starting") {
+        return refused("The team has not started yet.");
+    }
     if let Some(until) = limit_of_run(&session, &run).await? {
         let until = until.as_deref().map(|at| format!(" until {}", clock(Some(at)))).unwrap_or_default();
         return refused(format!("Held back by your limit{until}."));
@@ -384,10 +408,71 @@ pub async fn ask_team(ticket_id: &str, by: &str) -> Result<board_checkin::Model,
         tell(&row).await;
         return Ok(row);
     }
-    Ok(deliver(row, by).await?)
+    Ok(delivered(row, by).await?)
 }
 
 // --------------------------------------------------------------------------- what came of it
+
+/// Whether the run did something, or was started anew, since `asked_at`: then it is not one that hangs.
+fn moved_since(run: &ai_run::Model, known: &Known, asked_at: &str) -> bool {
+    let Some(asked) = at(Some(asked_at)) else { return false };
+    after(run.started_at.as_deref(), asked)
+        || known.last_step.as_ref().is_some_and(|(_, at)| after(Some(at), asked))
+        || kb_ai_run::resources::restarts_of(run).iter().any(|r| after(r.get("at").and_then(Value::as_str), asked))
+}
+
+/// Whether a line from Board AI is on the record of the run since `asked_at`.
+async fn question_sent(session: &Session, run_id: &str, asked_at: &str) -> Result<bool, DbErr> {
+    let Some(asked) = at(Some(asked_at)) else { return Ok(true) };
+    Ok(messages_of(session, run_id).await?.iter().any(|m| m.peer == BOARD_AI && after(Some(&m.at), asked)))
+}
+
+/// Whether a person's words reached the run, by any way, since `since`.
+async fn heard_since(session: &Session, run: &ai_run::Model, since: DateTime<Utc>) -> Result<bool, DbErr> {
+    let teams = member::Entity::find()
+        .filter(member::Column::ProjectId.eq(run.project_id.as_str()))
+        .filter(member::Column::Kind.eq("ai"))
+        .all(session)
+        .await?;
+    let of_an_ai = |peer: &str| peer == BOARD_AI || teams.iter().any(|team| team.name == peer);
+    let messages = messages_of(session, &run.id).await?;
+    Ok(messages.iter().any(|m| m.direction == "in" && !of_an_ai(&m.peer) && after(Some(&m.at), since)))
+}
+
+async fn messages_of(session: &Session, run_id: &str) -> Result<Vec<ai_run_message::Model>, DbErr> {
+    ai_run_message::Entity::find().filter(ai_run_message::Column::RunId.eq(run_id)).all(session).await
+}
+
+/// A person wrote `text` on the ticket, signed `by`: the first words after its team said it cannot go on go into the
+/// run that waits. A run that cannot take them keeps the suggestion, so nothing looks answered that is not.
+///
+/// # Errors
+///
+/// When the database fails or the runner cannot be asked.
+pub async fn hear(ticket_id: &str, text: &str, by: &str) -> Result<(), Error> {
+    let deciding = DECIDING.lock().await;
+    let session = database::session();
+    let Some(run) = going_on(&session, ticket_id).await? else { return Ok(()) };
+    let rows = of_run(&session, &run.id).await?;
+    let latest = rows.iter().find(|r| r.state == state::ANSWERED);
+    let Some(row) = latest.filter(|r| !r.question.is_empty() && r.blocked == Some(true)) else { return Ok(()) };
+    let Some(since) = at(row.answered_at.as_deref()) else { return Ok(()) };
+    if by == BOARD_AI || by == row.team || heard_since(&session, &run, since).await? {
+        return Ok(());
+    }
+    drop(session);
+    let told = runs::tell_if_live(&run.id, text, by, runs::Heading::Answers).await;
+    drop(deciding);
+    match told {
+        Ok(runs::Told::Live) => {
+            drop_suggestions().await?;
+            tell(row).await;
+        }
+        Ok(runs::Told::NotLive) => {}
+        Err(err) => return Err(Error::Refused(err.to_string())),
+    }
+    Ok(())
+}
 
 /// Suggests to stop a run that did not answer and let it go on, unless the owner leaves that, the ticket is held by a
 /// release, or the quiet has an explanation by now.
@@ -401,7 +486,12 @@ async fn suggest_restart(row: &board_checkin::Model) -> Result<(), DbErr> {
     let stored = config::stored(&session, &row.project_id).await?;
     let leaves = config::may_of(&stored).get(&Kind::Restart) == Some(&Choice::Leaves);
     let held = board::Board::load(&session, &row.project_id).await?.held(&row.ticket_id).release.is_some();
-    if run.state != "running" || known.explains().is_some() || leaves || held {
+    if run.state != "running"
+        || known.explains().is_some()
+        || leaves
+        || held
+        || moved_since(&run, &known, &row.asked_at)
+    {
         return Ok(());
     }
     drop(session);
@@ -442,6 +532,11 @@ pub async fn sweep() -> Result<(), DbErr> {
         };
         if let Some(reason) = gone {
             drop_question(&row, reason).await?;
+        } else if !after(Some(&row.asked_at), ago(NO_ANSWER_MINUTES))
+            && !question_sent(&database::session(), &row.run_id, &row.asked_at).await?
+        {
+            // the board stopped before the question was sent: nobody was asked
+            drop_question(&row, Reason::NotLive).await?;
         } else if !after(Some(&row.asked_at), ago(NO_ANSWER_MINUTES)) {
             let mut late = row.clone();
             late.state = state::NO_ANSWER.to_string();
@@ -473,19 +568,8 @@ async fn drop_suggestions() -> Result<(), DbErr> {
     Ok(())
 }
 
-/// Whether a person wrote on the ticket after the moment `since`.
-fn answered_since(ticket: &ticket::Model, team: &str, since: DateTime<Utc>) -> bool {
-    board::list(&ticket.comments).iter().any(|comment| {
-        let author = comment.get("author").and_then(Value::as_str).unwrap_or_default();
-        let of_an_ai = comment.get("ai").is_some_and(|ai| !ai.is_null()) || author == BOARD_AI || author == team;
-        !of_an_ai
-            && comment.get("deleted_at").is_none_or(Value::is_null)
-            && after(comment.get("at").and_then(Value::as_str), since)
-    })
-}
-
-/// Whether the suggestion of a check-in (kind `answer` or `restart`) still stands: an answer until somebody writes on
-/// the ticket, the team writes again or the run ends; a restart while the run works and still has not answered.
+/// Whether the suggestion of a check-in (kind `answer` or `restart`) still stands: an answer until a person's words
+/// reach the run, the team writes again or the run ends; a restart while the run has shown nothing since the question.
 ///
 /// # Errors
 ///
@@ -510,16 +594,21 @@ pub async fn still_fits(row: &board_action::Model) -> Result<bool, DbErr> {
     }
     if row.kind == Kind::Restart.word() {
         let held = board::Board::load(&session, &row.project_id).await?.held(&row.ticket_id).release.is_some();
-        return Ok(mine.state == state::NO_ANSWER && run.state == "running" && !run.paused && !held);
+        let known = known::gather(&session, &run, &ticket).await?;
+        let hangs = known.explains().is_none() && !moved_since(&run, &known, &mine.asked_at);
+        return Ok(mine.state == state::NO_ANSWER && run.state == "running" && hangs && !held);
     }
-    let since = at(mine.answered_at.as_deref());
-    Ok(since.is_some_and(|since| !answered_since(&ticket, &mine.team, since)))
+    let Some(since) = at(mine.answered_at.as_deref()) else { return Ok(false) };
+    Ok(!heard_since(&session, &run, since).await?)
 }
 
 /// The team's words as a comment on its ticket, so that a question of a team that cannot go on stays there.
 async fn comment(row: &board_checkin::Model, text: &str) {
     let session = database::session();
-    let meta = Map::from_iter([("ai".to_string(), json!({"run_id": row.run_id, "checkin_id": row.id}))]);
+    let member = run_of(&session, &row.run_id).await.ok().flatten().map(|run| run.member_id);
+    // with the member a reply under this comment asks the team again, as under its other comments
+    let ai = json!({"run_id": row.run_id, "checkin_id": row.id, "member_id": member});
+    let meta = Map::from_iter([("ai".to_string(), ai)]);
     let wrote = svc_tickets::add_comment(&session, &row.ticket_id, text, &row.team, Some(&meta)).await;
     if let Err(err) = wrote {
         tracing::warn!(target: "kanban.ai.checkin", "No comment on {} from check-in {}: {err}", row.ticket_id, row.id);
@@ -546,8 +635,11 @@ pub async fn status(run_id: &str, text: &str, blocked: bool) -> Result<(), Error
     let ticket_id = run.ticket_id.clone().unwrap_or_default();
     let rows = of_run(&session, run_id).await?;
     // an answer that comes late is still the answer
-    let asked =
-        rows.first().filter(|r| !r.question.is_empty() && [state::ASKED, state::NO_ANSWER].contains(&r.state.as_str()));
+    // the newest question, even when a look or a press that asked nothing came after it
+    let asked = rows
+        .iter()
+        .find(|r| !r.question.is_empty())
+        .filter(|r| [state::ASKED, state::NO_ANSWER].contains(&r.state.as_str()));
     if let Some(asked) = asked {
         let mut row = asked.clone();
         row.state = state::ANSWERED.to_string();
@@ -592,6 +684,12 @@ pub async fn status(run_id: &str, text: &str, blocked: bool) -> Result<(), Error
 /// A team that was asked and cannot go on: its words go on the ticket and wait under "Needs your yes".
 async fn suggest_answer(row: &board_checkin::Model, text: &str) -> Result<(), DbErr> {
     comment(row, text).await;
+    let session = database::session();
+    // a running release only gets asked and told: the driver decides what happens to its tickets
+    if board::Board::load(&session, &row.project_id).await?.held(&row.ticket_id).release.is_some() {
+        return Ok(());
+    }
+    drop(session);
     let change = json!({
         "run_id": row.run_id,
         "checkin_id": row.id,

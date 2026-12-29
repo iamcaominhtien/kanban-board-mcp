@@ -2924,6 +2924,7 @@ function TicketModalInner({
                               const saved = await addCommentMutation.mutateAsync({
                                 ticketId: ticket.id,
                                 text: t,
+                                aiIntent: 'work',
                                 author:
                                   assigneeMember && (assigneeMember.kind ?? 'human') === 'human'
                                     ? assigneeMember.name
