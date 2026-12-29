@@ -120,6 +120,9 @@ export default {
         await tab.goto(`${s.server.base}/?proj=nope&new=ticket`);
         await tab.getByText('That project is not there any more').waitFor({ timeout: 20000 });
         if (await tab.getByPlaceholder('Ticket title…').count()) throw new Error('a new ticket form opened in another project');
+        // an id the address made up is not the one the app keeps
+        const kept = await tab.evaluate(() => localStorage.getItem('activeProjectId'));
+        if (!(await api('get', '/projects')).some((x) => x.id === kept)) throw new Error(`the app keeps the project ${kept}`);
         // the column asked for stays in sight in a narrow window, also while the board fills
         await tab.setViewportSize({ width: 1280, height: 800 });
         await tab.goto(`${s.server.base}/?proj=${alpha.id}&column=done`);
