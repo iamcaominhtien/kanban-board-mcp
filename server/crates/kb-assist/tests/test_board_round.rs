@@ -5,6 +5,7 @@ mod common;
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
 use kb_assist::assistant::{health, round};
+use kb_base::events;
 use kb_db::database;
 use kb_db::entities::{ai_account, ai_digest, ai_run, ai_team, ai_usage, board_round, ticket};
 use kb_db::sea_orm::ActiveValue::Set;
@@ -204,9 +205,17 @@ async fn without_ai_the_round_still_counts() {
     let _guard = init().await;
     let (pid, _team) = common::board().await;
     urgent_ticket(&pid, "Ship it").await;
+    let listening = events::subscribe();
     round::check_now(&pid, BY).await.expect("the round");
     let full = rounds(&pid, "full").await;
     assert_eq!((full[0].ai.as_str(), full[0].found, full[0].new), ("off", 1, 1));
+    // the end of the round is told to the open pages
+    let told: Vec<Value> = std::iter::from_fn(|| listening.try_recv())
+        .filter_map(|text| serde_json::from_str(&text).ok())
+        .filter(|event: &Value| event["type"] == "board_ai.round")
+        .collect();
+    events::unsubscribe(&listening);
+    assert_eq!(told, [json!({"type": "board_ai.round", "project_id": pid, "id": full[0].id})]);
     assert!(runs(&pid).await.is_empty());
     let session = database::session();
     let digest = ai_digest::Entity::find().filter(ai_digest::Column::ProjectId.eq(&pid)).all(&session).await;

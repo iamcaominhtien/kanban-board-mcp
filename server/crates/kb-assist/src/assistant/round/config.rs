@@ -290,6 +290,35 @@ mod tests {
     }
 
     #[test]
+    fn a_value_out_of_range_is_refused_with_its_field() {
+        for (key, fine, wrong) in [
+            (
+                "every_minutes",
+                vec![json!(0), json!(15), json!(240)],
+                vec![json!(14), json!(241), json!(-1), json!(37.5)],
+            ),
+            ("time", vec![json!("08:00"), json!("8:05")], vec![json!("8"), json!("24:00"), json!("08:60")]),
+            ("days", vec![json!([]), json!([0, 6])], vec![json!([7]), json!("Mon")]),
+            ("ai", vec![json!(true), json!(false)], vec![json!("yes")]),
+            ("model", vec![json!("haiku"), json!("opus")], vec![json!("gpt")]),
+            ("effort", vec![json!("low"), json!("high")], vec![json!("max")]),
+            ("stuck_days", vec![json!(1), json!(60)], vec![json!(0), json!(61)]),
+            ("wip_limit", vec![json!(1), json!(20)], vec![json!(0), json!(21), json!(-1)]),
+            ("max_insights", vec![json!(1), json!(20)], vec![json!(0), json!(21)]),
+        ] {
+            let one = |value: &Value| Map::from_iter([(key.to_string(), value.clone())]);
+            for value in fine {
+                assert_eq!(check(&one(&value)).map_err(|e| e.to_string()), Ok(one(&value)), "{key}={value}");
+            }
+            for value in wrong {
+                let refused = check(&one(&value)).expect_err("out of range");
+                assert_eq!(refused.status.as_u16(), 422, "{key}={value}");
+                assert!(refused.to_string().contains(&format!("health.{key} must be")), "{key}={value}: {refused}");
+            }
+        }
+    }
+
+    #[test]
     fn a_full_round_comes_on_working_days_at_its_time() {
         let cfg = config(json!({}));
         // 2027-01-03 is a Sunday, 2027-01-04 a Monday
