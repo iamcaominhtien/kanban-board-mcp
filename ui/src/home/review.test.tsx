@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { showColumn, type HomeAction } from './actions';
-import { doFromHome, type AppSurface } from './fromHome';
+import { doFromHome, openCard, type AppSurface, type CardSurface } from './fromHome';
 import HomeApp from './HomeApp';
 import { Line } from './notices';
 import { SETTINGS_KEY } from './settings';
@@ -412,5 +412,65 @@ describe('the widgets this version draws', () => {
     expect(WIDGETS.map((w) => w.id)).toEqual(['open_board', 'new_ticket']);
     for (const widget of WIDGETS) expect(widgetOf(widget.id)).toBe(widget);
     expect(widgetOf('claude_usage')).toBeUndefined();
+  });
+});
+
+describe('a card clicked on Home, while the server is asked for its ticket', () => {
+  const surface = (over: Partial<CardSurface> = {}) => ({
+    read: vi.fn(() => Promise.resolve({ projectId: 'p2' })),
+    latest: () => true,
+    draft: () => false,
+    keepDraft: vi.fn(),
+    show: vi.fn(),
+    say: vi.fn(),
+    ...over,
+  });
+
+  it('opens it in its project', async () => {
+    const app = surface();
+    await openCard('NHA-1', app);
+    expect(app.show).toHaveBeenCalledWith('p2');
+    expect(app.say).not.toHaveBeenCalled();
+  });
+
+  it('says it may be deleted only when the server says it is not there', async () => {
+    const gone = surface({ read: () => Promise.reject(Object.assign(new Error(), { response: { status: 404 } })) });
+    await openCard('NHA-1', gone);
+    expect(gone.say).toHaveBeenCalledWith('NHA-1 could not be opened', 'It may have been deleted.');
+    const down = surface({ read: () => Promise.reject(new Error('timeout')) });
+    await openCard('NHA-1', down);
+    expect(down.say).toHaveBeenCalledWith('NHA-1 could not be opened', 'The server did not answer.');
+    expect(down.show).not.toHaveBeenCalled();
+  });
+
+  it('keeps a new ticket typed meanwhile, and gives way to a later click', async () => {
+    const typed = surface({ draft: () => true });
+    await openCard('NHA-1', typed);
+    expect(typed.keepDraft).toHaveBeenCalled();
+    expect(typed.show).not.toHaveBeenCalled();
+    const older = surface({ latest: () => false });
+    await openCard('NHA-1', older);
+    expect(older.show).not.toHaveBeenCalled();
+    expect(older.keepDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe('a line about waiting changes that goes while it has the focus', () => {
+  it('lets the changes play, since no blur is told of it', async () => {
+    const matches = Element.prototype.matches;
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return selector === ':focus-visible' || matches.call(this, selector);
+    });
+    await open();
+    act(() => screen.getByRole('button', { name: /^KAN-1,/ }).focus());
+    board = () => snapshot({ columns: columns(ticket('KAN-1'), ticket('KAN-2')) });
+    await wait(5000);
+    act(() => screen.getByRole('button', { name: 'Show now' }).focus());
+    // another project starts to wait: its button takes the line's place
+    board = () =>
+      snapshot({ projects: [KAN, { ...NHA, waits: 1 }], columns: columns(ticket('KAN-1'), ticket('KAN-2')) });
+    await wait(5000);
+    expect(screen.queryByRole('button', { name: 'Show now' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^KAN-2,/ })).toBeTruthy();
   });
 });

@@ -18,6 +18,36 @@ export interface AppSurface {
   showColumn: (status: string) => void;
 }
 
+/** What showing the ticket of a card needs of the app. */
+export interface CardSurface {
+  /** Asks the server for the ticket. */
+  read: (ticket: string) => Promise<{ projectId: string }>;
+  /** False once something else was clicked on Home. */
+  latest: () => boolean;
+  /** Read when the answer is there: the New Ticket form may have been typed in while waiting. */
+  draft: () => boolean;
+  keepDraft: () => void;
+  /** Shows the ticket in its project. */
+  show: (project: string) => void;
+  say: (title: string, words: string) => void;
+}
+
+/** Opens the ticket a card of Home names, once the server says it is there. */
+export async function openCard(id: string, app: CardSurface): Promise<void> {
+  let ticket;
+  try {
+    ticket = await app.read(id);
+  } catch (error) {
+    const status = (error as { response?: { status?: number } } | null)?.response?.status;
+    const why = status === 404 ? 'It may have been deleted.' : 'The server did not answer.';
+    if (app.latest()) app.say(`${id} could not be opened`, why);
+    return;
+  }
+  if (!app.latest()) return;
+  if (app.draft()) return app.keepDraft();
+  app.show(ticket.projectId);
+}
+
 /** Does `action` with what the app can do. */
 export function doFromHome(action: HomeAction, app: AppSurface): void {
   // another ticket, project or window over that form would throw its words away

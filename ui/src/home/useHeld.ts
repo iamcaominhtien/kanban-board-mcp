@@ -79,6 +79,10 @@ export function useHeld(latest: HomeColumn[], question: string, off = false) {
   useEffect(() => {
     if (off) release();
   }, [off]);
+  // a line that goes takes the focus with it, and no blur is told of it
+  useEffect(() => {
+    if (focus && !document.activeElement?.closest('[data-hold]')) setFocus(false);
+  }, [focus, latest]);
   const holding = !off && (pointer || focus);
   const waiting = shown.current.question === question ? changesBetween(shown.current.columns, latest) : 0;
   if (!holding || !waiting) shown.current = { question, columns: latest };

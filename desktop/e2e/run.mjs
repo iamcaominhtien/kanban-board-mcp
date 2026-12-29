@@ -101,6 +101,7 @@ try {
     assert.equal(projects.status, 200);
     assert.equal(projects.body.length, 1, 'the project made in the window is on the app\'s server');
     ctx.projectId = projects.body[0].id;
+    ctx.projectName = projects.body[0].name;
   });
 
   await step('set up: members Me and Ada, seven published pages, quiet hours off, the notifier has its cursor', async () => {
@@ -456,7 +457,51 @@ try {
     const opened = app.electron.waitForEvent('window', { timeout: 30000 });
     await card.click();
     app.page = await opened;
-    await app.page.getByRole('dialog').getByText('Seen on Home').first().waitFor({ timeout: 30000 });
+    const openedTicket = () => app.page.getByRole('dialog').getByText('Seen on Home').first();
+    await openedTicket().waitFor({ timeout: 30000 });
+    const secret = await app.page.evaluate(() => window.electronAPI.getApiSecret());
+    assert.ok(secret.length > 0, 'the app window can change the board');
+
+    // a closed window and another project than the one the app had: it waits for the projects, then does the click
+    const project = await user('POST', '/projects', { name: 'Second', prefix: 'SEC', color: '#22c55e' });
+    assert.ok(project.status < 300, JSON.stringify(project.body));
+    assert.ok((await user('POST', `/projects/${project.body.id}/tickets`, { title: 'Only in the second' })).status < 300);
+    await homePage.reload();
+    await homePage.locator('.dchip-proj').click();
+    await homePage.getByRole('menuitemradio', { name: /^Second/ }).click();
+    const fromClosed = async (button) => {
+      await app.page.close();
+      const window = app.electron.waitForEvent('window', { timeout: 30000 });
+      await homePage.getByRole('button', { name: button }).click();
+      app.page = await window;
+    };
+    const onSecond = async () => {
+      await app.page.getByText('Only in the second').first().waitFor({ timeout: 30000 });
+      assert.equal(await app.page.getByText('That project is not there any more').count(), 0);
+    };
+    await fromClosed('Open board');
+    await onSecond();
+    await homePage.locator('.dchip-proj').click();
+    await homePage.getByRole('menuitemradio', { name: new RegExp(`^${ctx.projectName}`) }).click();
+    await card.waitFor();
+    await fromClosed('New ticket');
+    await app.page.getByPlaceholder('Ticket title…').waitFor({ timeout: 30000 });
+    await app.page.getByRole('button', { name: 'Cancel' }).click();
+    await app.page.getByText('Seen on Home').first().waitFor();
+
+    // the app's page is still listened to after it reloads, and after a navigation the app refuses
+    const clickReaches = async () => {
+      await card.click();
+      await openedTicket().waitFor({ timeout: 30000 });
+    };
+    await app.page.reload();
+    await app.page.getByText('Seen on Home').first().waitFor({ timeout: 30000 });
+    await clickReaches();
+    await app.page.reload();
+    await app.page.getByText('Seen on Home').first().waitFor({ timeout: 30000 });
+    await app.page.evaluate(() => { window.location.href = 'https://example.invalid/'; });
+    await sleep(1000);
+    await clickReaches();
     await homePage.close();
   });
 

@@ -125,7 +125,7 @@ test('what the main process tells its windows reaches Home while it is open', ()
   assert.deepStrictEqual(told, [['backend-ready', 8123]]);
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.strictEqual(main.match(/home\.tell\('backend-ready'/g).length, 2);
-  assert.match(main, /home\.reloading\(/);
+  assert.match(main, /on\('did-navigate', \(\) => home\.reloading\(/);
   const preload = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
   // a server that starts again takes another port: a window that heard the first one must hear the next
   assert.match(preload, /ipcRenderer\.on\('backend-ready'/);

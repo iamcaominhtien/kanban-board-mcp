@@ -44,6 +44,16 @@ export default {
       await p.getByRole('button', { name: 'New ticket' }).waitFor();
       const painting = await p.locator('img.desk-paint').evaluate((img) => img.naturalWidth);
       if (!painting) throw new Error('the painting did not load');
+      // a widget's words stand at its foot, under the drawing
+      for (const name of ['Open board', 'New ticket']) {
+        const widget = await p.locator(`section[aria-label="${name}"]`).boundingBox();
+        const words = await p.locator(`section[aria-label="${name}"] .wg-p > :last-child`).boundingBox();
+        const under = widget.y + widget.height - (words.y + words.height);
+        if (under > 30) throw new Error(`the words of "${name}" end ${under} px above its foot`);
+      }
+      // the letters are as wide as on the design pages, which load the font without its optical sizes
+      const sizing = await chip('Alpha last').evaluate((button) => getComputedStyle(button).fontOpticalSizing);
+      if (sizing !== 'none') throw new Error(`optical sizing is ${sizing}`);
       await s.shot('board');
     });
     await s.step('a click on a card opens that ticket in the app', async () => {

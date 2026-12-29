@@ -36,6 +36,7 @@ const {
   askBeforeLosingDrafts,
   copyText,
   pickDataFolder,
+  mayChangeBoard,
 } = require('./main-helpers');
 const { createHomeWindow } = require('./home-window');
 
@@ -322,9 +323,7 @@ function createWindow() {
   }
 
   const appPage = mainWindow.webContents;
-  appPage.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) home.reloading(appPage);
-  });
+  appPage.on('did-navigate', () => home.reloading(appPage));
   mainWindow.on('closed', () => {
     mainWindow = null;
     refreshMenu();
@@ -576,10 +575,7 @@ ipcMain.handle('get-backend-port', () => backendPort);
 // IPC: the page asks for the secret that lets it change the board (server/api_secret.py). Synchronous, so the first
 // request already carries it; only the app's own window gets an answer.
 ipcMain.on('get-api-secret', (event) => {
-  const own =
-    (mainWindow && event.sender === mainWindow.webContents) ||
-    [...docsWindows].some((w) => !w.isDestroyed() && event.sender === w.webContents);
-  event.returnValue = own ? apiSecret : '';
+  event.returnValue = mayChangeBoard(event.sender, mainWindow, docsWindows) ? apiSecret : '';
 });
 
 // IPC: renderer asks to start the backend again after a failure ("Try again" on the splash)

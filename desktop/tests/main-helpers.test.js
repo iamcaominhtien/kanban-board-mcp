@@ -18,6 +18,7 @@ const {
   shouldRunVscodeSetup,
   shouldWriteSetupFlag,
   terminateBackendProcess,
+  mayChangeBoard,
 } = require('../main-helpers');
 
 test('buildBackendLaunchSpec uses packaged binary and user data db path', () => {
@@ -417,4 +418,19 @@ test('the data folder dialog starts where the person picked last and remembers t
   assert.deepEqual(remembered, [path.join('/data', 'boards')]);
   assert.equal(await pickDataFolder(answer({ canceled: true, filePaths: [] }), 'win', '/home/me', (d) => remembered.push(d)), null);
   assert.equal(remembered.length, 1);
+});
+
+test('only the app window and its Docs windows get the secret that lets a page change the board', () => {
+  const window = (destroyed = false) => ({ webContents: {}, isDestroyed: () => destroyed });
+  const [main, popout, home, closed] = [window(), window(), window(), window(true)];
+  const asks = (sender) => mayChangeBoard(sender, main, new Set([popout, closed]));
+  assert.strictEqual(asks(main.webContents), true);
+  assert.strictEqual(asks(popout.webContents), true);
+  // Home only reads; a page of anyone else is no window of the app
+  assert.strictEqual(asks(home.webContents), false);
+  assert.strictEqual(asks({}), false);
+  assert.strictEqual(asks(closed.webContents), false);
+  assert.strictEqual(mayChangeBoard(main.webContents, null, new Set()), false);
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../main.js'), 'utf8');
+  assert.match(source, /mayChangeBoard\(event\.sender, mainWindow, docsWindows\)/);
 });

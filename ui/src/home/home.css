@@ -11,6 +11,8 @@ body:has(.desk) {
   position: relative;
   overflow: hidden;
   font-family: var(--font-head);
+  /* the design pages load the heading face without optical sizes: with them, every word is a tenth wider */
+  font-optical-sizing: none;
   font-size: var(--text-14);
   line-height: var(--leading-body);
   color: var(--night);
@@ -755,6 +757,10 @@ body:has(.desk) {
   --mark-room: var(--space-4);
   padding-top: var(--mark-room);
   margin-top: calc(var(--cut-top, 0px) - var(--mark-room));
+}
+/* the words of a widget stand at its foot (`.low`): the margin that pushes them there stays */
+.desk .wg-b.low {
+  margin-top: auto;
 }
 /*
  * The marks of the line after the last one stand above its box, so the foot of the box is cut: as far as the
