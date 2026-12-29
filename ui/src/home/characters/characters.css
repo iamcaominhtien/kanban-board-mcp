@@ -159,7 +159,7 @@
   pointer-events: none;
   visibility: hidden;
 }
-.desk section:nth-last-of-type(-n + 2) .cast-tip {
+.desk .tip-left .cast-tip {
   left: auto;
   right: calc(100% + var(--space-14));
 }

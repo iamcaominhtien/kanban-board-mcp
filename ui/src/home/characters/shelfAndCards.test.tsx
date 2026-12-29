@@ -90,4 +90,28 @@ describe('a card with a character, and the shelf', () => {
     expect(whole?.textContent).toContain('Its own work');
     expect(whole?.querySelector('.cast')).not.toBeNull();
   });
+
+  it('opens the words on pointing to the side that has room, also in an upright window', async () => {
+    vi.useFakeTimers();
+    URL.revokeObjectURL = vi.fn();
+    window.innerWidth = 1000;
+    window.innerHeight = 1600;
+    const sides = ['in-progress', 'review', 'testing'].map((status, i) =>
+      ticket(`KAN-${i + 1}`, `Ticket ${i + 1}`, {
+        status: status as 'testing',
+        worker: { kind: 'team', name: 'Backend team', color: null, role: 'dev', state: 'work' },
+      }),
+    );
+    const sample = CAST_SAMPLES['cast.card.work'];
+    const kept = sample.readings;
+    sample.readings = [reading(sides)];
+    try {
+      render(<CastPage state="cast.card.work" />);
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      const left = (key: string) => document.querySelector(`.tk[data-key="${key}"]`)!.classList.contains('tip-left');
+      expect([left('KAN-1'), left('KAN-2'), left('KAN-3')]).toEqual([false, true, false]);
+    } finally {
+      sample.readings = kept;
+    }
+  });
 });

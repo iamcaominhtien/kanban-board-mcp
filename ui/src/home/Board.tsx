@@ -102,6 +102,9 @@ export function laidOut(box: Box, list: HomeColumn[], rows: number, reviews: Rea
   return { drawn, stay: staying(drawn, changedAt(cast.log), MOVERS) };
 }
 
+/** How far the words on pointing reach past a card: the space beside it and their widest (`tokens.css`). */
+const TIP_REACH = 14 + 280;
+
 interface ColumnProps extends Omit<BoardProps, 'columns' | 'rows' | 'question' | 'still' | 'reviews'> {
   column: HomeColumn;
   cards: CardView[];
@@ -114,6 +117,8 @@ interface ColumnProps extends Omit<BoardProps, 'columns' | 'rows' | 'question' |
 /** A head and the cards under it. */
 function Column({ box, column, cards, stay, index, floor, state, now, off, onOpenTicket, onOpenColumn }: ColumnProps) {
   const at = columnAt(box, index);
+  // an upright window has two rows of columns, so the side follows the place and not the column's number
+  const tipLeft = at.x + CELL * 2 + GAP + TIP_REACH > box.width;
   const shown = fill(cards, floor - at.cards, column.status, stay);
   const count = state === 'ready' ? countOf(column.total, shown.length) : '';
   let y = at.cards;
@@ -136,7 +141,17 @@ function Column({ box, column, cards, stay, index, floor, state, now, off, onOpe
         const top = y;
         y += (whole ? CELL : HALF) + GAP;
         return (
-          <Card key={card.key} card={card} whole={whole} x={at.x} y={top} now={now} off={off} onOpen={onOpenTicket} />
+          <Card
+            key={card.key}
+            card={card}
+            whole={whole}
+            x={at.x}
+            y={top}
+            now={now}
+            off={off}
+            onOpen={onOpenTicket}
+            tipLeft={tipLeft}
+          />
         );
       })}
     </section>

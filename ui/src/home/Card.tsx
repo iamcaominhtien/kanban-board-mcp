@@ -88,10 +88,12 @@ export interface CardProps {
   /** No connection: the card opens nothing. */
   off: boolean;
   onOpen: (key: string) => void;
+  /** No room on the right: the words on pointing open to the left. */
+  tipLeft?: boolean;
 }
 
 /** A card at `x`, `y`; a click opens its ticket in the app. */
-export function Card({ card, whole, x, y, now, off, onOpen }: CardProps) {
+export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false }: CardProps) {
   const tone = card.tone ? ` tk-${card.tone}` : '';
   const { cast } = card;
   const who = cast ? nameOf(cast.role, card.team, cast.state) : undefined;
@@ -100,6 +102,7 @@ export function Card({ card, whole, x, y, now, off, onOpen }: CardProps) {
   const said = cast && nameOf(cast.role, label.includes(card.team) ? '' : card.team, cast.state);
   let shape = whole ? ' tk-whole' : '';
   if (cast) shape += whole ? ' tk-cast' : ' tk-face';
+  if (cast && tipLeft) shape += ' tip-left';
   return (
     <button
       type="button"
