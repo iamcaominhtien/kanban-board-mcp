@@ -239,8 +239,9 @@ impl Session {
     /// this: written from a copy read earlier, it puts the others back as they were. `None` when there is no such row.
     ///
     /// # Errors
-    /// What `change` refuses with, or a database error. Either way the transaction is rolled back, with whatever this
-    /// session had written and not committed.
+    /// What `change` refuses with, or a database error. After a refusal or a failed save the transaction is rolled
+    /// back, with whatever this session had written and not committed; when the row could not be read it is left as
+    /// [`Self::read_for_edit`] leaves it.
     pub async fn change_row<E, K, X>(
         &self,
         id: K,
