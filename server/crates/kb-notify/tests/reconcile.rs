@@ -79,8 +79,22 @@ async fn reconcile_closes_what_no_longer_needs_a_person_and_says_why() {
         &[("diagnosis", json!(r#"{"cleared_at": "x", "cleared_why": "Someone chose to wait"}"#))],
     )
     .await;
-    // queued for a paused team: a run of no team is failed by the server's own queue tick, at a time of its choosing
+    // queued for a paused team: a run of no team is failed by the server's own queue tick, at a time of its choosing.
+    // So the team is there, paused, before the run is, and so are the settings the tick writes when a project has none
+    insert(&db, "ai_project_settings", &[("project_id", json!("p1"))]).await;
     member(&db, "team_paused", "p1", "Paused team", "ai", "member").await;
+    insert(
+        &db,
+        "ai_team",
+        &[
+            ("id", json!("team_paused")),
+            ("project_id", json!("p1")),
+            ("paused", json!(1)),
+            ("created_at", json!(at(-9))),
+            ("updated_at", json!(at(-9))),
+        ],
+    )
+    .await;
     ai_run(&db, "r_queued", "p1", None, "queued", &[("member_id", json!("team_paused"))]).await;
     ai_run(
         &db,
@@ -120,25 +134,12 @@ async fn reconcile_closes_what_no_longer_needs_a_person_and_says_why() {
         ],
     )
     .await;
-    insert(&db, "ai_project_settings", &[("project_id", json!("p1"))]).await;
     insert(
         &db,
         "ai_team",
         &[
             ("id", json!("team_ok")),
             ("project_id", json!("p1")),
-            ("created_at", json!(at(-9))),
-            ("updated_at", json!(at(-9))),
-        ],
-    )
-    .await;
-    insert(
-        &db,
-        "ai_team",
-        &[
-            ("id", json!("team_paused")),
-            ("project_id", json!("p1")),
-            ("paused", json!(1)),
             ("created_at", json!(at(-9))),
             ("updated_at", json!(at(-9))),
         ],

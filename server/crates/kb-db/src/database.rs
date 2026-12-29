@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use sea_orm::sqlx::{self, ConnectOptions as _, Connection as _};
 use sea_orm::{
-    ActiveModelTrait, ConnectionTrait, DatabaseConnection, DbBackend, DbErr, EntityTrait, Statement, TransactionTrait,
+    ActiveModelTrait, ConnectionTrait, DatabaseConnection, DbBackend, DbErr, EntityTrait, SqliteTransactionMode,
+    Statement, TransactionOptions, TransactionTrait,
 };
 use serde_json::{Map, Value, json};
 
@@ -197,7 +198,11 @@ pub async fn init_db() -> Result<(), DatabaseError> {
     if conn.get_database_backend() == DbBackend::Sqlite {
         conn.execute_unprepared("PRAGMA journal_mode=WAL").await?;
     }
-    let txn = conn.begin().await?;
+    // SQLite: the write lock is taken at the start, where a busy database is waited for. A transaction that reads
+    // first and writes later fails at once ("database is locked") when another program writes in between.
+    let options =
+        TransactionOptions { sqlite_transaction_mode: Some(SqliteTransactionMode::Immediate), ..Default::default() };
+    let txn = conn.begin_with_options(options).await?;
     let state = schema::schema_state(&txn).await?;
     match state.state {
         "empty" => schema::create_schema(&txn).await?,
