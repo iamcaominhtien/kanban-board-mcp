@@ -80,17 +80,35 @@ function Again({
 }
 
 /** The mark on a ticket; nothing when no choice was taken for it. */
-export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; onOpen: (key: string) => void }>) {
+export function ChosenForYou({
+  ticketId,
+  onOpen,
+  variant = 'mark',
+  change: changeable = 'on',
+  empty = 'Nothing was chosen for you.',
+}: Readonly<{
+  ticketId: string;
+  onOpen: (key: string) => void;
+  /** `mark`: a link that opens the list; `page`: the list itself, as a part of the release page. */
+  variant?: 'mark' | 'page';
+  /** Whether a choice can be changed from here: `off` shows the link without doing anything, `none` leaves it out. */
+  change?: 'on' | 'off' | 'none';
+  /** What the page variant says with no choice in its list. */
+  empty?: string;
+}>) {
+  const paged = variant === 'page';
   const qc = useQueryClient();
-  const { data } = useChosen(ticketId);
-  const [open, setOpen] = useState(false);
+  const { data, isError } = useChosen(ticketId);
+  const [unfolded, setUnfolded] = useState(false);
+  const open = paged || unfolded;
   const [again, setAgain] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ choice: Choice; key: string } | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEscape(ref, (e) => {
-    if (!open) return;
+    // on the page the list itself cannot be closed: Esc then leaves the page
+    if (!open || (paged && !again)) return;
     // one step back: the question, then the list; the ticket stays open
     e.preventDefault();
     e.stopPropagation();
@@ -98,12 +116,12 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
       setAgain(null);
       // the list comes back: the focus with it
       requestAnimationFrame(() => ref.current?.querySelector<HTMLButtonElement>('.ch-list button')?.focus());
-    } else setOpen(false);
+    } else setUnfolded(false);
     setAsked(null);
   });
   useEffect(() => {
-    if (open) ref.current?.querySelector<HTMLButtonElement>('.ch-list button')?.focus();
-  }, [open]);
+    if (unfolded) ref.current?.querySelector<HTMLButtonElement>('.ch-list button')?.focus();
+  }, [unfolded]);
   useEffect(
     () =>
       subscribeSSE((message) => {
@@ -118,7 +136,7 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
   }, [said]);
 
   // the line of what a change came to stays when the choice has left the list
-  if (!data?.length && !said) return null;
+  if (!paged && !data?.length && !said) return null;
 
   const change = async (choice: Choice, key: string) => {
     const label = choice.options.find((o) => o.key === key)?.label ?? key;
@@ -149,14 +167,18 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
 
   return (
     <div className="rl rl-stack ch" ref={ref}>
-      <div>
-        <button type="button" className="rl-link" aria-expanded={open} onClick={() => setOpen(!open)}>
-          Chosen for you
-        </button>
-      </div>
+      {!paged && (
+        <div>
+          <button type="button" className="rl-link" aria-expanded={open} onClick={() => setUnfolded(!open)}>
+            Chosen for you
+          </button>
+        </div>
+      )}
       {open && (
         <>
           <h3>Chosen for you, easy to change</h3>
+          {paged && data?.length === 0 && <p className="rl-muted">{empty}</p>}
+          {paged && !data && isError && <p className="rl-muted">Couldn&apos;t load what was chosen.</p>}
           {/* the question takes the list's place */}
           <ul className="ch-list" hidden={again !== null}>
             {(data ?? []).map((choice) => (
@@ -168,8 +190,9 @@ export function ChosenForYou({ ticketId, onOpen }: Readonly<{ ticketId: string; 
                     <span className="rl-muted">{choice.version} is released, so this choice does not change.</span>
                   )}
                 </div>
-                {choice.canChange && (
+                {choice.canChange && changeable !== 'none' && (
                   <TextLink
+                    why={changeable === 'off' ? 'Not connected' : null}
                     onClick={() => {
                       setSaid(null);
                       setAgain(again === choice.questionId ? null : choice.questionId);

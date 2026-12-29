@@ -533,15 +533,30 @@ describe('go.seen: the pictures', () => {
     await shows('11 pictures');
   });
 
-  it('before the last pass: they are taken again, and a look does not count', async () => {
+  it('before the last pass: they are taken again, and a look is noted but does not tick the line', async () => {
     show(beforeGo({ pictures: [picture(1)] }));
     await shows('The last pass takes them again.');
     press(/Picture: Step 1/);
-    expect(posted('seen')).toHaveLength(0);
+    await waitFor(() => expect(posted('seen')).toEqual([['/releases/KAN-200/seen', { pictures: ['/uploads/1.png'] }]]));
+    expect(words()).not.toContain('You have seen the pictures.');
   });
 
   it('none yet: says when the first comes', async () => {
     show(beforeGo());
     await shows('No picture yet. The first comes when a ticket joins.');
+  });
+});
+
+describe('the words of "Not yet"', () => {
+  it('stay in the field when Esc or "Cancel" puts it away', async () => {
+    show(beforeGo());
+    await shows('Before it goes out, 0 of 6');
+    press('Not yet');
+    const field = () => screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(field(), { target: { value: 'The filter is gone on a phone.' } });
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    press('Not yet');
+    expect(field().value).toBe('The filter is gone on a phone.');
   });
 });

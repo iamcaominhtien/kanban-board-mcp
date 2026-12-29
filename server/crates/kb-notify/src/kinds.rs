@@ -55,6 +55,7 @@ pub static KINDS: &[Kind] = &[
     kind("access_request", "Someone asked for access to Docs", false, false, false),
     kind("day_card", "The day in one card", false, false, false),
     kind("morning_note", "The morning note of a release", false, false, false),
+    kind("first_part", "The first part of a release is ready", false, false, false),
     kind("window_wait", "Runs wait for the next usage window", false, false, false),
     kind("lesson", "An AI proposed a lesson for the project", false, false, false),
 ];

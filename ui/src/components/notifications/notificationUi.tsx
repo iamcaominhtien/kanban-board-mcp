@@ -11,6 +11,7 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   plug: <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />,
+  flag: <path d="M6 21V4M6 4.5h11l-2.5 4L17 12.5H6" />,
   triangle: (
     <>
       <path d="M12 4l9 16H3L12 4z" />
@@ -163,6 +164,7 @@ const VISUALS: Record<string, Visual> = {
   schedule_started: { icon: 'calendar', ...GREEN },
   day_card: { icon: 'sun', ...AMBER },
   morning_note: { icon: 'sun', ...BLUE },
+  first_part: { icon: 'flag', ...BLUE },
   run_stuck: { icon: 'clock', ...AMBER },
   board_fault: { icon: 'triangle', ...RED },
   merge_conflict: { icon: 'triangle', ...RED },

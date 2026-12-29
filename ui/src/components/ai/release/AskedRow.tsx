@@ -17,7 +17,7 @@ function isCurrent(q: Question, t: ReleaseTicket): boolean {
 }
 
 /** The newest question of the board about this ticket in this release, when it still counts. */
-function questionOf(rows: Question[] | undefined, release: Release, t: ReleaseTicket): Question | undefined {
+export function questionOf(rows: Question[] | undefined, release: Release, t: ReleaseTicket): Question | undefined {
   const about = (q: Question) => q.action?.kind === 'release_ticket' && q.action.release === release.key;
   const newest = rows
     ?.filter(about)

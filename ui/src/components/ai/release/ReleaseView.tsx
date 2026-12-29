@@ -37,7 +37,7 @@ import { AcceptWindow, AddWindow, CloseWindow, NoChecksWindow, StopWindow, openC
 import { useJustNow } from './useJustNow';
 import { useReleaseActions, type ReleaseActions } from './useReleaseActions';
 
-type Asking = { what: 'close' } | { what: 'stop' } | { what: 'add' } | { what: 'accept'; ticket: string } | null;
+export type Asking = { what: 'close' } | { what: 'stop' } | { what: 'add' } | { what: 'accept'; ticket: string } | null;
 
 const SKELETON = (
   <div className="rl-stack" aria-busy="true">
@@ -49,7 +49,7 @@ const SKELETON = (
 );
 
 /** The buttons of the release: what its state allows, each with why it is off. */
-function HeadButtons({
+export function HeadButtons({
   release,
   offline,
   actions,
@@ -148,24 +148,37 @@ function toBeforeGo() {
 const GOES_OUT = new Set(['running', 'paused', 'ready', 'handed_over', 'released']);
 
 /** What goes on in a release that is on its way, and why nothing new starts. */
-function StandingLines({
+export function StandingLines({
   standing,
   quiet,
   onAnswer,
   ready,
-}: Readonly<{ standing: Standing; quiet: boolean; onAnswer: () => void; ready: boolean }>) {
+  page = false,
+}: Readonly<{
+  standing: Standing;
+  quiet: boolean;
+  onAnswer: () => void;
+  ready: boolean;
+  /** As the release page draws it: the chip first, and "Answer" as a link in the line. */
+  page?: boolean;
+}>) {
   const { note, strong, line, asks } = standing;
   const keep = (
     <TextLink onClick={() => openSettingsAt({ page: 'ai', setting: 'ai-alone' })}>Change what you keep</TextLink>
   );
+  const answer = page && asks && !quiet ? <TextLink onClick={onAnswer}>Answer</TextLink> : undefined;
+  let action = note?.link === 'keep' ? keep : undefined;
+  action ??= answer;
   return (
     <>
+      {page && asks && <StateChip chip={{ text: 'Waits for your answer', tone: 'warn' }} mark="asks" />}
+      {page && strong && <StateChip chip={{ text: strong, tone: 'work', icon: 'pause' }} mark="rests" />}
       {note && (
-        <Note tone={note.tone} icon={note.icon} action={note.link === 'keep' ? keep : undefined}>
+        <Note tone={note.tone} icon={note.icon} action={action}>
           {note.text}
         </Note>
       )}
-      {asks && (
+      {!page && asks && (
         <div className="rl-line">
           <StateChip chip={{ text: 'Waits for your answer', tone: 'warn' }} mark="asks" />
           {!quiet && (
@@ -175,7 +188,7 @@ function StandingLines({
           )}
         </div>
       )}
-      {strong && (
+      {!page && strong && (
         <p>
           <b>{strong}</b>
         </p>
@@ -189,7 +202,8 @@ function StandingLines({
   );
 }
 
-function Notes({
+/** What stands above the list: no connection, no right, what failed, and why the release stands where it does. */
+export function Notes({
   release,
   offline,
   since,
@@ -230,7 +244,7 @@ function Notes({
  * When the control that had the focus leaves the page, the focus goes to the title of its ticket, or to the title of
  * the release: never to the top of the page.
  */
-function useKeptFocus(root: RefObject<HTMLElement | null>) {
+export function useKeptFocus(root: RefObject<HTMLElement | null>) {
   const last = useRef<{ el: HTMLElement; row: string | null } | null>(null);
   useLayoutEffect(() => {
     const was = last.current;
@@ -251,6 +265,84 @@ function useKeptFocus(root: RefObject<HTMLElement | null>) {
 function focusTitle(root: HTMLElement, row: string | null) {
   const title = row && root.querySelector<HTMLElement>(`[data-row-title="${CSS.escape(row)}"]`);
   (title || root.querySelector<HTMLElement>('[data-release-title]'))?.focus();
+}
+
+/**
+ * The windows a release asks with: no checks, not every ticket ready, stop, close, add and accept. `onDone` is told
+ * which ticket was added or accepted, once its window is closed.
+ */
+export function ReleaseDialogs({
+  release,
+  allTickets,
+  actions,
+  asking,
+  setAsking,
+  onDone,
+}: Readonly<{
+  release: Release;
+  allTickets: Ticket[];
+  actions: ReleaseActions;
+  asking: Asking;
+  setAsking: (asking: Asking) => void;
+  onDone: (key: string) => void;
+}>) {
+  const me = chosenActor() ?? 'user';
+  const accepting = asking?.what === 'accept' ? asking.ticket : null;
+  const taken = release.tickets.find((t) => t.key === accepting);
+  // the answer comes when the ticket has joined; the window closes as soon as the board has the word
+  if (accepting && taken && (taken.accepted || taken.state === 'in')) {
+    setAsking(null);
+    onDone(accepting);
+  }
+  const closeWindow = () => setAsking(null);
+  const add = async (key: string) => {
+    const why = await actions.add(key);
+    if (!why) {
+      setAsking(null);
+      onDone(key);
+    }
+    return why;
+  };
+  const close = async () => {
+    const why = await actions.close();
+    if (!why) setAsking(null);
+    return why;
+  };
+  return (
+    <>
+      {actions.askChecks && <NoChecksWindow onClose={actions.forget} onApprove={() => void actions.approve(true)} />}
+      {actions.askTickets && (
+        <NotReadyWindow
+          release={release}
+          onClose={actions.forget}
+          onApprove={() => void actions.approve(false, true)}
+        />
+      )}
+      {asking?.what === 'stop' && release.state === 'running' && (
+        <StopWindow
+          release={release}
+          onClose={closeWindow}
+          onStop={() => {
+            closeWindow();
+            void actions.stop();
+          }}
+        />
+      )}
+      {asking?.what === 'close' && <CloseWindow release={release} onClose={closeWindow} onConfirm={close} />}
+      {asking?.what === 'add' && (
+        <AddWindow release={release} allTickets={allTickets} onClose={closeWindow} onAdd={add} />
+      )}
+      {taken && accepting && (
+        <AcceptWindow
+          release={release}
+          ticket={taken}
+          me={me}
+          onClose={closeWindow}
+          onAccept={(reason) => actions.accept(accepting, reason)}
+        />
+      )}
+    </>
+  );
 }
 
 interface ReleaseViewProps {
@@ -288,14 +380,6 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
     setToFocus(null);
     focusTitle(root.current, toFocus);
   }, [toFocus, asking, release]);
-  const accepting = asking?.what === 'accept' ? asking.ticket : null;
-  const taken = release?.tickets.find((t) => t.key === accepting);
-  // the answer comes when the ticket has joined; the window closes as soon as the board has the word
-  if (accepting && taken && (taken.accepted || taken.state === 'in')) {
-    setAsking(null);
-    setToFocus(accepting);
-  }
-
   if (!release) {
     const retry = async () => {
       setRetrying(true);
@@ -333,7 +417,6 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
   const offline = !online || query.isError;
   const quiet = offline || !release.canChange;
   const viewer = { me, now: Math.max(now, query.dataUpdatedAt), quiet };
-  const closeWindow = () => setAsking(null);
   const onApprove = () => {
     // a new press asks again: what an earlier window was told does not carry over
     actions.forget();
@@ -349,20 +432,6 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
     onOpenTicket(key);
     requestAnswerFocus(key);
   };
-  const add = async (key: string) => {
-    const why = await actions.add(key);
-    if (!why) {
-      setAsking(null);
-      setToFocus(key);
-    }
-    return why;
-  };
-  const close = async () => {
-    const why = await actions.close();
-    if (!why) setAsking(null);
-    return why;
-  };
-
   const list = release.tickets.length ? (
     <ul className="rl-tickets" key="list">
       {release.tickets.map((t) => (
@@ -446,37 +515,14 @@ export function ReleaseView({ ticket, allTickets, onOpenTicket, children, side }
           {side}
         </div>
       </div>
-      {actions.askChecks && <NoChecksWindow onClose={actions.forget} onApprove={() => void actions.approve(true)} />}
-      {actions.askTickets && (
-        <NotReadyWindow
-          release={release}
-          onClose={actions.forget}
-          onApprove={() => void actions.approve(false, true)}
-        />
-      )}
-      {asking?.what === 'stop' && release.state === 'running' && (
-        <StopWindow
-          release={release}
-          onClose={closeWindow}
-          onStop={() => {
-            closeWindow();
-            void actions.stop();
-          }}
-        />
-      )}
-      {asking?.what === 'close' && <CloseWindow release={release} onClose={closeWindow} onConfirm={close} />}
-      {asking?.what === 'add' && (
-        <AddWindow release={release} allTickets={allTickets} onClose={closeWindow} onAdd={add} />
-      )}
-      {taken && accepting && (
-        <AcceptWindow
-          release={release}
-          ticket={taken}
-          me={me}
-          onClose={closeWindow}
-          onAccept={(reason) => actions.accept(accepting, reason)}
-        />
-      )}
+      <ReleaseDialogs
+        release={release}
+        allTickets={allTickets}
+        actions={actions}
+        asking={asking}
+        setAsking={setAsking}
+        onDone={setToFocus}
+      />
     </Frame>
   );
 }

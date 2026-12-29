@@ -1006,6 +1006,121 @@ export default {
       if (started.length) throw new Error("a run started on a ticket");
     });
 
+    // Issue #500: the page of a release that is on its way, here one that paused, in a wide and a phone window.
+    await s.step("release page: the head, the road, the list at the side, the choices, and a phone", async () => {
+      await openRelease(goalRelease);
+      const page = releasePage();
+      await page.getByText("Release 7.0, branch release/7.0").waitFor();
+      await page.getByRole("heading", { name: "The road to 7.0" }).waitFor();
+      await page.getByText("0 of 3 in, 3 waiting").waitFor();
+      await page.getByRole("heading", { name: /Other\s*0 of 3/ }).waitFor();
+      await page.getByRole("heading", { name: /Before it goes out, \d of 6/ }).waitFor();
+      await page.getByRole("heading", { name: "Chosen for you, easy to change" }).waitFor();
+      // the list keeps its look where the page puts it at the side: each open line has its ring
+      const ring = await page
+        .locator(".go-line .go-mark")
+        .first()
+        .evaluate((el) => getComputedStyle(el).borderTopStyle);
+      if (ring !== "solid") throw new Error(`an open line of the list has no ring: ${ring}`);
+      // a row says its state in plain words: no other screen's chip style reaches it
+      const boxed = await page
+        .locator("[data-row] > :last-child")
+        .first()
+        .evaluate((el) => getComputedStyle(el).borderTopStyle);
+      if (boxed !== "none") throw new Error(`the state of a row is drawn as a box: ${boxed}`);
+      const asked = page.getByRole("button", { name: /^Asked you \d+ times?, chose \d+ times? for you$/ });
+      await asked.click();
+      await p.keyboard.press("Escape");
+      if ((await asked.getAttribute("aria-expanded")) !== "false") throw new Error("Esc left the list open");
+      await s.shot("page-paused");
+      await p.setViewportSize({ width: 390, height: 844 });
+      const wide = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      const cut = await page.locator(".rp-home").evaluate((el) => el.scrollWidth - el.clientWidth);
+      if (wide > 0 || cut > 0) throw new Error(`the phone window scrolls sideways: ${wide}, ${cut}`);
+      await s.shot("page-paused-phone");
+      await p.setViewportSize({ width: 1440, height: 900 });
+      await p.keyboard.press("Escape");
+      await releasePage().waitFor({ state: "detached" });
+    });
+
+    // The states a release of three waiting tickets does not reach by itself: the same page on a changed answer.
+    await s.step("release page: a ticket set aside, one ticket, forty tickets all in", async () => {
+      const read = new RegExp(`/releases/${goalRelease}$`);
+      const look = async (name, change, check) => {
+        await p.route(read, async (route) => {
+          if (route.request().method() !== "GET") return route.continue();
+          const res = await route.fetch();
+          const body = await res.json();
+          change(body);
+          await route.fulfill({ response: res, json: body });
+        });
+        await openRelease(goalRelease);
+        await check(releasePage());
+        await s.shot(name);
+        await p.keyboard.press("Escape");
+        await releasePage().waitFor({ state: "detached" });
+        await p.unroute(read);
+        await p.reload();
+      };
+      await look(
+        "page-aside",
+        (body) => {
+          Object.assign(body.tickets[0], {
+            state: "set_aside",
+            attempts: 3,
+            reason: { code: "run_failed", by: "", text: "The filter is lost on a phone." },
+          });
+        },
+        async (page) => {
+          await page.getByRole("heading", { name: /^Set aside: / }).waitFor();
+          for (const name of [/^Leave it for later/, /^Try once more/, /^Accept anyway/])
+            await page.getByRole("button", { name }).first().waitFor();
+          await page.getByText("1 set aside").waitFor();
+        },
+      );
+      await look(
+        "page-one",
+        (body) => body.tickets.splice(1),
+        (page) => page.getByText("0 of 1 in, 1 waiting").waitFor(),
+      );
+      // eleven tickets with long and Vietnamese names, in the narrower of the two desk windows: nothing is cut off
+      const names = [
+        "Giữ bộ lọc khi người dùng quay lại trang, kể cả sau khi đóng trình duyệt và mở lại vào hôm sau",
+        `Keep the filter ${"and the sort order ".repeat(8)}`,
+      ];
+      await p.setViewportSize({ width: 1280, height: 900 });
+      await look(
+        "page-eleven",
+        (body) => {
+          const [first] = body.tickets;
+          body.tickets = Array.from({ length: 11 }, (_, n) => ({
+            ...first,
+            key: `${first.key}0${n}`,
+            title: names[n] ?? first.title,
+          }));
+        },
+        async (page) => {
+          await page.getByText("0 of 11 in, 11 waiting").waitFor();
+          await page.getByText(names[0]).waitFor();
+          const cut = await page.locator(".rp-home").evaluate((el) => el.scrollWidth - el.clientWidth);
+          if (cut > 0) throw new Error(`long names push the page sideways: ${cut}`);
+        },
+      );
+      await p.setViewportSize({ width: 1440, height: 900 });
+      await look(
+        "page-many",
+        (body) => {
+          const [first] = body.tickets;
+          body.tickets = Array.from({ length: 40 }, (_, n) => ({ ...first, key: `${first.key}0${n}`, state: "in" }));
+        },
+        async (page) => {
+          await page.getByText(/^40 of 40 in/).waitFor();
+          const group = page.getByRole("button", { name: /Other/ }).first();
+          if ((await group.getAttribute("aria-expanded")) !== "false") throw new Error("a finished group is open");
+        },
+      );
+    });
+
     // Journey 2: a ticket is spoiled, the page says what is missing, and it turns ready once it is fixed.
     await s.step("plan: a spoiled ticket says what is missing, asks on Approve, and turns ready when fixed", async () => {
       const made = await api("GET", "/projects");
@@ -1075,6 +1190,8 @@ export default {
     await s.step("journey 1: approve three tickets, leave, and all three are in without a click", async () => {
       const release = await api("POST", "/releases", { project_id: project, title: "It goes by itself", version: "7.2" });
       const url = `/releases/${release.key}`;
+      // with a goal it gets the page of issue #500 once it runs
+      await api("PUT", `${url}/goal`, { field: "goal", value: "Each ticket leaves one file behind.", was: "" });
       const keys = [];
       for (const title of ["Alone one", "Alone two", "Alone three"]) {
         const { id } = await api("POST", `/projects/${project}/tickets`, { title, status: "todo" });
@@ -1104,7 +1221,12 @@ export default {
       await page.getByRole("button", { name: "Release", exact: true }).click();
       await page.getByText("3 tickets", { exact: true }).waitFor();
       await api("POST", `${url}/approve`);
-      await page.getByText(`${two} is at work. ${one} waits for ${two}.`).waitFor({ timeout: 30000 });
+      // the road, and each ticket with its state in words
+      const stateOf = (key) => page.locator(`[data-row="${key}"] .rp-page-state`);
+      await page.getByRole("heading", { name: "The road to 7.2" }).waitFor({ timeout: 30000 });
+      await page.locator(`[data-row="${one}"]`).getByText(`Waiting for ${two}`).waitFor({ timeout: 30000 });
+      await stateOf(two).filter({ hasText: /At work|,/ }).waitFor({ timeout: 30000 });
+      await page.getByRole("button", { name: "Pause" }).waitFor();
       await s.shot("alone-at-work");
       // the person leaves
       await home(s);
@@ -1116,7 +1238,8 @@ export default {
       }
       await openRelease(release.key);
       await page.getByText("3 of 3 in").waitFor();
-      await page.getByText("Every ticket is in.").waitFor();
+      await stateOf(one).filter({ hasText: /^In/ }).waitFor();
+      await page.getByRole("button", { name: "Go, release 7.2" }).waitFor();
       await s.shot("alone-all-in");
       const starts = [];
       for (const key of keys) {
@@ -1141,7 +1264,13 @@ export default {
       await five.waitFor();
       if ((await five.inputValue()) !== "25") throw new Error("the 5 hours do not keep 25%");
       // The unit stands beside its field, not under it.
-      const [box, unit] = [await five.boundingBox(), await five.locator("xpath=following-sibling::span").boundingBox()];
+      // both in one look: the page may still be scrolling to the setting, and two looks then disagree
+      const [box, unit] = await five.evaluate((el) =>
+        [el, el.nextElementSibling].map((one) => {
+          const { x, y, width, height } = one.getBoundingClientRect();
+          return { x, y, width, height };
+        }),
+      );
       if (unit.x < box.x + box.width || unit.y > box.y + box.height) throw new Error("the % is not beside its field");
       await five.fill("95");
       await p.getByText("Type a number from 0 to 90.").waitFor();
@@ -1161,7 +1290,6 @@ export default {
       s.server.fake({ FAKE_CLAUDE_MODE: "v2" });
       await openRelease(aloneRelease);
       const page = releasePage();
-      await page.getByRole("button", { name: "Before it goes out" }).click();
       await page.getByRole("heading", { name: "Before it goes out, 5 of 6" }).waitFor({ timeout: 120000 });
       await page.getByText("Open each picture, or press “Seen”.").waitFor();
       await s.shot("go-pictures");
