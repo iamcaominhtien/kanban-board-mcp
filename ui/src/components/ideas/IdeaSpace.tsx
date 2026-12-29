@@ -24,6 +24,7 @@ import { useIdeaMoves } from './useIdeaMoves';
 import './ideas.css';
 import { ascendingText } from '../../utils/sorted';
 import { LineIcon } from '../ui/LineIcon';
+import { ROLE_DIALOG } from '../../utils/openDialogs';
 
 type View = 'list' | 'stages' | 'matrix';
 interface ScopeState {
@@ -420,7 +421,7 @@ export function IdeaSpace({
     function onKey(e: KeyboardEvent) {
       const t = e.target as HTMLElement | null;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
-      if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"]')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector(ROLE_DIALOG)) return;
       if (e.key === 'c' && !openId) {
         e.preventDefault();
         newIdea();

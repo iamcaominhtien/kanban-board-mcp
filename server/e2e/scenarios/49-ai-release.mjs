@@ -180,6 +180,34 @@ async function releaseChecks(s) {
   );
 
   await s.step(
+    "a long output is reached and scrolled with the keyboard alone",
+    async () => {
+      const lines = Array.from({ length: 60 }, (_, at) => `line ${at + 1}`);
+      commit(`${lines.join("\n")}\nok: the last line\n`);
+      const { d, section } = await checks();
+      await section.getByRole("button", { name: "Run the checks" }).click();
+      await state(section, "test", "Passed");
+      await section
+        .getByRole("button", { name: "Show output of Tests" })
+        .focus();
+      await p.keyboard.press("Enter");
+      const output = section.getByLabel("End of the output");
+      await output.getByText("ok: the last line").waitFor();
+      const top = () => output.evaluate((el) => el.scrollTop);
+      const reached = () =>
+        output.evaluate((el) => el === document.activeElement);
+      for (let at = 0; at < 3 && !(await reached()); at += 1)
+        await p.keyboard.press("Tab");
+      if (!(await reached())) throw new Error("Tab does not reach the output");
+      const before = await top();
+      await p.keyboard.press("PageUp");
+      await until(async () => (await top()) < before, "the output scrolls up");
+      await shot(section, "checks-output-keyboard");
+      await d.getByRole("button", { name: "Close", exact: true }).click();
+    },
+  );
+
+  await s.step(
     "journey 2: break a test, commit, run again: failed, with the failing line visible",
     async () => {
       const head = commit("✗ add() returns the difference\n");
@@ -815,6 +843,44 @@ export default {
         p.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="release-page"]')));
       if (!(await inPage())) throw new Error("Tab goes to the board behind the release page");
       goalRelease = release.key;
+    });
+
+    await s.step("the release page covers the board, keeps its keys away, and Esc closes it", async () => {
+      const page = p.getByTestId("release-page");
+      const covers = await page.evaluate((el) => {
+        const [box, home] = [el, el.offsetParent].map((one) => one.getBoundingClientRect());
+        return ["left", "top", "width", "height"].every((side) => Math.abs(box[side] - home[side]) < 3);
+      });
+      if (!covers) throw new Error("the page does not cover the board");
+      await p.getByRole("region", { name: `Release ${goalRelease}` }).waitFor();
+      // a click on plain text gives the focus to nothing: the keyboard scrolls the page and goes on from there
+      const size = p.viewportSize();
+      await p.setViewportSize({ width: size.width, height: 420 });
+      await page.getByText("Clear", { exact: true }).click();
+      const at = () =>
+        page.evaluate(() => {
+          const now = document.activeElement;
+          return { free: now === document.body, crumb: Boolean(now?.closest("nav")) };
+        });
+      if (!(await at()).free) throw new Error("a click on plain text gives the focus to the page");
+      await p.keyboard.press("PageDown");
+      await p.waitForFunction(() =>
+        [...document.querySelectorAll('[data-testid="release-page"] *')].some((one) => one.scrollTop > 0),
+      );
+      await p.keyboard.press("Tab");
+      if ((await at()).crumb) throw new Error("Tab after a click goes back to the top of the page");
+      await p.setViewportSize(size);
+      // the page keeps the board's own keys away: N would open the notifications
+      await page.getByRole("button", { name: "More" }).focus();
+      await p.keyboard.press("n");
+      if (await p.getByRole("dialog", { name: "Notifications" }).isVisible()) throw new Error("N reached the board");
+      // with the chat of the board open beside it, one Esc closes both: a fault of the app, older than this step
+      await p.keyboard.press("Escape");
+      await page.waitFor({ state: "detached" });
+      const card = p.getByRole("button", { name: new RegExp(`${goalRelease} `) }).first();
+      await p.waitForFunction((el) => el === document.activeElement, await card.elementHandle());
+      await card.click();
+      await page.getByText("Clear", { exact: true }).waitFor();
     });
 
     // A line is saved over itself or over nothing, whatever happens to the list meanwhile (issue #495).
