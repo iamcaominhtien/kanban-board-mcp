@@ -11,6 +11,8 @@ const PERSON_MS = 15 * 60_000;
 const SETTLE_MS = 2000;
 /** One second of the test that took longer than this means that the computer or the app stood still. */
 const STALL_MS = 4000;
+/** How often the control window says how many seconds are left. */
+const TEXT_EVERY_S = 10;
 
 const PARTS = [
   { id: 'visible', text: 'Visible' },
@@ -129,7 +131,8 @@ class Cost {
     await this.wait(FIRST_SECOND_MS);
     const afterFirst = await this.scenes.counts();
     for (let left = seconds - 1; left > 0; left -= 1) {
-      this.onText(`${title}. ${left} ${left === 1 ? 'second' : 'seconds'} left.`);
+      // a text that changes each second would be a cost of its own: 1 to 2% of a core on a Mac
+      if (left === seconds - 1 || left % TEXT_EVERY_S === 0) this.onText(`${title}. ${left} ${left === 1 ? 'second' : 'seconds'} left.`);
       const since = Date.now();
       await this.wait(1000);
       const stood = Date.now() - since > STALL_MS;

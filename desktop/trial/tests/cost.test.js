@@ -59,6 +59,16 @@ test('all parts are measured, and the display stays awake only meanwhile', async
   powerMonitor.onBattery = false;
 });
 
+test('the text about the time left changes only every 10 seconds, so that it is no cost of its own', async (context) => {
+  const { cost, texts } = setUp(context, { seconds: 25 });
+  const run = cost.run();
+  await pass(context, 28_000);
+  assert.deepEqual(texts.filter((text) => text.startsWith('Part 1')).map((text) => /(\d+) seconds? left/.exec(text)[1]), ['24', '20', '10']);
+  cost.stop();
+  await pass(context, 1000);
+  await run;
+});
+
 test('a painting under other windows gives no number', async (context) => {
   const { cost, parts, scenes } = setUp(context);
   scenes.covered = true;
