@@ -515,9 +515,62 @@ export function YourTurn(props: WidgetProps) {
   return props.size === '1x1' ? <ToAnswer {...props} /> : <Turn {...props} />;
 }
 
+interface TurnView {
+  props: WidgetProps;
+  shown: Question | undefined;
+  flow: Flow | null;
+  why: string | null;
+  wide: boolean;
+  more: number;
+  sending: boolean;
+  drafts: Record<string, string>;
+  setText: (id: string, text: string) => void;
+  send: Api['send'];
+  openTicket: () => void;
+  next: () => void;
+  undo: () => void;
+}
+
+/** What "Your turn" shows: nothing to answer, an answer on its way or gone, or the question to answer. */
+function bodyOf(view: TurnView): ReactNode {
+  const { props, shown, flow, why, wide, more, sending, drafts, setText, send, openTicket, next, undo } = view;
+  const { snapshot, off } = props;
+  let body: ReactNode;
+  if (!shown) body = <NothingToAnswer done={snapshot?.doneToday ?? 0} why={why} wide={wide} />;
+  else if (flow?.phase === 'answered')
+    body = <Answered question={shown} row={flow.row} why={why} more={more} next={next} wide={wide} />;
+  else if (flow) {
+    body = (
+      <QuestionBody question={shown} more={more} wide={wide} why={wide ? why : null}>
+        <OnItsWay flow={flow} why={wide ? null : why} off={off} undo={undo} />
+      </QuestionBody>
+    );
+  } else if (shown.options.length === 0) {
+    const type = (text: string) => setText(shown.id, text);
+    const field = { question: shown, off: off || sending, send, text: drafts[shown.id] ?? '', setText: type };
+    body = <FieldBody {...field} why={why} wide={wide} />;
+  } else {
+    // at 3 × 1 the time of the suggestion stands in the heading, and why nothing went in the line under it
+    const under = wide ? null : <Deadline question={shown} now={props.now} />;
+    body = (
+      <QuestionBody
+        question={shown}
+        more={more}
+        wide={wide}
+        right={wide ? headDeadline(shown, props.now) : null}
+        why={wide ? why : null}
+      >
+        {why && !wide ? <Why words={why} /> : under}
+        <Choices question={shown} off={off || sending} send={send} openTicket={openTicket} />
+      </QuestionBody>
+    );
+  }
+  return body;
+}
+
 /** "Your turn" with its answers, at 2 × 2 and at 3 × 1. */
 function Turn(props: WidgetProps) {
-  const { snapshot, off, ask } = props;
+  const { snapshot, ask } = props;
   // F8: the button that was pressed goes away, so the focus goes to what took its place
   const focusBack = useFocusBack('.wg-btns button:not(:disabled)', 'input:not(:disabled)', '.wg-hit');
   // only the first answer of the board that Home reads: a later one was given somewhere else, and the next question
@@ -554,36 +607,11 @@ function Turn(props: WidgetProps) {
   const wide = props.size === '3x1';
   const answered = flow?.phase === 'answered';
 
-  let body: ReactNode;
-  if (!shown) body = <NothingToAnswer done={snapshot?.doneToday ?? 0} why={why} wide={wide} />;
-  else if (flow?.phase === 'answered')
-    body = <Answered question={shown} row={flow.row} why={why} more={more} next={answer.next} wide={wide} />;
-  else if (flow) {
-    body = (
-      <QuestionBody question={shown} more={more} wide={wide} why={wide ? why : null}>
-        <OnItsWay flow={flow} why={wide ? null : why} off={off} undo={answer.undo} />
-      </QuestionBody>
-    );
-  } else if (shown.options.length === 0) {
-    const setText = (text: string) => setDrafts((all) => ({ ...all, [shown.id]: text }));
-    const field = { question: shown, off: off || sending, send, text: drafts[shown.id] ?? '', setText };
-    body = <FieldBody {...field} why={why} wide={wide} />;
-  } else {
-    // at 3 × 1 the time of the suggestion stands in the heading, and why nothing went in the line under it
-    const under = wide ? null : <Deadline question={shown} now={props.now} />;
-    body = (
-      <QuestionBody
-        question={shown}
-        more={more}
-        wide={wide}
-        right={wide ? headDeadline(shown, props.now) : null}
-        why={wide ? why : null}
-      >
-        {why && !wide ? <Why words={why} /> : under}
-        <Choices question={shown} off={off || sending} send={send} openTicket={openTicket} />
-      </QuestionBody>
-    );
-  }
+  const setText = (id: string, text: string) => setDrafts((all) => ({ ...all, [id]: text }));
+  const body = bodyOf({
+    ...{ props, shown, flow, why, wide, more, sending, drafts, setText, send, openTicket },
+    ...{ next: answer.next, undo: answer.undo },
+  });
 
   return (
     <Frame

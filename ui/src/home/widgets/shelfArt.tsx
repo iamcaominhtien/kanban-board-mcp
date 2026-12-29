@@ -255,6 +255,7 @@ export function appTiles(count: number, onOpen?: () => void): ReactNode {
           <button key={`${name} ${i}`} type="button" className="wg-app" aria-label={`Open ${name}`} onClick={onOpen}>
             <i className={`app-${colour}`}>
               <svg
+                aria-hidden="true"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
