@@ -123,7 +123,7 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
   const grid = gridOf(box);
   const scene = sample;
   const [mode, setMode] = useState<Mode>(scene?.mode ?? 'closed');
-  const [note, say] = useState<Note | null>(scene?.note ?? null);
+  const [note, setNote] = useState<Note | null>(scene?.note ?? null);
   const [ring, setRing] = useState<string | null>(scene?.ring ?? null);
   const [focus, setFocus] = useState<string | null>(scene?.focus ?? null);
   const history = useRef<Place[][]>([]);
@@ -135,7 +135,7 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
     (theirs: Place[]) => {
       history.current = [];
       baseline.current = theirs;
-      if (mode !== 'closed') say({ text: 'Home was changed in another window. That change wins.' });
+      if (mode !== 'closed') setNote({ text: 'Home was changed in another window. That change wins.' });
     },
     [mode],
   );
@@ -162,7 +162,7 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
   // a line while arranging goes by itself, unless it asks for something
   useEffect(() => {
     if (sample || mode !== 'arrange' || !note || note.retry || note.ask) return undefined;
-    const timer = setTimeout(() => say(null), LINE_MS);
+    const timer = setTimeout(() => setNote(null), LINE_MS);
     return () => clearTimeout(timer);
   }, [note, mode, sample]);
 
@@ -179,7 +179,7 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
 
   /** Says `words` once the places are stored, else that they could not be. */
   const tell = (stored: boolean, words: Note, inGallery = mode === 'gallery') =>
-    say(stored ? words : unstored(words, inGallery));
+    setNote(stored ? words : unstored(words, inGallery));
 
   const remember = () => {
     history.current = [...history.current, store.whole].slice(-UNDO_STEPS);
@@ -191,13 +191,13 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
     tell(store.save(next), words, inGallery);
   };
 
-  const noRoom = () => say({ text: NO_ROOM, bad: true });
+  const noRoom = () => setNote({ text: NO_ROOM, bad: true });
 
   const onHome = (id: string) => places.filter((p) => p.id === id);
 
   const already = (place: Place) => {
     setRing(keyOf(place));
-    say({ text: `${nameOf(place.id)} is already on Home.` });
+    setNote({ text: `${nameOf(place.id)} is already on Home.` });
   };
 
   /** Puts a new widget on the square it was dropped on, else on the first free one. */
@@ -212,7 +212,7 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
   const addWidget = (id: string, size: WidgetSize, at?: Asked['at']) => {
     const there = onHome(id)[0];
     if (id === 'ticket' || id === 'one_column') {
-      if (choicesFor(id, snapshot, places).length) return say({ text: '', ask: { id, size, at } });
+      if (choicesFor(id, snapshot, places).length) return setNote({ text: '', ask: { id, size, at } });
       // every ticket or column is on Home already; with no ticket in progress the widget picks one itself
     }
     if (there) return already(there);
@@ -276,7 +276,7 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
 
   const undo = () => {
     const before = history.current.pop();
-    if (!before) return say({ text: 'Nothing to undo.' });
+    if (!before) return setNote({ text: 'Nothing to undo.' });
     // "Delete" of the last widget left the focus on "Add widgets": the one that comes back takes it
     const back = before.find((p) => !store.whole.some((q) => keyOf(q) === keyOf(p)));
     const from = document.activeElement as HTMLElement | null;
@@ -287,7 +287,7 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
   const putBack = () => {
     const words = { text: 'Put back as it was before arranging.' };
     // nothing changed: no step, so "Undo" does not take back one that did nothing
-    if (JSON.stringify(store.whole) === JSON.stringify(baseline.current)) return say(words);
+    if (JSON.stringify(store.whole) === JSON.stringify(baseline.current)) return setNote(words);
     remember();
     return tell(store.restore(baseline.current), words);
   };
@@ -295,7 +295,7 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
   /** "Try again", in the gallery, while arranging, and beside the project once both are closed. */
   const retry = () => {
     if (!store.flush()) return;
-    say(note?.retry ?? null);
+    setNote(note?.retry ?? null);
     if (mode === 'closed') setFocus('widgets');
   };
 
@@ -310,14 +310,14 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
       baseline.current = store.whole;
     }
     // what could not be stored is still to be said
-    say(store.unsaved ? unstored({ text: '' }, to === 'gallery' && store.onScreen) : null);
+    setNote(store.unsaved ? unstored({ text: '' }, to === 'gallery' && store.onScreen) : null);
     setMode(to);
     setFocus(to === 'gallery' ? 'find' : takeOffAt(drawn(box, places), 0));
   };
 
   const done = () => {
     history.current = [];
-    say(null);
+    setNote(null);
     setRing(null);
     setMode('closed');
     setFocus('widgets');
@@ -327,7 +327,7 @@ export function useArrange({ settings, change, box, snapshot, sample }: ArrangeO
   const escape = () => {
     if (!note?.ask) return done();
     setFocus(mode === 'gallery' ? `add:${note.ask.id}` : 'add-widgets');
-    return say(null);
+    return setNote(null);
   };
 
   return {
