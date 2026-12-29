@@ -5,11 +5,14 @@ const { fills, windowsOf } = require('../lib/kwin');
 const screen = { x: 0, y: 0, width: 1280, height: 800 };
 
 test('a line of dbus-monitor becomes the windows KWin named', () => {
-  assert.deepEqual(windowsOf('   string "windows 0,190,114,900,528;1,-1280,0,1280,800"'), [
-    { fullScreen: false, x: 190, y: 114, width: 900, height: 528 },
-    { fullScreen: true, x: -1280, y: 0, width: 1280, height: 800 },
-  ]);
-  assert.deepEqual(windowsOf('   string "windows "'), []);
+  assert.deepEqual(windowsOf('   string "windows 1 0,190,114,900,528;1,-1280,0,1280,800"'), {
+    under: true,
+    windows: [
+      { fullScreen: false, x: 190, y: 114, width: 900, height: 528 },
+      { fullScreen: true, x: -1280, y: 0, width: 1280, height: 800 },
+    ],
+  });
+  assert.deepEqual(windowsOf('   string "windows 0 "'), { under: false, windows: [] });
 });
 
 test('any other line says nothing', () => {

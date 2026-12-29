@@ -46,6 +46,9 @@ window, press Return, and open the app again.
 The window lists five steps. Go from top to bottom: read what to look at, press **Start**, look, press **Yes** or **No**. A
 note is optional. Each answer is saved at once. You can close the app and go on later; it remembers.
 
+**You did all of it with an earlier build?** Then only **Corner** and **Cost** are new: about 15 minutes. The app goes on with the
+file it has and keeps your answers.
+
 | Step | Time | What happens |
 |---|---|---|
 | 1. Desktop | 15 min | A painting with six walking characters lies on your desktop, in three ways, one after the other. Two show it under your icons; the one "over the icons" hides them until it stops. A click may make macOS move all windows aside: click **Home Trial** in the Dock to get the questions back. |

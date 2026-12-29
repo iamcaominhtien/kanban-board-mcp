@@ -177,6 +177,10 @@ pub fn raise(_window: usize) -> Answer<()> {
     Ok(())
 }
 
+pub fn lift(_window: usize) -> Answer<()> {
+    Ok(())
+}
+
 pub fn shown(handle: usize) -> Answer<bool> {
     Ok(window(handle)?
         .occlusionState()

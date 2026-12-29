@@ -46,3 +46,16 @@ test('another resolution makes the painting again', async (context) => {
   assert.deepEqual([win.isDestroyed(), scenes.made, seen.displays], [true, 2, 1]);
   assert.equal(windows.at(-1).options.width, 1000);
 });
+
+test('in a Wayland session a painting under the desktop counts as covered and is brought up again', async (context) => {
+  const { scenes } = await setUp(context);
+  const lifted = [];
+  scenes.native = { ...native, coveredBy: () => 0, lift: (window) => lifted.push(window) };
+  scenes.kwin = { windows: [], under: true };
+  assert.equal(scenes.hidden(), true);
+  assert.equal(scenes.underDesktop(), true);
+  assert.equal(lifted.length, 1);
+  scenes.kwin.under = false;
+  assert.deepEqual([scenes.hidden(), scenes.inView(), scenes.underDesktop()], [false, true, false]);
+  assert.equal(lifted.length, 1, 'it is left alone once it is over the desktop');
+});

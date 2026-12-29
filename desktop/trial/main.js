@@ -175,9 +175,10 @@ class Trial {
   async beginDesktop(way) {
     const attached = await this.scenes.open(way);
     await wait(SETTLE_MS);
+    const under = await this.scenes.staysUnder();
     if (this.running?.attempt !== way) return; // stopped meanwhile
     const displays = screen.getAllDisplays().length;
-    if (this.scenes.underDesktop()) {
+    if (under) {
       this.measured({ ...attached, displays, icons: 'above' });
       this.failed('the system draws its own wallpaper over the painting, so nobody can see it.');
       return;

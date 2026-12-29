@@ -163,6 +163,16 @@ pub fn raise(window: Buffer) -> Result<()> {
     sys::raise(handle(&window)?).map_err(Error::from_reason)
 }
 
+/// Asks once for the window to go over the desktop again, without a look at whether it fell under it: in a Wayland session
+/// the X11 window list does not have Plasma's desktop, and only KWin knows. Does nothing where that cannot happen.
+///
+/// # Errors
+/// When the display cannot be reached.
+#[napi]
+pub fn lift(window: Buffer) -> Result<()> {
+    sys::lift(handle(&window)?).map_err(Error::from_reason)
+}
+
 /// Returns whether the system says that the window can be seen: on macOS its occlusion state, on X11 that it is neither
 /// minimised nor on another workspace.
 ///

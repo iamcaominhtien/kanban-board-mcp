@@ -198,11 +198,16 @@ impl Screen {
             if !self.is_under_desktop(window)? {
                 return Ok(());
             }
-            self.ask(window, self.atoms._NET_RESTACK_WINDOW, [2, 0, 0, 0, 0])?;
-            self.connection.sync().map_err(said)?;
+            self.lift(window)?;
             std::thread::sleep(Duration::from_millis(25));
         }
         Ok(()) // the caller asks `under_desktop` and tells the person
+    }
+
+    /// Asks once for the window to go over the others of its layer.
+    fn lift(&self, window: Window) -> Answer<()> {
+        self.ask(window, self.atoms._NET_RESTACK_WINDOW, [2, 0, 0, 0, 0])?;
+        self.connection.sync().map_err(said)
     }
 
     /// Asks the window manager to add a state to a window that is already on the screen.
@@ -339,6 +344,10 @@ pub fn under_desktop(window: usize) -> Answer<bool> {
 
 pub fn raise(window: usize) -> Answer<()> {
     with_screen(|screen| screen.raise(window as Window))
+}
+
+pub fn lift(window: usize) -> Answer<()> {
+    with_screen(|screen| screen.lift(window as Window))
 }
 
 pub fn shown(window: usize) -> Answer<bool> {

@@ -2,6 +2,7 @@
 // nobody can see them, and made again when a display comes or goes.
 
 const { screen } = require('electron');
+const { PAINTING } = require('./kwin');
 const { bareWindow, page } = require('./window');
 
 const LOOK_EVERY_MS = 500;
@@ -88,7 +89,7 @@ class Scenes {
       acceptFirstMouse: true,
       // on Linux this would take the window away from the window manager, which has to place it on the desktop
       ...(process.platform === 'darwin' && { focusable: false }),
-      title: 'Home Trial: desktop',
+      title: PAINTING,
       backgroundColor: '#22334a',
     });
     const scene = { win, display, paused: false };
@@ -129,7 +130,17 @@ class Scenes {
 
   /** True when the system draws its own wallpaper over our window, so that nobody can see it. */
   underDesktop() {
+    if (this.kwin?.windows) return this.kwin.under;
     return !this.native.error && this.native.underDesktop(this.list[0].win.getNativeWindowHandle());
+  }
+
+  /** Resolves with true when the windows are still under the system's wallpaper after some tries to bring them up. */
+  async staysUnder() {
+    for (let tries = 0; tries < 6 && this.list.length > 0 && this.underDesktop(); tries += 1) {
+      this.look();
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return this.list.length > 0 && this.underDesktop();
   }
 
   watch() {
@@ -183,7 +194,7 @@ class Scenes {
   covered({ win, display }) {
     if (this.native.error) return null;
     try {
-      if (this.kwin?.windows) return this.native.coveredBy(display.workArea, this.kwin.windows);
+      if (this.kwin?.windows) return this.kwin.under ? 1 : this.native.coveredBy(display.workArea, this.kwin.windows);
       return this.native.covered(win.getNativeWindowHandle(), systemRect(display.workArea));
     } catch {
       return null;
@@ -194,7 +205,9 @@ class Scenes {
   raise({ win }) {
     if (this.way === 'library') return;
     try {
-      this.native.raise(win.getNativeWindowHandle());
+      const window = win.getNativeWindowHandle();
+      if (!this.kwin?.windows) this.native.raise(window);
+      else if (this.kwin.under) this.native.lift(window);
     } catch {
       // the window or the display went away in this moment; the next look tries again
     }

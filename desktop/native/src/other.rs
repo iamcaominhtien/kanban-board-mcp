@@ -21,6 +21,10 @@ pub fn raise(_window: usize) -> Answer<()> {
     Ok(())
 }
 
+pub fn lift(_window: usize) -> Answer<()> {
+    Ok(())
+}
+
 pub fn shown(_window: usize) -> Answer<bool> {
     Err(NOT_HERE.into())
 }
