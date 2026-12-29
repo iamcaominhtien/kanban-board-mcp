@@ -65,8 +65,15 @@ async fn alone(session: &Session, project_id: &str) -> ApiResult<Json<Value>> {
         }));
     }
     let settings = get_settings(session, project_id).await?;
-    let wait = ops::get(Some(&settings)).get("question_wait_minutes").cloned().unwrap_or(Value::Null);
+    let stored = ops::get(Some(&settings));
+    let value = |key: &str| stored.get(key).cloned().unwrap_or(Value::Null);
+    let wait = value("question_wait_minutes");
     Ok(Json(json!({
+        "may_decide": value("may_decide"),
+        "may_decide_defaults": {"decides": ops::DECIDES, "defaults": ops::DEFAULTS_MARKED},
+        "morning_note": value("morning_note"),
+        // the branch the third list of the rules names: the one a release is joined into
+        "base_branch": value("worktrees")["base_branch"].as_str().filter(|b| !b.is_empty()).unwrap_or("main"),
         "accounts": accounts,
         "question_wait_minutes": wait,
         "max_tickets": ops::max_tickets(&settings),
@@ -118,7 +125,7 @@ fn keeps(sent: &Value, known: &[quota::Known]) -> ApiResult<Vec<Keep>> {
 }
 
 /// The two values that belong to the project; they are kept with its other settings (`ops`).
-pub(super) const PROJECT_VALUES: [&str; 2] = ["question_wait_minutes", "max_tickets"];
+pub(super) const PROJECT_VALUES: [&str; 4] = ["question_wait_minutes", "max_tickets", "may_decide", "morning_note"];
 
 /// 403 for a run, which may not give itself more, and for a person who only reads the project.
 pub(super) async fn may_change(session: &Session, project_id: &str) -> ApiResult<()> {

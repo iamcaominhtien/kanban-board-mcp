@@ -1,0 +1,74 @@
+//! The PreToolUse hook of a run of a release refuses every push to the release's base branch (issue #498).
+
+// Unix only: it runs the hook with `sh`.
+#![cfg(unix)]
+
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use kb_ai::hook_guard;
+use serde_json::json;
+
+/// What the hook prints for a shell command run in `dir`.
+fn said(script: &Path, dir: &Path, base: Option<&str>, command: &str) -> String {
+    let mut hook = Command::new("sh");
+    hook.arg(script).env_clear().env("PATH", std::env::var("PATH").unwrap_or_default()).current_dir(dir);
+    hook.env("KANBAN_WORKTREE", dir);
+    if let Some(base) = base {
+        hook.env("KANBAN_BASE_BRANCH", base);
+    }
+    let mut child = hook.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().expect("sh");
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": command}}).to_string();
+    child.stdin.take().expect("stdin").write_all(payload.as_bytes()).expect("payload");
+    let out = child.wait_with_output().expect("run");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn test_a_release_run_pushes_to_every_branch_but_the_base() {
+    let work = tempfile::tempdir().expect("folder");
+    let script = work.path().join("guard.sh");
+    std::fs::write(&script, hook_guard::POSIX).expect("script");
+    let repo = |name: &str, branch: &str| {
+        let dir = work.path().join(name);
+        let ok = Command::new("git").args(["init", "-q", "-b", branch]).arg(&dir).status().expect("git").success();
+        assert!(ok, "git init");
+        dir
+    };
+    let (ticket, on_main) = (repo("ticket", "ai/KAN-207-x"), repo("base", "main"));
+
+    let refused = [
+        "git push origin HEAD:main",
+        "git push origin main",
+        "git push -u origin HEAD:refs/heads/main",
+        "git push origin +HEAD:main",
+        "git push origin :main",
+        "git -C . push origin main",
+        "cd . && git push origin main",
+        "git push --all origin",
+        "git push --mirror origin",
+    ];
+    for command in refused {
+        let out = said(&script, &ticket, Some("main"), command);
+        assert!(out.contains("\"permissionDecision\":\"deny\"") && out.contains("main"), "{command}: {out}");
+    }
+    for command in ["git push", "git push origin", "git push origin HEAD"] {
+        assert!(said(&script, &on_main, Some("main"), command).contains("deny"), "{command} on main");
+    }
+    assert!(said(&script, &ticket, Some("develop"), "git push origin develop").contains("develop"));
+    let allowed = [
+        "git push origin ai/KAN-207-x",
+        "git push",
+        "git push origin release/5.12",
+        "git push origin main-fix",
+        "git push origin feature/main",
+        "git commit -m \"push to main\"",
+        "git stash push -m main",
+    ];
+    for command in allowed {
+        assert_eq!(said(&script, &ticket, Some("main"), command), "", "{command}");
+    }
+    // outside a release only what was refused before is
+    assert_eq!(said(&script, &ticket, None, "git push origin HEAD:main"), "");
+}

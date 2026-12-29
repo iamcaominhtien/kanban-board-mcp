@@ -415,6 +415,13 @@ pub async fn prepare(
     set_env(&mut env, "KANBAN_RUN_TOKEN", opts.token);
     set_env(&mut env, "KANBAN_RUN_ID", &run.id);
     set_env(&mut env, "KANBAN_WORKTREE", opts.cwd); // the PreToolUse hook keeps `rm -r` inside it
+    // and a run of a release away from its base branch; never one left over from the board's own environment
+    env.retain(|(name, _)| name != "KANBAN_BASE_BRANCH");
+    if let Some(ticket_id) = run.ticket_id.as_deref() {
+        if let Some(base) = kb_ai_work::releases::base_of(session, ticket_id).await? {
+            set_env(&mut env, "KANBAN_BASE_BRANCH", &base);
+        }
+    }
     let mut deny: Vec<String> = DEFAULT_DENY.iter().map(|rule| rule.to_string()).collect();
     if let Value::Array(rules) = loads(Some(&settings.deny_list), json!([])) {
         deny.extend(rules.iter().filter(|r| pyjson::truthy(r)).map(text_of));

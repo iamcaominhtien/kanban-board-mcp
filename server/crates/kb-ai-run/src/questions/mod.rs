@@ -4,6 +4,7 @@
 //! A question that stops the work parks its run until every one of them has an answer; one that can wait does not.
 //! The clock that takes a suggestion, and the delivery of answers, run in [`tick`], in the process that owns the runs.
 
+pub mod chosen;
 mod delivery;
 mod outside;
 mod view;
@@ -98,6 +99,9 @@ pub struct Answer {
     /// the AI from outside that asked was gone, so the answer is a comment on its ticket
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub gone: bool,
+    /// the ticket that builds this choice, made when it was changed after its ticket had joined its release
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
 }
 
 impl Answer {

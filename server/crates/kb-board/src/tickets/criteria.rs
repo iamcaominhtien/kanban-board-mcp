@@ -105,6 +105,7 @@ pub async fn add_acceptance_criterion(
     let Some(stored) = for_edit(session, ticket_id).await? else {
         return Ok(None);
     };
+    super::releases::keep_approved(session, ticket_id).await?;
     let mut ticket = stored.clone();
     let text = clean_text(Some(text), "Acceptance criterion", MAX_AC_TEXT)?;
     let mut acs = loads(&ticket.acceptance_criteria)?;
@@ -168,6 +169,9 @@ pub async fn update_acceptance_criterion(
     let Some(stored) = for_edit(session, ticket_id).await? else {
         return Ok(None);
     };
+    if text.is_some() || check.is_some() {
+        super::releases::keep_approved(session, ticket_id).await?;
+    }
     let text = text.map(|t| clean_text(Some(t), "Acceptance criterion", MAX_AC_TEXT)).transpose()?;
     let check = check.map(|c| clean_check(Some(c))).transpose()?;
     let mut ticket = stored.clone();
@@ -287,6 +291,7 @@ pub async fn delete_acceptance_criterion(
     let Some(stored) = for_edit(session, ticket_id).await? else {
         return Ok(None);
     };
+    super::releases::keep_approved(session, ticket_id).await?;
     let mut ticket = stored.clone();
     let mut acs = loads(&ticket.acceptance_criteria)?;
     if let Some(removed) = acs.iter().find(|a| field(a, "id").as_str() == Some(criterion_id)) {

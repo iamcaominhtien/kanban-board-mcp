@@ -61,6 +61,47 @@ check_rm() {
   done
 }
 
+base="${KANBAN_BASE_BRANCH:-}"
+
+# whether a `git push` command line has the base branch of the run's release among what it pushes to
+pushes_base() {
+  seen=0
+  n=0
+  git=0
+  while [ $# -gt 0 ]; do
+    t=$(printf '%s' "$1" | tr -d "\"'")
+    shift
+    if [ "$seen" = 0 ]; then
+      # `push` counts only as the command of git itself, after git's own options
+      if [ "$git" = 0 ]; then
+        case "$t" in git | */git) git=1 ;; esac
+        continue
+      fi
+      case "$t" in
+        -C | -c | --git-dir | --work-tree | --namespace) [ $# -gt 0 ] && shift ;;
+        -*) ;;
+        push) seen=1 ;;
+        *) git=0 ;;
+      esac
+      continue
+    fi
+    case "$t" in
+      --all | --mirror | --branches) return 0 ;;
+      -o | --push-option | --receive-pack | --exec) [ $# -gt 0 ] && shift; continue ;;
+      -* | *'>'* | '#'*) continue ;;
+    esac
+    n=$((n + 1))
+    [ "$n" = 1 ] && continue
+    dst="${t#+}"
+    case "$dst" in *:*) dst="${dst##*:}" ;; esac
+    dst="${dst#refs/heads/}"
+    case "$dst" in HEAD | @) dst="$branch" ;; esac
+    [ "$dst" = "$base" ] && return 0
+  done
+  [ "$seen" = 1 ] && [ "$n" -le 1 ] && [ "$branch" = "$base" ] && return 0
+  return 1
+}
+
 # one command line (split at ; & |): prints why it must be refused, or nothing
 check_line() {
   line="$1"
@@ -69,6 +110,10 @@ check_line() {
   set -- $line
   [ "$1" = sudo ] && shift
   if printf '%s' "$line" | grep -Eq '(^|[[:space:]])git[[:space:]].*push([[:space:]]|$)'; then
+    if [ -n "$base" ] && pushes_base "$@"; then
+      echo "git push to $base, the base branch of this release: only a person joins a release into it"
+      return 0
+    fi
     if printf '%s' "$line" | grep -Eq '(^|[[:space:]])(--force([[:space:]=]|$)|--force-with-lease|-[a-zA-Z]*f[a-zA-Z]*([[:space:]]|$)|\+[^[:space:]])'; then
       if printf '%s' "$line" | grep -Eq '(^|[[:space:]:/+])(main|master)([[:space:]]|$)' || [ "$branch" = main ] || [ "$branch" = master ]; then
         echo "git push --force to the main branch"
@@ -117,6 +162,31 @@ try {
     $line = $line.Trim()
     if (-not $line) { continue }
     if ($line -match '(^|\s)git\s.*push(\s|$)') {
+      $base = [string]$env:KANBAN_BASE_BRANCH
+      if ($base) {
+        $seen = $false; $n = 0; $git = $false; $hit = $false; $skip = $false
+        foreach ($raw1 in ($line -split '\s+')) {
+          $t = $raw1 -replace '["'']', ''
+          if ($skip) { $skip = $false; continue }
+          if (-not $seen) {
+            if (-not $git) { $git = $t -match '(^|[\\/])git(\.exe)?$' }
+            elseif ($t -cin @('-C', '-c', '--git-dir', '--work-tree', '--namespace')) { $skip = $true }
+            elseif ($t -eq 'push') { $seen = $true }
+            elseif ($t -notmatch '^-') { $git = $false }
+            continue
+          }
+          if ($t -in @('--all', '--mirror', '--branches')) { $hit = $true; continue }
+          if ($t -in @('-o', '--push-option', '--receive-pack', '--exec')) { $skip = $true; continue }
+          if ($t -match '^-|>|^#') { continue }
+          $n++
+          if ($n -eq 1) { continue }
+          $dst = ($t -replace '^\+', '') -replace '^.*:', '' -replace '^refs/heads/', ''
+          if ($dst -in @('HEAD', '@')) { $dst = $branch }
+          if ($dst -ceq $base) { $hit = $true }
+        }
+        if ($seen -and $n -le 1 -and $branch -ceq $base) { $hit = $true }
+        if ($hit) { $reason = "git push to $base, the base branch of this release: only a person joins a release into it"; break }
+      }
       $forced = $line -match '(^|\s)(--force(\s|=|$)|--force-with-lease|-[a-zA-Z]*f[a-zA-Z]*(\s|$)|\+\S)'
       $main = ($line -match '(^|[\s:/+])(main|master)(\s|$)') -or ($branch -in @('main', 'master'))
       if ($forced -and $main) { $reason = 'git push --force to the main branch'; break }

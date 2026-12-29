@@ -1,0 +1,70 @@
+/* "Chosen for you" on a ticket, with the values of design/detail/parts.css. */
+
+.ch h3,
+.ch h4 {
+  margin: 0;
+}
+
+.ch h3 {
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.ch h4 {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.ch .ch-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ch .ch-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px dashed currentcolor;
+}
+
+.ch .ch-list li > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.ch .ch-point {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ch .ch-option {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--rl-line, #c9d6cd);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ch .ch-option[aria-pressed='true'] {
+  border-color: currentcolor;
+  cursor: default;
+}
+
+.ch .ch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}

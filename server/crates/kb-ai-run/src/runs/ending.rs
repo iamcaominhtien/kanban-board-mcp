@@ -157,7 +157,15 @@ async fn finish_inner(run_id: &str, result: &Value) -> Result<(), RunError> {
         _ => Vec::new(),
     };
     let from = LessonsOf { run_id, ticket_id: ticket_id.as_deref(), project_id: &project_id, name: &name };
-    keep_lessons(from, &lessons, lessons_mode == "auto", i64::from(lessons_max)).await;
+    let of_release = match ticket_id.as_deref() {
+        Some(id) => kb_board::tickets::releases::release_of(&database::session(), id).await?.is_some(),
+        None => false,
+    };
+    if of_release {
+        keep_release_lessons(from, &lessons, lessons_mode == "auto").await;
+    } else {
+        keep_lessons(from, &lessons, lessons_mode == "auto", i64::from(lessons_max)).await;
+    }
     let asks_given = match truthy("asks") {
         Some(Value::Array(list)) => list.clone(),
         _ => Vec::new(),
@@ -285,6 +293,61 @@ async fn keep_lessons(from: LessonsOf<'_>, lessons: &[Value], at_once: bool, max
             Err(err) => tracing::debug!(target: "kanban.ai.runs", "lesson not kept: {err}"),
         }
     }
+}
+
+/// The most lessons one release adds.
+const PER_RELEASE: usize = 3;
+/// The most lessons a project keeps once a release added its own.
+const AFTER_A_RELEASE: usize = 30;
+
+/// Puts a release lead's lessons in the project's memory: at most three for the release, and when the project then
+/// keeps more than thirty, the least used of the AI's earlier ones leave. A person's lesson never leaves by itself.
+async fn keep_release_lessons(from: LessonsOf<'_>, lessons: &[Value], at_once: bool) {
+    let LessonsOf { run_id, ticket_id, project_id, name } = from;
+    let session = database::session();
+    // a lesson is a bonus: nothing is kept when the store cannot be read
+    let Ok(all) = knowledge::lessons(&session, project_id, None).await else { return };
+    let added = all
+        .iter()
+        .filter(|l| l.source_run_id.is_some() && l.source_ticket_id.as_deref() == ticket_id && l.state != "dropped")
+        .count();
+    let mut left = PER_RELEASE.saturating_sub(added);
+    for text in lessons {
+        if left == 0 {
+            break;
+        }
+        let Some(text) = text.as_str().map(pytext::strip).filter(|t| !t.is_empty()) else { continue };
+        let opts = knowledge::LessonOpts {
+            state: if at_once { "kept" } else { "proposed" },
+            proposed_by: Some(name),
+            source_ticket_id: ticket_id,
+            source_run_id: Some(run_id),
+        };
+        match knowledge::add_lesson(&session, project_id, &clip(text, 300), name, opts).await {
+            Ok(Some(_)) => left -= 1,
+            Ok(None) => {}
+            Err(err) => tracing::debug!(target: "kanban.ai.runs", "lesson not kept: {err}"),
+        }
+    }
+    if let Err(err) = let_least_used_leave(&session, project_id, ticket_id).await {
+        tracing::debug!(target: "kanban.ai.runs", "old lessons not dropped: {err}");
+    }
+}
+
+async fn let_least_used_leave(
+    session: &kb_db::Session,
+    project_id: &str,
+    ticket_id: Option<&str>,
+) -> Result<(), knowledge::Error> {
+    let kept = knowledge::lessons(session, project_id, Some("kept")).await?;
+    let over = kept.len().saturating_sub(AFTER_A_RELEASE);
+    let mut own: Vec<_> =
+        kept.iter().filter(|l| l.source_run_id.is_some() && l.source_ticket_id.as_deref() != ticket_id).collect();
+    own.sort_by(|a, b| (a.uses, &a.last_used_at, &a.created_at).cmp(&(b.uses, &b.last_used_at, &b.created_at)));
+    for lesson in own.into_iter().take(over) {
+        knowledge::update_lesson(session, &lesson.id, "The board", None, Some("dropped")).await?;
+    }
+    Ok(())
 }
 
 /// The report asks and at least one question stops the work: keep them on the run, say them on the ticket and wait.

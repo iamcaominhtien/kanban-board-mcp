@@ -780,7 +780,21 @@
    "auto": true
   },
   "question_wait_minutes": 10,
-  "max_tickets": 1
+  "max_tickets": 1,
+  "may_decide": {
+   "decides": [
+    "Names in the code, the order of the work",
+    "Which role to call, and how often",
+    "Wording, spacing, a colour from the design",
+    "Joining a ticket into the release branch, after the Done check"
+   ],
+   "defaults": [
+    "Then it goes on with the suggestion",
+    "Every ticket built on it carries the mark",
+    "These choices come first in the demo"
+   ]
+  },
+  "morning_note": "08:00"
  },
  "ops_get": [
   {
@@ -815,7 +829,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   },
   {
@@ -850,7 +878,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   },
   {
@@ -885,7 +927,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   },
   {
@@ -920,7 +976,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   },
   {
@@ -955,7 +1025,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   },
   {
@@ -990,7 +1074,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   },
   {
@@ -1025,7 +1123,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   },
   {
@@ -1053,7 +1165,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   },
   {
@@ -1089,6 +1215,20 @@
     },
     "question_wait_minutes": 10,
     "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00",
     "bogus": 1
    }
   },
@@ -1126,7 +1266,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   },
   {
@@ -1161,7 +1315,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   },
   {
@@ -1201,7 +1369,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   },
   {
@@ -1229,7 +1411,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   },
   {
@@ -1266,7 +1462,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    }
   }
  ],
@@ -1307,7 +1517,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    },
    "stored": "{\"worktrees\": {\"on\": true}}"
   },
@@ -1349,7 +1573,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    },
    "stored": "{\"env_path\": [\"/opt/bin\"]}"
   },
@@ -1390,7 +1628,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    },
    "stored": "{\"worktrees\": {\"on\": true, \"prepare\": \"uv sync\", \"base_port\": 6000}, \"live_messages\": false}"
   },
@@ -1431,7 +1683,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    },
    "stored": "{\"commands\": {\"test\": \"x\"}}"
   },
@@ -1473,7 +1739,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    },
    "stored": "{\"checks_off\": [\"test\"]}"
   },
@@ -1513,7 +1793,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    },
    "stored": "{\"github\": {\"on\": true, \"poll_min\": 9}}"
   },
@@ -1549,7 +1843,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    },
    "stored": "{}"
   },
@@ -1585,7 +1893,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    },
    "stored": "{}"
   },
@@ -1616,7 +1938,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    },
    "stored": "{\"worktrees\": null}"
   },
@@ -1647,7 +1983,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    },
    "stored": "{\"worktrees\": \"x\"}"
   },
@@ -1695,7 +2045,21 @@
      "auto": true
     },
     "question_wait_minutes": 10,
-    "max_tickets": 1
+    "max_tickets": 1,
+    "may_decide": {
+     "decides": [
+      "Names in the code, the order of the work",
+      "Which role to call, and how often",
+      "Wording, spacing, a colour from the design",
+      "Joining a ticket into the release branch, after the Done check"
+     ],
+     "defaults": [
+      "Then it goes on with the suggestion",
+      "Every ticket built on it carries the mark",
+      "These choices come first in the demo"
+     ]
+    },
+    "morning_note": "08:00"
    },
    "stored": "{\"board_skills\": [{\"skill\": \"\\u00e9\", \"on\": false}]}"
   }
@@ -3439,10 +3803,10 @@
   ]
  },
  "hook_guard_scripts": {
-  "posix_sha256": "6512cd9f9505861ee009c270f984c14a0ed31780ecfc2d16118f9ac757896c9b",
-  "powershell_sha256": "dd57f50ff90714f209421033860d58db775d34e5f6134a1ab52fa0880d30e68a",
-  "posix_len": 2794,
-  "powershell_len": 2597
+  "posix_sha256": "088b4c7122b6ded4657b3e6433e6a3173fcc1199723b2a56ffac0f1a5ea2756e",
+  "powershell_sha256": "83b0611adcf24a4927f6c82caa662f86252d1c974ee618c93097173d60d49882",
+  "posix_len": 4145,
+  "powershell_len": 3935
  },
  "hook_guard_runs": [
   {

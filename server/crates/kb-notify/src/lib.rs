@@ -52,7 +52,7 @@ pub use features::{
 pub use follow::{
     follow_label, follow_state, follow_to_dict, follows_of, muted_list, mutes, quiet_by_follows, set_follow, unmute,
 };
-pub use helpers::{ai_key, is_needs, now_iso, person_key};
+pub use helpers::{ai_key, is_needs, local, now_iso, person_key};
 pub use kinds::{
     DEFAULT_RETENTION_DAYS, GROUP_ITEMS_KEPT, GROUP_NAMES_MAX, GROUP_WINDOW_MINUTES, KINDS, Kind, PANEL_DAYS,
     REMIND_CHOICES, REMIND_EVERY_S, REMIND_MAX_MIN, SOUND_NAMES, TOPIC, default_prefs, info_kinds, kind_info,

@@ -52,6 +52,7 @@ pub(crate) fn bad_request(err: Error) -> ApiError {
     match err {
         Error::Value(message) => ApiError::bad_request(message),
         Error::Conflict(message) => ApiError::conflict(message),
+        Error::Forbidden(message) => ApiError::forbidden(message),
         Error::Db(err) => err.into(),
         Error::NoResult(message) | Error::Other(message) => ApiError::internal(message),
     }
@@ -62,6 +63,7 @@ pub(crate) fn uncaught(err: Error) -> ApiError {
     match err {
         Error::Db(err) => err.into(),
         Error::Conflict(message) => ApiError::conflict(message),
+        Error::Forbidden(message) => ApiError::forbidden(message),
         Error::Value(message) | Error::NoResult(message) | Error::Other(message) => ApiError::internal(message),
     }
 }

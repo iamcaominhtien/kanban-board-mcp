@@ -1,0 +1,250 @@
+/* "What AI may do without you", with the values of design/detail/tokens.css and parts.css: a night board whatever the
+   look. Its buttons, links, notes and fields are those of the release screen. */
+
+.rl.ar {
+  --ar-head: 'Bricolage Grotesque', var(--font-body);
+  --ar-ink: #0e1a3a;
+  --ar-cream: #fff6dc;
+  --ar-sub: #c4d2f0;
+
+  position: fixed;
+  inset: 0;
+  z-index: 110; /* above the project rail (100) */
+  overflow: auto;
+  padding: 24px;
+  background-color: #eef3ef;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.ar .ar-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 1600px;
+  margin-inline: auto;
+  padding: 34px 40px;
+  border-radius: 34px;
+  background-color: #0b1533;
+  color: var(--ar-cream);
+}
+
+.ar h1,
+.ar h2,
+.ar h3 {
+  margin: 0;
+  font-family: var(--ar-head);
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.ar h1 {
+  font-size: 56px;
+  letter-spacing: -0.02em;
+}
+
+.ar h2 {
+  font-size: 22px;
+}
+
+.ar h3 {
+  font-size: 19px;
+}
+
+.ar p {
+  margin: 0;
+}
+
+.ar .ar-muted,
+.ar .ar-working {
+  color: var(--ar-sub);
+}
+
+.ar .ar-page > div > .rl-link {
+  color: var(--ar-cream);
+}
+
+.ar .ar-stack,
+.ar .ar-edit {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.ar .ar-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ar .ar-cards,
+.ar .ar-three {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.ar .ar-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 24px;
+}
+
+.ar .ar-card,
+.ar .ar-paper {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 24px;
+  border-radius: 24px;
+  color: var(--ar-ink);
+}
+
+.ar .ar-card h2 {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ar .ar-decides {
+  background-color: #d6e3f7;
+}
+
+.ar .ar-defaults {
+  background-color: #f8d978;
+}
+
+.ar .ar-waits {
+  background-color: #ffc36b;
+}
+
+.ar .ar-paper {
+  border-radius: 22px;
+  background-color: #fffbee;
+}
+
+.ar .ar-who {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ar .ar-card ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ar .ar-card li {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid rgb(14 26 58 / 35%);
+}
+
+.ar .ar-card li.ar-guard {
+  padding-top: 10px;
+}
+
+.ar .ar-line {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 34px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.ar .ar-fixed {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.ar .ar-fixed small {
+  font-size: 13px;
+}
+
+.ar button.ar-line {
+  cursor: pointer;
+}
+
+.ar button.ar-line:hover {
+  text-decoration: underline;
+}
+
+.ar button.ar-line:active {
+  background-color: rgb(14 26 58 / 12%);
+}
+
+.ar .ar-card .rl-link {
+  align-self: flex-start;
+  color: var(--ar-ink);
+}
+
+.ar .ar-card .ar-edit {
+  padding: 6px 0;
+}
+
+.ar .rl-field {
+  width: 100%;
+  min-height: 34px;
+  border: 1px solid #7a7258;
+  border-radius: 8px;
+  background-color: #fff;
+  color: var(--ar-ink);
+}
+
+.ar .rl-btn {
+  background-color: #fff;
+  color: var(--ar-ink);
+}
+
+.ar .rl-btn-primary {
+  border-color: var(--ar-ink);
+  background-color: var(--ar-ink);
+  color: var(--ar-cream);
+}
+
+.ar .ar-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ar .ar-time .rl-field {
+  width: 72px;
+}
+
+@media (width <= 900px) {
+  .rl.ar {
+    padding: 8px;
+  }
+
+  .ar .ar-page {
+    padding: 20px 14px;
+    border-radius: 22px;
+  }
+
+  .ar .ar-cards,
+  .ar .ar-three,
+  .ar .ar-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ar h1 {
+    font-size: 27px;
+  }
+
+  .ar .ar-line {
+    min-height: 44px;
+  }
+}
