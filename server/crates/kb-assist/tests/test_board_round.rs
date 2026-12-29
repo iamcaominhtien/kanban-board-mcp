@@ -4,6 +4,7 @@
 mod common;
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
+use kb_assist::assistant::tidy::may::Kind;
 use kb_assist::assistant::{health, round};
 use kb_base::events;
 use kb_db::database;
@@ -754,4 +755,61 @@ async fn a_press_makes_a_round_when_the_one_it_waited_for_was_interrupted() {
     press.await.expect("the task").expect("the press");
     let made = rounds(&pid, "full").await;
     assert_eq!(made.len(), 3, "{made:?}");
+}
+
+/// gh-536: a setting saved while the round notes its first look (`since`) is not overwritten by it.
+#[tokio::test]
+async fn the_first_note_of_since_keeps_what_was_saved_meanwhile() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    kb_ai::store::get_settings(&database::session(), &pid).await.expect("the row");
+
+    // another writer has the row: what reads it now gets it as it was, and cannot write before this one commits
+    let other = database::session();
+    let row = other.read_for_edit::<ai_project_settings::Entity, _>(pid.clone()).await.expect("read").expect("row");
+    let first_look = {
+        let pid = pid.clone();
+        tokio::spawn(async move { round::config::stored(&database::session(), &pid).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(!first_look.is_finished(), "the first look waits for the other writer");
+    let mut row = row.into_active_model();
+    row.ops = Set(json!({"worktrees": {"on": true}}).to_string());
+    row.update(&other).await.expect("update");
+    other.commit().await.expect("commit");
+
+    let told = first_look.await.expect("join").expect("settings");
+    let row =
+        ai_project_settings::Entity::find_by_id(&pid).one(&database::session()).await.expect("read").expect("row");
+    let ops: Value = serde_json::from_str(&row.ops).expect("ops");
+    assert_eq!(ops["worktrees"], json!({"on": true}), "{ops}");
+    assert_eq!(ops["board_ai"], json!({"since": told["since"]}), "the first note writes nothing else");
+}
+
+/// gh-536: taking a kind back to "Asks me" does not replace a choice a person saves at the same moment.
+#[tokio::test]
+async fn a_choice_saved_meanwhile_is_not_taken_back() {
+    let _guard = init().await;
+    let (pid, _team) = common::board().await;
+    set(&pid, json!({"may": {"tag": "does"}})).await;
+
+    let other = database::session();
+    let row = other.read_for_edit::<ai_project_settings::Entity, _>(pid.clone()).await.expect("read").expect("row");
+    let taking = {
+        let pid = pid.clone();
+        tokio::spawn(async move { round::config::learned(&database::session(), &pid, Kind::Tag).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(!taking.is_finished(), "it waits for the other writer");
+    let mut ops: Value = serde_json::from_str(&row.ops).expect("ops");
+    ops["board_ai"]["may"]["tag"] = json!("leaves");
+    let mut row = row.into_active_model();
+    row.ops = Set(ops.to_string());
+    row.update(&other).await.expect("update");
+    other.commit().await.expect("commit");
+
+    assert!(!taking.await.expect("join").expect("settings"), "nothing was taken back");
+    let cfg = round::config::stored(&database::session(), &pid).await.expect("settings");
+    assert_eq!(cfg["may"]["tag"], "leaves");
+    assert_eq!(cfg["learned"], Value::Null);
 }

@@ -25,7 +25,7 @@ function next(cards: HTMLElement, { list, index }: Place): HTMLElement | null {
   const rows = rowsOf(cards, list);
   const key = list === 'ask' ? 'y' : 'u';
   const after = [...rows.slice(index), ...rows.slice(0, index).reverse()];
-  const button = after.map((row) => row.querySelector<HTMLElement>(`[data-key="${key}"]`)).find((b) => b);
+  const button = after.map((row) => row.querySelector<HTMLElement>(`[data-key="${key}"]`)).find(Boolean);
   return button ?? cards.querySelector<HTMLElement>('h3');
 }
 

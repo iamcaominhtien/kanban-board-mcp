@@ -38,6 +38,14 @@ function goneFact({ field, from, to }: ActivityEntry): string | null {
   return field === 'acceptance_criterion' ? `the criterion “${String(from)}” is gone` : null;
 }
 
+/** What a change of the due date says; `is` and `was` are empty where there is no date. */
+function dueFact(is: string, was: string, putBack: boolean): string {
+  const now = is ? `due on ${is}` : 'no date';
+  if (putBack) return `${now} again, not ${was}`;
+  const before = was ? `it was ${was}` : 'it had no date';
+  return `${now}, ${before}`;
+}
+
 /** What the change says of its field, or null for a field that keeps its usual line. */
 function fact(entry: ActivityEntry, memberName: (id: string) => string): string | null {
   const { field, putBack } = entry;
@@ -48,12 +56,8 @@ function fact(entry: ActivityEntry, memberName: (id: string) => string): string 
   switch (field) {
     case 'priority':
       return putBack ? `the priority is ${is} again, not ${was}` : `the priority is ${is}, it was ${was}`;
-    case 'due_date': {
-      if (putBack) return is ? `due on ${is} again, not ${was}` : `no date again, not ${was}`;
-      const now = is ? `due on ${is}` : 'no date';
-      const before = was ? `it was ${was}` : 'it had no date';
-      return `${now}, ${before}`;
-    }
+    case 'due_date':
+      return dueFact(is, was, !!putBack);
     case 'status':
       return putBack ? `the status is ${is} again, not ${was}` : `the status is ${is}, it was ${was}`;
     default:

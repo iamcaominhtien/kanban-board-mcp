@@ -15,12 +15,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use sea_orm::{
-    ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, DbErr, EntityTrait, ExecResult,
-    PrimaryKeyTrait, QueryResult, QuerySelect, Statement, TransactionTrait,
+    ActiveModelBehavior, ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, DbErr, EntityTrait,
+    ExecResult, IntoActiveModel, Iterable, PrimaryKeyTrait, QueryResult, QuerySelect, Statement, TransactionTrait,
 };
 use tokio::sync::Mutex;
 
 use crate::changes;
+use crate::save::save_model;
 
 /// `async with async_session() as session`.
 pub struct Session {
@@ -229,6 +230,50 @@ impl Session {
         }
         self.begin().await?;
         E::find_by_id(id).lock_exclusive().one(self).await
+    }
+
+    /// Changes a row as it is stored at this moment, writes the columns that changed and commits.
+    ///
+    /// The row is read with [`Self::read_for_edit`], so `change` works on what the writer before it left, and only the
+    /// columns it gives another value are written. A value that shares its row (or one JSON text) with others needs
+    /// this: written from a copy read earlier, it puts the others back as they were. `None` when there is no such row.
+    ///
+    /// # Errors
+    /// What `change` refuses with, or a database error. After a refusal or a failed save the transaction is rolled
+    /// back, with whatever this session had written and not committed; when the row could not be read it is left as
+    /// [`Self::read_for_edit`] leaves it.
+    pub async fn change_row<E, K, X>(
+        &self,
+        id: K,
+        change: impl FnOnce(&mut E::Model) -> Result<(), X> + Send,
+    ) -> Result<Option<E::Model>, X>
+    where
+        E: EntityTrait,
+        E::Model: IntoActiveModel<E::ActiveModel> + Clone + Send + Sync,
+        E::ActiveModel: ActiveModelBehavior + Send,
+        E::Column: Iterable,
+        K: Into<<E::PrimaryKey as PrimaryKeyTrait>::ValueType> + Send,
+        X: From<DbErr>,
+    {
+        let Some(read) = self.read_for_edit::<E, K>(id).await? else {
+            self.commit().await?;
+            return Ok(None);
+        };
+        let mut row = read.clone();
+        if let Err(why) = change(&mut row) {
+            self.rollback().await?;
+            return Err(why);
+        }
+        match save_model(self, &read, row).await {
+            Ok(saved) => {
+                self.commit().await?;
+                Ok(Some(saved))
+            }
+            Err(why) => {
+                self.rollback().await?;
+                Err(why.into())
+            }
+        }
     }
 
     /// `async with session.begin_nested():` run `work` in a savepoint of this session's transaction (which it opens

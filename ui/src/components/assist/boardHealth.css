@@ -3,6 +3,8 @@
 .bh-panel {
   /* the question before a team starts lies over the panel */
   position: relative;
+  /* what the fade between two views of the panel moves */
+  view-transition-name: board-health;
   --bh-ink: #0e1a3a;
   --bh-muted: #45506b;
   --bh-paper: #fffbee;
@@ -738,6 +740,7 @@
   padding: 20px;
   border-radius: inherit;
   background: rgba(30, 42, 34, 0.45);
+  animation: bh-fade 180ms ease-out;
 }
 .bh-ask-box {
   display: flex;
@@ -930,9 +933,6 @@
   background: #e9e1c2;
 }
 
-.bh-panel {
-  view-transition-name: board-health;
-}
 :root {
   view-transition-name: none;
 }
@@ -952,9 +952,6 @@
 .bh-card.bh-open:not(.bh-ended),
 .bh-ask-box {
   animation: bh-rise 240ms ease-out;
-}
-.bh-ask-over {
-  animation: bh-fade 180ms ease-out;
 }
 .bh-rows > .bh-row,
 .bh-line,
