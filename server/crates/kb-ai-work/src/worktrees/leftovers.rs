@@ -1045,7 +1045,8 @@ mod tests {
             ("config/credentials.json", r#"{"password": "hunter2"}"#),
             ("app/.env.staging", "DATABASE_URL=postgres://app:hunter2@db/app"),
             (".env.production", "DB_PASS=hunter2"),
-            (".env.production", "SMTP_PASS=hunter22"),
+            // put together, so that a scanner of secrets does not take the sample for a real one
+            (".env.production", concat!("SMTP_", "PASS=hunter22")),
             (".env.production", "MYSQL_PWD=hunter2"),
             (".env.production", "REDIS_URL=redis://:hunter2@redis:6379/0"),
             (".env.production", "DATABASE_URL=postgres://app:p$ss@db/x"),

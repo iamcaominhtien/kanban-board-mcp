@@ -115,6 +115,14 @@ async fn chat_was_enough(run_id: &str, report: &Map<String, Value>, status: &str
     Ok(answered.is_some())
 }
 
+/// What the report asks a person: its `asks`, else the words of its question when `words_only` gives them.
+fn asks_of(listed: Option<&Value>, words_only: Option<&str>) -> Vec<Value> {
+    match listed {
+        Some(Value::Array(list)) => list.clone(),
+        _ => words_only.map(|words| vec![json!(words)]).unwrap_or_default(),
+    }
+}
+
 /// `_finish`: the lead answered; keep its report, its lessons, its question or its closing comment, and end the run.
 pub(crate) fn finish<'a>(run_id: &'a str, result: &'a Value) -> BoxFuture<'a, Result<(), RunError>> {
     Box::pin(finish_inner(run_id, result))
@@ -168,14 +176,9 @@ async fn finish_inner(run_id: &str, result: &Value) -> Result<(), RunError> {
     } else {
         keep_lessons(from, &lessons, lessons_mode == "auto", i64::from(lessons_max)).await;
     }
-    let mut asks_given = match truthy("asks") {
-        Some(Value::Array(list)) => list.clone(),
-        _ => Vec::new(),
-    };
     // a release run that ends on a question in words only would pass for done, and its page would say Ready
-    if of_release && status == "question" && asks_given.is_empty() {
-        asks_given.push(json!(summary.clone()));
-    }
+    let words_only = (of_release && status == "question").then_some(summary.as_str());
+    let asks_given = asks_of(truthy("asks"), words_only);
     if status == "question" && !asks_given.is_empty() {
         let asks: Vec<Ask> = asks_given.iter().filter_map(questions::ask_of).take(6).collect();
         // (`asks[0]` of a list with no text in it: Python's IndexError ends the run as failed)

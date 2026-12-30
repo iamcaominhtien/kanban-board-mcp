@@ -182,7 +182,7 @@ function GoFailed({ data, said }: Readonly<{ data: Data; said: Said | null }>) {
       {failed && (
         <div>
           <Note tone="bad">{failureWords(failed, data)}</Note>
-          <p className="go-line-why go-detail go-long">{failed.detail}</p>
+          <p className="go-line-why go-detail">{failed.detail}</p>
           {data.ok && <p className="go-detail">{failureNext(failed)}</p>}
         </div>
       )}
