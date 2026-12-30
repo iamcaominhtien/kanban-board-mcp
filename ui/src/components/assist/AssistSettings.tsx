@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { assistApi, useAssistState } from '../../api/assist';
+import { assistApi, useAssistState, useBoardActions, useDesk, useHealth } from '../../api/assist';
 import { extractError } from '../../api/extractError';
 import type { AssistState, FeatureKey } from '../../types/assist';
 import { Toggle } from '../ai/aiUi';
 import './assist.css';
 import { SettingsCard } from '../settings/settingsUi';
 import { LineIcon } from '../ui/LineIcon';
+import { BoardSettings } from './BoardDesk';
 
 const LANGUAGES = ['English (US)', 'English (UK)', 'Tiếng Việt', 'Français', 'Deutsch', 'Español', '日本語'];
 const TONES = [
@@ -191,6 +192,46 @@ function BoardAiBlock({ s, onOpenAiTeam }: { s: AssistState; onOpenAiTeam?: () =
   );
 }
 
+/** Settings → AI › Board AI: what it does on this board, the same choices as on its page. */
+function OnBoardBlock({ projectId }: { projectId: string }) {
+  // only the choice is read from the desk, so "Done for you" may start now
+  const [since] = useState(() => new Date().toISOString());
+  const desk = useDesk(projectId, since);
+  const panel = useHealth(projectId);
+  const actions = useBoardActions(projectId);
+  const [error, setError] = useState<string | null>(null);
+  const failed = desk.error ?? panel.error;
+  if (desk.data && panel.data)
+    return (
+      <div className="bh-embed" data-testid="board-ai-settings">
+        {error && (
+          <p className="bh-wrong" role="alert">
+            {error}
+          </p>
+        )}
+        <BoardSettings
+          projectId={projectId}
+          mode={desk.data.mode}
+          cfg={panel.data.schedule}
+          nextFull={panel.data.nextFull}
+          canChange={actions.data?.canChange ?? false}
+          onSaved={() => Promise.all([desk.refetch(), panel.refetch()])}
+          onError={setError}
+        />
+      </div>
+    );
+  if (failed)
+    return (
+      <div className="ai-notice ai-notice-error" role="alert">
+        Board AI settings could not load: {extractError(failed)}.{' '}
+        <button type="button" className="ai-link" onClick={() => void Promise.all([desk.refetch(), panel.refetch()])}>
+          Try again
+        </button>
+      </div>
+    );
+  return <div className="as-skel" style={{ height: 120 }} />;
+}
+
 /** Settings → AI (board-wide): the Board AI, its features and what it is sent (design/screens/ai-board-assistant.md, F). */
 export function AssistSettings({ projectId, onOpenAiTeam }: { projectId: string; onOpenAiTeam?: () => void }) {
   const st = useAssistState(projectId);
@@ -207,6 +248,9 @@ export function AssistSettings({ projectId, onOpenAiTeam }: { projectId: string;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }} data-testid="assist-settings">
       <BoardAiBlock s={st.data} onOpenAiTeam={onOpenAiTeam} />
+      <SettingsCard title="Board AI on this board" hint="How much it may do, how often, and asking the teams.">
+        <OnBoardBlock projectId={projectId} />
+      </SettingsCard>
       <SettingsCard title="Features" hint="What the board assistant does in this project, its language and tone.">
         <FeaturesBlock key={`f-${st.data.styleGuide.length}`} projectId={projectId} s={st.data} />
       </SettingsCard>

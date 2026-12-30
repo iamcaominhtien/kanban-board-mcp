@@ -352,10 +352,15 @@ function DoneRow({
   const learned = answers.learned?.id === item.id ? LEARNED[answers.learned.kind] : undefined;
   const justSaid = answers.answered?.id === item.id && answers.answered.doing === 'yes' && !answers.openId;
 
+  const started = startsTeam(item);
   useEffect(() => {
-    // the Undo of the row a Yes just moved here takes the focus: the button that was pressed is gone
-    if (justSaid) row.current?.querySelector<HTMLButtonElement>('[data-key="u"]')?.focus();
-  }, [justSaid]);
+    // the button that was pressed is gone: the Yes of the next suggestion takes the focus, so that Y and N go on
+    // answering; after the last one, and for a team just started, the Undo of the row that came here
+    if (!justSaid) return;
+    const dialog = row.current?.closest('[role="dialog"]');
+    const yes = started ? null : dialog?.querySelector<HTMLElement>('[data-row="ask"] [data-key="y"]');
+    (yes ?? row.current?.querySelector<HTMLElement>('[data-key="u"]'))?.focus();
+  }, [justSaid, started]);
 
   const online = useOnline();
   const held = !!busy || !online;

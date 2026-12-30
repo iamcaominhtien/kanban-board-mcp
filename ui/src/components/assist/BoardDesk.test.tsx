@@ -70,7 +70,7 @@ describe('a board that is off', () => {
 describe('the first look', () => {
   const show = (over: { canChange?: boolean; noTeam?: boolean } = {}) => {
     const onChosen = vi.fn(async () => {});
-    render(<FirstLook projectId="p1" canChange noTeam={false} onChosen={onChosen} {...over} />);
+    render(<FirstLook projectId="p1" canChange noTeam={false} nextFull={null} onChosen={onChosen} {...over} />);
     return onChosen;
   };
   const choose = (name: string) =>
@@ -167,5 +167,12 @@ describe('the three choices in the settings', () => {
     await act(async () => void fireEvent.click(screen.getByRole('radio', { name: 'Not here' })));
     expect(api.choose).toHaveBeenCalledWith('p1', 'off', false);
     expect(onSaved).toHaveBeenCalled();
+  });
+
+  it('sets it again when the marked choice is pressed', async () => {
+    render(<OnThisBoard projectId="p1" mode="help" canChange onSaved={async () => {}} onError={() => {}} />);
+    await act(async () => void fireEvent.click(screen.getByRole('radio', { name: 'Help me' })));
+    expect(api.choose).toHaveBeenCalledTimes(1);
+    expect(api.choose).toHaveBeenCalledWith('p1', 'help', false);
   });
 });

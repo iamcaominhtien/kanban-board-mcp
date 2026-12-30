@@ -167,7 +167,7 @@ pub async fn panel(session: &Session, project_id: &str) -> Result<Map<String, Va
     let nobody = if not_ready { round::ai::nobody(project_id).await? } else { None };
     // the panel says before a press that it costs something whenever it would, also when the last round found
     // nobody to ask and somebody has signed in since
-    let uses_plan = cfg.ai && asks_now(session, project_id).await?;
+    let uses_plan = cfg.on && cfg.ai && asks_now(session, project_id).await?;
     let paused = ai_project_settings::Entity::find_by_id(project_id).one(session).await?.is_some_and(|s| s.paused_all);
     let rounds: Vec<Value> = listed.iter().map(round::round_out).collect();
     let (next_look, next_full) = round::next_times(session, project_id).await?;

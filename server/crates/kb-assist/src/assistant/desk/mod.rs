@@ -40,25 +40,42 @@ pub struct Counts {
     pub yes: usize,
 }
 
+/// The counts of a project with what stands behind them.
+#[derive(Debug, Default)]
+pub struct Found {
+    /// The numbers.
+    pub counts: Counts,
+    /// The findings and suggestions that were counted, so that the next note sees what is new.
+    pub ids: Vec<String>,
+    /// The last full round, whose changes `counts.tidied` are.
+    pub round: Option<String>,
+}
+
 /// The counts of a project as they are now.
 ///
 /// # Errors
 /// A database error.
-pub async fn counts(session: &Session, project_id: &str) -> Result<Counts, DbErr> {
+pub async fn counts(session: &Session, project_id: &str) -> Result<Found, DbErr> {
     let alive = round::alive(session, project_id).await?;
     let found = health::rows(session, project_id).await?;
     let open = || found.iter().filter(|i| i.state == "open" && round::shown(i, &alive));
-    let stuck = open().filter(|i| matches!(i.kind.as_str(), "stuck" | "ended")).count();
-    let late_ids: Vec<&str> = open().filter(|i| i.kind == "at_risk").filter_map(|i| i.ticket_id.as_deref()).collect();
+    let mut ids: Vec<String> =
+        open().filter(|i| matches!(i.kind.as_str(), "stuck" | "ended")).map(|i| i.id.clone()).collect();
+    let stuck = ids.len();
+    let at_risk: Vec<_> = open().filter(|i| i.kind == "at_risk").collect();
     let today = time::local_now().date_naive();
-    let late = ticket::Entity::find()
-        .filter(ticket::Column::Id.is_in(late_ids))
+    let due: std::collections::HashSet<String> = ticket::Entity::find()
+        .filter(ticket::Column::Id.is_in(at_risk.iter().filter_map(|i| i.ticket_id.as_deref())))
         .all(session)
         .await?
-        .iter()
+        .into_iter()
         .filter(|t| due_before(t.due_date.as_deref(), today))
-        .count();
-    let last = round::last_full(session, project_id).await?.map(|r| r.id);
+        .map(|t| t.id)
+        .collect();
+    let past = at_risk.iter().filter(|i| i.ticket_id.as_ref().is_some_and(|t| due.contains(t)));
+    ids.extend(past.map(|i| i.id.clone()));
+    let late = ids.len() - stuck;
+    let round = round::last_full(session, project_id).await?.map(|r| r.id);
     let rows = board_action::Entity::find()
         .filter(board_action::Column::ProjectId.eq(project_id))
         .filter(board_action::Column::State.is_in([state::DONE, state::SUGGESTED]))
@@ -66,10 +83,11 @@ pub async fn counts(session: &Session, project_id: &str) -> Result<Counts, DbErr
         .await?;
     let tidied = rows
         .iter()
-        .filter(|r| r.state == state::DONE && r.decided_by.is_none() && last.is_some() && r.round_id == last)
+        .filter(|r| r.state == state::DONE && r.decided_by.is_none() && round.is_some() && r.round_id == round)
         .count();
-    let yes = rows.iter().filter(|r| r.state == state::SUGGESTED).count();
-    Ok(Counts { stuck, late, tidied, yes })
+    ids.extend(rows.iter().filter(|r| r.state == state::SUGGESTED).map(|r| r.id.clone()));
+    let yes = ids.len() - stuck - late;
+    Ok(Found { counts: Counts { stuck, late, tidied, yes }, ids, round })
 }
 
 fn due_before(due: Option<&str>, today: NaiveDate) -> bool {
@@ -190,7 +208,7 @@ pub async fn view(
     let done_total = done.iter().filter(|r| wanted(r, state::DONE)).count();
     let by_finding: HashMap<&str, &str> =
         waiting.iter().filter_map(|r| Some((r.get("finding_id")?.as_str()?, r.get("id")?.as_str()?))).collect();
-    let counts = counts(session, project_id).await?;
+    let counts = counts(session, project_id).await?.counts;
     let mode = stored.get("mode").cloned().unwrap_or(Value::Null);
     let rounds = panel.get("rounds").cloned().unwrap_or_else(|| json!([]));
     let last = round::last_full(session, project_id).await?;

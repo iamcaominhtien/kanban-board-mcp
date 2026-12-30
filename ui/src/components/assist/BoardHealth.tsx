@@ -1,13 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { assistApi, useAssistState, useBoardActions, useDesk, useHealth } from '../../api/assist';
 import { createBatcher } from '../../hooks/invalidationBatcher';
 import { topicsOf } from '../../hooks/invalidationTopics';
@@ -16,11 +7,10 @@ import { extractError } from '../../api/extractError';
 import type { BoardRound, Desk, HealthPanel, Insight, InsightChip } from '../../types/assist';
 import { AiBoardContext } from '../ai/aiUi';
 import { buildLogLink } from '../aiteam/logAddress';
-import { AskBar, DayLines, FirstLook, OnThisBoard, TeamsSay } from './BoardDesk';
+import { AskBar, BoardSettings, DayLines, FirstLook, TeamsSay } from './BoardDesk';
 import { useAssist } from './AssistContext';
 import boardAiFace from '../../assets/boardai_work.webp';
 import { TicketPill } from './assistUi';
-import { RoundSettings } from './BoardHealthSettings';
 import { AskOnce, SuggestionCards, SuggestionOpen, SuggestionsAbsent, waiting } from './BoardSuggestions';
 import { useSuggestionAnswers } from './useSuggestionAnswers';
 import { PickButton } from './PickButton';
@@ -295,12 +285,15 @@ function useVisit(projectId: string): string | null {
 }
 
 /** The keys that answer the first suggestion, or move to it, while the focus is on the heading of the page. */
-function headingKey(e: ReactKeyboardEvent<HTMLHeadingElement>) {
+function headingKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const page = e.currentTarget.closest('[role="dialog"]');
+  const page = (e.currentTarget as HTMLElement).closest('[role="dialog"]');
   const key = e.key.toLowerCase();
-  const list = key === 'u' ? 'done' : 'ask';
-  const row = page?.querySelector<HTMLElement>(`[data-row="${list}"]`);
+  // the newest row may have nothing to undo: the first one that has
+  const row =
+    key === 'u'
+      ? page?.querySelector<HTMLElement>('[data-row="done"] [data-key="u"]')?.closest<HTMLElement>('[data-row]')
+      : page?.querySelector<HTMLElement>('[data-row="ask"]');
   if (!row) return;
   if (key === 'arrowdown') {
     // the answer of the row first: a ticket key stands before it in the row
@@ -339,8 +332,8 @@ function PanelBody({
   cards: ReactNode;
   /** The tickets a suggestion waits for. */
   asked: ReadonlySet<string>;
-  /** Today, the teams and the choice; not there while it is read. */
-  desk: Desk | undefined;
+  /** Today, the teams and the choice. */
+  desk: Desk;
   onTab: (tab: Tab) => void;
   onSettings: () => void;
   onChanged: () => void;
@@ -376,7 +369,7 @@ function PanelBody({
   }
   return (
     <>
-      {desk && <DayLines desk={desk} onSettings={onSettings} />}
+      <DayLines desk={desk} onSettings={onSettings} />
       {running ? (
         <output className="bh-working bh-note-in">Looking at the board. You can go on.</output>
       ) : (
@@ -405,7 +398,7 @@ function PanelBody({
           </section>
         </>
       )}
-      {desk && <TeamsSay desk={desk} onLeave={onLeave} />}
+      <TeamsSay desk={desk} onLeave={onLeave} />
       {panel.digest && <Numbers digest={panel.digest} />}
     </>
   );
@@ -453,6 +446,12 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
       /* storage unavailable */
     }
   }, [projectId]);
+
+  useEffect(() => {
+    const title = heading.current;
+    title?.addEventListener('keydown', headingKey);
+    return () => title?.removeEventListener('keydown', headingKey);
+  }, []);
 
   useEffect(() => {
     // the heading takes the focus, unless "Try again" already has it
@@ -546,7 +545,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
             <img src={boardAiFace} alt="" />
           </span>
           <div className="bh-title">
-            <h2 ref={heading} tabIndex={-1} onKeyDown={headingKey}>
+            <h2 ref={heading} tabIndex={-1}>
               Board AI
             </h2>
             <p>
@@ -610,21 +609,15 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               data-testid="health-settings"
             >
               <div>
-                <OnThisBoard
+                <BoardSettings
                   projectId={projectId}
                   mode={d?.mode ?? null}
+                  cfg={p.schedule}
+                  nextFull={p.nextFull}
                   canChange={actions.data?.canChange ?? false}
                   onSaved={async () => {
                     await Promise.all([refetch(), refetchDesk()]);
                   }}
-                  onError={setError}
-                />
-                <RoundSettings
-                  projectId={projectId}
-                  cfg={p.schedule}
-                  nextFull={p.nextFull}
-                  canChange={actions.data?.canChange ?? false}
-                  onSaved={refetch}
                   onError={setError}
                 />
               </div>
@@ -651,12 +644,16 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               projectId={projectId}
               canChange={d.canChange}
               noTeam={d.noTeam}
+              nextFull={d.day.nextFull}
               onChosen={async () => {
                 await Promise.all([refetch(), refetchDesk()]);
+                // the button that was pressed goes with the first look
+                heading.current?.focus();
               }}
             />
           )}
-          {p && settings === 'closed' && !opened && !firstLook && (
+          {/* held until the desk answered: a board nobody chose for starts with the first look */}
+          {p && d && settings === 'closed' && !opened && !firstLook && (
             <PanelBody
               desk={d}
               onTab={setTab}
@@ -691,11 +688,11 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               }}
             />
           )}
-          {!p && panel.isError && (
+          {((!p && panel.isError) || (!d && desk.isError)) && (
             <div className="bh-note bh-note-bad" role="alert">
               <LineIcon name="warning" size={13} />
-              <span>Couldn&apos;t load Board AI. {extractError(panel.error)}</span>
-              <button type="button" className="bh-link" onClick={() => void refetch()}>
+              <span>Couldn&apos;t load Board AI. {extractError(panel.error ?? desk.error)}</span>
+              <button type="button" className="bh-link" onClick={() => void Promise.all([refetch(), refetchDesk()])}>
                 Try again
               </button>
             </div>

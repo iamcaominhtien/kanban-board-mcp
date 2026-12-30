@@ -116,6 +116,8 @@ async fn only_tell_me_changes_nothing_by_itself_and_asks_no_ai_for_a_day() {
     tokio::time::sleep(Duration::from_secs(4)).await;
     let shown = desk(&f, &pid).await;
     assert_eq!(shown["done"]["total"], 0, "{shown}");
+    let done = f.c.get_query(&format!("/projects/{pid}/board-ai/actions"), &[("state", "done")]).await.json();
+    assert_eq!(done["items"], json!([]), "{done}");
     assert!(f.prompts().is_empty(), "AI was asked: {:?}", f.prompts());
     assert_eq!(f.c.get(&format!("/tickets/{ticket}")).await.json()["priority"], "critical");
 }
@@ -127,13 +129,25 @@ async fn fifty_visits_and_fifty_saves_at_once_lose_nothing() {
     choose(&f, &pid, "help", true).await.assert_status(200);
     let (visit, assist) = (format!("/projects/{pid}/board-ai/visit"), format!("/projects/{pid}/ai/assist"));
     let visits = (0..50).map(|_| f.c.post_empty(&visit));
-    let saves = (0..50).map(|n| f.c.patch(&assist, json!({"health": {"stuck_days": 1 + n % 5}})));
+    // fifty saves of five settings, each always to the same value: a save that was lost shows
+    let settings = [
+        json!({"stuck_days": 4}),
+        json!({"wip_limit": 5}),
+        json!({"return_if_worse": false}),
+        json!({"badge_toast": false}),
+        json!({"max_insights": 7}),
+    ];
+    let saves = (0..50).map(|n| f.c.patch(&assist, json!({"health": settings[n % settings.len()]})));
     let (seen, saved) = tokio::join!(futures::future::join_all(visits), futures::future::join_all(saves));
     for r in seen.iter().chain(&saved) {
         r.assert_status(200);
     }
     let shown = desk(&f, &pid).await;
     assert_eq!((shown["mode"].clone(), shown["chosen_by"].clone()), (json!("help"), json!("user")), "{shown}");
+    let kept = f.c.get(&assist).await.json()["health"].clone();
+    for (key, value) in settings.iter().flat_map(|s| s.as_object().expect("a setting")) {
+        assert_eq!(&kept[key], value, "{key}: {kept}");
+    }
 }
 
 /// The morning notes of the person, newest first.
@@ -147,6 +161,8 @@ async fn notes(f: &Fixture) -> Vec<Value> {
 async fn one_morning_note_says_what_needs_a_yes_and_leads_to_the_desk() {
     let Some(f) = start_clocked("one_morning_note_says_what_needs_a_yes_and_leads_to_the_desk").await else { return };
     let pid = f.board().await;
+    // the note is always due: a choice made now takes today's, so tomorrow's is the first
+    f.c.patch(&format!("/projects/{pid}/ai/settings"), json!({"morning_note": "00:00"})).await.assert_status(200);
     let ai = json!({"health": {"ai": true}});
     f.c.patch(&format!("/projects/{pid}/ai/assist"), ai).await.assert_status(200);
     suggestion(&f, &pid).await;
@@ -154,6 +170,9 @@ async fn one_morning_note_says_what_needs_a_yes_and_leads_to_the_desk() {
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert!(notes(&f).await.is_empty());
     choose(&f, &pid, "help", true).await.assert_status(200);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(notes(&f).await.is_empty(), "no morning note seconds after the choice");
+    f.server.clock().forward(24);
     let found = poll(|| async { Some(notes(&f).await).filter(|n| !n.is_empty()).map(Value::Array) }).await;
     let note = &found.as_array().expect("notes")[0];
     assert_eq!(note["data"]["board"], true, "{note}");

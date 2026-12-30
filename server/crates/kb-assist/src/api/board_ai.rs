@@ -125,6 +125,7 @@ async fn post_choose(Path(project_id): Path<String>, Body(body): Body<ChooseBody
         });
         return Err(Failure::Api(ApiError::code(409, taken)));
     }
+    desk::note::skip_today(&project_id).await?;
     events::publish(events::INVALIDATE, &[]).await;
     Ok(Json(json!({"ok": true})))
 }

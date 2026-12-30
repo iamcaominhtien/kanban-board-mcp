@@ -99,7 +99,7 @@ function AssistOverlays() {
   if (!ctx?.projectId) return null;
   return (
     <>
-      {ctx.healthOpen && <BoardHealthPanel onClose={() => ctx.setHealthOpen(false)} />}
+      {ctx.healthOpen && <BoardHealthPanel key={ctx.projectId} onClose={() => ctx.setHealthOpen(false)} />}
       <BoardHealthToast />
     </>
   );

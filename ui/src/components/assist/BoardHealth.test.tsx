@@ -36,6 +36,7 @@ const shown = vi.hoisted(() => ({
   desk: undefined as unknown,
   refetchDesk: vi.fn(async () => ({})),
   failed: null as Error | null,
+  deskError: null as Error | null,
   state: undefined as unknown,
   refetch: vi.fn(async () => ({})),
   actions: undefined as unknown,
@@ -52,7 +53,12 @@ vi.mock('../../api/assist', () => ({
   assistApi: api,
   useHealth: () => ({ data: shown.panel, isError: !!shown.failed, error: shown.failed, refetch: shown.refetch }),
   useAssistState: () => ({ data: shown.state }),
-  useDesk: () => ({ data: shown.desk, refetch: shown.refetchDesk }),
+  useDesk: () => ({
+    data: shown.desk,
+    isError: !!shown.deskError,
+    error: shown.deskError,
+    refetch: shown.refetchDesk,
+  }),
   useBoardActions: () => ({
     data: shown.actions,
     isPending: shown.actionsPending,
@@ -201,7 +207,27 @@ function open(over: Partial<HealthPanel> = {}) {
 const text = () => screen.getByRole('dialog', { name: 'Board AI' }).textContent ?? '';
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 
+/** The desk of a board somebody chose for. */
+const today: Desk = {
+  day: {
+    text: ['1 ticket is stuck.', 'I tidied nothing this morning.', '1 thing needs your yes.'],
+    greet: true,
+    byAi: false,
+    at: null,
+    nextLook: null,
+    nextFull: null,
+  },
+  done: { total: 1, since: at(13, 17, 40) },
+  teams: [],
+  mode: 'help',
+  chosen: at(1, 8),
+  chosenBy: 'An Nguyen',
+  canChange: true,
+  noTeam: false,
+};
+
 beforeEach(() => {
+  shown.desk = today;
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   vi.setSystemTime(NOW);
   localStorage.clear();
@@ -866,7 +892,7 @@ describe('what Board AI did and asks', () => {
     expect(document.activeElement).toBe(button('Undo: Added the tag “import”, KAN-145'));
   });
 
-  it('puts the focus on the Undo of the row a Yes moved down', async () => {
+  it('puts the focus on the Undo of the row the last Yes moved down', async () => {
     shown.refetchActions.mockImplementationOnce(async () => {
       shown.actions = { total: 1, items: [{ ...priority, state: 'done', decidedBy: 'user' }], canChange: true };
       return {};
@@ -875,6 +901,24 @@ describe('what Board AI did and asks', () => {
     button('Yes: Give KAN-162 a higher priority?').focus();
     await press('Yes: Give KAN-162 a higher priority?');
     expect(document.activeElement).toBe(button(/^Undo: /));
+  });
+
+  it('answers one suggestion after the other with Y and N from the heading', async () => {
+    const second = { ...date, id: 'ba-20' };
+    const third = { ...start, id: 'ba-21' };
+    const answered = { ...priority, state: 'done' as const, decidedBy: 'user' };
+    shown.refetchActions.mockImplementationOnce(async () => {
+      shown.actions = { total: 3, items: [answered, second, third], canChange: true };
+      return {};
+    });
+    withActions([priority, second, third]);
+    const heading = screen.getByRole('heading', { name: 'Board AI' });
+    heading.focus();
+    await act(async () => void fireEvent.keyDown(heading, { key: 'y' }));
+    expect(api.boardYes).toHaveBeenCalledWith(priority.id, false, false);
+    expect(document.activeElement).toBe(button('Yes: Move KAN-120 to Friday?'));
+    await act(async () => void fireEvent.keyDown(document.activeElement!, { key: 'n' }));
+    expect(api.boardNo).toHaveBeenCalledWith('ba-20');
   });
 
   it('says that a ticked criterion keeps the written criteria', async () => {
@@ -1817,25 +1861,15 @@ describe('the settings for asking teams', () => {
 });
 
 describe('the page Board AI', () => {
-  const today: Desk = {
-    day: {
-      text: ['1 ticket is stuck.', 'I tidied nothing this morning.', '1 thing needs your yes.'],
-      greet: true,
-      byAi: false,
-      at: null,
-      nextLook: null,
-      nextFull: null,
-    },
-    done: { total: 1, since: at(13, 17, 40) },
-    teams: [],
-    mode: 'help',
-    chosen: at(1, 8),
-    chosenBy: 'An Nguyen',
-    canChange: true,
-    noTeam: false,
-  };
-  afterEach(() => {
+  it('says that it could not load, with "Try again", and shows nothing of the day', () => {
     shown.desk = undefined;
+    shown.deskError = new Error('no answer');
+    open();
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't load Board AI. no answer");
+    expect(screen.queryByTestId('insight-stuck')).toBeNull();
+    fireEvent.click(button('Try again'));
+    expect(shown.refetchDesk).toHaveBeenCalled();
+    shown.deskError = null;
   });
 
   it('notes the visit once', async () => {

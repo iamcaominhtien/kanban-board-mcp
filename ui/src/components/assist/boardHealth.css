@@ -1149,3 +1149,24 @@
 a.bh-small {
   text-decoration: none;
 }
+
+/* the same settings on the page Settings › AI */
+.bh-embed {
+  --bh-ink: #0e1a3a;
+  --bh-muted: #45506b;
+  --bh-paper: #fffbee;
+  --bh-edge: #eadfbc;
+  --bh-field: #7a7258;
+  --bh-on: #2f55b0;
+}
+.bh-below {
+  display: contents;
+}
+.bh-below:disabled {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  opacity: 0.55;
+}

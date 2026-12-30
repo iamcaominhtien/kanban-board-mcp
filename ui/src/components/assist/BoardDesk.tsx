@@ -2,13 +2,15 @@
  * The parts of the page "Board AI" that the Board health panel did not have: the first look with its three choices, the
  * three lines of the day, what the teams say and the field that asks Board AI (design/detail: firstlook.* and desk.*).
  */
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { assistApi } from '../../api/assist';
 import { extractError } from '../../api/extractError';
-import type { BoardMode, Desk, DeskTeam } from '../../types/assist';
+import type { BoardMode, Desk, DeskTeam, HealthConfig } from '../../types/assist';
 import { LineIcon } from '../ui/LineIcon';
 import { TicketPill } from './assistUi';
-import { clockText } from './roundText';
+import { RoundSettings } from './BoardHealthSettings';
+import { clockText, dayText } from './roundText';
+import './boardHealth.css';
 
 interface Choice {
   mode: BoardMode;
@@ -58,23 +60,28 @@ const CHOICES: Choice[] = [
 ];
 
 const PROMISE =
-  'It never deletes, merges or changes a goal, whatever you choose. You can change this at any time in Settings › AI › Board AI.';
+  'It never deletes, merges or changes a goal, whatever you choose. You can change this at any time in Settings › Board assistant.';
 
 /** The status of the answer that says somebody else chose first. */
 const TAKEN = 409;
 
 const statusOf = (error: unknown) => (error as { response?: { status?: number } }).response?.status;
 
+const firstRound = (at: Date) => `${dayText(at)} at ${clockText(at)}`;
+
 /** "Board AI can look after this board": shown once for a project, until somebody chose. */
 export function FirstLook({
   projectId,
   canChange,
   noTeam,
+  nextFull,
   onChosen,
 }: {
   projectId: string;
   canChange: boolean;
   noTeam: boolean;
+  /** When the next full round by the clock comes; null when none will. */
+  nextFull: string | null;
   /** Reads the desk again: it leads on from the first look. */
   onChosen: () => Promise<unknown>;
 }) {
@@ -151,7 +158,10 @@ export function FirstLook({
           </li>
         ))}
       </ul>
-      <p className="bh-small-text">{PROMISE} With the first two, the first round is tomorrow at 08:00.</p>
+      <p className="bh-small-text">
+        {PROMISE}
+        {nextFull && ` With the first two, the first round is ${firstRound(new Date(nextFull))}.`}
+      </p>
     </section>
   );
 }
@@ -277,17 +287,22 @@ export function OnThisBoard({
   onError: (message: string | null) => void;
 }) {
   const [picked, setPicked] = useState<BoardMode | null>(null);
-  const choose = async (next: BoardMode) => {
-    onError(null);
-    setPicked(next);
+  // one after the other, so that the choice pressed last is the one that stays
+  const queue = useRef(Promise.resolve());
+  const save = async (next: BoardMode) => {
     try {
       await assistApi.choose(projectId, next, false);
       await onSaved();
     } catch (e) {
       onError(extractError(e));
     } finally {
-      setPicked(null);
+      setPicked((now) => (now === next ? null : now));
     }
+  };
+  const choose = (next: BoardMode) => {
+    onError(null);
+    setPicked(next);
+    queue.current = queue.current.then(() => save(next));
   };
   return (
     <section className="bh-section" data-testid="on-this-board">
@@ -300,7 +315,9 @@ export function OnThisBoard({
               type="radio"
               name="board-mode"
               checked={(picked ?? mode) === c.mode}
-              onChange={() => void choose(c.mode)}
+              onChange={() => choose(c.mode)}
+              // pressing the marked choice again sets everything below as it says
+              onClick={() => (picked ?? mode) === c.mode && choose(c.mode)}
             />
             <span>{c.name}</span>
           </label>
@@ -308,5 +325,41 @@ export function OnThisBoard({
       </fieldset>
       <p className="bh-small-text">{PROMISE}</p>
     </section>
+  );
+}
+
+/** The settings of Board AI on one board: the choice, and below it what it may do, how often and how much. */
+export function BoardSettings({
+  projectId,
+  mode,
+  cfg,
+  nextFull,
+  canChange,
+  onSaved,
+  onError,
+}: {
+  projectId: string;
+  mode: BoardMode | null;
+  cfg: HealthConfig;
+  nextFull: string | null;
+  canChange: boolean;
+  onSaved: () => Promise<unknown>;
+  onError: (message: string | null) => void;
+}) {
+  return (
+    <>
+      <OnThisBoard projectId={projectId} mode={mode} canChange={canChange} onSaved={onSaved} onError={onError} />
+      {/* with "Not here" nothing below has an effect */}
+      <fieldset className="bh-below" disabled={mode === 'off'}>
+        <RoundSettings
+          projectId={projectId}
+          cfg={cfg}
+          nextFull={nextFull}
+          canChange={canChange}
+          onSaved={onSaved}
+          onError={onError}
+        />
+      </fieldset>
+    </>
   );
 }

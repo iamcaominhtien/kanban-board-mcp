@@ -207,7 +207,9 @@ export default {
 
     await s.step('Undo takes the tag back, and another round does not add it again', async () => {
       const row = health().getByTestId('done-for-you').getByTestId('done-tag');
-      await row.getByRole('button', { name: `Undo: Added the tag “import”, ${ids.untagged}` }).click();
+      // U answers the row that has the focus
+      await row.getByRole('button', { name: `Undo: Added the tag “import”, ${ids.untagged}` }).focus();
+      await p.keyboard.press('u');
       await row.getByText(/^Put back: /).waitFor();
       if ((await ticket(ids.untagged)).tags.length) throw new Error('the tag is still there');
       await api('POST', `/projects/${ids.project}/tickets`, { title: 'Something new to look at' });
@@ -386,6 +388,14 @@ export default {
       await p.keyboard.press('Escape');
       await d.getByTestId('needs-yes').waitFor();
       if (!(await why.evaluate((e) => e === document.activeElement))) throw new Error('the focus did not come back to Why?');
+      // N says no to the row that has the focus
+      const asked = d.getByTestId('needs-yes').locator('[data-row="ask"]');
+      const before = await asked.count();
+      await p.keyboard.press('n');
+      for (let i = 0; (await asked.count()) !== before - 1; i += 1) {
+        if (i === 100) throw new Error('N did not answer the suggestion');
+        await p.waitForTimeout(100);
+      }
       await d.getByRole('button', { name: 'Close' }).click();
       await d.waitFor({ state: 'detached' });
       await api('POST', `/projects/${ids.project}/ai/pause-all`, {});
@@ -459,6 +469,21 @@ export default {
       await centre.getByRole('tab', { name: /^Updates/ }).click();
       await centre.getByText(/your yes\.|I tidied|late\.|stuck/).first().click();
       await health().waitFor();
+    });
+
+    await s.step('Settings › Board assistant has the same choices, and "Not here" greys what is below', async () => {
+      await health().getByRole('button', { name: 'Close' }).click();
+      await health().waitFor({ state: 'detached' });
+      await p.getByRole('button', { name: 'Settings', exact: true }).click();
+      await p.getByRole('navigation', { name: 'Settings pages' }).getByRole('button', { name: 'Board assistant', exact: true }).click();
+      const block = p.getByTestId('board-ai-settings');
+      await block.getByRole('radio', { name: 'Not here' }).check();
+      await block.getByRole('radio', { name: 'Not here', checked: true }).waitFor();
+      await block.getByRole('switch', { name: 'Ask teams that are quiet', disabled: true }).waitFor();
+      await block.getByRole('radio', { name: 'Only tell me' }).check();
+      await block.getByRole('radio', { name: 'Only tell me', checked: true }).waitFor();
+      const { schedule } = await api('GET', `/projects/${ids.project}/ai/assist/health`);
+      if (schedule.on === false) throw new Error('still off: ' + JSON.stringify(schedule));
     });
   },
 };

@@ -687,7 +687,7 @@ async fn due_look(project_id: &str, cfg: &Config) -> Result<Option<String>, DbEr
 }
 
 /// Whether the board makes rounds by itself for this project: not paused, and board health on.
-async fn by_itself(session: &Session, project_id: &str, cfg: &Config) -> Result<bool, DbErr> {
+pub(super) async fn by_itself(session: &Session, project_id: &str, cfg: &Config) -> Result<bool, DbErr> {
     Ok(cfg.on
         && !get_settings(session, project_id).await?.paused_all
         && svc_settings::feature_on(session, "health").await?)
