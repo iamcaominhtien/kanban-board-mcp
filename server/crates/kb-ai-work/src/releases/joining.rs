@@ -834,18 +834,40 @@ impl Try {
         let dir = Path::new(&self.tree.path);
         take_back(&self.ticket.id, &self.tree).await?;
         worktrees::set_aside(&self.tree).await?;
+        worktrees::clear(&self.tree).await?;
         let seen = in_the_way(changes::look_to_run(dir, &self.tree.branch).await)?;
         if !seen.files.is_empty() {
+            // what is not plainly work is for the run or a person to decide: the board commits no half of it
+            let held = worktrees::to_decide(worktrees::held_in(&self.tree.path).await?);
+            if !held.is_empty() {
+                return self.send_back(worktrees::not_committed(&held));
+            }
             let run = worktrees::last_run(&self.ticket.id).await?;
             let run = match run {
                 Some(run) if self.is_of(&run, &changes::names(&seen.files)).await? => Some(run),
                 _ => None,
             };
             let message = format!("{}: what the run left, committed by the board", self.ticket.id);
-            worktrees::commit_leftovers(&self.tree, &message, run.as_deref()).await?;
+            let asked = worktrees::Asked::ByTheBoard;
+            worktrees::commit_leftovers(&self.tree, &message, run.as_deref(), asked).await?;
         }
         in_the_way(git::ready(&self.tree.path, &self.tree.branch, "The folder of this ticket").await)?;
         Ok(())
+    }
+
+    /// Ends the try with `why`: a ticket goes back to its team, one a person accepted says it on its row.
+    fn send_back<T>(&self, why: String) -> Result<T, Stop> {
+        end(if self.accept.is_some() { End::Refused(why) } else { End::Missing(vec![why]) })
+    }
+
+    /// Ends the try when a commit of the ticket's branch has a file that must never be pushed. The word of a person
+    /// does not change that: the file would stay in the history.
+    async fn nothing_to_keep_out(&self, head: &str) -> Result<(), Stop> {
+        let base = &self.release.base_branch;
+        let pushed = format!("origin/{base}");
+        let not = [self.release.branch.as_str(), base, &pushed];
+        let found = worktrees::in_history(&self.tree.repo, head, &not).await?;
+        if found.is_empty() { Ok(()) } else { self.send_back(worktrees::in_commits(&found)) }
     }
 
     /// Ends the try when `head`, the commit of the ticket's branch, is not the one a person accepted: the word was for the
@@ -969,6 +991,7 @@ impl Try {
             self.still().await?;
             let head = self.ticket_tip().await?;
             self.as_accepted(&head).await?;
+            self.nothing_to_keep_out(&head).await?;
             let onto = self.release_tip().await?;
             if self.accept.is_none() {
                 self.nothing_missing(&head).await?;

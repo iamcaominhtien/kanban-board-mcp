@@ -503,3 +503,39 @@ async fn test_outputs_a_run_leaves_are_tidied_at_its_end_and_never_committed() {
     let shown = git(&path, &["show", "--name-only", "--format=", "HEAD"]);
     assert_eq!(shown.split_whitespace().collect::<Vec<_>>(), vec!["feature.py"]);
 }
+
+#[tokio::test]
+async fn test_a_person_s_commit_and_merge_leave_a_browser_profile_out() {
+    let leave = json!(["feature.py", "p/Local State", "p/Cookies"]).to_string();
+    let name = "test_a_person_s_commit_and_merge_leave_a_browser_profile_out";
+    let Some((f, _keep)) = board(name, &[("FAKE_CLAUDE_LEAVE", &leave)]).await else { return };
+    let repo = repo_of(&f);
+    let (_pid, _team, tid) = setup_ticket(&f, &repo, json!({})).await;
+    let wt = f.c.get(&format!("/tickets/{tid}/ai/worktree")).await.json();
+    let path = PathBuf::from(wt["path"].as_str().expect("path"));
+    let done = f.c.post_empty(&format!("/tickets/{tid}/ai/worktree/commit")).await.json();
+    assert_eq!(done["committed"], true, "{done}");
+    assert!(done["left"].as_array().is_some_and(|left| left.contains(&json!("p/Cookies"))), "{done}");
+    assert_eq!(f.c.post_empty(&format!("/tickets/{tid}/ai/merge")).await.json(), json!({"merged": true}));
+    let ever = git(&repo, &["log", "--all", "--format=", "--name-only"]);
+    assert!(ever.contains("feature.py") && !ever.contains("p/"), "{ever}");
+    assert!(path.join("p/Cookies").exists(), "the folder stays while something in it is in no commit");
+}
+
+#[tokio::test]
+async fn test_a_secret_in_the_commits_of_a_branch_stops_its_merge() {
+    let name = "test_a_secret_in_the_commits_of_a_branch_stops_its_merge";
+    let ctl = [("FAKE_CLAUDE_LEAVE", "[\".env\"]"), ("FAKE_CLAUDE_COMMIT", "x = 1\n")];
+    let Some((f, _keep)) = board(name, &ctl).await else { return };
+    let repo = repo_of(&f);
+    let (_pid, _team, tid) = setup_ticket(&f, &repo, json!({})).await;
+    let wt = f.c.get(&format!("/tickets/{tid}/ai/worktree")).await.json();
+    let path = PathBuf::from(wt["path"].as_str().expect("path"));
+    // a later commit that deletes the file does not take it out of the history
+    git(&path, &["rm", "-q", ".env"]);
+    git(&path, &["-c", "user.email=a@test", "-c", "user.name=A", "commit", "-qm", "gone"]);
+    let main = git(&repo, &["rev-parse", "main"]);
+    let out = f.c.post_empty(&format!("/tickets/{tid}/ai/merge")).await.json();
+    assert!(out["merged"] == false && out["refused"].as_str().unwrap_or_default().contains(".env"), "{out}");
+    assert_eq!(git(&repo, &["rev-parse", "main"]), main);
+}

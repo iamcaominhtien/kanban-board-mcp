@@ -32,6 +32,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 - **Settings → AI → What AI may do without you**, one morning note about what the team did, and a mark on a ticket where a choice was made for you.
 - The guides the AI team reads ask for a ticket anyone can build from.
 
+### Fixed
+
+- **The board commits only what a run meant to leave.** It used to commit everything in the ticket's folder, a browser profile or a `.env` included. Now a new file goes in by itself only when it is plainly source or docs; a browser profile or a cache is moved beside the folder before a release, and other files go back to the team by name. A branch whose commits add a file with a secret, a browser profile or installed dependencies is not merged or pushed, and says which files.
+
 ## [5.12.2] - 2026-12-27
 
 ### Fixed
