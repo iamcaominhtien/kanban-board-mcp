@@ -453,3 +453,27 @@ describe('a call on Home', () => {
     if (preview) expect(page.querySelector('.tk .face')).toBeNull();
   });
 });
+
+describe('Backlog on the lock screen', () => {
+  const data = board([], {});
+  data.columns = [
+    { status: 'backlog', name: 'backlog', total: 1, tickets: [ticket('KAN-7', { status: 'backlog' })] },
+    ...data.columns,
+  ];
+
+  it.each([true, false])('stands as Home has it (%s)', (backlog) => {
+    const page = render(
+      <LockView
+        box={boxOf(2560, 1080)}
+        data={data}
+        state="ready"
+        since={null}
+        now={NOW.getTime()}
+        prefs={{ show: 'board', titles: 'shown' }}
+        preview
+        backlog={backlog}
+      />,
+    ).container;
+    expect(page.querySelector('section[aria-label="backlog"]') !== null).toBe(backlog);
+  });
+});

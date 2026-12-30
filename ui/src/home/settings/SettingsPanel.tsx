@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import '../layouts/layouts.css';
 import { MOVEMENTS, LAYOUTS, PERIODS, SETTINGS_KEY, type HomeSettings, type Movement } from '../settings';
 import { KINDS } from '../layouts/layouts';
-import type { HomeProject, Period } from '../types';
+import type { HomeProject, HomeSnapshot, Period } from '../types';
 import { useLeave } from '../useLeave';
 import { useHeard } from '../useHeard';
 import { loading as skeleton } from '../arrange/Gallery';
@@ -17,7 +17,6 @@ import type { Box } from '../layout';
 import { LockSettings } from '../lock/LockSettings';
 import { offered, paintingOf, PAINTING_NAMES, previewOf } from '../paint/paintings';
 import { readLock } from '../lock/prefs';
-import type { HomeSnapshot } from '../types';
 
 const MOVEMENT_WORDS: Record<Movement, string> = { full: 'Full', calm: 'Calm', still: 'Still' };
 

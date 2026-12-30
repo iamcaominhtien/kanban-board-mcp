@@ -1,5 +1,6 @@
 /** One ticket on the board, half or whole (`design/detail/desk.js`, `BoardRules`). */
 import { Fragment } from 'react';
+import type { CardCall } from './call/useCall';
 import { Tile } from './Tile';
 import { nameOf } from './characters/cast';
 import { Character } from './characters/Character';
@@ -102,28 +103,39 @@ export interface CardProps {
   locked?: boolean;
 }
 
+/**
+ * Who the card shows, and in which state. One who asks keeps its place on the card, though its AI has said nothing for
+ * a while; what a call makes of it is said by the name as by the picture.
+ */
+function shownOn(card: CardView, call: CardCall | undefined) {
+  const asker = call?.state && call.person ? call.person : null;
+  const cast = card.cast ?? (asker && { role: asker.role, color: asker.team.color, state: 'rest' as const });
+  const team = card.team || (asker?.team.name ?? '');
+  const state = call?.state ?? cast?.state ?? 'rest';
+  return { cast, team, state, card: cast === card.cast ? card : { ...card, cast, team } };
+}
+
+/** The classes of a card that say what stands on it. */
+function shapeOf(whole: boolean, cast: boolean, tipLeft: boolean, tagged: boolean): string {
+  let shape = whole ? ' tk-whole' : '';
+  if (cast) shape += whole ? ' tk-cast' : ' tk-face';
+  if (cast && tipLeft) shape += ' tip-left';
+  return tagged ? `${shape} tk-called` : shape;
+}
+
 /** A card at `x`, `y`; a click opens its ticket in the app. */
 export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false, locked = false }: CardProps) {
   const tone = card.tone ? ` tk-${card.tone}` : '';
   const { calls } = useCast();
   // the lock screen calls nobody, also where it is drawn inside Home, as its preview in Settings is
   const call = locked ? undefined : calls?.get(card.key);
-  // one who asks keeps its place on the card, though its AI has said nothing for a while
-  const asker = call?.state && call.person ? call.person : null;
-  const cast = card.cast ?? (asker && { role: asker.role, color: asker.team.color, state: 'rest' as const });
-  const team = card.team || (asker?.team.name ?? '');
-  const shown = cast === card.cast ? card : { ...card, cast, team };
-  // what a call makes of it is said by the name as by the picture
-  const state = call?.state ?? cast?.state ?? 'rest';
+  const { cast, team, state, card: shown } = shownOn(card, call);
   const who = cast ? nameOf(cast.role, team, state) : undefined;
   const label = cardLabel(card, whole);
   // the card's own words name the team: it is said once
   const said = cast && nameOf(cast.role, label.includes(team) ? '' : team, state);
-  let shape = whole ? ' tk-whole' : '';
-  if (cast) shape += whole ? ' tk-cast' : ' tk-face';
-  if (cast && tipLeft) shape += ' tip-left';
+  const shape = shapeOf(whole, Boolean(cast), tipLeft, Boolean(call?.tag));
   const spoken = said ? `${label}. ${said}` : label;
-  if (call?.tag) shape += ' tk-called';
   return (
     <Tile
       locked={locked}

@@ -163,11 +163,12 @@ interface BodyProps {
   props: LockViewProps;
   data: HomeSnapshot;
   waiters: Waiter[];
+  backlog: boolean;
 }
 
 /** What the look chosen puts between the clock and the password field. */
-function Body({ props, data, waiters }: BodyProps) {
-  const { box, now, prefs, backlog = true } = props;
+function Body({ props, data, waiters, backlog }: BodyProps) {
+  const { box, now, prefs } = props;
   const asks = waiters.length > 0;
   if (prefs.show === 'picture') return null;
   // the small picture in Settings shows the look that is chosen, also while nobody works
@@ -190,6 +191,7 @@ function Body({ props, data, waiters }: BodyProps) {
 /** The lock screen drawn from one reading of the board: the page, the saved picture and the preview in Settings. */
 export function LockView(props: LockViewProps) {
   const { box, state, since, now, prefs, seen = NO_REVIEWS, lively = false, saved = false, preview = false } = props;
+  const { backlog = true } = props;
   const hidden = prefs.titles === 'hidden';
   // before anything is drawn from it: what has no title cannot show one, and a picture that stays has no running time
   const data = useMemo(() => {
@@ -214,7 +216,7 @@ export function LockView(props: LockViewProps) {
           {saved && state === 'offline' && since !== null && (
             <div className="lock-line" style={{ top: 40 }}>{`as of ${timeOf(since)}`}</div>
           )}
-          {data && !note && <Body props={props} data={data} waiters={waiters} />}
+          {data && !note && <Body props={props} data={data} waiters={waiters} backlog={backlog} />}
           {asks && <Asks box={box} waiters={waiters} hidden={hidden} timeless={saved} />}
           {note && (
             <div className="lock-line" style={{ top: box.height - 160 }}>

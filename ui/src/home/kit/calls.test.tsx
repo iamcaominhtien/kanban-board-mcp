@@ -2,6 +2,8 @@
 /** One test for each `call.*` state of design/detail/states.json: the kit page opens it and its words are looked for. */
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CallStage, type CallActions } from '../call/CallStage';
+import type { CallView } from '../call/view';
 import Kit from './Kit';
 import { CALL_STATES } from './callStates';
 
@@ -64,14 +66,74 @@ describe('the states of the call', () => {
     expect(missing).toEqual([]);
   });
 
+  it.each(['call.toString', 'call.constructor', 'call.nothing'])('%s is no state', async (id) => {
+    await open(id);
+    expect(document.body.textContent).toContain('No state has this name.');
+  });
+
   it.each(['call.caller.loading', 'call.caller.read_failed'])('%s shows the note and no question yet', async (id) => {
     await open(id);
     expect(document.body.textContent).not.toContain('Try once more');
-    expect(document.querySelector<HTMLElement>('.call-scroll')?.hidden).toBe(true);
+    // the room of the question stays, empty
+    expect(document.querySelector('.call-scroll')?.textContent).toBe('');
   });
 
   it('names the whole team in the box of many answers', async () => {
     await open('call.take_all.sent_many');
     expect(document.querySelector('.call-sent .call-item b')?.textContent).toBe('PM, Frontend team');
+  });
+});
+
+/** The call alone on the design's window, 1600×1000. */
+function stage(view: CallView) {
+  const actions = new Proxy({}, { get: () => () => undefined }) as CallActions;
+  const room = { width: 1600, height: 1000, head: 158 };
+  render(<CallStage view={view} panel={null} room={room} actions={actions} />);
+}
+
+const viewOf = (id: string): CallView => CALL_STATES[id]().view;
+
+describe('where the call stands, as on its page', () => {
+  const box = () => document.querySelector<HTMLElement>('.call-sent')!;
+  const rows = () => box().querySelector<HTMLElement>('.call-rows')!;
+
+  it('gives the box of many answers its full rows and its seconds while nobody stands', () => {
+    stage(viewOf('take_all.sent_many'));
+    expect(box().style.top).toBe('96px');
+    expect(box().textContent).toContain('Undo within');
+    expect(rows().style.maxHeight).toBe('');
+  });
+
+  it('keeps those rows low while a question stands under them', () => {
+    stage({ ...viewOf('take_all.sent_many'), card: viewOf('take_all.offered').card });
+    expect(box().textContent).not.toContain('Undo within');
+    expect(rows().style.maxHeight).toBe('196px');
+  });
+
+  it('puts the line of those put off first in the column of answers while a card stands', () => {
+    stage(viewOf('take_all.one_later'));
+    const foot = document.querySelector<HTMLElement>('.call-foot')!;
+    expect([foot.style.left, foot.style.top]).toEqual(['520px', '60px']);
+  });
+
+  it.each(['coming', 'held_typing', 'held_drag'])(
+    'leaves "Your turn" counting while the caller is %s',
+    async (state) => {
+      await open(`call.caller.${state}`);
+      expect(document.body.textContent).toContain('waiting for your answer');
+    },
+  );
+
+  it('dims Home while the caller still runs in', async () => {
+    await open('call.caller.coming');
+    expect(document.querySelector('.call-dim:not(.is-off)')).not.toBeNull();
+    expect(document.querySelector('.call-ask')).toBeNull();
+  });
+
+  it('spells the roles of those who wait', async () => {
+    await open('call.row.all');
+    expect(said()).toContain('Technical writer, Backend team');
+    expect(said()).toContain('Tester, Backend team');
+    expect(said()).toContain('Business analyst, Frontend team');
   });
 });
