@@ -99,6 +99,25 @@ describe('a picture at the size it is drawn', () => {
     unmount();
   });
 
+  it('keeps the last picture, not yet freed, while another file is made', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { result, rerender, unmount } = renderHook(({ url }) => useSized(url, SIZE), {
+      initialProps: { url: 'wide.webp' },
+    });
+    await settle();
+    let ready = (_: typeof bitmap) => undefined as void;
+    decode.mockImplementationOnce(() => new Promise((done) => (ready = done)));
+    rerender({ url: 'tall.webp' });
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(result.current).toBe('blob:sized-1');
+    expect(revoke).not.toHaveBeenCalled();
+    await act(async () => ready(bitmap));
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(result.current).toBe('blob:sized-2');
+    expect(revoke).toHaveBeenCalledWith('blob:sized-1');
+    unmount();
+  });
+
   it('is the file itself when it cannot be made', async () => {
     decode.mockRejectedValueOnce(new Error('no'));
     const { result, unmount } = renderHook(() => useSized('d.webp', SIZE));
@@ -114,13 +133,21 @@ describe('the painting behind the icons', () => {
   it('takes the pixels of the screen, not those of its files', () => {
     expect(paintSize(box)).toEqual({ width: 1280, height: 800 });
     // 16 frames in a row, each as large as a star of 146 board pixels is on this screen
-    expect(stripSize(box, 146)).toEqual({ width: 16 * 117, height: 117 });
+    expect(stripSize(box, 146, 496)).toEqual({ width: 16 * 117, height: 117 });
+  });
+
+  it('takes no more pixels than its files hold', () => {
+    // an upright 4K screen, from a file of 1440 by 2560
+    expect(paintSize(boxOf(2160, 3840))).toEqual({ width: 1440, height: 2560 });
+    expect(stripSize(boxOf(5120, 2880), 262, 360).height).toBe(360);
   });
 
   it('shows no file before its smaller picture is there', async () => {
     const { container, unmount } = render(<Painting box={box} />);
     expect(container.querySelector('.desk-paint')?.getAttribute('src')).toBeNull();
-    expect(container.querySelectorAll('.strip img')).toHaveLength(0);
+    // the strips are there from the start, without a file, so that their turns start together
+    expect(container.querySelectorAll('.strip img').length).toBeGreaterThan(0);
+    expect(container.querySelectorAll('.strip img[src]')).toHaveLength(0);
     await settle();
     const sources = [...container.querySelectorAll('img')].map((img) => img.getAttribute('src'));
     expect(sources.length).toBeGreaterThan(1);

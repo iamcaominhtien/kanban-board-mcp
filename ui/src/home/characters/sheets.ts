@@ -106,6 +106,8 @@ export interface Loaded {
   failed: boolean;
   /** What `url` shows: the last sheet stays while another loads. */
   state: CastState;
+  /** Which picture `url` is: it changes with the role, the state and the colour, not with the size it is made at. */
+  of: string;
 }
 
 /**
@@ -124,7 +126,7 @@ export function useSheet(
 ): Loaded {
   const frame = frameHeight();
   const key = `${sheet}_${state}_${color}`;
-  const [found, setFound] = useState<Loaded & { key: string }>({ key, url: null, failed: false, state });
+  const [found, setFound] = useState<Loaded & { key: string }>({ key, of: key, url: null, failed: false, state });
   const [seen, setSeen] = useState(reading);
   const [again, setAgain] = useState(0);
   if (seen !== reading) {
@@ -152,7 +154,7 @@ export function useSheet(
       handedOn = true;
       shown.current?.();
       shown.current = done;
-      setFound({ key, url, failed: url === null, state });
+      setFound({ key, of: key, url, failed: url === null, state });
     };
     entry.url.then(show, () => show(null));
     return () => {
@@ -161,5 +163,5 @@ export function useSheet(
     };
   }, [sheet, state, color, key, wanted, again, frame]);
   if (found.key === key || found.url) return found;
-  return { url: null, failed: false, state };
+  return { url: null, failed: false, state, of: key };
 }

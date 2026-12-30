@@ -66,6 +66,50 @@ const PICTURE_METRICS = ['bounds', 'scaleFactor', 'rotation'];
 
 const sameBounds = (a, b) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
+/** Says something to a page, when it is still there. */
+function send(win, channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+// the pages told that they have the focus
+const focused = new WeakSet();
+
+/** The page's debugger, attached the first time; `null` while developer tools hold the page. */
+function debuggerOf(contents) {
+  if (!contents.debugger.isAttached()) {
+    try {
+      contents.debugger.attach();
+    } catch {
+      return null;
+    }
+  }
+  return contents.debugger;
+}
+
+/**
+ * Tells an offscreen page it has the focus: it never gets the system's, and without it nothing shows where Tab is.
+ * With developer tools on the page the keys still arrive, without the outline.
+ */
+function emulateFocus(contents) {
+  // developer tools may have taken the debugger away since: then it is told again
+  if (focused.has(contents) && contents.debugger.isAttached()) return;
+  const tools = debuggerOf(contents);
+  if (!tools) return;
+  focused.add(contents);
+  tools.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+}
+
+/**
+ * Has a page that nobody sees give back what it can make again: decoded pictures and caches, as when the system
+ * runs short of memory. The page itself stays, so nothing in it is lost.
+ */
+function release(entry) {
+  if (entry.win.isDestroyed()) return;
+  debuggerOf(entry.win.webContents)
+    ?.sendCommand('Memory.simulatePressureNotification', { level: 'critical' })
+    .catch(() => {});
+}
+
 /**
  * @param {object} deps
  * @param {Function} deps.BrowserWindow
@@ -75,7 +119,7 @@ const sameBounds = (a, b) => a.x === b.x && a.y === b.y && a.width === b.width &
  * @param {(set: (change: object) => void) => {start: Function, stop: Function}} deps.createSignals
  * @param {(actions: object) => {show: Function, hide: Function}} deps.createTray
  * @param {() => object} deps.read - the preferences
- * @param {(change: object) => void} deps.save
+ * @param {(change: object) => boolean | void} deps.save - `false` when the preferences could not be written
  * @param {() => object} deps.windowOptions - the web preferences every page of the app has (preload, sandbox)
  * @param {() => string} deps.indexFile
  * @param {(win: object) => void} deps.wire - what every second window of the app gets (links, navigation)
@@ -115,8 +159,6 @@ function createDesktopHome(deps) {
   // steps that change the wallpaper run one after another
   let queue = Promise.resolve();
   const windows = new Map();
-  // the pages told that they have the focus
-  const focused = new WeakSet();
   // what every window of Home is told, whatever its screen: the Home window reads it too
   const common = createHomeState((state) => {
     for (const entry of windows.values()) entry.state.set(globalPart(state));
@@ -148,10 +190,6 @@ function createDesktopHome(deps) {
     const state = view();
     for (const { win } of windows.values()) send(win, 'home-desktop', state);
     deps.changed?.();
-  }
-
-  function send(win, channel, payload) {
-    if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
   }
 
   /** What the windows hide, as the layer last reported it; nothing with "Show Desktop". */
@@ -209,41 +247,6 @@ function createDesktopHome(deps) {
     } else if (!seen) {
       win.webContents.stopPainting();
     }
-  }
-
-  /** The page's debugger, attached the first time; `null` while developer tools hold the page. */
-  function debuggerOf(contents) {
-    if (!contents.debugger.isAttached()) {
-      try {
-        contents.debugger.attach();
-      } catch {
-        return null;
-      }
-    }
-    return contents.debugger;
-  }
-
-  /**
-   * Tells an offscreen page it has the focus: it never gets the system's, and without it nothing shows where Tab is.
-   * With developer tools on the page the keys still arrive, without the outline.
-   */
-  function emulateFocus(contents) {
-    if (focused.has(contents)) return;
-    const tools = debuggerOf(contents);
-    if (!tools) return;
-    focused.add(contents);
-    tools.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
-  }
-
-  /**
-   * Has a page that nobody sees give back what it can make again: decoded pictures and caches, as when the system
-   * runs short of memory. The page itself stays, so nothing in it is lost.
-   */
-  function release(entry) {
-    if (entry.win.isDestroyed()) return;
-    debuggerOf(entry.win.webContents)
-      ?.sendCommand('Memory.simulatePressureNotification', { level: 'critical' })
-      .catch(() => {});
   }
 
   function createWindow(display) {
@@ -304,7 +307,7 @@ function createDesktopHome(deps) {
   function syncWindows() {
     const displays = screen.getAllDisplays();
     const primary = screen.getPrimaryDisplay().id;
-    for (const [id, entry] of [...windows]) {
+    for (const [id, entry] of windows) {
       const display = displays.find((d) => d.id === id);
       const painting = id !== primary && settings().displays !== 'all';
       const stale = !display || painting !== entry.painting || display.scaleFactor !== entry.display.scaleFactor;
@@ -401,14 +404,13 @@ function createDesktopHome(deps) {
    * Gives up quietly after `TRIES`, or when `wanted` says it is no longer needed.
    */
   async function persist(call, wanted, what) {
-    for (let attempt = 1; wanted(); attempt += 1) {
+    for (let attempt = 1; attempt <= TRIES && wanted(); attempt += 1) {
       try {
         await call();
         return;
       } catch (error) {
         console.error(`[home] ${what}:`, error.message);
-        if (attempt >= TRIES) return;
-        await wait(RETRY_MS);
+        if (attempt < TRIES) await wait(RETRY_MS);
       }
     }
   }
@@ -442,7 +444,7 @@ function createDesktopHome(deps) {
     timers.clearTimeout(askTimer);
     timers.clearTimeout(activityTimer);
     for (const [event, listener] of DISPLAY_EVENTS) screen.removeListener(event, listener);
-    for (const id of [...windows.keys()]) closeWindow(id);
+    for (const id of windows.keys()) closeWindow(id);
     bridge?.close();
     bridge = null;
   }

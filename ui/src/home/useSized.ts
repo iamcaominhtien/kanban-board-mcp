@@ -3,7 +3,7 @@
  * painting and its strips hold about 110 MB of pixels as they come, and under 10 MB at the size of a small screen.
  * In a window or a tab the file is used as it is.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { desktopRole } from './desktop/useDesktop';
 
 export interface Size {
@@ -71,25 +71,45 @@ function release(key: string, entry: Entry, url: string) {
   void entry.url.then((made) => made !== url && URL.revokeObjectURL(made));
 }
 
+/** How long a picture is still held after nothing shows it: the one after it is drawn by then. */
+const HOLD_MS = 1000;
+
 /**
  * The address to draw `url` with at `size`, in the screen's own pixels; `undefined` until the first one is made. The
- * last one stays while another size is made.
+ * last picture stays, also of another file, while the next one is made: a screen that is turned is never bare.
  */
 export function useSized(url: string, { width, height }: Size): string | undefined {
   const wanted = sizes();
-  const [made, setMade] = useState<{ of: string; url: string }>();
+  const [made, setMade] = useState<string>();
+  // lets go of what is shown, which is held until the next one is there
+  const shown = useRef<() => void>();
+  useEffect(
+    () => () => {
+      const done = shown.current;
+      shown.current = undefined;
+      if (done) setTimeout(done, HOLD_MS);
+    },
+    [],
+  );
   useEffect(() => {
     if (!wanted) return undefined;
     const key = `${url}@${width}x${height}`;
     const entry = take(key, url, { width, height });
+    const done = () => release(key, entry, url);
     let live = true;
-    void entry.url.then((next) => live && setMade({ of: url, url: next }));
-    // held until the next one is drawn: React runs this after the next effect has taken its own
+    let handedOn = false;
+    void entry.url.then((next) => {
+      if (!live) return;
+      handedOn = true;
+      const last = shown.current;
+      shown.current = done;
+      setMade(next);
+      if (last) setTimeout(last, HOLD_MS);
+    });
     return () => {
       live = false;
-      setTimeout(() => release(key, entry, url), 1000);
+      if (!handedOn) setTimeout(done, HOLD_MS);
     };
   }, [wanted, url, width, height]);
-  if (!wanted) return url;
-  return made?.of === url ? made.url : undefined;
+  return wanted ? made : url;
 }

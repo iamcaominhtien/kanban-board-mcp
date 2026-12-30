@@ -73,6 +73,28 @@ async function isOwnUser(socket) {
   return uidOfPeer(tables.join('\n'), socket) === process.getuid();
 }
 
+/** Answers a question for the next picture with the number of the one there is. */
+function answer(wait, number) {
+  clearTimeout(wait.timer);
+  wait.res.writeHead(200, { 'content-type': 'application/json' });
+  wait.res.end(JSON.stringify({ frame: number }));
+}
+
+/** Sends the picture of a screen; 404 before its first one. */
+function picture(res, screen) {
+  if (!screen.image) {
+    res.writeHead(404).end();
+    return;
+  }
+  const { width, height } = screen.image.getSize();
+  // the head and the pixels are written one after the other: joined, each picture would be copied once more
+  const pixels = screen.image.toBitmap();
+  const head = bmpHead(width, height, pixels.length);
+  res.writeHead(200, { 'content-type': 'image/bmp', 'content-length': head.length + pixels.length });
+  res.write(head);
+  res.end(pixels);
+}
+
 /**
  * @param {object} on
  * @param {(screen: string) => void} on.screen - a screen asks for pictures for the first time
@@ -95,12 +117,6 @@ function createBridge(on, { waitMs = WAIT_MS, ownUser = isOwnUser } = {}) {
     return screen;
   }
 
-  function answer(wait, number) {
-    clearTimeout(wait.timer);
-    wait.res.writeHead(200, { 'content-type': 'application/json' });
-    wait.res.end(JSON.stringify({ frame: number }));
-  }
-
   function next(res, screen, after) {
     if (screen.number > after) {
       answer({ res }, screen.number);
@@ -116,20 +132,6 @@ function createBridge(on, { waitMs = WAIT_MS, ownUser = isOwnUser } = {}) {
       clearTimeout(wait.timer);
       screen.waiting.delete(wait);
     });
-  }
-
-  function picture(res, screen) {
-    if (!screen.image) {
-      res.writeHead(404).end();
-      return;
-    }
-    const { width, height } = screen.image.getSize();
-    // the head and the pixels are written one after the other: joined, each picture would be copied once more
-    const pixels = screen.image.toBitmap();
-    const head = bmpHead(width, height, pixels.length);
-    res.writeHead(200, { 'content-type': 'image/bmp', 'content-length': head.length + pixels.length });
-    res.write(head);
-    res.end(pixels);
   }
 
   function get(res, path, query) {
