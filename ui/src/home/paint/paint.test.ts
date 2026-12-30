@@ -8,10 +8,11 @@ import { boxOf } from '../layout';
 import { createElement } from 'react';
 import table from './colours.json';
 import { DRAWINGS } from './drawings';
-import { aboutIn, ITEMS } from '../arrange/catalog';
+import { aboutIn, ITEMS, matching } from '../arrange/catalog';
 import { Card } from '../Card';
 import type { CardView } from '../cards';
 import { PaintingContext } from './context';
+import { Painting } from '../Painting';
 import { offered, paintingOf, previewOf, type PaintingId } from './paintings';
 import { installPaintings, paintingCss, variablesOf } from './styles';
 
@@ -188,5 +189,33 @@ describe('what the gallery says of a widget', () => {
     expect(aboutIn(item('tokens'), 'magpie')).toBe('One mark for each day.');
     expect(aboutIn(item('done_today'), 'garden')).toBe('One mark for each ticket.');
     expect(aboutIn(item('people'), 'garden')).toBe(item('people').about);
+    // the search finds the words on screen
+    const found = (query: string, painting: PaintingId) => matching(query, (id) => id, painting).map((i) => i.id);
+    expect(found('mark for each', 'magpie')).toEqual(['tokens', 'done_today']);
+    expect(found('cypress', 'magpie')).toEqual([]);
+    expect(found('cypress', 'starry')).toEqual(['tokens']);
+  });
+});
+
+describe('the moving parts', () => {
+  it('stay the same elements when the window changes its size within a ratio, so they keep one beat', () => {
+    for (const id of ['starry', 'lilies'] as const) {
+      const at = (width: number, height: number) =>
+        createElement(PaintingContext.Provider, { value: id }, createElement(Painting, { box: boxOf(width, height) }));
+      const { container, rerender, unmount } = render(at(1920, 1080));
+      const before = [...container.querySelectorAll('.strip img')];
+      expect(before.length).toBeGreaterThan(3);
+      for (const [width, height] of [
+        [1919, 1080],
+        [1920, 1040],
+      ]) {
+        rerender(at(width, height));
+        expect(
+          [...container.querySelectorAll('.strip img')].every((img, i) => img === before[i]),
+          id,
+        ).toBe(true);
+      }
+      unmount();
+    }
   });
 });

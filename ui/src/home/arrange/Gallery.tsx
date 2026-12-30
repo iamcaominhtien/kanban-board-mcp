@@ -214,7 +214,7 @@ export function Gallery(props: GalleryProps) {
   const ready = layout === 'ready';
   const searching = query.trim() !== '';
   let items: Item[] = [];
-  if (ready) items = searching ? matching(query, nameOf) : inCategory(category, shown.snapshot, times);
+  if (ready) items = searching ? matching(query, nameOf, painting) : inCategory(category, shown.snapshot, times);
   const title = searching ? `Found ${items.length}` : CATEGORIES.find(([id]) => id === category)?.[1];
   const offered = searching || category === 'now';
   const height = galleryHeight(box, arranging.places);

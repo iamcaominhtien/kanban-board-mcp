@@ -20,6 +20,8 @@ export function starsOf(box: Box, id: PaintingId = 'starry') {
   const dx = (box.width - painting.width * k) / 2;
   const dy = (box.height - painting.height * k) / 2;
   return painting.places.map((p) => ({
+    // its place in the file, which no size of the window changes: the element stays, and keeps its turn
+    at: `${p.strip} ${p.x} ${p.y}`,
     file: fileOf(strips[p.strip].file),
     frameSize: strips[p.strip].frameSize,
     left: Math.round(p.x * k + dx),
@@ -48,7 +50,7 @@ export function stripSize(box: Box, size: number, frameSize: number, frames = 16
   return { width: frame * frames, height: frame };
 }
 
-type Place = ReturnType<typeof starsOf>[number];
+type Place = Omit<ReturnType<typeof starsOf>[number], 'at'>;
 
 function Star({ box, id, file, frameSize, left, top, size }: { box: Box; id: PaintingId } & Place) {
   const { frames, ms } = painted(id).loop;
@@ -72,8 +74,8 @@ export function Painting({ box }: { box: Box }) {
   return (
     <>
       <img className="desk-paint" alt="" src={url} />
-      {starsOf(box, id).map((star) => (
-        <Star key={`${id}-${box.ratio}-${star.file} ${star.left} ${star.top}`} box={box} id={id} {...star} />
+      {starsOf(box, id).map(({ at, ...star }) => (
+        <Star key={`${id}-${box.ratio}-${at}`} box={box} id={id} {...star} />
       ))}
     </>
   );

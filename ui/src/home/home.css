@@ -1305,8 +1305,8 @@ body:has(.desk) {
     0 0 6px var(--orange),
     0 0 10px var(--orange);
 }
-/* on the light paintings a yellow ring is lost in the picture */
-.desk:is([data-painting='magpie'], [data-painting='flowers']) .dchip:focus-visible {
+/* on the light paintings a yellow ring is lost in the picture: what stands right on it takes a dark one */
+.desk:is([data-painting='magpie'], [data-painting='flowers']) :is(.dchip, .tk, .col-head):focus-visible {
   outline-color: var(--night);
 }
 .desk .t-run-1 {

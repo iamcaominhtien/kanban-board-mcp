@@ -122,11 +122,11 @@ export const inCategory = (category: CategoryId, snapshot: HomeSnapshot | null, 
   ITEMS.filter((i) => (category === 'now' ? reasonFor(i.id, snapshot, times) !== null : i.category === category));
 
 /** The widgets whose name or line holds `query`; One column also has the names of its columns. */
-export function matching(query: string, nameOf: (id: string) => string): Item[] {
+export function matching(query: string, nameOf: (id: string) => string, painting: PaintingId = 'starry'): Item[] {
   const wanted = query.trim().toLocaleLowerCase();
   return ITEMS.filter((i) => {
     const columns = i.id === 'one_column' ? COLUMN_CHOICES.map(([, name]) => name) : [];
-    return [nameOf(i.id), i.about, ...columns].some((words) => words.toLocaleLowerCase().includes(wanted));
+    return [nameOf(i.id), aboutIn(i, painting), ...columns].some((words) => words.toLocaleLowerCase().includes(wanted));
   });
 }
 
