@@ -932,6 +932,15 @@ describe('what Board AI did and asks', () => {
     expect(text()).toContain('Checked just now. 1 new thing needs your yes, at the end of the list.');
   });
 
+  it('answers nothing more while a key is held down', async () => {
+    withActions([priority]);
+    const heading = screen.getByRole('heading', { name: 'Board AI' });
+    await act(async () => void fireEvent.keyDown(heading, { key: 'y', repeat: true }));
+    const yes = button('Yes: Give KAN-162 a higher priority?');
+    await act(async () => void fireEvent.keyDown(yes, { key: 'y', repeat: true }));
+    expect(api.boardYes).not.toHaveBeenCalled();
+  });
+
   it('says that a ticked criterion keeps the written criteria', async () => {
     api.boardUndo.mockRejectedValueOnce(refused({ reason: 'ticked', by: 'Ha My' }));
     withActions([tagged]);
@@ -1887,7 +1896,11 @@ describe('the page Board AI', () => {
   it('after "Not here" asks nothing, says who chose it and counts once on a press', async () => {
     shown.desk = { ...today, mode: 'off' };
     withActions([priority]);
-    expect(screen.getByTestId('needs-yes').hidden).toBe(true);
+    expect(screen.queryByTestId('needs-yes')).toBeNull();
+    const heading = screen.getByRole('heading', { name: 'Board AI' });
+    for (const key of ['y', 'n']) await act(async () => void fireEvent.keyDown(heading, { key }));
+    expect(api.boardYes).not.toHaveBeenCalled();
+    expect(api.boardNo).not.toHaveBeenCalled();
     expect(screen.getByTestId('chose-off').textContent).toContain('An Nguyen chose “Not here”');
     expect(screen.queryByTestId('health-digest')).toBeNull();
     await press('Check the board now');

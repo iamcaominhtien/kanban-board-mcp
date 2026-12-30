@@ -334,7 +334,7 @@ const newsText = (news: number) =>
 
 /** The keys that answer the first suggestion, or move to it, while the focus is on the heading of the page. */
 function headingKey(e: KeyboardEvent) {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   const page = (e.currentTarget as HTMLElement).closest('[role="dialog"]');
   const key = e.key.toLowerCase();
   // the newest row may have nothing to undo: the first one that has
@@ -410,7 +410,7 @@ function PanelBody({
   // the button of a finding goes with its row: the focus stays in the list
   useEffect(() => {
     if (said && document.activeElement === document.body) findings.current?.querySelector('button')?.focus();
-  });
+  }, [said, panel.needsAction]);
   const nothingYet = noneYet(panel) && !running;
   const list = (
     <ul className="bh-rows">
@@ -479,7 +479,10 @@ function PanelBody({
       {!running && !off && (
         <>
           <RoundNote panel={panel} onRetry={onRetry} onConnect={onConnect} />
-          <p className="bh-when">{news ? <output>{newsText(news)}</output> : whenText(panel)}</p>
+          <p className="bh-when">
+            {/* on the same line, so that what is read below does not move */}
+            {whenText(panel)} {news > 0 && <output>{newsText(news)}</output>}
+          </p>
         </>
       )}
       {cards}
@@ -828,7 +831,8 @@ export function BoardHealthToast() {
   const ctx = useAssist();
   const projectId = ctx?.projectId ?? '';
   const st = useAssistState(projectId);
-  const [hidden, setHidden] = useState(false);
+  // the round whose toast was closed: the next round brings its own
+  const [closed, setClosed] = useState<string | null>(null);
   const last = st.data?.lastCheck ?? null;
   const unseen = st.data?.unseenInsights ?? 0;
   const enabled = !!st.data?.health.badgeToast;
@@ -849,7 +853,14 @@ export function BoardHealthToast() {
   } catch {
     seenAt = null;
   }
-  const shown = !!ctx && !ctx.healthOpen && enabled && !hidden && !!last && !!unseen && !(seenAt && seenAt >= last);
+  const shown =
+    !!ctx &&
+    !ctx.healthOpen &&
+    enabled &&
+    !!last &&
+    closed !== `${projectId}:${last}` &&
+    !!unseen &&
+    !(seenAt && seenAt >= last);
   // only the line of counts is read from the desk
   const [since] = useState(() => new Date().toISOString());
   const desk = useDesk(projectId, shown ? since : null);
@@ -859,7 +870,7 @@ export function BoardHealthToast() {
     } catch {
       /* storage unavailable */
     }
-    setHidden(true);
+    setClosed(`${projectId}:${last}`);
   }, [projectId, last]);
   useEffect(() => {
     if (!shown) return;

@@ -484,15 +484,15 @@ export default {
       await p.getByRole('button', { name: 'Back to board' }).click();
       await p.getByTestId('board-health-chip').click();
       await health().getByTestId('chose-off').getByText(/chose “Not here”/).waitFor();
-      await health().getByTestId('needs-yes').waitFor({ state: 'hidden' });
+      await health().getByTestId('needs-yes').waitFor({ state: 'detached' });
       await health().getByRole('button', { name: 'Close' }).click();
       await health().waitFor({ state: 'detached' });
       await p.getByRole('button', { name: 'Settings', exact: true }).click();
       await p.getByRole('navigation', { name: 'Settings pages' }).getByRole('button', { name: 'Board assistant', exact: true }).click();
       await block.getByRole('radio', { name: 'Only tell me' }).check();
       await block.getByRole('radio', { name: 'Only tell me', checked: true }).waitFor();
-      const { schedule } = await api('GET', `/projects/${ids.project}/ai/assist/health`);
-      if (schedule.on === false) throw new Error('still off: ' + JSON.stringify(schedule));
+      // the radio shows what was pressed before the server has it
+      await until('the board is on again', async () => (await api('GET', `/projects/${ids.project}/ai/assist/health`)).schedule.on !== false);
     });
   },
 };

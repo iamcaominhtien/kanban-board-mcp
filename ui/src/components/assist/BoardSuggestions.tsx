@@ -365,6 +365,9 @@ function DoneRow({
     // the button that was pressed is gone: the Yes of the next suggestion takes the focus, so that Y and N go on
     // answering; after the last one, and for a team just started, the Undo of the row that came here
     if (!justSaid) return;
+    // somebody who went on to type keeps the focus where it is
+    const at = document.activeElement;
+    if (at && at !== document.body && !at.matches('h2, h3') && !at.closest('[data-row]')) return;
     const dialog = row.current?.closest('[role="dialog"]');
     const yes = started ? null : dialog?.querySelector<HTMLElement>('[data-row="ask"] [data-key="y"]');
     (yes ?? row.current?.querySelector<HTMLElement>('[data-key="u"]'))?.focus();
@@ -498,64 +501,66 @@ export function SuggestionCards({
   const open = asks.filter((i) => i.state === 'suggested').length;
   return (
     <div className="bh-lists" ref={cards}>
-      <section className="bh-card is-need" data-testid="needs-yes" hidden={off}>
-        <div className="bh-top">
-          <h3 className="bh-h" tabIndex={-1}>
-            Needs your yes
-          </h3>
-          <span className="bh-count">{open}</span>
-        </div>
-        <p className="bh-small-text">{asks.length ? 'Nothing here has happened yet.' : 'Nothing waits for you.'}</p>
-        <Offline since={updatedAt} />
-        {refused && (
-          <output className="bh-small-text bh-name bh-line">
-            {ofCheckIn(refused) ? (
-              `${afterNo(refused)}. ${notAgain(refused)}`
-            ) : (
-              <>
-                {refused.ticketId} stays as it is{asks.length ? '. I' : ', and I'} do not ask this about it again for 30
-                days.
-              </>
-            )}
-          </output>
-        )}
-        {always && (
-          <output className="bh-small-text bh-name bh-line">
-            {fromNowOn(always.kind)}{' '}
-            <button type="button" className="bh-why" onClick={onSettings}>
-              Change this in Settings
-            </button>
-          </output>
-        )}
-        {asks.length > 0 && !canChange && <p className="bh-small-text bh-name">{READ_ONLY}</p>}
-        {shownAsks.length > 0 && (
-          <ul className="bh-rows" ref={list}>
-            {shownAsks.map((item) => (
-              <AskRow
-                key={item.id}
-                item={item}
-                leaving={item.leaving}
-                canChange={canChange}
-                paused={paused}
-                answers={answers}
-                onLeave={onLeave}
-              />
-            ))}
-          </ul>
-        )}
-        {asks.length > 0 && canChange && (
-          <p className="bh-small-text bh-keys">
-            <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Y</kbd> yes, <kbd>N</kbd> no
-          </p>
-        )}
-        {asks.length > SHOWN && (
-          <p>
-            <button type="button" className="bh-why" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-              {all ? `Show ${SHOWN}` : `Show all ${asks.length}`}
-            </button>
-          </p>
-        )}
-      </section>
+      {!off && (
+        <section className="bh-card is-need" data-testid="needs-yes">
+          <div className="bh-top">
+            <h3 className="bh-h" tabIndex={-1}>
+              Needs your yes
+            </h3>
+            <span className="bh-count">{open}</span>
+          </div>
+          <p className="bh-small-text">{asks.length ? 'Nothing here has happened yet.' : 'Nothing waits for you.'}</p>
+          <Offline since={updatedAt} />
+          {refused && (
+            <output className="bh-small-text bh-name bh-line">
+              {ofCheckIn(refused) ? (
+                `${afterNo(refused)}. ${notAgain(refused)}`
+              ) : (
+                <>
+                  {refused.ticketId} stays as it is{asks.length ? '. I' : ', and I'} do not ask this about it again for
+                  30 days.
+                </>
+              )}
+            </output>
+          )}
+          {always && (
+            <output className="bh-small-text bh-name bh-line">
+              {fromNowOn(always.kind)}{' '}
+              <button type="button" className="bh-why" onClick={onSettings}>
+                Change this in Settings
+              </button>
+            </output>
+          )}
+          {asks.length > 0 && !canChange && <p className="bh-small-text bh-name">{READ_ONLY}</p>}
+          {shownAsks.length > 0 && (
+            <ul className="bh-rows" ref={list}>
+              {shownAsks.map((item) => (
+                <AskRow
+                  key={item.id}
+                  item={item}
+                  leaving={item.leaving}
+                  canChange={canChange}
+                  paused={paused}
+                  answers={answers}
+                  onLeave={onLeave}
+                />
+              ))}
+            </ul>
+          )}
+          {asks.length > 0 && canChange && (
+            <p className="bh-small-text bh-keys">
+              <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Y</kbd> yes, <kbd>N</kbd> no
+            </p>
+          )}
+          {asks.length > SHOWN && (
+            <p>
+              <button type="button" className="bh-why" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+                {all ? `Show ${SHOWN}` : `Show all ${asks.length}`}
+              </button>
+            </p>
+          )}
+        </section>
+      )}
       {done.length > 0 && (
         <section className="bh-card is-done" data-testid="done-for-you">
           <div className="bh-top">
