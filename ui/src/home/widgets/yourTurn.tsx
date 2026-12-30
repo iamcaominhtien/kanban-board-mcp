@@ -479,7 +479,7 @@ function ToAnswer(props: WidgetProps) {
       name="Your turn"
       tone="orange"
       what="your questions"
-      title={first?.text}
+      title={props.called ? undefined : first?.text}
       empty={!first}
       onOpen={first?.ticketId ? opener(props, first.ticketId) : undefined}
       openLabel="Open Your turn"

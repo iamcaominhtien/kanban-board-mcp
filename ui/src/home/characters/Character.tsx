@@ -198,7 +198,7 @@ function useFigure({ role, team, state, size, subject, large = false, once = fal
   const over = (state === 'done' || once) && cheered;
   const wants = !face && wantsToMove(movement, once, over, stirred);
   const [running, setRunning] = useState(false);
-  const shown = useShown(role, state, running && !large, movement === 'still');
+  const shown = useShown(role, state, running && !large && !once, movement === 'still');
   const { sheet, name } = roleOf(shown.role);
   const color = sheet === 'mcp' ? boardColor(null) : boardColor(team.color);
   const loaded = useSheet(sheet, shown.state, color, true, reading, answers, large ? size : undefined);
@@ -245,7 +245,8 @@ function Body({ figure, url }: { figure: Figure; url: string }) {
       onAnimationEnd={(e) => e.target === e.currentTarget && !leaving && turn.over()}
     >
       <Strip
-        key={calm ? eventAt : 0}
+        // its one wave starts at its first picture, not where the loop before it stood
+        key={calm ? eventAt : Number(figure.once)}
         url={url}
         state={drawn}
         face={figure.face}

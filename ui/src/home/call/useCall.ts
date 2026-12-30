@@ -19,6 +19,7 @@ import {
   isNews,
   putOff,
   read,
+  rejoin,
   reminds,
   reopened,
   sentForGood,
@@ -162,6 +163,12 @@ function cardsOf(
 /** How a try to answer ended: the board took it, it did not and can be tried again, or there is nothing to try. */
 type Sent = 'sent' | 'lost' | 'over';
 
+/** Whether words are being written on the card in front. */
+const writingOnCard = (): boolean => {
+  const field = document.activeElement;
+  return field instanceof HTMLTextAreaElement && field.closest('.call-ask') !== null && field.value.trim() !== '';
+};
+
 /** Whether the board may have done what was asked though this is all that came back. */
 const unknown = (error: unknown): boolean => {
   const status = statusOf(error);
@@ -285,8 +292,12 @@ function useBoard(
         const at = row.remindAt;
         if (at) change((m) => reminds(m, id, Date.parse(at)));
       } catch (error) {
-        // it comes forward again to say so
-        change((m, now) => (m.later[id] ? bring(m, id, order, now) : m));
+        // it comes forward again to say so, unless that takes a field from under the hands
+        const typing = writingOnCard();
+        change((m, now) => {
+          if (!m.later[id]) return m;
+          return typing && m.front !== null ? rejoin(m, id, order) : bring(m, id, order, now);
+        });
         await failed(entry, error, NOTES.notPutOff, NOTES.notPutOff);
       }
     },
@@ -466,5 +477,6 @@ export function useCall({ snapshot, offline, away, dragging, open }: CallProps) 
   /** Whether all the board asks was put off here: then there is nothing "Your turn" could answer in its place. */
   const onlyPutOff = (snapshot?.questions ?? []).every((q) => model.later[q.id] !== undefined);
   const quiet = given.quiet;
-  return { view, panel, actions, cards, takeCard, answeredHere, justAnswered, onlyPutOff, holding, quiet };
+  const putOffIds = useMemo(() => new Set(Object.keys(model.later)), [model.later]);
+  return { view, panel, actions, cards, takeCard, answeredHere, justAnswered, onlyPutOff, putOffIds, holding, quiet };
 }

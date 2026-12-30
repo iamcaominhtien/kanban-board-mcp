@@ -780,8 +780,8 @@ describe('a call on Home', () => {
     await open();
     await wait(1200);
     await press('Later, remind me in 10 min');
-    // its buttons, not only its count: the one that can wait is a step away there
-    expect(screen.getByRole('button', { name: /^Yes to q1/ })).toBeTruthy();
+    // its buttons, not only its count, and first for the one that can wait
+    expect(screen.getByRole('button', { name: /^Yes to w1/ })).toBeTruthy();
   });
 
   it('says it was not put off when the board cannot be reached', async () => {
@@ -875,6 +875,8 @@ describe('a call on Home', () => {
     expect(onCard()).toBeTruthy();
     await wait(600_000);
     expect(onCard()?.className).toContain('pose-ask');
+    // said as it is drawn
+    expect(onCard()?.closest('button')?.getAttribute('aria-label')).not.toContain('resting');
   });
 
   it('says that "Later" failed also when others wait', async () => {
@@ -898,6 +900,80 @@ describe('a call on Home', () => {
     await wait(1200);
     expect(within(card()!).getByRole('region', { name: 'The whole question' }).getAttribute('tabindex')).toBe('0');
     tall.mockRestore();
+  });
+
+  const readAgain = async () => {
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await wait();
+  };
+
+  it('calls again for one whose "Answered by" card went just before it was taken back', async () => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    rows = [question('q1', 'KAN-1', { state: 'answering', answeredBy: 'Ha My' })];
+    asked = [];
+    await readAgain();
+    for (let i = 0; i < 40 && card(); i++) await wait(100);
+    expect(card()).toBeNull();
+    asked = [THREE[0]];
+    rows = [THREE[0]];
+    await wait(300);
+    await readAgain();
+    await wait(30_000);
+    expect(words()).toContain('Question q1?');
+  });
+
+  it('does not stand one in front and in the row when the reading beats the reply to "Undo"', async () => {
+    asked = [THREE[0]];
+    await open();
+    await wait(1200);
+    await pick(/^Yes to q1/);
+    await reread();
+    let reply = () => undefined as void;
+    http.post.mockImplementationOnce(() => new Promise((resolve) => (reply = () => resolve({ data: THREE[0] }))));
+    await press('Undo');
+    asked = [THREE[0]];
+    answering = [];
+    await readAgain();
+    act(() => reply());
+    await wait();
+    expect(words()).toContain('Question q1?');
+    expect(document.querySelectorAll('.call-waiter')).toHaveLength(0);
+  });
+
+  it('keeps "Send" of "Your turn" under the mouse while a call is held', async () => {
+    const own = question('w1', 'KAN-9', { level: 'can_wait', options: [] });
+    asked = [own];
+    await open();
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Your answer' });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: 'half' } });
+    await wait();
+    asked = [own, THREE[0]];
+    await reread();
+    const send = within(tile() as HTMLElement).getByRole('button', { name: /^Send/ });
+    act(() => send.focus());
+    await wait(80);
+    expect(send.isConnected).toBe(true);
+    expect(card()).toBeNull();
+  });
+
+  it('leaves the field of the next question where it is when "Later" fails late', async () => {
+    asked = [THREE[0], question('q2', 'KAN-2', { options: [] })];
+    await open();
+    await wait(1200);
+    let fail = () => undefined as void;
+    http.post.mockImplementationOnce(() => new Promise((_, reject) => (fail = () => reject(refused(500)))));
+    await press('Later, remind me in 10 min');
+    await wait(2400);
+    const field = answerField();
+    field.focus();
+    fireEvent.change(field, { target: { value: 'mid sentence' } });
+    act(() => fail());
+    await wait();
+    expect(field.isConnected).toBe(true);
+    expect(document.querySelectorAll('.call-waiter')).toHaveLength(1);
   });
 
   it('tags the card of a ticket that became ready to read for 6 s, and calls nobody', async () => {

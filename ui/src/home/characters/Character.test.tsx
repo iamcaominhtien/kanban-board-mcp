@@ -108,6 +108,18 @@ describe('a character', () => {
     expect(document.querySelector('.pose-ask')).not.toBeNull();
     expect(document.querySelector('.cast-swap')).not.toBeNull();
   });
+
+  it('waves once from its first picture, without waiting for the loop it was in', async () => {
+    const redraw = await draw('full', one());
+    const loop = strip();
+    redraw(<Character role="developer" team={TEAM} state="ask" size={118} subject="ticket:KAN-1" once />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(document.querySelector('.pose-ask')).not.toBeNull();
+    expect(strip()).not.toBe(loop);
+    expect(strip().className).toContain('is-moving');
+    expect(strip().className).not.toContain('is-held');
+    expect(strip().style.animationIterationCount).toBe('1');
+  });
 });
 
 const ticket = (n: number, over: Partial<HomeTicket> = {}): HomeTicket => ({

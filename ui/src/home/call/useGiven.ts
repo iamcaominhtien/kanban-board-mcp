@@ -17,6 +17,10 @@ type Typing = 'no' | 'your_turn' | 'elsewhere';
 function typingNow(): Typing {
   const el = document.activeElement;
   if (!(el instanceof HTMLElement) || el.closest('.call-ask')) return 'no';
+  // its "Send" takes the focus from the field with the press: the words are still being sent
+  const tile = el.closest('.wg-k-your_turn');
+  const written = [...(tile?.querySelectorAll<HTMLInputElement>('textarea, input') ?? [])];
+  if (written.some((f) => f.value.trim() !== '')) return 'your_turn';
   const plain = ['', 'text', 'search', 'email', 'url', 'number', 'password'];
   const field =
     el instanceof HTMLTextAreaElement ||

@@ -246,7 +246,9 @@ function expire(m: Model, given: Given, now: number): Model {
   let next = m;
   if (next.cheer && next.cheer.until <= now) next = { ...next, cheer: null };
   if (next.ended && next.ended.until <= now && next.ended.words) {
-    next = { ...next, front: null, done: [...next.done, next.ended.id], ended: null };
+    // one the board has not listed since may be asked again before its next reading: it is not held out
+    const done = next.ended.taken ? next.done : [...next.done, next.ended.id];
+    next = { ...next, front: null, done, ended: null };
   }
   const lines = next.lines.filter((line) => line.endsAt > now);
   if (lines.length !== next.lines.length) {
@@ -338,6 +340,8 @@ export function undone(m: Model, id: Id, order: Id[], now: number): Model {
   const lines = m.lines.filter((line) => line.id !== id);
   const cheer = m.cheer?.id === id ? null : m.cheer;
   const next = { ...m, lines, cheer, done: m.done.filter((x) => x !== id) };
+  // the board's reading may have brought it back before the reply to "Undo" did
+  if (next.front === id || next.row.includes(id)) return next;
   if (next.front !== null || (cheer && !held(next))) return { ...next, row: sorted([...next.row, id], order) };
   return comeIn(next, id, 'pop', now);
 }
@@ -349,6 +353,13 @@ export const sentForGood = (m: Model, id: Id): Model => ({ ...m, lines: m.lines.
 export function putOff(m: Model, id: Id, due: number): Model {
   if (m.front !== id) return m;
   return { ...m, front: null, ended: null, dimUntil: 0, later: { ...m.later, [id]: { due, waved: false } } };
+}
+
+/** "Later" did not reach the board while the next one is being answered: it stands in the row, nothing changes places. */
+export function rejoin(m: Model, id: Id, order: Id[]): Model {
+  const later = { ...m.later };
+  delete later[id];
+  return { ...m, later, reminders: knowing(m, [id]), row: sorted([...m.row, id], order) };
 }
 
 /** It cannot be answered here any more: in front, its card says why for 3 s; else it just goes. */

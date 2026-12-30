@@ -217,7 +217,14 @@ function useOverflows(text: string) {
   const [over, setOver] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
-    setOver(el !== null && el.scrollHeight > el.clientHeight + 1);
+    if (!el) return undefined;
+    const measure = () => setOver(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    // a face that loads late makes the words taller
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const sizes = new ResizeObserver(measure);
+    for (const box of [el, ...el.children]) sizes.observe(box);
+    return () => sizes.disconnect();
   }, [text]);
   return [ref, over] as const;
 }
