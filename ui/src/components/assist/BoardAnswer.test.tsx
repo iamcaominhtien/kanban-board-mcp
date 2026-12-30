@@ -18,6 +18,7 @@ const shown = vi.hoisted(() => ({
   ask: vi.fn(),
   openLog: vi.fn(),
   close: vi.fn(),
+  openToday: vi.fn(),
   openTicket: vi.fn(),
 }));
 vi.mock('../../api/assist', () => ({
@@ -273,7 +274,7 @@ describe('why the chat cannot be asked', () => {
   const openAiTab = vi.fn();
   function Probe({ blocked }: Readonly<{ blocked?: { why: 'limit' | 'no_account'; until?: string } }>) {
     held = useHeld({ boardAi: { blocked } } as Parameters<typeof useHeld>[0]);
-    return held && <HeldNote held={held} projectId="p1" onLeave={shown.close} />;
+    return held && <HeldNote held={held} onOpenToday={shown.openToday} onLeave={shown.close} />;
   }
   const probe = (blocked?: Parameters<typeof Probe>[0]['blocked']) =>
     render(
@@ -305,10 +306,15 @@ describe('why the chat cannot be asked', () => {
     probe({ why: 'limit', until });
     const field = `Held back by your limit until ${clockText(new Date(until))}`;
     expect(held?.field).toBe(field);
-    expect(screen.getByRole('status').textContent).toBe(`${field}. The page Today and the log still work.Open the log`);
-    fireEvent.click(screen.getByRole('button', { name: 'Open the log' }));
-    expect(shown.openLog).toHaveBeenCalledWith('p1', 'p1', { filters: {}, entry: null });
+    expect(screen.getByRole('status').textContent).toBe(`${field}. The page Today and the log still work.Open Today`);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Today' }));
+    expect(shown.openToday).toHaveBeenCalled();
     expect(shown.close).not.toHaveBeenCalled();
+    // where there is no room beside the chat, it makes way for the page
+    document.documentElement.style.setProperty('--as-chat-w', '0px');
+    fireEvent.click(screen.getByRole('button', { name: 'Open Today' }));
+    document.documentElement.style.removeProperty('--as-chat-w');
+    expect(shown.close).toHaveBeenCalledTimes(1);
   });
 
   it('gives the day of a limit that opens on another day', () => {

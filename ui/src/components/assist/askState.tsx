@@ -3,7 +3,6 @@ import { useContext } from 'react';
 import { useOnline } from '../../hooks/useOnline';
 import type { AssistState } from '../../types/assist';
 import { AiBoardContext } from '../ai/aiUi';
-import { openLog } from '../aiteam/logLink';
 import { chatCoversThePage } from './dockRoom';
 import { LineIcon } from '../ui/LineIcon';
 import { untilText } from './roundText';
@@ -34,12 +33,12 @@ export function useHeld(state: AssistState | undefined): Held | null {
   return { why: 'limit', field, note: `${field}. The page Today and the log still work.` };
 }
 
-/** The note above the field, with the way to connect an account when that is what is missing. */
+/** The note above the field, with the way to the page Today or to the accounts, by what holds the chat back. */
 export function HeldNote({
   held,
-  projectId,
+  onOpenToday,
   onLeave,
-}: Readonly<{ held: Held; projectId: string; onLeave: () => void }>) {
+}: Readonly<{ held: Held; onOpenToday: () => void; onLeave: () => void }>) {
   const { openAiTab } = useContext(AiBoardContext);
   return (
     <output className="as-held">
@@ -62,11 +61,11 @@ export function HeldNote({
           type="button"
           className="as-held-link"
           onClick={() => {
-            openLog(projectId, projectId, { filters: {}, entry: null });
             if (chatCoversThePage()) onLeave();
+            onOpenToday();
           }}
         >
-          Open the log
+          Open Today
         </button>
       )}
     </output>

@@ -106,6 +106,16 @@ export async function boardAskSteps(s, { ids, api, base }) {
     await dock().getByText('Not connected. You can ask when the connection is back.').waitFor({ state: 'detached' });
   });
 
+  await s.step('the page Today stands beside the open chat', async () => {
+    await p.getByTestId('board-health-chip').click();
+    const today = p.getByTestId('board-health');
+    await today.waitFor();
+    const [page, chat] = [await today.boundingBox(), await dock().boundingBox()];
+    if (page.x + page.width > chat.x) throw new Error('the page Today lies under the chat: ' + JSON.stringify([page, chat]));
+    await today.getByRole('button', { name: 'Close', exact: true }).click();
+    await today.waitFor({ state: 'detached' });
+  });
+
   await s.step('"Undo it in the log" opens the entry of the change in the Log', async () => {
     await ask('Why is it high?');
     await dock().getByRole('button', { name: 'Undo it in the log' }).click({ timeout: 40000 });

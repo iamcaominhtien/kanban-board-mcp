@@ -652,7 +652,13 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="ai-overlay" style={{ zIndex: 1050 }} onClick={onClose} role="presentation">
+    <div
+      className="ai-overlay"
+      // the page stands beside the chat while there is room for both, as the ticket window does
+      style={{ zIndex: 1050, paddingRight: 'calc(20px + var(--as-chat-w, 0px))' }}
+      onClick={onClose}
+      role="presentation"
+    >
       <div
         className="ai-modal ai-root bh-panel"
         onClick={(e) => e.stopPropagation()}
@@ -830,7 +836,8 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
           <AskBar
             onAsk={(text) => {
               onClose();
-              void ctx?.ask({ scope: 'project', text });
+              // from the desk a new chat opens, about this project
+              void ctx?.ask({ scope: 'project', text, fresh: true });
             }}
           />
         )}

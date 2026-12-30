@@ -713,7 +713,7 @@ export function AssistDock() {
           </div>
           <SelectToReply containerRef={bodyRef} onReply={quotes.add} disabled={disabled} />
           <div className="as-composer">
-            {held && <HeldNote held={held} projectId={projectId} onLeave={ctx.close} />}
+            {held && <HeldNote held={held} onOpenToday={() => ctx.setHealthOpen(true)} onLeave={ctx.close} />}
             <ReplyTray
               replies={quotes.replies}
               focusId={quotes.focusId}
