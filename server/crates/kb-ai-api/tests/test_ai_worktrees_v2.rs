@@ -37,6 +37,12 @@ fn git(cwd: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+/// Whether `git <args>` works in `cwd` now; [`git`] without the panic.
+fn works(cwd: &Path, args: &[&str]) -> bool {
+    let identity = ["-c", "user.email=a@test", "-c", "user.name=A", "-c", "commit.gpgsign=false"];
+    Command::new("git").args(identity).args(args).current_dir(cwd).output().is_ok_and(|out| out.status.success())
+}
+
 /// The `repo` fixture: the test's repository, initialised with its one commit.
 fn repo_of(f: &Fixture) -> PathBuf {
     let path = common::repo(f);
@@ -532,8 +538,10 @@ async fn test_a_secret_in_the_commits_of_a_branch_stops_its_merge() {
     let wt = f.c.get(&format!("/tickets/{tid}/ai/worktree")).await.json();
     let path = PathBuf::from(wt["path"].as_str().expect("path"));
     // a later commit that deletes the file does not take it out of the history
-    git(&path, &["rm", "-q", ".env"]);
-    git(&path, &["-c", "user.email=a@test", "-c", "user.name=A", "commit", "-qm", "gone"]);
+    // the board may still be looking at the folder, so git's short lock is waited out
+    for args in [&["rm", "-q", "--ignore-unmatch", ".env"][..], &["commit", "-qm", "gone"]] {
+        until("git in the ticket's folder", async || works(&path, args)).await;
+    }
     let main = git(&repo, &["rev-parse", "main"]);
     let out = f.c.post_empty(&format!("/tickets/{tid}/ai/merge")).await.json();
     assert!(out["merged"] == false && out["refused"].as_str().unwrap_or_default().contains(".env"), "{out}");
