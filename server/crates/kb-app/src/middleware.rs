@@ -117,7 +117,9 @@ pub async fn record_activity_actor(request: Request, next: Next) -> Response {
             || path == "/releases"
             || path.starts_with("/releases/")
             || path.starts_with("/questions/")
-            || (path.starts_with("/projects/") && (path.ends_with("/ai/alone") || path.ends_with("/ai/settings")));
+            || (path.starts_with("/projects/") && (path.ends_with("/ai/alone") || path.ends_with("/ai/settings")))
+            // applying a repository scan writes what decides whether a ticket's checks pass
+            || (path.starts_with("/ai/scans/") && path.ends_with("/apply"));
         let run_token = guard::request_token_of(&header("authorization")).filter(|_| of_a_run);
         (actor_name(&header("x-actor")), header("x-origin"), run_token)
     };

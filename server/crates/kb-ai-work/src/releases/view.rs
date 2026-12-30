@@ -378,7 +378,27 @@ pub async fn open_ones(project_id: &str) -> Result<Vec<Value>, Error> {
     Ok(out)
 }
 
-/// The open release the ticket is in, `null` when it is in none.
+/// The open release the ticket was moved out of, with its row there.
+async fn moved_out_of(
+    session: &Session,
+    ticket_id: &str,
+) -> Result<Option<(release::Model, release_ticket::Model)>, DbErr> {
+    let rows = release_ticket::Entity::find()
+        .filter(release_ticket::Column::TicketId.eq(ticket_id))
+        .filter(release_ticket::Column::State.eq(TicketState::MovedOut.name()))
+        .all(session)
+        .await?;
+    for row in rows {
+        let found = kb_board::tickets::releases::release_of(session, &row.release_id).await?;
+        if let Some(release) = found.filter(|r| kb_board::tickets::releases::is_open(&r.state)) {
+            return Ok(Some((release, row)));
+        }
+    }
+    Ok(None)
+}
+
+/// The open release the ticket is in, `null` when it is in none. A ticket that was moved out of one and is in no other
+/// is answered with that release and `ticket_state` `moved_out`: its own window offers to try it once more.
 ///
 /// # Errors
 /// An unknown ticket, or a database error.
@@ -387,9 +407,11 @@ pub async fn of_ticket(ticket_id: &str) -> Result<Value, Error> {
     if ticket::Entity::find_by_id(ticket_id).one(&session).await?.is_none() {
         return Err(Error::NotFound(format!("Ticket {ticket_id} not found")));
     }
-    let Some((release, row)) = kb_board::tickets::releases::open_release_with(&session, ticket_id).await? else {
-        return Ok(Value::Null);
+    let found = match kb_board::tickets::releases::open_release_with(&session, ticket_id).await? {
+        Some(found) => Some(found),
+        None => moved_out_of(&session, ticket_id).await?,
     };
+    let Some((release, row)) = found else { return Ok(Value::Null) };
     let at_work = matches!(rows::release_state(&release)?, ReleaseState::Running | ReleaseState::Paused);
     let seen = if at_work { driving::see(&session, &release).await? } else { Vec::new() };
     Ok(json!({

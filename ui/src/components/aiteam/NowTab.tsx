@@ -3,6 +3,7 @@ import type { AiLive, AiRun, AiTeam, TeamActivity } from '../../types/ai';
 import { AiAvatar, LoadError, RunStateChip, StatusLabel, fmtElapsed, hhmm, secondsSince, useNow } from '../ai/aiUi';
 import { StepIcon } from '../ai/run/StepIcon';
 import { useResourcesStream } from '../../api/aiResources';
+import { useAskedWithoutRun } from '../../api/questions';
 import type { ResourceSnapshot } from '../../types/aiResources';
 import { NeedsYou } from './NeedsYou';
 import { OutsideList } from '../outside/OutsideList';
@@ -176,6 +177,7 @@ function LivePanel({ live, teams }: { live: AiLive; teams: Map<string, AiTeam> }
 export function NowTab({ projectId, actions }: { projectId: string; actions: NowActions }) {
   const teamsQ = useAiTeams(projectId);
   const overview = useAiOverview(projectId);
+  const askedWithoutRun = useAskedWithoutRun(projectId);
   const activeQ = useProjectRuns(projectId, { state: ACTIVE, limit: 40 });
   const liveQ = useAiLive(projectId);
   const activityQ = useTeamsActivity(projectId);
@@ -205,7 +207,7 @@ export function NowTab({ projectId, actions }: { projectId: string; actions: Now
             <b>{counts.queued ?? 0}</b> queued
           </span>
           <span>
-            <b>{counts.needsInput ?? 0}</b> waiting for you
+            <b>{(counts.needsInput ?? 0) + askedWithoutRun}</b> waiting for you
           </span>
           <span>
             <b>{counts.finished ?? 0}</b> finished

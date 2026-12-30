@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use kb_ai_work::releases::{self, Asker, Confirm, Error, Joined, RunEnd, Runs, driving};
 use kb_board::tickets::{self, NewTicket};
 use kb_db::database;
-use kb_db::entities::{ai_worktree, member, release, release_driver, review_finding, ticket};
+use kb_db::entities::{ai_worktree, member, release, release_driver, review_finding, ticket, ticket_check};
 use kb_db::sea_orm::ActiveValue::Set;
 use kb_db::sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter};
 use serde_json::{Value, json};
@@ -421,6 +421,23 @@ async fn test_everything_that_is_missing_is_said_at_once() {
     ];
     assert_eq!(b.missing(0).await, wanted);
     assert_eq!(b.at(0).await, at("at_work", 2));
+}
+
+#[tokio::test]
+async fn test_a_pass_that_a_person_unticked_does_not_join() {
+    let _g = common::init().await;
+    let b = running("rel_unticked", 1, "true").await;
+    let session = database::session();
+    let mut row = b.ticket(0).await.into_active_model();
+    row.acceptance_criteria = Set(json!([{"id": "a", "text": "It works", "done": false}]).to_string());
+    row.update(&session).await.expect("criteria");
+    session.commit().await.expect("commit");
+    b.work(0, &[("a.txt", "a")]).await;
+    let pass = tickets::NewResult { status: tickets::CheckStatus::Pass, note: None, commit: None };
+    let session = database::session();
+    tickets::record_criterion_result(&session, b.id(0), "a", pass).await.expect("recorded");
+    tickets::toggle_acceptance_criterion(&database::session(), b.id(0), "a").await.expect("unticked");
+    assert_eq!(b.missing(0).await, ["Criterion 1 is not ticked: It works"]);
 }
 
 #[tokio::test]
@@ -1407,4 +1424,59 @@ impl Board {
         let row = ai_worktree::Entity::find_by_id(self.id(n)).one(&database::session()).await.expect("read");
         PathBuf::from(row.expect("a folder").path)
     }
+}
+
+#[tokio::test]
+async fn test_a_check_that_ends_after_the_database_was_opened_again_writes_its_end() {
+    let _g = common::init().await;
+    let b = running("rel_reopened", 1, "sleep 3; echo ok").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    kb_ai_work::checks::start(b.id(0), ME).await.expect("started");
+    let state = async || {
+        let rows = ticket_check::Entity::find()
+            .filter(ticket_check::Column::TicketId.eq(b.id(0)))
+            .filter(ticket_check::Column::Kind.eq("test"))
+            .all(&database::session())
+            .await
+            .expect("read");
+        rows.into_iter().map(|row| row.state).next().unwrap_or_default()
+    };
+    let until = async |wanted: &str| {
+        for _ in 0..100 {
+            if state().await == wanted {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        panic!("the check is {} and not {wanted}", state().await);
+    };
+    until("running").await;
+    // as an import or a switch does: the old connections are closed
+    database::reinit_db(None).await.expect("opened again");
+    until("passed").await;
+}
+
+#[tokio::test]
+async fn test_a_branch_from_another_base_is_told_to_start_from_that_one_again() {
+    let _g = common::init().await;
+    let b = running("rel_other_base", 1, "true").await;
+    b.work(0, &[("a.txt", "a")]).await;
+    b.join(0).await.expect("joined");
+    common::git(&b.repo, &["branch", "develop", "main"]);
+    common::worktrees_on(&b.pid, json!({"base_branch": "develop"})).await;
+    let other = common::ticket(&b.pid, "Another", "todo").await;
+    let row = common::ensure_worktree(&other, &b.repo).await.expect("ensure").expect("a folder");
+    assert_eq!(row.base, "develop");
+    let folder = PathBuf::from(&row.path);
+    common::write_files(&folder, &[("own.txt", "own")]);
+    common::git(&folder, &["add", "-A"]);
+    common::git(&folder, &["commit", "-qm", "own"]);
+    common::git(&folder, &["merge", "-q", "--no-edit", "release/5.12"]);
+    let said = kb_ai_work::worktrees::merge(&other.id, ME).await.expect("an answer");
+    let key = &other.id;
+    let wanted = format!(
+        "The branch of {key} also holds code of release 5.12 that is not in main. First make its branch new from \
+         develop, with only the commits of {key}."
+    );
+    assert_eq!(said["refused"], wanted.as_str(), "{said}");
 }

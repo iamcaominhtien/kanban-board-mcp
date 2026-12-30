@@ -4,12 +4,14 @@
  * says what happened until the page is loaded again.
  */
 import { useEffect, useRef, useState } from 'react';
+import { chosenActor } from '../../../api/actorHeader';
 import { useTicketQuestions } from '../../../api/questions';
 import type { Release, ReleaseTicket } from '../../../types/aiReleases';
 import type { Question } from '../../../types/questions';
-import { useSecondsLeft } from '../../ai/questions/QuestionCard';
+import { lateLine, useSecondsLeft } from '../../ai/questions/QuestionCard';
 import { TenSeconds } from '../../ai/questions/parts';
 import { useCardActions } from '../../ai/questions/useCardActions';
+import { OWNER } from '../../ai/questions/words';
 import { AiAvatar } from '../../ai/aiUi';
 import { questionOf } from '../../ai/release/AskedRow';
 import { PAUSED_WHY, rowView, who, type Viewer } from '../../ai/release/releaseLogic';
@@ -132,7 +134,9 @@ function AskedCard({ question, release, ticket, viewer, offline, onAccept, actio
   const failure = actions.failure?.kind === 'send' ? actions.failure : null;
   const failed = failure?.body.key as Choice | undefined;
   const picked = actions.pending?.key ?? question.answer?.key;
-  if (question.state === 'answering') {
+  // only who answered takes it back, and only while this window may and can reach the board
+  const mine = question.answeredBy === (chosenActor() ?? OWNER);
+  if (question.state === 'answering' && mine && release.canChange && !offline) {
     return (
       <>
         <Why release={release} ticket={ticket} viewer={viewer} />
@@ -149,13 +153,16 @@ function AskedCard({ question, release, ticket, viewer, offline, onAccept, actio
     );
   }
   // answered, and the board has not carried it out yet: the choice stays said and nothing else can be pressed
-  const waiting = (question.state === 'answered' || question.state === 'defaulted') && !question.action?.result;
+  const waiting =
+    question.state === 'answering' ||
+    ((question.state === 'answered' || question.state === 'defaulted') && !question.action?.result);
   if (waiting) {
     const choice: Answer = picked === 'once' || picked === 'accept' ? picked : 'leave';
     // leaving is carried out during a pause too; the others start work
     const when = paused && choice !== 'leave' ? 'It starts when the release goes on.' : 'It is being done.';
     return (
       <>
+        {actions.notice === 'late' && <Note tone="warn">{lateLine(question)}</Note>}
         <Why release={release} ticket={ticket} viewer={viewer} />
         <p>{`${WORDS[choice]}. ${when}`}</p>
         <Answers ticket={ticket} paused={paused} off={null} busy={choice} onPick={() => {}} onAccept={onAccept} />

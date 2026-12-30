@@ -42,6 +42,8 @@ pub(super) struct RunArgs<'a> {
     pub member_name: &'a str,
     pub access: Access,
     pub session_key: &'a str,
+    /// Writes the steps; the caller closes it too, for a turn that ends before this does.
+    pub writer: &'a StepWriter,
 }
 
 /// `Path(fname).name`: the last part of a POSIX path (`.` parts and empty parts are not parts).
@@ -83,6 +85,7 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
         member_name,
         access,
         session_key,
+        writer,
     } = args;
     let read_only = matches!(access, Access::ReadOnly { .. });
     let folder = launch::run_dir(&run.id, true).map_err(said)?;
@@ -192,7 +195,6 @@ pub(super) async fn run(run: &ai_run::Model, out: &mut Turn, args: RunArgs<'_>) 
         set_env(&mut env, "KANBAN_WORKTREE", cwd);
     }
     let proc = Arc::new(cli::CliProcess::new(command, cwd, Some(env), true, None));
-    let writer = StepWriter::new(&run.id);
     let mut fields = Map::new();
     fields.insert("session_id".into(), json!(session_id));
     let title = format!("{member_name}: {skill}{}", if resume { " (resumed)" } else { "" });

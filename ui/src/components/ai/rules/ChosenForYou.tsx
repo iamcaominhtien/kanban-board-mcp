@@ -16,7 +16,14 @@ import './chosen.css';
 const CHANGED_MS = 10_000;
 
 /** "KAN-205, and KAN-206, 207 and 208 build on it" */
-export function buildOnWords({ on, builders }: Pick<Choice, 'on' | 'builders'>): string {
+export function buildOnWords({
+  on,
+  builders,
+  joined,
+  changeTicket,
+}: Pick<Choice, 'on' | 'builders' | 'joined' | 'changeTicket'>): string {
+  // what had joined was built on the choice before: only the ticket for the change is about this one
+  if (joined && changeTicket) return `${changeTicket} is the ticket for this change`;
   if (!builders.length) return `${on} is built on it`;
   const rest = builders.map((key, at) => (at ? key.slice(key.lastIndexOf('-') + 1) : key));
   return `${on}, and ${andWords(rest)} ${builders.length === 1 ? 'builds' : 'build'} on it`;
@@ -106,13 +113,15 @@ export function ChosenForYou({
   const [said, setSaid] = useState<Said | null>(null);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  // the choice asked about again; none once it has left the list
+  const asking = data?.find((c) => c.questionId === again) ?? null;
   useEscape(ref, (e) => {
     // on the page the list itself cannot be closed: Esc then leaves the page
-    if (!open || (paged && !again)) return;
+    if (!open || (paged && !asking)) return;
     // one step back: the question, then the list; the ticket stays open
     e.preventDefault();
     e.stopPropagation();
-    if (again) {
+    if (asking) {
       setAgain(null);
       // the list comes back: the focus with it
       requestAnimationFrame(() => ref.current?.querySelector<HTMLButtonElement>('.ch-list button')?.focus());
@@ -180,7 +189,7 @@ export function ChosenForYou({
           {paged && data?.length === 0 && <p className="rl-muted">{empty}</p>}
           {paged && !data && isError && <p className="rl-muted">Couldn&apos;t load what was chosen.</p>}
           {/* the question takes the list's place */}
-          <ul className="ch-list" hidden={again !== null}>
+          <ul className="ch-list" hidden={asking !== null}>
             {(data ?? []).map((choice) => (
               <li key={choice.questionId}>
                 <div>
@@ -195,7 +204,7 @@ export function ChosenForYou({
                     why={changeable === 'off' ? 'Not connected' : null}
                     onClick={() => {
                       setSaid(null);
-                      setAgain(again === choice.questionId ? null : choice.questionId);
+                      setAgain(asking === choice ? null : choice.questionId);
                     }}
                   >
                     Change
@@ -204,17 +213,15 @@ export function ChosenForYou({
               </li>
             ))}
           </ul>
-          {(data ?? [])
-            .filter((c) => c.questionId === again)
-            .map((choice) => (
-              <Again
-                key={choice.questionId}
-                choice={choice}
-                busy={busy}
-                onPick={(key) => pick(choice, key)}
-                onKeep={() => setAgain(null)}
-              />
-            ))}
+          {asking && (
+            <Again
+              key={asking.questionId}
+              choice={asking}
+              busy={busy}
+              onPick={(key) => pick(asking, key)}
+              onKeep={() => setAgain(null)}
+            />
+          )}
           {asked && (
             <div className="ch-point">
               <p>

@@ -6,11 +6,11 @@ import type { Release } from '../../types/aiReleases';
 import { AiBoardContext } from '../ai/aiUi';
 import { hourWords, personWords } from '../ai/code/checksLogic';
 import { NO_RIGHT, LOST, RELEASE_CHIP } from '../ai/release/releaseLogic';
-import { Note, StateChip } from '../ai/release/releaseParts';
+import { Note, StateChip, TextLink } from '../ai/release/releaseParts';
 import { GoalFields } from './GoalFields';
 import { useSettledWords } from './GoalPoints';
 import { GoalSide } from './GoalSide';
-import { COULD_NOT_PLAN, closedWhy, draftPill, openPoints, type Pill } from './goalLogic';
+import { COULD_NOT_PLAN, COULD_NOT_STOP, closedWhy, draftPill, openPoints, type Pill } from './goalLogic';
 import { useGoalActions, type GoalActions, type Saved } from './useGoal';
 import './goal.css';
 
@@ -66,6 +66,8 @@ function Pills({ release, planning }: Readonly<{ release: Release; planning: boo
 function usePlanIt(release: Release, actions: GoalActions, onPlanned: () => void) {
   const [planning, setPlanning] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
+  // "Undo" did not reach the board: it can be tried again
+  const [unstopped, setUnstopped] = useState(false);
   const sent = useRef<Promise<Saved> | null>(null);
   const had = useRef(0);
   const planned = useRef(onPlanned);
@@ -84,20 +86,27 @@ function usePlanIt(release: Release, actions: GoalActions, onPlanned: () => void
     had.current = release.tickets.length;
     setPlanning(true);
     setTrouble(null);
+    setUnstopped(false);
     sent.current = actions.plan();
     const saved = await sent.current;
     if (saved.ok) return;
     setPlanning(false);
     setTrouble(saved.said ?? COULD_NOT_PLAN);
   };
+  const stop = async () => {
+    setTrouble(null);
+    setUnstopped(false);
+    const stopped = await actions.stopPlan();
+    if (stopped.ok) return;
+    setTrouble(stopped.said ?? COULD_NOT_STOP);
+    setUnstopped(true);
+  };
   const undo = async () => {
     setPlanning(false);
     // the run has to be there before it can be stopped
-    if (!(await sent.current)?.ok) return;
-    const stopped = await actions.stopPlan();
-    if (!stopped.ok) setTrouble(stopped.said ?? COULD_NOT_PLAN);
+    if ((await sent.current)?.ok) await stop();
   };
-  return { planning, trouble, start, undo };
+  return { planning, trouble, again: unstopped ? stop : null, start, undo };
 }
 
 interface GoalPageProps {
@@ -174,7 +183,20 @@ export function GoalPage({ release, since, lost = false, nav, onPlanned, onSeePl
         }}
       >
         {answeredBy && <Note>{personWords(answeredBy)} answered a point just now.</Note>}
-        {planIt.trouble && <Note tone="bad">{planIt.trouble}</Note>}
+        {planIt.trouble && (
+          <Note
+            tone="bad"
+            action={
+              planIt.again && (
+                <TextLink focus onClick={() => void planIt.again?.()}>
+                  Try again
+                </TextLink>
+              )
+            }
+          >
+            {planIt.trouble}
+          </Note>
+        )}
         <GoalSide
           release={release}
           off={off}

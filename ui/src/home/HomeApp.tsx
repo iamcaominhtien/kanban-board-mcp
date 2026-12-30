@@ -164,7 +164,7 @@ function Lines({ reading, opening, otherWaits, waiting, pointer, hold, onShowNow
   if (onSave) {
     return (
       <Line key="unsaved" alert>
-        Couldn't save Home.
+        {"Couldn't save Home."}
         <button type="button" onClick={onSave}>
           Try again
         </button>

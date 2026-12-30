@@ -81,6 +81,21 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         // a `cd` through a variable nobody knows leaves the folder as it was
         "cd ../base && cd \"$PWD/sub\" && git push",
         "cd ../base && git pull && cd $PWD && git push",
+        // the pull request Go opens into the base branch is merged by a person
+        "gh pr merge 12 --merge",
+        "cd . && gh pr merge 12 --squash --delete-branch",
+        "bash -c \"gh pr merge 12\"",
+        "GH_TOKEN=x /usr/bin/gh -R o/r pr merge 12",
+        "gh pr -R o/r merge 12",
+        "env GH_TOKEN=x gh pr merge 12",
+        "timeout 60 gh pr merge 12",
+        "if true; then gh pr merge 12; fi",
+        "gh api -X PUT repos/o/r/pulls/1/merge",
+        // a quote or a bracket in the text of a heredoc opens nothing: what comes after it is still read
+        "gh pr create --body-file - <<'EOF'\nIt doesn't wait.\nEOF\ngh pr merge 12 --auto",
+        "cat > /tmp/b.md <<EOF\nit doesn't\nEOF\ngh pr merge 12 --squash",
+        "git commit -F - <<-EOF\n\tfix: don't wait\n\tEOF\ngh pr merge 12",
+        "gh pr create --body \"$(cat <<EOF\nit isn't done (yet\nEOF\n)\" && gh pr merge 12 --auto",
     ];
     for command in refused {
         let out = said(&script, &ticket, Some("main"), command);
@@ -101,6 +116,12 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
         "git push origin main-fix",
         "git push origin feature/main",
         "git commit -m \"push to main\"",
+        "git commit -m \"then run gh pr merge\"",
+        "gh pr view 12",
+        "git commit -m \"fix; gh pr merge later\"",
+        "gh api repos/o/r/pulls/1/merge",
+        "gh pr comment 12 --body \"merge\"",
+        "gh pr create --base main --head release/5.12",
         "git stash push -m main",
         "git push 2>errors.log",
         "git push origin ai/x > main",
@@ -118,4 +139,60 @@ fn test_a_release_run_pushes_to_every_branch_but_the_base() {
     }
     // outside a release only what was refused before is
     assert_eq!(said(&script, &ticket, None, "git push origin HEAD:main"), "");
+}
+
+/// How many `{` are still open where `needle` stands, leaving out those in strings and comments.
+fn depth_at(script: &str, needle: &str) -> isize {
+    let before = &script[..script.find(needle).expect(needle)];
+    let mut depth = 0;
+    for line in before.lines().filter(|line| !line.trim_start().starts_with('#')) {
+        let mut quote = None;
+        for c in line.chars() {
+            match (quote, c) {
+                (None, '\'' | '"') => quote = Some(c),
+                (None, '{') => depth += 1,
+                (None, '}') => depth -= 1,
+                (Some(q), c) if q == c => quote = None,
+                _ => {}
+            }
+        }
+    }
+    depth
+}
+
+#[test]
+fn test_the_powershell_guard_looks_for_a_pull_request_merge_on_every_line() {
+    // a `gh pr merge` line has no `git push`: the check must not sit inside the block of the push
+    let script = hook_guard::POWERSHELL;
+    assert_eq!(depth_at(script, "$gh = "), depth_at(script, "$tokens = $line") + 1);
+}
+
+/// Runs the PowerShell script where PowerShell is installed (the Linux runners of CI have it).
+#[test]
+fn test_the_powershell_guard_refuses_to_merge_a_pull_request() {
+    let found = Command::new("pwsh").args(["-NoProfile", "-Command", "exit 0"]).status();
+    if !found.is_ok_and(|status| status.success()) {
+        eprintln!("SKIPPED: pwsh is not installed");
+        return;
+    }
+    let work = tempfile::tempdir().expect("folder");
+    let script = work.path().join("guard.ps1");
+    std::fs::write(&script, hook_guard::POWERSHELL).expect("script");
+    let said = |command: &str| {
+        let mut hook = Command::new("pwsh");
+        hook.args(["-NoProfile", "-File"])
+            .arg(&script)
+            .env("KANBAN_BASE_BRANCH", "main")
+            .env("KANBAN_WORKTREE", work.path());
+        let mut child = hook.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().expect("pwsh");
+        let payload = json!({"tool_name": "PowerShell", "tool_input": {"command": command}}).to_string();
+        child.stdin.take().expect("stdin").write_all(payload.as_bytes()).expect("payload");
+        String::from_utf8_lossy(&child.wait_with_output().expect("run").stdout).into_owned()
+    };
+    for command in ["gh pr merge 12", "gh pr -R o/r merge 12", "gh api -X PUT repos/o/r/pulls/1/merge"] {
+        assert!(said(command).contains("deny"), "{command}");
+    }
+    for command in ["gh pr view 12", "gh pr create --base main --head x", "gh api repos/o/r/pulls/1/merge"] {
+        assert_eq!(said(command), "", "{command}");
+    }
 }

@@ -32,6 +32,8 @@ import './rules.css';
 interface Editing {
   column: Column;
   original: string | null;
+  /** What is in the field, once something was typed: it outlasts a list that changes under it. */
+  draft?: string;
 }
 
 /** Where the sentence being written stands now: past the end for a new one, and for one that is no longer there. */
@@ -40,47 +42,73 @@ const placeOf = (list: string[], original: string | null) => {
   return at < 0 ? list.length : at;
 };
 
+/** What a person wants done to one sentence: new words for it, or `null` to take it out. It is turned into the lists
+ * that are sent only when they are sent, so that "Try again" keeps what others changed meanwhile. */
+const sentenceChange =
+  (column: Column, original: string | null, text: string | null) =>
+  (now: AloneSettings): AloneChange | null => {
+    const list = now.mayDecide[column];
+    const at = placeOf(list, original);
+    const gone = original !== null && at >= list.length;
+    // somebody else took it out already, or it was stored although its answer was lost
+    const added = text !== null && (original === null || gone) && list.includes(text);
+    if ((gone && text === null) || added) return null;
+    return { mayDecide: { ...now.mayDecide, [column]: changed(list, at, text) } };
+  };
+
+/** A change, made from what is stored when it is sent; `null`: there is nothing to change. */
+type Make = (now: AloneSettings) => AloneChange | null;
+
 /** What the last change came to. */
-type Outcome = 'deleting' | 'saving' | 'added' | 'saved' | { failed: AloneChange } | null;
+type Outcome = 'deleting' | 'saving' | 'added' | 'saved' | { failed: () => void } | null;
 
 /** Saves a change and keeps what came of it. */
 function useSave(projectId: string) {
   const qc = useQueryClient();
   const [outcome, setOutcome] = useState<Outcome>(null);
-  const save = async (change: AloneChange, doing: Outcome, done: Outcome) => {
+  const save = async (make: Make, doing: Outcome, done: Outcome, then?: () => void) => {
     setOutcome(doing);
     try {
-      qc.setQueryData(aloneKey(projectId), await saveAlone(projectId, change));
+      const change = make(qc.getQueryData<AloneSettings>(aloneKey(projectId))!);
+      if (change) qc.setQueryData(aloneKey(projectId), await saveAlone(projectId, change));
       setOutcome(done);
-      return true;
+      then?.();
     } catch {
-      setOutcome({ failed: change });
-      void qc.invalidateQueries({ queryKey: aloneKey(projectId) });
-      return false;
+      // what others changed meanwhile is read first: "Try again" builds its change on that
+      const read = qc.invalidateQueries({ queryKey: aloneKey(projectId) });
+      const again = () => {
+        setOutcome(doing);
+        void read.then(() => save(make, doing, done, then));
+      };
+      setOutcome({ failed: again });
     }
   };
   return { outcome, save, clear: () => setOutcome(null) };
 }
 
 function Editor({
-  start,
+  text,
   isNew,
+  gone,
   last,
   busy,
   onSave,
   onDelete,
   onCancel,
+  onText,
 }: Readonly<{
-  start: string;
+  text: string;
   isNew: boolean;
+  /** The sentence being reworded is not in the list any more. */
+  gone: boolean;
   /** The only sentence of its list. */
   last: boolean;
   busy: boolean;
   onSave: (text: string) => void;
   onDelete: () => void;
   onCancel: () => void;
+  onText: (text: string) => void;
 }>) {
-  const [text, setText] = useState(start);
   const ref = useRef<HTMLFormElement>(null);
   useEscape(ref, (e) => {
     e.preventDefault();
@@ -102,7 +130,7 @@ function Editor({
           value={text}
           readOnly={busy}
           ref={focusNow}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => onText(e.target.value)}
         />
         <div className="ar-row">
           <Button submit primary small busy={busy} why={text.trim() ? null : 'Write a sentence first'}>
@@ -118,6 +146,7 @@ function Editor({
           )}
         </div>
         {last && <p>This is the last sentence of the list.</p>}
+        {gone && !busy && <p>This sentence was changed or deleted meanwhile. Your words are kept here.</p>}
       </form>
     </li>
   );
@@ -154,6 +183,7 @@ function Sentences({
   onSave,
   onDelete,
   onCancel,
+  onText,
   onTime,
 }: Readonly<{
   column: Column;
@@ -166,6 +196,7 @@ function Sentences({
   onSave: (text: string) => void;
   onDelete: () => void;
   onCancel: () => void;
+  onText: (text: string) => void;
   onTime: () => void;
 }>) {
   const list = settings.mayDecide[column];
@@ -173,8 +204,10 @@ function Sentences({
   const editor = (start: string, isNew: boolean) => (
     <Editor
       key={editing?.original ?? ''}
-      start={start}
+      text={editing?.draft ?? start}
       isNew={isNew}
+      gone={!!editing && editing.original !== null && !list.includes(editing.original)}
+      onText={onText}
       last={!isNew && list.length === 1}
       busy={busy}
       onSave={onSave}
@@ -204,7 +237,7 @@ function Sentences({
           </li>
         );
       })}
-      {here === list.length && editor('', true)}
+      {here === list.length && editor(editing?.original ?? '', true)}
       {!off && here !== list.length && (
         <li>
           <TextLink onClick={() => onEdit(null)}>Add a sentence</TextLink>
@@ -295,13 +328,11 @@ function Notes({
   offlineSince,
   outcome,
   changedBy,
-  onAgain,
 }: Readonly<{
   settings: AloneSettings;
   offlineSince: number | null;
   outcome: Outcome;
   changedBy: string | null;
-  onAgain: (change: AloneChange) => void;
 }>) {
   if (offlineSince !== null)
     return <Note tone="warn">Not connected. This is what the board last said, at {hourWords(offlineSince)}.</Note>;
@@ -315,7 +346,7 @@ function Notes({
       <Note
         tone="bad"
         action={
-          <TextLink focus onClick={() => onAgain(outcome.failed)}>
+          <TextLink focus onClick={outcome.failed}>
             Try again
           </TextLink>
         }
@@ -339,15 +370,16 @@ function Rules({
   const off = offlineSince !== null || !settings.canChange;
   const busy = outcome === 'saving' || outcome === 'deleting';
 
-  const store = async (column: Column, list: string[], doing: Outcome, done: Outcome) => {
-    if (await save({ mayDecide: { ...settings.mayDecide, [column]: list } }, doing, done)) setEditing(null);
+  const store = (column: Column, original: string | null, text: string | null, doing: Outcome, done: Outcome) => {
+    // only the field this change came from closes, not one that was opened since
+    const close = () => setEditing((now) => (now?.column === column && now.original === original ? null : now));
+    void save(sentenceChange(column, original, text), doing, done, close);
   };
   const onSave = (column: Column) => (text: string) => {
     if (!editing) return;
     const list = settings.mayDecide[column];
-    const at = placeOf(list, editing.original);
-    const done = at >= list.length ? 'added' : 'saved';
-    void store(column, changed(list, at, text), 'saving', done);
+    const done = placeOf(list, editing.original) >= list.length ? 'added' : 'saved';
+    store(column, editing.original, text, 'saving', done);
   };
   const onDelete = (column: Column) => () => {
     if (!editing) return;
@@ -358,10 +390,9 @@ function Rules({
       setEditing(null);
       return;
     }
-    const list = changed(current, at, null);
     // a list cannot stay empty without a question
-    if (!list.length) setAsking(column);
-    else void store(column, list, 'deleting', null);
+    if (current.length === 1) setAsking(column);
+    else store(column, editing.original, null, 'deleting', null);
   };
   const sentences = (column: Column) => (
     <Sentences
@@ -377,18 +408,17 @@ function Rules({
       onSave={onSave(column)}
       onDelete={onDelete(column)}
       onCancel={() => setEditing(null)}
+      onText={(draft) => {
+        // "Try again" would send the words as they were: from here on the field's own button sends them
+        clear();
+        setEditing((now) => now && { ...now, draft });
+      }}
       onTime={onTime}
     />
   );
   return (
     <>
-      <Notes
-        settings={settings}
-        offlineSince={offlineSince}
-        outcome={outcome}
-        changedBy={changedBy}
-        onAgain={(change) => void save(change, 'saving', 'saved')}
-      />
+      <Notes settings={settings} offlineSince={offlineSince} outcome={outcome} changedBy={changedBy} />
       <div className="ar-cards">
         {sentences('decides')}
         {sentences('defaults')}
@@ -451,7 +481,7 @@ function Rules({
               stored={settings.morningNote}
               off={off}
               busy={outcome === 'saving'}
-              onSave={(time) => void save({ morningNote: time }, 'saving', 'saved')}
+              onSave={(time) => void save(() => ({ morningNote: time }), 'saving', 'saved')}
             />
           </div>
           <div className="ar-stack">
@@ -479,7 +509,10 @@ function Rules({
                 onClick={() => {
                   const column = asking;
                   setAsking(null);
-                  void store(column, settings.mayDecideDefaults[column], 'saving', 'saved');
+                  const back: Make = (now) => ({
+                    mayDecide: { ...now.mayDecide, [column]: now.mayDecideDefaults[column] },
+                  });
+                  void save(back, 'saving', 'saved', () => setEditing(null));
                 }}
               >
                 Bring them back

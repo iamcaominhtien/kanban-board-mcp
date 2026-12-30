@@ -42,7 +42,7 @@ const run = (id: string, state: string, extra: object = {}) => ({
   ...extra,
 });
 
-function mount() {
+function mount(asked = [question({ ticketId: 'KAN-1', runId: 'r2', text: 'Which database?' })]) {
   http.get.mockImplementation((url: string, opts?: { params?: { state?: string } }) => {
     if (url === '/projects/p1/ai/teams') return Promise.resolve({ data: [team] });
     if (url === '/projects/p1/ai/overview')
@@ -89,8 +89,7 @@ function mount() {
       return Promise.resolve({
         data: { totals: { touches: 0, needed: 0, avoidable: 0, unmarked: 0, tickets: 0, runs: 0, perTicket: null } },
       });
-    if (url === '/projects/p1/questions')
-      return Promise.resolve({ data: [question({ ticketId: 'KAN-1', runId: 'r2', text: 'Which database?' })] });
+    if (url === '/projects/p1/questions') return Promise.resolve({ data: asked });
     return Promise.resolve({ data: [] });
   });
   render(
@@ -118,6 +117,14 @@ describe('AI Team › Now', () => {
     expect(screen.getByTestId('at-needs-you').textContent).toContain('Needs you · 1');
     expect((await screen.findAllByTestId('active-run')).length).toBe(2);
     expect((await screen.findByTestId('live-steps')).textContent).toContain('Ran the tests');
+  });
+
+  it('counts a question of the board, which has no run, with the runs that wait', async () => {
+    mount([
+      question({ ticketId: 'KAN-1', runId: 'r2', text: 'Which database?' }),
+      question({ id: 'q2', ticketId: null, runId: null, asker: { kind: 'board' }, text: 'Go on without it?' }),
+    ]);
+    await waitFor(() => expect(screen.getByTestId('at-counts').textContent).toContain('2 waiting for you'));
   });
 
   it('comes back to what waits for you when another page asks for it', async () => {

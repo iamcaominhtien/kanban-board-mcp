@@ -10,6 +10,8 @@ mod common;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use kb_ai::steps::FLUSH_S;
+use kb_assist::assistant::engine;
 use kb_assist::docs_ai::errors::{DocsAiError, Error};
 use kb_assist::docs_ai::jobs::{self, HandlerFuture, NewJob};
 use kb_assist::seams;
@@ -142,8 +144,53 @@ async fn a_running_job_is_stopped_and_its_cli_is_gone() {
     assert_eq!(error["code"], "cancelled");
     // the turn's CLI was stopped with it, and its run says so
     common::until("the turn's CLI to go", 10.0, || !common::alive(pid_of_cli)).await;
+    // the run is finished just after, by a task of its own
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        let run = ai_run::Entity::find_by_id(run.id.as_str()).one(&s).await.expect("query").expect("the run");
+        if run.state == "cancelled" {
+            break;
+        }
+        assert!(Instant::now() < end, "the run never said it was cancelled: {run:?}");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    common::fake(&[]);
+}
+
+#[tokio::test]
+async fn a_run_stopped_with_a_batch_still_unwritten_stays_cancelled() {
+    let _guard = common::init().await;
+    kb_assist::register();
+    let (pid, _an) = common::project().await;
+    common::team_of(&pid, "Claude Code · Backend", json!({})).await;
+    common::fake(&[("FAKE_CLAUDE_ASSISTANT_WAIT", "30"), ("FAKE_CLAUDE_ASSISTANT_TEXT", "late")]);
+    let s = database::session();
+    let mut spec = new_job(&pid, "ask");
+    spec.instruction = "Which API style?".to_string();
+    let started = jobs::start(&s, spec).await.expect("start");
+    // stop it the moment its CLI is up, while the writer still holds what it has to say about it
+    let end = Instant::now() + Duration::from_secs(15);
+    let run = loop {
+        let found = ai_run::Entity::find()
+            .filter(ai_run::Column::ProjectId.eq(pid.as_str()))
+            .filter(ai_run::Column::Kind.eq("assistant"))
+            .one(&s)
+            .await
+            .expect("query")
+            .filter(|r| engine::is_running(&r.id));
+        if let Some(run) = found {
+            break run;
+        }
+        assert!(Instant::now() < end, "the turn never started its CLI");
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    };
+    jobs::cancel(&s, &started.id, "An Nguyen").await.expect("cancel");
+    common::until("the task to end", 10.0, || !jobs::is_running(&started.id)).await;
+    // longer than the writer keeps a batch: a late one has landed by now
+    tokio::time::sleep(Duration::from_secs_f64(4.0 * FLUSH_S)).await;
     let run = ai_run::Entity::find_by_id(run.id.as_str()).one(&s).await.expect("query").expect("the run");
     assert_eq!(run.state, "cancelled");
+    assert_eq!(run.pid, None);
     common::fake(&[]);
 }
 
