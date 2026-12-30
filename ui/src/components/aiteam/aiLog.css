@@ -271,6 +271,25 @@
   font-size: 14px;
   font-weight: 700;
 }
+/* design/detail parts.css `.note-line` */
+.lg-bad,
+.lg-warn {
+  padding: 8px 10px;
+  border: 1px solid #f0c4b8;
+  border-radius: 8px;
+  background: #fdece8;
+  color: #a5321e;
+  font-size: 12px;
+  font-weight: 400;
+}
+.lg-warn {
+  border-color: #f0dfa8;
+  background: #fef3d9;
+  color: #7a5a06;
+}
+.lg-bad .lg-link {
+  color: inherit;
+}
 .lg-ask {
   min-width: 0;
   margin: 0;
@@ -285,6 +304,7 @@
 }
 .lg-skel {
   display: grid;
+  width: 100%;
   gap: 12px;
 }
 .lg-skel > span {

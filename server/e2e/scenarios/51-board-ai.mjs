@@ -374,6 +374,8 @@ export default {
 
     await s.step('the Log says what Board AI did and what was taken back, and keeps the filter on its address', async () => {
       await p.goto(`${base}/?proj=${ids.project}&aiteam=log`);
+      // the start screen makes the app inert: what is typed under it is lost
+      await p.waitForFunction(() => !document.querySelector('[inert]'));
       const log = p.getByTestId('at-log');
       await log.getByRole('combobox', { name: 'Who' }).selectOption('board-ai');
       await log.getByRole('textbox', { name: 'Ticket' }).fill(ids.untagged);
@@ -402,6 +404,8 @@ export default {
         if (!finished) await p.waitForTimeout(100);
       }
       await p.goto(`${base}/?proj=${ids.project}&aiteam=log`);
+      // the start screen makes the app inert: what is typed under it is lost
+      await p.waitForFunction(() => !document.querySelector('[inert]'));
       const log = p.getByTestId('at-log');
       await log.getByTestId('log-line').first().waitFor();
       // the day of the run by the browser's clock: the server's clock was moved forward above
@@ -417,7 +421,8 @@ export default {
       await p.getByRole('tab', { name: /^Run history/, selected: true }).waitFor();
       await p.getByRole('tab', { name: 'Log' }).click();
       await entry.getByText('Around it').waitFor();
-      if ((await log.getByRole('textbox', { name: 'Ticket' }).inputValue()) !== ids.shared) throw new Error('the filter is gone');
+      const kept = await log.getByRole('textbox', { name: 'Ticket' }).inputValue();
+      if (kept !== ids.shared) throw new Error('the filter is gone: ' + JSON.stringify([kept, ids.shared, p.url()]));
     });
   },
 };

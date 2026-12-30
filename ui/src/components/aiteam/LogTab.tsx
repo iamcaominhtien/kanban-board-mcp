@@ -269,7 +269,7 @@ interface OlderProps {
 function Older({ pages, filtered, off, onOlder }: OlderProps) {
   if (pages.isFetchNextPageError) {
     return (
-      <p className="lg-line" role="alert">
+      <p className="lg-line lg-bad" role="alert">
         Couldn’t load older entries.{' '}
         <FocusButton className="lg-link" onClick={onOlder}>
           Try again
@@ -422,7 +422,7 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
       <div className="lg-cols">
         <div className="lg-main" ref={main}>
           {!online ? (
-            <output className="lg-line">
+            <output className="lg-line lg-warn">
               Not connected. This is what the board last said
               {pages.dataUpdatedAt ? `, at ${clockTime(new Date(pages.dataUpdatedAt).toISOString())}` : ''}.
             </output>
@@ -448,7 +448,7 @@ export function LogTab({ projectId, onOpenTicket }: Props) {
             </div>
           ) : null}
           {pages.isError && !pages.data ? (
-            <p className="lg-line" role="alert">
+            <p className="lg-line lg-bad" role="alert">
               Couldn’t load the log.{' '}
               <FocusButton className="lg-link" onClick={() => void pages.refetch()}>
                 Try again

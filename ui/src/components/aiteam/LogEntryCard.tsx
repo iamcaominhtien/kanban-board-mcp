@@ -261,7 +261,7 @@ function AroundIt({ entry, around, you }: { entry: LogEntry; around: LogEntry[];
 function Answer({ text, bad }: { text: string; bad: boolean }) {
   if (bad) {
     return (
-      <p className="lg-line" role="alert">
+      <p className="lg-line lg-bad" role="alert">
         {text}
       </p>
     );
@@ -333,9 +333,9 @@ export function LogEntryCard(props: Props) {
           </button>
         </span>
       </div>
-      <Facts list={factsOf(full, you, { onOpenTicket, onOpenRun })} />
       {full.undoWhy === 'no_right' ? <p className="lg-line">{RIGHT}</p> : null}
       {answer ? <Answer text={answer.text} bad={answer.bad} /> : null}
+      <Facts list={factsOf(full, you, { onOpenTicket, onOpenRun })} />
       {ask ? (
         <fieldset className="lg-ask">
           <legend>Undo, and stop the team?</legend>
@@ -365,7 +365,7 @@ export function LogEntryCard(props: Props) {
       ) : null}
       {query.isError ? (
         <div>
-          <p className="lg-line" role="alert">
+          <p className="lg-line lg-bad" role="alert">
             Couldn’t load what was around it.
           </p>
           <FocusButton className="lg-btn" onClick={() => void query.refetch()}>
