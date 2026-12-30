@@ -1312,6 +1312,15 @@ export default {
       await confirm();
       await page.getByText("Couldn't merge: main has changes that are not committed. Nothing was changed.").waitFor();
       if (git("rev-parse", "main") !== main) throw new Error("a refused Go moved main");
+      // said beside the button that was pressed, with what to do, not at the top of the list
+      const said = page.locator(".go-bar").getByRole("alert");
+      await said.filter({ hasText: "Couldn't merge" }).waitFor();
+      await page.getByText("Commit or put away those changes, then press Go again.").waitFor();
+      // all of the bar is on the screen: the reason, the next step and the button
+      await p.waitForFunction(() => {
+        const box = document.querySelector(".go-bar").getBoundingClientRect();
+        return box.top >= 0 && box.bottom <= window.innerHeight;
+      });
       await s.shot("go-dirty");
       git("checkout", "--", "result.txt");
       await confirm();

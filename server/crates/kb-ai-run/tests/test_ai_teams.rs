@@ -100,6 +100,28 @@ async fn test_names_are_unique_across_people_and_teams() {
 }
 
 #[tokio::test]
+async fn test_a_new_team_takes_no_dearer_model_than_its_lead_unless_one_is_chosen() {
+    let _guard = common::init().await;
+    let (pid, _an) = common::project().await;
+    let models = async |name: &str, extra: Value| {
+        let mut data = json!({"pack_key": "feature_ui"});
+        data.as_object_mut().expect("an object").extend(extra.as_object().expect("an object").clone());
+        let team = common::team_of(&pid, name, data).await;
+        let out = common::described(team["id"].as_str().expect("id")).await;
+        let of = |key: &str| {
+            let role = out["roles"].as_array().expect("roles").iter().find(|x| x["key"] == key);
+            role.expect("the role")["model"].as_str().unwrap_or("").to_string()
+        };
+        [of("pm"), of("designer"), of("dev")]
+    };
+    assert_eq!(models("Plain", json!({"model": "sonnet"})).await, ["sonnet", "sonnet", "sonnet"]);
+    assert_eq!(models("Cheap", json!({"model": "haiku"})).await, ["haiku", "haiku", "haiku"]);
+    assert_eq!(models("Dear", json!({"model": "opus"})).await, ["opus", "opus", "sonnet"]);
+    let chosen = json!({"model": "sonnet", "config": {"roles": [{"key": "pm", "model": "opus"}]}});
+    assert_eq!(models("Chosen", chosen).await, ["opus", "sonnet", "sonnet"]);
+}
+
+#[tokio::test]
 async fn test_edit_pack_roles_and_settings() {
     let _guard = common::init().await;
     let (pid, _an) = common::project().await;

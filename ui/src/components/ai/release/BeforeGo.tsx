@@ -9,7 +9,7 @@ import { extractError } from '../../../api/extractError';
 import { useOnline } from '../../../hooks/useOnline';
 import type { BeforeGo as Data, BeforeGoLine } from '../../../types/aiReleases';
 import { LineIcon } from '../../ui/LineIcon';
-import { countLine, failureWords, LINE_WORDS, STATE_WORDS } from './goLogic';
+import { countLine, failureNext, failureWords, LINE_WORDS, STATE_WORDS } from './goLogic';
 import { GoBar } from './GoBar';
 import { GoPictures } from './GoPictures';
 import { Button, Note, TextLink } from './releaseParts';
@@ -144,7 +144,7 @@ function Line({
 
 /** What happened to the last Go, and to its pull request. */
 function Told({ data, said, changed }: Readonly<{ data: Data; said: Said | null; changed: boolean }>) {
-  const { failed, pr, ci, closedPr } = data;
+  const { pr, ci, closedPr } = data;
   const link = pr?.url ? (
     <a className="go-link" href={pr.url} target="_blank" rel="noreferrer">
       Open the run
@@ -154,12 +154,6 @@ function Told({ data, said, changed }: Readonly<{ data: Data; said: Said | null;
     <>
       {said && <Note tone={said.tone}>{said.text}</Note>}
       {!said && changed && <Note>Changed just now</Note>}
-      {failed && data.state === 'ready' && (
-        <div>
-          <Note tone="bad">{failureWords(failed, data)}</Note>
-          <p className="go-line-why go-detail">{failed.detail}</p>
-        </div>
-      )}
       {ci.length > 0 && (
         <Note tone="bad" action={link}>
           CI fails on pull request #{pr?.number}: {ci.join(', ')}. No run starts by itself.
@@ -169,6 +163,19 @@ function Told({ data, said, changed }: Readonly<{ data: Data; said: Said | null;
         <Note tone="warn">Pull request #{closedPr} was closed without merging. The release is ready again.</Note>
       )}
     </>
+  );
+}
+
+/** Why the last Go did not work, said beside the button, where the person who pressed it is. */
+function GoFailed({ data }: Readonly<{ data: Data }>) {
+  const { failed } = data;
+  if (!failed || data.state !== 'ready') return null;
+  return (
+    <div>
+      <Note tone="bad">{failureWords(failed, data)}</Note>
+      <p className="go-line-why go-detail">{failed.detail}</p>
+      <p className="go-detail">{failureNext(failed)}</p>
+    </div>
   );
 }
 
@@ -403,6 +410,7 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
         onNotYet={notYet}
         holdNotYet={holdNotYet}
         onOpenTicket={onOpenTicket}
+        failure={<GoFailed data={data} />}
       />
     );
   if (children) return children({ list, pictures, bar });

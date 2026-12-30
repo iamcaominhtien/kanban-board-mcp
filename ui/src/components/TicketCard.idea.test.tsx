@@ -62,3 +62,11 @@ describe('the type word beside the idea bulb', () => {
     expect(word()).not.toContain('headerWithIdea');
   });
 });
+
+it('a finished ticket no longer looks blocked', () => {
+  card(ticket({ blockedBy: ['KAN-1'] }));
+  expect(screen.getByLabelText('Blocked')).toBeTruthy();
+  cleanup();
+  card(ticket({ blockedBy: ['KAN-1'], status: 'done' }));
+  expect(screen.queryByLabelText('Blocked')).toBeNull();
+});

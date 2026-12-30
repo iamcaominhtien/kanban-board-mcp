@@ -379,7 +379,9 @@ describe('go.send: Go and what follows', () => {
     ],
   ] as const)('%s: says what did not work, and Go can be pressed again', async (_name, kind, head, detail) => {
     show(ready({ failed: { kind, detail } }));
-    await shows(head, detail);
+    await shows(head, detail, 'press Go again');
+    // said beside the Go button, where the person is, not at the top of the list
+    expect(screen.getByRole('alert').closest('.go-bar')).not.toBeNull();
     expect(screen.getByRole('alert').textContent).toContain(head);
     expect(isOff(button(GO))).toBe(false);
   });

@@ -1,5 +1,6 @@
 /** Go and "Not yet": the button, the window before it, and the sentence that becomes a ticket. */
-import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { BeforeGo } from '../../../types/aiReleases';
 import { composing } from '../../release/composing';
 import { Button, Dialog, Note, TextLink, focusNow } from './releaseParts';
@@ -107,6 +108,8 @@ interface GoBarProps {
   onNotYet: NotYetProps['onSend'];
   onOpenTicket: (key: string) => void;
   holdNotYet?: string | null;
+  /** What went wrong at the last Go, said above the button. */
+  failure?: ReactNode;
 }
 
 /** Why nothing can be written while Go is on its way. */
@@ -115,13 +118,29 @@ function onItsWay({ handover }: BeforeGo) {
 }
 
 /** The two buttons and the line under them; "Not yet" takes their place with its field. */
-export function GoBar({ data, offline, busy, onGo, onNotYet, onOpenTicket, holdNotYet = null }: Readonly<GoBarProps>) {
+export function GoBar({
+  data,
+  offline,
+  busy,
+  onGo,
+  onNotYet,
+  onOpenTicket,
+  holdNotYet = null,
+  failure,
+}: Readonly<GoBarProps>) {
   const [asking, setAsking] = useState(false);
   const [writing, setWriting] = useState(false);
   // Esc or Cancel puts the field away, not what was written in it
   const [draft, setDraft] = useState(newDraft);
   const [made, setMade] = useState<Made | null>(null);
   const goRef = useRef<HTMLDivElement>(null);
+  // after a press, why it did not work stays in view with the button, also when that pushed them below the fold
+  const bar = useRef<HTMLDivElement>(null);
+  const sending = useRef(false);
+  useEffect(() => {
+    if (sending.current && !busy) bar.current?.scrollIntoView?.({ block: 'nearest' });
+    sending.current = busy;
+  }, [busy]);
   const notYetRef = useRef<HTMLDivElement>(null);
   const { why, line } = goWords(data, offline);
   const back = (to: HTMLDivElement | null) => focusNow(to?.querySelector('button') ?? null);
@@ -153,7 +172,8 @@ export function GoBar({ data, offline, busy, onGo, onNotYet, onOpenTicket, holdN
   // said while the new ticket is not in yet, with the bar under it
   const fresh = data.lines.some((l) => l.key === 'tickets' && l.ok) ? null : made;
   return (
-    <div className="go-bar">
+    <div className="go-bar" ref={bar}>
+      {failure}
       {fresh && (
         <div className="go-stack">
           <Note>
