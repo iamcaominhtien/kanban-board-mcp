@@ -45,7 +45,19 @@
       "export-svg.js",
       "notifier.js",
       "sounds.js",
-      "home-window.js"
+      "home-window.js",
+      "home.js",
+      "home-bridge.js",
+      "home-lifecycle.js",
+      "home-prefs.js",
+      "home-state.js",
+      "home-signals.js",
+      "home-tray.js",
+      "native/linux-kde.js",
+      "native/kde-wallpaper/metadata.json",
+      "native/kde-wallpaper/contents/config/main.xml",
+      "native/kde-wallpaper/contents/ui/main.qml",
+      "tray.png"
     ],
     "extraResources": [
       {

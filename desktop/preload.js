@@ -68,6 +68,27 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setAppState: (state) => ipcRenderer.send('app-state', state),
   // Home: a click on it asks the app's window to act; the app's page says when it listens for such commands
   homeAction: (action) => ipcRenderer.send('home-action', action),
+  // Home on the desktop: what the system says about the moment (covered, locked, battery, ...), and the switch with
+  // the state of the windows behind the icons
+  getHomeState: () => ipcRenderer.invoke('home-state-get'),
+  onHomeState: (callback) => {
+    const handler = (_event, state) => callback(state);
+    ipcRenderer.on('home-state', handler);
+    return () => ipcRenderer.removeListener('home-state', handler);
+  },
+  homeDesktop: {
+    get: () => ipcRenderer.invoke('home-desktop-get'),
+    // {on?, startWithComputer?, displays?}; resolves to the new view
+    set: (change) => ipcRenderer.invoke('home-desktop-set', change),
+    onChange: (callback) => {
+      const handler = (_event, view) => callback(view);
+      ipcRenderer.on('home-desktop', handler);
+      return () => ipcRenderer.removeListener('home-desktop', handler);
+    },
+    resume: () => ipcRenderer.send('home-desktop-resume'),
+    // the person read the line Home shows about the desktop
+    acknowledge: () => ipcRenderer.send('home-desktop-ack'),
+  },
   // the text zoom of the window (View > Zoom In): Home grows with it
   getZoomFactor: () => webFrame.getZoomFactor(),
   appCommandsReady: () => ipcRenderer.send('app-commands-ready'),

@@ -51,7 +51,7 @@ test('the name of a Linux system comes from its own file', (context) => {
 
 test('the installers of the real app hold nothing of the trial', () => {
   const { build, dependencies = {} } = JSON.parse(read('..', 'package.json'));
-  assert.ok(build.files.every((file) => !/trial|native|\*/.test(file)), 'files are named one by one');
+  assert.ok(build.files.every((file) => !/trial|\*/.test(file)), 'files are named one by one');
   assert.ok(!('electron-as-wallpaper' in dependencies));
 });
 

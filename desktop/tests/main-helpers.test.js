@@ -401,6 +401,14 @@ test('a window with unsaved words closes only when the person chooses Leave', ()
   }
 });
 
+test('a window hidden behind the desktop is shown before it asks, and Stay says so', () => {
+  const calls = [];
+  const win = { isVisible: () => false, show: () => calls.push('show') };
+  const dialog = { showMessageBoxSync: () => { calls.push('ask'); return 0; } };
+  askBeforeLosingDrafts(dialog, win, () => calls.push('stay'))({ preventDefault: () => calls.push('leave') });
+  assert.deepEqual(calls, ['show', 'ask', 'stay']);
+});
+
 test('copyText waits for the clipboard and reports a refusal', async () => {
   let held = null;
   assert.equal(await copyText({ writeText: async (t) => { held = t; } }, 'Kanban Board — Tiếng Việt'), true);

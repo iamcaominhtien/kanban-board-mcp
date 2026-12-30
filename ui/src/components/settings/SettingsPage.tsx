@@ -15,6 +15,7 @@ import { ProjectRepoRow } from './ProjectRepoRow';
 import { StoragePage } from './StoragePage';
 import { DiagnosticsPage } from './DiagnosticsPage';
 import { NotificationsSettings } from './NotificationsSettings';
+import { DesktopSettings } from '../../home/desktop/DesktopSettings';
 import { NotificationBellButton } from '../notifications/NotificationsHost';
 import { ROLE_DIALOG } from '../../utils/openDialogs';
 import { ICONS, SIcon, SettingsCard, type IconName } from './settingsUi';
@@ -391,7 +392,12 @@ export function SettingsPage({
       body = project ? <IdeaSpaceSettings projectId={project.id} onManageAi={onManageAi} /> : null;
       break;
     case 'appearance':
-      body = <AppearanceSection theme={theme} onToggleTheme={onToggleTheme} />;
+      body = (
+        <>
+          <AppearanceSection theme={theme} onToggleTheme={onToggleTheme} />
+          <DesktopSettings />
+        </>
+      );
       break;
     case 'notifications':
       body = <NotificationsSettings />;

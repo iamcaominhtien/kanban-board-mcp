@@ -29,6 +29,7 @@ const VIEWS = [
  * @param {boolean} ctx.backendRunning - items that need data are greyed while it is not
  * @param {boolean} ctx.windowOpen - false on macOS after the last window is closed
  * @param {boolean} [ctx.keepAwake] - the "Keep awake while AI runs" check mark (default on)
+ * @param {{on: boolean}|null} [ctx.homeDesktop] - null where Home cannot go behind the desktop: no item then
  * @param {string|null} ctx.currentView - one of VIEWS ids, shown with a check mark
  * @param {{checking: boolean, availableVersion: string|null}} ctx.update
  * @param {(command: string, payload?: object) => void} ctx.dispatch - called by every command item
@@ -143,6 +144,15 @@ function buildMenuTemplate(ctx) {
       sep('view-sep-1'),
       // Home is its own window: it opens also while the app's window is closed
       command('open-home', 'Home', { needs: ['backend'] }),
+      ...(ctx.homeDesktop
+        ? [
+            command('home-desktop', 'Home on the desktop', {
+              needs: ['backend'],
+              type: 'checkbox',
+              checked: ctx.homeDesktop.on,
+            }),
+          ]
+        : []),
       command('ask-ai', 'Ask AI', { accelerator: 'CmdOrCtrl+J', needs: BACKEND }),
       // The computer stays awake while an AI runs (main.js holds a power save blocker); not a page command
       { id: 'keep-awake', label: 'Keep awake while AI runs', type: 'checkbox', checked: keepAwake, click: () => dispatch('keep-awake') },
@@ -219,7 +229,7 @@ function buildMenuTemplate(ctx) {
 }
 
 // Commands the main process handles itself; every other id is sent to the page as `app-command`.
-const MAIN_COMMANDS = new Set(['open-logs', 'open-data', 'copy-diagnostics', 'new-window', 'maximize', 'check-updates', 'keep-awake', 'open-home']);
+const MAIN_COMMANDS = new Set(['open-logs', 'open-data', 'copy-diagnostics', 'new-window', 'maximize', 'check-updates', 'keep-awake', 'open-home', 'home-desktop']);
 // Items that open a Settings page: id -> the page and the `data-setting` anchor to scroll to
 const SETTINGS_TARGETS = {
   settings: {},
