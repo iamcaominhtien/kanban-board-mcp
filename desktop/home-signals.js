@@ -7,6 +7,7 @@ const WATCHED = [
   "type='signal',interface='org.freedesktop.ScreenSaver',member='ActiveChanged'",
   "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/freedesktop/Notifications'",
   "type='signal',interface='org.kde.KWin',member='showingDesktopChanged'",
+  "type='signal',interface='org.kde.ActivityManager.Activities',member='CurrentActivityChanged'",
 ];
 
 /** How often the screen is asked whether it is off. */
@@ -20,7 +21,8 @@ function readScreenOff(reply) {
 
 /**
  * Reads the output of `dbus-monitor` line by line. Calls `set({locked})` at a lock or an unlock, `set({focus})`
- * when Do not disturb turns on or off and `set({desktopShown})` at "Show Desktop" (no part of `home-state`).
+ * when Do not disturb turns on or off, `set({desktopShown})` at "Show Desktop" and `set({activity})` when another
+ * activity comes up (the last two are no part of `home-state`).
  */
 function createMonitorReader(set) {
   let member = '';
@@ -31,6 +33,8 @@ function createMonitorReader(set) {
       inhibited = false;
       return;
     }
+    const activity = member === 'CurrentActivityChanged' && /string "([^"]*)"/.exec(line)?.[1];
+    if (activity) set({ activity });
     const value = /boolean (true|false)/.exec(line)?.[1];
     if (member === 'PropertiesChanged' && line.includes('string "Inhibited"')) inhibited = true;
     if (value === undefined) return;

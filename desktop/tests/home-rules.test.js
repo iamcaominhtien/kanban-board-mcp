@@ -282,6 +282,30 @@ test('a preference is written whole or not at all', () => {
   fs.rmSync(root, { recursive: true });
 });
 
+test('the Linux signals tell that another activity came up', () => {
+  const told = [];
+  const read = createMonitorReader((change) => told.push(change));
+  read('signal time=1 sender=:1.0 -> destination=(null destination) serial=1 path=/ActivityManager/Activities; interface=org.kde.ActivityManager.Activities; member=CurrentActivityChanged');
+  read('   string "3f1c-ab"');
+  assert.deepStrictEqual(told, [{ activity: '3f1c-ab' }]);
+});
+
+test('a start with the computer keeps the switches of this run, but none that opens it to a debugger', () => {
+  const given = [
+    '--user-data-dir=/data',
+    '--remote-debugging-port=9298',
+    '--remote-debugging-pipe',
+    '--remote-allow-origins=*',
+    '--inspect',
+    '--inspect-brk=1',
+    '--js-flags=--expose-gc',
+    lifecycle.BACKGROUND_FLAG,
+    'board.json',
+    '--no-sandbox',
+  ];
+  assert.deepStrictEqual(lifecycle.startFlags(given), ['--user-data-dir=/data', '--no-sandbox']);
+});
+
 test('the Linux signals tell "Show Desktop" of KWin', () => {
   const told = [];
   const read = createMonitorReader((change) => told.push(change));

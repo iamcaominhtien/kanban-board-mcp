@@ -51,15 +51,26 @@ test('the wallpaper saved for a desktop is never replaced by Home, and one out o
 });
 
 test('another wallpaper app is told from Plasma own wallpapers and Home', () => {
-  const on = (plugin, screen = 0, saved = []) => kde.drawnByAnother([{ id: 3, screen, plugin }], saved);
+  const on = (plugin, screen = 0) => kde.drawnByAnother([{ id: 3, screen, plugin }]);
   for (const plugin of ['org.kde.image', 'org.kde.color', 'org.kde.slideshow', 'org.kde.potd', kde.PLUGIN]) {
     assert.strictEqual(on(plugin), false, plugin);
   }
   assert.strictEqual(on('com.example.video'), true);
   // one on no screen draws nothing
   assert.strictEqual(on('com.example.video', -1), false);
-  // behind Home there is what was saved: it comes back when Home goes
-  assert.strictEqual(on(kde.PLUGIN, 0, [{ id: 3, plugin: 'com.example.video' }]), true);
+});
+
+test('the wallpaper layer warns of another app only while that app draws a screen', async () => {
+  let shown = 'com.example.video';
+  const layer = kde.createKdeLayer({
+    saved: () => [{ id: 3, plugin: 'com.example.video' }],
+    save: () => true,
+    plasma: { current: async () => [{ id: 3, screen: 0, plugin: shown }] },
+  });
+  assert.strictEqual(await layer.otherWallpaper(), true);
+  // Home took its place: nothing is left to turn off
+  shown = kde.PLUGIN;
+  assert.strictEqual(await layer.otherWallpaper(), false);
 });
 
 /** Runs a script of ours against desktops made up, as Plasma would. */
@@ -114,6 +125,13 @@ test('each desktop gets its own wallpaper back, also one whose screen is unplugg
     // the person chose another on the second: kept; nothing was saved for the last: Plasma's picture
     ['org.kde.potd', 'org.kde.color', 'org.kde.slideshow', 'com.example.video', 'org.kde.image'],
   );
+});
+
+test('nothing of Home stays in the settings of a desktop it leaves', () => {
+  const [home, chosen] = onDesktops(kde.restoreScript([]), [made(1, 0, kde.PLUGIN), made(2, 1, 'org.kde.color')]);
+  // the address of the bridge holds its word, and the picture's path says what the person had
+  assert.deepStrictEqual(home.written, { Url: '', Before: '', Run: '' });
+  assert.deepStrictEqual(chosen.written, {});
 });
 
 test('every desktop is read, with its own name, and the picture of one that has one', () => {

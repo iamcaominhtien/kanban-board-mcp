@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { EventEmitter } = require('node:events');
-const { createDesktopHome, matchDisplay, recordFailure, FAILURE_WINDOW_MS, ASK_TIMEOUT_MS, RETRY_MS } = require('../home');
+const { createDesktopHome, matchDisplay, recordFailure, FAILURE_WINDOW_MS, ASK_TIMEOUT_MS, RETRY_MS, ACTIVITY_MS } = require('../home');
 
 const display = (id, x, width = 800, height = 600, scaleFactor = 1) => ({
   id,
@@ -509,11 +509,40 @@ test('a double click is one click on the page', async () => {
   assert.strictEqual(downs(), 3);
 });
 
-test('the pages are told when what draws the wallpaper is found to have changed', async () => {
+test('turning Home on or off reads again what draws the wallpaper', async () => {
+  const w = world();
+  let others = true;
+  w.layer.otherWallpaper = async () => others;
+  await w.home.refreshOtherWallpaper();
+  others = false;
+  await w.home.turnOn();
+  assert.strictEqual(w.home.view().otherWallpaper, false);
+  others = true;
+  await w.home.turnOff();
+  assert.strictEqual(w.home.view().otherWallpaper, true);
+});
+
+test('another activity gets Home too, once Plasma has its desktops', async () => {
   const w = world();
   await w.home.turnOn();
   await ask(w);
+  const attaches = () => w.log.filter((line) => line.startsWith('attach')).length;
+  w.signal({ activity: 'second' });
+  await w.timers.pass(0);
+  assert.strictEqual(attaches(), 1);
+  await w.timers.pass(ACTIVITY_MS);
+  assert.strictEqual(attaches(), 2);
+  assert.strictEqual(w.home.state().activity, undefined);
+});
+
+test('the pages are told when what draws the wallpaper is found to have changed', async () => {
+  const w = world();
+  let others = false;
+  w.layer.otherWallpaper = async () => others;
+  await w.home.turnOn();
+  await ask(w);
   w.told.length = 0;
+  others = true;
   await w.home.refreshOtherWallpaper();
   assert.strictEqual(w.told.length, 1);
   await w.home.refreshOtherWallpaper();

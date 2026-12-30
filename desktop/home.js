@@ -9,6 +9,8 @@ const { screenRect } = require('./home-bridge');
 const FRAME_RATE = 6;
 /** The layer asks for a picture within this long after it is put on, or it did not start. */
 const ASK_TIMEOUT_MS = 8000;
+/** How long after Plasma names another activity its desktops are asked for. */
+const ACTIVITY_MS = 1000;
 /** Between the two tries of a layer that failed: at log-in Plasma may not be there yet. */
 const RETRY_MS = 5000;
 /** How often a change of screens or a wallpaper to put back is tried again while Plasma does not answer. */
@@ -101,6 +103,7 @@ function createDesktopHome(deps) {
   let tray = null;
   let signals = null;
   let askTimer = null;
+  let activityTimer = null;
   // steps that change the wallpaper run one after another
   let queue = Promise.resolve();
   const windows = new Map();
@@ -380,6 +383,11 @@ function createDesktopHome(deps) {
       await persist(() => layer.attach(bridge.url), running, 'the screens changed, and Home was not put on them');
     });
   };
+  /** Another activity has desktops of its own, which Plasma makes after it says so. */
+  const onActivity = () => {
+    timers.clearTimeout(activityTimer);
+    activityTimer = timers.setTimeout(onDisplays, ACTIVITY_MS);
+  };
   const onMetrics = (_event, _display, metrics = PICTURE_METRICS) => {
     if (metrics.some((metric) => PICTURE_METRICS.includes(metric))) onDisplays();
   };
@@ -393,6 +401,7 @@ function createDesktopHome(deps) {
   /** Takes the windows and the line to the layer away; the wallpaper is the caller's. */
   function tearDown() {
     timers.clearTimeout(askTimer);
+    timers.clearTimeout(activityTimer);
     for (const [event, listener] of DISPLAY_EVENTS) screen.removeListener(event, listener);
     for (const id of [...windows.keys()]) closeWindow(id);
     bridge?.close();
@@ -466,7 +475,7 @@ function createDesktopHome(deps) {
     tray ??= deps.createTray(actions);
     tray.show(paused);
     if (!signals) {
-      signals = deps.createSignals(({ screenOff: off, desktopShown: shown, ...change }) => {
+      signals = deps.createSignals(({ screenOff: off, desktopShown: shown, activity, ...change }) => {
         if (off !== undefined && off !== screenOff) {
           screenOff = off;
           for (const entry of windows.values()) pace(entry);
@@ -475,6 +484,7 @@ function createDesktopHome(deps) {
           desktopShown = shown;
           for (const entry of windows.values()) cover(entry);
         }
+        if (activity !== undefined) onActivity();
         common.set(change);
       });
       signals.start();
@@ -524,6 +534,7 @@ function createDesktopHome(deps) {
       failures = [];
       arm();
       await attach();
+      await refreshOtherWallpaper();
     });
     return queue;
   }
@@ -545,6 +556,7 @@ function createDesktopHome(deps) {
       changed();
       await detach();
       changed();
+      await refreshOtherWallpaper();
     });
     return queue;
   }
@@ -629,6 +641,7 @@ module.exports = {
   recordFailure,
   FRAME_RATE,
   ASK_TIMEOUT_MS,
+  ACTIVITY_MS,
   RETRY_MS,
   TRIES,
   FAILURE_WINDOW_MS,

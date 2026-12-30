@@ -37,6 +37,13 @@ function createSingleInstance(app, onSecond) {
   };
 }
 
+/** Switches that open the app to a debugger, or change what its scripts may do: they were for one run. */
+const DEBUG_SWITCH = /^--(?:remote-debugging-|remote-allow-origins|inspect|js-flags)/;
+
+/** The switches of this run that a start with the computer keeps: a data folder, no sandbox. */
+const startFlags = (args) =>
+  args.filter((arg) => arg.startsWith('--') && arg !== BACKGROUND_FLAG && !DEBUG_SWITCH.test(arg));
+
 /** One argument of a desktop entry's `Exec`, quoted as the specification asks. */
 function execArgument(text) {
   if (!/[ \t\n"'\\><~|&;$*?#()`]/.test(text)) return text.replaceAll('%', '%%');
@@ -87,6 +94,7 @@ module.exports = {
   closeHides,
   quitsWithoutWindows,
   startsHidden,
+  startFlags,
   createSingleInstance,
   autostartEntry,
   setStartWithComputer,

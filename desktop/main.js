@@ -527,7 +527,7 @@ const singleInstance = lifecycle.createSingleInstance(app, (_event, argv) => {
 /** Starting with the computer; a start from there has no window. A failure is logged: Home works without it. */
 function startWithComputer(on) {
   // the switches this run was started with (a data folder, no sandbox) belong to the next one too
-  const flags = process.argv.slice(app.isPackaged ? 1 : 2).filter((arg) => arg.startsWith('--') && arg !== lifecycle.BACKGROUND_FLAG);
+  const flags = lifecycle.startFlags(process.argv.slice(app.isPackaged ? 1 : 2));
   // an AppImage is started as its file, not as the program inside its temporary mount
   const program = process.env.APPIMAGE ? [process.env.APPIMAGE] : [process.execPath, ...(app.isPackaged ? [] : [__dirname])];
   try {

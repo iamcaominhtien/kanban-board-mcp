@@ -68,16 +68,18 @@ desktops().forEach(function (d) {
 
 /**
  * Puts back only the desktops that still show Home: a wallpaper the person chose meanwhile is theirs. With `run`, only
- * those of that run: a watcher may act after the next run has put Home up again.
+ * those of that run: a watcher may act after the next run has put Home up again. What Home wrote there is emptied: the
+ * address holds the bridge's word.
  */
 const restoreScript = (saved, run = '') => `var saved = ${JSON.stringify(saved)};
 var run = ${JSON.stringify(run)};
 desktops().forEach(function (d) {
   if (d.wallpaperPlugin !== ${JSON.stringify(PLUGIN)}) return;
-  if (run) {
-    d.currentConfigGroup = ['Wallpaper', ${JSON.stringify(PLUGIN)}, 'General'];
-    if (String(d.readConfig('Run')) !== run) return;
-  }
+  d.currentConfigGroup = ['Wallpaper', ${JSON.stringify(PLUGIN)}, 'General'];
+  if (run && String(d.readConfig('Run')) !== run) return;
+  d.writeConfig('Url', '');
+  d.writeConfig('Before', '');
+  d.writeConfig('Run', '');
   var before = 'org.kde.image';
   saved.forEach(function (s) { if (s.id === d.id) before = s.plugin; });
   d.wallpaperPlugin = before;
@@ -95,13 +97,9 @@ function toSave(current, saved) {
   return [...byId].map(([id, plugin]) => ({ id, plugin }));
 }
 
-/** Whether some screen is drawn by another app, or would be once Home leaves it. */
-function drawnByAnother(current, saved = []) {
-  const byId = new Map(saved.map((entry) => [entry.id, entry.plugin]));
-  return current.some(({ id, screen, plugin }) => {
-    const own = plugin === PLUGIN ? byId.get(id) : plugin;
-    return screen >= 0 && own !== undefined && !KDE_OWN.has(own);
-  });
+/** Whether another app draws some screen now. A screen Home has taken is not one, whatever stood there before. */
+function drawnByAnother(current) {
+  return current.some(({ screen, plugin }) => screen >= 0 && plugin !== PLUGIN && !KDE_OWN.has(plugin));
 }
 
 /** The pixels a picture of a wallpaper package is made for, out of its name (`2560x1440.jpg`); 0 for another file. */
@@ -230,7 +228,7 @@ function createKdeLayer({ saved, save, plasma = createPlasma(), dir = pluginDir(
       // wallpaper back or takes Home up again
       if (plasma.restoreSync(saved())) forget();
     },
-    otherWallpaper: async () => drawnByAnother(await plasma.current(), saved()),
+    otherWallpaper: async () => drawnByAnother(await plasma.current()),
   };
 }
 
