@@ -357,9 +357,7 @@
   opacity: 0.55;
 }
 .lock-tick {
-  position: absolute;
-  right: var(--space-14);
-  top: var(--space-18);
+  flex-shrink: 0;
   width: var(--size-28);
   height: var(--size-28);
 }

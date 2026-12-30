@@ -90,7 +90,9 @@ export function lockCard(card: CardView, t: HomeTicket, words: Words): CardView 
     line: lineOf(card, t, words),
     // under a question a half card says nothing of waiting, and a finished one is ticked
     unsaid: words.asks && !words.hidden,
-    tick: words.asks && t.status === 'done',
+    // the tick stands where a character would
+    tick: words.asks && t.status === 'done' && !card.cast,
+    told: words.hidden,
     // beside a character only somebody waits; without one the card says its steps
     cast: words.asks ? card.cast : null,
   };

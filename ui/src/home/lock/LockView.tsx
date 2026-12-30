@@ -62,7 +62,8 @@ export interface LockViewProps {
 /** Where the column heads stand: higher while a question stands under the board. */
 function headOf(box: Box, asks: boolean): number {
   if (box.ratio === '9x16') return asks ? box.head : Math.max(box.head, box.height - 1184);
-  return Math.max(200, box.height - (asks ? 778 : 722));
+  // below the date also in a low window
+  return Math.max(212, box.height - (asks ? 778 : 722));
 }
 
 function AsOf({ at }: { at: number }) {

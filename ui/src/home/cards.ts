@@ -32,6 +32,8 @@ export interface CardView {
   unsaid?: boolean;
   /** The lock screen under a question: a finished card has a tick where its person stands. */
   tick?: boolean;
+  /** The lock screen with titles hidden: a half card keeps its second line beside a character too. */
+  told?: boolean;
 }
 
 const TEAM_BADGES: Record<string, string> = { 'Frontend team': 'FE', 'Backend team': 'BE' };

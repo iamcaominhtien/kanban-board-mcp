@@ -56,7 +56,7 @@ function Whole({ card, now }: { card: CardView; now: number }) {
 function Half({ card, locked }: { card: CardView; locked: boolean }) {
   let second = secondLine(card, false);
   // a face says who runs; what is asked of the person stays
-  if (card.cast && (card.tone === 'running' || card.tone === 'own')) second = '';
+  if (card.cast && !card.told && (card.tone === 'running' || card.tone === 'own')) second = '';
   const running = card.tone === 'running' || card.tone === 'own';
   return (
     <>

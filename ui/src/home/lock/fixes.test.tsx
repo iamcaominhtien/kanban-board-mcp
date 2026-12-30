@@ -386,3 +386,29 @@ describe('what the third round and the last review found', () => {
     expect(page.querySelector('section[aria-label="done"]')?.textContent).toContain('In the release');
   });
 });
+
+describe('the last small faults', () => {
+  const worker = {
+    kind: 'outside' as const,
+    name: 'Your Claude Code',
+    color: null,
+    role: 'guest',
+    state: 'work' as const,
+  };
+
+  it('gives the half card of a run with a character its second line, with titles hidden', () => {
+    const run = (key: string) =>
+      ticket(key, { status: 'in-progress', why: 'running', worker, runId: `run-${key}`, tasksDone: 4, tasksTotal: 5 });
+    const data = board([run('KAN-1'), run('KAN-2'), run('KAN-3')], { questions: [question()] });
+    const page = show({ data, prefs: { show: 'board', titles: 'hidden' } });
+    const half = page.querySelector('section[aria-label="in-progress"] .tk:not(.tk-whole):not(.col-head)');
+    expect(half?.querySelector('.ts')?.textContent).toBe('4 of 5');
+  });
+
+  it('draws the character and no tick on a finished card that has one', () => {
+    const done = ticket('KAN-1', { status: 'done', why: 'changed', worker: { ...worker, state: 'done' }, runId: 'r' });
+    const page = show({ data: board([done], { questions: [question()] }) });
+    expect(page.querySelector('section[aria-label="done"] .face')).not.toBeNull();
+    expect(page.querySelector('section[aria-label="done"] .lock-tick')).toBeNull();
+  });
+});
