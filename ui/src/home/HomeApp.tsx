@@ -537,6 +537,21 @@ function heldBy(layouts: ReturnType<typeof useLayouts>) {
   return { held_back: waits || layouts.open === 'settings', proposed: waits ? 'is-proposed' : undefined };
 }
 
+/** "Try again" for a change that did not save; `undefined` while there is none, or arranging shows its own. */
+function retryOf({ mode, unsaved, retry }: Arrangement) {
+  return mode === 'closed' && unsaved ? retry : undefined;
+}
+
+/** "Put back" for a layout just kept; `undefined` when there is none. */
+function putBackOf({ kept, clear }: ReturnType<typeof useLayouts>) {
+  if (!kept) return undefined;
+  return () => {
+    kept.undo();
+    clear();
+    document.querySelector<HTMLElement>('[data-focus="layouts"]')?.focus();
+  };
+}
+
 /**
  * The Home screen.
  * @param props.movement - Stands in for the chosen setting, for the page of character states.
@@ -655,14 +670,8 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
                 pointer: held.pointer,
                 hold: held.handlers,
                 onShowNow: showNow,
-                onSave: mode === 'closed' && arranging.unsaved ? arranging.retry : undefined,
-                onKeptBack: layouts.kept
-                  ? () => {
-                      layouts.kept?.undo();
-                      layouts.clear();
-                      document.querySelector<HTMLElement>('[data-focus="layouts"]')?.focus();
-                    }
-                  : undefined,
+                onSave: retryOf(arranging),
+                onKeptBack: putBackOf(layouts),
                 desktop: desk.role !== null,
               }}
               onWidgets={() => arranging.enter('gallery')}
