@@ -434,14 +434,18 @@ pub async fn budget(session: &Session, seen: &[Seen]) -> Result<Budget, DbErr> {
         next = seen.iter().filter(left).collect();
     }
     let now = kb_base::time::now();
-    let (mut rest, mut all, mut read, mut accounts) = (None, true, false, 0);
+    let (mut rest, mut all, mut read) = (None, true, false);
+    // each account is read once: two readings of one could disagree about the tickets that share it
+    let mut accounts: Vec<String> = Vec::new();
     for ticket in next {
-        let Some(key) = ticket.team.as_ref().and_then(|(_, team)| account_of(team)) else {
-            all = false;
-            continue;
-        };
-        let state = quota::state_or_default(session, &key).await?;
-        accounts += 1;
+        match ticket.team.as_ref().and_then(|(_, team)| account_of(team)) {
+            Some(key) if !accounts.contains(&key) => accounts.push(key),
+            Some(_) => {}
+            None => all = false,
+        }
+    }
+    for key in &accounts {
+        let state = quota::state_or_default(session, key).await?;
         let rests = quota::rests(&state, now);
         read |= rests.is_some() || quota::is_fresh(&state, now);
         match rests {
@@ -449,7 +453,7 @@ pub async fn budget(session: &Session, seen: &[Seen]) -> Result<Budget, DbErr> {
             None => all = false,
         }
     }
-    Ok(Budget { rest: rest.filter(|_| all), no_reading: accounts > 0 && !read })
+    Ok(Budget { rest: rest.filter(|_| all), no_reading: !accounts.is_empty() && !read })
 }
 
 /// The key of the Claude account whose windows the team uses, `None` when it uses none.

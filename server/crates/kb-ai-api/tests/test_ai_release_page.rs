@@ -96,8 +96,8 @@ async fn test_a_question_of_the_last_pass_waits_for_the_person_and_is_not_ready_
     let Some(b) = draft("page_asks", 1, "true").await else { return };
     // the run says it has a question and writes it as words only
     b.ctl.set(&[("FAKE_CLAUDE_RELEASE_LAST", r#"{"asks": []}"#)]);
+    // the release's own driver gives the ticket out, then starts the last pass
     b.act("approve", json!({})).await.assert_status(200);
-    b.work(&b.tickets[0], "finished").await;
     let list = async || b.f.c.get(&format!("/releases/{}/before-go", b.key)).await.json();
     let last_pass = async || {
         let list = list().await;
