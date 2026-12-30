@@ -13,6 +13,8 @@
 mod answers;
 mod asks;
 
+pub use answers::seen_at_click;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};

@@ -296,6 +296,8 @@ pub struct StartOptions {
     pub env_path: Option<Vec<String>>,
     /// `only`: the checks to run.
     pub only: Option<Vec<String>>,
+    /// Whether a command of a `"try"` that works is saved as the project's own.
+    pub save: bool,
 }
 
 /// `json.loads(text or "{}")` of a column the scan wrote.
@@ -362,6 +364,7 @@ pub async fn start_job(session: &Session, scan_id: &str, opts: StartOptions) -> 
             keep: opts.keep.unwrap_or_default(),
             env_path,
             only: opts.only,
+            save: opts.save,
             previous,
         };
         kb_base::ctx::spawn(async move {

@@ -231,7 +231,7 @@ describe('releasepage.page', () => {
       expect(button(name)).toBeTruthy();
     expect(screen.getByRole('heading', { name: /Stay after a reload 2 of 2/ })).toBeTruthy();
     expect(screen.getByRole('heading', { name: /Other 0 of 5, 1 moved out/ })).toBeTruthy();
-    expect(stateOf('KAN-201')).toMatch(/^In, shown to you \w+day$/);
+    expect(stateOf('KAN-201')).toBe('In, shown to you today');
     expect(stateOf('KAN-202')).toBe('In, you accepted it');
     expect(stateOf('KAN-203')).toBe('Security, 4 of 6');
     expect(stateOf('KAN-204')).toBe('Review, round 2');

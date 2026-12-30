@@ -119,6 +119,7 @@ POST /releases/{key}/plan/stop
 POST /releases/{key}/check
 GET /releases/{key}/before-go
 POST /releases/{key}/go
+POST /releases/{key}/go/files-fine
 POST /releases/{key}/not-yet
 POST /releases/{key}/fix
 POST /releases/{key}/seen

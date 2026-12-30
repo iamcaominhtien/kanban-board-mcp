@@ -245,6 +245,10 @@ fn last_look(args: &[String], prompt: &str) -> Value {
             "author": "Writer"});
         tool(args, "ticket_items", comment);
     }
+    // `asks` in the script ends the pass on a question, with what it lists (nothing, when the words stay in the summary)
+    if script["asks"].is_array() {
+        return json!({"status": "question", "summary": "Should it join into main?", "asks": script["asks"]});
+    }
     json!({"status": "done", "summary": "Tried the whole release."})
 }
 

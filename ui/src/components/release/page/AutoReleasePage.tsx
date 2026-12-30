@@ -13,7 +13,7 @@ import { openNeedsYou } from '../../aiteam/runLink';
 import { useNow } from '../../ai/aiUi';
 import { ChosenForYou } from '../../ai/rules/ChosenForYou';
 import { BeforeGo, type BeforeGoParts } from '../../ai/release/BeforeGo';
-import { countWords, isEnded, PAUSED_WHY, RELEASE_CHIP, standingOf } from '../../ai/release/releaseLogic';
+import { countWords, isEnded, PAUSED_WHY, releaseChip, standingOf } from '../../ai/release/releaseLogic';
 import { Button, Note, StateChip, TextLink } from '../../ai/release/releaseParts';
 import {
   HeadButtons,
@@ -90,7 +90,7 @@ function Head({
           <span>
             Release {release.version}, branch <span className="rl-mono">{release.branch}</span>
           </span>
-          <StateChip chip={RELEASE_CHIP[release.state]} mark={release.state} />
+          <StateChip chip={releaseChip(release)} mark={release.state} />
         </div>
         <h1 className="rp-title" data-release-title tabIndex={-1}>
           {release.title}

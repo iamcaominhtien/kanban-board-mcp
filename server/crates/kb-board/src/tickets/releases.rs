@@ -262,6 +262,22 @@ pub async fn follow_status(session: &Session, ticket_id: &str, status: &str) -> 
     Ok(true)
 }
 
+/// Writes into the ticket's activity what a person said about it in its release: `field`, from `from` to `to`.
+///
+/// # Errors
+/// A database error, or a stored list that cannot be read.
+pub async fn note_activity(session: &Session, ticket_id: &str, field: &str, from: &str, to: &str) -> Result<(), Error> {
+    let Some(stored) = for_edit(session, ticket_id).await? else { return Ok(()) };
+    let mut ticket = stored.clone();
+    let mut activity = loads(&ticket.activity_log)?;
+    activity.push(act::entry(field, json!(from), json!(to), None, None, None));
+    ticket.activity_log = dumps(&activity);
+    ticket.updated_at = time::now_iso();
+    save(session, &stored, ticket).await?;
+    session.commit().await?;
+    Ok(())
+}
+
 /// The rules of the project and the ticket for Done that it does not meet, in the words of a refused move to Done.
 /// `without` are blockers a person let it go on without.
 ///

@@ -17,6 +17,7 @@ use tokio::sync::Notify;
 use super::rows::{self, Change, Note, Why, active_runs, note_of, place_of};
 use super::states::{MOST_ATTEMPTS, ReleaseEvent, ReleaseState, TicketEvent, TicketState};
 use super::{Error, may_be_in, refuse};
+use crate::worktrees::BOARD_NOTE;
 use crate::worktrees::RUN_ENDED;
 
 /// What starts a run of the driver (`ai_run.trigger`).
@@ -154,6 +155,9 @@ pub struct Aside {
     pub missing: Vec<String>,
     /// The files both branches change.
     pub files: Vec<String>,
+    /// The files that hold it back as being of a kind not to push, when they do: an accept is of these.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<super::HeldShown>,
 }
 
 /// A ticket of a release as the driver sees it.
@@ -201,7 +205,8 @@ impl Seen {
         let text = |entry: &serde_json::Value, key: &str| entry[key].as_str().unwrap_or_default().to_string();
         let wrote = entries
             .iter()
-            .any(|entry| text(entry, "at").as_str() >= since && !text(entry, "note").starts_with("**Run #"));
+            .map(|entry| (text(entry, "at"), text(entry, "note")))
+            .any(|(at, note)| at.as_str() >= since && !note.starts_with("**Run #") && !note.starts_with(BOARD_NOTE));
         match (wrote, asked) {
             (true, _) => Said::Yes,
             (false, false) => Said::NotAsked,
@@ -355,6 +360,7 @@ pub async fn see(session: &Session, release: &release::Model) -> Result<Vec<Seen
                 text: note.text.clone(),
                 missing: note.missing.clone(),
                 files: note.files.clone(),
+                held: super::joining::shown_and_held(&note).and_then(super::HeldShown::of),
             }),
             said: (note.last_began.clone(), note.asked),
             work_log: ticket.work_log.clone(),
@@ -432,14 +438,11 @@ pub async fn budget(session: &Session, seen: &[Seen]) -> Result<Budget, DbErr> {
         next = seen.iter().filter(left).collect();
     }
     let now = kb_base::time::now();
-    let (mut rest, mut all, mut read, mut accounts) = (None, true, false, 0);
-    for ticket in next {
-        let Some(key) = ticket.team.as_ref().and_then(|(_, team)| account_of(team)) else {
-            all = false;
-            continue;
-        };
-        let state = quota::state_or_default(session, &key).await?;
-        accounts += 1;
+    // each account is read once: two readings of one could disagree about the tickets that share it
+    let (accounts, mut all) = each_once(next.iter().map(|t| t.team.as_ref().and_then(|(_, team)| account_of(team))));
+    let (mut rest, mut read) = (None, false);
+    for key in &accounts {
+        let state = quota::state_or_default(session, key).await?;
         let rests = quota::rests(&state, now);
         read |= rests.is_some() || quota::is_fresh(&state, now);
         match rests {
@@ -447,7 +450,20 @@ pub async fn budget(session: &Session, seen: &[Seen]) -> Result<Budget, DbErr> {
             None => all = false,
         }
     }
-    Ok(Budget { rest: rest.filter(|_| all), no_reading: accounts > 0 && !read })
+    Ok(Budget { rest: rest.filter(|_| all), no_reading: !accounts.is_empty() && !read })
+}
+
+/// The accounts of the tickets, each once and in the order met, and whether every ticket has one.
+fn each_once(of_tickets: impl Iterator<Item = Option<String>>) -> (Vec<String>, bool) {
+    let (mut accounts, mut all) = (Vec::new(), true);
+    for account in of_tickets {
+        match account {
+            Some(key) if !accounts.contains(&key) => accounts.push(key),
+            Some(_) => {}
+            None => all = false,
+        }
+    }
+    (accounts, all)
 }
 
 /// The key of the Claude account whose windows the team uses, `None` when it uses none.
@@ -821,5 +837,12 @@ mod tests {
     fn a_team_is_named_once_as_a_team() {
         assert_eq!(the_team("Frontend"), "The Frontend team");
         assert_eq!(the_team("Frontend team "), "The Frontend team");
+    }
+
+    #[test]
+    fn the_budget_reads_each_account_once() {
+        let of = |names: &[Option<&str>]| each_once(names.iter().map(|name| name.map(str::to_string)));
+        assert_eq!(of(&[Some("a"), Some("b"), Some("a")]), (vec!["a".to_string(), "b".to_string()], true));
+        assert_eq!(of(&[Some("a"), None, Some("a")]), (vec!["a".to_string()], false));
     }
 }

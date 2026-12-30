@@ -220,7 +220,16 @@ async fn release_rules(session: &Session, run: &ai_run::Model) -> Result<Vec<Str
     let mut lines = vec![String::new()];
     lines.extend(kb_ai::ops::decide_rules(&kb_ai::ops::get(Some(&settings))));
     if leads {
-        lines.push("At the end of this release keep at most 3 lessons.".to_string());
+        lines.extend(
+            [
+                "At the end of this release keep at most 3 lessons.",
+                "The release goes out when the person presses Go on its page: the board then joins it, or opens its pull",
+                "request. Do not ask how or whether to join, merge, squash or publish it, and say nothing about that in",
+                "your report. A question only a person can answer goes with status question and the question in `asks`",
+                "(or `ai_run ask`): one written only into the summary or the open items of a report is not asked.",
+            ]
+            .map(str::to_string),
+        );
     }
     Ok(lines)
 }

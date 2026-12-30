@@ -58,6 +58,37 @@ export function failureWords(failed: GoFailure, data: BeforeGo): string {
   }
 }
 
+/** By how the board's words begin: what to do about a pull request that `gh` could not open. */
+const GH_NEXT: [string, string][] = [
+  [
+    'origin is not on GitHub',
+    'In Settings › AI › Repositories, set “Hand over finished code by” to “Merge on this machine”, then press Go again.',
+  ],
+  ['gh is not signed in', 'Run “gh auth login” in a terminal on this computer, then press Go again.'],
+  [
+    "gh, GitHub's command line tool, is not installed",
+    'Install gh from cli.github.com, run “gh auth login”, then press Go again.',
+  ],
+];
+
+/** What to do about a Go that did not work. */
+export function failureNext(failed: GoFailure): string {
+  if (failed.kind === 'pr_failed') {
+    const known = GH_NEXT.find(([begins]) => failed.detail.startsWith(begins));
+    if (known) return known[1];
+  }
+  switch (failed.kind) {
+    case 'push_failed':
+      return 'Check that this computer can push there, then press Go again.';
+    case 'pr_failed':
+      return 'Open the pull request yourself where the repository is hosted, or put this right and press Go again.';
+    case 'dirty':
+      return 'Commit or put away those changes, then press Go again.';
+    default:
+      return 'Put this right, then press Go again.';
+  }
+}
+
 /** "Before it goes out, 4 of 6". */
 export const countLine = (data: BeforeGo) => `Before it goes out, ${data.lines.filter((l) => l.ok).length} of 6`;
 
