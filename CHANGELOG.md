@@ -23,6 +23,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Version
 ### Added
 
 - **Releases.** A new ticket type, Release, holds the tickets of one version and has its own branch, `release/<version>`. A finished ticket joins that branch once its checks pass, so the next ticket builds on its code. Nothing goes into your main branch before you press **Go**.
+- **A ticket takes no other ticket's code along.** When somebody merged one ticket's branch into another's, the board does not merge it, push it, let it join a release or give the release its **Go** until that code is in your main branch, and it says whose code is in there.
 - **A goal before the work.** Write one goal and a few short lines, or **Ask the PM** to write them and to ask only what it cannot decide. **Plan it** makes the tickets; each one is checked before it starts, and you approve the plan once.
 - **A team that goes on by itself.** After **Approve** the board starts the next ticket, sends unfinished work back with what is missing, sets a ticket aside after three tries and asks you. It keeps 25% of the 5-hour and 10% of the weekly usage of your AI account for you. Pause, Stop and Go on are on the release page.
 - **The last look, and Go.** When every ticket is in, the team tries the whole app, writes the release notes and takes a picture for each ticket. You look, then press **Go**, or **Not yet** with what is wrong.

@@ -28,6 +28,7 @@ pub mod plan;
 mod rows;
 pub mod states;
 mod view;
+mod whose;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -654,14 +655,14 @@ async fn merged_in(session: &Session, ticket_id: &str, known: &[String]) -> Resu
 }
 
 /// Why the ticket is handed over by nobody but a person in git: its branch holds the code of a release it is not in,
-/// and the other tickets' work would go along. `None` for every other ticket; the folder of one that held such
-/// code before is compared with the base branch again.
+/// or of another ticket ([`whose`]), and that work would go along. `None` for every other ticket; the folder of one
+/// that held code of a release before is compared with the base branch again. `origin` may be asked for the base branch.
 pub(crate) fn held_back<'a>(session: &'a Session, ticket_id: &'a str) -> BoxFuture<'a, Result<Option<String>, Error>> {
     Box::pin(held_back_inner(session, ticket_id))
 }
 
 async fn held_back_inner(session: &Session, ticket_id: &str) -> Result<Option<String>, Error> {
-    if let Some(why) = why_held_back(session, ticket_id).await? {
+    if let Some(why) = release_code(session, ticket_id).await? {
         return Ok(Some(why));
     }
     let Some(tree) = ai_worktree::Entity::find_by_id(ticket_id).one(session).await? else { return Ok(None) };
@@ -676,7 +677,7 @@ async fn held_back_inner(session: &Session, ticket_id: &str) -> Result<Option<St
     if let Some(release) = old {
         compare_with(session, &[ticket_id.to_string()], &release.base_branch).await?;
     }
-    Ok(None)
+    whose::why_ticket(session, ticket_id, true).await
 }
 
 /// What [`held_back`] says, and it changes nothing.
@@ -688,6 +689,14 @@ pub(crate) fn why_held_back<'a>(
 }
 
 async fn why_held_back_inner(session: &Session, ticket_id: &str) -> Result<Option<String>, Error> {
+    match release_code(session, ticket_id).await? {
+        Some(why) => Ok(Some(why)),
+        None => whose::why_ticket(session, ticket_id, false).await,
+    }
+}
+
+/// Why the code of a release that is on the ticket's branch holds it back.
+async fn release_code(session: &Session, ticket_id: &str) -> Result<Option<String>, Error> {
     let Some(release) = carried(session, ticket_id).await? else { return Ok(None) };
     let row = rows::tickets_of(session, &release.ticket_id).await?.into_iter().find(|r| r.ticket_id == ticket_id);
     if row.is_some_and(|row| row.state == TicketState::In.name()) {
@@ -697,6 +706,21 @@ async fn why_held_back_inner(session: &Session, ticket_id: &str) -> Result<Optio
         )));
     }
     Ok(Some(foreign_code(session, ticket_id, &release).await?))
+}
+
+/// Whether the board starts no run that pushes the ticket's branch, because it holds code that must not be handed over.
+/// The work log of the ticket is told why.
+pub(crate) async fn keeps_from_pushing(ticket_id: &str) -> bool {
+    let session = database::session();
+    let said = match why_held_back(&session, ticket_id).await {
+        Ok(None) => return false,
+        Ok(Some(why)) => say_on(&session, ticket_id, &format!("No run was started for its pull request. {why}")).await,
+        Err(err) => Err(err),
+    };
+    if let Err(err) = said {
+        tracing::warn!(target: "kanban.ai.releases", "No run was started on {ticket_id}: {err}");
+    }
+    true
 }
 
 /// Says that the ticket's branch holds code of the release. No command is named: a rebase that leaves some of that code
@@ -777,11 +801,13 @@ pub async fn add(key: &str, ticket_id: &str, by: Asker) -> Result<(), Error> {
     let version = change.release.version.clone();
     change.save().await?;
     if let Some(other) = other {
-        // a person decides that; it is said, as the other release did not get to the base branch
+        // said now, as the join will be refused
         let text = format!(
-            "Added to release {version}. Its branch also holds code of release {} that is not in {}: that code joins \
-             release {version} with it.",
-            other.version, other.base_branch
+            "Added to release {version}. Its branch also holds code of release {} that is not in {base}. It joins \
+             release {version} only once that code is in {base}, or with its branch made new, with only its own \
+             commits.",
+            other.version,
+            base = other.base_branch
         );
         say_on(&session, ticket_id, &text).await?;
     }

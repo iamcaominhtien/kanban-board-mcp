@@ -718,3 +718,33 @@ async fn test_a_bug_ticket_goes_to_the_team_that_worked_so_that_a_second_team_do
     until(90, async || b.state(1).await == "in").await;
     assert_ne!(b.view().await["state"], "paused");
 }
+
+#[tokio::test]
+async fn test_go_takes_no_code_of_a_ticket_that_did_not_join() {
+    let Some(o) = Out::start("go_other", 2, "local", "{}").await else { return };
+    let b = &o.b;
+    until(90, async || o.line("tickets").await["ok"] == true).await;
+    // a plain ticket's work, merged by hand into the folder of the release
+    let plain = common::ticket(&b.f.c, &b.pid, "Unfinished", "todo").await;
+    let branch = format!("ai/{plain}-unfinished");
+    let work = b.repo.with_file_name("unfinished");
+    git(&b.repo, &["worktree", "add", "-q", "-b", &branch, work.to_str().expect("path"), "main"]);
+    std::fs::write(work.join("unfinished.txt"), "half").expect("file");
+    git(&work, &["add", "-A"]);
+    git(&work, &["-c", "user.email=t@t", "-c", "user.name=T", "commit", "-qm", "half"]);
+    let folder = o.folder();
+    git(&folder, &["-c", "user.email=t@t", "-c", "user.name=T", "merge", "-q", "--no-ff", "--no-edit", &branch]);
+    let wanted = format!(
+        "Release 5.12 also holds code of {plain} that is not in main and did not join it. Let {plain} into the release \
+         or finish it first."
+    );
+    until(90, async || o.line("tickets").await["text"] == wanted.as_str()).await;
+    assert_eq!(o.line("tickets").await["ok"], false);
+    // also with everything else ticked, Go says no
+    until(90, async || o.line("last_pass").await["ok"] == true).await;
+    b.act("seen", json!({})).await.assert_status(200);
+    let main = b.tip("main");
+    let went = b.act("go", json!({})).await;
+    went.assert_status(409);
+    assert_eq!(b.tip("main"), main);
+}
