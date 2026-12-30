@@ -1299,6 +1299,8 @@ pub(super) async fn list(key: &str) -> Result<(Value, Option<String>), Error> {
     let look = &seen.look;
     let can_change = super::may_change(&session, &seen.release.project_id).await.is_ok();
     let bugs: Vec<&str> = look.ask.iter().map(|bug| bug.title.as_str()).collect();
+    let held = look.held.as_ref().filter(|_| seen.state == ReleaseState::Ready);
+    let held = held.and_then(super::joining::HeldShown::of).unwrap_or_default();
     let data = json!({
         "ok": ok,
         "state": seen.state.name(),
@@ -1313,12 +1315,8 @@ pub(super) async fn list(key: &str) -> Result<(Value, Option<String>), Error> {
         "after_pass": after,
         "failed": look.failed,
         "held": look.held.as_ref().filter(|_| seen.state == ReleaseState::Ready).map(|held| &held.said),
-        "held_files": look
-            .held
-            .iter()
-            .filter(|_| seen.state == ReleaseState::Ready)
-            .flat_map(|held| held.files.iter().map(|one| &one.path))
-            .collect::<Vec<_>>(),
+        "held_files": held.files,
+        "held_mark": held.mark,
         "closed_pr": look.closed_pr.filter(|_| seen.state == ReleaseState::Ready),
         "ci": if seen.state == ReleaseState::HandedOver { look.ci.clone() } else { Vec::new() },
         "sent": look.sent.as_ref().filter(|_| done),

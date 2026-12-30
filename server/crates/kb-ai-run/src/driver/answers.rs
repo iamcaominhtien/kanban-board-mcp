@@ -8,9 +8,45 @@ use kb_db::entities::{ai_question, release, release_ticket};
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
 
-use super::asks::{ABOUT_THE_RELEASE, Action, all_in, names, start_now};
+use super::asks::{ABOUT_A_TICKET, ABOUT_THE_RELEASE, Action, all_in, names, start_now};
 use super::{BOARD, Error};
 use crate::questions::{self, Answer};
+
+/// A person's click on "Accept anyway" of a question about a ticket counts only for the held files as they are at the
+/// click, which are those `seen` stands for. When they are others, the question is given them, so its window shows the
+/// new list. Any other answer, and any other question, passes.
+///
+/// # Errors
+/// [`Refused::Refused`] with [`releases::LIST_CHANGED`] when the list they saw is not the one held now.
+pub async fn seen_at_click(question_id: &str, picked: Option<&str>, seen: Option<&str>) -> Result<(), Refused> {
+    if picked != Some("accept") {
+        return Ok(());
+    }
+    let session = database::session();
+    let Some(row) = ai_question::Entity::find_by_id(question_id).one(&session).await? else { return Ok(()) };
+    let read = |action: &str| serde_json::from_str::<Action>(action).ok();
+    let action = row.action.as_deref().and_then(read).filter(|action| action.kind == ABOUT_A_TICKET);
+    let Some(mut action) = action else { return Ok(()) };
+    let now = releases::held_now(&action.release, &action.ticket).await?;
+    let mark = now.as_ref().map(|held| held.mark.clone());
+    if let Some(why) = action.why.as_mut().filter(|why| why.held != now) {
+        let old = why.held.as_ref().map(|held| held.said.clone()).filter(|said| !said.is_empty());
+        let new = now.as_ref().map(|held| held.said.clone()).unwrap_or_default();
+        if let Some(old) = old {
+            for line in why.missing.iter_mut().chain(&mut action.missing) {
+                *line = line.replace(&old, &new);
+            }
+            why.missing.retain(|line| !line.is_empty());
+            action.missing.retain(|line| !line.is_empty());
+        } else if !new.is_empty() {
+            why.missing.push(new.clone());
+            action.missing.push(new);
+        }
+        why.held = now;
+        questions::set_action(&session, &row, &action.json()).await?;
+    }
+    if seen == mark.as_deref() { Ok(()) } else { Err(Refused::Refused(releases::LIST_CHANGED.into())) }
+}
 
 /// What came of an answer.
 enum Came {
@@ -130,7 +166,10 @@ async fn ticket(
         "accept" => {
             if state != Some(TicketState::In) {
                 driving::put_back(key, id, &why).await?;
-                releases::accept(key, id, by, answer.text.as_deref().unwrap_or_default()).await?;
+                // of the held files the question showed, and no others
+                let seen = action.why.as_ref().and_then(|why| why.held.as_ref()).map(|held| held.mark.as_str());
+                let reason = answer.text.as_deref().unwrap_or_default();
+                releases::accept(key, id, by, releases::Word { reason, seen }).await?;
             }
             Ok(Came::Of(format!("{id} joins {version} with what is missing.")))
         }

@@ -39,7 +39,7 @@ use kb_db::entities::{ai_run, ai_team, ai_worktree, member, project, release, re
 use kb_db::sea_orm::{ColumnTrait, DbErr, EntityTrait, QueryFilter};
 use kb_db::{Session, database};
 
-pub use joining::{Joined, accept, join, ready, shutdown, start};
+pub use joining::{HeldShown, Joined, LIST_CHANGED, Word, accept, held_now, join, ready, shutdown, start};
 pub use view::{asked_run, of_ticket, open_ones, pm_teams, view};
 
 use crate::checks;

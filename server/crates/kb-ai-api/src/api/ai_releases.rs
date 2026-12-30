@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use kb_ai_run::ready;
 use kb_ai_work::releases::go::{self, Went};
 use kb_ai_work::releases::last_look::{self, Bugs};
-use kb_ai_work::releases::{self, Asker, Confirm, Error, Joined, NOT_FOR_A_RUN, Runs};
+use kb_ai_work::releases::{self, Asker, Confirm, Error, Joined, NOT_FOR_A_RUN, Runs, Word};
 use kb_base::error::{Body, OptionalBody, Path, Query};
 use kb_base::{ApiError, ApiResult, Routes, activity, events, pyjson};
 use kb_board::tickets::schemas::{TicketPriority, TicketStatus, TicketType};
@@ -58,7 +58,7 @@ fn only_a_person() -> ApiResult<()> {
     if asker() == Asker::Run { Err(ApiError::forbidden(NOT_FOR_A_RUN)) } else { Ok(()) }
 }
 
-fn refused(err: Error) -> ApiError {
+pub(super) fn refused(err: Error) -> ApiError {
     match err {
         Error::NotFound(text) => ApiError::not_found(text),
         Error::Forbidden(text) => ApiError::forbidden(text),
@@ -89,10 +89,20 @@ async fn post_go(Path(key): Path<String>) -> ApiResult<Json<Value>> {
     Ok(out)
 }
 
+/// `{held_mark}`: that of the held files the person saw.
+#[derive(Debug, Default, Deserialize)]
+struct FineBody {
+    held_mark: Option<String>,
+}
+
 /// "Accept anyway" on a Go that was held back for its files: a person's word that they are fine.
-async fn post_files_fine(Path(key): Path<String>) -> ApiResult<Json<Value>> {
+async fn post_files_fine(
+    Path(key): Path<String>,
+    OptionalBody(body): OptionalBody<FineBody>,
+) -> ApiResult<Json<Value>> {
     only_a_person()?;
-    go::files_fine(&key, &by()).await.map_err(refused)?;
+    let seen = body.unwrap_or_default().held_mark;
+    go::files_fine(&key, &by(), seen.as_deref()).await.map_err(refused)?;
     read_before_go(&key).await
 }
 
@@ -386,13 +396,14 @@ async fn post_accept(Path((key, ticket_id)): Path<(String, String)>) -> ApiResul
     read(&key).await
 }
 
-/// `{accept, reason}`: take the ticket as it is.
+/// `{accept, reason, held_mark}`: take the ticket as it is; `held_mark` is that of the held files the person saw.
 #[derive(Debug, Default, Deserialize)]
 struct JoinBody {
     #[serde(default)]
     accept: bool,
     #[serde(default)]
     reason: String,
+    held_mark: Option<String>,
 }
 
 /// Joins a ticket to the release: 200 when it is in, 202 when it is still on its way, 409 with `missing` when it
@@ -402,7 +413,7 @@ async fn post_join(
     OptionalBody(body): OptionalBody<JoinBody>,
 ) -> ApiResult<Response> {
     let body = body.unwrap_or_default();
-    let accept = body.accept.then_some(body.reason.as_str());
+    let accept = body.accept.then_some(Word { reason: &body.reason, seen: body.held_mark.as_deref() });
     let status = match releases::join(&key, &ticket_id, &by(), asker(), accept).await {
         Ok(Joined::In) => StatusCode::OK,
         Ok(Joined::Going) => StatusCode::ACCEPTED,

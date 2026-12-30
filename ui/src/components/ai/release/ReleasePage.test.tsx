@@ -1312,6 +1312,44 @@ describe('release.ask', () => {
     expect(window.textContent).toContain('Accepting also says you looked at these files and they are fine to push.');
   });
 
+  it('a held file that changed while the window was open: nothing is taken, the new list shows and says why', async () => {
+    const said = (files: string) => `Commits of this branch hold files that must not be pushed: ${files} (a secret).`;
+    const words = 'The held files changed since they were listed. Look at the list again, then accept.';
+    const held = (files: string[], heldMark: string) =>
+      one({
+        state: 'set_aside',
+        attempts: 3,
+        reason: why('missing'),
+        missing: [said(files.map((file) => `\`${file}\``).join(', '))],
+        heldFiles: files,
+        heldMark,
+      });
+    show(held(['.env'], 'm1'));
+    await shows('Set aside');
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept anyway' }));
+    const window = dialog('Accept KAN-207 anyway?');
+    fireEvent.change(within(window).getByRole('textbox'), { target: { value: 'made up' } });
+    http.post.mockImplementationOnce(async () => {
+      board.release = held(['.env', 'key.pem'], 'm2');
+      throw { response: { status: 409, data: { detail: words } } };
+    });
+    fireEvent.click(button('Accept anyway', window));
+    await shows(words);
+    await waitFor(() => expect(window.textContent).toContain('`key.pem`'));
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/releases/KAN-200/tickets/KAN-207/join',
+      { accept: true, reason: 'made up', heldMark: 'm1' },
+      expect.anything(),
+    );
+    http.post.mockImplementation(() => new Promise(() => undefined));
+    fireEvent.click(button('Accept anyway', window));
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/releases/KAN-200/tickets/KAN-207/join',
+      { accept: true, reason: 'made up', heldMark: 'm2' },
+      expect.anything(),
+    );
+  });
+
   it('accept and accept_ready: needs a reason, keeps the words when it fails, and closes when it is taken', async () => {
     show(one({ state: 'set_aside', attempts: 3, reason: why('missing'), missing: MISSING }));
     await shows('Set aside');

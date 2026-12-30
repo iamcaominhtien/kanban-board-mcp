@@ -91,8 +91,10 @@ export const releaseApi = {
     (await client.post<Release>(`${at(key)}/tickets/${ticketId}/move-out`)).data,
   /** The six lines before Go, the pictures, and what Go would do. */
   beforeGo: async (key: string) => (await client.get<BeforeGo>(`${at(key)}/before-go`)).data,
+  /** A person's word that the files a Go was held back for are fine; `heldMark` is that of the list they saw. */
+  filesFine: async (key: string, heldMark?: string) =>
+    (await client.post<BeforeGo>(`${at(key)}/go/files-fine`, { heldMark })).data,
   /** Go: push and a pull request, or a local merge. It may take a while. */
-  filesFine: async (key: string) => (await client.post<BeforeGo>(`${at(key)}/go/files-fine`)).data,
   go: async (key: string) => (await client.post<BeforeGo>(`${at(key)}/go`, undefined, { timeout: GO_TIMEOUT_MS })).data,
   /** "Not yet": the words become a ticket of the release. The same `requestKey` makes one ticket. */
   notYet: async (key: string, text: string, requestKey: string) =>
@@ -108,12 +110,14 @@ export const releaseApi = {
   /** The answer to the bugs of two last passes. */
   bugs: async (key: string, choice: 'build' | 'leave') =>
     (await client.post<BeforeGo>(`${at(key)}/bugs`, { choice })).data,
-  /** Takes a ticket as it is, with the reason of the person who says so. */
-  accept: async (key: string, ticketId: string, reason: string) =>
+  /**
+   * Takes a ticket as it is, with the reason of the person who says so; `heldMark` is that of the held files they saw.
+   */
+  accept: async (key: string, ticketId: string, reason: string, heldMark?: string) =>
     (
       await client.post<Release>(
         `${at(key)}/tickets/${ticketId}/join`,
-        { accept: true, reason },
+        { accept: true, reason, heldMark },
         { timeout: JOIN_TIMEOUT_MS },
       )
     ).data,

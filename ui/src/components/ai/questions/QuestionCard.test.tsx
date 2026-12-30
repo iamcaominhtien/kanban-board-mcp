@@ -550,39 +550,45 @@ describe('the question of the board', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
-  it('over more held files than its line names: the window lists them all from the release', async () => {
-    const line =
-      'Commits of this branch hold files that must not be pushed: `s0/.env` (a secret or a login) and 8 more.';
-    const files = Array.from({ length: 9 }, (_, n) => `s${n}/.env`);
+  const HELD = 'Commits of this branch hold files that must not be pushed:';
+  const heldQuestion = (files: string[], mark: string, said: string) => {
     const asked = boards();
-    await open({ ...asked, action: { ...asked.action, missing: [line] } });
-    http.get.mockImplementation((url: string) =>
-      Promise.resolve({
-        data: url.startsWith('/releases/') ? { tickets: [{ key: 'KAN-211', heldFiles: files }] } : rows,
-      }),
-    );
+    return { ...asked, action: { ...asked.action, missing: [said], why: { held: { files, mark, said } } } };
+  };
+
+  it('over more held files than its line names: the window lists every one and sends the mark of that list', async () => {
+    const said = `${HELD} \`s0/.env\` (a secret or a login) and 8 more.`;
+    const files = Array.from({ length: 9 }, (_, n) => `s${n}/.env`);
+    await open(heldQuestion(files, 'm1', said));
     fireEvent.click(button(/Accept anyway/));
     const dialog = screen.getByRole('dialog', { name: 'Accept KAN-211 anyway?' });
-    await waitFor(() => expect(dialog.textContent).toContain('See all 9 files'));
+    expect(dialog.textContent).toContain('See all 9 files');
     expect(dialog.textContent).toContain('s8/.env');
     expect(dialog.textContent).toContain('you looked at all 9 files and they are fine to push.');
+    fireEvent.change(screen.getByLabelText('Why is it good enough?'), { target: { value: 'made up' } });
+    fireEvent.click(dialog.querySelector('button:last-child') as HTMLButtonElement);
+    expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'accept', text: 'made up', heldMark: 'm1' });
   });
 
-  it('accepts nothing before the list of the held files is here', async () => {
-    const line =
-      'Commits of this branch hold files that must not be pushed: `s0/.env` (a secret or a login) and 8 more.';
-    const asked = boards();
-    await open({ ...asked, action: { ...asked.action, missing: [line] } });
-    // the release does not answer
-    http.get.mockImplementation((url: string) =>
-      url.startsWith('/releases/') ? new Promise(() => undefined) : Promise.resolve({ data: rows }),
-    );
+  it('comes back with the new list, and says so, when a held file changed while it was open', async () => {
+    const said = `${HELD} \`.env\` (a secret or a login).`;
+    const changed = `${HELD} \`.env\`, \`key.pem\` (a secret or a login).`;
+    const words = 'The held files changed since they were listed. Look at the list again, then accept.';
+    await open(heldQuestion(['.env'], 'm1', said));
+    http.post.mockRejectedValueOnce({ response: { status: 409, data: { detail: words } } });
+    http.get.mockResolvedValue({ data: [heldQuestion(['.env', 'key.pem'], 'm2', changed)] });
     fireEvent.click(button(/Accept anyway/));
     fireEvent.change(screen.getByLabelText('Why is it good enough?'), { target: { value: 'made up' } });
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.textContent).toContain('The list of held files is not here yet.');
-    fireEvent.click(dialog.querySelector('button:last-child') as HTMLButtonElement);
-    expect(http.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('dialog').querySelector('button:last-child') as HTMLButtonElement);
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('key.pem'));
+    expect(screen.getByRole('alert').textContent).toBe(words);
+    expect((screen.getByLabelText('Why is it good enough?') as HTMLTextAreaElement).value).toBe('made up');
+    fireEvent.click(screen.getByRole('dialog').querySelector('button:last-child') as HTMLButtonElement);
+    expect(http.post).toHaveBeenLastCalledWith('/questions/q1/answer', {
+      key: 'accept',
+      text: 'made up',
+      heldMark: 'm2',
+    });
   });
 
   it('asks for a reason before it sends, and keeps the reason after Cancel', async () => {

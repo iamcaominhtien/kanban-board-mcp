@@ -117,14 +117,19 @@ export function AcceptWindow({
   onClose,
   onAccept,
 }: Readonly<
-  WindowProps & { ticket: ReleaseTicket; me: string; onAccept: (reason: string) => Promise<string | null> }
+  WindowProps & {
+    ticket: ReleaseTicket;
+    me: string;
+    onAccept: (reason: string, heldMark?: string) => Promise<string | null>;
+  }
 >) {
   const [reason, setReason] = useState('');
-  const { busy, problem, go } = useSend(() => onAccept(reason.trim()));
+  const { busy, problem, go } = useSend((heldMark?: string) => onAccept(reason.trim(), heldMark));
   const why = reason.trim() ? null : REASON_FIRST;
   // a ticket that is still checked misses nothing yet, but for files that an earlier accept was refused over
   const checking = ticket.state === 'checking' && !acceptsHeldFiles(acceptWithout(ticket, me), ticket.heldFiles);
   const without = checking ? [] : acceptWithout(ticket, me);
+  const held = acceptsHeldFiles(without, ticket.heldFiles);
   return (
     <Dialog
       title={`Accept ${ticket.key} anyway?`}
@@ -132,7 +137,13 @@ export function AcceptWindow({
       buttons={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button key={why ? 'off' : 'on'} primary busy={busy} why={why} onClick={() => void go()}>
+          <Button
+            key={why ? 'off' : 'on'}
+            primary
+            busy={busy}
+            why={why}
+            onClick={() => void go(held ? ticket.heldMark : undefined)}
+          >
             Accept anyway
           </Button>
         </>
@@ -150,7 +161,7 @@ export function AcceptWindow({
       ) : (
         <p>It joins release {release.version} without waiting for its checks.</p>
       )}
-      {acceptsHeldFiles(without, ticket.heldFiles) && <AcceptingFiles files={ticket.heldFiles} />}
+      {held && <AcceptingFiles files={ticket.heldFiles} />}
       <label className="rl-label">
         <span>Why is it good enough?</span>
         <textarea
@@ -171,9 +182,18 @@ export function AcceptWindow({
 export function FilesFineWindow({
   said,
   files,
+  heldMark,
   onClose,
   onAccept,
-}: Readonly<{ said: string; files?: string[]; onClose: () => void; onAccept: () => void }>) {
+}: Readonly<{
+  said: string;
+  files?: string[];
+  heldMark?: string;
+  onClose: () => void;
+  /** Why it was not accepted, null when it was. */
+  onAccept: (heldMark?: string) => Promise<string | null>;
+}>) {
+  const { busy, problem, go } = useSend(onAccept);
   return (
     <Dialog
       title="Accept these files anyway?"
@@ -183,7 +203,7 @@ export function FilesFineWindow({
           <Button focus onClick={onClose}>
             Cancel
           </Button>
-          <Button primary onClick={onAccept}>
+          <Button primary busy={busy} onClick={() => void go(heldMark)}>
             Accept anyway
           </Button>
         </>
@@ -191,6 +211,7 @@ export function FilesFineWindow({
     >
       <p>{said}</p>
       <AcceptingFiles files={files} />
+      {problem && <Note tone="bad">{problem}</Note>}
     </Dialog>
   );
 }

@@ -158,6 +158,21 @@ async fn nothing_to_keep_out(
     head: &str,
     pushes: bool,
 ) -> Result<(), Error> {
+    let Some(held) = held_at_go(session, release, head, pushes).await? else { return Ok(()) };
+    let said = held.said.clone();
+    last_look::change(&release.ticket_id, |look| look.held = Some(held)).await?;
+    Err(Error::Refused(format!(
+        "Not sent. {said} Or close this release and make a new one: each of its tickets is then asked to do that."
+    )))
+}
+
+/// The files that hold a Go of the commit `head` back, but for those a person called fine.
+async fn held_at_go(
+    session: &Session,
+    release: &release::Model,
+    head: &str,
+    pushes: bool,
+) -> Result<Option<HeldBack>, Error> {
     let repo = super::repo_of_release(session, release).await?;
     let base = release.base_branch.as_str();
     // what the remote has is out already; without one, what the base branch has
@@ -172,24 +187,22 @@ async fn nothing_to_keep_out(
     let fine: Vec<_> = rows.iter().flat_map(|row| rows::note_of(row).fine).chain(said_at_go).collect();
     let found = crate::worktrees::not_said_fine(&repo, head, &not, found, &fine).await.map_err(last_look::other)?;
     if found.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let said = crate::worktrees::in_commits(&found);
     // every one of them, also those the sentence only counts: the page lists them where they are accepted
     let files = crate::worktrees::looked_at(&repo, head, &not, &found).await.map_err(last_look::other)?;
-    let held = HeldBack { said: said.clone(), files };
-    last_look::change(&release.ticket_id, |look| look.held = Some(held)).await?;
-    Err(Error::Refused(format!(
-        "Not sent. {said} Or close this release and make a new one: each of its tickets is then asked to do that."
-    )))
+    Ok(Some(HeldBack { said, files }))
 }
 
 /// Writes down that `by`, a person, looked at the files the last Go was held back for and calls them fine. It counts for
-/// those files with what they held then, and sends nothing: Go is still to be pressed.
+/// those files with what they held then, and sends nothing: Go is still to be pressed. `seen` is the mark of the list
+/// they were shown ([`joining::HeldShown`]).
 ///
 /// # Errors
-/// An unknown release, a person who may not, or no Go that was held back for files it named ([`Error::Refused`]).
-pub async fn files_fine(key: &str, by: &str) -> Result<(), Error> {
+/// An unknown release, a person who may not, no Go that was held back for files it named, or files that are not the
+/// ones `seen` stands for ([`Error::Refused`]).
+pub async fn files_fine(key: &str, by: &str, seen: Option<&str>) -> Result<(), Error> {
     let turn = last_look::turn(key);
     let _one = turn.lock().await;
     let session = database::session();
@@ -198,6 +211,19 @@ pub async fn files_fine(key: &str, by: &str) -> Result<(), Error> {
     let Some(held) = last_look::of(&release).held.filter(|_| ready) else {
         return Err(Error::Refused("Press Go first: it names the files that hold the release back.".into()));
     };
+    // looked at again at the click: what was committed since the Go is shown before anything counts
+    let repo = super::repo_of_release(&session, &release).await?;
+    let tip = git::tip(&repo, &release.branch).await.map_err(last_look::other)?;
+    if let Some(head) = tip {
+        let pushes = matches!(route(&session, &release).await?, Route::Pr);
+        let now = held_at_go(&session, &release, &head, pushes).await?;
+        if now.as_ref() != Some(&held) {
+            let shown = now.clone();
+            last_look::change(key, |look| look.held = shown).await?;
+            return Err(Error::Refused(joining::LIST_CHANGED.into()));
+        }
+    }
+    joining::seen_these(Some(&held), seen)?;
     // written down first: a word that cannot be traced does not count
     joining::note_who_called_fine(&release.ticket_id, by, &held.files).await?;
     last_look::change(key, |look| {

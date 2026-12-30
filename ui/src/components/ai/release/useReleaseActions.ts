@@ -188,11 +188,11 @@ export function useReleaseActions(key: string) {
     clearRow(ticket);
     return inWindow('add it', () => releaseApi.add(key, ticket));
   };
-  const accept = (ticket: string, reason: string) => {
+  const accept = (ticket: string, reason: string, heldMark?: string) => {
     mine.current.set(ticket, Date.now());
     clearRow(ticket);
     setAcceptProblems(({ [ticket]: _gone, ...rest }) => rest);
-    return inWindow('accept it', () => releaseApi.accept(key, ticket, reason)).then((why) => {
+    return inWindow('accept it', () => releaseApi.accept(key, ticket, reason, heldMark)).then((why) => {
       if (why) setAcceptProblems((all) => ({ ...all, [ticket]: why }));
       return why;
     });

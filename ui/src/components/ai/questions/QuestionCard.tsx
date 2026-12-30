@@ -386,6 +386,7 @@ export function QuestionCard(props: QuestionCardProps) {
   const { onHold } = props;
   useEffect(() => onHold?.(actions.holds), [actions.holds, onHold]);
   const draft = useDraft();
+  const [changed, setChanged] = useState<string | null>(null);
   const off = useOff(noRight);
   const left = useSecondsLeft(q);
   const watched = useWatched(q.state);
@@ -466,12 +467,22 @@ export function QuestionCard(props: QuestionCardProps) {
           question={q}
           option={draft.asking}
           reason={draft.reasons[draft.asking.key] ?? ''}
+          changed={changed}
           onReason={(value) => draft.setReasons({ ...draft.reasons, [(draft.asking as QuestionOption).key]: value })}
-          onCancel={() => draft.setAsking(null)}
-          onSend={() => {
-            const key = (draft.asking as QuestionOption).key;
+          onCancel={() => {
+            setChanged(null);
             draft.setAsking(null);
-            void actions.send({ key, text: (draft.reasons[key] ?? '').trim() });
+          }}
+          onSend={async (heldMark) => {
+            const option = draft.asking as QuestionOption;
+            setChanged(null);
+            draft.setAsking(null);
+            const text = (draft.reasons[option.key] ?? '').trim();
+            const why = await actions.send({ key: option.key, text, heldMark });
+            if (!why) return;
+            // nothing was accepted: the window comes back, over the list as it is now
+            setChanged(why);
+            draft.setAsking(option);
           }}
         />
       )}

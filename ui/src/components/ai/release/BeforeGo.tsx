@@ -201,7 +201,8 @@ function GoFailed({ data, said, onAccept }: Readonly<{ data: Data; said: Said | 
 type GoAreaProps = Omit<ComponentProps<typeof GoBar>, 'failure' | 'told'> & {
   /** What the last press of Go said. */
   said: Said | null;
-  onAcceptFiles: () => void;
+  /** Why the files were not accepted, null when they were. */
+  onAcceptFiles: (heldMark?: string) => Promise<string | null>;
 };
 
 /** Go with why it did not work, and the window that accepts the files it was held back for. */
@@ -209,9 +210,10 @@ function GoArea({ said, onAcceptFiles, ...bar }: Readonly<GoAreaProps>) {
   const [asking, setAsking] = useState(false);
   const { data, offline } = bar;
   const off = offline || !data.canChange;
-  const accept = () => {
-    setAsking(false);
-    onAcceptFiles();
+  const accept = async (heldMark?: string) => {
+    const why = await onAcceptFiles(heldMark);
+    if (!why) setAsking(false);
+    return why;
   };
   return (
     <>
@@ -221,7 +223,13 @@ function GoArea({ said, onAcceptFiles, ...bar }: Readonly<GoAreaProps>) {
         told={[failureOf(data)?.detail, data.held, said?.text].join('|')}
       />
       {asking && data.held && (
-        <FilesFineWindow said={data.held} files={data.heldFiles} onClose={() => setAsking(false)} onAccept={accept} />
+        <FilesFineWindow
+          said={data.held}
+          files={data.heldFiles}
+          heldMark={data.heldMark}
+          onClose={() => setAsking(false)}
+          onAccept={accept}
+        />
       )}
     </>
   );
@@ -398,11 +406,22 @@ export function BeforeGo({ releaseKey, onOpenTicket, children, holdNotYet = null
       setBusy(false);
     }
   };
-  const acceptFiles = () =>
-    void send(async () => {
-      await releaseApi.filesFine(releaseKey);
+  /** The window that asked says why it did not count, over the list as it is now. */
+  const acceptFiles = async (heldMark?: string) => {
+    setSaid(null);
+    press();
+    try {
+      await releaseApi.filesFine(releaseKey, heldMark);
       setSaid({ tone: 'plain', text: 'Accepted. Press Go to send it.', atGo: true });
-    });
+      await look();
+      return null;
+    } catch (error) {
+      await look();
+      return refusal(error) ?? 'The board could not take that. Try again.';
+    } finally {
+      pressed(cached());
+    }
+  };
   const notYet = async (text: string, requestKey: string) => {
     press();
     try {

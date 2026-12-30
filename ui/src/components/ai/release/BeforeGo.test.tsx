@@ -648,8 +648,31 @@ describe('a Go that is held back for its files', () => {
     );
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept anyway' }));
     await waitFor(() => expect(posted('go/files-fine')).toHaveLength(1));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await shows('Accepted. Press Go to send it.');
+  });
+
+  it('keeps the window over the new list, and says why, when a held file changed while it was open', async () => {
+    const words = 'The held files changed since they were listed. Look at the list again, then accept.';
+    const changed =
+      'Commits of this branch hold files that must not be pushed: `.env`, `key.pem` (a secret or a login).';
+    show(ready({ held, heldFiles: ['.env'], heldMark: 'm1' }));
+    await shows(`Not sent. ${held}`);
+    press('Accept anyway');
+    const accept = () =>
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept anyway' }));
+    http.post.mockImplementationOnce(async () => {
+      board.now = ready({ held: changed, heldFiles: ['.env', 'key.pem'], heldMark: 'm2' });
+      throw { response: { status: 409, data: { detail: words } } };
+    });
+    accept();
+    await shows(words);
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('key.pem'));
+    expect(posted('go/files-fine')[0][1]).toEqual({ heldMark: 'm1' });
+    accept();
+    await waitFor(() => expect(posted('go/files-fine')).toHaveLength(2));
+    expect(posted('go/files-fine')[1][1]).toEqual({ heldMark: 'm2' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('offers nothing to a person who may only read', async () => {

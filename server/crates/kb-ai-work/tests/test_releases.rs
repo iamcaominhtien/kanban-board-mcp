@@ -370,7 +370,7 @@ async fn test_a_conflict_changes_neither_branch_and_after_three_tries_a_person_d
     assert_eq!(b.at(1).await, at("set_aside", 3));
 
     // accepting does not get past it
-    let got = releases::join(&b.key, b.id(1), ME, Asker::Person, Some("take it")).await;
+    let got = releases::join(&b.key, b.id(1), ME, Asker::Person, Some("take it".into())).await;
     assert!(matches!(got, Err(Error::Missing { .. })), "{got:?}");
     let row = b.view().await["tickets"][1].clone();
     assert_eq!(
@@ -525,7 +525,7 @@ async fn test_nothing_joins_a_paused_release_until_it_goes_on() {
     let session = database::session();
     assert_eq!(releases::paused_for(&session, b.id(0)).await.expect("read").as_deref(), Some("5.12"));
     // the word of a person is not taken now either: it is for the code as it is when it joins
-    let accepted = releases::join(&b.key, b.id(0), ME, Asker::Person, Some("fine")).await;
+    let accepted = releases::join(&b.key, b.id(0), ME, Asker::Person, Some("fine".into())).await;
     assert_eq!(refused(accepted), "The release is paused. Let it go on first.");
     releases::go_on(&b.key).await.expect("goes on");
     b.join(0).await.expect("joined");
@@ -668,7 +668,9 @@ async fn test_only_a_person_with_a_reason_takes_a_ticket_as_it_is() {
         b.missing(0).await;
     }
     assert_eq!(b.at(0).await, at("set_aside", 3));
-    let accept = async |by, reason| releases::join(&b.key, b.id(0), ME, by, Some(reason)).await;
+    let accept = async |by, reason: &'static str| {
+        releases::join(&b.key, b.id(0), ME, by, Some(releases::Word::from(reason))).await
+    };
     let before = b.release_tip();
     assert!(matches!(accept(Asker::Run, "x").await, Err(Error::Forbidden(_))));
     assert_eq!(refused(accept(Asker::Person, "  ").await), "Write a reason first");
@@ -956,7 +958,7 @@ async fn test_a_merge_made_by_hand_does_not_stand_for_the_checks() {
     assert_eq!((b.at(0).await, b.release_tip()), (at("at_work", 2), made.clone()));
     // a person takes it as it is: it is there with the merge that was made
     b.work(0, &[]).await;
-    releases::join(&b.key, b.id(0), ME, Asker::Person, Some("fine")).await.expect("joined");
+    releases::join(&b.key, b.id(0), ME, Asker::Person, Some("fine".into())).await.expect("joined");
     assert_eq!(b.view().await["tickets"][0]["joined_commit"], made);
 }
 
@@ -1102,7 +1104,7 @@ async fn test_the_word_of_a_person_is_only_for_the_code_as_it_was() {
     let b = running("rel_word", 1, "false").await;
     b.work(0, &[("a.txt", "a")]).await;
     b.place(0, "set_aside").await;
-    let accept = async || releases::join(&b.key, b.id(0), ME, Asker::Person, Some("Fine.")).await;
+    let accept = async || releases::join(&b.key, b.id(0), ME, Asker::Person, Some("Fine.".into())).await;
     let before = b.release_tip();
     let again = async |b: &Board, what: &str| {
         let row = b.view().await["tickets"][0].clone();
@@ -1189,7 +1191,7 @@ async fn test_a_word_given_while_a_killed_server_has_the_lock_holds() {
     lock_of_another(soon()).await;
     // until this server writes its lock again it does not know that it lost it
     common::until(20, async || !releases::ready().await.expect("read")).await;
-    let said = releases::join(&b.key, b.id(0), ME, Asker::Person, Some("Fine.")).await.expect("written down");
+    let said = releases::join(&b.key, b.id(0), ME, Asker::Person, Some("Fine.".into())).await.expect("written down");
     assert_eq!(said, Joined::Going);
     let row = b.view().await["tickets"][0].clone();
     assert_eq!((&row["state"], &row["accepted"]["text"]), (&json!("set_aside"), &json!("Fine.")));

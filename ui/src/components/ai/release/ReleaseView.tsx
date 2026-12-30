@@ -342,7 +342,7 @@ export function ReleaseDialogs({
           ticket={taken}
           me={me}
           onClose={closeWindow}
-          onAccept={(reason) => actions.accept(accepting, reason)}
+          onAccept={(reason, heldMark) => actions.accept(accepting, reason, heldMark)}
         />
       )}
     </>

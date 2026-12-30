@@ -56,6 +56,8 @@ export interface ReleaseTicket {
   missing: string[];
   /** Every file the row names as holding the ticket back, also those its sentence only counts. */
   heldFiles?: string[];
+  /** Stands for that list with what the files hold; an accept sends it back. */
+  heldMark?: string;
   /** The files both branches change. */
   files: string[];
   /** The word of a person that takes it as it is, until it has joined. */
@@ -319,6 +321,8 @@ export interface BeforeGo {
   held?: string | null;
   /** Every one of those files. */
   heldFiles?: string[];
+  /** Stands for that list with what the files hold; an accept sends it back. */
+  heldMark?: string;
   /** The pull request that was closed without a merge. */
   closedPr: number | null;
   /** The names of the checks that fail on the pull request. */

@@ -466,8 +466,9 @@ async fn test_no_ticket_joins_a_release_with_the_code_of_another_one() {
         own = own.id,
         a = a.id
     );
-    let join = async |accept: Option<&str>| releases::join(&key, &own.id, ME, Asker::Person, accept).await;
-    for accept in [None, Some("Fine.")] {
+    let join =
+        async |accept: Option<releases::Word<'static>>| releases::join(&key, &own.id, ME, Asker::Person, accept).await;
+    for accept in [None, Some("Fine.".into())] {
         match join(accept).await {
             Err(releases::Error::Refused(text)) => assert_eq!(text, wanted),
             other => panic!("not refused: {other:?}"),
@@ -778,14 +779,14 @@ async fn test_a_ticket_that_starts_from_its_release_joins_after_an_earlier_one_r
         common::git(folder, &["commit", "-q", "--amend", "-m", "work, reworded"]);
     })
     .await;
-    releases::join(&key, &first.id, ME, Asker::Person, Some("Fine.")).await.expect("joins");
+    releases::join(&key, &first.id, ME, Asker::Person, Some("Fine.".into())).await.expect("joins");
     let second = b.folder_for(&t2).await;
     assert!(second.folder.join("a.txt").exists(), "it starts from the release branch");
     run(&b, &team, &second, |folder| {
         commit(folder, "b.txt", "b", "work 2");
     })
     .await;
-    releases::join(&key, &second.id, ME, Asker::Person, Some("Fine.")).await.expect("joins too");
+    releases::join(&key, &second.id, ME, Asker::Person, Some("Fine.".into())).await.expect("joins too");
     assert_eq!(state_of(&key, &second.id).await, "in");
 }
 

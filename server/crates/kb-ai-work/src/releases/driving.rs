@@ -155,6 +155,9 @@ pub struct Aside {
     pub missing: Vec<String>,
     /// The files both branches change.
     pub files: Vec<String>,
+    /// The files that hold it back as being of a kind not to push, when they do: an accept is of these.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<super::HeldShown>,
 }
 
 /// A ticket of a release as the driver sees it.
@@ -357,6 +360,7 @@ pub async fn see(session: &Session, release: &release::Model) -> Result<Vec<Seen
                 text: note.text.clone(),
                 missing: note.missing.clone(),
                 files: note.files.clone(),
+                held: super::joining::shown_and_held(&note).and_then(super::HeldShown::of),
             }),
             said: (note.last_began.clone(), note.asked),
             work_log: ticket.work_log.clone(),

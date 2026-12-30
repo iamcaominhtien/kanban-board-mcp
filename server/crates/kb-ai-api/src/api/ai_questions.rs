@@ -2,6 +2,7 @@
 //! "later". The rules are in `kb_ai_run::questions`. Also the list of the AIs from outside that may ask.
 
 use axum::Json;
+use kb_ai_run::driver;
 use kb_ai_run::questions::{self, Error};
 use kb_ai_run::schedules::role_of;
 use kb_base::error::{Body, Path, Query};
@@ -37,6 +38,8 @@ struct ListQuery {
 struct AnswerBody {
     key: Option<String>,
     text: Option<String>,
+    /// for "Accept anyway" on a ticket that holds files: the mark of the list the person saw
+    held_mark: Option<String>,
 }
 
 fn by() -> String {
@@ -112,6 +115,9 @@ pub(super) async fn may_answer_in(session: &kb_db::Session, project_id: &str) ->
 
 async fn post_answer(Path(question_id): Path<String>, Body(body): Body<AnswerBody>) -> ApiResult<Json<Value>> {
     may_answer(&question_id).await?;
+    driver::seen_at_click(&question_id, body.key.as_deref(), body.held_mark.as_deref())
+        .await
+        .map_err(super::ai_releases::refused)?;
     let row = questions::answer(&question_id, &by(), body.key.as_deref(), body.text.as_deref()).await;
     view(row.map_err(failure)?).await
 }

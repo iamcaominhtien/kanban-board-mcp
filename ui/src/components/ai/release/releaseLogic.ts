@@ -495,8 +495,17 @@ export const acceptingSaysFine = (files: string[] = []) => {
   return `Accepting also says you looked at ${which} and they are fine to push.`;
 };
 
-/** What the window lists that a person accepts a ticket without. */
+/**
+ * What the window lists that a person accepts a ticket without: why it was set aside, and the board's sentence about
+ * held files wherever the row has it, so no held file is accepted unseen.
+ */
 export function acceptWithout(t: ReleaseTicket, me: string): string[] {
+  const lines = setAsideFor(t, me);
+  const held = [...t.missing, t.reason?.text ?? ''].filter((line) => line.startsWith(HELD_FILES));
+  return [...lines, ...new Set(held.filter((line) => !lines.includes(line)))];
+}
+
+function setAsideFor(t: ReleaseTicket, me: string): string[] {
   switch (t.reason?.code) {
     case 'refused':
       return t.reason.text?.startsWith(HELD_FILES) ? [t.reason.text] : t.missing;
