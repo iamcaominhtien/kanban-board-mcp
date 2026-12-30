@@ -105,7 +105,9 @@ export interface CardProps {
 /** A card at `x`, `y`; a click opens its ticket in the app. */
 export function Card({ card, whole, x, y, now, off, onOpen, tipLeft = false, locked = false }: CardProps) {
   const tone = card.tone ? ` tk-${card.tone}` : '';
-  const call = useCast().calls?.get(card.key);
+  const { calls } = useCast();
+  // the lock screen calls nobody, also where it is drawn inside Home, as its preview in Settings is
+  const call = locked ? undefined : calls?.get(card.key);
   // one who asks keeps its place on the card, though its AI has said nothing for a while
   const asker = call?.state && call.person ? call.person : null;
   const cast = card.cast ?? (asker && { role: asker.role, color: asker.team.color, state: 'rest' as const });

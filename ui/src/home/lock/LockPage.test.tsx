@@ -240,3 +240,15 @@ describe('renderLockImage', () => {
     await expect(renderLockImage(width, height)).rejects.toThrow(RangeError);
   });
 });
+
+describe('the call on the locked page', () => {
+  it('calls nobody: no card, no tag, nothing kept and nothing but reading', async () => {
+    board = snapshot({ questions: [question] });
+    const page = render(<LockPage />).container;
+    await wait();
+    expect(page.textContent).toContain('Secret question?');
+    expect(page.querySelector('.call-ask, .call-card-tag, .tk-called')).toBeNull();
+    expect(localStorage.getItem('kb.home.call.later')).toBeNull();
+    expect(get.mock.calls.every(([url]) => String(url).includes('home'))).toBe(true);
+  });
+});

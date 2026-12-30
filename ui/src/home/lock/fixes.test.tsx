@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Question } from '../../types/questions';
+import { CastContext, useCast } from '../characters/stage';
 import { boxOf } from '../layout';
 import { loadSettings, SETTINGS_KEY, type HomeSettings } from '../settings';
 import type { HomeSnapshot, HomeTicket } from '../types';
@@ -410,5 +411,45 @@ describe('the last small faults', () => {
     const page = show({ data: board([done], { questions: [question()] }) });
     expect(page.querySelector('section[aria-label="done"] .face')).not.toBeNull();
     expect(page.querySelector('section[aria-label="done"] .lock-tick')).toBeNull();
+  });
+});
+
+describe('a call on Home', () => {
+  const asked = question();
+  const data = board([ticket('KAN-1', { status: 'in-progress', why: 'running' })], { questions: [asked] });
+  const calls = new Map([
+    [
+      'KAN-1',
+      {
+        tag: 'Waits for later',
+        state: 'ask' as const,
+        person: { who: 'pm', role: 'pm', team: { name: 'Frontend team', color: '#2e6f40' } },
+      },
+    ],
+  ]);
+
+  /** What Home gives everything inside it, with a call on the ticket. */
+  function Home({ preview }: Readonly<{ preview: boolean }>) {
+    return (
+      <CastContext.Provider value={{ ...useCast(), calls }}>
+        <LockView
+          box={boxOf(1600, 1000)}
+          data={data}
+          state="ready"
+          since={null}
+          now={NOW.getTime()}
+          prefs={{ show: 'board', titles: 'shown' }}
+          preview={preview}
+        />
+      </CastContext.Provider>
+    );
+  }
+
+  it.each([true, false])('marks no card of the lock screen (preview %s)', (preview) => {
+    const page = render(<Home preview={preview} />).container;
+    expect(page.querySelector('.tk:not(.col-head)')).not.toBeNull();
+    expect(page.querySelector('.tk-called, .call-card-tag')).toBeNull();
+    expect(page.textContent).not.toContain('Waits for later');
+    if (preview) expect(page.querySelector('.tk .face')).toBeNull();
   });
 });
