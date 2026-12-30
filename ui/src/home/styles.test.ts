@@ -40,4 +40,10 @@ describe('the styles of Home', () => {
     const css = readFileSync(join(HOME, 'home.css'), 'utf8');
     expect(css).toMatch(/\.desk \.wg-p\.wg-new \{\s*z-index: var\(--layer-widget\);/);
   });
+
+  it('plays every move of a call with "Calm" as with "Full"', () => {
+    const css = readFileSync(join(HOME, 'call/call.css'), 'utf8');
+    expect(css).toContain('.desk:is(.is-live, .is-calm) .call-dim:not(.is-off)');
+    expect(css).not.toMatch(/\.desk\.is-live[ .]/);
+  });
 });

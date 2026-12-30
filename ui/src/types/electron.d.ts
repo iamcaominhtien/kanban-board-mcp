@@ -65,6 +65,8 @@ interface Window {
     setAppState?: (state: { view: string }) => void;
     /** Home asks the app's window to do something (`home/actions.ts`). Desktop only. */
     homeAction?: (action: AppCommandMessage) => void;
+    /** A question calls Home: the app plays the chosen sound; `false`: the page has to. Desktop only. */
+    homeCallSound?: () => Promise<boolean>;
     /** The app's page listens for commands now: one that waited for the window is sent. Desktop only. */
     appCommandsReady?: () => void;
     /** What the system says about the moment, for Home. Desktop only. */

@@ -550,6 +550,62 @@ describe('the question of the board', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
+  const HELD = 'Commits of this branch hold files that must not be pushed:';
+  const heldQuestion = (files: string[], mark: string, said: string) => {
+    const asked = boards();
+    return { ...asked, action: { ...asked.action, missing: [said], why: { held: { files, mark, said } } } };
+  };
+
+  it('over more held files than its line names: the window lists every one and sends the mark of that list', async () => {
+    const said = `${HELD} \`s0/.env\` (a secret or a login) and 8 more.`;
+    const files = Array.from({ length: 9 }, (_, n) => `s${n}/.env`);
+    await open(heldQuestion(files, 'm1', said));
+    fireEvent.click(button(/Accept anyway/));
+    const dialog = screen.getByRole('dialog', { name: 'Accept KAN-211 anyway?' });
+    expect(dialog.textContent).toContain('See all 9 files');
+    expect(dialog.textContent).toContain('s8/.env');
+    expect(dialog.textContent).toContain('you looked at all 9 files and they are fine to push.');
+    fireEvent.change(screen.getByLabelText('Why is it good enough?'), { target: { value: 'made up' } });
+    fireEvent.click(dialog.querySelector('button:last-child') as HTMLButtonElement);
+    expect(http.post).toHaveBeenCalledWith('/questions/q1/answer', { key: 'accept', text: 'made up', heldMark: 'm1' });
+  });
+
+  it('comes back with the new list, and says so, when a held file changed while it was open', async () => {
+    const said = `${HELD} \`.env\` (a secret or a login).`;
+    const changed = `${HELD} \`.env\`, \`key.pem\` (a secret or a login).`;
+    const words = 'The held files changed since they were listed. Look at the list again, then accept.';
+    await open(heldQuestion(['.env'], 'm1', said));
+    http.post.mockRejectedValueOnce({ response: { status: 409, data: { detail: words } } });
+    http.get.mockResolvedValue({ data: [heldQuestion(['.env', 'key.pem'], 'm2', changed)] });
+    fireEvent.click(button(/Accept anyway/));
+    fireEvent.change(screen.getByLabelText('Why is it good enough?'), { target: { value: 'made up' } });
+    fireEvent.click(screen.getByRole('dialog').querySelector('button:last-child') as HTMLButtonElement);
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('key.pem'));
+    expect(screen.getByRole('alert').textContent).toBe(words);
+    expect((screen.getByLabelText('Why is it good enough?') as HTMLTextAreaElement).value).toBe('made up');
+    fireEvent.click(screen.getByRole('dialog').querySelector('button:last-child') as HTMLButtonElement);
+    expect(http.post).toHaveBeenLastCalledWith('/questions/q1/answer', {
+      key: 'accept',
+      text: 'made up',
+      heldMark: 'm2',
+    });
+  });
+
+  it('brings the window back too when "Try again" finds that the held files changed', async () => {
+    const said = `${HELD} \`.env\` (a secret or a login).`;
+    const words = 'The held files changed since they were listed. Look at the list again, then accept.';
+    await open(heldQuestion(['.env'], 'm1', said));
+    http.post.mockRejectedValueOnce(new Error('down'));
+    fireEvent.click(button(/Accept anyway/));
+    fireEvent.change(screen.getByLabelText('Why is it good enough?'), { target: { value: 'made up' } });
+    fireEvent.click(screen.getByRole('dialog').querySelector('button:last-child') as HTMLButtonElement);
+    await screen.findByRole('button', { name: 'Try again' });
+    http.post.mockRejectedValueOnce({ response: { status: 409, data: { detail: words } } });
+    noticed();
+    fireEvent.click(button('Try again'));
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain(words));
+  });
+
   it('asks for a reason before it sends, and keeps the reason after Cancel', async () => {
     await open(boards());
     fireEvent.click(button(/Accept anyway/));

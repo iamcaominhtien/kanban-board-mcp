@@ -21,6 +21,9 @@ import { useBackendStatus } from '../hooks/useBackendStatus';
 import { askApp, type HomeAction } from './actions';
 import './assets/fonts/fonts.css';
 import { Board, type BoardProps } from './Board';
+import { CallStage } from './call/CallStage';
+import type { StagedCall } from './kit/callStates';
+import { useCall } from './call/useCall';
 import { RestingTeams } from './characters/RestingTeams';
 import { CastContext, useCastLog } from './characters/stage';
 import { deskStyle, useNoSplash } from './desk';
@@ -215,6 +218,22 @@ function useKeepProject(stored: string | null, picked: string | undefined, chang
 function otherThanApps(project: HomeSnapshot['project'], shown: string | null): string | null {
   if (!project || !shown || shown === project.id) return null;
   return project.name;
+}
+
+/**
+ * The snapshot for the widgets: what the call answered keeps its Undo at the call alone, and is not offered again while
+ * the last reading of the board still asks it.
+ */
+function notAnsweredHere(
+  data: HomeSnapshot | null,
+  here: ReadonlySet<string>,
+  justNow: ReadonlySet<string>,
+): HomeSnapshot | null {
+  if (!data) return data;
+  const answering = data.answering?.filter((q) => !here.has(q.id));
+  const questions = data.questions?.filter((q) => !justNow.has(q.id));
+  const same = answering?.length === data.answering?.length && questions?.length === data.questions?.length;
+  return same ? data : { ...data, answering, questions };
 }
 
 interface BoardAreaProps extends Omit<BoardProps, 'reviews' | 'onOpenTicket' | 'onOpenColumn'> {
@@ -472,7 +491,11 @@ interface HomeAppProps {
   sample?: boolean;
   scene?: Scene;
   desktop?: DesktopScene;
+  staged?: StagedCall;
 }
+
+/** What says on the screen how much of a call moves. */
+const DESK_CLASS: Record<Movement, string> = { full: 'desk is-live', calm: 'desk is-calm', still: 'desk' };
 
 /** The movement on screen: `still` without a connection, when the pictures of the last reading stand. */
 function useMovement(chosen: Movement, stands: boolean): Movement {
@@ -505,11 +528,13 @@ function putBackOf({ kept, clear }: ReturnType<typeof useLayouts>) {
 /**
  * The Home screen.
  * @param props.movement - Stands in for the chosen setting, for the page of character states.
+ * @param props.staged - A state of the call drawn as given, for the page of those states; the board's own call
+ *   does not run.
  * @param props.sample - The board is made up: its project is not one to keep.
  * @param props.scene - How a page of design states opens the gallery or arranging; nothing is stored then.
  * @param props.desktop - How a page of design states shows Home behind the desktop.
  */
-export default function HomeApp({ movement: forced, sample = false, scene, desktop }: HomeAppProps) {
+export default function HomeApp({ movement: forced, sample = false, scene, desktop, staged }: HomeAppProps) {
   useNoSplash();
   const { status } = useBackendStatus();
   const [settings, change] = useHomeSettings();
@@ -532,6 +557,8 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   const movement = useMovement(forced ?? settings.movement, state === 'offline' || desk.still);
   // nothing but a character moves by itself with "Calm"
   const still = movement !== 'full';
+  // the call is a character's own doing: it runs in once with "Calm" too
+  const deskClass = DESK_CLASS[movement];
   const cast = useCastLog(data, movement, reading.answers);
   const now = useNow(data);
   const { opening, ask } = useAsk();
@@ -551,6 +578,17 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
   const hands = useHands(box, arranging, asked !== null);
   const layout = useLayoutRead(reading, scene);
   const { mode } = arranging;
+  const live = useCall({
+    // a made-up board calls nobody
+    snapshot: sample ? null : data,
+    offline: off,
+    away: desk.away,
+    // nothing comes over what stands open either
+    dragging: hands.carried !== null || mode !== 'closed' || layouts.open !== null,
+    open: (projectId, ticket) => ask({ command: 'open-ticket', project: projectId, ticket }),
+  });
+  const called = staged ? { ...live, ...staged, holding: staged.holding ?? false, quiet: false } : live;
+  const here = useMemo(() => ({ ...cast, calls: called.cards }), [cast, called.cards]);
 
   const boardState = boardStateOf(reading);
   const noProject = Boolean(data && !project);
@@ -566,15 +604,15 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
 
   if (desk.painting) {
     return (
-      <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
+      <main className={deskClass} style={deskStyle(box)}>
         <Painting box={box} />
       </main>
     );
   }
 
   return (
-    <CastContext.Provider value={cast}>
-      <main className={still ? 'desk' : 'desk is-live'} style={deskStyle(box)}>
+    <CastContext.Provider value={here}>
+      <main className={deskClass} style={deskStyle(box)}>
         <Painting box={box} />
         {desk.role && (
           <DesktopLine
@@ -645,7 +683,10 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
             <BoardArea
               data={data}
               held={held.handlers}
-              ask={ask}
+              // a card whose question was put off brings it in front
+              ask={(action) => {
+                if (action.command !== 'open-ticket' || !called.takeCard(action.ticket)) ask(action);
+              }}
               box={box}
               columns={columns}
               state={boardState}
@@ -665,7 +706,14 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
               hands={hands}
               places={places}
               shown={{
-                snapshot: data,
+                snapshot: notAnsweredHere(data, called.answeredHere, called.justAnswered),
+                later: called.putOffIds,
+                // "Your turn" counts what a call asks; "1 waits for later" is still the call while nothing else is asked
+                called:
+                  called.holding ||
+                  called.view.card !== null ||
+                  called.view.row.length > 0 ||
+                  (called.view.calm?.again === true && called.onlyPutOff),
                 state: boardState,
                 now,
                 off,
@@ -683,6 +731,18 @@ export default function HomeApp({ movement: forced, sample = false, scene, deskt
         {board && !noProject && !empty && !desk.starting && data && mode !== 'arrange' && (
           <div {...outOfReach(held_back)}>
             <RestingTeams box={box} snapshot={data} columns={columns} places={places} rows={rows} off={off} ask={ask} />
+          </div>
+        )}
+        {!noProject && !desk.starting && (
+          <div {...outOfReach(held_back)}>
+            <CallStage
+              view={called.view}
+              panel={called.panel}
+              room={{ width: box.width, height: box.height, head: box.head }}
+              actions={called.actions}
+              quiet={called.quiet}
+              look={staged?.look}
+            />
           </div>
         )}
         {layouts.open === 'layouts' && mode === 'closed' && (

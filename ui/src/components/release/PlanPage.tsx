@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { chosenActor } from '../../api/actorHeader';
 import { useOnline } from '../../hooks/useOnline';
-import { openSettingsAt } from '../aiteam/settingsLink';
 import type { Release, ReleaseTicket } from '../../types/aiReleases';
 import { hourWords, personWords } from '../ai/code/checksLogic';
 import { LOST, NO_RIGHT } from '../ai/release/releaseLogic';
@@ -93,7 +92,7 @@ function Doing({ release, onceMore }: Readonly<{ release: Release; onceMore: boo
   if (state === 'planning')
     return (
       <>
-        <Working>{again ? 'PM and BA are changing the plan' : 'PM and BA are writing the plan'}</Working>
+        <Working>{again ? 'The team is changing the plan' : 'The team is writing the plan'}</Working>
         <p className="gl-muted">
           {again ? 'The tickets you have are kept, and nothing is made twice.' : 'You can close the page.'}
         </p>
@@ -334,7 +333,7 @@ function Acts({
         <p className="gl-muted">
           {why}{' '}
           {release.blocked?.code === 'no_folder' && state !== 'checking' && (
-            <TextLink onClick={() => openSettingsAt({ page: 'ai', setting: 'ai-repos' })}>Open the setting</TextLink>
+            <TextLink onClick={() => void actions.turnFoldersOn(release.projectId)}>Turn it on</TextLink>
           )}
         </p>
       )}

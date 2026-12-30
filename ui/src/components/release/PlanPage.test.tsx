@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanStanding, Readiness, Release, ReleaseTicket } from '../../types/aiReleases';
 import { PlanPage } from './PlanPage';
 
-const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() }));
+const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('../../api/client', () => ({ client: http }));
 
 const OK: Readiness = {
@@ -214,13 +214,13 @@ describe('plan.list', () => {
 
   it('planning: writing for the first time, then changing', async () => {
     const view = show(release({ tickets: [], planning: standing({ state: 'planning' }) }));
-    says('Planning', 'PM and BA are writing the plan', 'You can close the page.', 'Loading');
+    says('Planning', 'The team is writing the plan', 'You can close the page.', 'Loading');
     noButton('Approve');
     await press('Stop');
     expect(http.post).toHaveBeenCalledWith('/releases/KAN-200/plan/stop');
     expect(stopped).toHaveBeenCalled();
     view.change(release({ planning: standing({ state: 'planning', again: true }) }));
-    says('PM and BA are changing the plan', 'The tickets you have are kept, and nothing is made twice.', 'Not checked');
+    says('The team is changing the plan', 'The tickets you have are kept, and nothing is made twice.', 'Not checked');
   });
 
   it('checking: the reader reads and Approve waits', () => {
@@ -255,17 +255,17 @@ describe('plan.list', () => {
 
   it('a BA that writes, and one that asks the owner', async () => {
     const view = show(release({ tickets: four({ ...NOT_READY, fixing: true }) }));
-    says('BA is answering in the ticket', 'The reader asks: Which tag?');
+    says('The team is answering in the ticket', 'The reader asks: Which tag?');
     noButton('Accept anyway');
     view.change(release({ tickets: four({ ...NOT_READY, asks: true, answerRunId: 'run-1' }) }));
-    says('What the BA cannot know is asked of you.', 'Waits for your answer');
+    says('What the team cannot know is asked of you.', 'Waits for your answer');
     await press('Answer');
     expect(http.get).toHaveBeenCalled();
   });
 
   it('a question the BA answered counts as ready', () => {
     show(release({ tickets: four({ answered: true }) }));
-    says('4 tickets, all ready', 'The BA answered the question. The reader does not read a second time.');
+    says('4 tickets, all ready', 'The team answered the question. The reader does not read a second time.');
   });
 
   it('failed and none: “Plan it again” is the one thing to press', async () => {
@@ -458,7 +458,7 @@ describe('plan.list', () => {
     const tickets = four({ ...NOT_READY, fixing: true }, UNREAD);
     show(release({ tickets, planning: standing({ state: 'answering' }) }));
     expect(isOff(button('Plan it again'))).toBe(true);
-    expect(button('Plan it again').title).toBe('Wait for the BA');
+    expect(button('Plan it again').title).toBe('Wait for the team');
     noButton('Read again');
     expect(isOff(button('Approve'))).toBe(false);
     await press('Stop');
@@ -655,8 +655,18 @@ describe('what leaves the plan page fades first', () => {
   });
 });
 
-it('with no folder per ticket: Approve is off and the setting is one click away', () => {
+it('with no folder per ticket: Approve is off and says why', () => {
   show(release({ blocked: { code: 'no_folder', text: 'Turn on a folder per ticket first' } }));
   says('Turn on a folder per ticket first');
-  expect(button('Open the setting')).toBeTruthy();
+  expect(button('Turn it on')).toBeTruthy();
+});
+
+it('with no folder per ticket: it is turned on right there', async () => {
+  http.patch.mockResolvedValue({ data: { ops: { worktrees: { on: true } } } });
+  const blocked = release({ blocked: { code: 'no_folder', text: 'Turn on a folder per ticket first' } });
+  show(blocked);
+  await press('Turn it on');
+  expect(http.patch).toHaveBeenCalledWith(`/projects/${blocked.projectId}/ai/settings`, {
+    ops: { worktrees: { on: true } },
+  });
 });

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { notificationsApi } from '../../api/notifications';
 import type { NotificationRow } from '../../types/notifications';
 import { playNotificationSound } from '../../utils/notificationSound';
+import { claimQuestionSound } from '../../utils/questionSound';
 import { useToast, type ToastVariant } from '../Toast';
 import type { RowActionHandler } from './NotificationRow';
 import { currentActor, runAction } from './notificationUi';
@@ -106,7 +107,9 @@ function showRowToast(c: ToastContext, row: NotificationRow, feed: Feed) {
   });
   c.shown.set(row.id, { toastId, event: row.lastEventId });
   // the sound of a Needs you, in the window being looked at too (never for information: earnsToast says needs only)
-  if (feed.sound !== false) void playNotificationSound(feed.soundName ?? 'chime');
+  // a reminder is no new question: it sounds as it always did
+  const rings = feed.sound !== false && (row.kind !== 'question' || row.reminded === true || claimQuestionSound());
+  if (rings) void playNotificationSound(feed.soundName ?? 'chime');
 }
 
 /** Decisions a toast under the cursor must never offer as its one button: they act at once on something unread. */

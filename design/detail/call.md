@@ -11,6 +11,8 @@ How to read this page: open `call.html` in a browser, no server or network neede
 | How dark Home goes | A veil of 0.7 (`CallTry`) | 55%, the example of the ticket: the card’s words compete with the board’s |
 | Sound | Pages play nothing. The one move that brings a call to a Home with nobody calling names its `sound`; no other move and no loop does | A sound on every new question: more than one in a minute |
 | Typing or dragging | The call waits until the typing or the drag ends. Home shows nothing meanwhile; “Your turn” counts it. The dashed line on these three pages is a note to you, not a text of Home | Come at once: the answer would take the keys being typed |
+| A panel of Home is open | Settings, Layouts or the widget gallery: the call waits until it is closed, as for typing, and “Your turn” counts it | Come over the panel: a veil on top of what the person is doing |
+| While why it is over is read, or could not be read | The card shows its note and no question, as `call.caller.loading`. “Later” looks off, and Take all does not count that question | As the page draws it: a button that does nothing, and a count one higher than its list |
 | How many wait | One in front; up to three others stand in the row. From four others, two of them and “+n more”, which opens the list. The order, ties included, is the server’s; news stands last | A second row: it covers the shelf |
 | Take all | Shown when two or more can be answered here and the person may answer. It shows the list of answers first; its title spells the count from two to ten | Send at once: three answers nobody read |
 | Nobody left | “Nothing waits for you” (#517) | “Nobody is waiting” of `CallTry` |

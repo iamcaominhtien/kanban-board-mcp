@@ -15,8 +15,20 @@ export default {
     const dialog = p.getByRole('dialog', { name: 'Lock screen', exact: true });
     const settings = async () => {
       await p.goto(`${s.server.base}/?home=1`);
+      // the question calls on Home and covers the settings button, so it is put off first
+      const later = button('Later, remind me in 10 min');
+      await later.or(p.getByText('1 waits for later', { exact: true })).waitFor({ timeout: 20000 });
+      if (await later.isVisible()) {
+        // for a moment after it comes, the card takes no click
+        await p.locator('section.call-ask:not([aria-busy])').waitFor();
+        await later.click();
+      }
+      await later.waitFor({ state: 'hidden' });
       await button('Settings, Home and lock screen').click();
-      await p.getByRole('dialog', { name: 'Settings, Home & lock screen' }).getByRole('button', { name: /^Lock screen: / }).click();
+      await p
+        .getByRole('dialog', { name: 'Settings, Home & lock screen' })
+        .getByRole('button', { name: /^Lock screen: / })
+        .click();
       await dialog.waitFor();
     };
     const lock = async () => {
@@ -31,12 +43,24 @@ export default {
         const seen = new MutationObserver(() => {
           held ||= document.documentElement.outerHTML.includes(title);
         });
-        seen.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true });
+        seen.observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributes: true,
+        });
         const file = await window.renderLockImage(2560, 1080);
         seen.disconnect();
         const image = await createImageBitmap(file);
         const bytes = new TextDecoder('latin1').decode(await file.arrayBuffer());
-        return { name: file.name, type: file.type, width: image.width, height: image.height, held, named: bytes.includes(title) };
+        return {
+          name: file.name,
+          type: file.type,
+          width: image.width,
+          height: image.height,
+          held,
+          named: bytes.includes(title),
+        };
       }, TITLE);
     const must = (ok, what) => {
       if (!ok) throw new Error(what);

@@ -68,6 +68,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setAppState: (state) => ipcRenderer.send('app-state', state),
   // Home: a click on it asks the app's window to act; the app's page says when it listens for such commands
   homeAction: (action) => ipcRenderer.send('home-action', action),
+  // a question calls Home: the app plays the chosen sound, once a minute; false: the page has to play it itself
+  homeCallSound: () => ipcRenderer.invoke('home-call-sound'),
   // Home on the desktop: what the system says about the moment (covered, locked, battery, ...), and the switch with
   // the state of the windows behind the icons
   getHomeState: () => ipcRenderer.invoke('home-state-get'),

@@ -638,6 +638,7 @@ ipcMain.handle('home-desktop-set', (event, change) => {
   if (!desktopHome) return { supported: false, on: false };
   return fromOwnWindow(event) ? desktopHome.set(change) : desktopHome.view();
 });
+ipcMain.handle('home-call-sound', (event) => Boolean(fromHome(event) && notifier?.questionSound()));
 ipcMain.on('home-desktop-resume', (event) => {
   if (fromHome(event)) desktopHome?.resume();
 });

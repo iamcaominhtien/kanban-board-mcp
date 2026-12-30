@@ -10,7 +10,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use common::releases::{Said, draft, git, release, running_by_hand as running};
+use common::releases::{Board, Said, draft, git, release, running_by_hand as running};
 use common::{exec, run, ticket, until, wait_run};
 use serde_json::{Value, json};
 
@@ -294,4 +294,59 @@ async fn test_a_ticket_that_cannot_join_yet_is_answered_with_everything_that_is_
     assert!(missing.starts_with("Tests failed on "), "{missing}");
     let main = b.tip("main");
     assert_eq!(b.tip("release/5.12"), main);
+}
+
+/// Gives the first ticket to the team on a running release, with a run that does what `ctl` says.
+async fn give(b: &Board, ctl: &[(&str, &str)]) {
+    b.act("pause", json!({})).await.assert_status(200);
+    b.ctl.set(ctl);
+    let to = json!({"assignee": b.team["id"]});
+    b.f.c.patch(&format!("/tickets/{}", b.tickets[0]), to).await.assert_status(200);
+    b.act("go-on", json!({})).await.assert_status(200);
+}
+
+/// The sentence the board sent the first ticket back with, once its second run has started.
+async fn sent_back(b: &Board) -> String {
+    until(40, async || b.view().await["tickets"][0]["attempts"] == 2).await;
+    let row = b.view().await["tickets"][0].clone();
+    assert_eq!(row["reason"]["code"], "missing", "{row}");
+    row["missing"][0].as_str().expect("a line").to_string()
+}
+
+#[tokio::test]
+async fn test_a_browser_profile_a_run_left_never_reaches_a_commit_and_the_ticket_joins() {
+    let Some(b) = running("release_profile", 1, "true").await else { return };
+    let leave = json!(["profile/Local State", "profile/Default/Cookies", "work.py"]).to_string();
+    give(&b, &[("FAKE_CLAUDE_LEAVE", &leave)]).await;
+    until(40, async || b.state(0).await == "in").await;
+    let ever = git(&b.repo, &["log", "--all", "--format=", "--name-only"]);
+    assert!(ever.contains("work.py") && !ever.contains("profile/"), "{ever}");
+    let folder = b.f.c.get(&format!("/tickets/{}/ai/worktree", b.tickets[0])).await.json();
+    let beside = format!("{}-outputs", folder["path"].as_str().expect("path"));
+    let kept = std::fs::read_dir(&beside).expect("moved aside").next().expect("one").expect("entry").path();
+    assert!(kept.join("profile/Default/Cookies").exists(), "nothing is deleted");
+}
+
+#[tokio::test]
+async fn test_new_files_that_are_not_plainly_work_go_back_to_the_team() {
+    let Some(b) = running("release_unclear", 1, "true").await else { return };
+    let leave = json!([".env", "data.bin", "work.py"]).to_string();
+    give(&b, &[("FAKE_CLAUDE_LEAVE", &leave)]).await;
+    let said = sent_back(&b).await;
+    assert!(said.contains("`.env` (a secret or a login)") && said.contains("`data.bin`"), "{said}");
+    assert!(said.contains("not committed"), "{said}");
+    assert_eq!(b.tip("release/5.12"), b.tip("main"));
+    let ever = git(&b.repo, &["log", "--all", "--format=", "--name-only"]);
+    assert!(!ever.contains(".env") && !ever.contains("work.py"), "no half commit: {ever}");
+}
+
+#[tokio::test]
+async fn test_a_secret_a_run_committed_itself_holds_the_ticket_back() {
+    let Some(b) = running("release_secret", 1, "true").await else { return };
+    // the run commits what it leaves, the secret with it
+    let ctl = [("FAKE_CLAUDE_LEAVE", "[\".env\"]"), ("FAKE_CLAUDE_COMMIT", "def add(a, b):\n    return a + b\n")];
+    give(&b, &ctl).await;
+    let said = sent_back(&b).await;
+    assert!(said.contains(".env") && said.contains("git reset --soft"), "{said}");
+    assert_eq!(b.tip("release/5.12"), b.tip("main"));
 }

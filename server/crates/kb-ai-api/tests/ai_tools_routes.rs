@@ -227,6 +227,52 @@ async fn settled(c: &Client, scan: &str) -> Value {
 }
 
 #[tokio::test]
+async fn a_command_that_works_when_it_is_run_is_saved_for_the_project() {
+    let Some(f) = start("scan_keeps", true, &[]).await else { return };
+    let c = &f.c;
+    let (pid, _an) = project(c).await;
+    let repo = tmp(&f).join("repo");
+    std::fs::create_dir_all(&repo).expect("repo");
+    std::fs::write(repo.join("a.txt"), "one\n").expect("a file");
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "user.email", "an@work.example"]);
+    git(&repo, &["config", "user.name", "An Nguyen"]);
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    let folder = repo.to_string_lossy().into_owned();
+    let body = json!({"folder": folder, "trial": false, "refine": false});
+    let scan = c.post(&format!("/projects/{pid}/ai/scan"), body).await;
+    scan.assert_status(201);
+    let sid = id(&scan.json());
+    let saved = format!("/projects/{pid}/ai/settings");
+    let run = |extra: Value| {
+        let mut body = json!({"commands": {"prepare": "true", "test": "true", "lint": "false", "build": "true"},
+            "only": ["test", "lint"]});
+        body.as_object_mut().expect("an object").extend(extra.as_object().expect("an object").clone());
+        body
+    };
+    // only a run that asks for it saves: the set-up wizard tries commands a person has not taken yet
+    c.post(&format!("/ai/scans/{sid}/try"), run(json!({}))).await.assert_status(200);
+    settled(c, &sid).await;
+    let kept = |ops: &Value, name: &str| ops["commands"][name].as_str().unwrap_or("").to_string();
+    assert_eq!(kept(&c.get(&saved).await.json()["ops"], "test"), "");
+    c.post(&format!("/ai/scans/{sid}/try"), run(json!({"save": true}))).await.assert_status(200);
+    settled(c, &sid).await;
+    let ops = c.get(&saved).await.json()["ops"].clone();
+    // what works and was run: the failing lint and the build that was not run stay unsaved
+    assert_eq!([kept(&ops, "test"), kept(&ops, "lint"), kept(&ops, "build")], ["true", "", ""], "{ops}");
+    assert_eq!(ops["worktrees"]["prepare"], "true", "{ops}");
+    // a run fills what is empty and replaces nothing: a saved command changes only by "Save these commands"
+    let body = json!({"commands": {"prepare": "echo other", "test": "echo other", "build": "true"},
+        "only": ["test", "build"], "save": true});
+    c.post(&format!("/ai/scans/{sid}/try"), body).await.assert_status(200);
+    settled(c, &sid).await;
+    let ops = c.get(&saved).await.json()["ops"].clone();
+    assert_eq!([kept(&ops, "test"), kept(&ops, "build")], ["true", "true"], "{ops}");
+    assert_eq!(ops["worktrees"]["prepare"], "true", "{ops}");
+}
+
+#[tokio::test]
 async fn scan_routes() {
     let name = "scan_routes";
     let Some(f) = start(name, true, &[]).await else { return };
