@@ -268,7 +268,8 @@ export default {
       await home(s);
       const toast = p.getByTestId('health-toast');
       await toast.waitFor({ timeout: 30000 });
-      await toast.getByText(/need attention\./).waitFor();
+      await toast.getByText(/late\./).waitFor();
+      await toast.getByRole('button', { name: 'Open', exact: true }).waitFor();
       const posted = p.waitForResponse((r) => /\/health\/snooze-all$/.test(r.url()) && r.request().method() === 'POST');
       await toast.getByRole('button', { name: 'Snooze all' }).click();
       const res = await posted;

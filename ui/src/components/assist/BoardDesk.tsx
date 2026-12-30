@@ -10,6 +10,7 @@ import { LineIcon } from '../ui/LineIcon';
 import { TicketPill } from './assistUi';
 import { RoundSettings } from './BoardHealthSettings';
 import { clockText, dayText } from './roundText';
+import { currentActor } from '../notifications/notificationUi';
 import './boardHealth.css';
 
 interface Choice {
@@ -173,9 +174,35 @@ export function greeting(now: Date): string {
   return hour < 18 ? 'Good afternoon.' : 'Good evening.';
 }
 
+/** The server writes a time by its own clock: the person reads theirs. */
+function inOwnTime(line: string, day: Desk['day']): string {
+  if (day.nextLook && line.startsWith('All quiet.'))
+    return `All quiet. Next look at ${clockText(new Date(day.nextLook))}.`;
+  if (day.nextFull && line.startsWith('The first full round is '))
+    return `The first full round is ${firstRound(new Date(day.nextFull))}.`;
+  return line;
+}
+
+/** Why there is nothing to do on a board where somebody chose "Not here", and the way back. */
+export function ChoseOff({ desk, onSettings }: { desk: Desk; onSettings: () => void }) {
+  const who = !desk.chosenBy || desk.chosenBy === currentActor() ? 'You' : desk.chosenBy;
+  return (
+    <section className="bh-section" data-testid="chose-off">
+      <h3 className="bh-h">{who} chose “Not here”</h3>
+      <p>
+        Turn it on again in{' '}
+        <button type="button" className="bh-why" onClick={onSettings}>
+          Settings
+        </button>
+        .
+      </p>
+    </section>
+  );
+}
+
 /** Today in its lines, with the greeting before the first of the three; "Not here" says how to turn it on again. */
-export function DayLines({ desk, onSettings }: { desk: Desk; onSettings?: () => void }) {
-  const [first, ...rest] = desk.day.text;
+export function DayLines({ desk }: { desk: Desk }) {
+  const [first, ...rest] = desk.day.text.map((line) => inOwnTime(line, desk.day));
   return (
     <section className="bh-day-lines" data-testid="desk-day">
       <p className="bh-day-first">
@@ -187,10 +214,7 @@ export function DayLines({ desk, onSettings }: { desk: Desk; onSettings?: () => 
       ))}
       {desk.mode === 'off' && (
         <p className="bh-muted">
-          It looks at nothing by itself. “Check the board now” counts once, and changes nothing.{' '}
-          <button type="button" className="bh-why" onClick={onSettings}>
-            Turn it on again in Settings
-          </button>
+          It looks at nothing by itself. “Check the board now” counts once, and changes nothing.
         </p>
       )}
     </section>
@@ -223,13 +247,14 @@ function TeamAnswer({ team, onLeave }: { team: DeskTeam; onLeave: () => void }) 
 
 /** "What the teams say": the answers of the last day, or why there is none. */
 export function TeamsSay({ desk, onLeave }: { desk: Desk; onLeave: () => void }) {
-  const none = desk.noTeam
+  let none = desk.noTeam
     ? 'This project has no AI team, so there is nobody to ask.'
     : 'No team was asked in the last day.';
+  if (desk.mode === 'off') none = 'Nothing. It asks nobody while it is off.';
   return (
     <section className="bh-card" data-testid="teams-say">
       <h3 className="bh-h">What the teams say</h3>
-      {desk.teams.length ? (
+      {desk.teams.length && desk.mode !== 'off' ? (
         <ul className="bh-rows">
           {desk.teams.map((team) => (
             <TeamAnswer key={team.id} team={team} onLeave={onLeave} />
@@ -245,8 +270,10 @@ export function TeamsSay({ desk, onLeave }: { desk: Desk; onLeave: () => void })
 /** The field that opens the chat of Board AI with what was typed. */
 export function AskBar({ onAsk }: { onAsk: (text: string) => void }) {
   const [text, setText] = useState('');
+  const [empty, setEmpty] = useState(false);
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    setEmpty(!text.trim());
     if (!text.trim()) return;
     onAsk(text.trim());
     setText('');
@@ -268,6 +295,7 @@ export function AskBar({ onAsk }: { onAsk: (text: string) => void }) {
           Ask
         </button>
       </div>
+      {empty && !text.trim() && <output className="bh-small-text">Write a question first</output>}
     </form>
   );
 }

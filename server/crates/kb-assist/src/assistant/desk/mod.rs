@@ -250,6 +250,7 @@ pub async fn view(
         "can_change": can_change,
         "no_team": settings::first_team(session, project_id).await?.is_none(),
         "log_broken": Value::Null,
+        "line": words::note_line(counts),
     });
     for key in ["paused", "uses_plan", "not_ready", "board_ai"] {
         if let Some(value) = panel.get(key) {

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Desk } from '../../types/assist';
-import { AskBar, DayLines, FirstLook, greeting, OnThisBoard, TeamsSay } from './BoardDesk';
+import { AskBar, ChoseOff, DayLines, FirstLook, greeting, OnThisBoard, TeamsSay } from './BoardDesk';
 
 const api = vi.hoisted(() => ({ choose: vi.fn(async () => {}) }));
 vi.mock('../../api/assist', () => ({ assistApi: api }));
@@ -60,10 +60,20 @@ describe('a board that is off', () => {
     const onSettings = vi.fn();
     const off = desk({ mode: 'off' });
     off.day = { ...off.day, greet: false, text: ['Board AI is off on this board.'] };
-    render(<DayLines desk={off} onSettings={onSettings} />);
+    render(<DayLines desk={off} />);
     expect(screen.getByTestId('desk-day').textContent).not.toContain('Good morning');
-    fireEvent.click(screen.getByRole('button', { name: 'Turn it on again in Settings' }));
+    render(<ChoseOff desk={off} onSettings={onSettings} />);
+    expect(screen.getByTestId('chose-off').textContent).toContain('An Nguyen chose “Not here”');
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(onSettings).toHaveBeenCalled();
+    render(<TeamsSay desk={off} onLeave={() => {}} />);
+    expect(screen.getByTestId('teams-say').textContent).toContain('Nothing. It asks nobody while it is off.');
+  });
+
+  it('asks for a question when the field is empty', () => {
+    render(<AskBar onAsk={() => {}} />);
+    fireEvent.submit(screen.getByLabelText('Ask Board AI').closest('form')!);
+    expect(screen.getByRole('status').textContent).toBe('Write a question first');
   });
 });
 

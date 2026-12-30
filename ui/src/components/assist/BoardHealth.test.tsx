@@ -921,6 +921,17 @@ describe('what Board AI did and asks', () => {
     expect(api.boardNo).toHaveBeenCalledWith('ba-20');
   });
 
+  it('puts what a round brings at the end of the list, and says so', async () => {
+    withActions([priority, tagged]);
+    const newer = { ...date, id: 'ba-30' };
+    shown.actions = { total: 3, items: [newer, priority, tagged], canChange: true };
+    shown.panel = panel({ rounds: [round({ id: 'full-later', endedAt: at(14, 8, 16) })] });
+    await act(async () => void shown.event!('p1 board_ai.round'));
+    const rows = within(screen.getByTestId('needs-yes')).getAllByRole('listitem');
+    expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual(['suggestion-priority', 'suggestion-due_date']);
+    expect(text()).toContain('Checked just now. 1 new thing needs your yes, at the end of the list.');
+  });
+
   it('says that a ticked criterion keeps the written criteria', async () => {
     api.boardUndo.mockRejectedValueOnce(refused({ reason: 'ticked', by: 'Ha My' }));
     withActions([tagged]);
@@ -1285,12 +1296,13 @@ describe('what Board AI did and asks', () => {
     );
   });
 
-  it('shows somebody who only reads what waits, with nothing to press', () => {
+  it('shows somebody who only reads what waits, with the buttons switched off', () => {
     withActions([priority, tagged], { canChange: false });
     expect(screen.getByTestId('needs-yes').textContent).toContain(
       'You can read this project, not change it. A member who can change it answers here.',
     );
-    expect(screen.queryByRole('button', { name: /^(Yes|No|Undo)/ })).toBeNull();
+    for (const found of screen.getAllByRole('button', { name: /^(Yes|No|Undo)/ }))
+      expect(found.getAttribute('aria-disabled')).toBe('true');
     expect(button('Why: Give KAN-162 a higher priority?')).toBeTruthy();
   });
 
@@ -1870,6 +1882,54 @@ describe('the page Board AI', () => {
     fireEvent.click(button('Try again'));
     expect(shown.refetchDesk).toHaveBeenCalled();
     shown.deskError = null;
+  });
+
+  it('after "Not here" asks nothing, says who chose it and counts once on a press', async () => {
+    shown.desk = { ...today, mode: 'off' };
+    withActions([priority]);
+    expect(screen.getByTestId('needs-yes').hidden).toBe(true);
+    expect(screen.getByTestId('chose-off').textContent).toContain('An Nguyen chose “Not here”');
+    expect(screen.queryByTestId('health-digest')).toBeNull();
+    await press('Check the board now');
+    expect(text()).toContain('Counted just now, without AI. Nothing was changed.');
+    expect(screen.queryByTestId('chose-off')).toBeNull();
+  });
+
+  it('says that the AI does not help with the round, and leads to the setting', async () => {
+    shown.desk = { ...today, aiOn: false };
+    open();
+    expect(screen.getByTestId('no-ai').textContent).toContain('I count what is stuck and late');
+    fireEvent.click(button('Turn it on in Settings'));
+    expect(screen.getByTestId('health-settings')).toBeTruthy();
+  });
+
+  it('gives a reader the buttons switched off', async () => {
+    shown.actions = { total: 1, items: [priority], canChange: false };
+    open();
+    const yes = button('Yes: Give KAN-162 a higher priority?');
+    expect(yes.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => void fireEvent.click(yes));
+    await act(async () => void fireEvent.click(button('No: Give KAN-162 a higher priority?')));
+    expect(api.boardYes).not.toHaveBeenCalled();
+    expect(api.boardNo).not.toHaveBeenCalled();
+    shown.actions = undefined;
+  });
+
+  it('says what happened to a finding that was dismissed', async () => {
+    open();
+    const row = screen.getByTestId('insight-stuck');
+    await act(async () => void fireEvent.click(within(row).getByRole('button', { name: /^Dismiss: / })));
+    expect(text()).toContain('is dismissed. It comes back only if it gets worse.');
+  });
+
+  it('keeps the Tab key inside the question before a team starts', async () => {
+    withActions([start]);
+    await press('Yes: Start the Frontend team on KAN-174?');
+    expect(document.activeElement).toBe(button('Not now'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(document.activeElement).toBe(button('Start the team'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(document.activeElement).toBe(button('Not now'));
   });
 
   it('notes the visit once', async () => {

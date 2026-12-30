@@ -11,6 +11,8 @@ export interface AssistFeature {
 }
 
 export interface HealthConfig {
+  /** False after "Not here". */
+  on?: boolean;
   /** Whether Board AI asks a team that is quiet. */
   askTeams: boolean;
   time: string;
@@ -715,4 +717,8 @@ export interface Desk {
   chosenBy: string | null;
   canChange: boolean;
   noTeam: boolean;
+  /** Whether the AI helps with the round. */
+  aiOn?: boolean;
+  /** The one line of what there is to say, as the morning note has it; null with nothing. */
+  line?: string | null;
 }

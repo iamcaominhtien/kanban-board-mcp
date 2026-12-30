@@ -113,13 +113,10 @@ export function waiting(data: BoardActions | undefined, answers: SuggestionAnswe
   return [...open, ...gone];
 }
 
-/** `rows` with each one somebody else answered in the place it had before, not at the end. */
-function inPlace(rows: BoardAction[], before: string[], answers: SuggestionAnswers): BoardAction[] {
-  const held = (row: BoardAction) => !!answers.problems[row.id]?.still && before.includes(row.id);
-  const placed = rows.filter((row) => !held(row));
-  const still = rows.filter(held).sort((a, b) => before.indexOf(a.id) - before.indexOf(b.id));
-  for (const row of still) placed.splice(before.indexOf(row.id), 0, row);
-  return placed;
+/** `rows` with each one in the place it had before, and what is new at the end: nothing that is read moves. */
+export function kept<T extends { id: string }>(rows: T[], before: string[]): T[] {
+  const at = (row: T) => (before.includes(row.id) ? before.indexOf(row.id) : before.length);
+  return [...rows].sort((a, b) => at(a) - at(b));
 }
 
 /** When a row was undone, decided or made: what "since your last visit" goes by. */
@@ -172,12 +169,15 @@ function AskButtons({
   item,
   leaving,
   paused,
+  readOnly,
   answers,
   onLeave,
 }: {
   item: BoardAction;
   leaving?: boolean;
   paused: boolean;
+  /** The person may only read the project. */
+  readOnly: boolean;
   answers: SuggestionAnswers;
   onLeave: () => void;
 }) {
@@ -189,7 +189,8 @@ function AskButtons({
   const words = item.kind === 'answer';
   const ctx = useAssist();
   const online = useOnline();
-  const held = !!busy || !online || !!leaving;
+  const held = !!busy || !online || !!leaving || readOnly;
+  const why = readOnly ? READ_ONLY : undefined;
   const noTeam = paused && startsTeam(item);
   const yes = buttonWord('yes', yesWord(item), busy, problem);
   const no = buttonWord('no', 'No', busy, problem);
@@ -201,7 +202,7 @@ function AskButtons({
         data-key="y"
         data-leads={words ? true : undefined}
         aria-label={`${yes}: ${title}`}
-        title={words ? undefined : whyNot(online, noTeam)}
+        title={words ? undefined : (why ?? whyNot(online, noTeam))}
         aria-disabled={!words && (held || noTeam)}
         onClick={() => {
           if (words) {
@@ -218,7 +219,7 @@ function AskButtons({
         className="bh-btn"
         data-key="n"
         aria-label={`${no}: ${title}`}
-        title={online ? undefined : 'Not connected'}
+        title={why ?? (online ? undefined : 'Not connected')}
         aria-disabled={held}
         onClick={() => !held && answers.no(item)}
       >
@@ -324,8 +325,15 @@ function AskRow({
           </p>
         )}
       </div>
-      {canChange && !problem?.still && (
-        <AskButtons item={item} leaving={leaving} paused={paused} answers={answers} onLeave={onLeave} />
+      {!problem?.still && (
+        <AskButtons
+          item={item}
+          leaving={leaving}
+          paused={paused}
+          readOnly={!canChange}
+          answers={answers}
+          onLeave={onLeave}
+        />
       )}
     </li>
   );
@@ -364,6 +372,7 @@ function DoneRow({
 
   const online = useOnline();
   const held = !!busy || !online;
+  const offline = online ? undefined : 'Not connected';
   const stops = startsTeam(item) && item.runActive;
   const undo = buttonWord('undo', 'Undo', busy, problem, stops ? 'Stopping' : 'Undoing');
 
@@ -396,15 +405,15 @@ function DoneRow({
           </p>
         )}
       </div>
-      {canChange && !undone && !problem?.kept && !ofCheckIn(item) && (
+      {!undone && !problem?.kept && !ofCheckIn(item) && (
         <button
           type="button"
           className="bh-btn"
           data-key="u"
           aria-label={`${problem?.retry === 'undo' ? 'Try again' : 'Undo'}: ${doneText(item)}, ${item.ticketId}`}
-          title={online ? undefined : 'Not connected'}
-          aria-disabled={held}
-          onClick={() => !held && answers.undo(item)}
+          title={canChange ? offline : READ_ONLY}
+          aria-disabled={held || !canChange}
+          onClick={() => canChange && !held && answers.undo(item)}
         >
           <LineIcon name="undo" size={13} /> {undo}
         </button>
@@ -442,8 +451,11 @@ export function SuggestionCards({
   onSettings,
   since,
   logHref,
+  off,
 }: {
   data: BoardActions | undefined;
+  /** "Not here" was chosen: nothing is asked, and what was done keeps its Undo. */
+  off?: boolean;
   /** The person's visit before this one: "Done for you" starts there. */
   since?: string;
   /** Where "See all in the log" leads. */
@@ -469,7 +481,7 @@ export function SuggestionCards({
   }, [all]);
   useReturnFocus(answers);
   const placed = useRef<string[]>([]);
-  const asks = inPlace(waiting(data, answers), placed.current, answers);
+  const asks = kept(waiting(data, answers), placed.current);
   useEffect(() => {
     placed.current = asks.map((row) => row.id);
   });
@@ -486,7 +498,7 @@ export function SuggestionCards({
   const open = asks.filter((i) => i.state === 'suggested').length;
   return (
     <div className="bh-lists" ref={cards}>
-      <section className="bh-card is-need" data-testid="needs-yes">
+      <section className="bh-card is-need" data-testid="needs-yes" hidden={off}>
         <div className="bh-top">
           <h3 className="bh-h" tabIndex={-1}>
             Needs your yes
@@ -1016,8 +1028,20 @@ export function AskOnce({ asking, answers }: { asking: Asking; answers: Suggesti
   useEffect(() => {
     const around = over.current;
     const beside = (e: MouseEvent) => e.target === around && cancelAsk();
+    // Tab goes between its two buttons and nowhere else
+    const within = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !around) return;
+      const buttons = [...around.querySelectorAll('button')];
+      const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      e.preventDefault();
+      buttons[(at + (e.shiftKey ? buttons.length - 1 : 1)) % buttons.length]?.focus();
+    };
     around?.addEventListener('click', beside);
-    return () => around?.removeEventListener('click', beside);
+    document.addEventListener('keydown', within);
+    return () => {
+      around?.removeEventListener('click', beside);
+      document.removeEventListener('keydown', within);
+    };
   }, [cancelAsk]);
   useEffect(() => {
     const asker = document.activeElement;

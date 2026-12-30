@@ -213,11 +213,11 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   },
   {
     id: 'board-ai',
-    page: 'ai',
-    section: 'Board AI',
+    page: 'assistant',
+    section: 'Board AI on this board',
     name: 'Board AI',
-    description: 'Answers board-wide requests: chat, ticket drafting and suggestions.',
-    keywords: 'chatbot assistant provider',
+    description: 'Answers board-wide requests, and what it may do by itself on this board.',
+    keywords: 'chatbot assistant provider board health rounds tidy morning note not here only tell me help me stop off',
   },
   {
     id: 'ai-limits',
@@ -252,14 +252,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     name: 'Assistant features, language, tone and instructions',
     description: 'Controls the board assistant, including what it may see.',
     keywords: 'privacy language tone prompt',
-  },
-  {
-    id: 'assistant',
-    page: 'assistant',
-    section: 'Board AI on this board',
-    name: 'Board AI on this board',
-    description: 'What Board AI may do by itself, how often it looks, and asking the teams.',
-    keywords: 'board health rounds tidy morning note not here only tell me help me stop off',
   },
   {
     id: 'theme',

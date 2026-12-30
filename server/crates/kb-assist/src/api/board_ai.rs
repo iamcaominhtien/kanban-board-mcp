@@ -161,6 +161,8 @@ async fn answering(action_id: &str) -> Res<board_action::Model> {
     Ok(row)
 }
 
+/// What a Yes that would start a team answers after "Not here".
+const OFF_NO_TEAM: &str = "Board AI is off on this board. Turn it on again before a team starts.";
 /// What a Yes that starts a team answers when the person was not asked once more.
 const CONFIRM_START: &str = "A team starts only after you were asked once more. Send \"confirmed\".";
 /// What an Undo that stops a team at work answers when the person was not asked once more.
@@ -187,7 +189,11 @@ struct UndoBody {
 async fn post_yes(Path(action_id): Path<String>, OptionalBody(body): OptionalBody<YesBody>) -> Res<Json<Value>> {
     let row = answering(&action_id).await?;
     let body = body.unwrap_or_default();
-    if !body.confirmed && tidy::would_start_a_team(&row).await? {
+    let starts = tidy::would_start_a_team(&row).await?;
+    if starts && !config::load(&kb_db::session(), &row.project_id).await?.on {
+        return Err(Failure::Api(ApiError::conflict(OFF_NO_TEAM)));
+    }
+    if !body.confirmed && starts {
         return Err(Failure::Api(ApiError::conflict(CONFIRM_START)));
     }
     if !body.confirmed && tidy::would_stop_a_team(&row).await? {

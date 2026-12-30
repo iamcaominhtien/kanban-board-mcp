@@ -22,7 +22,7 @@ export default {
     const ids = {};
     const health = () => p.getByRole('dialog', { name: 'Board AI' });
     const openSettings = async () => {
-      await health().getByRole('button', { name: 'Settings' }).click();
+      await health().getByRole('button', { name: 'Settings', exact: true }).click();
       await health().getByTestId('health-settings').waitFor();
     };
 
@@ -89,7 +89,7 @@ export default {
       await d.getByLabel('Time').fill(ids.time);
       await d.getByRole('button', { name: 'Save' }).click();
       await d.getByRole('button', { name: `Full round: Weekdays at ${ids.time}` }).waitFor();
-      await d.getByRole('button', { name: 'Settings' }).click();
+      await d.getByRole('button', { name: 'Settings', exact: true }).click();
       await d.getByTestId('health-settings').waitFor({ state: 'detached' });
       await d.getByText(/No round yet\. The first is today at \d\d:\d\d \(\d\d:\d\d on the server\)\./).waitFor();
     });
@@ -179,7 +179,7 @@ export default {
       await may.getByRole('group', { name: 'Set or move a date' }).getByRole('radio', { name: /Does it/, disabled: true }).waitFor();
       await d.getByRole('switch', { name: 'Let AI help with the round' }).click();
       await d.getByRole('switch', { name: 'Let AI help with the round', checked: true }).waitFor();
-      await d.getByRole('button', { name: 'Settings' }).click();
+      await d.getByRole('button', { name: 'Settings', exact: true }).click();
       await d.getByTestId('health-settings').waitFor({ state: 'detached' });
     });
 
@@ -295,7 +295,7 @@ export default {
       await teams.getByText('After 25 minutes, one question. Each is one more turn for the team.').waitFor();
       await teams.getByText('Uses your Claude plan').waitFor();
       await teamSwitch(false).waitFor();
-      await health().getByRole('button', { name: 'Settings' }).click();
+      await health().getByRole('button', { name: 'Settings', exact: true }).click();
       await teamStarts('Frontend team', ids.filters);
       await s.clock.forward(26 / 60);
       await checkNow();
@@ -314,7 +314,7 @@ export default {
       await openSettings();
       await teamSwitch(false).click();
       await teamSwitch(true).waitFor();
-      await health().getByRole('button', { name: 'Settings' }).click();
+      await health().getByRole('button', { name: 'Settings', exact: true }).click();
       await teamStarts('Docs team', ids.notes);
       // the first team is quiet for long enough already, the second one has only just started
       await checkNow();

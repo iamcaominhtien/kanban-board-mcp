@@ -7,11 +7,12 @@ import { extractError } from '../../api/extractError';
 import type { BoardRound, Desk, HealthPanel, Insight, InsightChip } from '../../types/assist';
 import { AiBoardContext } from '../ai/aiUi';
 import { buildLogLink } from '../aiteam/logAddress';
-import { AskBar, BoardSettings, DayLines, FirstLook, TeamsSay } from './BoardDesk';
+import { AskBar, BoardSettings, ChoseOff, DayLines, FirstLook, TeamsSay } from './BoardDesk';
 import { useAssist } from './AssistContext';
 import boardAiFace from '../../assets/boardai_work.webp';
 import { TicketPill } from './assistUi';
-import { AskOnce, SuggestionCards, SuggestionOpen, SuggestionsAbsent, waiting } from './BoardSuggestions';
+import { AskOnce, kept, SuggestionCards, SuggestionOpen, SuggestionsAbsent, waiting } from './BoardSuggestions';
+import type { BoardAction } from '../../types/assist';
 import { useSuggestionAnswers } from './useSuggestionAnswers';
 import { PickButton } from './PickButton';
 import { clockText, dayText, isRunning, lastFull, updatedText, whenText } from './roundText';
@@ -43,6 +44,13 @@ const SNOOZES = [
   { id: '168', text: 'For a week' },
 ];
 
+const SLEEPS: Record<string, string> = {
+  '1': 'for 1 hour',
+  '4': 'for 4 hours',
+  '24': 'until tomorrow',
+  '168': 'for a week',
+};
+
 /** One finding: the ticket, one sentence, and Snooze and Dismiss (or Restore). */
 function InsightRow({
   ins,
@@ -53,18 +61,19 @@ function InsightRow({
   ins: Insight;
   /** A suggestion about its ticket waits above. */
   asked: boolean;
-  onChanged: () => void;
+  /** Reads the list again; `said` is what happened to the finding. */
+  onChanged: (said?: string) => void;
   onLeave: () => void;
 }) {
   const ctx = useAssist();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: () => Promise<unknown>, said?: string) => {
     setBusy(true);
     setError(null);
     try {
       await fn();
-      onChanged();
+      onChanged(said);
     } catch (e) {
       setError(extractError(e));
     } finally {
@@ -73,6 +82,7 @@ function InsightRow({
   };
   const restorable = ins.state === 'snoozed' || ins.state === 'dismissed';
   const ticket = ins.ticketId;
+  const name = ticket ?? ins.title;
   return (
     <li className="bh-row" data-testid={`insight-${ins.kind}`}>
       <div className="bh-words">
@@ -119,7 +129,9 @@ function InsightRow({
             label={`Snooze: ${ins.title}`}
             className="bh-btn"
             options={SNOOZES}
-            onChoose={(h) => void run(() => assistApi.insight(ins.id, 'snooze', Number(h)))}
+            onChoose={(h) =>
+              void run(() => assistApi.insight(ins.id, 'snooze', Number(h)), `${name} sleeps ${SLEEPS[h]}.`)
+            }
           >
             <LineIcon name="clock" size={13} /> Snooze
           </PickButton>
@@ -128,7 +140,12 @@ function InsightRow({
             className="bh-btn"
             aria-label={`Dismiss: ${ins.title}`}
             disabled={busy}
-            onClick={() => void run(() => assistApi.insight(ins.id, 'dismiss'))}
+            onClick={() =>
+              void run(
+                () => assistApi.insight(ins.id, 'dismiss'),
+                `${name} is dismissed. It comes back only if it gets worse.`,
+              )
+            }
           >
             Dismiss
           </button>
@@ -284,6 +301,34 @@ function useVisit(projectId: string): string | null {
   return since;
 }
 
+/** How long "Checked just now" stands. */
+const NEWS_MS = 10000;
+
+/**
+ * How many suggestions a full round brought while the page was open, for ten seconds after it ended. `end`: when the
+ * last full round ended; undefined while that is not known.
+ */
+function useNews(items: BoardAction[] | undefined, end: string | null | undefined): number {
+  const seen = useRef<{ ids: Set<string>; end: string | null } | null>(null);
+  const [news, setNews] = useState(0);
+  useEffect(() => {
+    if (!items || end === undefined) return;
+    const ids = items.filter((i) => i.state === 'suggested').map((i) => i.id);
+    const was = seen.current;
+    const fresh = was ? ids.filter((id) => !was.ids.has(id)).length : 0;
+    // suggestions are written before their round ends: they are held against what was there at the end before
+    if (was && (was.end === end || !fresh)) return;
+    seen.current = { ids: new Set(ids), end };
+    if (fresh) setNews(fresh);
+  }, [items, end]);
+  useEffect(() => {
+    if (!news) return;
+    const timer = setTimeout(() => setNews(0), NEWS_MS);
+    return () => clearTimeout(timer);
+  }, [news]);
+  return news;
+}
+
 /** The keys that answer the first suggestion, or move to it, while the focus is on the heading of the page. */
 function headingKey(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -324,8 +369,11 @@ function PanelBody({
   desk,
   onTab,
   onSettings,
+  counted,
 }: {
   panel: HealthPanel;
+  /** "Check the board now" was pressed on a board that is off. */
+  counted: boolean;
   tab: Tab;
   running: boolean;
   /** What Board AI did and asks, above the numbers. */
@@ -342,7 +390,16 @@ function PanelBody({
   /** Closes the panel, which lies over the ticket a row opens. */
   onLeave: () => void;
 }) {
-  const rows = { needs: panel.needsAction, snoozed: panel.snoozed, dismissed: panel.dismissed }[tab];
+  const placed = useRef<string[]>([]);
+  const rows = kept(
+    { needs: panel.needsAction, snoozed: panel.snoozed, dismissed: panel.dismissed }[tab],
+    placed.current,
+  );
+  useEffect(() => {
+    placed.current = rows.map((row) => row.id);
+  });
+  const [said, setSaid] = useState<string | null>(null);
+  const off = desk.mode === 'off' && !!desk.chosen;
   const nothingYet = noneYet(panel) && !running;
   const list = (
     <ul className="bh-rows">
@@ -351,7 +408,10 @@ function PanelBody({
           key={ins.id}
           ins={ins}
           asked={tab === 'needs' && !!ins.ticketId && asked.has(ins.ticketId)}
-          onChanged={onChanged}
+          onChanged={(words) => {
+            setSaid(words ?? null);
+            onChanged();
+          }}
           onLeave={onLeave}
         />
       ))}
@@ -367,39 +427,52 @@ function PanelBody({
       </section>
     );
   }
+  let found: ReactNode = (
+    <section className="bh-section">
+      <div className="bh-top">
+        <h3 className="bh-h">What I found</h3>
+        <span className="bh-count" data-testid="found-count">
+          {panel.foundTotal ? `${rows.length} of ${panel.foundTotal}` : rows.length}
+        </span>
+      </div>
+      {said && <output className="bh-small-text bh-name bh-line">{said}</output>}
+      {rows.length ? list : <p className="bh-muted">Nothing is stuck, late or missing.</p>}
+      <HiddenFindings panel={panel} onTab={onTab} />
+    </section>
+  );
+  if (nothingYet) {
+    found = (
+      <section className="bh-section">
+        <h3 className="bh-h">Nothing to show yet</h3>
+        <p>Press “Check the board now” when you do not want to wait.</p>
+      </section>
+    );
+  }
+  if (off && !counted) found = <ChoseOff desk={desk} onSettings={onSettings} />;
   return (
     <>
-      <DayLines desk={desk} onSettings={onSettings} />
-      {running ? (
-        <output className="bh-working bh-note-in">Looking at the board. You can go on.</output>
-      ) : (
+      <DayLines desk={desk} />
+      {counted && <output className="bh-small-text bh-name">Counted just now, without AI. Nothing was changed.</output>}
+      {!off && desk.chosen && desk.aiOn === false && (
+        <div className="bh-note bh-note-warn" data-testid="no-ai">
+          <LineIcon name="warning" size={13} />
+          <span>AI help with the round is off. I count what is stuck and late, and I do not tag or link.</span>
+          <button type="button" className="bh-link" onClick={onSettings}>
+            Turn it on in Settings
+          </button>
+        </div>
+      )}
+      {running && <output className="bh-working bh-note-in">Looking at the board. You can go on.</output>}
+      {!running && !off && (
         <>
           <RoundNote panel={panel} onRetry={onRetry} onConnect={onConnect} />
           <p className="bh-when">{whenText(panel)}</p>
         </>
       )}
       {cards}
-      {nothingYet ? (
-        <section className="bh-section">
-          <h3 className="bh-h">Nothing to show yet</h3>
-          <p>Press “Check the board now” when you do not want to wait.</p>
-        </section>
-      ) : (
-        <>
-          <section className="bh-section">
-            <div className="bh-top">
-              <h3 className="bh-h">What I found</h3>
-              <span className="bh-count" data-testid="found-count">
-                {panel.foundTotal ? `${rows.length} of ${panel.foundTotal}` : rows.length}
-              </span>
-            </div>
-            {rows.length ? list : <p className="bh-muted">Nothing is stuck, late or missing.</p>}
-            <HiddenFindings panel={panel} onTab={onTab} />
-          </section>
-        </>
-      )}
+      {found}
       <TeamsSay desk={desk} onLeave={onLeave} />
-      {panel.digest && <Numbers digest={panel.digest} />}
+      {!off && panel.digest && <Numbers digest={panel.digest} />}
     </>
   );
 }
@@ -433,6 +506,22 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
   const [settings, setSettings] = useState<'closed' | 'open' | 'closing'>('closed');
   const [pressing, setPressing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [counted, setCounted] = useState(false);
+  // what had the focus before the page: it gets it back
+  const [asker] = useState(() => document.activeElement);
+  useEffect(
+    () => () => {
+      const free = !document.activeElement || document.activeElement === document.body;
+      if (free && asker instanceof HTMLElement && asker.isConnected) asker.focus();
+    },
+    [asker],
+  );
+  const retry = useRef<HTMLButtonElement>(null);
+  const loadFailed = (!panel.data && panel.isError) || (!desk.data && desk.isError);
+  useEffect(() => {
+    if (loadFailed) retry.current?.focus();
+  }, [loadFailed]);
+  const news = useNews(actions.data?.items, panel.data && (lastFull(panel.data.rounds)?.endedAt ?? null));
   const heading = useRef<HTMLHeadingElement>(null);
   const gear = useRef<HTMLButtonElement>(null);
   const refetch = panel.refetch;
@@ -524,6 +613,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
     try {
       await assistApi.runHealth(projectId);
       await Promise.all([refetch(), reread()]);
+      setCounted(desk.data?.mode === 'off');
     } catch (e) {
       setError(extractError(e));
     } finally {
@@ -596,6 +686,11 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         </header>
+        {news > 0 && (
+          <output className="bh-small-text bh-name bh-news">
+            Checked just now. {news} new {news === 1 ? 'thing needs' : 'things need'} your yes, at the end of the list.
+          </output>
+        )}
         {/* outside the part that scrolls, so that a failed press or save is seen */}
         {error && (
           <p className="bh-wrong bh-failed" role="alert">
@@ -656,6 +751,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
           {p && d && settings === 'closed' && !opened && !firstLook && (
             <PanelBody
               desk={d}
+              counted={counted}
               onTab={setTab}
               onSettings={() => setSettings('open')}
               asked={asked}
@@ -673,6 +769,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
                     onSettings={() => setSettings('open')}
                     since={since ?? undefined}
                     logHref={logHref}
+                    off={d.mode === 'off' && !!d.chosen}
                   />
                 )
               }
@@ -688,11 +785,16 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
               }}
             />
           )}
-          {((!p && panel.isError) || (!d && desk.isError)) && (
+          {loadFailed && (
             <div className="bh-note bh-note-bad" role="alert">
               <LineIcon name="warning" size={13} />
               <span>Couldn&apos;t load Board AI. {extractError(panel.error ?? desk.error)}</span>
-              <button type="button" className="bh-link" onClick={() => void Promise.all([refetch(), refetchDesk()])}>
+              <button
+                ref={retry}
+                type="button"
+                className="bh-link"
+                onClick={() => void Promise.all([refetch(), refetchDesk()])}
+              >
                 Try again
               </button>
             </div>
@@ -712,7 +814,7 @@ export function BoardHealthPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** "Board AI checked the board" toast with Open and Snooze all (F3). */
+/** "Board AI checked the board" toast with what it counted, Open and Snooze all; gone after ten seconds. */
 export function BoardHealthToast() {
   const ctx = useAssist();
   const projectId = ctx?.projectId ?? '';
@@ -738,15 +840,24 @@ export function BoardHealthToast() {
   } catch {
     seenAt = null;
   }
-  if (!ctx || ctx.healthOpen || !enabled || hidden || !last || !unseen || (seenAt && seenAt >= last)) return null;
-  const done = () => {
+  const shown = !!ctx && !ctx.healthOpen && enabled && !hidden && !!last && !!unseen && !(seenAt && seenAt >= last);
+  // only the line of counts is read from the desk
+  const [since] = useState(() => new Date().toISOString());
+  const desk = useDesk(projectId, shown ? since : null);
+  const done = useCallback(() => {
     try {
-      localStorage.setItem(SEEN_KEY(projectId), last);
+      if (last) localStorage.setItem(SEEN_KEY(projectId), last);
     } catch {
       /* storage unavailable */
     }
     setHidden(true);
-  };
+  }, [projectId, last]);
+  useEffect(() => {
+    if (!shown) return;
+    const timer = setTimeout(done, NEWS_MS);
+    return () => clearTimeout(timer);
+  }, [shown, done]);
+  if (!ctx || !shown) return null;
   return (
     <div
       className="ai-root as-tile"
@@ -768,7 +879,7 @@ export function BoardHealthToast() {
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 700 }}>Board AI checked the board</div>
           <div className="ai-hint">
-            {unseen} thing{unseen !== 1 ? 's need' : ' needs'} attention.
+            {desk.data?.line ?? `${unseen} thing${unseen !== 1 ? 's need' : ' needs'} attention.`}
           </div>
         </div>
         <button type="button" className="ai-icobtn" aria-label="Close" onClick={done}>
@@ -784,7 +895,7 @@ export function BoardHealthToast() {
             ctx.setHealthOpen(true);
           }}
         >
-          Open Board AI
+          Open
         </button>
         <button
           type="button"

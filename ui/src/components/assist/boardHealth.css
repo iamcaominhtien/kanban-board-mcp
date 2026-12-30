@@ -1170,3 +1170,6 @@ a.bh-small {
   min-width: 0;
   opacity: 0.55;
 }
+.bh-news {
+  padding: 8px 20px 0;
+}
